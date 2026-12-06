@@ -4,12 +4,12 @@ import { invalidAnswer, isAnswerKey, type Answers } from "./answers";
 import type { ProfileAt } from "./contract";
 import { annualConfirmationWindow } from "./obligations";
 import { generateObligations, isObligationKind, OBLIGATION_KINDS, type GeneratorContext } from "./obligations";
-import { type ProfileDependencies, profileDependencies, requireProfileCapability, todayOf } from "./dependencies";
+import { actorCan, type ProfileDependencies, profileDependencies, requireProfileCapability, todayOf } from "./dependencies";
 import { decideFromState, loadProfileState, answersFromState, yearEndFromState, type ProfileState } from "./reader";
 import { PROFILE_ERROR_CODES, ProfileError } from "./errors";
 import { IDENTIFIER_KINDS, noIdentifiers, PERIOD_STATUSES, type IdentifierKind, type PeriodChanges, type PeriodStatus, type StoredPeriod } from "./repository";
 import type { UnsupportedReasonCode } from "./decision";
-import { parts } from "./dates";
+import { addMonthsClamped, parts } from "./dates";
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUS_RANK = new Map(PERIOD_STATUSES.map((status, index) => [status, index]));
@@ -40,6 +40,18 @@ export interface SaveAnswersInput {
 
 function invalid(code: "INVALID_ANSWER" | "INVALID_REQUEST" = "INVALID_REQUEST"): never {
   throw new ProfileError(PROFILE_ERROR_CODES[code]);
+}
+
+const RANGE_FLOOR = "2000-01-01";
+const RANGE_CEILING = "2100-12-31";
+const RANGE_MAX_MONTHS = 36;
+
+/** Within 2000 to 2100 and at most three years wide: also bounds what a read writes to the repository. */
+function assertReadableRange(range: { from: string; to: string }): void {
+  const validDate = (value: string) => ISO_DATE.test(value) && !Number.isNaN(Date.parse(value));
+  if (!validDate(range.from) || !validDate(range.to) || range.to < range.from || range.from < RANGE_FLOOR || range.to > RANGE_CEILING || range.to > addMonthsClamped(range.from, RANGE_MAX_MONTHS)) {
+    throw new ProfileError(PROFILE_ERROR_CODES.INVALID_RANGE);
+  }
 }
 
 function maskedIdentifiers(ciphertexts: Record<IdentifierKind, string | null>): Record<IdentifierKind, string | null> {
@@ -122,13 +134,25 @@ export async function saveProfileAnswers(businessId: BusinessId, input: SaveAnsw
   return toView(businessId, today, state, await decideFromState(state, today));
 }
 
-/** For a filing pack that prints an identifier: the plain values, never part of an API response. */
-export async function readIdentifiers(businessId: BusinessId, actorId: UserId, deps: ProfileDependencies = profileDependencies()): Promise<Record<IdentifierKind, string | null>> {
-  await requireProfileCapability(businessId, actorId, deps.tenancy, "edit_finance");
+export interface IdentifierRead {
+  /** True only when the actor holds `read_payroll_identifiers` (the owner level): `values` are then the plain identifiers. */
+  plain: boolean;
+  values: Record<IdentifierKind, string | null>;
+}
+
+/**
+ * For a filing pack that prints an identifier. Plain values go only to an actor with `read_payroll_identifiers`,
+ * the strictest existing capability, and every such read is audited (kinds only, never values). Anyone else with
+ * read access gets the masked form. Never part of an API response.
+ */
+export async function readIdentifiers(businessId: BusinessId, actorId: UserId, deps: ProfileDependencies = profileDependencies()): Promise<IdentifierRead> {
+  await requireProfileCapability(businessId, actorId, deps.tenancy, "read_finance");
   const stored = (await deps.repository.findProfile(businessId))?.identifiers ?? noIdentifiers();
+  if (!(await actorCan(businessId, actorId, deps.tenancy, "read_payroll_identifiers"))) return { plain: false, values: maskedIdentifiers(stored) };
   const plain = noIdentifiers();
   for (const kind of IDENTIFIER_KINDS) plain[kind] = stored[kind] ? decryptIdentifier(stored[kind]!) : null;
-  return plain;
+  await deps.tenancy.appendAuditEvent({ businessId, actorId, type: "identifier_read", entityId: businessId, metadata: { kinds: IDENTIFIER_KINDS.filter((kind) => plain[kind] !== null) } });
+  return { plain: true, values: plain };
 }
 
 async function extrasFor(period: StoredPeriod): Promise<ObligationPeriodView> {
@@ -152,7 +176,7 @@ function generatorContext(state: ProfileState): GeneratorContext {
  * until something has happened to it. Callers authorize the actor first.
  */
 export async function listObligationPeriods(businessId: BusinessId, range: { from: string; to: string }, deps: Pick<ProfileDependencies, "repository"> = profileDependencies()): Promise<ObligationPeriodView[]> {
-  if (!ISO_DATE.test(range.from) || !ISO_DATE.test(range.to) || range.to < range.from) invalid();
+  assertReadableRange(range);
   const state = await loadProfileState(deps.repository, businessId);
   const specs = await generateObligations(range, generatorContext(state));
   await deps.repository.syncPeriods(businessId, specs);
@@ -172,6 +196,22 @@ export interface StatusMeta {
   paidDocumentId?: string | null;
 }
 
+const APPROVED_RANK = STATUS_RANK.get("approved")!;
+
+/**
+ * Transition table. Approving needs `approve_filing`. Filed and paid need the period approved first, unless the actor
+ * holds `approve_filing`. Going back from approved, filed or paid needs `approve_filing`. A `filed` record on a period
+ * already `paid` is not a step back: the period stays paid.
+ */
+function assertTransition(from: PeriodStatus, to: PeriodStatus, holdsApproval: boolean): void {
+  const fromRank = STATUS_RANK.get(from)!;
+  const toRank = STATUS_RANK.get(to)!;
+  if (to === "approved" && !holdsApproval) throw new ProfileError(PROFILE_ERROR_CODES.INSUFFICIENT_CAPABILITY);
+  if ((to === "filed" || to === "paid") && fromRank < APPROVED_RANK && !holdsApproval) throw new ProfileError(PROFILE_ERROR_CODES.INVALID_TRANSITION);
+  const stepsBack = toRank < fromRank && !(to === "filed" && from === "paid");
+  if (stepsBack && fromRank >= APPROVED_RANK && !holdsApproval) throw new ProfileError(PROFILE_ERROR_CODES.INVALID_TRANSITION);
+}
+
 /**
  * PRO-4: moves one period to a status. Filed and paid are separate: `filed` records the filing date, reference and
  * document, `paid` records the payment ones, and neither erases the other. A period already `paid` stays `paid`
@@ -189,6 +229,8 @@ export async function setObligationStatus(
   for (const date of [meta.filedOn, meta.paidOn]) if (date !== undefined && (!ISO_DATE.test(date) || Number.isNaN(Date.parse(date)))) invalid();
   const period = await deps.repository.findPeriod(businessId, obligationKind, periodKey);
   if (!period) throw new ProfileError(PROFILE_ERROR_CODES.PERIOD_NOT_FOUND);
+  const holdsApproval = await actorCan(businessId, meta.actorId, deps.tenancy, "approve_filing");
+  assertTransition(period.status, status, holdsApproval);
   const today = todayOf(deps);
   const changes: PeriodChanges = { status };
   if (status === "approved") changes.approvedAt = new Date().toISOString();

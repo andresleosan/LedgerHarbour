@@ -10,7 +10,7 @@ export const DEFAULT_LEAD_DAYS = [30, 7] as const;
 const REMINDER_ROLES = new Set(["owner_admin", "general_admin", "administrator"]);
 
 export function leadDaysFrom(value: string | undefined): number[] {
-  const parsed = (value ?? "").split(",").map((part) => Number(part.trim())).filter((days) => Number.isInteger(days) && days >= 0);
+  const parsed = (value ?? "").split(",").map((part) => part.trim()).filter((part) => /^\d{1,3}$/.test(part)).map(Number).filter((days) => days <= 365);
   return [...new Set(parsed.length > 0 ? parsed : DEFAULT_LEAD_DAYS)].sort((left, right) => right - left);
 }
 

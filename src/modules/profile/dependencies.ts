@@ -5,7 +5,7 @@ import { getPersistenceContext } from "../persistence/repository-factory";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import { PROFILE_ERROR_CODES, ProfileError } from "./errors";
 import type { ProfileRepository } from "./repository";
-import { AuthorizationError, requireCapability } from "../permissions/authorize";
+import { AuthorizationError, can, requireCapability } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { createTenantContext } from "../tenancy/tenant-context";
@@ -43,4 +43,10 @@ export async function requireProfileCapability(businessId: BusinessId, actorId: 
     if (error instanceof AuthorizationError && error.code === "CAPABILITY_REQUIRED") throw new ProfileError(PROFILE_ERROR_CODES.INSUFFICIENT_CAPABILITY);
     throw new ProfileError(PROFILE_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   }
+}
+
+/** Whether the actor's active membership grants the capability; false for a non-member. */
+export async function actorCan(businessId: BusinessId, actorId: UserId, tenancy: OnboardingRepository, capability: Capability): Promise<boolean> {
+  const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
+  return Boolean(membership && membership.isActive && membership.status === "active" && can(membership.role, capability));
 }
