@@ -1,0 +1,157 @@
+import type { AccountKey } from "../ledger/contract";
+import type { ProfileAt } from "../profile/contract";
+import type { OnboardingRepository } from "../tenancy/business-service";
+import type { BusinessId, UserId } from "../tenancy/types";
+
+export type DomainEvent =
+  | { kind: "invoice_approved" | "invoice_payment_changed" | "invoice_voided"; businessId: BusinessId; invoiceId: string }
+  | { kind: "movement_saved" | "movement_deleted"; businessId: BusinessId; movementId: string }
+  | { kind: "movement_allocated"; businessId: BusinessId; movementId: string }
+  | { kind: "statement_imported"; businessId: BusinessId; accountId: string; statementPeriodId: string };
+
+export type EventHandler = (event: DomainEvent, actorId: UserId) => Promise<void>;
+
+/** Money in is positive outstanding, money out is negative. */
+export interface OpenItem {
+  source: string;
+  id: string;
+  account: AccountKey;
+  contactName: string | null;
+  date: string;
+  reference: string | null;
+  outstandingPence: number; // + expects money in, - money out
+}
+export interface OpenItemSource {
+  source: string;
+  list(businessId: BusinessId): Promise<OpenItem[]>;
+  /** Called by the bank after an allocation changes. */
+  settled(businessId: BusinessId, itemId: string, allocatedPence: number, date: string): Promise<void>;
+}
+export interface Allocation {
+  id: string;
+  movementId: string;
+  source: string;
+  itemId: string;
+  account: AccountKey;
+  amountPence: number;
+  date: string;
+}
+export interface AllocationReader {
+  forItem(businessId: BusinessId, source: string, itemId: string): Promise<Allocation[]>;
+  forMovement(businessId: BusinessId, movementId: string): Promise<Allocation[]>;
+}
+export interface AllocationWriter {
+  /** Stores the parts, calls each source's `settled()`, emits `movement_allocated`. */
+  allocate(
+    businessId: BusinessId,
+    movementId: string,
+    parts: Array<{ source: string; itemId: string; amountPence: number }>,
+    actorId: UserId,
+  ): Promise<Allocation[]>;
+}
+
+/** A year or a GST period. */
+export interface CloseCheck {
+  key: string;
+  run(
+    businessId: BusinessId,
+    range: { from: string; to: string },
+  ): Promise<{ status: "done" | "open" | "not_applicable"; detail: string }>;
+}
+export interface InboxItem {
+  id: string;
+  kind: string;
+  title: string;
+  why: string;
+  ifSkipped: string;
+  href: string;
+  urgency: 1 | 2 | 3;
+  dueDate: string | null;
+}
+export interface InboxSource {
+  list(businessId: BusinessId, actorId: UserId): Promise<InboxItem[]>;
+}
+export interface NavItem {
+  key: string;
+  href: string;
+  labelKey: string;
+  icon: string;
+  order: number;
+  mobile: boolean;
+  visible(profile: ProfileAt): boolean;
+}
+
+export interface Registration {
+  eventHandlers: EventHandler[];
+  openItemSources: OpenItemSource[];
+  closeChecks: CloseCheck[];
+  inboxSources: InboxSource[];
+  navItems: NavItem[];
+}
+
+export function emptyRegistration(): Registration {
+  return { eventHandlers: [], openItemSources: [], closeChecks: [], inboxSources: [], navItems: [] };
+}
+
+let handlerOverride: EventHandler[] | null = null;
+
+/** Replaces the composed handlers (tests); `null` restores the registry. */
+export function overrideEventHandlers(handlers: EventHandler[] | null): void {
+  handlerOverride = handlers;
+}
+
+async function composedHandlers(): Promise<EventHandler[]> {
+  if (handlerOverride) return handlerOverride;
+  // Loaded lazily: the registry imports every module's registration, and those import services that call emit().
+  const { registry } = await import("./index");
+  return registry.eventHandlers;
+}
+
+/**
+ * Awaits every handler in registration order, after the caller's save. A handler that throws
+ * does not undo the save: a `domain_event_failed` audit event is stored and the next handler runs.
+ * `deps.tenancy` is the repository that stores that audit event; the default is the runtime one.
+ */
+export async function emit(
+  event: DomainEvent,
+  actorId: UserId,
+  deps: { tenancy?: OnboardingRepository } = {},
+): Promise<void> {
+  for (const handler of await composedHandlers()) {
+    try {
+      await handler(event, actorId);
+    } catch (error) {
+      await recordFailure(event, actorId, error, deps.tenancy);
+    }
+  }
+}
+
+async function recordFailure(event: DomainEvent, actorId: UserId, error: unknown, tenancy: OnboardingRepository | undefined): Promise<void> {
+  try {
+    const repository = tenancy ?? (await import("../persistence/repository-factory")).getPersistenceContext().tenancyRepository;
+    await repository.appendAuditEvent({
+      businessId: event.businessId,
+      actorId,
+      type: "domain_event_failed",
+      entityId: entityOf(event),
+      metadata: { event: event.kind, message: error instanceof Error ? error.message.slice(0, 200) : "unknown" },
+    });
+  } catch {
+    // The save already happened; a failed audit write must not turn it into an error.
+  }
+}
+
+function entityOf(event: DomainEvent): string {
+  switch (event.kind) {
+    case "invoice_approved":
+    case "invoice_payment_changed":
+    case "invoice_voided":
+      return event.invoiceId;
+    case "movement_saved":
+    case "movement_deleted":
+    case "movement_allocated":
+      return event.movementId;
+    case "statement_imported":
+      return event.statementPeriodId || event.accountId;
+  }
+}

@@ -8,6 +8,7 @@ import type { InvoiceId } from "../../../../../modules/invoices/ocr-provider";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import { readBoundedInvoiceJson } from "../../../../../modules/invoices/invoice-route-support";
 import { paymentSchema } from "../../../../../modules/invoices/review-validation";
+import { LedgerError } from "../../../../../modules/ledger/contract";
 
 type RouteContext = { params: Promise<{ invoiceId: string }> };
 const REVIEW_FIELD_MAX_LENGTH = 2000;
@@ -24,6 +25,7 @@ function responseFor(error: unknown): NextResponse {
   if (error instanceof InvoiceError) {
     return NextResponse.json({ error: { code: error.code, message: error.message } }, { status: invoiceErrorStatus(error.code) });
   }
+  if (error instanceof LedgerError) return NextResponse.json({ error: { code: error.code, message: "That period is locked." } }, { status: 409 });
   return NextResponse.json({ error: { code: "INVOICE_REVIEW_FAILED", message: "The invoice review request could not be completed." } }, { status: 500 });
 }
 
@@ -67,6 +69,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       codings: persistence.invoiceCodingRepository,
       headings: persistence.headingRepository,
       money: persistence.moneyRepository,
+      ledger: persistence.ledgerStore,
     };
     if ("action" in parsed.data) return NextResponse.json(await approveInvoice(invoiceId, identity, dependencies, parsed.data.payment));
     const { coding, ...fieldChanges } = parsed.data;

@@ -25,6 +25,9 @@ import { resolveDefaultHeadingRepository, type HeadingRepository } from "../acco
 import { formatPence, parsePounds, sumPence } from "../accounting/money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type MoneyErrorCode, type MoneyRepository } from "../accounting/money-repository";
 import { replaceInvoiceMovements, type MovementWriteContext } from "../accounting/money-service";
+import { LedgerError, type LedgerStore } from "../ledger/contract";
+import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
+import { emit } from "../registry/contract";
 import { resolveInvoiceCodingRepository, supplierKey, type InvoiceCodingLine, type InvoiceCodingRepository } from "./invoice-coding-repository";
 import { invoiceNarrative, shareDebit } from "./payment-shares";
 
@@ -264,6 +267,8 @@ export interface InvoiceDependencies {
   codings?: InvoiceCodingRepository;
   headings?: HeadingRepository;
   money?: MoneyRepository;
+  /** The ledger whose period locks guard payment movements; the runtime ledger when absent. */
+  ledger?: LedgerStore;
 }
 
 function dependencies(input: InvoiceDependencies = {}) {
@@ -276,6 +281,7 @@ function dependencies(input: InvoiceDependencies = {}) {
     codings: input.codings ?? resolveInvoiceCodingRepository(invoices),
     headings: input.headings ?? resolveDefaultHeadingRepository(),
     money: input.money ?? resolveDefaultMoneyRepository(),
+    ledger: input.ledger ?? resolveDefaultLedgerStore(),
   };
 }
 
@@ -538,6 +544,7 @@ export async function asInvoiceError<T>(operation: () => Promise<T>): Promise<T>
   try {
     return await operation();
   } catch (error) {
+    if (error instanceof LedgerError) throw error;
     if (error instanceof MoneyError) throw new InvoiceError(movementErrors.get(error.code) ?? INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
     throw error;
   }
@@ -567,7 +574,7 @@ export async function writeInvoiceMovements(
   invoice: Invoice,
   payment: InvoicePayment,
 ): Promise<void> {
-  const context: MovementWriteContext = { businessId: invoice.businessId, actorId, tenancy: inlineTenancy(transactionTenancy), money: resolved.money, headings: resolved.headings };
+  const context: MovementWriteContext = { businessId: invoice.businessId, actorId, tenancy: inlineTenancy(transactionTenancy), money: resolved.money, headings: resolved.headings, ledger: resolved.ledger };
   if (payment.status !== "paid") {
     await asInvoiceError(() => replaceInvoiceMovements(context, invoice.id, []));
     return;
@@ -640,12 +647,14 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   };
 
   // The money transaction is taken before the invoice and tenancy locks, the same order as the money service, so the memory locks never cross.
-  return resolved.money.transaction(() => {
+  const approved = await resolved.money.transaction(() => {
     if (resolved.transaction) return resolved.transaction(approveInTransaction);
     return resolved.invoices.transaction(async () => {
       return resolved.tenancyRepository.transaction((transaction) => approveInTransaction(transaction));
     });
   });
+  await emit({ kind: "invoice_approved", businessId: approved.businessId, invoiceId: approved.id }, actorId, { tenancy: resolved.tenancyRepository });
+  return approved;
 }
 
 export { setDocumentState };

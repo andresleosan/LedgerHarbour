@@ -21,8 +21,10 @@ import {
   type InvoiceTransactionDependencies,
   type PaymentStatus,
 } from "./invoice-service";
+import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { resolveInvoiceCodingRepository } from "./invoice-coding-repository";
 import type { InvoiceId } from "./ocr-provider";
+import { emit } from "../registry/contract";
 
 /** One line of the year-end lists of invoices that did not go through a business account. */
 export interface InvoiceCreditorItem {
@@ -46,6 +48,7 @@ function resolve(input: InvoiceDependencies): InvoiceTransactionDependencies {
     codings: input.codings ?? resolveInvoiceCodingRepository(invoices),
     headings: input.headings ?? resolveDefaultHeadingRepository(),
     money: input.money ?? resolveDefaultMoneyRepository(),
+    ledger: input.ledger ?? resolveDefaultLedgerStore(),
   };
 }
 
@@ -71,7 +74,7 @@ async function changeApproved(
   actor: OnboardingActor,
   input: InvoiceDependencies,
   change: (current: Invoice, resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId) => Promise<Invoice>,
-  options: { allowVoided?: boolean } = {},
+  options: { allowVoided?: boolean; emits?: "invoice_payment_changed" | "invoice_voided" } = {},
 ): Promise<Invoice> {
   const resolved = resolve(input);
   const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
@@ -83,10 +86,13 @@ async function changeApproved(
   // `change` saves with updateIfUnchanged, so a concurrent change since this read is a conflict.
   const inTransaction = (transactionTenancy: OnboardingRepository) => change(current, resolved, transactionTenancy, actorId);
   // Money first, then invoice and tenancy: the lock order of the money service.
-  return resolved.money.transaction(() => {
+  const saved = await resolved.money.transaction(() => {
     if (resolved.transaction) return resolved.transaction(inTransaction);
     return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(inTransaction));
   });
+  // After the save, outside every transaction: handlers may read the repositories again.
+  if (options.emits) await emit({ kind: options.emits, businessId: saved.businessId, invoiceId: saved.id }, actorId, { tenancy: resolved.tenancyRepository });
+  return saved;
 }
 
 /**
@@ -101,7 +107,7 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(answer), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(answer) });
     return saved;
-  });
+  }, { emits: "invoice_payment_changed" });
 }
 
 /** Voids an approved invoice for good and removes its movements. Voiding twice changes nothing. */
@@ -112,7 +118,7 @@ export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, 
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_voided", entityId: saved.id });
     return saved;
-  }, { allowVoided: true });
+  }, { allowVoided: true, emits: "invoice_voided" });
 }
 
 async function listByPaymentStatus(businessId: BusinessId, status: PaymentStatus, actor: OnboardingActor, input: InvoiceDependencies): Promise<InvoiceCreditorItem[]> {

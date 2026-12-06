@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getPersistenceContext } from "../persistence/repository-factory";
+import { LedgerError } from "../ledger/contract";
 import { ExportError } from "./export-service";
 import { MONEY_ERROR_CODES, MoneyError, type MoneyErrorCode } from "./money-repository";
 import type { MoneyDependencies } from "./money-service";
@@ -27,6 +28,7 @@ export function moneyErrorResponse(error: unknown): NextResponse {
     const status = NOT_FOUND.has(error.code) ? 404 : FORBIDDEN.has(error.code) ? 403 : BAD_REQUEST.has(error.code) ? 400 : 409;
     return NextResponse.json({ error: { code: error.code, message: error.message } }, { status });
   }
+  if (error instanceof LedgerError) return NextResponse.json({ error: { code: error.code, message: "That period is locked." } }, { status: 409 });
   return NextResponse.json({ error: { code: "MONEY_REQUEST_FAILED", message: "The accounts request could not be completed." } }, { status: 500 });
 }
 
@@ -53,6 +55,7 @@ export function moneyDependencies(): MoneyDependencies {
     money: persistence.moneyRepository,
     headings: persistence.headingRepository,
     templates: persistence.templateRepository,
+    ledger: persistence.ledgerStore,
   };
 }
 

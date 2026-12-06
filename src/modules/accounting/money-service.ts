@@ -3,6 +3,9 @@ import { randomUUID } from "node:crypto";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository, type HeadingRepository } from "./heading-service";
+import { LedgerError, assertPeriodOpen, type LedgerStore } from "../ledger/contract";
+import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
+import { emit, type DomainEvent } from "../registry/contract";
 import { formatPence, parsePounds } from "./money";
 import {
   MONEY_ACCOUNT_KINDS,
@@ -24,6 +27,8 @@ export interface MoneyDependencies {
   money?: MoneyRepository;
   headings?: HeadingRepository;
   templates?: TemplateRepository;
+  /** The ledger whose period locks guard every write; the runtime ledger when absent. */
+  ledger?: LedgerStore;
 }
 
 export interface MoneyAccountWithOpening extends MoneyAccount {
@@ -62,12 +67,24 @@ export interface MovementWriteContext {
   tenancy: OnboardingRepository;
   money: MoneyRepository;
   headings: HeadingRepository;
+  /** Asked before every write whether the date's period is locked; the runtime ledger when absent. */
+  ledger?: LedgerStore;
+}
+
+/** Refuses, with `LedgerError("PERIOD_LOCKED")` and nothing saved, a write dated in a locked period. */
+export async function assertMovementDateOpen(context: Pick<MovementWriteContext, "businessId" | "ledger">, date: string): Promise<void> {
+  await assertPeriodOpen(context.ledger ?? resolveDefaultLedgerStore(), context.businessId, date);
+}
+
+/** Emits after the save, outside the money transaction, so handlers may read the repositories again. */
+async function announce(context: { tenancy: OnboardingRepository; actorId: UserId }, events: DomainEvent[]): Promise<void> {
+  for (const event of events) await emit(event, context.actorId, { tenancy: context.tenancy });
 }
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-function mapBoundaryError(error: unknown): MoneyError {
-  if (error instanceof MoneyError) return error;
+function mapBoundaryError(error: unknown): MoneyError | LedgerError {
+  if (error instanceof MoneyError || error instanceof LedgerError) return error;
   if ((error instanceof HeadingError || error instanceof TemplateError) && error.code in MONEY_ERROR_CODES) return new MoneyError(error.code as MoneyError["code"]);
   return new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
 }
@@ -78,6 +95,7 @@ function resolveDependencies(dependencies: MoneyDependencies) {
     money: dependencies.money ?? resolveDefaultMoneyRepository(),
     headings: dependencies.headings ?? resolveDefaultHeadingRepository(),
     templates: dependencies.templates ?? resolveDefaultTemplateRepository(),
+    ledger: dependencies.ledger ?? resolveDefaultLedgerStore(),
   };
 }
 
@@ -329,6 +347,7 @@ async function resolveRow(context: MovementWriteContext, row: InternalMovementIn
     if (optional !== null && (typeof optional !== "string" || !optional || optional.length > 200)) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
   }
 
+  await assertMovementDateOpen(context, date);
   const year = (await context.money.listYears(context.businessId)).find((stored) => stored.startDate <= date && date <= stored.endDate);
   if (!year || year.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_OUTSIDE_OPEN_YEAR);
   const account = typeof row.accountId === "string" ? await context.money.findAccount(row.accountId, context.businessId) : null;
@@ -374,6 +393,7 @@ export async function createMovementsInTransaction(context: MovementWriteContext
 }
 
 async function softDelete(context: MovementWriteContext, movement: Movement): Promise<Movement> {
+  await assertMovementDateOpen(context, movement.movementDate);
   const now = new Date().toISOString();
   const deleted = await context.money.updateMovement({ ...movement, deletedAt: now, updatedAt: now }, context.businessId);
   await appendAudit(context, movementAudit("movement_deleted", deleted));
@@ -408,6 +428,7 @@ async function findManualMovement(context: MovementWriteContext, movementId: str
   if (movement.origin !== "manual") throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
   if (movement.transferGroupId !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
   await assertYearOpen(context, movement);
+  await assertMovementDateOpen(context, movement.movementDate);
   return movement;
 }
 
@@ -416,19 +437,23 @@ export async function createMovement(businessId: BusinessId, input: ManualMoveme
   if ((input?.origin ?? "manual") !== "manual") throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
   // Only the documented fields: a transfer group, statement reference or invoice link is never taken from a caller.
   const { accountId, date, narrative, headingId, amount: value } = input ?? ({} as ManualMovementInput);
+  let saved: Movement;
   try {
-    return await context.money.transaction(async () => (await createMovementsInTransaction(context, [{ accountId, date, narrative, headingId, amount: value, origin: "manual" }]))[0]);
+    saved = await context.money.transaction(async () => (await createMovementsInTransaction(context, [{ accountId, date, narrative, headingId, amount: value, origin: "manual" }]))[0]);
   } catch (error) {
     throw mapBoundaryError(error);
   }
+  await announce(context, [{ kind: "movement_saved", businessId: context.businessId, movementId: saved.id }]);
+  return saved;
 }
 
 export async function updateMovement(businessId: BusinessId, movementId: string, changes: MovementChanges, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Movement> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   const editable = ["accountId", "date", "narrative", "headingId", "amount"];
   if (typeof changes !== "object" || changes === null || !Object.keys(changes).some((key) => editable.includes(key))) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
+  let updated: Movement;
   try {
-    return await context.money.transaction(async () => {
+    updated = await context.money.transaction(async () => {
       const current = await findManualMovement(context, movementId);
       const fields = await resolveRow(context, {
         accountId: changes.accountId ?? current.moneyAccountId,
@@ -445,15 +470,20 @@ export async function updateMovement(businessId: BusinessId, movementId: string,
   } catch (error) {
     throw mapBoundaryError(error);
   }
+  await announce(context, [{ kind: "movement_saved", businessId: context.businessId, movementId: updated.id }]);
+  return updated;
 }
 
 export async function deleteMovement(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Movement> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
+  let deleted: Movement;
   try {
-    return await context.money.transaction(async () => softDelete(context, await findManualMovement(context, movementId)));
+    deleted = await context.money.transaction(async () => softDelete(context, await findManualMovement(context, movementId)));
   } catch (error) {
     throw mapBoundaryError(error);
   }
+  await announce(context, [{ kind: "movement_deleted", businessId: context.businessId, movementId: deleted.id }]);
+  return deleted;
 }
 
 // ---------------------------------------------------------------- transfers (LH-022)
@@ -511,20 +541,26 @@ async function findTransfer(context: MovementWriteContext, transferGroupId: stri
   if (legs.length !== 2 || !from || !to) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND);
   await assertYearOpen(context, from);
   await assertYearOpen(context, to);
+  await assertMovementDateOpen(context, from.movementDate);
+  await assertMovementDateOpen(context, to.movementDate);
   return { transferGroupId, from, to };
 }
 
 async function transferWrite(businessId: BusinessId, actor: OnboardingActor, dependencies: MoneyDependencies, operation: (context: MovementWriteContext) => Promise<{ transfer: Transfer; auditType: string }>): Promise<Transfer> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
+  let outcome: { transfer: Transfer; auditType: string };
   try {
-    return await context.money.transaction(async () => {
-      const { transfer, auditType } = await operation(context);
-      await appendAudit(context, transferAudit(auditType, transfer));
-      return transfer;
+    outcome = await context.money.transaction(async () => {
+      const result = await operation(context);
+      await appendAudit(context, transferAudit(result.auditType, result.transfer));
+      return result;
     });
   } catch (error) {
     throw mapBoundaryError(error);
   }
+  const kind = outcome.auditType === "transfer_deleted" ? "movement_deleted" : "movement_saved";
+  await announce(context, [outcome.transfer.from, outcome.transfer.to].map((leg) => ({ kind, businessId: context.businessId, movementId: leg.id })));
+  return outcome.transfer;
 }
 
 export async function createTransfer(businessId: BusinessId, input: TransferInput, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Transfer> {

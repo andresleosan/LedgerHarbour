@@ -5,7 +5,10 @@ import type { BusinessId } from "../tenancy/types";
 import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository } from "./heading-service";
 import { formatPence, parsePounds } from "./money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type Movement } from "./money-repository";
-import { createMovementsInTransaction, type MoneyDependencies, type MovementWriteContext } from "./money-service";
+import { LedgerError } from "../ledger/contract";
+import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
+import { emit } from "../registry/contract";
+import { assertMovementDateOpen, createMovementsInTransaction, type MoneyDependencies, type MovementWriteContext } from "./money-service";
 import {
   STATEMENT_CSV_ERROR_CODES,
   StatementCsvError,
@@ -24,7 +27,7 @@ export const STATEMENT_IMPORT_ERROR_CODES = {
   STATEMENT_HAS_ERRORS: "STATEMENT_HAS_ERRORS",
 } as const;
 export type StatementImportErrorCode = (typeof STATEMENT_IMPORT_ERROR_CODES)[keyof typeof STATEMENT_IMPORT_ERROR_CODES];
-export type StatementLineError = { line: number; reason: StatementLineReason | "OUTSIDE_OPEN_YEAR" };
+export type StatementLineError = { line: number; reason: StatementLineReason | "OUTSIDE_OPEN_YEAR" | "PERIOD_LOCKED" };
 
 export class StatementImportError extends Error {
   readonly name = "StatementImportError";
@@ -77,7 +80,7 @@ export interface TrayMovement extends Movement {
 }
 
 function mapError(error: unknown): Error {
-  if (error instanceof MoneyError || error instanceof StatementImportError) return error;
+  if (error instanceof MoneyError || error instanceof StatementImportError || error instanceof LedgerError) return error;
   if (error instanceof StatementCsvError) return new StatementImportError(error.code);
   if (error instanceof HeadingError && error.code in MONEY_ERROR_CODES) return new MoneyError(error.code as MoneyError["code"]);
   return new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
@@ -98,6 +101,7 @@ async function authorize(businessId: unknown, actor: OnboardingActor, dependenci
     tenancy,
     money: dependencies.money ?? resolveDefaultMoneyRepository(),
     headings: dependencies.headings ?? resolveDefaultHeadingRepository(),
+    ledger: dependencies.ledger ?? resolveDefaultLedgerStore(),
   } satisfies MovementWriteContext;
 }
 
@@ -132,11 +136,20 @@ async function analyse(context: MovementWriteContext, input: StatementImportInpu
 
   const years = await context.money.listYears(context.businessId);
   const errors: StatementLineError[] = [...parsed.errors];
-  const inOpenYear = parsed.rows.filter((row) => {
+  const inOpenYear: typeof parsed.rows = [];
+  for (const row of parsed.rows) {
     const open = years.some((year) => year.status === "open" && year.startDate <= row.date && row.date <= year.endDate);
-    if (!open) errors.push({ line: row.line, reason: "OUTSIDE_OPEN_YEAR" });
-    return open;
-  });
+    if (!open) {
+      errors.push({ line: row.line, reason: "OUTSIDE_OPEN_YEAR" });
+      continue;
+    }
+    // A line in a locked period is rejected and listed, never written.
+    if (await context.ledger?.isLocked(context.businessId, row.date)) {
+      errors.push({ line: row.line, reason: "PERIOD_LOCKED" });
+      continue;
+    }
+    inOpenYear.push(row);
+  }
   errors.sort((left, right) => left.line - right.line);
 
   const existing = await allMovements(context, account.id);
@@ -199,7 +212,7 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
     const parsed = parse(input);
     if (!parsed.mapping) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.COLUMNS_REQUIRED);
     if (parsed.needsDateFormat) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.DATE_FORMAT_REQUIRED);
-    return context.money.transaction(async () => {
+    const result = await context.money.transaction(async () => {
       const { account, rows, errors, counts } = await analyse(context, input, parsed);
       if (errors.length > 0) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.STATEMENT_HAS_ERRORS, errors);
       const fresh = rows.filter((row) => row.outcome === "new");
@@ -218,8 +231,11 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
         entityId: account.id,
         metadata: { imported: fresh.length, alreadyImported: counts.alreadyImported, alreadyRecorded: counts.alreadyRecorded, skipped: zero + notSterling + notCompleted },
       });
-      return { imported: fresh.length, counts };
+      return { accountId: account.id, imported: fresh.length, counts };
     });
+    // Task 4 fills `statementPeriodId` when it writes statement periods; until then the id is empty.
+    await emit({ kind: "statement_imported", businessId: context.businessId, accountId: result.accountId, statementPeriodId: "" }, context.actorId, { tenancy: context.tenancy });
+    return { imported: result.imported, counts: result.counts };
   });
 }
 
@@ -264,9 +280,13 @@ async function changeStatementMovement(businessId: BusinessId, movementId: strin
     if (!current || current.deletedAt !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND);
     if (current.origin !== "statement") throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
     if ((await context.money.findYear(current.financialYearId, context.businessId))?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
+    await assertMovementDateOpen(context, current.movementDate);
     const { movement, auditType } = await change(context, current);
     const saved = await context.money.updateMovement({ ...movement, updatedAt: new Date().toISOString() }, context.businessId);
     await appendAudit(context, { type: auditType, entityId: saved.id, metadata: { headingId: saved.headingId, financialYearId: saved.financialYearId, moneyAccountId: saved.moneyAccountId } });
+    return saved;
+  }).then(async (saved) => {
+    await emit({ kind: saved.deletedAt === null ? "movement_saved" : "movement_deleted", businessId: context.businessId, movementId: saved.id }, context.actorId, { tenancy: context.tenancy });
     return saved;
   }));
 }

@@ -10,6 +10,11 @@ export const Capability = [
   "deactivate_business",
   "reactivate_business",
   "manage_projects",
+  "approve_filing",
+  "unlock_period",
+  "raw_journal",
+  "manage_payroll",
+  "read_payroll_identifiers",
 ] as const;
 
 export type Capability = (typeof Capability)[number];

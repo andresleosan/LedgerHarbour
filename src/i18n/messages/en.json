@@ -581,7 +581,8 @@
       "MISSING_AMOUNT": "the amount is empty.",
       "BOTH_AMOUNTS": "both money in and money out are filled in.",
       "MISSING_COLUMNS": "some columns are missing.",
-      "OUTSIDE_OPEN_YEAR": "the date is outside the open financial year."
+      "OUTSIDE_OPEN_YEAR": "the date is outside the open financial year.",
+      "PERIOD_LOCKED": "the date is in a locked period."
     },
     "nothingImported": "Nothing has been imported. Fix the file or the columns and try again.",
     "importButton": "Import {count} lines",

@@ -6,6 +6,9 @@ export const MONEY_ACCOUNT_KINDS = ["bank", "cash"] as const;
 export type MoneyAccountKind = (typeof MONEY_ACCOUNT_KINDS)[number];
 export const MOVEMENT_ORIGINS = ["invoice", "manual", "statement"] as const;
 export type MovementOrigin = (typeof MOVEMENT_ORIGINS)[number];
+/** What the movement is to the owner; `ordinary` when absent. Added by the self-service plan (migration 0016). */
+export const MOVEMENT_KINDS = ["ordinary", "owner_in", "owner_out", "loan_repayment"] as const;
+export type MovementKind = (typeof MOVEMENT_KINDS)[number];
 
 /** Dates are ISO calendar dates ("2026-04-06"); amounts are decimal strings ("-12.30"). */
 export interface FinancialYear {
@@ -39,6 +42,8 @@ export interface Movement {
   headingId: string | null;
   amount: string;
   origin: MovementOrigin;
+  /** Absent reads as `ordinary`. */
+  kind?: MovementKind;
   sourceInvoiceId: string | null;
   sourceRef: string | null;
   transferGroupId: string | null;

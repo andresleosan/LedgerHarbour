@@ -581,7 +581,8 @@
       "MISSING_AMOUNT": "el importe está vacío.",
       "BOTH_AMOUNTS": "tiene rellenas a la vez la entrada y la salida.",
       "MISSING_COLUMNS": "faltan columnas.",
-      "OUTSIDE_OPEN_YEAR": "la fecha está fuera del ejercicio abierto."
+      "OUTSIDE_OPEN_YEAR": "la fecha está fuera del ejercicio abierto.",
+      "PERIOD_LOCKED": "la fecha está en un periodo bloqueado."
     },
     "nothingImported": "No se ha importado nada. Corrige el archivo o las columnas y vuelve a intentarlo.",
     "importButton": "Importar {count} líneas",

@@ -13,6 +13,7 @@ import type { InvoiceId } from "../../../../modules/invoices/ocr-provider";
 import { readBoundedInvoiceJson } from "../../../../modules/invoices/invoice-route-support";
 import { getPersistenceContext } from "../../../../modules/persistence/repository-factory";
 import { paymentSchema } from "../../../../modules/invoices/review-validation";
+import { LedgerError } from "../../../../modules/ledger/contract";
 
 type RouteContext = { params: Promise<{ invoiceId: string }> };
 
@@ -34,6 +35,7 @@ function errorResponse(error: unknown): NextResponse {
   if (error instanceof InvoiceError) {
     return NextResponse.json({ error: { code: error.code, message: error.message } }, { status: invoiceErrorStatus(error.code) });
   }
+  if (error instanceof LedgerError) return NextResponse.json({ error: { code: error.code, message: "That period is locked." } }, { status: 409 });
   return NextResponse.json({ error: { code: "INVOICE_REQUEST_FAILED", message: "The invoice request could not be completed." } }, { status: 500 });
 }
 
@@ -86,6 +88,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       codings: persistence.invoiceCodingRepository,
       headings: persistence.headingRepository,
       money: persistence.moneyRepository,
+      ledger: persistence.ledgerStore,
     };
     if (action === "approve") return NextResponse.json(await approveInvoice(invoiceId as InvoiceId, actor, dependencies, payment));
     return NextResponse.json(await updateInvoice(invoiceId as InvoiceId, actor, fields, dependencies));

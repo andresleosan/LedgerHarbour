@@ -45,6 +45,8 @@ const expectedCapabilities: Record<MembershipRole, Capability[]> = {
     "remove_administrator",
   ],
   administrator: ["read_finance", "edit_finance"],
+  accountant: ["read_finance"],
+  viewer: ["read_finance"],
 };
 
 describe("authorization capability policy", () => {

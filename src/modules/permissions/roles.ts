@@ -2,6 +2,8 @@ export const MembershipRole = [
   "owner_admin",
   "general_admin",
   "administrator",
+  "accountant",
+  "viewer",
 ] as const;
 
 export type MembershipRole = (typeof MembershipRole)[number];

@@ -44,6 +44,11 @@ const capabilityMatrix: Record<AuthorizationRole, readonly Capability[]> = {
     "deactivate_business",
     "reactivate_business",
     "manage_projects",
+    "approve_filing",
+    "unlock_period",
+    "raw_journal",
+    "manage_payroll",
+    "read_payroll_identifiers",
   ],
   general_admin: [
     "read_finance",
@@ -51,8 +56,11 @@ const capabilityMatrix: Record<AuthorizationRole, readonly Capability[]> = {
     "approve_administrator",
     "remove_administrator",
     "manage_projects",
+    "manage_payroll",
   ],
-  administrator: ["read_finance", "edit_finance"],
+  administrator: ["read_finance", "edit_finance", "manage_payroll"],
+  accountant: ["read_finance", "raw_journal"],
+  viewer: ["read_finance"],
   platform_admin: ["approve_administrator", "suspend_administrator", "revoke_administrator"],
 };
 

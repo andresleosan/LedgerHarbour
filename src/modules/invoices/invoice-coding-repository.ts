@@ -1,3 +1,4 @@
+import type { GstTreatment } from "../gst/contract";
 import type { BusinessId } from "../tenancy/types";
 import type { InvoiceRepository } from "./invoice-service";
 import type { InvoiceId } from "./ocr-provider";
@@ -6,6 +7,10 @@ import type { InvoiceId } from "./ocr-provider";
 export interface InvoiceCodingLine {
   headingId: string;
   amount: string;
+  /** Added by the self-service plan (migration 0015); absent until the purchases workstream fills them. */
+  gstTreatment?: GstTreatment;
+  gstAmount?: string;
+  isAsset?: boolean;
 }
 
 export interface InvoiceCodingRepository {

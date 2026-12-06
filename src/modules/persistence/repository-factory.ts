@@ -28,6 +28,22 @@ import type { InvoiceRepository } from "../invoices/invoice-service";
 import type { JobRepository } from "../jobs/job-service";
 import type { CurrencyRepository } from "../accounting/currency-service";
 import type { StorageAdapter } from "../documents/storage-adapter";
+import type { LedgerStore, ChartReader } from "../ledger/contract";
+import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
+import { createStandardChartReader } from "../ledger/standard-chart";
+import { createPostgresLedgerStore } from "../ledger/postgres-ledger-store";
+import { createDefaultProfileReader, type ProfileReader } from "../profile/contract";
+import type { AllocationReader, AllocationWriter } from "../registry/contract";
+import { createAllocationReader, createAllocationWriter } from "../bank/allocations";
+import { createMemoryProfileRepository, createPostgresProfileRepository, type ProfileRepository } from "../profile/repository";
+import { createMemoryLedgerRepository, createPostgresLedgerRepository, type LedgerRepository } from "../ledger/repository";
+import { createMemoryPurchasesRepository, createPostgresPurchasesRepository, type PurchasesRepository } from "../purchases/repository";
+import { createMemoryBankRepository, createPostgresBankRepository, type BankRepository } from "../bank/repository";
+import { createMemorySalesRepository, createPostgresSalesRepository, type SalesRepository } from "../sales/repository";
+import { createMemoryGstRepository, createPostgresGstRepository, type GstRepository } from "../gst/repository";
+import { createMemoryYearEndRepository, createPostgresYearEndRepository, type YearEndRepository } from "../yearend/repository";
+import { createMemoryPayrollRepository, createPostgresPayrollRepository, type PayrollRepository } from "../payroll/repository";
+import { createMemoryFilingRepository, createPostgresFilingRepository, type FilingRepository } from "../filings/repository";
 
 export type PersistenceMode = "memory" | "postgres";
 
@@ -44,6 +60,20 @@ export type PersistenceContext = {
   headingRepository: HeadingRepository;
   templateRepository: TemplateRepository;
   moneyRepository: MoneyRepository;
+  ledgerStore: LedgerStore;
+  chartReader: ChartReader;
+  profileReader: ProfileReader;
+  allocationReader: AllocationReader;
+  allocationWriter: AllocationWriter;
+  profileRepository: ProfileRepository;
+  ledgerRepository: LedgerRepository;
+  purchasesRepository: PurchasesRepository;
+  bankRepository: BankRepository;
+  salesRepository: SalesRepository;
+  gstRepository: GstRepository;
+  yearEndRepository: YearEndRepository;
+  payrollRepository: PayrollRepository;
+  filingRepository: FilingRepository;
   storage: StorageAdapter;
   database?: Database;
   transaction?: <T>(operation: (tenancyRepository: OnboardingRepository) => Promise<T>) => Promise<T>;
@@ -99,6 +129,20 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
       headingRepository: resolveDefaultHeadingRepository(),
       templateRepository: resolveDefaultTemplateRepository(),
       moneyRepository: resolveDefaultMoneyRepository(),
+      ledgerStore: resolveDefaultLedgerStore(),
+      chartReader: createStandardChartReader(),
+      profileReader: createDefaultProfileReader(),
+      allocationReader: createAllocationReader(),
+      allocationWriter: createAllocationWriter(),
+      profileRepository: createMemoryProfileRepository(),
+      ledgerRepository: createMemoryLedgerRepository(),
+      purchasesRepository: createMemoryPurchasesRepository(),
+      bankRepository: createMemoryBankRepository(),
+      salesRepository: createMemorySalesRepository(),
+      gstRepository: createMemoryGstRepository(),
+      yearEndRepository: createMemoryYearEndRepository(),
+      payrollRepository: createMemoryPayrollRepository(),
+      filingRepository: createMemoryFilingRepository(),
       storage,
       close: async () => {},
     };
@@ -132,6 +176,20 @@ function postgresContext(database: Database, pool: Pool | undefined, storage: St
     headingRepository: createPostgresHeadingRepository(database),
     templateRepository: createPostgresTemplateRepository(database),
     moneyRepository: createPostgresMoneyRepository(database),
+    ledgerStore: createPostgresLedgerStore(database),
+    chartReader: createStandardChartReader(),
+    profileReader: createDefaultProfileReader(),
+    allocationReader: createAllocationReader(),
+    allocationWriter: createAllocationWriter(),
+    profileRepository: createPostgresProfileRepository(database),
+    ledgerRepository: createPostgresLedgerRepository(database),
+    purchasesRepository: createPostgresPurchasesRepository(database),
+    bankRepository: createPostgresBankRepository(database),
+    salesRepository: createPostgresSalesRepository(database),
+    gstRepository: createPostgresGstRepository(database),
+    yearEndRepository: createPostgresYearEndRepository(database),
+    payrollRepository: createPostgresPayrollRepository(database),
+    filingRepository: createPostgresFilingRepository(database),
     storage,
     database,
     transaction: async (operation) => {
