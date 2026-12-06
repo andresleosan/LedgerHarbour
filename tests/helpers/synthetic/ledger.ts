@@ -126,7 +126,7 @@ export async function ledgerHarness(mode: LedgerMode, kind: SyntheticKind = "S1"
       await context.invoiceRepository.create({
         id: id as InvoiceId,
         businessId: books.businessId,
-        documentId: `document-${id}`,
+        documentId: `document-${id}` as never,
         supplier: "Acme Ltd",
         invoiceNumber: `INV-${id}`,
         invoiceDate: date,

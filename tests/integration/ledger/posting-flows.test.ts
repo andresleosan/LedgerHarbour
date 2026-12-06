@@ -222,7 +222,7 @@ describe.each<LedgerMode>(["memory", "postgres"])("ledger postings from today's 
     const h = await ledgerHarness(mode);
     try {
       await createMovement(h.businessId, { accountId: h.bankAccountId, date: "2026-03-02", narrative: "Mop", headingId: h.headings.cleaning.id, amount: "-5.00" }, h.ownerId, h.moneyDeps);
-      const result = await trialBalance(h.businessId, { from: "2026-01-01", to: "2026-12-31" }, h.deps);
+      const result = await trialBalance(h.businessId, { from: "2026-01-01", to: "2026-12-31" }, h.ownerId, h.deps);
       expect(result.unmappedHeadings.map((heading) => heading.name)).toEqual(["Cleaning"]);
       expect(result.reduce((sum, row) => sum + row.closingPence, 0)).toBe(0);
       expect(result.reduce((sum, row) => sum + row.movementPence, 0)).toBe(0);
