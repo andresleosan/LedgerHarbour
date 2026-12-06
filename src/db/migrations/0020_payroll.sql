@@ -12,6 +12,13 @@ CREATE TABLE employees (
   payment_method text NOT NULL DEFAULT 'bank_transfer',
   itis_rate numeric(7,4),
   itis_notice_date date,
+  employment_type text NOT NULL DEFAULT 'employed',
+  exempt_id_encrypted text,
+  contract_type text NOT NULL DEFAULT 'full_time',
+  weekly_hours numeric(5,2),
+  registration_card text,
+  housing_status text,
+  uses_licensed_permission boolean NOT NULL DEFAULT false,
   is_director boolean NOT NULL DEFAULT false,
   shareholding_percent numeric(5,2) NOT NULL DEFAULT 0,
   start_date date,
@@ -23,6 +30,8 @@ CREATE TABLE employees (
   CONSTRAINT employees_name_check CHECK (char_length(full_name) BETWEEN 1 AND 200),
   CONSTRAINT employees_pay_basis_check CHECK (pay_basis IN ('salary', 'hourly')),
   CONSTRAINT employees_payment_method_check CHECK (payment_method IN ('bank_transfer', 'cash', 'cheque')),
+  CONSTRAINT employees_employment_type_check CHECK (employment_type IN ('employed', 'subcontractor', 'exempt_subcontractor')),
+  CONSTRAINT employees_contract_type_check CHECK (contract_type IN ('full_time', 'part_time', 'zero_hours')),
   CONSTRAINT employees_itis_rate_check CHECK (itis_rate IS NULL OR (itis_rate >= 0 AND itis_rate <= 1)),
   CONSTRAINT employees_shareholding_check CHECK (shareholding_percent BETWEEN 0 AND 100),
   CONSTRAINT employees_dates_check CHECK (end_date IS NULL OR start_date IS NULL OR end_date >= start_date)
@@ -34,6 +43,7 @@ CREATE TABLE pay_runs (
   period text NOT NULL,
   run_date date NOT NULL,
   source text NOT NULL DEFAULT 'calculated',
+  import_checksum text,
   status text NOT NULL DEFAULT 'draft',
   gross_total numeric(14,2) NOT NULL DEFAULT 0,
   itis_total numeric(14,2) NOT NULL DEFAULT 0,
@@ -52,6 +62,7 @@ CREATE TABLE pay_runs (
   CONSTRAINT pay_runs_status_check CHECK (status IN ('draft', 'posted', 'void'))
 );
 CREATE INDEX pay_runs_business_period_idx ON pay_runs (business_id, period);
+CREATE UNIQUE INDEX pay_runs_business_import_checksum_unique ON pay_runs (business_id, import_checksum) WHERE import_checksum IS NOT NULL;
 
 CREATE TABLE pay_lines (
   id text PRIMARY KEY,
@@ -64,6 +75,9 @@ CREATE TABLE pay_lines (
   primary_contribution numeric(14,2) NOT NULL DEFAULT 0,
   secondary_contribution numeric(14,2) NOT NULL DEFAULT 0,
   net numeric(14,2) NOT NULL,
+  itis_rate numeric(7,4),
+  social_security_pay numeric(14,2) NOT NULL DEFAULT 0,
+  contribution_class text NOT NULL DEFAULT 'class_1',
   warnings jsonb NOT NULL DEFAULT '[]'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT pay_lines_run_employee_unique UNIQUE (pay_run_id, employee_id),
@@ -71,6 +85,7 @@ CREATE TABLE pay_lines (
     REFERENCES pay_runs (business_id, id),
   CONSTRAINT pay_lines_employee_fk FOREIGN KEY (business_id, employee_id)
     REFERENCES employees (business_id, id),
+  CONSTRAINT pay_lines_contribution_class_check CHECK (contribution_class IN ('class_1', 'class_2')),
   CONSTRAINT pay_lines_amounts_check CHECK (gross >= 0 AND itis >= 0 AND primary_contribution >= 0 AND secondary_contribution >= 0)
 );
 

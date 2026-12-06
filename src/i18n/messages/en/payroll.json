@@ -1,1 +1,100 @@
-{}
+{
+  "nav": {
+    "payroll": "Staff pay"
+  },
+  "brand": "LedgerHarbour",
+  "eyebrow": "Staff pay",
+  "title": "Staff pay",
+  "description": "Work out each person's pay, tax and social security, keep the records and prepare the monthly return. This page never pays anyone: you pay your staff and the authorities yourself, then match the payments to your bank lines.",
+  "loadError": "Staff pay could not be loaded. Try again.",
+  "forbidden": "You do not have access to staff pay.",
+  "saveError": "That could not be saved. Check the details and try again.",
+  "lockedError": "That month is closed. Open it again before posting a pay run.",
+  "blockedError": "Some employees have no tax or social security number.",
+  "employees": {
+    "title": "Employees",
+    "empty": "No employees yet.",
+    "add": "Add an employee",
+    "save": "Save employee",
+    "name": "Full name",
+    "tin": "Tax identification number (TIN)",
+    "ssn": "Social security number",
+    "basis": "Paid by",
+    "salary": "Monthly salary",
+    "hourly": "Hourly rate",
+    "amount": "Amount (pounds)",
+    "rate": "Income tax rate (%) on the rate notice",
+    "noticeDate": "Rate notice date",
+    "director": "Owner-director",
+    "shareholding": "Shareholding (%)",
+    "method": "Payment method",
+    "contract": "Contract",
+    "identifiersMissing": "Numbers missing",
+    "identifiersOk": "Numbers on file",
+    "noNotice": "No rate notice: the standard rate is used",
+    "keepStored": "Leave empty to keep the number on file"
+  },
+  "basis": {
+    "salary": "Salary",
+    "hourly": "Hourly"
+  },
+  "methods": {
+    "bank_transfer": "Bank transfer",
+    "cash": "Cash",
+    "cheque": "Cheque"
+  },
+  "contracts": {
+    "full_time": "Full time",
+    "part_time": "Part time",
+    "zero_hours": "Zero hours"
+  },
+  "runs": {
+    "title": "Pay runs",
+    "empty": "No pay runs yet.",
+    "new": "New pay run",
+    "period": "Month",
+    "payDate": "Pay date",
+    "hours": "Hours",
+    "create": "Calculate",
+    "gross": "Pay before deductions",
+    "tax": "Income tax",
+    "contributions": "Your staff's social security",
+    "employer": "Your social security",
+    "net": "Pay to staff",
+    "status": "Status",
+    "post": "Add to my books",
+    "void": "Cancel this run",
+    "payslip": "Payslip (PDF)",
+    "imported": "Imported",
+    "calculated": "Calculated",
+    "draft": "Not yet in your books",
+    "posted": "In your books",
+    "voidStatus": "Cancelled",
+    "include": "Include"
+  },
+  "warnings": {
+    "no_rate_notice": "No rate notice: the standard rate was used.",
+    "rate_notice_old": "The rate notice is from an earlier year.",
+    "below_minimum_wage": "The hourly rate is below the minimum wage.",
+    "below_minimum_earnings": "Earnings are below the social security minimum: no contributions.",
+    "director_class_2": "Owner-director: no employee social security is calculated."
+  },
+  "import": {
+    "title": "Already run payroll somewhere else?",
+    "description": "Paste the monthly summary with the columns employee, gross, itis, primary, secondary and net, in pounds. The app adds it to your books as it is and calculates nothing.",
+    "csv": "Monthly summary (CSV)",
+    "submit": "Add the summary",
+    "done": "The summary is in your books."
+  },
+  "return": {
+    "title": "Monthly employer return",
+    "description": "The details to type into the online return, one row per employee, due 15 days after the end of the month. The XML upload will follow once Revenue Jersey has accepted a real file.",
+    "month": "Month",
+    "show": "Show the rows",
+    "empty": "No pay was posted for that month.",
+    "maskedNote": "Numbers are hidden for your role. The owner sees them in full."
+  },
+  "payments": {
+    "note": "Pay your staff and the two monthly payments from your own bank. This page never moves money."
+  }
+}
