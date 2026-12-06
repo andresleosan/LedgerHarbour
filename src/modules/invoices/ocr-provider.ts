@@ -1,3 +1,5 @@
+import type { ReadLine } from "../purchases/lines";
+
 export const OCR_FIELD_NAMES = [
   "supplier",
   "invoiceNumber",
@@ -41,6 +43,10 @@ export interface OcrInput {
 export interface OcrResult {
   fields: OcrExtractedFields;
   confidence: OcrConfidenceData;
+  /** Lines read from the document (AUT-1). Optional: a provider that cannot read lines leaves it out. */
+  lines?: ReadLine[];
+  /** The supplier's GST number as printed, with its own confidence and the place it was read from. */
+  supplierGstNumber?: { value: string | null; confidence: number; place?: { page: number; box?: [number, number, number, number] } };
 }
 
 export interface OcrProvider {

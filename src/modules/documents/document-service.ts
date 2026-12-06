@@ -57,6 +57,10 @@ export function asDocumentError(error: unknown): DocumentError | null {
   return null;
 }
 
+/** A stored paper that is not a purchase invoice (EVI-5). It is kept with a type and a year and never read. */
+export const OTHER_DOCUMENT_TYPES = ["loan", "asset_purchase", "licence", "payroll", "prior_accounts", "other"] as const;
+export type OtherDocumentType = (typeof OTHER_DOCUMENT_TYPES)[number];
+
 export interface Document {
   id: string;
   businessId: BusinessId;
@@ -68,6 +72,9 @@ export interface Document {
   checksum: string;
   status: "uploaded" | "processing" | "needs_review" | "approved" | "failed";
   createdAt: string;
+  /** Absent on a purchase document. */
+  documentType?: OtherDocumentType;
+  documentYear?: number;
 }
 
 export interface SafeDocumentDto extends Omit<Document, "privateObjectKey"> {}
@@ -75,6 +82,8 @@ export interface SafeDocumentDto extends Omit<Document, "privateObjectKey"> {}
 export interface CreateDocumentInput {
   businessId: BusinessId;
   upload: ValidatedUpload;
+  /** Marks the upload as another kind of paper (loan agreement, licence…) that is stored and not read. */
+  other?: { type: OtherDocumentType; year: number };
 }
 
 export type ReplacementUpload = Pick<Document, "privateObjectKey" | "originalFileName" | "originalMimeType" | "originalSizeBytes">;
@@ -271,6 +280,7 @@ export async function createDocument(
         checksum: input.upload.checksum,
         status: "uploaded",
         createdAt: new Date().toISOString(),
+        ...(input.other ? { documentType: input.other.type, documentYear: input.other.year } : {}),
       };
       storedObjectKey = document.privateObjectKey;
       try {

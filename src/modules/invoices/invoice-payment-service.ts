@@ -21,6 +21,7 @@ import {
   type InvoiceTransactionDependencies,
   type PaymentStatus,
 } from "./invoice-service";
+import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { resolveInvoiceCodingRepository } from "./invoice-coding-repository";
 import type { InvoiceId } from "./ocr-provider";
@@ -84,12 +85,26 @@ async function changeApproved(
   if (current.voidedAt && !options.allowVoided) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
   if (current.voidedAt) return current;
   // `change` saves with updateIfUnchanged, so a concurrent change since this read is a conflict.
-  const inTransaction = (transactionTenancy: OnboardingRepository) => change(current, resolved, transactionTenancy, actorId);
+  // The PostgreSQL tenancy transaction rewrites errors it does not know, so a refused period is kept aside and rethrown as it was.
+  let refusal: LedgerError | undefined;
+  const inTransaction = async (transactionTenancy: OnboardingRepository) => {
+    try {
+      return await change(current, resolved, transactionTenancy, actorId);
+    } catch (error) {
+      if (error instanceof LedgerError) refusal = error;
+      throw error;
+    }
+  };
   // Money first, then invoice and tenancy: the lock order of the money service.
-  const saved = await resolved.money.transaction(() => {
-    if (resolved.transaction) return resolved.transaction(inTransaction);
-    return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(inTransaction));
-  });
+  let saved: Invoice;
+  try {
+    saved = await resolved.money.transaction(() => {
+      if (resolved.transaction) return resolved.transaction(inTransaction);
+      return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(inTransaction));
+    });
+  } catch (error) {
+    throw refusal ?? error;
+  }
   // After the save, outside every transaction: handlers may read the repositories again.
   if (options.emits) await emit({ kind: options.emits, businessId: saved.businessId, invoiceId: saved.id }, actorId, { tenancy: resolved.tenancyRepository });
   return saved;

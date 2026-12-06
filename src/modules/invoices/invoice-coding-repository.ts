@@ -26,6 +26,17 @@ export interface InvoiceCodingRepository {
   findSupplierHeadingId(businessId: BusinessId, supplier: string, excludeInvoiceId: InvoiceId): Promise<string | null>;
 }
 
+/** A copy of a line that omits the GST fields while they are unset, so a line without GST keeps its plain shape. */
+export function copyCodingLine(line: InvoiceCodingLine): InvoiceCodingLine {
+  return {
+    headingId: line.headingId,
+    amount: line.amount,
+    ...(line.gstTreatment === undefined ? {} : { gstTreatment: line.gstTreatment }),
+    ...(line.gstAmount === undefined ? {} : { gstAmount: line.gstAmount }),
+    ...(line.isAsset ? { isAsset: true } : {}),
+  };
+}
+
 /** Trimmed, case-insensitive supplier name; null when there is nothing to match on. */
 export function supplierKey(supplier: string | null): string | null {
   const key = supplier?.trim().toLowerCase() ?? "";
@@ -60,15 +71,15 @@ class MemoryInvoiceCodingRepository implements InvoiceCodingRepository {
 
   async list(businessId: BusinessId, invoiceId: InvoiceId): Promise<InvoiceCodingLine[]> {
     const stored = this.codings.get(invoiceId);
-    return stored?.businessId === businessId ? stored.lines.map((line) => ({ ...line })) : [];
+    return stored?.businessId === businessId ? stored.lines.map(copyCodingLine) : [];
   }
 
   async replace(businessId: BusinessId, invoiceId: InvoiceId, lines: readonly InvoiceCodingLine[]): Promise<InvoiceCodingLine[]> {
     const stored = this.codings.get(invoiceId);
     if (stored && stored.businessId !== businessId) throw new Error("Invoice coding belongs to another business.");
     if (lines.length === 0) this.codings.delete(invoiceId);
-    else this.codings.set(invoiceId, { businessId, lines: lines.map((line) => ({ headingId: line.headingId, amount: line.amount })) });
-    return lines.map((line) => ({ headingId: line.headingId, amount: line.amount }));
+    else this.codings.set(invoiceId, { businessId, lines: lines.map(copyCodingLine) });
+    return lines.map(copyCodingLine);
   }
 
   async findSupplierHeadingId(businessId: BusinessId, supplier: string, excludeInvoiceId: InvoiceId): Promise<string | null> {

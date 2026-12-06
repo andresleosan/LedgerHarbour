@@ -8,7 +8,8 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 
 type SafeDocument = { id: string; originalFileName: string; status: string };
 type UploadState = "queued" | "uploading" | "reading" | "done" | "failed";
-type UploadItem = { key: number; file: File; previewUrl: string | null; state: UploadState; documentId?: string; invoiceId?: string; errorCode?: string };
+type UploadItem = { key: number; file: File; previewUrl: string | null; state: UploadState; documentId?: string; invoiceId?: string; errorCode?: string; other?: { type: string; year: string } };
+const OTHER_TYPES = ["loan", "asset_purchase", "licence", "payroll", "prior_accounts", "other"] as const;
 
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_FILES = ".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,application/pdf,image/jpeg,image/png,image/heic,image/tiff";
@@ -55,7 +56,10 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
   const previewUrlsRef = useRef<string[]>([]);
   const [items, setItems] = useState<UploadItem[]>([]);
   const [brokenPreviews, setBrokenPreviews] = useState<Set<number>>(new Set());
+  const [paperType, setPaperType] = useState("invoice");
+  const [paperYear, setPaperYear] = useState(() => String(new Date().getFullYear()));
   const copy = messages[locale].documents;
+  const purchasesCopy = messages[locale].purchases.upload;
 
   useEffect(() => {
     const previewUrls = previewUrlsRef.current;
@@ -67,15 +71,19 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
   };
 
   // ponytail: stepwise states only; send the upload with XMLHttpRequest and upload.onprogress for byte progress.
-  const run = async ({ key, file }: UploadItem) => {
+  const run = async ({ key, file, other }: UploadItem) => {
     if (file.size > MAX_FILE_BYTES) { update(key, { state: "failed", errorCode: "DOCUMENT_TOO_LARGE" }); return; }
+    if (other && !/^\d{4}$/.test(other.year)) { update(key, { state: "failed", errorCode: "INVALID_UPLOAD_METADATA" }); return; }
     update(key, { state: "uploading" });
     try {
       const form = new FormData();
       form.set("file", file);
+      if (other) { form.set("documentType", other.type); form.set("documentYear", other.year); }
       const uploaded = await fetch(`/api/businesses/${businessId}/documents`, { method: "POST", body: form });
       if (!uploaded.ok) { update(key, { state: "failed", errorCode: await errorCodeOf(uploaded, "UPLOAD_FAILED") }); return; }
       const document = await uploaded.json() as SafeDocument;
+      // Other papers are only filed: nothing reads them, so there is no processing step.
+      if (other) { update(key, { state: "done", documentId: document.id }); return; }
       update(key, { state: "reading", documentId: document.id });
       const processed = await fetch(`/api/documents/${document.id}/process`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       if (!processed.ok) {
@@ -97,7 +105,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
     const added = Array.from(input.files ?? []).map((file): UploadItem => {
       const previewUrl = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
       if (previewUrl) previewUrlsRef.current.push(previewUrl);
-      return { key: nextKeyRef.current++, file, previewUrl, state: "queued" };
+      return { key: nextKeyRef.current++, file, previewUrl, state: "queued", ...(paperType === "invoice" ? {} : { other: { type: paperType, year: paperYear.trim() } }) };
     });
     input.value = "";
     setItems((current) => [...current, ...added]);
@@ -114,7 +122,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
     if (item.state === "queued") return copy.queued;
     if (item.state === "uploading") return copy.uploading;
     if (item.state === "reading") return copy.reading;
-    return copy.done;
+    return item.other ? purchasesCopy.stored : copy.done;
   };
 
   return (
@@ -125,6 +133,22 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
           <p className="page-eyebrow">{copy.eyebrow}</p>
           <h1 className="page-title" id="upload-title">{copy.title}</h1>
           <p className="page-description">{copy.description}</p>
+          <div className="review-field">
+            <label htmlFor="paper-type">{purchasesCopy.typeLabel}</label>
+            <select id="paper-type" className="page-input" value={paperType} onChange={(event) => setPaperType(event.target.value)} aria-describedby={paperType === "invoice" ? undefined : "paper-type-hint"}>
+              <option value="invoice">{purchasesCopy.types.invoice}</option>
+              {OTHER_TYPES.map((type) => <option key={type} value={type}>{purchasesCopy.types[type]}</option>)}
+            </select>
+          </div>
+          {paperType !== "invoice" && (
+            <>
+              <p id="paper-type-hint" className="coding-hint">{purchasesCopy.typeHint}</p>
+              <div className="review-field">
+                <label htmlFor="paper-year">{purchasesCopy.yearLabel}</label>
+                <input id="paper-year" className="page-input" inputMode="numeric" maxLength={4} value={paperYear} onChange={(event) => setPaperYear(event.target.value)} />
+              </div>
+            </>
+          )}
           <div className="upload-drop">
             <input ref={cameraInputRef} hidden aria-label={copy.cameraLabel} type="file" accept="image/*" capture="environment" onChange={(event) => addFiles(event.currentTarget)} />
             <input ref={filesInputRef} hidden aria-label={copy.fileLabel} type="file" multiple accept={ACCEPTED_FILES} onChange={(event) => addFiles(event.currentTarget)} />
@@ -148,7 +172,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
                     {item.documentId && (
                       <p className="upload-links">
                         <Link href={`/api/documents/${item.documentId}/download`}>{copy.download.replace("{name}", item.file.name)}</Link>
-                        {item.state === "done" && <Link href={hrefFor(`/business/${businessId}/invoices${item.invoiceId ? `/${item.invoiceId}` : ""}`)}>{copy.reviewLink}</Link>}
+                        {item.state === "done" && !item.other && <Link href={hrefFor(`/business/${businessId}/invoices${item.invoiceId ? `/${item.invoiceId}` : ""}`)}>{copy.reviewLink}</Link>}
                       </p>
                     )}
                   </div>

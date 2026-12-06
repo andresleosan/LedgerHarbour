@@ -6,10 +6,12 @@ import { use, useEffect, useState } from "react";
 import { messages } from "@/i18n/config";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 import { formatPence, parsePounds } from "@/modules/accounting/money";
+import type { GstTreatment } from "@/modules/gst/contract";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 type Invoice = Record<string, string | null> & { id: string; reviewState: string; confidenceData: Record<string, number> };
-type CodingLine = { headingId: string; amount: string };
+type CodingLine = { headingId: string; amount: string; gstTreatment?: GstTreatment; gstAmount?: string; isAsset?: boolean };
+type ApprovalReason = keyof typeof messages.en.purchases.gst.reasons;
 type ReviewPayload = { invoice: Invoice; coding: CodingLine[]; suggestedHeadingId: string | null; kind: Kind; document: { originalFileName: string; originalMimeType: string }; documentDownloadUrl: string; error?: { code?: string } };
 type Kind = "invoice" | "credit_note";
 type MoneyAccount = { id: string; name: string; kind: "bank" | "cash"; isActive: boolean };
@@ -53,6 +55,16 @@ function codingMessageFor(code: string | undefined, copy: Copy): string | null {
   return null;
 }
 
+/** Plain words for a GST approval error, shown next to the code control; null for any other error. */
+function gstMessageFor(code: string | undefined, gstCopy: typeof messages.en.purchases.gst): string | null {
+  return code !== undefined && code in gstCopy.errors ? gstCopy.errors[code as keyof typeof gstCopy.errors] : null;
+}
+
+/** What a stored coding line carries beyond its code and amount; empty when the owner chose nothing. */
+function gstExtras(line: CodingLine): Partial<CodingLine> {
+  return { ...(line.gstTreatment ? { gstTreatment: line.gstTreatment } : {}), ...(line.gstAmount ? { gstAmount: line.gstAmount } : {}), ...(line.isAsset ? { isAsset: true } : {}) };
+}
+
 function penceOf(text: string | undefined): number | null {
   try {
     return parsePounds((text ?? "").trim());
@@ -86,7 +98,10 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
   const [paidOn, setPaidOn] = useState("");
   const [amount, setAmount] = useState("");
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [reasons, setReasons] = useState<ApprovalReason[]>([]);
+  const [reasonsVersion, setReasonsVersion] = useState(0);
   const copy = messages[locale].invoices;
+  const gstCopy = messages[locale].purchases.gst;
   const groupLabels = messages[locale].workbookSettings.groups;
 
   useEffect(() => {
@@ -125,6 +140,17 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
     return () => { active = false; };
   }, [invoiceId, businessId]);
 
+  // What still blocks approval; re-read after every save. A failed read just shows no list: approving still checks it.
+  useEffect(() => {
+    let active = true;
+    void fetch(`/api/invoices/${invoiceId}/lines`).then(async (response) => {
+      if (!response.ok) return;
+      const result = await response.json() as { reasons?: ApprovalReason[] };
+      if (active) setReasons(result.reasons ?? []);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [invoiceId, reasonsVersion]);
+
   const totalPence = penceOf(values.total);
   const leftPence = totalPence === null ? null : lines.reduce((left, line) => left - (penceOf(line.amount) ?? 0), totalPence);
 
@@ -134,17 +160,18 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
     if (!split) {
       const headingId = lines[0]?.headingId ?? "";
       if (!headingId) return [];
-      return totalPence !== null && totalPence > 0 ? [{ headingId, amount: formatPence(totalPence) }] : undefined;
+      return totalPence !== null && totalPence > 0 ? [{ headingId, amount: formatPence(totalPence), ...gstExtras(lines[0]) }] : undefined;
     }
     if (lines.some((line) => !line.headingId || penceOf(line.amount) === null)) { setCodingError(copy.codingInvalid); return null; }
     if (leftPence !== 0) { setCodingError(copy.codingLeftError); return null; }
-    return lines.map((line) => ({ headingId: line.headingId, amount: formatPence(penceOf(line.amount)!) }));
+    return lines.map((line) => ({ headingId: line.headingId, amount: formatPence(penceOf(line.amount)!), ...gstExtras(line) }));
   };
 
   const showFailure = (code: string | undefined) => {
     const codingMessage = codingMessageFor(code, copy);
     const paymentMessage = paymentMessageFor(code, copy);
-    if (codingMessage) setCodingError(codingMessage); else if (paymentMessage) setPaymentError(paymentMessage); else setError(messageForError(code, copy));
+    const gstMessage = gstMessageFor(code, gstCopy);
+    if (codingMessage) setCodingError(codingMessage); else if (gstMessage) setCodingError(gstMessage); else if (paymentMessage) setPaymentError(paymentMessage); else setError(messageForError(code, copy));
   };
 
   const save = async () => {
@@ -159,6 +186,7 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
       setPayload((current) => current && { ...current, invoice: result });
       if (coding !== undefined) setSuggested(false);
       setStatus(copy.saved);
+      setReasonsVersion((version) => version + 1);
     } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(false); }
   };
 
@@ -220,7 +248,7 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
     setLines((current) => current.map((line, at) => at === index ? { ...line, ...change } : line));
     if (change.headingId !== undefined) setSuggested(false);
   };
-  const startSplit = () => { setSplit(true); setLines((current) => [{ headingId: current[0]?.headingId ?? "", amount: "" }, { headingId: "", amount: "" }]); };
+  const startSplit = () => { setSplit(true); setLines((current) => [{ headingId: current[0]?.headingId ?? "", amount: "", ...(current[0]?.gstTreatment ? { gstTreatment: current[0].gstTreatment } : {}) }, { headingId: "", amount: "" }]); };
   const removeLine = (index: number) => {
     const next = lines.filter((_, at) => at !== index);
     setLines(next);
@@ -291,6 +319,16 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
     </div>
   );
 
+  const treatmentSelect = (line: CodingLine, index: number) => (
+    <div className="review-field">
+      <label htmlFor={`coding-treatment-${index}`}>{gstCopy.treatmentLabel}</label>
+      <select id={`coding-treatment-${index}`} className="page-input" value={line.gstTreatment ?? ""} onChange={(event) => changeLine(index, { gstTreatment: event.target.value === "" ? undefined : event.target.value as GstTreatment })} disabled={approved}>
+        <option value="">{gstCopy.chooseTreatment}</option>
+        {(Object.keys(gstCopy.treatments) as GstTreatment[]).map((treatment) => <option key={treatment} value={treatment}>{gstCopy.treatments[treatment]}</option>)}
+      </select>
+    </div>
+  );
+
   const labels: Record<string, string> = { supplier: copy.supplier, invoiceNumber: copy.invoiceNumber, invoiceDate: copy.invoiceDate, dueDate: copy.dueDate, subtotal: copy.subtotal, taxAmount: copy.taxAmount, total: copy.total, currencyReference: copy.currency, notes: copy.notes };
   return (
     <main className="operational-page review-page">
@@ -314,6 +352,7 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
                 ) : !split ? (
                   <>
                     {codeSelect(lines[0], 0, copy.code)}
+                    {treatmentSelect(lines[0], 0)}
                     {suggested && <p className="coding-hint">{copy.codeSuggested}</p>}
                     {!approved && <button className="tertiary-button" type="button" onClick={startSplit}>{copy.splitCoding}</button>}
                   </>
@@ -322,6 +361,7 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
                     {lines.map((line, index) => (
                       <div className="coding-line" key={index}>
                         {codeSelect(line, index, fill(copy.codeLine, { n: index + 1 }))}
+                        {treatmentSelect(line, index)}
                         <div className="review-field">
                           <label htmlFor={`coding-amount-${index}`}>{fill(copy.amountLine, { n: index + 1 })}</label>
                           <input id={`coding-amount-${index}`} className="page-input" inputMode="decimal" value={line.amount} onChange={(event) => changeLine(index, { amount: event.target.value })} disabled={approved} />
@@ -350,7 +390,12 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
               </section>
             )}
             {payload && !approved && paymentStep === "approve" && paymentQuestion}
-          </div><div className="review-actions"><button className="primary-button" type="button" disabled={busy || approved} onClick={() => void save()}>{busy ? copy.saving : copy.save}</button><button className="secondary-button" type="button" disabled={busy || approved || paymentStep !== null} onClick={() => openPayment("approve", "")}>{copy.approve}</button></div></section>
+          </div>{!approved && reasons.length > 0 && (
+            <div className="review-coding" role="status" aria-live="polite">
+              <p className="coding-hint">{gstCopy.reasonsTitle}</p>
+              <ul>{reasons.map((reason) => <li className="coding-hint" key={reason}>{gstCopy.reasons[reason] ?? reason}</li>)}</ul>
+            </div>
+          )}<div className="review-actions"><button className="primary-button" type="button" disabled={busy || approved} onClick={() => void save()}>{busy ? copy.saving : copy.save}</button><button className="secondary-button" type="button" disabled={busy || approved || paymentStep !== null} onClick={() => openPayment("approve", "")}>{copy.approve}</button></div></section>
         </div>
       </div>
     </main>
