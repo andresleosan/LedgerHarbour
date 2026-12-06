@@ -171,6 +171,33 @@ describe.each<LedgerMode>(["memory", "postgres"])("ledger postings from today's 
     }
   }, 120_000);
 
+  it("posts a loan repayment from its stored split: capital to loans, interest to loan interest, and a removed allocation goes back to suspense", async () => {
+    const h = await ledgerHarness(mode);
+    try {
+      const repayment = await h.context.moneyRepository.createMovement({
+        id: crypto.randomUUID(), businessId: h.businessId, financialYearId: h.yearId, moneyAccountId: h.bankAccountId, movementDate: "2026-04-01", narrative: "Loan repayment", headingId: null,
+        amount: "-80.00", origin: "statement", kind: "loan_repayment", sourceInvoiceId: null, sourceRef: "ref-loan", transferGroupId: null, deletedAt: null, createdBy: h.ownerId, createdAt: "2026-04-01T00:00:00.000Z", updatedAt: "2026-04-01T00:00:00.000Z",
+      });
+      let split = [{ account: "loans", amountPence: -7000 }, { account: "expense.loan_interest", amountPence: -1000 }];
+      h.deps.allocations = {
+        forItem: async () => [],
+        forMovement: async (_business, movementId) => split.map((part, index) => ({ id: `l${index}`, movementId, source: "loan", itemId: "loan-1", account: part.account, amountPence: part.amountPence, date: "2026-04-01" })),
+      };
+      await handleLedgerEvent(h.deps, { kind: "movement_allocated", businessId: h.businessId, movementId: repayment.id });
+      expect(await balance(h, "loans")).toBe(7000);
+      expect(await balance(h, "expense.loan_interest")).toBe(1000);
+      expect(await balance(h, bankAccountKey(h.bankAccountId))).toBe(-8000);
+
+      split = [{ account: "loans", amountPence: -7000 }, { account: "expense.loan_interest", amountPence: 0 }];
+      await handleLedgerEvent(h.deps, { kind: "movement_allocated", businessId: h.businessId, movementId: repayment.id });
+      expect(await balance(h, "expense.loan_interest")).toBe(0);
+      expect(await balance(h, "suspense")).toBe(1000);
+      expect(await balance(h, bankAccountKey(h.bankAccountId))).toBe(-8000);
+    } finally {
+      await h.close();
+    }
+  }, 120_000);
+
   it("carries the opening balance of the first year into the bank account so the two agree, and the close check says when they do not", async () => {
     const h = await ledgerHarness(mode);
     try {
