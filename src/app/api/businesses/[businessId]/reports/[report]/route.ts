@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 
-import { identityRequired } from "../../../../../../../modules/accounting/money-route-support";
-import { getCurrentIdentity } from "../../../../../../../modules/auth/session";
-import { exportReport, readReport } from "../../../../../../../modules/reports/report-service";
-import { reportErrorResponse, reportRouteDependencies } from "../../../../../../../modules/reports/route-support";
-import type { BusinessId } from "../../../../../../../modules/tenancy/types";
+import { identityRequired } from "../../../../../../modules/accounting/money-route-support";
+import { getCurrentIdentity } from "../../../../../../modules/auth/session";
+import { exportReport, readReport } from "../../../../../../modules/reports/report-service";
+import { reportErrorResponse, reportRouteDependencies } from "../../../../../../modules/reports/route-support";
+import type { BusinessId } from "../../../../../../modules/tenancy/types";
 
 type RouteContext = { params: Promise<{ businessId: string; report: string }> };
 
