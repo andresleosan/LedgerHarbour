@@ -50,9 +50,9 @@ export interface ScanResult extends GstReturn {
 /** `value` times `numerator` over `denominator`, rounded half away from zero, exact for any safe integers. */
 export function roundedShare(value: number, numerator: number, denominator: number): number {
   if (denominator === 0) return 0;
-  const sign = value < 0 ? -1n : 1n;
-  const scaled = (BigInt(Math.abs(value)) * BigInt(numerator) * 2n + BigInt(denominator)) / (BigInt(denominator) * 2n);
-  return Number(sign * scaled);
+  const two = BigInt(2);
+  const scaled = (BigInt(Math.abs(value)) * BigInt(numerator) * two + BigInt(denominator)) / (BigInt(denominator) * two);
+  return value < 0 ? -Number(scaled) : Number(scaled);
 }
 
 const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
