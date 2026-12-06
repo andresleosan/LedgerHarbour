@@ -1,1 +1,67 @@
-{}
+{
+  "contacts": {
+    "back": "Proveedores",
+    "eyebrow": "A quién le compras",
+    "title": "Proveedores",
+    "description": "Los negocios y personas a los que les compras. Su número de GST y el tratamiento de GST habitual se recuerdan para la próxima factura.",
+    "empty": "Todavía no hay proveedores. Aparecen aquí cuando apruebas una factura.",
+    "loadError": "No se pudieron cargar los proveedores. Inténtalo de nuevo en un momento.",
+    "gstNumber": "Número de GST: {value}",
+    "noGstNumber": "Aún sin número de GST",
+    "defaultTreatment": "Tratamiento de GST habitual: {value}",
+    "noDefaultTreatment": "Aún sin tratamiento de GST habitual",
+    "mergeTitle": "¿Mismo proveedor con dos nombres?",
+    "mergeHelp": "Elige el duplicado y el proveedor que quieres conservar. Sus facturas pasan al que conservas y el duplicado desaparece de esta lista.",
+    "mergeFrom": "Unir este proveedor",
+    "mergeInto": "Con este otro",
+    "mergeChoose": "Elige un proveedor",
+    "mergeButton": "Unir proveedores",
+    "merging": "Uniendo...",
+    "merged": "Proveedores unidos.",
+    "mergeNeedTwo": "Elige dos proveedores distintos.",
+    "mergeFailed": "No se pudieron unir esos proveedores.",
+    "mergeNotFound": "Uno de esos proveedores ya no existe. Actualiza la página e inténtalo de nuevo.",
+    "mergeAccess": "No tienes permiso para unir proveedores.",
+    "mergeNetwork": "Falló la conexión. Inténtalo de nuevo."
+  },
+  "gst": {
+    "treatmentLabel": "Tratamiento de GST",
+    "chooseTreatment": "Elige un tratamiento de GST",
+    "treatments": {
+      "standard": "Tarifa estándar (con GST)",
+      "zero_rated": "Tarifa cero (GST al 0%)",
+      "exempt": "Exento de GST",
+      "outside_scope": "Fuera del ámbito del GST",
+      "import_goods": "Bienes importados del extranjero",
+      "reverse_charge_services": "Servicios del extranjero (inversión del sujeto pasivo)",
+      "ise_supply": "De una entidad de servicios internacionales",
+      "unregistered_supplier": "El proveedor no está registrado en el GST"
+    },
+    "reasonsTitle": "Antes de poder aprobar esta factura:",
+    "reasons": {
+      "lines_total_mismatch": "Los importes de las líneas no suman el total de la factura.",
+      "gst_treatment_missing": "Elige un tratamiento de GST para cada línea.",
+      "supplier_gst_number_missing": "Añade el número de GST del proveedor en la página de Proveedores, o elige otro tratamiento de GST."
+    },
+    "errors": {
+      "LINES_TOTAL_MISMATCH": "Los importes de las líneas no suman el total de la factura. Corrígelas e inténtalo de nuevo.",
+      "GST_TREATMENT_REQUIRED": "Elige un tratamiento de GST para cada línea antes de aprobar.",
+      "INPUT_GST_EVIDENCE_MISSING": "El GST de una compra solo se puede recuperar si consta el número de GST del proveedor. Añádelo en la página de Proveedores, o elige otro tratamiento de GST."
+    }
+  },
+  "upload": {
+    "typeLabel": "¿Qué es este documento?",
+    "types": {
+      "invoice": "Una factura de compra o un recibo",
+      "loan": "Un contrato de préstamo",
+      "asset_purchase": "Documentos de compra de un activo",
+      "licence": "Una licencia del negocio",
+      "payroll": "Documentos de nóminas",
+      "prior_accounts": "Cuentas de un año anterior",
+      "other": "Otra cosa"
+    },
+    "typeHint": "Todo lo que no sea una factura o un recibo se archiva de forma segura y se guarda para tus registros. No se lee ni se convierte en factura.",
+    "yearLabel": "¿De qué año es?",
+    "stored": "Archivado. Se guarda con tus registros y no se ha leído."
+  }
+}

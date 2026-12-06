@@ -1,1 +1,67 @@
-{}
+{
+  "contacts": {
+    "back": "Suppliers",
+    "eyebrow": "Who you buy from",
+    "title": "Suppliers",
+    "description": "The businesses and people you buy from. Their GST number and usual GST treatment are remembered for the next invoice.",
+    "empty": "No suppliers yet. They appear here once you approve an invoice.",
+    "loadError": "The suppliers could not be loaded. Try again in a moment.",
+    "gstNumber": "GST number: {value}",
+    "noGstNumber": "No GST number yet",
+    "defaultTreatment": "Usual GST treatment: {value}",
+    "noDefaultTreatment": "No usual GST treatment yet",
+    "mergeTitle": "Same supplier, two names?",
+    "mergeHelp": "Pick the duplicate and the supplier to keep. Their invoices are moved to the one you keep, and the duplicate disappears from this list.",
+    "mergeFrom": "Merge this supplier",
+    "mergeInto": "Into this one",
+    "mergeChoose": "Choose a supplier",
+    "mergeButton": "Merge suppliers",
+    "merging": "Merging...",
+    "merged": "Suppliers merged.",
+    "mergeNeedTwo": "Choose two different suppliers.",
+    "mergeFailed": "Those suppliers could not be merged.",
+    "mergeNotFound": "One of those suppliers no longer exists. Refresh the page and try again.",
+    "mergeAccess": "You do not have permission to merge suppliers.",
+    "mergeNetwork": "The connection failed. Try again."
+  },
+  "gst": {
+    "treatmentLabel": "GST treatment",
+    "chooseTreatment": "Choose a GST treatment",
+    "treatments": {
+      "standard": "Standard rate (GST charged)",
+      "zero_rated": "Zero-rated (GST at 0%)",
+      "exempt": "Exempt from GST",
+      "outside_scope": "Outside the scope of GST",
+      "import_goods": "Goods imported from abroad",
+      "reverse_charge_services": "Services from abroad (reverse charge)",
+      "ise_supply": "From an International Services Entity",
+      "unregistered_supplier": "Supplier is not registered for GST"
+    },
+    "reasonsTitle": "Before you can approve this invoice:",
+    "reasons": {
+      "lines_total_mismatch": "The line amounts do not add up to the invoice total.",
+      "gst_treatment_missing": "Choose a GST treatment for every line.",
+      "supplier_gst_number_missing": "Add the supplier's GST number on the Suppliers page, or choose a different GST treatment."
+    },
+    "errors": {
+      "LINES_TOTAL_MISMATCH": "The line amounts do not add up to the invoice total. Fix the lines and try again.",
+      "GST_TREATMENT_REQUIRED": "Choose a GST treatment for every line before approving.",
+      "INPUT_GST_EVIDENCE_MISSING": "GST on a purchase can only be claimed back when the supplier's GST number is on record. Add it on the Suppliers page, or choose a different GST treatment."
+    }
+  },
+  "upload": {
+    "typeLabel": "What is this paper?",
+    "types": {
+      "invoice": "A purchase invoice or receipt",
+      "loan": "A loan agreement",
+      "asset_purchase": "Asset purchase papers",
+      "licence": "A business licence",
+      "payroll": "Payroll papers",
+      "prior_accounts": "Accounts from a previous year",
+      "other": "Something else"
+    },
+    "typeHint": "Anything other than an invoice or receipt is filed safely and kept for your records. It is not read or turned into an invoice.",
+    "yearLabel": "Which year is it for?",
+    "stored": "Filed. It is kept with your records and has not been read."
+  }
+}
