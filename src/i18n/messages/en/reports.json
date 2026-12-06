@@ -1,1 +1,135 @@
-{}
+{
+  "nav": "Reports",
+  "title": "Reports",
+  "eyebrow": "Your figures",
+  "description": "Every figure here is added up from your own records. Select a figure to see the entries behind it.",
+  "forbidden": "You do not have access to the reports of this business.",
+  "loadError": "The report could not be loaded. Try again.",
+  "loading": "Loading…",
+  "empty": "There is nothing to show for this period yet.",
+  "tabs": {
+    "profitAndLoss": "Profit and loss",
+    "balanceSheet": "What you own and owe",
+    "cash": "Money in and out",
+    "owedToSuppliers": "You owe suppliers",
+    "owedByCustomers": "Customers owe you",
+    "gst": "GST account"
+  },
+  "titles": {
+    "profitAndLoss": "Profit and loss",
+    "balanceSheet": "Balance sheet",
+    "cash": "Money in and out by month",
+    "owedToSuppliers": "Money owed to suppliers",
+    "owedByCustomers": "Money owed by customers",
+    "gst": "GST account"
+  },
+  "controls": {
+    "from": "From",
+    "to": "To",
+    "at": "At",
+    "year": "Financial year",
+    "comparative": "Show last year alongside",
+    "monthly": "Show each month",
+    "show": "Show report",
+    "downloadPdf": "Download PDF",
+    "downloadCsv": "Download CSV"
+  },
+  "periods": {
+    "range": "{from} to {to}",
+    "at": "At {date}",
+    "lastYear": "Last year ({from} to {to})",
+    "lastYearAt": "Last year (at {date})",
+    "total": "Total"
+  },
+  "sections": {
+    "income": "Income",
+    "cost_of_sales": "Cost of sales",
+    "expenses": "Expenses",
+    "assets": "What the business owns",
+    "liabilities": "What the business owes",
+    "equity": "Owner's stake"
+  },
+  "totals": {
+    "income": "Total income",
+    "cost_of_sales": "Total cost of sales",
+    "expenses": "Total expenses",
+    "grossProfit": "Gross profit",
+    "netProfit": "Net profit",
+    "assets": "Total owned",
+    "liabilities": "Total owed",
+    "equity": "Total owner's stake",
+    "netAssets": "Owned less owed"
+  },
+  "lines": {
+    "income.turnover": "Sales",
+    "income.other": "Other income",
+    "cost_of_sales.stock": "Stock",
+    "cost_of_sales.purchases": "Goods bought for resale",
+    "cost_of_sales.other": "Other cost of sales",
+    "expenses.motor": "Motor",
+    "expenses.travel": "Travel",
+    "expenses.staff": "Staff",
+    "expenses.professional": "Professional fees",
+    "expenses.leases": "Leases",
+    "expenses.financial": "Bank and card charges",
+    "expenses.office": "Office costs",
+    "expenses.premises": "Premises",
+    "expenses.repairs": "Repairs and maintenance",
+    "expenses.interest": "Loan interest",
+    "expenses.other": "Other expenses",
+    "expenses.depreciation": "Depreciation",
+    "assets.fixed": "Equipment and other long-term assets",
+    "assets.bank": "Bank and cash",
+    "assets.current": "Money owed to the business and other short-term assets",
+    "liabilities.current": "Owed within a year",
+    "liabilities.long_term": "Owed after a year",
+    "equity.capital": "Money put in by the owner",
+    "equity.reserves": "Reserves",
+    "equity.drawings": "Taken out by the owner",
+    "equity.retained": "Profit from earlier years",
+    "equity.profit_year": "Profit this year"
+  },
+  "balanceCheck": {
+    "balances": "The balance sheet balances.",
+    "off": "The balance sheet is out by {amount}. Ask your accountant to look at the entries."
+  },
+  "cash": {
+    "opening": "Opening balance",
+    "moneyIn": "Money in",
+    "moneyOut": "Money out",
+    "closing": "Balance at end of month"
+  },
+  "owed": {
+    "current": "0 to 30 days",
+    "d31_60": "31 to 60 days",
+    "d61_90": "61 to 90 days",
+    "over_90": "Over 90 days",
+    "unallocated": "Not yet matched",
+    "total": "Total",
+    "contact": "Name",
+    "noContact": "No name on the entry",
+    "totalRow": "All"
+  },
+  "gst": {
+    "opening": "Owed at the start",
+    "charged": "GST charged on sales",
+    "reclaimed": "GST claimed back on purchases",
+    "paid": "Paid to Revenue Jersey",
+    "adjustments": "Corrections",
+    "owed": "Owed at the end",
+    "owedNote": "A negative figure means Revenue Jersey owes you."
+  },
+  "drill": {
+    "title": "Entries behind this figure",
+    "close": "Close",
+    "date": "Date",
+    "description": "What it was",
+    "amount": "Amount",
+    "document": "Open document",
+    "total": "Total",
+    "loadError": "The entries could not be loaded."
+  },
+  "pdf": {
+    "generated": "Prepared from your records on {date}. Amounts in pounds sterling."
+  }
+}
