@@ -99,7 +99,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     expect(second.contactId).toBe(first.contactId);
     // An owner's own default is not overwritten by what a later invoice was coded to.
     await updateContact(f.businessId, detail.contact!.id, { defaultHeadingId: f.headings.fuel }, f.ownerId, f.deps);
-    await updateInvoiceDraft({ invoiceId: second.id, fields: { invoiceNumber: "MM-2" }, coding: [{ headingId: f.headings.phone, amount: "80.00", gstTreatment: "standard" }] }, f.ownerId, f.deps);
+    await updateInvoiceDraft({ invoiceId: second.id, fields: { supplier: "Memory Motors", invoiceNumber: "MM-2" }, coding: [{ headingId: f.headings.phone, amount: "80.00", gstTreatment: "standard" }] }, f.ownerId, f.deps);
     await approveInvoice(second.id, f.ownerId, f.deps, { status: "unpaid" });
     expect((await listContacts(f.businessId, f.ownerId, f.deps))[0]).toMatchObject({ defaultHeadingId: f.headings.fuel });
   });
@@ -143,7 +143,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
       await approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" });
       const movement = async (date: string, amount: string) => (await createMovement(f.businessId, { accountId: f.bankAccountId, date, amount, narrative: "Settle Supplies", headingId: f.headings.fuel }, f.ownerId, { tenancyRepository: f.deps.tenancyRepository, money: f.deps.money, headings: f.deps.headings, ledger: f.deps.ledger })).id;
       const source = createPurchaseOpenItemSource(() => ({ invoices: f.context.invoiceRepository, allocations: f.allocations, money: f.context.moneyRepository, purchases: f.context.purchasesRepository }));
-      const allocate = async (date: string, amountPence: number) => f.allocations.add({ movementId: await movement(date, `-${amountPence / 100}.00`.replace(/^-(\d+)\.00$/, (_m, v) => `-${v}.00`)), source: "purchase_invoice", itemId: invoice.id, account: "trade_creditors", amountPence, date });
+      const allocate = async (date: string, amountPence: number) => f.allocations.add({ movementId: await movement(date, `-${(amountPence / 100).toFixed(2)}`), source: "purchase_invoice", itemId: invoice.id, account: "trade_creditors", amountPence, date });
       return { invoice, source, allocate };
     }
     const status = async (f: PurchasesFixture, id: string) => (await f.context.invoiceRepository.findById(id as never))!;
@@ -153,34 +153,34 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
       const { invoice, source, allocate } = await unpaidInvoice(f);
       expect(await source.list(f.businessId)).toEqual([expect.objectContaining({ id: invoice.id, account: "trade_creditors", outstandingPence: -10000, contactName: "Settle Supplies", contactId: invoice.contactId })]);
 
-      await allocate("2026-12-20", 6000);
-      await source.settled(f.businessId, invoice.id, 6000, "2026-12-20");
+      await allocate("2026-08-20", 6000);
+      await source.settled(f.businessId, invoice.id, 6000, "2026-08-20");
       expect(await status(f, invoice.id)).toMatchObject({ paymentStatus: "unpaid", paidAccountId: null, paidOn: null, amountDebited: null });
       expect((await source.list(f.businessId))[0].outstandingPence).toBe(-4000);
 
-      await allocate("2027-01-10", 4000);
-      await source.settled(f.businessId, invoice.id, 10000, "2027-01-10");
+      await allocate("2026-09-10", 4000);
+      await source.settled(f.businessId, invoice.id, 10000, "2026-09-10");
       const paid = await status(f, invoice.id);
-      expect(paid).toMatchObject({ paymentStatus: "paid", paidAccountId: f.bankAccountId, paidOn: "2027-01-10", amountDebited: "100.00" });
+      expect(paid).toMatchObject({ paymentStatus: "paid", paidAccountId: f.bankAccountId, paidOn: "2026-09-10", amountDebited: "100.00" });
       expect(await source.list(f.businessId)).toEqual([]);
-      // The year-end view: on 31 December the part paid in January is still owed.
-      expect((await source.list(f.businessId, "2026-12-31"))[0].outstandingPence).toBe(-4000);
-      expect(await source.list(f.businessId, "2027-01-31")).toEqual([]);
+      // The year-end view: at the end of August the part paid in September is still owed.
+      expect((await source.list(f.businessId, "2026-08-31"))[0].outstandingPence).toBe(-4000);
+      expect(await source.list(f.businessId, "2026-09-30")).toEqual([]);
 
       // Calling again with the same total changes nothing.
-      await source.settled(f.businessId, invoice.id, 10000, "2027-01-10");
+      await source.settled(f.businessId, invoice.id, 10000, "2026-09-10");
       expect((await status(f, invoice.id)).updatedAt).toBe(paid.updatedAt);
       // A lower total later puts a payment that only the allocations made back to unpaid.
-      await source.settled(f.businessId, invoice.id, 6000, "2026-12-20");
+      await source.settled(f.businessId, invoice.id, 6000, "2026-08-20");
       expect(await status(f, invoice.id)).toMatchObject({ paymentStatus: "unpaid", paidAccountId: null, paidOn: null, amountDebited: null });
     });
 
     it("writes no movement of its own: the bank line already exists", async () => {
       const f = await open();
       const { invoice, source, allocate } = await unpaidInvoice(f);
-      await allocate("2026-12-20", 10000);
+      await allocate("2026-08-20", 10000);
       const before = (await f.context.moneyRepository.listMovements(f.businessId, f.yearId)).length;
-      await source.settled(f.businessId, invoice.id, 10000, "2026-12-20");
+      await source.settled(f.businessId, invoice.id, 10000, "2026-08-20");
       expect((await f.context.moneyRepository.listMovements(f.businessId, f.yearId)).length).toBe(before);
     });
 
@@ -188,7 +188,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
       const f = await open();
       await unpaidInvoice(f);
       const check = createUnpaidSuppliersCheck(() => ({ invoices: f.context.invoiceRepository, tenancy: f.context.tenancyRepository }));
-      const range = { from: "2026-01-01", to: "2026-12-31" };
+      const range = { from: "2026-01-01", to: "2026-08-31" };
       expect(await check.run(f.businessId, range)).toMatchObject({ status: "open" });
       await confirmUnpaidSuppliers(f.context.tenancyRepository, f.businessId, range, f.ownerId);
       expect(await check.run(f.businessId, range)).toMatchObject({ status: "done" });
@@ -227,7 +227,8 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
 
   it("stores a loan agreement with a type and a year under the business's other documents, never read as an invoice", async () => {
     const f = await open();
-    const upload = validateUpload({ name: "loan-agreement.pdf", mimeType: "application/pdf", sizeBytes: 12, data: new TextEncoder().encode("%PDF-1.4 loan") });
+    const data = new TextEncoder().encode("%PDF-1.7\n% loan agreement\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n");
+    const upload = validateUpload({ name: "loan-agreement.pdf", mimeType: "application/pdf", sizeBytes: data.length, data });
     const document = await createDocument({ businessId: f.businessId, upload, other: { type: "loan", year: 2026 } }, f.ownerId, {
       tenancyRepository: f.deps.tenancyRepository, documentRepository: f.deps.documentRepository, storage: f.context.storage,
     });

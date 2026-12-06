@@ -797,12 +797,27 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   };
 
   // The money transaction is taken before the invoice and tenancy locks, the same order as the money service, so the memory locks never cross.
-  const approved = await resolved.money.transaction(() => {
-    if (resolved.transaction) return resolved.transaction(approveInTransaction);
-    return resolved.invoices.transaction(async () => {
-      return resolved.tenancyRepository.transaction((transaction) => approveInTransaction(transaction));
+  // The PostgreSQL tenancy transaction rewrites errors it does not know, so a refused period is kept aside and rethrown as it was.
+  let refusal: LedgerError | undefined;
+  const guarded: ApprovalTransaction = async (transactionTenancy) => {
+    try {
+      return await approveInTransaction(transactionTenancy);
+    } catch (error) {
+      if (error instanceof LedgerError) refusal = error;
+      throw error;
+    }
+  };
+  let approved: Invoice;
+  try {
+    approved = await resolved.money.transaction(() => {
+      if (resolved.transaction) return resolved.transaction(guarded);
+      return resolved.invoices.transaction(async () => {
+        return resolved.tenancyRepository.transaction((transaction) => guarded(transaction));
+      });
     });
-  });
+  } catch (error) {
+    throw refusal ?? error;
+  }
   // Supplier memory is a convenience: the invoice is already approved, so a failure here must not undo it.
   if (purchases) await learnSupplier(purchases, approved, approvedCoding, answer).catch(() => undefined);
   await emit({ kind: "invoice_approved", businessId: approved.businessId, invoiceId: approved.id }, actorId, { tenancy: resolved.tenancyRepository });

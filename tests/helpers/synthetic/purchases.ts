@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { importHeadings, listHeadings, type TemplateHeadingInput } from "../../../src/modules/accounting/heading-service";
 import { createTestDatabase } from "../../../src/db/test-database";
 import { FakeOcrProvider, type FakeOcrProviderOptions } from "../../../src/modules/invoices/fake-ocr-provider";
+import { createMemoryLedgerStore } from "../../../src/modules/ledger/memory-ledger-store";
 import { createInvoiceFromOcr, type Invoice, type InvoiceDependencies } from "../../../src/modules/invoices/invoice-service";
 import type { DocumentId } from "../../../src/modules/invoices/ocr-provider";
 import { defaultProfile, type ProfileAt, type ProfileReader } from "../../../src/modules/profile/contract";
@@ -47,7 +48,7 @@ export interface PurchasesFixture {
   allocations: FakeAllocations;
   /** Switches the fake profile reader to a business registered for GST from the start of 2026. */
   setRegistered(registered: boolean): void;
-  /** Locks a date range in the ledger (the PostgreSQL ledger store is Task 2's, so its lock is written directly). */
+  /** Locks a date range in the ledger the services check. */
   lock(from: string, to: string): Promise<void>;
   /** Stores a document and reads it with the fake provider; each call is a new document. */
   read(reading?: FakeOcrProviderOptions["reading"], fileName?: string): Promise<Invoice>;
@@ -66,6 +67,9 @@ export async function purchasesFixture(mode: PersistenceModeName): Promise<Purch
   let profile: ProfileAt = defaultProfile();
   const profileReader: ProfileReader = { profileAt: async () => profile };
   const allocations = new FakeAllocations();
+  // The PostgreSQL ledger store is Task 2's stub: its isLocked asks the pool, not the open transaction, and
+  // stalls a single-connection PGlite inside an approval. The invoice services only use the lock check, so a memory store stands in.
+  const ledger = createMemoryLedgerStore();
   const deps: InvoiceDependencies = {
     tenancyRepository: context.tenancyRepository,
     documentRepository: context.documentRepository,
@@ -73,7 +77,7 @@ export async function purchasesFixture(mode: PersistenceModeName): Promise<Purch
     codings: context.invoiceCodingRepository,
     headings: context.headingRepository,
     money: context.moneyRepository,
-    ledger: context.ledgerStore,
+    ledger,
     transaction: context.transaction,
     purchases: context.purchasesRepository,
     profileReader,
@@ -93,11 +97,7 @@ export async function purchasesFixture(mode: PersistenceModeName): Promise<Purch
       profile = registered ? { ...defaultProfile(), code: "S2", gst: { registered: true, scheme: "invoice", frequency: "quarterly", customsApproved: false } } : defaultProfile();
     },
     async lock(from, to) {
-      if (!database) {
-        await context.ledgerStore.lock(business.businessId, { from, to, kind: "month", reason: "Closed" }, business.ownerId);
-        return;
-      }
-      await database.execute(`INSERT INTO period_locks (id, business_id, from_date, to_date, kind, reason, locked_by) VALUES ('${randomUUID()}', '${business.businessId}', '${from}', '${to}', 'month', 'Closed', '${business.ownerId}')`);
+      await ledger.lock(business.businessId, { from, to, kind: "month", reason: "Closed" }, business.ownerId);
     },
     async read(reading, fileName = "invoice.pdf") {
       const id = randomUUID();
