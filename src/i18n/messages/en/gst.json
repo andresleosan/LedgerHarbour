@@ -1,1 +1,108 @@
-{}
+{
+  "nav": { "gst": "GST" },
+  "eyebrow": "GST",
+  "title": "GST return",
+  "description": "Your GST figures for one period, worked out from the books. You file the return yourself on the Revenue Jersey website; nothing here is sent for you.",
+  "back": "Back to invoices",
+  "forbidden": "You do not have access to the GST figures of this business.",
+  "notFound": "We could not find this business.",
+  "loadError": "We could not load the GST return. Try again in a moment.",
+  "loading": "Loading the return...",
+  "loadedAt": "Updated at {time}.",
+  "refresh": "Refresh",
+  "notRegistered": "This business is not registered for GST in this period. The figures below only show what the books hold.",
+  "period": {
+    "title": "Period",
+    "range": "{start} to {end}",
+    "previous": "Previous period",
+    "next": "Next period",
+    "due": "The return is due by {date}.",
+    "noDue": "There is no due date for this period."
+  },
+  "settlement": {
+    "payable": "For this period you owe {amount} in GST.",
+    "refundable": "For this period Revenue Jersey owes you {amount} in GST.",
+    "nil": "For this period there is nothing to pay and nothing to get back."
+  },
+  "boxes": {
+    "title": "The eight boxes",
+    "intro": "These are the figures of the books for the boxes of the Revenue Jersey form, in pounds. The last column counts the entries behind each box.",
+    "caption": "GST return boxes",
+    "columns": { "box": "Box", "what": "What it holds", "amount": "Amount", "entries": "Entries" },
+    "entries": { "one": "{count} entry", "other": "{count} entries" },
+    "labels": {
+      "1": "Total sales excluding GST and exempt sales",
+      "2": "Zero-rated sales and international services entity sales",
+      "3": "Taxable sales (box 1 less box 2)",
+      "4": "Purchases and expenses from Jersey suppliers",
+      "5": "Imports and services bought from outside Jersey",
+      "6": "GST on your sales",
+      "7": "GST you can reclaim",
+      "8": "GST to pay or to get back"
+    }
+  },
+  "review": {
+    "title": "Can you go ahead?",
+    "ready": "Ready to review",
+    "readyHint": "Nothing in the books is stopping this return. Look over the figures, then file the return on the Revenue Jersey website.",
+    "notReady": "Fix these first",
+    "notReadyHint": "These points stop the return from being ready. Once they are sorted, refresh this screen.",
+    "blockers": {
+      "uncoded_lines": "Some money in this period has no category yet.",
+      "bank_not_reconciled": "A bank account is not matched to its statement up to the end of the period.",
+      "tray_not_empty": "There are items waiting in the tray that have not been sorted.",
+      "not_supported": "This business is outside what the app can prepare for GST."
+    },
+    "fixTray": "Open the tray",
+    "warningsTitle": "Things to check"
+  },
+  "compare": {
+    "title": "Compared with the previous period",
+    "caption": "This period against the previous one",
+    "columns": { "box": "Box", "current": "This period", "previous": "Previous period", "change": "Change" }
+  },
+  "scheme": {
+    "annualTitle": "Annual accounting",
+    "annualIntro": "This business uses annual accounting, so there are two dates to keep.",
+    "returnDue": "The annual return is due by {date}.",
+    "interimDue": "The interim payment is due by {date}.",
+    "notSupportedTitle": "Outside what the app can prepare",
+    "handoff": "You can download the handoff pack and pass it to your accountant. It holds the figures of the books for this period."
+  },
+  "corrections": {
+    "title": "Corrections to earlier returns",
+    "hint": "A correction up to the small-error limit goes into the current return. A bigger one is prepared for Revenue Jersey and waits until you report it.",
+    "empty": "No corrections yet.",
+    "period": "Period corrected: {start} to {end}",
+    "more": "{amount} more GST than was filed",
+    "less": "{amount} less GST than was filed",
+    "box": "Box {box}",
+    "carried": "Carried to this return",
+    "carriedIn": "Carried to the return for {start} to {end}",
+    "waiting": "Waiting for Revenue Jersey",
+    "reportedOn": "Reported to Revenue Jersey on {date}",
+    "markReported": "Mark as reported",
+    "marking": "Saving...",
+    "reportError": "We could not record that. Try again.",
+    "reportedSaved": "Recorded as reported.",
+    "form": {
+      "title": "Add a correction",
+      "originalFrom": "Period start",
+      "originalTo": "Period end",
+      "description": "What was wrong",
+      "descriptionHint": "A short sentence, for example: sale entered twice.",
+      "amount": "GST difference in pounds",
+      "amountHint": "Use a minus sign when less GST was due than you filed, for example -250.00. Use 12.50 when more was due.",
+      "box": "Box that was wrong",
+      "box6": "Box 6, GST on your sales",
+      "box7": "Box 7, GST you can reclaim",
+      "submit": "Add correction",
+      "saving": "Saving...",
+      "invalidAmount": "Type the amount in pounds with at most two decimals, like 12.50 or -250.00. It cannot be zero.",
+      "missing": "Fill in the period, a short description and the amount.",
+      "saveError": "We could not save the correction. Check that the period is already over and the amount is right.",
+      "savedCarried": "Saved. The correction is carried to this return.",
+      "savedWaiting": "Saved. The correction is bigger than the small-error limit, so it waits for you to report it to Revenue Jersey."
+    }
+  }
+}
