@@ -518,12 +518,11 @@ export async function createInvoiceFromOcr(
     ...(contact ? { contactId: contact.id } : {}),
     ...(supplierGstNumber ? { supplierGstNumber } : {}),
   };
-  return resolved.invoices.transaction(async () => {
-    const created = await resolved.invoices.create(invoice);
-    if (lines.length > 0) await purchases.replaceInvoiceLines(businessId, created.id, lines, now);
-    if (coding.length > 0) await codings.replace(businessId, created.id, coding, now);
-    return created;
-  });
+  // No transaction of its own: callers (the manual-entry job) already hold the invoice lock, which is not reentrant.
+  const created = await resolved.invoices.create(invoice);
+  if (lines.length > 0) await purchases.replaceInvoiceLines(businessId, created.id, lines, now);
+  if (coding.length > 0) await codings.replace(businessId, created.id, coding, now);
+  return created;
 }
 
 /** The contact for a supplier name, created on its first document (CON-1); a merged spelling finds the survivor. */
