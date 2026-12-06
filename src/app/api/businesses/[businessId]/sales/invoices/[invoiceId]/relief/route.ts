@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { acceptBadDebtRelief } from "@/modules/sales/bad-debts";
-import { handle, type RouteContext } from "@/modules/sales/route-support";
+import { acceptBadDebtRelief } from "../../../../../../../../modules/sales/bad-debts";
+import { handle, type RouteContext } from "../../../../../../../../modules/sales/route-support";
 
 const schema = z.object({ date: z.string() }).strict();
 

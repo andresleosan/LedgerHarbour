@@ -27,11 +27,16 @@ export interface SalesDependencies {
    * the integration wires it here. A registered business without one cannot issue a tax invoice.
    */
   supplierGstNumber?: (businessId: BusinessId) => Promise<string | null>;
+  /**
+   * Finds or creates the customer as a contact so the debtors lines carry `contactId` for ageing. The purchases workstream
+   * owns contacts; the integration wires this. Without it only an invoice given a `contactId` is grouped by customer.
+   */
+  customerContactId?: (businessId: BusinessId, customerName: string) => Promise<string | null>;
   /** ISO date of today; the clock when absent. */
   today?: () => string;
 }
 
-export function salesDependenciesFrom(persistence: PersistenceContext, extra: Pick<SalesDependencies, "supplierGstNumber" | "today"> = {}): SalesDependencies {
+export function salesDependenciesFrom(persistence: PersistenceContext, extra: Pick<SalesDependencies, "supplierGstNumber" | "customerContactId" | "today"> = {}): SalesDependencies {
   return {
     tenancy: persistence.tenancyRepository,
     sales: persistence.salesRepository,

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { handle, type RouteContext } from "@/modules/sales/route-support";
-import { listSettlements, recordSettlement } from "@/modules/sales/settlements";
+import { handle, type RouteContext } from "../../../../../../modules/sales/route-support";
+import { listSettlements, recordSettlement } from "../../../../../../modules/sales/settlements";
 
 const schema = z.object({
   date: z.string(),

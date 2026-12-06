@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { confirmUnpaidCustomers } from "@/modules/sales/checks";
-import { handle, type RouteContext } from "@/modules/sales/route-support";
+import { confirmUnpaidCustomers } from "../../../../../../modules/sales/checks";
+import { handle, type RouteContext } from "../../../../../../modules/sales/route-support";
 
 const schema = z.object({ from: z.string(), to: z.string() }).strict();
 

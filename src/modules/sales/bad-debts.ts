@@ -47,7 +47,7 @@ export async function writeOffInvoice(businessId: BusinessId, invoiceId: string,
   const netPence = outstanding - gstPence;
   return deps.sales.transaction(async () => {
     const saved = await deps.sales.saveInvoice({ ...invoice, writtenOffOn: date, badDebtNetPence: netPence, badDebtGstPence: gstPence, updatedAt: new Date().toISOString() });
-    if (netPence > 0) await deps.ledger.post({ businessId, sourceKind: "bad_debt", sourceId: invoice.id, date, narrative: `Bad debt ${invoice.customerName}`, lines: badDebtLines(netPence) });
+    if (netPence > 0) await deps.ledger.post({ businessId, sourceKind: "bad_debt", sourceId: invoice.id, date, narrative: `Bad debt ${invoice.customerName}`, lines: badDebtLines(netPence, invoice.contactId) });
     await audit(deps, context, { type: "sales_invoice_written_off", entityId: invoice.id, metadata: { netPence, gstPence } });
     return saved;
   });
@@ -65,7 +65,7 @@ export async function acceptBadDebtRelief(businessId: BusinessId, invoiceId: str
   await assertPeriodOpen(deps.ledger, businessId, date);
   return deps.sales.transaction(async () => {
     const saved = await deps.sales.saveInvoice({ ...invoice, reliefAcceptedOn: date, updatedAt: new Date().toISOString() });
-    await deps.ledger.post({ businessId, sourceKind: "bad_debt_relief", sourceId: invoice.id, date, narrative: `GST bad debt relief ${invoice.customerName}`, lines: badDebtReliefLines(invoice.badDebtGstPence) });
+    await deps.ledger.post({ businessId, sourceKind: "bad_debt_relief", sourceId: invoice.id, date, narrative: `GST bad debt relief ${invoice.customerName}`, lines: badDebtReliefLines(invoice.badDebtGstPence, invoice.contactId) });
     await audit(deps, context, { type: "sales_bad_debt_relief_accepted", entityId: invoice.id, metadata: { gstPence: invoice.badDebtGstPence } });
     return saved;
   });

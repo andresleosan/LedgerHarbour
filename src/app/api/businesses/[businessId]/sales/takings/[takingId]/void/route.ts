@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { handle, type RouteContext } from "@/modules/sales/route-support";
-import { voidTaking } from "@/modules/sales/takings";
+import { handle, type RouteContext } from "../../../../../../../../modules/sales/route-support";
+import { voidTaking } from "../../../../../../../../modules/sales/takings";
 
 const schema = z.object({ date: z.string().optional() }).strict();
 

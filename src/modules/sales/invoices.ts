@@ -108,7 +108,7 @@ export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvo
 
   const now = new Date().toISOString();
   const draft: Omit<SalesInvoice, "serialNumber"> = {
-    id: randomUUID(), businessId, kind: "invoice", creditForId: null, contactId: input.contactId ?? null, customerName, issueDate, taxPointDate, dueDate,
+    id: randomUUID(), businessId, kind: "invoice", creditForId: null, contactId: input.contactId ?? (await deps.customerContactId?.(businessId, customerName)) ?? null, customerName, issueDate, taxPointDate, dueDate,
     reference: boundedText(input.reference, "reference", 100, { optional: true }), notes: boundedText(input.notes, "notes", 1000, { optional: true }),
     netPence, gstPence, grossPence: netPence + gstPence, paidPence: 0, paidOn: null, status: "issued", issuedAt: now, voidedAt: null,
     writtenOffOn: null, badDebtNetPence: 0, badDebtGstPence: 0, reliefAcceptedOn: null, createdBy: context.actorId, createdAt: now, updatedAt: now, lines,

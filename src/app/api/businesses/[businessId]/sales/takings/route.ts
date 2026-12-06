@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { listTakings, recordTakings } from "@/modules/sales/takings";
-import { handle, type RouteContext } from "@/modules/sales/route-support";
+import { listTakings, recordTakings } from "../../../../../../modules/sales/takings";
+import { handle, type RouteContext } from "../../../../../../modules/sales/route-support";
 
 const TREATMENTS = ["standard", "zero_rated", "exempt", "outside_scope"] as const;
 const schema = z.object({

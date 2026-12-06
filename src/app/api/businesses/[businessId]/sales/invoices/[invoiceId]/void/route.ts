@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { voidSalesInvoice } from "@/modules/sales/invoices";
-import { handle, type RouteContext } from "@/modules/sales/route-support";
+import { voidSalesInvoice } from "../../../../../../../../modules/sales/invoices";
+import { handle, type RouteContext } from "../../../../../../../../modules/sales/route-support";
 
 const schema = z.object({ date: z.string().optional() }).strict();
 

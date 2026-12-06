@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-import { issueSalesInvoice, listSalesInvoices } from "@/modules/sales/invoices";
-import { handle, type RouteContext } from "@/modules/sales/route-support";
+import { issueSalesInvoice, listSalesInvoices } from "../../../../../../modules/sales/invoices";
+import { handle, type RouteContext } from "../../../../../../modules/sales/route-support";
 
 const TREATMENTS = ["standard", "zero_rated", "exempt", "outside_scope", "import_goods", "reverse_charge_services", "ise_supply", "unregistered_supplier"] as const;
 const schema = z.object({

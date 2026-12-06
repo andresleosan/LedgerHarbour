@@ -55,17 +55,17 @@ export function settlementLines(settlement: Settlement): JournalLineInput[] {
   return lines;
 }
 
-export function badDebtLines(netPence: number): JournalLineInput[] {
+export function badDebtLines(netPence: number, contactId: string | null): JournalLineInput[] {
   return [
     { account: SYSTEM.badDebts, debitPence: netPence, creditPence: 0 },
-    { account: CONTROL.tradeDebtors, debitPence: 0, creditPence: netPence },
+    { account: CONTROL.tradeDebtors, debitPence: 0, creditPence: netPence, ...(contactId ? { contactId } : {}) },
   ];
 }
 
 /** Relief on the GST of a written-off debt; the GST return counts this source kind in box 7. */
-export function badDebtReliefLines(gstPence: number): JournalLineInput[] {
+export function badDebtReliefLines(gstPence: number, contactId: string | null): JournalLineInput[] {
   return [
     { account: CONTROL.gst, debitPence: gstPence, creditPence: 0 },
-    { account: CONTROL.tradeDebtors, debitPence: 0, creditPence: gstPence },
+    { account: CONTROL.tradeDebtors, debitPence: 0, creditPence: gstPence, ...(contactId ? { contactId } : {}) },
   ];
 }
