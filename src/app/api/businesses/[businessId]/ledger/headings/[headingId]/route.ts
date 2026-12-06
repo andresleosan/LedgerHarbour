@@ -1,9 +1,9 @@
 import { z } from "zod";
 
-import { mapHeading } from "@/modules/ledger/chart-service";
-import { LedgerServiceError } from "@/modules/ledger/ledger-access";
-import { ledgerRoute } from "@/modules/ledger/ledger-route-support";
-import type { BusinessId } from "@/modules/tenancy/types";
+import { mapHeading } from "../../../../../../../modules/ledger/chart-service";
+import { LedgerServiceError } from "../../../../../../../modules/ledger/ledger-access";
+import { ledgerRoute } from "../../../../../../../modules/ledger/ledger-route-support";
+import type { BusinessId } from "../../../../../../../modules/tenancy/types";
 
 type Ctx = { params: Promise<{ businessId: string; headingId: string }> };
 const schema = z.object({ accountKey: z.string().nullable() }).strict();

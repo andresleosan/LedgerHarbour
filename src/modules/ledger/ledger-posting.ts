@@ -8,7 +8,7 @@ import type { BusinessId } from "../tenancy/types";
 import { LedgerError, type Account, type PostingInput, type SourceKind } from "./contract";
 import type { LedgerDeps } from "./ledger-deps";
 import { liveEntries } from "./live-entries";
-import { invoiceEntry, movementEntry, openingEntry, paidPrivatelyEntry, transferEntry, type HeadingResolver } from "./posting-rules";
+import { contactOf, invoiceEntry, movementEntry, openingEntry, paidPrivatelyEntry, transferEntry, type HeadingResolver } from "./posting-rules";
 
 export interface PostCount {
   /** Entries newly written. */
@@ -110,9 +110,25 @@ async function reconcileTransfer(deps: LedgerDeps, businessId: BusinessId, trans
   return countedPost(deps, transferEntry({ businessId, transferGroupId, legs }));
 }
 
-async function documentOf(deps: LedgerDeps, movement: Movement): Promise<string | undefined> {
-  if (!movement.sourceInvoiceId) return undefined;
-  return (await deps.invoices.findById(movement.sourceInvoiceId as Invoice["id"]))?.documentId;
+/** The invoice a payment movement belongs to: its document and its supplier. */
+async function invoiceOfMovement(deps: LedgerDeps, movement: Movement): Promise<{ documentId?: string; contactId?: string }> {
+  if (!movement.sourceInvoiceId) return {};
+  const invoice = await deps.invoices.findById(movement.sourceInvoiceId as Invoice["id"]);
+  return invoice ? { documentId: invoice.documentId, contactId: contactOf(invoice) } : {};
+}
+
+/**
+ * The contact of each allocated item the ledger can see. An allocation that carries its own `contactId` needs
+ * nothing here; one against a purchase invoice takes that invoice's supplier.
+ */
+async function allocationContacts(deps: LedgerDeps, allocations: readonly Allocation[]): Promise<Map<string, string>> {
+  const contacts = new Map<string, string>();
+  for (const allocation of allocations) {
+    if (contactOf(allocation) || !allocation.source.includes("purchase")) continue;
+    const contactId = contactOf((await deps.invoices.findById(allocation.itemId as Invoice["id"])) ?? {});
+    if (contactId) contacts.set(allocation.id, contactId);
+  }
+  return contacts;
 }
 
 /** Posts a live movement, or reverses the entry of one that is gone. A movement that does not exist is left alone. */
@@ -127,14 +143,9 @@ export async function reconcileMovement(deps: LedgerDeps, businessId: BusinessId
   await syncOpenings(deps, businessId, movement.moneyAccountId);
   const profile = await deps.profiles.profileAt(businessId, movement.movementDate);
   const view = chart ?? (await loadChart(deps, businessId, profile.legalForm));
-  const entry = await movementEntry({
-    businessId,
-    movement,
-    profile,
-    allocations: await allocationsOf(deps, businessId, movement.id),
-    accountOf: view.accountOf,
-    documentId: await documentOf(deps, movement),
-  });
+  const allocations = await allocationsOf(deps, businessId, movement.id);
+  const { documentId, contactId } = await invoiceOfMovement(deps, movement);
+  const entry = await movementEntry({ businessId, movement, profile, allocations, accountOf: view.accountOf, documentId, contactId, allocationContacts: await allocationContacts(deps, allocations) });
   return countedPost(deps, entry);
 }
 
@@ -210,7 +221,10 @@ export async function backfillLedger(businessId: BusinessId, deps: LedgerDeps): 
   const profile = await deps.profiles.profileAt(businessId, deps.today());
   const chart = await loadChart(deps, businessId, profile.legalForm);
   for (const year of await deps.money.listYears(businessId)) {
-    for (const movement of await deps.money.listMovements(businessId, year.id)) plus(result, await reconcileMovement(deps, businessId, movement.id, chart));
+    for (const movement of await deps.money.listMovements(businessId, year.id)) {
+      // A payment movement is posted with its invoice below.
+      if (movement.origin !== "invoice") plus(result, await reconcileMovement(deps, businessId, movement.id, chart));
+    }
   }
   for (const invoice of await deps.invoices.listByBusinessId(businessId)) {
     if (invoice.reviewState !== "approved" || invoice.voidedAt) continue;

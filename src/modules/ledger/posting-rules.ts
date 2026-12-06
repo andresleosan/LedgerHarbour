@@ -18,6 +18,14 @@ function line(account: string, pence: number, side: Side, extra: Partial<Journal
   return { account, debitPence: side === "debit" ? pence : 0, creditPence: side === "credit" ? pence : 0, ...extra };
 }
 
+/** The supplier or customer of an invoice, once the purchases workstream stores it on the invoice. */
+export function contactOf(source: object): string | undefined {
+  const value = (source as { contactId?: string | null }).contactId;
+  return typeof value === "string" && value ? value : undefined;
+}
+
+const withContact = (contactId: string | undefined): Partial<JournalLineInput> => (contactId ? { contactId } : {});
+
 const opposite = (side: Side): Side => (side === "debit" ? "credit" : "debit");
 
 /** The account that holds what the owner puts in or takes out of the business. */
@@ -84,7 +92,7 @@ export async function invoiceEntry(input: {
     const documentGstPence = part.gstAmount !== undefined ? parsePounds(part.gstAmount) : coding.length === 1 && documentTax !== null ? documentTax : undefined;
     lines.push(...(await categoryLines({ profile, date, account: accountOf(part.headingId), grossPence: linePence, side, treatmentOverride: part.gstTreatment, documentGstPence })));
   }
-  lines.push(line(CONTROL.tradeCreditors, grossPence, opposite(side)));
+  lines.push(line(CONTROL.tradeCreditors, grossPence, opposite(side), withContact(contactOf(invoice))));
   return {
     businessId,
     sourceKind: "purchase_invoice",
@@ -125,7 +133,7 @@ export function paidPrivatelyEntry(input: { businessId: BusinessId; invoice: Inv
     date: invoice.invoiceDate,
     narrative: narrativeOf(`Paid personally: ${[invoice.supplier, invoice.invoiceNumber].filter(Boolean).join(" ") || "Invoice"}`),
     documentId: invoice.documentId,
-    lines: [line(CONTROL.tradeCreditors, grossPence, creditNote ? "credit" : "debit"), line(owner, grossPence, creditNote ? "debit" : "credit")],
+    lines: [line(CONTROL.tradeCreditors, grossPence, creditNote ? "credit" : "debit", withContact(contactOf(invoice))), line(owner, grossPence, creditNote ? "debit" : "credit")],
   };
 }
 
@@ -137,6 +145,10 @@ export async function movementEntry(input: {
   allocations: readonly Allocation[];
   accountOf: HeadingResolver;
   documentId?: string;
+  /** The supplier of the invoice a payment movement belongs to. */
+  contactId?: string;
+  /** The contact of an allocation's item, by allocation id, when the item has one. */
+  allocationContacts?: ReadonlyMap<string, string>;
 }): Promise<PostingInput> {
   const { businessId, movement, profile, allocations, accountOf } = input;
   const signed = parsePounds(movement.amount);
@@ -148,7 +160,7 @@ export async function movementEntry(input: {
   const counters: JournalLineInput[] = [];
 
   if (movement.origin === "invoice") {
-    counters.push(line(CONTROL.tradeCreditors, total, counterSide));
+    counters.push(line(CONTROL.tradeCreditors, total, counterSide, withContact(input.contactId)));
   } else if (movement.kind === "owner_in" || movement.kind === "owner_out") {
     counters.push(line(ownerAccount(profile, movement.kind === "owner_in" ? "in" : "out"), total, counterSide));
   } else {
@@ -156,7 +168,9 @@ export async function movementEntry(input: {
     for (const allocation of allocations) {
       const share = Math.abs(allocation.amountPence);
       if (share === 0) continue;
-      counters.push(line(allocation.account, share, counterSide));
+      const control = allocation.account === CONTROL.tradeCreditors || allocation.account === CONTROL.tradeDebtors;
+      const contactId = contactOf(allocation) ?? input.allocationContacts?.get(allocation.id);
+      counters.push(line(allocation.account, share, counterSide, control ? withContact(contactId) : {}));
       remaining -= share;
     }
     if (remaining < 0) throw new LedgerError("UNBALANCED");

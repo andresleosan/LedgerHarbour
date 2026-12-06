@@ -1,6 +1,6 @@
-import { trialBalance } from "@/modules/ledger/ledger-service";
-import { ledgerRoute } from "@/modules/ledger/ledger-route-support";
-import type { BusinessId } from "@/modules/tenancy/types";
+import { trialBalance } from "../../../../../../modules/ledger/ledger-service";
+import { ledgerRoute } from "../../../../../../modules/ledger/ledger-route-support";
+import type { BusinessId } from "../../../../../../modules/tenancy/types";
 
 type Ctx = { params: Promise<{ businessId: string }> };
 

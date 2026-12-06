@@ -13,6 +13,8 @@ import { createPersistenceContext, type PersistenceContext } from "../../../src/
 import { defaultProfile, type ProfileAt, type ProfileReader } from "../../../src/modules/profile/contract";
 import { overrideEventHandlers } from "../../../src/modules/registry/contract";
 import type { BusinessId, UserId } from "../../../src/modules/tenancy/types";
+import type { AuthIdentity } from "../../../src/modules/auth/auth-provider";
+import type { MembershipRole } from "../../../src/modules/permissions/roles";
 import { syntheticBusiness, type SyntheticKind } from "../synthetic-books";
 
 export type LedgerMode = "memory" | "postgres";
@@ -58,6 +60,8 @@ export interface LedgerHarness {
   moneyDeps: MoneyDependencies;
   /** An invoice ready to approve, coded to the given headings (pounds as text). */
   addInvoice(options: { id?: string; date?: string; total?: string; tax?: string | null; lines?: Array<[AccountHeading, string]>; kind?: "invoice" | "credit_note" }): Promise<InvoiceId>;
+  /** A person with the role in this business (or none, when `role` is null), as an identity the routes can sign in. */
+  addPerson(role: MembershipRole | null): Promise<{ identity: AuthIdentity; userId: UserId }>;
   domainEventFailures(): Promise<number>;
   rows<T>(sqlText: string): Promise<T[]>;
   close(): Promise<void>;
@@ -158,6 +162,13 @@ export async function ledgerHarness(mode: LedgerMode, kind: SyntheticKind = "S1"
     invoiceDeps,
     moneyDeps,
     addInvoice,
+    async addPerson(role) {
+      const suffix = randomUUID().slice(0, 8);
+      const identity: AuthIdentity = { provider: "firebase", providerUserId: `person-${suffix}`, email: `person-${suffix}@example.test`, displayName: `Person ${suffix}`, emailVerified: true };
+      const userId = await context.tenancyRepository.upsertUser(identity);
+      if (role) await context.tenancyRepository.createMembership({ membershipId: `membership-${suffix}`, userId, businessId: books.businessId, role, isActive: true, status: "active" });
+      return { identity, userId };
+    },
     async domainEventFailures() {
       return (await context.tenancyRepository.listAuditEvents(books.businessId)).filter((event) => event.type === "domain_event_failed").length;
     },
