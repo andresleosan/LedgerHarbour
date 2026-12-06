@@ -4,6 +4,7 @@ import { getPersistenceContext } from "../persistence/repository-factory";
 import { LedgerError } from "../ledger/contract";
 import { ExportError } from "./export-service";
 import { MONEY_ERROR_CODES, MoneyError, type MoneyErrorCode } from "./money-repository";
+import type { BankRepository } from "../bank/repository";
 import type { MoneyDependencies } from "./money-service";
 
 const NOT_FOUND = new Set<MoneyErrorCode>([
@@ -48,7 +49,8 @@ export async function readJson(request: Request): Promise<{ ok: true; body: unkn
   }
 }
 
-export function moneyDependencies(): MoneyDependencies {
+/** The statement import also reads and writes the bank rows (periods, rules), so the runtime repository travels with the money ones. */
+export function moneyDependencies(): MoneyDependencies & { bank: BankRepository } {
   const persistence = getPersistenceContext();
   return {
     tenancyRepository: persistence.tenancyRepository,
@@ -56,6 +58,7 @@ export function moneyDependencies(): MoneyDependencies {
     headings: persistence.headingRepository,
     templates: persistence.templateRepository,
     ledger: persistence.ledgerStore,
+    bank: persistence.bankRepository,
   };
 }
 

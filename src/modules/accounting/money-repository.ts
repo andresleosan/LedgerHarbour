@@ -44,6 +44,10 @@ export interface Movement {
   origin: MovementOrigin;
   /** Absent reads as `ordinary`. */
   kind?: MovementKind;
+  /** The imported statement period that created this line; absent or null for other movements. */
+  statementPeriodId?: string | null;
+  /** The saved rule that coded this line automatically; absent or null when coded by hand. */
+  codedByRuleId?: string | null;
   sourceInvoiceId: string | null;
   sourceRef: string | null;
   transferGroupId: string | null;
