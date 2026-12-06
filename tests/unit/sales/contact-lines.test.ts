@@ -16,6 +16,7 @@ describe("customer on the debtors lines", () => {
     await acceptBadDebtRelief(kit.businessId, invoice.id, { date: "2026-08-01" }, kit.ownerId, deps);
     const debtorLines = (await kit.ledger.listEntries(kit.businessId, {})).flatMap((entry) => entry.lines).filter((line) => line.account === CONTROL.tradeDebtors);
     expect(debtorLines).toHaveLength(4);
+    expect(await kit.sources[0].list(kit.businessId)).toMatchObject([{ id: invoice.id, contactId: "customer-1" }]);
     expect(debtorLines.every((line) => line.contactId === "customer-1")).toBe(true);
   });
 

@@ -5,6 +5,9 @@ import type { SalesDependencies } from "./context";
 import { formatSerial, viewOf } from "./invoices";
 import { SalesError } from "./types";
 
+/** The contract gains `contactId` at Gate B; until then the field travels on this local type. */
+export type SalesOpenItem = OpenItem & { contactId?: string | null };
+
 export const SALES_SOURCES = { invoice: "sales_invoice", takings: "takings", settlement: "settlement" } as const;
 
 async function allocatedTo(deps: SalesDependencies, businessId: BusinessId, source: string, itemId: string): Promise<number> {
@@ -21,10 +24,10 @@ export function createSalesOpenItemSources(resolve: () => SalesDependencies): Op
     source: SALES_SOURCES.invoice,
     async list(businessId) {
       const all = await resolve().sales.listInvoices(businessId);
-      return all.flatMap((invoice): OpenItem[] => {
+      return all.flatMap((invoice): SalesOpenItem[] => {
         const view = viewOf(invoice, all);
         if (invoice.kind !== "invoice" || view.outstandingPence === 0) return [];
-        return [{ source: SALES_SOURCES.invoice, id: invoice.id, account: CONTROL.tradeDebtors, contactName: invoice.customerName, date: invoice.issueDate, reference: formatSerial(invoice), outstandingPence: view.outstandingPence }];
+        return [{ source: SALES_SOURCES.invoice, id: invoice.id, account: CONTROL.tradeDebtors, contactName: invoice.customerName, date: invoice.issueDate, reference: formatSerial(invoice), outstandingPence: view.outstandingPence, contactId: invoice.contactId }];
       });
     },
     /** `allocatedPence` is the total now allocated to the invoice, not the latest part. */
