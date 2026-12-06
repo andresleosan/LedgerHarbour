@@ -1,1 +1,120 @@
-{}
+{
+  "nav": {
+    "yearEnd": "Cierre del año"
+  },
+  "title": "Cierre del año",
+  "intro": "Un cierre guiado de tus cuentas. Cada paso es una pregunta en lenguaje sencillo, con la razón por la que se pregunta. Las cifras las confirmas tú; la aplicación no da asesoramiento fiscal.",
+  "loading": "Cargando las preguntas del cierre...",
+  "loadError": "No se pudieron cargar las preguntas del cierre. Inténtalo de nuevo.",
+  "forbidden": "No tienes acceso al cierre del año de este negocio.",
+  "reload": "Recargar",
+  "year": "Año financiero",
+  "noYear": "Primero añade un año financiero.",
+  "status": {
+    "approved": "Aprobado y bloqueado. Huella {hash}.",
+    "notApproved": "Aún sin aprobar.",
+    "invalid": "Este año se reabrió. La aprobación anterior y cualquier presentación basada en ella ya no valen."
+  },
+  "checks": {
+    "title": "Antes de aprobar",
+    "done": "Hecho",
+    "open": "Abierto",
+    "not_applicable": "No hace falta",
+    "note": "¿Por qué sigue abierto? Tu nota se guarda con la aprobación.",
+    "names": {
+      "stock_entered": "Existencias contadas",
+      "assets_reviewed": "Activos revisados",
+      "unpaid_lists_confirmed": "Listas de pendientes confirmadas"
+    }
+  },
+  "unpaid": {
+    "title": "Pendiente de pago el último día del año",
+    "why": "Las facturas que no habías pagado y las que tus clientes no habían pagado pertenecen a este año, aunque el dinero se mueva después.",
+    "owed": "Dinero que debes a proveedores",
+    "owedToYou": "Dinero que te deben los clientes",
+    "none": "Nada.",
+    "total": "Total {amount}",
+    "mismatch": "Estas listas suman {listed} pero tus cuentas tienen {books}. Puede faltar una factura saldada después del cierre.",
+    "confirm": "Estas listas son correctas"
+  },
+  "stock": {
+    "title": "Existencias",
+    "why": "Las existencias que aún tienes al final del año no son un gasto de este año. Cuéntalas por lo que te costaron.",
+    "label": "Existencias el último día, a coste (GBP)",
+    "save": "Guardar el recuento",
+    "opening": "Existencias iniciales {amount}",
+    "purchases": "Compras {amount}",
+    "closing": "Existencias finales {amount}",
+    "sold": "Coste de lo vendido {amount}"
+  },
+  "assets": {
+    "title": "Lo que posee el negocio",
+    "why": "Los equipos y vehículos no son un gasto de un solo año. Van a un registro; las deducciones fiscales se calculan aparte de la depreciación contable.",
+    "none": "No hay activos en el registro.",
+    "description": "Qué es",
+    "date": "Comprado el",
+    "cost": "Coste (GBP)",
+    "rate": "Depreciación al año (%)",
+    "car": "Es un coche",
+    "private": "Uso privado (%)",
+    "add": "Añadir el activo",
+    "bookValue": "Valor contable",
+    "reviewed": "He revisado los activos",
+    "allowances": "Calcular deducciones",
+    "depreciation": "Calcular depreciación",
+    "soldTitle": "Se vendió un activo",
+    "soldDate": "Vendido el",
+    "soldFor": "Vendido por (GBP)",
+    "sold": "Registrar la venta",
+    "choose": "Elige un activo"
+  },
+  "bridge": {
+    "title": "De tu beneficio al beneficio imponible",
+    "why": "Algunos gastos no se deducen de impuestos y las deducciones por inversión sustituyen a la depreciación. Cada línea nombra la página oficial que sigue.",
+    "profit": "Beneficio en tus cuentas",
+    "addBack": "Sumar",
+    "allowances": "Deducciones por inversión",
+    "losses": "Pérdidas de años anteriores",
+    "taxable": "Beneficio imponible",
+    "guidance": "Guía oficial",
+    "question": "{label}",
+    "yes": "Sí",
+    "no": "No",
+    "unanswered": "Sin responder: no se cuenta en ningún sentido."
+  },
+  "prepayments": {
+    "title": "Pagado por adelantado y debido sin facturar",
+    "why": "Un gasto que cubre meses después del cierre pertenece en parte al año siguiente.",
+    "proposal": "{description}: {amount} {kind}",
+    "prepayment": "pagado por adelantado",
+    "accrual": "debido sin facturar",
+    "confirm": "Añadir a este año",
+    "suggestion": "{description} ({amount}) puede cubrir más de un año. ¿Cuándo empieza y cuántos meses cubre?",
+    "from": "Empieza el",
+    "months": "Meses",
+    "save": "Guardar",
+    "none": "No hay propuestas."
+  },
+  "opening": {
+    "title": "¿Empiezas a mitad de camino? Introduce tu posición inicial",
+    "why": "Si ya operabas antes de usar la aplicación, introduce cómo estaban las cuentas el día anterior al comienzo de este año. Tu capital se calcula con el resto.",
+    "bank": "Saldo de {name} (GBP)",
+    "supplierRef": "Una factura de proveedor sin pagar: referencia",
+    "supplierDate": "Fecha de la factura",
+    "supplierAmount": "Importe (GBP)",
+    "stock": "Existencias a coste (GBP)",
+    "save": "Guardar la posición inicial",
+    "saved": "Guardado. Tu capital es {amount}."
+  },
+  "approve": {
+    "title": "Aprobar el año",
+    "why": "Aprobar congela las cifras que ves aquí y bloquea el año para que nada cambie por accidente.",
+    "button": "Aprobar y bloquear el año",
+    "refused": "Aún hay preguntas abiertas. Respóndelas o explica por qué siguen abiertas.",
+    "reopenTitle": "Reabrir el año",
+    "reopenWhy": "Explica por qué. La aprobación anterior y lo presentado a partir de ella se marcarán como no válidos.",
+    "reason": "Motivo",
+    "reopen": "Reabrir el año"
+  },
+  "error": "No funcionó: {message}"
+}
