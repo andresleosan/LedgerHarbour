@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import type { OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
-import type { Account, AccountKey, JournalEntry, JournalLineInput, SourceKind } from "./contract";
+import { SOURCE_KINDS, type Account, type AccountKey, type JournalEntry, type JournalLineInput, type SourceKind } from "./contract";
 import { computeTrialBalance, type TrialBalance } from "./trial-balance";
 import { LedgerServiceError, requireLedgerCapability } from "./ledger-access";
 import { runtimeLedgerDeps, type LedgerDeps } from "./ledger-deps";
@@ -135,6 +135,7 @@ export async function listJournal(businessId: BusinessId, filter: JournalFilter,
   const d = deps ?? (await runtimeLedgerDeps());
   await requireLedgerCapability(businessId, actor, d.tenancy, "raw_journal");
   for (const date of [filter.from, filter.to]) if (date !== undefined && !isCalendarDate(date)) throw new LedgerServiceError("INVALID_REQUEST");
+  if (filter.sourceKind !== undefined && !(SOURCE_KINDS as readonly string[]).includes(filter.sourceKind)) throw new LedgerServiceError("INVALID_REQUEST");
   return d.ledger.listEntries(businessId, filter);
 }
 
