@@ -62,7 +62,6 @@ export async function recordTakings(businessId: BusinessId, input: RecordTakings
   const profile = await deps.profile.profileAt(businessId, date);
 
   const saved: Taking[] = [];
-  const movementIds: string[] = [];
   await deps.money.transaction(() => deps.sales.transaction(async () => {
     const write = { businessId, actorId: context.actorId, tenancy: deps.tenancy, money: deps.money, headings: deps.headings, ledger: deps.ledger };
     for (const row of rows) {
@@ -77,7 +76,6 @@ export async function recordTakings(businessId: BusinessId, input: RecordTakings
           headingId: input.headingId!, amount: formatPence(row.grossPence), origin: "manual", sourceRef: `takings:${id}`,
         }]);
         movementId = movement.id;
-        movementIds.push(movement.id);
       }
       const taking = await deps.sales.createTaking({
         id, businessId, takingDate: date, method: row.method, kind: row.kind, grossPence: row.grossPence, gstPence: split.gstPence, gstTreatment: treatment, movementId,
@@ -95,7 +93,6 @@ export async function recordTakings(businessId: BusinessId, input: RecordTakings
     await emit({ kind: "movement_saved", businessId, movementId: taking.movementId }, context.actorId, { tenancy: deps.tenancy });
     await deps.allocationWriter.allocate(businessId, taking.movementId, [{ source: SALES_SOURCES.takings, itemId: taking.id, amountPence: taking.grossPence }], context.actorId);
   }
-  void movementIds;
   return saved;
 }
 
