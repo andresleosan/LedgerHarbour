@@ -8,6 +8,7 @@ import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type Move
 import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit } from "../registry/contract";
+import { newBankId, resolveDefaultBankRepository, type BankRepository, type CodingRule, type StatementPeriod } from "../bank/repository";
 import { assertMovementDateOpen, createMovementsInTransaction, type MoneyDependencies, type MovementWriteContext } from "./money-service";
 import {
   STATEMENT_CSV_ERROR_CODES,
@@ -23,6 +24,8 @@ import {
 export const STATEMENT_IMPORT_ERROR_CODES = {
   ...STATEMENT_CSV_ERROR_CODES,
   COLUMNS_REQUIRED: "COLUMNS_REQUIRED",
+  INVALID_PERIOD: "INVALID_PERIOD",
+  LINES_OUTSIDE_PERIOD: "LINES_OUTSIDE_PERIOD",
   DATE_FORMAT_REQUIRED: "DATE_FORMAT_REQUIRED",
   STATEMENT_HAS_ERRORS: "STATEMENT_HAS_ERRORS",
 } as const;
@@ -42,12 +45,26 @@ const MATCH_WINDOW_DAYS = 5;
 const PREVIEW_ROWS = 10;
 const DAY = 86_400_000;
 
+/** What the statement says about itself; each part is optional and the dates default to the first and last line. */
+export interface StatementPeriodInput {
+  start?: string;
+  end?: string;
+  /** Balances the statement shows, in pence. */
+  openingPence?: number | null;
+  closingPence?: number | null;
+  fileName?: string | null;
+}
+
 export interface StatementImportInput {
   accountId: string;
   csv: string;
   mapping?: StatementMapping;
   dateFormat?: DateFormat;
+  period?: StatementPeriodInput;
 }
+
+/** The statement import also reads and writes the bank repository (periods and rules). */
+export type StatementDependencies = MoneyDependencies & { bank?: BankRepository };
 
 export type StatementOutcome = "new" | "already_imported" | "already_recorded";
 
@@ -59,6 +76,13 @@ export interface StatementCounts {
   skipped: ParsedStatement["skipped"];
 }
 
+export interface StatementPeriodSummary {
+  start: string;
+  end: string;
+  openingPence: number | null;
+  closingPence: number | null;
+}
+
 export interface StatementPreview {
   headers: string[];
   mapping: StatementMapping | null;
@@ -66,12 +90,23 @@ export interface StatementPreview {
   needsDateFormat: boolean;
   rows: Array<StatementRow & { outcome: StatementOutcome }>;
   counts: StatementCounts;
+  /** Lines that stop the import: unreadable or outside the open years. */
   errors: StatementLineError[];
+  /** Lines dated in a locked period: left out, the rest still imports. */
+  rejected: StatementLineError[];
+  period: StatementPeriodSummary | null;
 }
 
 export interface StatementImportResult {
   imported: number;
   counts: StatementCounts;
+  rejected: StatementLineError[];
+  /** The statement period this file is recorded under; empty when the file had no lines and no dates. */
+  statementPeriodId: string;
+  /** Every line of the file was already imported: nothing changed. */
+  fileAlreadyImported: boolean;
+  /** How many new lines a saved rule coded. */
+  codedByRules: number;
 }
 
 export interface TrayMovement extends Movement {
@@ -86,7 +121,7 @@ function mapError(error: unknown): Error {
   return new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
 }
 
-async function authorize(businessId: unknown, actor: OnboardingActor, dependencies: MoneyDependencies, capability: "read_finance" | "edit_finance") {
+async function authorize(businessId: unknown, actor: OnboardingActor, dependencies: StatementDependencies, capability: "read_finance" | "edit_finance") {
   const tenancy = dependencies.tenancyRepository ?? defaultOnboardingRepository;
   const actorId = await resolveOnboardingActor(tenancy, actor);
   if (typeof businessId !== "string" || !businessId.trim()) throw new MoneyError(MONEY_ERROR_CODES.BUSINESS_ACCESS_DENIED);
@@ -102,8 +137,11 @@ async function authorize(businessId: unknown, actor: OnboardingActor, dependenci
     money: dependencies.money ?? resolveDefaultMoneyRepository(),
     headings: dependencies.headings ?? resolveDefaultHeadingRepository(),
     ledger: dependencies.ledger ?? resolveDefaultLedgerStore(),
-  } satisfies MovementWriteContext;
+    bank: dependencies.bank ?? resolveDefaultBankRepository(),
+  } satisfies MovementWriteContext & { bank: BankRepository };
 }
+
+type StatementContext = MovementWriteContext & { bank: BankRepository };
 
 async function guard<T>(operation: () => Promise<T>): Promise<T> {
   try {
@@ -129,13 +167,14 @@ const days = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00
 const parse = (input: StatementImportInput) => parseStatementCsv(input?.csv, { mapping: input?.mapping, dateFormat: input?.dateFormat });
 
 /** Decides, line by line, what an import of the parsed file would do. Writes nothing. */
-async function analyse(context: MovementWriteContext, input: StatementImportInput, parsed: ParsedStatement) {
+async function analyse(context: StatementContext, input: StatementImportInput, parsed: ParsedStatement) {
   const account = typeof input?.accountId === "string" ? await context.money.findAccount(input.accountId, context.businessId) : null;
   if (!account) throw new MoneyError(MONEY_ERROR_CODES.MONEY_ACCOUNT_NOT_FOUND);
   if (!account.isActive) throw new MoneyError(MONEY_ERROR_CODES.MONEY_ACCOUNT_INACTIVE);
 
   const years = await context.money.listYears(context.businessId);
   const errors: StatementLineError[] = [...parsed.errors];
+  const rejected: StatementLineError[] = [];
   const inOpenYear: typeof parsed.rows = [];
   for (const row of parsed.rows) {
     const open = years.some((year) => year.status === "open" && year.startDate <= row.date && row.date <= year.endDate);
@@ -145,12 +184,13 @@ async function analyse(context: MovementWriteContext, input: StatementImportInpu
     }
     // A line in a locked period is rejected and listed, never written.
     if (await context.ledger?.isLocked(context.businessId, row.date)) {
-      errors.push({ line: row.line, reason: "PERIOD_LOCKED" });
+      rejected.push({ line: row.line, reason: "PERIOD_LOCKED" });
       continue;
     }
     inOpenYear.push(row);
   }
   errors.sort((left, right) => left.line - right.line);
+  rejected.sort((left, right) => left.line - right.line);
 
   const existing = await allMovements(context, account.id);
   const imported = new Set(existing.filter((movement) => movement.origin === "statement").map((movement) => movement.sourceRef));
@@ -185,14 +225,47 @@ async function analyse(context: MovementWriteContext, input: StatementImportInpu
     alreadyRecorded: count("already_recorded"),
     skipped: parsed.skipped,
   };
-  return { account, rows, errors, counts };
+  return { account, rows, errors, rejected, counts };
 }
 
-export async function previewStatement(businessId: BusinessId, input: StatementImportInput, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<StatementPreview> {
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const validDate = (value: unknown): value is string => typeof value === "string" && ISO.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+
+/** The dates and balances the file covers: what the owner stated, else the first and last line. Null for a file with neither. */
+function statementPeriodOf(input: StatementImportInput, parsed: ParsedStatement): StatementPeriodSummary | null {
+  const given = input?.period;
+  const dates = parsed.rows.map((row) => row.date).sort();
+  const start = given?.start ?? dates[0];
+  const end = given?.end ?? dates[dates.length - 1];
+  if (start === undefined || end === undefined) return null;
+  if (!validDate(start) || !validDate(end) || end < start) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.INVALID_PERIOD);
+  for (const balance of [given?.openingPence, given?.closingPence]) {
+    if (balance !== undefined && balance !== null && !Number.isSafeInteger(balance)) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.INVALID_PERIOD);
+  }
+  if (dates.some((date) => date < start || date > end)) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.LINES_OUTSIDE_PERIOD);
+  return { start, end, openingPence: given?.openingPence ?? null, closingPence: given?.closingPence ?? null };
+}
+
+/** The first active rule (highest priority first) whose conditions the line meets and whose heading can still be used. */
+async function ruleFor(context: StatementContext, rules: CodingRule[], accountId: string, row: { description: string; amountPence: number }): Promise<CodingRule | null> {
+  const text = normaliseDescription(row.description);
+  for (const rule of rules) {
+    if (!rule.isActive || rule.headingId === null) continue;
+    if (!text.includes(normaliseDescription(rule.descriptionContains))) continue;
+    if (rule.direction === "in" && row.amountPence <= 0) continue;
+    if (rule.direction === "out" && row.amountPence >= 0) continue;
+    if (rule.moneyAccountId !== null && rule.moneyAccountId !== accountId) continue;
+    const heading = await context.headings.findById(rule.headingId, context.businessId);
+    if (heading?.isActive && heading.blockedReason === null) return rule;
+  }
+  return null;
+}
+
+export async function previewStatement(businessId: BusinessId, input: StatementImportInput, actor: OnboardingActor, dependencies: StatementDependencies = {}): Promise<StatementPreview> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   return guard(async () => {
     const parsed = parse(input);
-    const { rows, errors, counts } = await analyse(context, input, parsed);
+    const { rows, errors, rejected, counts } = await analyse(context, input, parsed);
     return {
       headers: parsed.headers,
       mapping: parsed.mapping,
@@ -201,53 +274,102 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
       rows: rows.slice(0, PREVIEW_ROWS).map(({ line, date, description, amountPence, outcome }) => ({ line, date, description, amountPence, outcome })),
       counts,
       errors,
+      rejected,
+      period: statementPeriodOf(input, parsed),
     };
   });
 }
 
-/** Imports every new line as an uncoded statement movement, all or nothing. */
-export async function importStatement(businessId: BusinessId, input: StatementImportInput, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<StatementImportResult> {
+/**
+ * Imports every new line as a statement movement under one statement period.
+ * Lines in a locked period are left out and returned as `rejected`; any other bad line stops the import.
+ * A saved rule codes the lines it matches and the movement keeps the rule's id.
+ */
+export async function importStatement(businessId: BusinessId, input: StatementImportInput, actor: OnboardingActor, dependencies: StatementDependencies = {}): Promise<StatementImportResult> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   return guard(async () => {
     const parsed = parse(input);
     if (!parsed.mapping) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.COLUMNS_REQUIRED);
     if (parsed.needsDateFormat) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.DATE_FORMAT_REQUIRED);
-    const result = await context.money.transaction(async () => {
-      const { account, rows, errors, counts } = await analyse(context, input, parsed);
+    const result = await context.money.transaction(() => context.bank.transaction(async () => {
+      const { account, rows, errors, rejected, counts } = await analyse(context, input, parsed);
       if (errors.length > 0) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.STATEMENT_HAS_ERRORS, errors);
       const fresh = rows.filter((row) => row.outcome === "new");
-      await createMovementsInTransaction(context, fresh.map((row) => ({
-        accountId: account.id,
-        date: row.date,
-        narrative: row.description.replace(/\s+/g, " ").trim().slice(0, 200).trim() || STATEMENT_DEFAULT_NARRATIVE,
-        headingId: null,
-        amount: formatPence(row.amountPence),
-        origin: "statement",
-        sourceRef: row.sourceRef,
-      })));
+
+      const range = statementPeriodOf(input, parsed);
+      const now = new Date().toISOString();
+      let period: StatementPeriod | null = null;
+      if (range) {
+        const stored = (await context.bank.listStatementPeriods(context.businessId, account.id)).find((candidate) => candidate.periodStart === range.start && candidate.periodEnd === range.end);
+        if (stored) {
+          // The same range again keeps its period; balances the file now shows fill the gaps, and a reconciled period is left alone.
+          const openingPence = stored.openingPence ?? range.openingPence;
+          const closingPence = stored.closingPence ?? range.closingPence;
+          period = stored.status === "open" && (openingPence !== stored.openingPence || closingPence !== stored.closingPence)
+            ? await context.bank.updateStatementPeriod({ ...stored, openingPence, closingPence, updatedAt: now })
+            : stored;
+        } else {
+          period = await context.bank.createStatementPeriod({
+            id: newBankId(), businessId: context.businessId, moneyAccountId: account.id, periodStart: range.start, periodEnd: range.end,
+            openingPence: range.openingPence, closingPence: range.closingPence, noActivity: false, status: "open", reconciledAt: null, reconciledBy: null,
+            documentId: null, sourceFileName: input.period?.fileName ?? null, createdBy: context.actorId, createdAt: now, updatedAt: now,
+          });
+        }
+      }
+
+      const rules = await context.bank.listRules(context.businessId);
+      let codedByRules = 0;
+      const inputs = [];
+      for (const row of fresh) {
+        const rule = await ruleFor(context, rules, account.id, row);
+        if (rule) codedByRules += 1;
+        inputs.push({
+          accountId: account.id,
+          date: row.date,
+          narrative: row.description.replace(/\s+/g, " ").trim().slice(0, 200).trim() || STATEMENT_DEFAULT_NARRATIVE,
+          headingId: rule?.headingId ?? null,
+          amount: formatPence(row.amountPence),
+          origin: "statement" as const,
+          sourceRef: row.sourceRef,
+          statementPeriodId: period?.id ?? null,
+          codedByRuleId: rule?.id ?? null,
+        });
+      }
+      await createMovementsInTransaction(context, inputs);
       const { zero, notSterling, notCompleted } = counts.skipped;
       await appendAudit(context, {
         type: "statement_imported",
         entityId: account.id,
-        metadata: { imported: fresh.length, alreadyImported: counts.alreadyImported, alreadyRecorded: counts.alreadyRecorded, skipped: zero + notSterling + notCompleted },
+        metadata: { imported: fresh.length, alreadyImported: counts.alreadyImported, alreadyRecorded: counts.alreadyRecorded, skipped: zero + notSterling + notCompleted, rejected: rejected.length, statementPeriodId: period?.id ?? null },
       });
-      return { accountId: account.id, imported: fresh.length, counts };
-    });
-    // Task 4 fills `statementPeriodId` when it writes statement periods; until then the id is empty.
-    await emit({ kind: "statement_imported", businessId: context.businessId, accountId: result.accountId, statementPeriodId: "" }, context.actorId, { tenancy: context.tenancy });
-    return { imported: result.imported, counts: result.counts };
+      return {
+        accountId: account.id,
+        imported: fresh.length,
+        counts,
+        rejected,
+        statementPeriodId: period?.id ?? "",
+        fileAlreadyImported: rows.length > 0 && counts.alreadyImported === rows.length,
+        codedByRules,
+      };
+    }));
+    await emit({ kind: "statement_imported", businessId: context.businessId, accountId: result.accountId, statementPeriodId: result.statementPeriodId }, context.actorId, { tenancy: context.tenancy });
+    const { accountId: _accountId, ...rest } = result;
+    return rest;
   });
 }
 
 // ---------------------------------------------------------------- the "to code" tray
 
 /** The open year's statement lines still waiting for a code, with a suggested heading each. */
-export async function listUncodedStatementMovements(businessId: BusinessId, yearId: string, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<TrayMovement[]> {
+export async function listUncodedStatementMovements(businessId: BusinessId, yearId: string, actor: OnboardingActor, dependencies: StatementDependencies = {}): Promise<TrayMovement[]> {
   const context = await authorize(businessId, actor, dependencies, "read_finance");
   return guard(async () => {
     const year = typeof yearId === "string" ? await context.money.findYear(yearId, context.businessId) : null;
     if (!year) throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_NOT_FOUND);
-    const waiting = (await context.money.listMovements(context.businessId, year.id)).filter((movement) => movement.origin === "statement" && movement.headingId === null);
+    // A line the owner marked as their own money or a loan repayment, or that settles an invoice, is not waiting for a code.
+    const allocated = new Set((await context.bank.listAllocations(context.businessId)).map((entry) => entry.movementId));
+    const waiting = (await context.money.listMovements(context.businessId, year.id))
+      .filter((movement) => movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary" && !allocated.has(movement.id));
     if (waiting.length === 0) return [];
     const neutral = STATEMENT_DEFAULT_NARRATIVE.toLowerCase();
     const latest = new Map<string, Movement>();
@@ -273,7 +395,7 @@ export async function listUncodedStatementMovements(businessId: BusinessId, year
   });
 }
 
-async function changeStatementMovement(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: MoneyDependencies, change: (context: MovementWriteContext, movement: Movement) => Promise<{ movement: Movement; auditType: string }>): Promise<Movement> {
+async function changeStatementMovement(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: StatementDependencies, change: (context: MovementWriteContext, movement: Movement) => Promise<{ movement: Movement; auditType: string }>): Promise<Movement> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   return guard(() => context.money.transaction(async () => {
     const current = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
@@ -292,14 +414,15 @@ async function changeStatementMovement(businessId: BusinessId, movementId: strin
 }
 
 /** Sets (or, with null, clears) the code of a statement line. It stays a statement line either way. */
-export async function codeStatementMovement(businessId: BusinessId, movementId: string, headingId: string | null, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Movement> {
+export async function codeStatementMovement(businessId: BusinessId, movementId: string, headingId: string | null, actor: OnboardingActor, dependencies: StatementDependencies = {}): Promise<Movement> {
   return changeStatementMovement(businessId, movementId, actor, dependencies, async (context, movement) => {
     if (headingId !== null) {
       const heading = typeof headingId === "string" && headingId ? await context.headings.findById(headingId, context.businessId) : null;
       if (!heading) throw new MoneyError(MONEY_ERROR_CODES.HEADING_NOT_FOUND);
       if (!heading.isActive || heading.blockedReason !== null) throw new MoneyError(MONEY_ERROR_CODES.HEADING_NOT_USABLE);
     }
-    return { movement: { ...movement, headingId }, auditType: "statement_movement_coded" };
+    // Coded by hand: whichever rule coded it before no longer stands behind the heading.
+    return { movement: { ...movement, headingId, codedByRuleId: null }, auditType: "statement_movement_coded" };
   });
 }
 

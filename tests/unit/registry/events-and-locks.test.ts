@@ -132,7 +132,7 @@ describe("events after the save and the period lock before it", () => {
 
       events.length = 0;
       await importStatement(businessId, { accountId: bankId, csv: "Date,Description,Amount\n2026-03-05,Card fee,-9.99" }, owner, moneyDeps);
-      expect(events).toEqual([{ kind: "statement_imported", businessId, accountId: bankId, statementPeriodId: "" }]);
+      expect(events).toEqual([{ kind: "statement_imported", businessId, accountId: bankId, statementPeriodId: expect.stringMatching(/.+/) }]);
     });
 
     it("keeps the save, stores domain_event_failed and still runs the next handler when a handler throws", async () => {
@@ -200,14 +200,11 @@ describe("events after the save and the period lock before it", () => {
       await expect(voidInvoice(invoice.id, owner, invoiceDeps)).resolves.toMatchObject({ voidedAt: expect.any(String) });
     });
 
-    it("reports statement lines dated in a locked period as rejected lines and imports nothing", async () => {
+    it("imports the open lines of a statement and reports the lines dated in a locked period as rejected", async () => {
       await lockJanuary();
       const csv = "Date,Description,Amount\n2026-01-10,Card fee,-9.99\n2026-02-10,Card fee,-9.99";
-      await expect(importStatement(businessId, { accountId: bankId, csv }, owner, moneyDeps)).rejects.toMatchObject({
-        code: "STATEMENT_HAS_ERRORS",
-        errors: [{ line: 2, reason: "PERIOD_LOCKED" }],
-      });
-      expect(await listMovements(businessId, { yearId }, owner, moneyDeps)).toEqual([]);
+      await expect(importStatement(businessId, { accountId: bankId, csv }, owner, moneyDeps)).resolves.toMatchObject({ imported: 1, rejected: [{ line: 2, reason: "PERIOD_LOCKED" }] });
+      expect((await listMovements(businessId, { yearId }, owner, moneyDeps)).map((movement) => movement.movementDate)).toEqual(["2026-02-10"]);
     });
   });
 });

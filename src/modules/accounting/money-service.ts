@@ -10,6 +10,7 @@ import { formatPence, parsePounds } from "./money";
 import {
   MONEY_ACCOUNT_KINDS,
   MONEY_ERROR_CODES,
+  MOVEMENT_KINDS,
   MOVEMENT_ORIGINS,
   MoneyError,
   resolveDefaultMoneyRepository,
@@ -18,6 +19,7 @@ import {
   type MoneyAccountKind,
   type MoneyRepository,
   type Movement,
+  type MovementKind,
   type MovementOrigin,
 } from "./money-repository";
 import { TemplateError, getTemplate, resolveDefaultTemplateRepository, type TemplateRepository } from "./template-service";
@@ -58,6 +60,9 @@ export interface InternalMovementInput {
   sourceInvoiceId?: string | null;
   sourceRef?: string | null;
   transferGroupId?: string | null;
+  kind?: MovementKind;
+  statementPeriodId?: string | null;
+  codedByRuleId?: string | null;
 }
 
 /** Repositories already scoped to the caller's transaction, plus the authorized actor. */
@@ -343,6 +348,7 @@ async function resolveRow(context: MovementWriteContext, row: InternalMovementIn
   const date = isoDate(row.date, MONEY_ERROR_CODES.INVALID_MOVEMENT);
   const sourceInvoiceId = row.sourceInvoiceId ?? null;
   if ((row.origin === "invoice") !== (sourceInvoiceId !== null)) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
+  if (row.kind !== undefined && !MOVEMENT_KINDS.includes(row.kind)) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
   for (const optional of [sourceInvoiceId, row.sourceRef ?? null, row.transferGroupId ?? null]) {
     if (optional !== null && (typeof optional !== "string" || !optional || optional.length > 200)) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
   }
@@ -371,6 +377,9 @@ async function resolveRow(context: MovementWriteContext, row: InternalMovementIn
     sourceInvoiceId,
     sourceRef: row.sourceRef ?? null,
     transferGroupId: row.transferGroupId ?? null,
+    ...(row.kind && row.kind !== "ordinary" ? { kind: row.kind } : {}),
+    ...(row.statementPeriodId ? { statementPeriodId: row.statementPeriodId } : {}),
+    ...(row.codedByRuleId ? { codedByRuleId: row.codedByRuleId } : {}),
   };
 }
 
