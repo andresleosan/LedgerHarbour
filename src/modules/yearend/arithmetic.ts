@@ -3,9 +3,9 @@ export function scalePence(value: number, numerator: number, denominator: number
   if (denominator <= 0) throw new RangeError("Denominator must be positive.");
   const product = BigInt(value) * BigInt(numerator);
   const divisor = BigInt(denominator);
-  const negative = product < 0n;
+  const negative = product < BigInt(0);
   const absolute = negative ? -product : product;
-  const quotient = (absolute * 2n + divisor) / (divisor * 2n);
+  const quotient = (absolute * BigInt(2) + divisor) / (divisor * BigInt(2));
   return Number(negative ? -quotient : quotient);
 }
 
