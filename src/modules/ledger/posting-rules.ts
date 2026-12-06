@@ -169,7 +169,7 @@ export async function movementEntry(input: {
       const share = Math.abs(allocation.amountPence);
       if (share === 0) continue;
       const control = allocation.account === CONTROL.tradeCreditors || allocation.account === CONTROL.tradeDebtors;
-      const contactId = contactOf(allocation) ?? input.allocationContacts?.get(allocation.id);
+      const contactId = allocation.contactId || input.allocationContacts?.get(allocation.id);
       counters.push(line(allocation.account, share, counterSide, control ? withContact(contactId) : {}));
       remaining -= share;
     }

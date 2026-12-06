@@ -4,7 +4,7 @@ import type { ProfileReader } from "../profile/contract";
 import { ruleAt } from "../rules";
 import type { BusinessId } from "../tenancy/types";
 import { emptyRegistration, type AllocationReader, type CloseCheck, type InboxItem, type InboxSource, type OpenItem, type OpenItemSource, type Registration } from "../registry/contract";
-import { payrollRepositoryOf, type PayRun, type PayrollRepository } from "./repository";
+import { type PayRun, type PayrollRepository } from "./repository";
 
 export interface PayrollRegistrationDependencies {
   payroll(): Promise<PayrollRepository>;
@@ -18,7 +18,7 @@ export interface PayrollRegistrationDependencies {
 function runtimeDependencies(): PayrollRegistrationDependencies {
   const persistence = async () => (await import("../persistence/repository-factory")).getPersistenceContext();
   return {
-    payroll: async () => payrollRepositoryOf(await persistence()),
+    payroll: async () => (await persistence()).payrollRepository,
     ledger: async () => (await persistence()).ledgerStore,
     allocations: async () => (await persistence()).allocationReader,
     profiles: async () => (await persistence()).profileReader,

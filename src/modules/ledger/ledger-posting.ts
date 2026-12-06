@@ -124,7 +124,7 @@ async function invoiceOfMovement(deps: LedgerDeps, movement: Movement): Promise<
 async function allocationContacts(deps: LedgerDeps, allocations: readonly Allocation[]): Promise<Map<string, string>> {
   const contacts = new Map<string, string>();
   for (const allocation of allocations) {
-    if (contactOf(allocation) || !allocation.source.includes("purchase")) continue;
+    if (allocation.contactId || !allocation.source.includes("purchase")) continue;
     const contactId = contactOf((await deps.invoices.findById(allocation.itemId as Invoice["id"])) ?? {});
     if (contactId) contacts.set(allocation.id, contactId);
   }

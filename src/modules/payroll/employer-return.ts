@@ -2,7 +2,7 @@ import { formatPence } from "../accounting/money";
 import { decryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
 import type { BusinessId } from "../tenancy/types";
 import { percentLabel } from "./format";
-import { PAYROLL_ERROR_CODES, PayrollError, payrollRepositoryOf, type Employee, type PayLine, type PayrollRepository } from "./repository";
+import { PAYROLL_ERROR_CODES, PayrollError, type Employee, type PayLine, type PayrollRepository } from "./repository";
 
 const EMPLOYMENT_TYPES: Record<Employee["employmentType"], string> = {
   employed: "Employed",
@@ -58,7 +58,7 @@ function sum(lines: PayLine[], pick: (line: PayLine) => number): number {
  */
 export async function employerReturnRows(businessId: BusinessId, month: string, dependencies: EmployerReturnDependencies = {}): Promise<Array<Record<string, string>>> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new PayrollError(PAYROLL_ERROR_CODES.INVALID_PAYROLL_REQUEST);
-  const payroll = dependencies.payroll ?? payrollRepositoryOf((await import("../persistence/repository-factory")).getPersistenceContext());
+  const payroll = dependencies.payroll ?? (await import("../persistence/repository-factory")).getPersistenceContext().payrollRepository;
   const runs = (await payroll.listPayRuns(businessId, { period: month, status: "posted" }));
   const linesByEmployee = new Map<string, PayLine[]>();
   for (const line of runs.flatMap((run) => run.lines)) linesByEmployee.set(line.employeeId, [...(linesByEmployee.get(line.employeeId) ?? []), line]);

@@ -19,7 +19,6 @@ import { buildPayRunPosting } from "./posting";
 import {
   PAYROLL_ERROR_CODES,
   PayrollError,
-  payrollRepositoryOf,
   type Employee,
   type PayLine,
   type PayRun,
@@ -53,7 +52,7 @@ async function persistenceDefaults() {
 }
 
 export async function resolvePayrollRepository(dependencies: PayrollDependencies = {}): Promise<PayrollRepository> {
-  return dependencies.payroll ?? payrollRepositoryOf(await persistenceDefaults());
+  return dependencies.payroll ?? (await persistenceDefaults()).payrollRepository;
 }
 
 async function authorize(businessId: unknown, actor: OnboardingActor, dependencies: PayrollDependencies, capability: Capability): Promise<Context> {
@@ -76,7 +75,7 @@ async function authorize(businessId: unknown, actor: OnboardingActor, dependenci
     actorId,
     membership,
     tenancy,
-    payroll: dependencies.payroll ?? payrollRepositoryOf(persistence!),
+    payroll: dependencies.payroll ?? persistence!.payrollRepository,
     ledger: dependencies.ledger ?? persistence!.ledgerStore,
     today: dependencies.today ?? (() => new Date().toISOString().slice(0, 10)),
     newId: dependencies.newId ?? randomUUID,

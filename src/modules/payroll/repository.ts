@@ -141,11 +141,6 @@ export function resolveSharedMemoryPayrollRepository(): PayrollRepository {
   return repository;
 }
 
-/** The repository a persistence context should use: the shared memory one in memory mode. */
-export function payrollRepositoryOf(persistence: { mode: string; payrollRepository: PayrollRepository }): PayrollRepository {
-  return persistence.mode === "memory" ? resolveSharedMemoryPayrollRepository() : persistence.payrollRepository;
-}
-
 export function createMemoryPayrollRepository(): PayrollRepository {
   const employeeRows = new Map<string, Employee>();
   const runRows = new Map<string, PayRun>();

@@ -169,10 +169,15 @@ function shiftDay(date: string, days: number): string {
 const dayBefore = (date: string) => shiftDay(date, -1);
 const dayAfter = (date: string) => shiftDay(date, 1);
 
-let defaultStore: LedgerStore | null = null;
+const DEFAULT_STORE_KEY = Symbol.for("ledgerharbour.ss.memoryLedgerStore");
+type GlobalState = typeof globalThis & { [key: symbol]: unknown };
 
-/** The process-wide memory ledger used by the default (memory) persistence context. */
+/** The process-wide memory ledger the default (memory) persistence context uses; shared across route bundles like the money repository. */
 export function resolveDefaultLedgerStore(): LedgerStore {
-  defaultStore ??= createMemoryLedgerStore();
-  return defaultStore;
+  const state = globalThis as GlobalState;
+  const existing = state[DEFAULT_STORE_KEY] as LedgerStore | undefined;
+  if (existing) return existing;
+  const store = createMemoryLedgerStore();
+  Object.defineProperty(state, DEFAULT_STORE_KEY, { configurable: false, enumerable: false, writable: false, value: store });
+  return store;
 }

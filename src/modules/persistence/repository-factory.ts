@@ -30,9 +30,10 @@ import type { CurrencyRepository } from "../accounting/currency-service";
 import type { StorageAdapter } from "../documents/storage-adapter";
 import type { LedgerStore, ChartReader } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
-import { createStandardChartReader } from "../ledger/standard-chart";
+import { createLedgerChartReader } from "../ledger/chart-reader";
 import { createPostgresLedgerStore } from "../ledger/postgres-ledger-store";
-import { createDefaultProfileReader, type ProfileReader } from "../profile/contract";
+import type { ProfileReader } from "../profile/contract";
+import { createProfileReader } from "../profile/reader";
 import type { AllocationReader, AllocationWriter } from "../registry/contract";
 import { createAllocationReader, createAllocationWriter } from "../bank/allocations";
 import { createMemoryProfileRepository, createPostgresProfileRepository, type ProfileRepository } from "../profile/repository";
@@ -42,7 +43,7 @@ import { createMemoryBankRepository, createPostgresBankRepository, type BankRepo
 import { createMemorySalesRepository, createPostgresSalesRepository, type SalesRepository } from "../sales/repository";
 import { createMemoryGstRepository, createPostgresGstRepository, type GstRepository } from "../gst/repository";
 import { createMemoryYearEndRepository, createPostgresYearEndRepository, type YearEndRepository } from "../yearend/repository";
-import { createMemoryPayrollRepository, createPostgresPayrollRepository, type PayrollRepository } from "../payroll/repository";
+import { createPostgresPayrollRepository, resolveSharedMemoryPayrollRepository, type PayrollRepository } from "../payroll/repository";
 import { createMemoryFilingRepository, createPostgresFilingRepository, type FilingRepository } from "../filings/repository";
 
 export type PersistenceMode = "memory" | "postgres";
@@ -116,9 +117,16 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
   const storage = resolveDefaultStorage();
 
   if (mode === "memory") {
+    const tenancyRepository = defaultOnboardingRepository;
+    const moneyRepository = resolveDefaultMoneyRepository();
+    const ledgerStore = resolveDefaultLedgerStore();
+    const profileRepository = createMemoryProfileRepository();
+    const ledgerRepository = createMemoryLedgerRepository();
+    const bankRepository = createMemoryBankRepository();
+    const profileReader = createProfileReader(profileRepository);
     return {
       mode,
-      tenancyRepository: defaultOnboardingRepository,
+      tenancyRepository,
       platformRepository: defaultPlatformRepository,
       projectRepository: defaultProjectRepository,
       documentRepository: resolveDefaultDocumentRepository(),
@@ -128,20 +136,20 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
       currencyRepository: resolveDefaultCurrencyRepository(),
       headingRepository: resolveDefaultHeadingRepository(),
       templateRepository: resolveDefaultTemplateRepository(),
-      moneyRepository: resolveDefaultMoneyRepository(),
-      ledgerStore: resolveDefaultLedgerStore(),
-      chartReader: createStandardChartReader(),
-      profileReader: createDefaultProfileReader(),
-      allocationReader: createAllocationReader(),
-      allocationWriter: createAllocationWriter(),
-      profileRepository: createMemoryProfileRepository(),
-      ledgerRepository: createMemoryLedgerRepository(),
+      moneyRepository,
+      ledgerStore,
+      chartReader: createLedgerChartReader(ledgerRepository, profileReader),
+      profileReader,
+      allocationReader: createAllocationReader(bankRepository, moneyRepository),
+      allocationWriter: createAllocationWriter(bankRepository, { money: moneyRepository, ledger: ledgerStore, tenancy: tenancyRepository }),
+      profileRepository,
+      ledgerRepository,
       purchasesRepository: createMemoryPurchasesRepository(),
-      bankRepository: createMemoryBankRepository(),
+      bankRepository,
       salesRepository: createMemorySalesRepository(),
       gstRepository: createMemoryGstRepository(),
       yearEndRepository: createMemoryYearEndRepository(),
-      payrollRepository: createMemoryPayrollRepository(),
+      payrollRepository: resolveSharedMemoryPayrollRepository(),
       filingRepository: createMemoryFilingRepository(),
       storage,
       close: async () => {},
@@ -163,9 +171,16 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
 
 function postgresContext(database: Database, pool: Pool | undefined, storage: StorageAdapter): PersistenceContext {
   let closed = false;
+  const tenancyRepository = createPostgresOnboardingRepository(database);
+  const moneyRepository = createPostgresMoneyRepository(database);
+  const ledgerStore = createPostgresLedgerStore(database);
+  const profileRepository = createPostgresProfileRepository(database);
+  const ledgerRepository = createPostgresLedgerRepository(database);
+  const bankRepository = createPostgresBankRepository(database);
+  const profileReader = createProfileReader(profileRepository);
   return {
     mode: "postgres",
-    tenancyRepository: createPostgresOnboardingRepository(database),
+    tenancyRepository,
     platformRepository: createPostgresPlatformRepository(database),
     projectRepository: createPostgresProjectRepository(database),
     documentRepository: createPostgresDocumentRepository(database),
@@ -175,16 +190,16 @@ function postgresContext(database: Database, pool: Pool | undefined, storage: St
     currencyRepository: createPostgresCurrencyRepository(database),
     headingRepository: createPostgresHeadingRepository(database),
     templateRepository: createPostgresTemplateRepository(database),
-    moneyRepository: createPostgresMoneyRepository(database),
-    ledgerStore: createPostgresLedgerStore(database),
-    chartReader: createStandardChartReader(),
-    profileReader: createDefaultProfileReader(),
-    allocationReader: createAllocationReader(),
-    allocationWriter: createAllocationWriter(),
-    profileRepository: createPostgresProfileRepository(database),
-    ledgerRepository: createPostgresLedgerRepository(database),
+    moneyRepository,
+    ledgerStore,
+    chartReader: createLedgerChartReader(ledgerRepository, profileReader),
+    profileReader,
+    allocationReader: createAllocationReader(bankRepository, moneyRepository),
+    allocationWriter: createAllocationWriter(bankRepository, { money: moneyRepository, ledger: ledgerStore, tenancy: tenancyRepository }),
+    profileRepository,
+    ledgerRepository,
     purchasesRepository: createPostgresPurchasesRepository(database),
-    bankRepository: createPostgresBankRepository(database),
+    bankRepository,
     salesRepository: createPostgresSalesRepository(database),
     gstRepository: createPostgresGstRepository(database),
     yearEndRepository: createPostgresYearEndRepository(database),

@@ -17,9 +17,6 @@ export interface PurchaseOpenItemDependencies {
   purchases?: PurchasesRepository;
 }
 
-/** An open item with the supplier contact (the creditors ageing groups by it). */
-export type PurchaseOpenItem = OpenItem & { contactId?: string | null };
-
 function totalPence(total: string | null): number {
   try {
     return total === null ? 0 : parsePounds(total);
@@ -34,7 +31,7 @@ function totalPence(total: string | null): number {
  * invoices dated after it, and keeps an invoice that was paid after it, so a year end sees an invoice paid in two parts, one after the year, as part owed.
  */
 export interface PurchaseOpenItemSource extends OpenItemSource {
-  list(businessId: BusinessId, asOf?: string): Promise<PurchaseOpenItem[]>;
+  list(businessId: BusinessId, asOf?: string): Promise<OpenItem[]>;
 }
 
 export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpenItemDependencies> | PurchaseOpenItemDependencies): PurchaseOpenItemSource {
@@ -43,7 +40,7 @@ export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpen
 
     async list(businessId: BusinessId, asOf?: string) {
       const { invoices, allocations, purchases } = await resolve();
-      const items: PurchaseOpenItem[] = [];
+      const items: OpenItem[] = [];
       for (const invoice of await invoices.listByBusinessId(businessId)) {
         if (invoice.reviewState !== "approved" || invoice.voidedAt) continue;
         const date = invoice.invoiceDate ?? invoice.createdAt.slice(0, 10);

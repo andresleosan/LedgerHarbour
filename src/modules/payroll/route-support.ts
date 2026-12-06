@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { LedgerError } from "../ledger/contract";
 import { getPersistenceContext } from "../persistence/repository-factory";
 import { RuleMissingError } from "../rules";
-import { PAYROLL_ERROR_CODES, PayrollError, payrollRepositoryOf, type PayrollErrorCode } from "./repository";
+import { PAYROLL_ERROR_CODES, PayrollError, type PayrollErrorCode } from "./repository";
 import type { PayrollDependencies } from "./service";
 
 const NOT_FOUND = new Set<PayrollErrorCode>([PAYROLL_ERROR_CODES.BUSINESS_ACCESS_DENIED, PAYROLL_ERROR_CODES.EMPLOYEE_NOT_FOUND, PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND]);
@@ -37,5 +37,5 @@ export async function readJson(request: Request): Promise<unknown> {
 
 export function payrollDependencies(): PayrollDependencies {
   const persistence = getPersistenceContext();
-  return { tenancyRepository: persistence.tenancyRepository, payroll: payrollRepositoryOf(persistence), ledger: persistence.ledgerStore };
+  return { tenancyRepository: persistence.tenancyRepository, payroll: persistence.payrollRepository, ledger: persistence.ledgerStore };
 }

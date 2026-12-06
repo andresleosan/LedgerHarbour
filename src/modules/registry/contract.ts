@@ -17,6 +17,8 @@ export interface OpenItem {
   id: string;
   account: AccountKey;
   contactName: string | null;
+  /** The contact the item belongs to; the ageing and the creditors/debtors lines read it. */
+  contactId?: string | null;
   date: string;
   reference: string | null;
   outstandingPence: number; // + expects money in, - money out
@@ -33,6 +35,8 @@ export interface Allocation {
   source: string;
   itemId: string;
   account: AccountKey;
+  /** The contact of the item at the time of the allocation. */
+  contactId?: string | null;
   amountPence: number;
   date: string;
 }

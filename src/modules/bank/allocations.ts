@@ -50,10 +50,7 @@ function resolve(dependencies: AllocationDependencies) {
   };
 }
 
-/** An allocation as the contract defines it, plus the contact of the item when the source gave one. */
-export type AllocationWithContact = Allocation & { contactId?: string | null };
-
-const toAllocation = (stored: StoredAllocation): AllocationWithContact => ({
+const toAllocation = (stored: StoredAllocation): Allocation => ({
   id: stored.id,
   movementId: stored.movementId,
   source: stored.source,
@@ -164,7 +161,7 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
           const alreadyHere = previous.reduce((sum, row) => sum + Math.abs(row.amountPence), 0);
           if (!item && previous.length === 0) throw new AllocationError(ALLOCATION_ERROR_CODES.ITEM_NOT_FOUND);
           const account = item?.account ?? previous[0].account;
-          const contactId = (item as (OpenItem & { contactId?: string | null }) | undefined)?.contactId ?? previous[0]?.contactId ?? null;
+          const contactId = item?.contactId ?? previous[0]?.contactId ?? null;
           if (item && item.outstandingPence !== 0 && Math.sign(item.outstandingPence) !== sign && alreadyHere === 0) throw new AllocationError(ALLOCATION_ERROR_CODES.WRONG_DIRECTION);
           // What this movement's earlier part (if any) already took is available again.
           const capacity = Math.abs(item?.outstandingPence ?? 0) + alreadyHere;
