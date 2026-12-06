@@ -237,8 +237,17 @@ class MemoryBankRepository implements BankRepository {
   }
 }
 
-export function createMemoryBankRepository(): BankRepository {
+/** A repository of its own, for tests that need isolation. */
+export function createIsolatedMemoryBankRepository(): BankRepository {
   return new MemoryBankRepository();
+}
+
+/**
+ * The factory slot of the memory persistence context. It returns the process-wide repository, as the money rows do,
+ * so the allocation reader and writer (built without arguments by the shared factory) see the same rows.
+ */
+export function createMemoryBankRepository(): BankRepository {
+  return resolveDefaultBankRepository();
 }
 
 const BANK_REPOSITORY_KEY = Symbol.for("ledgerharbour.ss.bankRepository");
@@ -249,7 +258,7 @@ export function resolveDefaultBankRepository(): BankRepository {
   const state = globalThis as GlobalState;
   const existing = state[BANK_REPOSITORY_KEY] as BankRepository | undefined;
   if (existing) return existing;
-  const repository = createMemoryBankRepository();
+  const repository = createIsolatedMemoryBankRepository();
   Object.defineProperty(state, BANK_REPOSITORY_KEY, { configurable: false, enumerable: false, writable: false, value: repository });
   return repository;
 }
