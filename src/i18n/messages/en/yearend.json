@@ -1,1 +1,120 @@
-{}
+{
+  "nav": {
+    "yearEnd": "Year end"
+  },
+  "title": "Year end",
+  "intro": "A guided close of your books. Each step is a question in plain words, with the reason we ask it. Figures are yours to confirm; the app does not give tax advice.",
+  "loading": "Loading the year-end questions...",
+  "loadError": "The year-end questions could not be loaded. Try again.",
+  "forbidden": "You do not have access to the year end for this business.",
+  "reload": "Reload",
+  "year": "Financial year",
+  "noYear": "Add a financial year first.",
+  "status": {
+    "approved": "Approved and locked. Hash {hash}.",
+    "notApproved": "Not approved yet.",
+    "invalid": "This year was reopened. The earlier approval and any filing built on it no longer stand."
+  },
+  "checks": {
+    "title": "Before you approve",
+    "done": "Done",
+    "open": "Open",
+    "not_applicable": "Not needed",
+    "note": "Why is this still open? Your note is kept with the approval.",
+    "names": {
+      "stock_entered": "Stock counted",
+      "assets_reviewed": "Assets reviewed",
+      "unpaid_lists_confirmed": "Unpaid lists confirmed"
+    }
+  },
+  "unpaid": {
+    "title": "Unpaid on the last day of the year",
+    "why": "Bills you had not paid and invoices customers had not paid belong to this year, even if the money moves later.",
+    "owed": "Money you owe suppliers",
+    "owedToYou": "Money customers owe you",
+    "none": "Nothing.",
+    "total": "Total {amount}",
+    "mismatch": "These lists show {listed} but your books hold {books}. An invoice settled after the year end may be missing from the list.",
+    "confirm": "These lists are right"
+  },
+  "stock": {
+    "title": "Stock",
+    "why": "Stock you still hold at the end of the year is not a cost of this year. Count it at what it cost you.",
+    "label": "Stock on the last day, at cost (GBP)",
+    "save": "Save the count",
+    "opening": "Opening stock {amount}",
+    "purchases": "Bought {amount}",
+    "closing": "Closing stock {amount}",
+    "sold": "Cost of goods sold {amount}"
+  },
+  "assets": {
+    "title": "Things the business owns",
+    "why": "Equipment and vehicles are not a cost of one year. They go in a register; tax allowances follow separately from book depreciation.",
+    "none": "No assets in the register.",
+    "description": "What it is",
+    "date": "Bought on",
+    "cost": "Cost (GBP)",
+    "rate": "Depreciation a year (%)",
+    "car": "A car",
+    "private": "Private use (%)",
+    "add": "Add the asset",
+    "bookValue": "Book value",
+    "reviewed": "I have reviewed the assets",
+    "allowances": "Work out allowances",
+    "depreciation": "Work out depreciation",
+    "soldTitle": "An asset was sold",
+    "soldDate": "Sold on",
+    "soldFor": "Sold for (GBP)",
+    "sold": "Record the sale",
+    "choose": "Choose an asset"
+  },
+  "bridge": {
+    "title": "From your profit to your taxable profit",
+    "why": "Some costs are not allowed against tax, and capital allowances replace depreciation. Each line names the official page it follows.",
+    "profit": "Profit in your books",
+    "addBack": "Add",
+    "allowances": "Capital allowances",
+    "losses": "Losses brought forward",
+    "taxable": "Taxable profit",
+    "guidance": "Guidance",
+    "question": "{label}",
+    "yes": "Yes",
+    "no": "No",
+    "unanswered": "Not answered yet: this is not counted either way."
+  },
+  "prepayments": {
+    "title": "Paid in advance and owed but not invoiced",
+    "why": "A cost that covers months after the year end belongs partly to next year.",
+    "proposal": "{description}: {amount} {kind}",
+    "prepayment": "paid in advance",
+    "accrual": "owed but not invoiced",
+    "confirm": "Add to this year",
+    "suggestion": "{description} ({amount}) may cover more than one year. When does it start, and for how many months?",
+    "from": "Starts on",
+    "months": "Months",
+    "save": "Save",
+    "none": "Nothing proposed."
+  },
+  "opening": {
+    "title": "Starting mid-life? Enter your opening position",
+    "why": "If you already traded before using this app, enter where the books stood the day before this year began. Your capital is worked out from the rest.",
+    "bank": "Balance of {name} (GBP)",
+    "supplierRef": "An unpaid supplier invoice: reference",
+    "supplierDate": "Invoice date",
+    "supplierAmount": "Amount (GBP)",
+    "stock": "Stock at cost (GBP)",
+    "save": "Save the opening position",
+    "saved": "Saved. Your capital is {amount}."
+  },
+  "approve": {
+    "title": "Approve the year",
+    "why": "Approving freezes the figures you see here and locks the year so nothing changes by accident.",
+    "button": "Approve and lock the year",
+    "refused": "Some questions are still open. Answer them or say why they stay open.",
+    "reopenTitle": "Reopen the year",
+    "reopenWhy": "Say why. The earlier approval and anything filed from it will be marked as no longer valid.",
+    "reason": "Reason",
+    "reopen": "Reopen the year"
+  },
+  "error": "That did not work: {message}"
+}

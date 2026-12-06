@@ -1,0 +1,20 @@
+.page { display: grid; gap: 1.5rem; max-width: 60rem; }
+.section { display: grid; gap: 0.75rem; padding: 1rem 1.25rem; border: 1px solid #d3dedb; border-radius: 10px; background: #fff; }
+.section h2 { margin: 0; font-size: 1.1rem; }
+.why { margin: 0; color: #4a5a57; font-size: 0.92rem; }
+.row { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; }
+.field { display: grid; gap: 0.25rem; font-size: 0.9rem; }
+.field input, .field select, .field textarea { padding: 0.4rem 0.5rem; border: 1px solid #b9c8c4; border-radius: 6px; font: inherit; }
+.table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+.table th, .table td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid #e3ebe8; }
+.table .amount { text-align: right; font-variant-numeric: tabular-nums; }
+.badge { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 999px; font-size: 0.8rem; background: #e3ebe8; }
+.badgeOpen { background: #fde8c8; }
+.badgeDone { background: #d3efdc; }
+.warning { padding: 0.5rem 0.75rem; border-radius: 6px; background: #fdf0d5; font-size: 0.92rem; }
+.error { padding: 0.5rem 0.75rem; border-radius: 6px; background: #fbdada; font-size: 0.92rem; }
+.button { padding: 0.45rem 0.9rem; border: 1px solid #075b57; border-radius: 6px; background: #075b57; color: #fff; font: inherit; cursor: pointer; }
+.buttonQuiet { background: #fff; color: #075b57; }
+.button:disabled { opacity: 0.55; cursor: default; }
+.checks { display: grid; gap: 0.5rem; list-style: none; margin: 0; padding: 0; }
+.checks li { display: grid; gap: 0.25rem; }
