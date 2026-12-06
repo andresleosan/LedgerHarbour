@@ -1,1 +1,218 @@
-{}
+{
+  "nav": {
+    "calendar": "Calendario",
+    "profile": "Perfil del negocio"
+  },
+  "kinds": {
+    "personal_return": "Declaración personal de impuestos",
+    "personal_tax_payment": "Pago de impuestos personales",
+    "class2_contribution": "Cotización de Clase 2",
+    "manpower_return": "Declaración de personal (sin empleados)",
+    "gst_return": "Declaración de GST",
+    "gst_interim_payment": "Pago provisional de GST",
+    "accounts_approval": "Aprobar las cuentas de la empresa",
+    "corporate_return": "Declaración de impuestos de la empresa",
+    "annual_confirmation": "Confirmación anual al registro de empresas",
+    "employer_return": "Declaración de empleador",
+    "benefits_in_kind": "Declaración de retribuciones en especie",
+    "business_name_renewal": "Renovación del nombre comercial",
+    "business_licence_renewal": "Renovación de la licencia del negocio"
+  },
+  "periodWords": {
+    "first": "primer pago",
+    "second": "segundo pago",
+    "balance": "saldo"
+  },
+  "authority": {
+    "revenue_jersey": "Revenue Jersey",
+    "social_security": "Seguridad Social",
+    "jfsc_registry": "Registro de la Jersey Financial Services Commission",
+    "company_records": "Los registros de tu empresa",
+    "licensing": "Oficina de licencias"
+  },
+  "status": {
+    "not_started": "Sin empezar",
+    "books_incomplete": "Cuentas incompletas",
+    "ready_to_review": "Lista para revisar",
+    "approved": "Aprobada",
+    "filed": "Presentada",
+    "paid": "Pagada"
+  },
+  "unsupported": {
+    "company_financial_services": "Una empresa de servicios financieros tributa al 10 %, algo que esta app no prepara.",
+    "company_utilities_or_property": "Una empresa de suministros, alquileres de Jersey o promoción inmobiliaria tributa al 20 %, algo que esta app no prepara.",
+    "large_retailer": "Un gran minorista tributa a un tipo más alto, algo que esta app no prepara.",
+    "economic_substance": "Una empresa con una actividad de sustancia económica relevante necesita presentaciones especializadas que esta app no prepara.",
+    "group_structure": "Esta app no prepara grupos ni cuentas consolidadas.",
+    "public_company": "Esta app no prepara sociedades anónimas públicas ni empresas que necesiten auditor.",
+    "international_services_entity": "Esta app no prepara entidades de servicios internacionales.",
+    "gst_partial_exemption": "Esta app no prepara la exención parcial de GST más allá de la prueba simple del 5 %.",
+    "non_sterling_account": "No se admiten cuentas bancarias en una moneda distinta de la libra.",
+    "stock_costing_other": "No se admite el stock valorado con un método distinto del recuento al cierre.",
+    "outside_jersey": "No se admiten negocios fuera de Jersey.",
+    "not_jersey_resident": "No se admite una empresa que no sea residente fiscal en Jersey."
+  },
+  "watch": {
+    "gst_registration": {
+      "approaching": "Tus ventas de los últimos 12 meses están cerca del límite para registrarte en GST.",
+      "reached": "Tus ventas de los últimos 12 meses han llegado al límite para registrarte en GST."
+    },
+    "gst_scheme_limit": {
+      "approaching": "Tus ventas están cerca del límite de tu régimen de GST.",
+      "reached": "Tus ventas han llegado al límite de tu régimen de GST."
+    },
+    "accountant_guidance": {
+      "reached": "Tu facturación supera el nivel a partir del cual la oficina de impuestos sugiere contar con un contador."
+    },
+    "large_retailer": {
+      "approaching": "Tu facturación minorista está cerca del nivel en que una empresa se considera gran minorista.",
+      "reached": "Tu facturación minorista ha llegado al nivel en que una empresa se considera gran minorista."
+    },
+    "actions": {
+      "continue": "Seguir con esta app",
+      "export_handoff_pack": "Exportar un paquete para mi contador",
+      "review_registration": "Leer la guía oficial de GST"
+    },
+    "current": "Ventas de los últimos 12 meses",
+    "limit": "Límite"
+  },
+  "calendar": {
+    "eyebrow": "Qué vence",
+    "title": "Calendario",
+    "intro": "Todo lo que debes presentar o pagar, por fecha. Son las fechas de la propia app; revisa la página oficial antes de fiarte de una.",
+    "empty": "No vence nada en este periodo.",
+    "loading": "Cargando el calendario",
+    "loadError": "No se pudo cargar el calendario.",
+    "forbidden": "No tienes acceso a este negocio.",
+    "due": "Vence",
+    "where": "Dónde",
+    "who": "Quién",
+    "whoOwner": "Tú",
+    "whoDirector": "Un director",
+    "fee": "Tasa",
+    "window": "Abierto del {start} al {end}",
+    "overdue": "Vencida",
+    "filedOn": "Presentada el {date}",
+    "paidOn": "Pagada el {date}",
+    "reference": "Referencia {value}",
+    "setStatus": "Estado",
+    "save": "Guardar",
+    "saved": "Guardado.",
+    "saveError": "No se pudo cambiar el estado: {reason}",
+    "remind": "Enviar los recordatorios de hoy",
+    "reminded": "{count} recordatorios enviados.",
+    "filedDate": "Presentada el",
+    "paidDate": "Pagada el",
+    "referenceLabel": "Referencia",
+    "profileLink": "Cambiar el perfil del negocio",
+    "official": "No es asesoría fiscal. Consulta la página oficial para ver la norma."
+  },
+  "page": {
+    "eyebrow": "Sobre el negocio",
+    "title": "Perfil del negocio",
+    "intro": "Tus respuestas deciden qué presentaciones prepara la app y cuándo vencen. Cada respuesta se aplica desde la fecha que indiques.",
+    "loading": "Cargando el perfil",
+    "loadError": "No se pudo cargar el perfil.",
+    "forbidden": "No tienes acceso a este negocio.",
+    "save": "Guardar respuestas",
+    "saved": "Guardado.",
+    "saveError": "No se pudieron guardar las respuestas: {reason}",
+    "effectiveFrom": "Se aplica desde",
+    "profileCode": "Tu perfil",
+    "supported": "La app puede preparar tus presentaciones.",
+    "unsupportedTitle": "La app no puede preparar estas presentaciones",
+    "unsupportedHelp": "Aun así puedes llevar las cuentas aquí y exportar un paquete para tu contador.",
+    "codes": {
+      "S1": "Autónomo, sin registro en GST",
+      "S2": "Autónomo registrado en GST",
+      "C1": "Empresa, sin registro en GST",
+      "C2": "Empresa registrada en GST",
+      "P": "Sociedad de personas",
+      "unsupported": "No admitido"
+    },
+    "sections": {
+      "business": "El negocio",
+      "gst": "GST",
+      "people": "Personas",
+      "company": "Empresa",
+      "money": "Cómo cobras",
+      "limits": "Lo que la app no admite",
+      "dates": "Fechas de renovación",
+      "identifiers": "Identificadores",
+      "reminders": "Recordatorios"
+    },
+    "fields": {
+      "legal_form": "Forma jurídica",
+      "trading_name": "Nombre comercial",
+      "start_date": "Fecha de inicio",
+      "gst_registered": "Registrado en GST",
+      "gst_scheme": "Régimen de GST",
+      "gst_frequency": "Frecuencia de la declaración de GST",
+      "gst_customs_approved": "Aprobado para el diferimiento de aduanas",
+      "employer": "Tengo empleados o directores remunerados",
+      "business_licence": "Tengo licencia de negocio",
+      "incorporation_date": "Fecha de constitución",
+      "jersey_resident": "Residente fiscal en Jersey",
+      "company_activity": "A qué se dedica la empresa a efectos fiscales",
+      "economic_substance": "Una actividad de sustancia económica relevante",
+      "large_shareholders": "Accionistas por encima del umbral de declaración",
+      "retail_business": "La empresa es minorista",
+      "retail_turnover_pence": "Facturación minorista en peniques",
+      "takings_methods": "Cómo cobras",
+      "stock_held": "Tengo stock",
+      "vehicles": "Uso vehículos para el negocio",
+      "home_use": "Uso mi casa para el negocio",
+      "non_sterling_account": "Una cuenta bancaria que no es en libras",
+      "group_structure": "Parte de un grupo",
+      "public_company": "Sociedad pública o que necesita auditor",
+      "international_services_entity": "Una entidad de servicios internacionales",
+      "stock_costing_other": "Stock valorado de otro modo que por recuento al cierre",
+      "outside_jersey": "Opero fuera de Jersey",
+      "gst_partial_exemption": "Exención parcial de GST",
+      "reminder_lead_days": "Avísame con tantos días de antelación (por ejemplo 30,7)",
+      "business_name_renewal_date": "Fecha de renovación del nombre comercial",
+      "business_licence_renewal_date": "Fecha de renovación de la licencia",
+      "yearEnd": "Cierre del ejercicio (mes y día)"
+    },
+    "options": {
+      "legal_form": {
+        "sole_trader": "Autónomo",
+        "company": "Empresa",
+        "partnership": "Sociedad de personas"
+      },
+      "gst_scheme": {
+        "invoice": "Por facturas",
+        "cash": "Criterio de caja",
+        "retail": "Régimen minorista",
+        "annual": "Contabilidad anual"
+      },
+      "gst_frequency": {
+        "quarterly": "Trimestral",
+        "monthly": "Mensual"
+      },
+      "company_activity": {
+        "none": "Ninguna de las siguientes",
+        "financial_services": "Servicios financieros",
+        "utilities": "Suministros",
+        "jersey_rent_property": "Alquileres de Jersey o promoción inmobiliaria"
+      },
+      "bool": {
+        "true": "Sí",
+        "false": "No",
+        "unset": "Sin responder"
+      }
+    },
+    "identifierLabels": {
+      "tin": "Referencia fiscal (TIN)",
+      "gstNumber": "Número de GST",
+      "socialSecurityNumber": "Número de Seguridad Social",
+      "employerReference": "Referencia de empleador",
+      "businessLicenceReference": "Referencia de licencia del negocio",
+      "jfscRegistrationNumber": "Número del registro de empresas"
+    },
+    "identifierHelp": "Se guardan cifrados y se muestran ocultos. Solo aparecen completos en la presentación a la que pertenecen. Deja una casilla vacía para conservar lo guardado.",
+    "identifierClear": "Quitar",
+    "month": "Mes",
+    "day": "Día"
+  }
+}

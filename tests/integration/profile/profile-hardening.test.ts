@@ -4,6 +4,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 
 import { createPersistenceContext, type PersistenceContext } from "../../../src/modules/persistence/repository-factory";
 import { ProfileError } from "../../../src/modules/profile/errors";
+import { setGstSchemeValidator } from "../../../src/modules/profile/gst-scheme";
 import { listObligationPeriods, readIdentifiers, saveProfileAnswers, setObligationStatus } from "../../../src/modules/profile/service";
 import type { MembershipRole } from "../../../src/modules/permissions/roles";
 import type { BusinessId, UserId } from "../../../src/modules/tenancy/types";
@@ -102,5 +103,31 @@ describe("profile hardening (memory mode)", () => {
     expect((await listObligationPeriods(books.businessId, { from: "2026-01-01", to: "2029-01-01" }, deps)).length).toBeGreaterThan(0);
     const stored = await persistence.profileRepository.listPeriods(books.businessId, { from: "0000-01-01", to: "9999-12-31" });
     expect(stored.every((period) => period.dueDate >= "2026-01-01" && period.dueDate <= "2029-01-01")).toBe(true);
+  });
+});
+
+describe("GST scheme changes go through one function", () => {
+  it("asks the validator before saving a gst_scheme answer and saves nothing when it refuses", async () => {
+    const persistence = createPersistenceContext({ mode: "memory" });
+    const books = await syntheticBusiness("S2", persistence);
+    const deps = profileDepsFor(persistence);
+    const seen: unknown[] = [];
+    setGstSchemeValidator(async (change) => {
+      seen.push(change);
+      if (change.scheme === "annual") throw new ProfileError("GST_SCHEME_NOT_ALLOWED");
+    });
+    try {
+      await saveProfileAnswers(books.businessId, { answers: [{ key: "gst_scheme", value: "cash", effectiveFrom: "2026-07-01" }, { key: "employer", value: "true", effectiveFrom: "2026-07-01" }] }, books.ownerId, deps);
+      await rejects(saveProfileAnswers(books.businessId, { answers: [{ key: "employer", value: "false", effectiveFrom: "2026-08-01" }, { key: "gst_scheme", value: "annual", effectiveFrom: "2026-08-01" }] }, books.ownerId, deps), "GST_SCHEME_NOT_ALLOWED");
+      expect(seen).toEqual([
+        { businessId: books.businessId, scheme: "cash", effectiveFrom: "2026-07-01" },
+        { businessId: books.businessId, scheme: "annual", effectiveFrom: "2026-08-01" },
+      ]);
+      const facts = await persistence.profileRepository.listFacts(books.businessId);
+      expect(facts.some((fact) => fact.key === "gst_scheme" && fact.value === "annual")).toBe(false);
+      expect(facts.some((fact) => fact.key === "employer" && fact.effectiveFrom === "2026-08-01")).toBe(false);
+    } finally {
+      setGstSchemeValidator(null);
+    }
   });
 });

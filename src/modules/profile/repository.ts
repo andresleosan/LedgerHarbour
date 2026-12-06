@@ -7,8 +7,9 @@ import { businessProfiles, obligationPeriods, obligations, profileFacts, reminde
 import { databaseForOperation } from "../../db/transaction-scope";
 import type { BusinessId, UserId } from "../tenancy/types";
 
-export const IDENTIFIER_KINDS = ["tin", "gstNumber", "socialSecurityNumber", "employerReference", "businessLicenceReference", "jfscRegistrationNumber"] as const;
-export type IdentifierKind = (typeof IDENTIFIER_KINDS)[number];
+import { IDENTIFIER_KINDS, type IdentifierKind } from "./identifier-kinds";
+
+export { IDENTIFIER_KINDS, type IdentifierKind };
 
 export const PERIOD_STATUSES = ["not_started", "books_incomplete", "ready_to_review", "approved", "filed", "paid"] as const;
 export type PeriodStatus = (typeof PERIOD_STATUSES)[number];

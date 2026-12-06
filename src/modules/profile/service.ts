@@ -1,7 +1,8 @@
 import { decryptIdentifier, encryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { invalidAnswer, isAnswerKey, type Answers } from "./answers";
-import type { ProfileAt } from "./contract";
+import type { GstScheme, ProfileAt } from "./contract";
+import { validateGstSchemeChange } from "./gst-scheme";
 import { annualConfirmationWindow } from "./obligations";
 import { generateObligations, isObligationKind, OBLIGATION_KINDS, type GeneratorContext } from "./obligations";
 import { actorCan, type ProfileDependencies, profileDependencies, requireProfileCapability, todayOf } from "./dependencies";
@@ -98,6 +99,10 @@ export async function saveProfileAnswers(businessId: BusinessId, input: SaveAnsw
   }
   for (const [kind, value] of Object.entries(input.identifiers ?? {})) {
     if (!(IDENTIFIER_KINDS as readonly string[]).includes(kind) || (value !== null && (typeof value !== "string" || value.trim().length < 1 || value.length > 100))) invalid("INVALID_ANSWER");
+  }
+
+  for (const answer of input.answers ?? []) {
+    if (answer.key === "gst_scheme") await validateGstSchemeChange({ businessId, scheme: answer.value as GstScheme, effectiveFrom: answer.effectiveFrom }, deps);
   }
 
   const before = await loadProfileState(deps.repository, businessId);
