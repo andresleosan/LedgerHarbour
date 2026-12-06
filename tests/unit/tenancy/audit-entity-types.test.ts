@@ -60,6 +60,13 @@ describe("audit entity types", () => {
     ["project_created", "project"],
     ["ownership_transferred", "membership"],
     ["business_requested", "business"],
+    ["report_exported", "report"],
+    ["payroll_run_posted", "payroll"],
+    ["period_locked", "period"],
+    ["ledger_account_added", "ledger"],
+    ["identifier_read", "identifier"],
+    ["loan_repayment_split", "loan"],
+    ["contact_merged", "contact"],
   ])("stores %s as %s", (action, entityType) => {
     expect(auditEntityType(action)).toBe(entityType);
   });

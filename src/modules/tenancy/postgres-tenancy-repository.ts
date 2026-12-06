@@ -154,6 +154,22 @@ const AUDIT_ENTITY_TYPES: readonly (readonly [action: string, entityType: string
   ["workbook_", "workbook_export"],
   ["annex_", "annex"],
   ["domain_event_", "domain_event"],
+  ["report_", "report"],
+  ["payroll_", "payroll"],
+  ["period_", "period"],
+  ["ledger_", "ledger"],
+  ["identifier_", "identifier"],
+  ["cash_counted", "money_account"],
+  ["account_confirmed_unused", "money_account"],
+  ["loan_", "loan"],
+  ["coding_rule_", "coding_rule"],
+  ["statement_balances_set", "statement_period"],
+  ["statement_period_", "statement_period"],
+  ["statement_evidence_", "statement_period"],
+  ["gst_correction_", "gst_correction"],
+  ["profile_changed", "profile"],
+  ["obligation_", "obligation"],
+  ["contact_", "contact"],
 ];
 
 /** The stored entity type of an audit action, or null when it has no mapping (it then falls back to the action). */
