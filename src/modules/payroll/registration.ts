@@ -4,7 +4,7 @@ import type { ProfileReader } from "../profile/contract";
 import { ruleAt } from "../rules";
 import type { BusinessId } from "../tenancy/types";
 import { emptyRegistration, type AllocationReader, type CloseCheck, type InboxItem, type InboxSource, type OpenItem, type OpenItemSource, type Registration } from "../registry/contract";
-import type { PayRun, PayrollRepository } from "./repository";
+import { payrollRepositoryOf, type PayRun, type PayrollRepository } from "./repository";
 
 export interface PayrollRegistrationDependencies {
   payroll(): Promise<PayrollRepository>;
@@ -18,7 +18,7 @@ export interface PayrollRegistrationDependencies {
 function runtimeDependencies(): PayrollRegistrationDependencies {
   const persistence = async () => (await import("../persistence/repository-factory")).getPersistenceContext();
   return {
-    payroll: async () => (await persistence()).payrollRepository,
+    payroll: async () => payrollRepositoryOf(await persistence()),
     ledger: async () => (await persistence()).ledgerStore,
     allocations: async () => (await persistence()).allocationReader,
     profiles: async () => (await persistence()).profileReader,
@@ -146,7 +146,7 @@ export function createPayrollInboxSource(dependencies: PayrollRegistrationDepend
         items.push({
           id: `payroll-run-${period}`,
           kind: "payroll_run_due",
-          title: `Pay your staff through the app for ${period}`,
+          title: `Record the pay run for ${period}`,
           why: `The monthly return for ${period} and the two payments are due on ${dueDate}.`,
           ifSkipped: "The return is late and a penalty can follow.",
           href,

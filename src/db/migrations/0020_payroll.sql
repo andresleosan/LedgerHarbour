@@ -75,6 +75,7 @@ CREATE TABLE pay_lines (
   primary_contribution numeric(14,2) NOT NULL DEFAULT 0,
   secondary_contribution numeric(14,2) NOT NULL DEFAULT 0,
   net numeric(14,2) NOT NULL,
+  itis_rate numeric(7,4),
   social_security_pay numeric(14,2) NOT NULL DEFAULT 0,
   contribution_class text NOT NULL DEFAULT 'class_1',
   warnings jsonb NOT NULL DEFAULT '[]'::jsonb,

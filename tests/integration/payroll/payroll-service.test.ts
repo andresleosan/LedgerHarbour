@@ -193,6 +193,11 @@ describe.each(["memory", "postgres"] as const)("payroll service (%s)", (mode) =>
       "Weekly contracted hours": "20.00",
       "Superannuation this month": "",
     });
+    // The rate in the row is the rate the pay was taxed at, even for someone with no notice (the default rate).
+    const noNotice = await hire(business.id, { fullName: "Carl Example", tin: "JY555555E", socialSecurityNumber: "SS2222222", itisRatePercent: null, itisNoticeDate: null });
+    const second2 = await createPayRun(business.id, { period: "2026-08", runDate: "2026-08-31", lines: [{ employeeId: noNotice.id }] }, owner, dependencies);
+    await postPayRun(business.id, second2.id, owner, dependencies);
+    expect((await employerReturnRows(business.id, "2026-08", { payroll }))[0]).toMatchObject({ "Effective rate %": "22.00", "Tax deducted": "660.00" });
     const masked = await employerReturnRows(business.id, "2026-06", { payroll, maskIdentifiers: true });
     expect(masked[1]["Tax Identification Number (TIN)"]).toBe("******56C");
     expect(await employerReturnRows(business.id, "2026-05", { payroll })).toEqual([]);
@@ -207,6 +212,15 @@ describe.each(["memory", "postgres"] as const)("payroll service (%s)", (mode) =>
       expect(text).toContain(expected);
     }
     expect(text).not.toContain("JY123456C");
+  });
+
+  it("states no ITIS rate on the payslip of an imported line", async () => {
+    const { dependencies, owner, business, hire } = await setup(mode);
+    const employee = await hire(business.id);
+    const csv = "employee,gross,itis,primary,secondary,net\nAlex Example,3000.00,660.00,180.00,195.00,2160.00\n";
+    const imported = await importPayrollSummary(business.id, { period: "2026-06", runDate: "2026-06-30", csv }, owner, dependencies);
+    const text = extractPdfText(await payslipPdf(business.id, imported.id, employee.id, owner, dependencies)).replace(/\s*\n\s*/g, " ");
+    expect(text).toContain("Income tax rate applied: not stated");
   });
 
   it("reverses a voided run in the books", async () => {

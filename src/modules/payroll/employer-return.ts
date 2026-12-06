@@ -2,7 +2,7 @@ import { formatPence } from "../accounting/money";
 import { decryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
 import type { BusinessId } from "../tenancy/types";
 import { percentLabel } from "./format";
-import { PAYROLL_ERROR_CODES, PayrollError, type Employee, type PayLine, type PayrollRepository } from "./repository";
+import { PAYROLL_ERROR_CODES, PayrollError, payrollRepositoryOf, type Employee, type PayLine, type PayrollRepository } from "./repository";
 
 const EMPLOYMENT_TYPES: Record<Employee["employmentType"], string> = {
   employed: "Employed",
@@ -58,7 +58,7 @@ function sum(lines: PayLine[], pick: (line: PayLine) => number): number {
  */
 export async function employerReturnRows(businessId: BusinessId, month: string, dependencies: EmployerReturnDependencies = {}): Promise<Array<Record<string, string>>> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new PayrollError(PAYROLL_ERROR_CODES.INVALID_PAYROLL_REQUEST);
-  const payroll = dependencies.payroll ?? (await import("../persistence/repository-factory")).getPersistenceContext().payrollRepository;
+  const payroll = dependencies.payroll ?? payrollRepositoryOf((await import("../persistence/repository-factory")).getPersistenceContext());
   const runs = (await payroll.listPayRuns(businessId, { period: month, status: "posted" }));
   const linesByEmployee = new Map<string, PayLine[]>();
   for (const line of runs.flatMap((run) => run.lines)) linesByEmployee.set(line.employeeId, [...(linesByEmployee.get(line.employeeId) ?? []), line]);
@@ -84,7 +84,9 @@ export async function employerReturnRows(businessId: BusinessId, month: string, 
     const gross = sum(lines, (line) => line.grossPence);
     const itis = sum(lines, (line) => line.itisPence);
     const class2 = lines.every((line) => line.contributionClass === "class_2");
-    const rate = employee.itisRate !== null ? percentLabel(employee.itisRate) : "";
+    // The rate each line was taxed at, not the employee's current notice; imported lines state none.
+    const rates = [...new Set(lines.map((line) => line.itisRate))];
+    const rate = rates.length > 0 && rates.every((value) => value !== null) ? percentLabel(rates[rates.length - 1]!) : "";
     return {
       "Name": employee.fullName,
       "Tax Identification Number (TIN)": show(employee.tinEncrypted),
@@ -97,7 +99,7 @@ export async function employerReturnRows(businessId: BusinessId, month: string, 
       "Superannuation this month": "",
       "Effective rate %": rate,
       "Tax deducted": formatPence(itis),
-      "More than one rate used in the month": "No",
+      "More than one rate used in the month": rates.length > 1 ? "Yes" : "No",
       "Class 1 or Class 2 contributions": class2 ? "Class 2" : "Class 1",
       "Registration card": employee.registrationCard ?? "",
       // An imported summary carries no contribution earnings: the figure is left for the owner to read from the other payroll.

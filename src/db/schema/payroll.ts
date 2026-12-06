@@ -94,6 +94,7 @@ export const payLines = pgTable(
     primaryContribution: numeric("primary_contribution", { precision: 14, scale: 2 }).notNull().default("0"),
     secondaryContribution: numeric("secondary_contribution", { precision: 14, scale: 2 }).notNull().default("0"),
     net: numeric("net", { precision: 14, scale: 2 }).notNull(),
+    itisRate: numeric("itis_rate", { precision: 7, scale: 4 }),
     socialSecurityPay: numeric("social_security_pay", { precision: 14, scale: 2 }).notNull().default("0"),
     contributionClass: text("contribution_class").notNull().default("class_1"),
     warnings: jsonb("warnings").notNull().default([]),

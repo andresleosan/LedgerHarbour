@@ -100,7 +100,10 @@ describe("payroll authorization", () => {
       () => payslipPdf(a.id, runA.id, staffA.id, user, dependencies),
       () => prepareEmployerReturn(a.id, "2026-06", user, dependencies),
     ]) await expect(attempt()).rejects.toMatchObject({ code: "INSUFFICIENT_CAPABILITY" });
-    expect((await listPayRuns(a.id, {}, user, dependencies)).map((run) => run.id)).toEqual([runA.id]);
+    const runs = await listPayRuns(a.id, {}, user, dependencies);
+    expect(runs.map((run) => run.id)).toEqual([runA.id]);
+    expect(runs[0].grossPence).toBe(300000);
+    expect(runs[0].lines).toEqual([]); // totals only: who is paid what stays with those who manage payroll
   });
 
   it("shows an administrator identifiers masked and refuses a reveal, while the owner may reveal and it is audited", async () => {

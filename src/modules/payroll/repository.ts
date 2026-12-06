@@ -74,6 +74,8 @@ export interface PayLine {
   primaryPence: number;
   secondaryPence: number;
   netPence: number;
+  /** The ITIS rate behind `itisPence` as a fraction such as "0.2200"; null on an imported line, which states none. */
+  itisRate: string | null;
   socialSecurityPayPence: number;
   contributionClass: "class_1" | "class_2";
   warnings: PayWarningCode[];
@@ -122,6 +124,27 @@ export interface PayrollRepository {
 
 const byCreation = (left: { createdAt: string; id: string }, right: { createdAt: string; id: string }) =>
   left.createdAt === right.createdAt ? left.id.localeCompare(right.id) : left.createdAt.localeCompare(right.createdAt);
+
+type GlobalState = typeof globalThis & { [key: symbol]: unknown };
+const SHARED_KEY = Symbol.for("ledgerharbour.payroll.memoryRepository");
+
+/**
+ * The one in-memory repository a memory-mode server shares between its route bundles
+ * (like the money repository); tests build their own with `createMemoryPayrollRepository()`.
+ */
+export function resolveSharedMemoryPayrollRepository(): PayrollRepository {
+  const state = globalThis as GlobalState;
+  const existing = state[SHARED_KEY] as PayrollRepository | undefined;
+  if (existing) return existing;
+  const repository = createMemoryPayrollRepository();
+  Object.defineProperty(state, SHARED_KEY, { configurable: false, enumerable: false, writable: false, value: repository });
+  return repository;
+}
+
+/** The repository a persistence context should use: the shared memory one in memory mode. */
+export function payrollRepositoryOf(persistence: { mode: string; payrollRepository: PayrollRepository }): PayrollRepository {
+  return persistence.mode === "memory" ? resolveSharedMemoryPayrollRepository() : persistence.payrollRepository;
+}
 
 export function createMemoryPayrollRepository(): PayrollRepository {
   const employeeRows = new Map<string, Employee>();
@@ -242,6 +265,7 @@ function mapLine(row: typeof payLines.$inferSelect): PayLine {
     primaryPence: parsePounds(row.primaryContribution),
     secondaryPence: parsePounds(row.secondaryContribution),
     netPence: parsePounds(row.net),
+    itisRate: row.itisRate,
     socialSecurityPayPence: parsePounds(row.socialSecurityPay),
     contributionClass: row.contributionClass as PayLine["contributionClass"],
     warnings: (row.warnings as PayWarningCode[]) ?? [],
@@ -338,6 +362,7 @@ export function createPostgresPayrollRepository(database: Database): PayrollRepo
             primaryContribution: text(line.primaryPence),
             secondaryContribution: text(line.secondaryPence),
             net: text(line.netPence),
+            itisRate: line.itisRate,
             socialSecurityPay: text(line.socialSecurityPayPence),
             contributionClass: line.contributionClass,
             warnings: line.warnings,

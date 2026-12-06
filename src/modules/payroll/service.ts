@@ -12,13 +12,14 @@ import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/b
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, Membership, UserId } from "../tenancy/types";
-import { calculatePay, ratioFromFraction, type CalcEmployee } from "./calculation";
+import { calculatePay, fractionFromRatio, ratioFromFraction, type CalcEmployee } from "./calculation";
 import { percentLabel } from "./format";
 import { employerReturnRows } from "./employer-return";
 import { buildPayRunPosting } from "./posting";
 import {
   PAYROLL_ERROR_CODES,
   PayrollError,
+  payrollRepositoryOf,
   type Employee,
   type PayLine,
   type PayRun,
@@ -52,7 +53,7 @@ async function persistenceDefaults() {
 }
 
 export async function resolvePayrollRepository(dependencies: PayrollDependencies = {}): Promise<PayrollRepository> {
-  return dependencies.payroll ?? (await persistenceDefaults()).payrollRepository;
+  return dependencies.payroll ?? payrollRepositoryOf(await persistenceDefaults());
 }
 
 async function authorize(businessId: unknown, actor: OnboardingActor, dependencies: PayrollDependencies, capability: Capability): Promise<Context> {
@@ -75,7 +76,7 @@ async function authorize(businessId: unknown, actor: OnboardingActor, dependenci
     actorId,
     membership,
     tenancy,
-    payroll: dependencies.payroll ?? persistence!.payrollRepository,
+    payroll: dependencies.payroll ?? payrollRepositoryOf(persistence!),
     ledger: dependencies.ledger ?? persistence!.ledgerStore,
     today: dependencies.today ?? (() => new Date().toISOString().slice(0, 10)),
     newId: dependencies.newId ?? randomUUID,
@@ -312,14 +313,16 @@ async function postingOf(context: Context, run: PayRun) {
 
 export async function listPayRuns(businessId: BusinessId, filter: { period?: string; status?: PayRun["status"] }, actor: OnboardingActor, dependencies: PayrollDependencies = {}): Promise<PayRun[]> {
   const context = await authorize(businessId, actor, dependencies, "read_finance");
-  return context.payroll.listPayRuns(context.businessId, filter);
+  const runs = await context.payroll.listPayRuns(context.businessId, filter);
+  // Run totals are finance; what each person is paid is staff data, so it goes only to those who manage payroll.
+  return can(context.membership.role, "manage_payroll") ? runs : runs.map((run) => ({ ...run, lines: [] }));
 }
 
 export async function getPayRun(businessId: BusinessId, payRunId: string, actor: OnboardingActor, dependencies: PayrollDependencies = {}): Promise<PayRun> {
   const context = await authorize(businessId, actor, dependencies, "read_finance");
   const run = await context.payroll.getPayRun(context.businessId, payRunId);
   if (!run) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
-  return run;
+  return can(context.membership.role, "manage_payroll") ? run : { ...run, lines: [] };
 }
 
 /** Calculates a draft run. Sending the same `payRunId` again recalculates the draft instead of adding a second run. */
@@ -351,6 +354,7 @@ export async function createPayRun(businessId: BusinessId, input: unknown, actor
       primaryPence: result.primaryPence,
       secondaryPence: result.secondaryPence,
       netPence: result.netPence,
+      itisRate: fractionFromRatio(result.itisRate),
       socialSecurityPayPence: result.socialSecurityPayPence,
       contributionClass: result.contributionClass,
       warnings: result.warnings.map((warning) => warning.code),
@@ -431,6 +435,7 @@ export async function importPayrollSummary(businessId: BusinessId, input: { peri
       primaryPence: row.primaryPence,
       secondaryPence: row.secondaryPence,
       netPence: row.netPence,
+      itisRate: null,
       socialSecurityPayPence: 0,
       contributionClass: "class_1",
       warnings: [],
@@ -458,10 +463,9 @@ export async function importPayrollSummary(businessId: BusinessId, input: { peri
 
 // ---------------------------------------------------------------- payslip
 
-/** "22.00%" from the figures of the line; `null` when the line has no pay. */
-function itisRateText(employee: Employee, gross: number, itis: number): string | null {
-  if (employee.itisRate !== null) return `${percentFromFraction(employee.itisRate)}%`;
-  return gross === 0 ? null : `${((itis * 100) / gross).toFixed(2)}%`;
+/** "22.00%" from the rate stored with the line; `null` for an imported line, which states none. */
+function itisRateText(line: PayLine): string | null {
+  return line.itisRate === null ? null : `${percentLabel(line.itisRate)}%`;
 }
 
 const PAYMENT_METHODS: Record<Employee["paymentMethod"], string> = { bank_transfer: "Bank transfer", cash: "Cash", cheque: "Cheque" };
@@ -474,7 +478,7 @@ export async function payslipPdf(businessId: BusinessId, payRunId: string, emplo
   const line = run?.lines.find((candidate) => candidate.employeeId === employeeId);
   if (!run || !employee || !line) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
   const pounds = (pence: number) => `£${formatPence(pence)}`;
-  const rate = itisRateText(employee, line.grossPence, line.itisPence);
+  const rate = itisRateText(line);
   const blocks: PdfBlock[] = [
     { type: "heading", text: "Payslip", level: 1 },
     { type: "keyValues", rows: [

@@ -39,6 +39,8 @@ export interface CalcResult {
   primaryPence: number;
   secondaryPence: number;
   netPence: number;
+  /** The ITIS rate applied: the notified one or the default. */
+  itisRate: Ratio;
   /** The earnings the contributions were worked out on. */
   socialSecurityPayPence: number;
   /** "class_1", or "class_2" for an owner-director whose Class 1 is not calculated. */
@@ -56,6 +58,12 @@ export function ratioFromFraction(fraction: string): Ratio {
   const match = /^(\d)(?:\.(\d{1,4}))?$/.exec(fraction.trim());
   if (!match) throw new RangeError("ITIS rate must be a fraction between 0 and 1.");
   return { numerator: Number(match[1]) * 10000 + Number((match[2] ?? "").padEnd(4, "0")), denominator: 10000 };
+}
+
+/** A ratio as the `numeric(7,4)` fraction text the books store, such as "0.2200". */
+export function fractionFromRatio(ratio: Ratio): string {
+  const basis = Math.round((ratio.numerator * 10000) / ratio.denominator);
+  return `${Math.floor(basis / 10000)}.${String(basis % 10000).padStart(4, "0")}`;
 }
 
 /** The monthly-paid earnings the contribution tables page enters into its calculator: no pence. */
@@ -126,6 +134,7 @@ export async function calculatePay(input: CalcInput): Promise<CalcResult> {
     primaryPence,
     secondaryPence,
     netPence: input.grossPence - itisPence - primaryPence,
+    itisRate,
     socialSecurityPayPence: now.socialSecurityPay - before.socialSecurityPay,
     contributionClass: director ? "class_2" : "class_1",
     warnings,
