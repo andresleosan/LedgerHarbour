@@ -22,6 +22,13 @@ export const statementBodySchema = z.object({
   csv: z.string(),
   mapping: mappingSchema.optional(),
   dateFormat: z.enum(DATE_FORMATS).optional(),
+  period: z.object({
+    start: z.string().optional(),
+    end: z.string().optional(),
+    openingPence: z.number().int().nullable().optional(),
+    closingPence: z.number().int().nullable().optional(),
+    fileName: z.string().max(200).nullable().optional(),
+  }).strict().optional(),
 }).strict();
 
 function lengthError(status: 411 | 413): NextResponse {
