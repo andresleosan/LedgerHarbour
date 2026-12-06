@@ -1,1 +1,135 @@
-{}
+{
+  "nav": "Informes",
+  "title": "Informes",
+  "eyebrow": "Tus cifras",
+  "description": "Cada cifra se suma a partir de tus propios registros. Selecciona una cifra para ver los apuntes que la forman.",
+  "forbidden": "No tienes acceso a los informes de este negocio.",
+  "loadError": "No se pudo cargar el informe. Inténtalo de nuevo.",
+  "loading": "Cargando…",
+  "empty": "Todavía no hay nada que mostrar en este periodo.",
+  "tabs": {
+    "profitAndLoss": "Pérdidas y ganancias",
+    "balanceSheet": "Lo que tienes y lo que debes",
+    "cash": "Entradas y salidas de dinero",
+    "owedToSuppliers": "Debes a proveedores",
+    "owedByCustomers": "Te deben los clientes",
+    "gst": "Cuenta del GST"
+  },
+  "titles": {
+    "profitAndLoss": "Pérdidas y ganancias",
+    "balanceSheet": "Balance de situación",
+    "cash": "Entradas y salidas de dinero por mes",
+    "owedToSuppliers": "Dinero que se debe a proveedores",
+    "owedByCustomers": "Dinero que deben los clientes",
+    "gst": "Cuenta del GST"
+  },
+  "controls": {
+    "from": "Desde",
+    "to": "Hasta",
+    "at": "A fecha de",
+    "year": "Ejercicio",
+    "comparative": "Mostrar el año pasado al lado",
+    "monthly": "Mostrar cada mes",
+    "show": "Mostrar informe",
+    "downloadPdf": "Descargar PDF",
+    "downloadCsv": "Descargar CSV"
+  },
+  "periods": {
+    "range": "{from} a {to}",
+    "at": "A {date}",
+    "lastYear": "Año pasado ({from} a {to})",
+    "lastYearAt": "Año pasado (a {date})",
+    "total": "Total"
+  },
+  "sections": {
+    "income": "Ingresos",
+    "cost_of_sales": "Coste de ventas",
+    "expenses": "Gastos",
+    "assets": "Lo que posee el negocio",
+    "liabilities": "Lo que debe el negocio",
+    "equity": "Participación del propietario"
+  },
+  "totals": {
+    "income": "Total de ingresos",
+    "cost_of_sales": "Total del coste de ventas",
+    "expenses": "Total de gastos",
+    "grossProfit": "Beneficio bruto",
+    "netProfit": "Beneficio neto",
+    "assets": "Total que se posee",
+    "liabilities": "Total que se debe",
+    "equity": "Total de la participación del propietario",
+    "netAssets": "Lo que se posee menos lo que se debe"
+  },
+  "lines": {
+    "income.turnover": "Ventas",
+    "income.other": "Otros ingresos",
+    "cost_of_sales.stock": "Existencias",
+    "cost_of_sales.purchases": "Mercancía comprada para vender",
+    "cost_of_sales.other": "Otros costes de ventas",
+    "expenses.motor": "Vehículos",
+    "expenses.travel": "Viajes",
+    "expenses.staff": "Personal",
+    "expenses.professional": "Honorarios profesionales",
+    "expenses.leases": "Arrendamientos",
+    "expenses.financial": "Comisiones de banco y tarjeta",
+    "expenses.office": "Gastos de oficina",
+    "expenses.premises": "Local",
+    "expenses.repairs": "Reparaciones y mantenimiento",
+    "expenses.interest": "Intereses de préstamos",
+    "expenses.other": "Otros gastos",
+    "expenses.depreciation": "Amortización",
+    "assets.fixed": "Equipos y otros activos a largo plazo",
+    "assets.bank": "Banco y efectivo",
+    "assets.current": "Dinero que le deben al negocio y otros activos a corto plazo",
+    "liabilities.current": "Se debe en menos de un año",
+    "liabilities.long_term": "Se debe a más de un año",
+    "equity.capital": "Dinero aportado por el propietario",
+    "equity.reserves": "Reservas",
+    "equity.drawings": "Retirado por el propietario",
+    "equity.retained": "Beneficio de años anteriores",
+    "equity.profit_year": "Beneficio de este año"
+  },
+  "balanceCheck": {
+    "balances": "El balance cuadra.",
+    "off": "El balance está descuadrado por {amount}. Pide a tu contable que revise los apuntes."
+  },
+  "cash": {
+    "opening": "Saldo inicial",
+    "moneyIn": "Entradas",
+    "moneyOut": "Salidas",
+    "closing": "Saldo al final del mes"
+  },
+  "owed": {
+    "current": "0 a 30 días",
+    "d31_60": "31 a 60 días",
+    "d61_90": "61 a 90 días",
+    "over_90": "Más de 90 días",
+    "unallocated": "Aún sin asignar",
+    "total": "Total",
+    "contact": "Nombre",
+    "noContact": "Sin nombre en el apunte",
+    "totalRow": "Todos"
+  },
+  "gst": {
+    "opening": "Debido al inicio",
+    "charged": "GST cobrado en ventas",
+    "reclaimed": "GST recuperado en compras",
+    "paid": "Pagado a Revenue Jersey",
+    "adjustments": "Correcciones",
+    "owed": "Debido al final",
+    "owedNote": "Una cifra negativa significa que Revenue Jersey te debe a ti."
+  },
+  "drill": {
+    "title": "Apuntes que forman esta cifra",
+    "close": "Cerrar",
+    "date": "Fecha",
+    "description": "Qué fue",
+    "amount": "Importe",
+    "document": "Abrir documento",
+    "total": "Total",
+    "loadError": "No se pudieron cargar los apuntes."
+  },
+  "pdf": {
+    "generated": "Preparado a partir de tus registros el {date}. Importes en libras esterlinas."
+  }
+}

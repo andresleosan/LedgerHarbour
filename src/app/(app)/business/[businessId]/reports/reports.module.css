@@ -1,0 +1,17 @@
+.tabs { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 1rem 0; }
+.tab { border: 1px solid #b8cfca; background: #fff; border-radius: 999px; padding: 0.4rem 0.9rem; cursor: pointer; font: inherit; }
+.tab[aria-pressed="true"] { background: #d9eeea; border-color: #075b57; color: #075b57; font-weight: 600; }
+.controls { display: flex; flex-wrap: wrap; gap: 1rem; align-items: end; margin-bottom: 1rem; }
+.check { display: flex; align-items: center; gap: 0.4rem; }
+.scroll { overflow-x: auto; }
+.table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.table th, .table td { padding: 0.4rem 0.6rem; text-align: right; border-bottom: 1px solid #e3ece9; white-space: nowrap; }
+.table th:first-child, .table td:first-child { text-align: left; white-space: normal; }
+.heading td { font-weight: 700; padding-top: 1rem; border-bottom: 0; }
+.account td:first-child { padding-left: 1.6rem; color: #55706b; }
+.total td { font-weight: 700; border-top: 1px solid #8aa8a2; }
+.figure { background: none; border: 0; padding: 0; font: inherit; color: #075b57; text-decoration: underline; cursor: pointer; }
+.notes { margin-top: 0.75rem; }
+.downloads { display: flex; gap: 0.75rem; margin-top: 1rem; }
+.drill { margin-top: 1.5rem; }
+.drill h3 { margin-top: 0; }
