@@ -6,7 +6,7 @@ import type { Allocation, DomainEvent } from "../registry/contract";
 import { NotBuiltYet } from "../shared/not-built-yet";
 import type { BusinessId } from "../tenancy/types";
 import { LedgerError, type Account, type PostingInput, type SourceKind } from "./contract";
-import type { LedgerDeps } from "./ledger-deps";
+import { runtimeLedgerDeps, type LedgerDeps } from "./ledger-deps";
 import { liveEntries } from "./live-entries";
 import { contactOf, invoiceEntry, movementEntry, openingEntry, paidPrivatelyEntry, transferEntry, type HeadingResolver } from "./posting-rules";
 
@@ -214,9 +214,11 @@ export async function handleLedgerEvent(deps: LedgerDeps, event: DomainEvent): P
 
 /**
  * Posts every existing movement and approved invoice through the same rules as a live event. Repeatable:
- * a second run finds every entry in place and writes nothing, no reversal included.
+ * a second run finds every entry in place and writes nothing, no reversal included. It checks no actor: it runs
+ * from the script `scripts/db/backfill-ledger.ts` and from tests, never from a request.
  */
-export async function backfillLedger(businessId: BusinessId, deps: LedgerDeps): Promise<PostCount> {
+export async function backfillLedger(businessId: BusinessId, givenDeps?: LedgerDeps): Promise<PostCount> {
+  const deps = givenDeps ?? (await runtimeLedgerDeps());
   const result = plus(none(), await syncOpenings(deps, businessId));
   const profile = await deps.profiles.profileAt(businessId, deps.today());
   const chart = await loadChart(deps, businessId, profile.legalForm);
