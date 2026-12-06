@@ -1,10 +1,10 @@
 import { messages, type SupportedLocale } from "../../i18n/config";
-import { AGE_BUCKETS, type AgedBalances } from "./aged-balances";
+import type { AgedBalances } from "./aged-balances";
 import type { BalanceSheet, BalanceSheetFigures } from "./balance-sheet";
 import type { CashByMonth } from "./cash-by-month";
 import type { GstAccount } from "./gst-account";
 import type { ProfitAndLoss } from "./profit-and-loss";
-import type { Figure, FigureSet } from "./types";
+import { AGE_BUCKETS, type Figure, type FigureSet } from "./types";
 
 type Copy = (typeof messages)["en"]["reports"];
 

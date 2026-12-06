@@ -2,10 +2,9 @@ import { CONTROL } from "../ledger/standard-chart";
 import type { BusinessId } from "../tenancy/types";
 import { assertIsoDate, daysBetween } from "./dates";
 import { defaultReportDeps, loadIndex, type ReportDeps } from "./ledger-read";
-import type { Figure } from "./types";
+import { AGE_BUCKETS, type AgeBucket, type Figure } from "./types";
 
-export const AGE_BUCKETS = ["current", "d31_60", "d61_90", "over_90"] as const;
-export type AgeBucket = (typeof AGE_BUCKETS)[number];
+export { AGE_BUCKETS, type AgeBucket } from "./types";
 
 export interface AgedContact {
   contactId: string | null;

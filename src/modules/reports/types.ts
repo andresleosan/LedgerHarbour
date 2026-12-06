@@ -1,5 +1,8 @@
 import type { AccountKey, SourceKind } from "../ledger/contract";
 
+export const AGE_BUCKETS = ["current", "d31_60", "d61_90", "over_90"] as const;
+export type AgeBucket = (typeof AGE_BUCKETS)[number];
+
 export type GstCategory = "charged" | "reclaimed" | "paid" | "adjusted";
 
 /**
