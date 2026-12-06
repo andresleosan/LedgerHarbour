@@ -54,6 +54,151 @@ const MONEY_MOVEMENTS_ROLLBACK_FILE = new URL("./migrations/rollback/0010_money_
 const INVOICE_CODINGS_ROLLBACK_FILE = new URL("./migrations/rollback/0011_invoice_codings_down.sql", import.meta.url);
 const INVOICE_PAYMENTS_ROLLBACK_FILE = new URL("./migrations/rollback/0012_invoice_payments_down.sql", import.meta.url);
 
+/**
+ * A migration after 0012 described as data: the apply, rollback and check functions of 0013 to 0022 share one
+ * implementation. `requiredTableCount` of a check is the number of its tables, added columns and enum values found.
+ */
+type MigrationStep = {
+  version: string;
+  /** Lower-case name used in "Required PostgreSQL <label> migration is not applied" and partial-schema errors. */
+  label: string;
+  previousVersion: string;
+  /** Sentence-case name of the previous migration, used in "<Previous> migration must be applied before ...". */
+  previousLabel: string;
+  file: URL;
+  rollbackFile: URL;
+  tables: readonly string[];
+  columns: ReadonlyArray<readonly [table: string, column: string]>;
+  enumValues?: { type: string; values: readonly string[] };
+  /** PostgreSQL cannot remove an enum value: the rollback does nothing and the ledger record stays. */
+  noRollback?: boolean;
+};
+
+function migrationFile(version: string): URL {
+  return new URL(`./migrations/${version}.sql`, import.meta.url);
+}
+
+function migrationRollbackFile(version: string): URL {
+  return new URL(`./migrations/rollback/${version}_down.sql`, import.meta.url);
+}
+
+const RULES_PROFILE_STEP: MigrationStep = {
+  version: "0013_rules_profile",
+  label: "rules profile",
+  previousVersion: INVOICE_PAYMENTS_MIGRATION_VERSION,
+  previousLabel: "Invoice payments",
+  file: migrationFile("0013_rules_profile"),
+  rollbackFile: migrationRollbackFile("0013_rules_profile"),
+  tables: ["rules", "business_profiles", "profile_facts", "obligations", "obligation_periods", "reminders_sent"],
+  columns: [],
+};
+const LEDGER_STEP: MigrationStep = {
+  version: "0014_ledger",
+  label: "ledger",
+  previousVersion: RULES_PROFILE_STEP.version,
+  previousLabel: "Rules profile",
+  file: migrationFile("0014_ledger"),
+  rollbackFile: migrationRollbackFile("0014_ledger"),
+  tables: ["accounts", "heading_account_map", "journal_entries", "journal_lines", "period_locks"],
+  columns: [],
+};
+const PURCHASES_STEP: MigrationStep = {
+  version: "0015_purchases",
+  label: "purchases",
+  previousVersion: LEDGER_STEP.version,
+  previousLabel: "Ledger",
+  file: migrationFile("0015_purchases"),
+  rollbackFile: migrationRollbackFile("0015_purchases"),
+  tables: ["contacts", "invoice_lines"],
+  columns: [
+    ["invoices", "contact_id"],
+    ["invoices", "supplier_gst_number"],
+    ["invoice_codings", "gst_treatment"],
+    ["invoice_codings", "gst_amount"],
+    ["invoice_codings", "is_asset"],
+  ],
+};
+const BANK_STEP: MigrationStep = {
+  version: "0016_bank",
+  label: "bank",
+  previousVersion: PURCHASES_STEP.version,
+  previousLabel: "Purchases",
+  file: migrationFile("0016_bank"),
+  rollbackFile: migrationRollbackFile("0016_bank"),
+  tables: ["statement_periods", "coding_rules", "allocations", "loans"],
+  columns: [
+    ["movements", "kind"],
+    ["movements", "statement_period_id"],
+    ["movements", "coded_by_rule_id"],
+  ],
+};
+const SALES_STEP: MigrationStep = {
+  version: "0017_sales",
+  label: "sales",
+  previousVersion: BANK_STEP.version,
+  previousLabel: "Bank",
+  file: migrationFile("0017_sales"),
+  rollbackFile: migrationRollbackFile("0017_sales"),
+  tables: ["sales_invoices", "sales_invoice_lines", "takings", "settlements"],
+  columns: [],
+};
+const GST_STEP: MigrationStep = {
+  version: "0018_gst",
+  label: "GST",
+  previousVersion: SALES_STEP.version,
+  previousLabel: "Sales",
+  file: migrationFile("0018_gst"),
+  rollbackFile: migrationRollbackFile("0018_gst"),
+  tables: ["gst_adjustments"],
+  columns: [],
+};
+const YEAR_END_STEP: MigrationStep = {
+  version: "0019_year_end",
+  label: "year end",
+  previousVersion: GST_STEP.version,
+  previousLabel: "GST",
+  file: migrationFile("0019_year_end"),
+  rollbackFile: migrationRollbackFile("0019_year_end"),
+  tables: ["assets", "asset_events", "allowance_pools", "year_end_answers"],
+  columns: [],
+};
+const PAYROLL_STEP: MigrationStep = {
+  version: "0020_payroll",
+  label: "payroll",
+  previousVersion: YEAR_END_STEP.version,
+  previousLabel: "Year end",
+  file: migrationFile("0020_payroll"),
+  rollbackFile: migrationRollbackFile("0020_payroll"),
+  tables: ["employees", "pay_runs", "pay_lines", "benefits_in_kind"],
+  columns: [],
+};
+const FILINGS_STEP: MigrationStep = {
+  version: "0021_filings",
+  label: "filings",
+  previousVersion: PAYROLL_STEP.version,
+  previousLabel: "Payroll",
+  file: migrationFile("0021_filings"),
+  rollbackFile: migrationRollbackFile("0021_filings"),
+  tables: ["filing_packs", "distributions"],
+  columns: [],
+};
+const ROLES_STEP: MigrationStep = {
+  version: "0022_roles",
+  label: "roles",
+  previousVersion: FILINGS_STEP.version,
+  previousLabel: "Filings",
+  file: migrationFile("0022_roles"),
+  rollbackFile: migrationRollbackFile("0022_roles"),
+  tables: [],
+  columns: [],
+  enumValues: { type: "membership_role", values: ["accountant", "viewer"] },
+  noRollback: true,
+};
+
+function stepObjectTotal(step: MigrationStep): number {
+  return step.tables.length + step.columns.length + (step.enumValues?.values.length ?? 0);
+}
+
 export type MigrationQueryResult<Row = Record<string, unknown>> = {
   rows: Row[];
   rowCount: number | null;
@@ -100,6 +245,16 @@ export type MigrationSequence<T> = {
   moneyMovements: T;
   invoiceCodings: T;
   invoicePayments: T;
+  rulesProfile: T;
+  ledger: T;
+  purchases: T;
+  bank: T;
+  sales: T;
+  gst: T;
+  yearEnd: T;
+  payroll: T;
+  filings: T;
+  roles: T;
 };
 
 export function assertRequiredMigrations(
@@ -115,6 +270,16 @@ export function assertRequiredMigrations(
   moneyMovements?: MigrationCheck,
   invoiceCodings?: MigrationCheck,
   invoicePayments?: MigrationCheck,
+  rulesProfile?: MigrationCheck,
+  ledger?: MigrationCheck,
+  purchases?: MigrationCheck,
+  bank?: MigrationCheck,
+  sales?: MigrationCheck,
+  gst?: MigrationCheck,
+  yearEnd?: MigrationCheck,
+  payroll?: MigrationCheck,
+  filings?: MigrationCheck,
+  roles?: MigrationCheck,
 ): void {
   if (
     initial.version !== MIGRATION_VERSION
@@ -163,6 +328,23 @@ export function assertRequiredMigrations(
   }
   if (invoicePayments && (!invoicePayments.applied || invoicePayments.version !== INVOICE_PAYMENTS_MIGRATION_VERSION || invoicePayments.requiredTableCount !== INVOICE_PAYMENTS_REQUIRED_COLUMNS.length)) {
     throw new Error("Required PostgreSQL invoice payments migration is not applied");
+  }
+  const laterChecks: Array<[MigrationCheck | undefined, MigrationStep]> = [
+    [rulesProfile, RULES_PROFILE_STEP],
+    [ledger, LEDGER_STEP],
+    [purchases, PURCHASES_STEP],
+    [bank, BANK_STEP],
+    [sales, SALES_STEP],
+    [gst, GST_STEP],
+    [yearEnd, YEAR_END_STEP],
+    [payroll, PAYROLL_STEP],
+    [filings, FILINGS_STEP],
+    [roles, ROLES_STEP],
+  ];
+  for (const [check, step] of laterChecks) {
+    if (check && (!check.applied || check.version !== step.version || check.requiredTableCount !== stepObjectTotal(step))) {
+      throw new Error(`Required PostgreSQL ${step.label} migration is not applied`);
+    }
   }
 }
 
@@ -1091,6 +1273,150 @@ export async function checkInvoicePaymentsMigration(
   }
 }
 
+async function stepObjectCount(client: MigrationClient, step: MigrationStep): Promise<number> {
+  let count = 0;
+  if (step.tables.length > 0) {
+    const tables = await client.query<{ table_name: string }>(
+      `SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+      [[...step.tables]],
+    );
+    count += tables.rowCount ?? 0;
+  }
+  if (step.columns.length > 0) {
+    const columns = await client.query<{ table_name: string; column_name: string }>(
+      `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ANY($1::text[])`,
+      [[...new Set(step.columns.map(([table]) => table))]],
+    );
+    const present = new Set(columns.rows.map((row) => `${row.table_name}.${row.column_name}`));
+    count += step.columns.filter(([table, column]) => present.has(`${table}.${column}`)).length;
+  }
+  if (step.enumValues) {
+    const values = await client.query<{ enumlabel: string }>(
+      `SELECT e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = $1 AND e.enumlabel = ANY($2::text[])`,
+      [step.enumValues.type, [...step.enumValues.values]],
+    );
+    count += values.rowCount ?? 0;
+  }
+  return count;
+}
+
+async function applyStep(
+  step: MigrationStep,
+  config: MigrationConfig,
+  clientFactory: MigrationClientFactory,
+): Promise<MigrationResult> {
+  const client = await clientFactory(config);
+  try {
+    await ensureMigrationTable(client);
+    if (!(await migrationWasApplied(client, step.previousVersion))) {
+      throw new Error(`${step.previousLabel} migration must be applied before ${step.label} migration`);
+    }
+    if (await migrationWasApplied(client, step.version)) {
+      return { version: step.version, applied: false };
+    }
+    // Enum values cannot be dropped, so a step that adds only enum values may find them again and is idempotent (IF NOT EXISTS).
+    if (!step.enumValues && (await stepObjectCount(client, step)) > 0) {
+      throw new Error(`Database has ${step.label} schema objects without a migration record`);
+    }
+    const migrationSql = withoutTransactionMarkers(await readFile(step.file, "utf8"));
+    await client.query("BEGIN");
+    await executeMigration(client, migrationSql);
+    await client.query("INSERT INTO ledgerharbour_schema_migrations (version) VALUES ($1)", [step.version]);
+    await client.query("COMMIT");
+    return { version: step.version, applied: true };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+async function rollbackStep(
+  step: MigrationStep,
+  config: MigrationConfig,
+  clientFactory: MigrationClientFactory,
+): Promise<MigrationResult> {
+  if (step.noRollback) return { version: step.version, applied: false };
+  const client = await clientFactory(config);
+  try {
+    await ensureMigrationTable(client);
+    if (!(await migrationWasApplied(client, step.version))) {
+      return { version: step.version, applied: false };
+    }
+    const rollbackSql = withoutTransactionMarkers(await readFile(step.rollbackFile, "utf8"));
+    await client.query("BEGIN");
+    await executeMigration(client, rollbackSql);
+    await client.query("COMMIT");
+    return { version: step.version, applied: true };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally {
+    await client.end();
+  }
+}
+
+async function checkStep(
+  step: MigrationStep,
+  config: MigrationConfig,
+  clientFactory: MigrationClientFactory,
+): Promise<MigrationCheck> {
+  const client = await clientFactory(config);
+  try {
+    await ensureMigrationTable(client);
+    const applied = await migrationWasApplied(client, step.version);
+    return {
+      version: step.version,
+      applied,
+      requiredTableCount: await stepObjectCount(client, step),
+      ledgerRecordPresent: applied,
+    };
+  } finally {
+    await client.end();
+  }
+}
+
+export const applyRulesProfileMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(RULES_PROFILE_STEP, config, clientFactory);
+export const rollbackRulesProfileMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(RULES_PROFILE_STEP, config, clientFactory);
+export const checkRulesProfileMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(RULES_PROFILE_STEP, config, clientFactory);
+
+export const applyLedgerMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(LEDGER_STEP, config, clientFactory);
+export const rollbackLedgerMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(LEDGER_STEP, config, clientFactory);
+export const checkLedgerMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(LEDGER_STEP, config, clientFactory);
+
+export const applyPurchasesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(PURCHASES_STEP, config, clientFactory);
+export const rollbackPurchasesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(PURCHASES_STEP, config, clientFactory);
+export const checkPurchasesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(PURCHASES_STEP, config, clientFactory);
+
+export const applyBankMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(BANK_STEP, config, clientFactory);
+export const rollbackBankMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(BANK_STEP, config, clientFactory);
+export const checkBankMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(BANK_STEP, config, clientFactory);
+
+export const applySalesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(SALES_STEP, config, clientFactory);
+export const rollbackSalesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(SALES_STEP, config, clientFactory);
+export const checkSalesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(SALES_STEP, config, clientFactory);
+
+export const applyGstMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(GST_STEP, config, clientFactory);
+export const rollbackGstMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(GST_STEP, config, clientFactory);
+export const checkGstMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(GST_STEP, config, clientFactory);
+
+export const applyYearEndMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(YEAR_END_STEP, config, clientFactory);
+export const rollbackYearEndMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(YEAR_END_STEP, config, clientFactory);
+export const checkYearEndMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(YEAR_END_STEP, config, clientFactory);
+
+export const applyPayrollMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(PAYROLL_STEP, config, clientFactory);
+export const rollbackPayrollMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(PAYROLL_STEP, config, clientFactory);
+export const checkPayrollMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(PAYROLL_STEP, config, clientFactory);
+
+export const applyFilingsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(FILINGS_STEP, config, clientFactory);
+export const rollbackFilingsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(FILINGS_STEP, config, clientFactory);
+export const checkFilingsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(FILINGS_STEP, config, clientFactory);
+
+export const applyRolesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(ROLES_STEP, config, clientFactory);
+export const rollbackRolesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(ROLES_STEP, config, clientFactory);
+export const checkRolesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(ROLES_STEP, config, clientFactory);
+
 export async function applyAllMigrations(
   config: MigrationConfig,
   clientFactory: MigrationClientFactory = connect,
@@ -1107,7 +1433,20 @@ export async function applyAllMigrations(
   const moneyMovements = await applyMoneyMovementsMigration(config, clientFactory);
   const invoiceCodings = await applyInvoiceCodingsMigration(config, clientFactory);
   const invoicePayments = await applyInvoicePaymentsMigration(config, clientFactory);
-  return { initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments };
+  const rulesProfile = await applyRulesProfileMigration(config, clientFactory);
+  const ledger = await applyLedgerMigration(config, clientFactory);
+  const purchases = await applyPurchasesMigration(config, clientFactory);
+  const bank = await applyBankMigration(config, clientFactory);
+  const sales = await applySalesMigration(config, clientFactory);
+  const gst = await applyGstMigration(config, clientFactory);
+  const yearEnd = await applyYearEndMigration(config, clientFactory);
+  const payroll = await applyPayrollMigration(config, clientFactory);
+  const filings = await applyFilingsMigration(config, clientFactory);
+  const roles = await applyRolesMigration(config, clientFactory);
+  return {
+    initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles,
+  };
 }
 
 export async function checkAllMigrations(
@@ -1126,6 +1465,22 @@ export async function checkAllMigrations(
   const moneyMovements = await checkMoneyMovementsMigration(config, clientFactory);
   const invoiceCodings = await checkInvoiceCodingsMigration(config, clientFactory);
   const invoicePayments = await checkInvoicePaymentsMigration(config, clientFactory);
-  assertRequiredMigrations(initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments);
-  return { initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments };
+  const rulesProfile = await checkRulesProfileMigration(config, clientFactory);
+  const ledger = await checkLedgerMigration(config, clientFactory);
+  const purchases = await checkPurchasesMigration(config, clientFactory);
+  const bank = await checkBankMigration(config, clientFactory);
+  const sales = await checkSalesMigration(config, clientFactory);
+  const gst = await checkGstMigration(config, clientFactory);
+  const yearEnd = await checkYearEndMigration(config, clientFactory);
+  const payroll = await checkPayrollMigration(config, clientFactory);
+  const filings = await checkFilingsMigration(config, clientFactory);
+  const roles = await checkRolesMigration(config, clientFactory);
+  assertRequiredMigrations(
+    initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles,
+  );
+  return {
+    initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles,
+  };
 }

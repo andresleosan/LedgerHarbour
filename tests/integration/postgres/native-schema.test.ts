@@ -4,9 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   applyAllMigrations,
   checkAllMigrations,
-  applyInvoicePaymentsMigration,
-  checkInvoicePaymentsMigration,
-  rollbackInvoicePaymentsMigration,
+  applyFilingsMigration,
+  checkFilingsMigration,
+  rollbackFilingsMigration,
   type MigrationConfig,
 } from "../../../src/db/migration-runner";
 
@@ -73,6 +73,16 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       "0010_money_movements",
       "0011_invoice_codings",
       "0012_invoice_payments",
+      "0013_rules_profile",
+      "0014_ledger",
+      "0015_purchases",
+      "0016_bank",
+      "0017_sales",
+      "0018_gst",
+      "0019_year_end",
+      "0020_payroll",
+      "0021_filings",
+      "0022_roles",
     ]);
     expect(Object.values(applied).every((migration) => migration.applied)).toBe(true);
     expect(checked).toMatchObject({
@@ -88,6 +98,16 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       moneyMovements: { applied: true, requiredTableCount: 4, ledgerRecordPresent: true },
       invoiceCodings: { applied: true, requiredTableCount: 1, ledgerRecordPresent: true },
       invoicePayments: { applied: true, requiredTableCount: 6, ledgerRecordPresent: true },
+      rulesProfile: { applied: true, requiredTableCount: 6, ledgerRecordPresent: true },
+      ledger: { applied: true, requiredTableCount: 5, ledgerRecordPresent: true },
+      purchases: { applied: true, requiredTableCount: 7, ledgerRecordPresent: true },
+      bank: { applied: true, requiredTableCount: 7, ledgerRecordPresent: true },
+      sales: { applied: true, requiredTableCount: 4, ledgerRecordPresent: true },
+      gst: { applied: true, requiredTableCount: 1, ledgerRecordPresent: true },
+      yearEnd: { applied: true, requiredTableCount: 4, ledgerRecordPresent: true },
+      payroll: { applied: true, requiredTableCount: 4, ledgerRecordPresent: true },
+      filings: { applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
+      roles: { applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
     });
   });
 
@@ -103,28 +123,60 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
     `);
     expect(sorted(tables.rows.map((row) => row.table_name))).toEqual(sorted([
       "account_headings",
+      "accounts",
+      "allocations",
+      "allowance_pools",
+      "asset_events",
+      "assets",
       "audit_events",
+      "benefits_in_kind",
+      "business_profiles",
       "business_templates",
       "businesses",
       "categories",
+      "coding_rules",
+      "contacts",
       "currencies",
+      "distributions",
       "documents",
+      "employees",
+      "filing_packs",
       "financial_years",
+      "gst_adjustments",
+      "heading_account_map",
       "invoice_codings",
+      "invoice_lines",
       "invoices",
       "jobs",
       "join_requests",
+      "journal_entries",
+      "journal_lines",
       "ledgerharbour_schema_migrations",
+      "loans",
       "memberships",
       "money_account_openings",
       "money_accounts",
       "movements",
+      "obligation_periods",
+      "obligations",
+      "pay_lines",
+      "pay_runs",
+      "period_locks",
       "platform_audit_events",
       "platform_members",
+      "profile_facts",
       "project_memberships",
       "projects",
       "rate_limit_windows",
+      "reminders_sent",
+      "rules",
+      "sales_invoice_lines",
+      "sales_invoices",
+      "settlements",
+      "statement_periods",
+      "takings",
       "users",
+      "year_end_answers",
     ]));
 
     const constraints = await client.query<{ conname: string }>(`
@@ -195,19 +247,20 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
   }, 30_000);
 
   it("rolls back and reapplies the latest migration with ledger parity", async () => {
-    await expect(rollbackInvoicePaymentsMigration(config)).resolves.toEqual({
-      version: "0012_invoice_payments",
+    // 0022 only adds enum values and has no rollback, so the latest migration that can be rolled back is 0021.
+    await expect(rollbackFilingsMigration(config)).resolves.toEqual({
+      version: "0021_filings",
       applied: true,
     });
-    await expect(checkInvoicePaymentsMigration(config)).resolves.toMatchObject({
+    await expect(checkFilingsMigration(config)).resolves.toMatchObject({
       applied: false,
       ledgerRecordPresent: false,
     });
-    await expect(applyInvoicePaymentsMigration(config)).resolves.toEqual({
-      version: "0012_invoice_payments",
+    await expect(applyFilingsMigration(config)).resolves.toEqual({
+      version: "0021_filings",
       applied: true,
     });
-    await expect(checkInvoicePaymentsMigration(config)).resolves.toMatchObject({
+    await expect(checkFilingsMigration(config)).resolves.toMatchObject({
       applied: true,
       ledgerRecordPresent: true,
     });

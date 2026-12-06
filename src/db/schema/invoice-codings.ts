@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { check, foreignKey, index, integer, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, check, foreignKey, index, integer, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 import { accountHeadings } from "./account-headings";
@@ -17,6 +17,10 @@ export const invoiceCodings = pgTable(
     headingId: text("heading_id").notNull(),
     amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
     sortOrder: integer("sort_order").notNull(),
+    // Migration 0015.
+    gstTreatment: text("gst_treatment"),
+    gstAmount: numeric("gst_amount", { precision: 14, scale: 2 }),
+    isAsset: boolean("is_asset").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -27,6 +31,8 @@ export const invoiceCodings = pgTable(
     foreignKey({ columns: [table.businessId, table.invoiceId], foreignColumns: [invoices.businessId, invoices.id], name: "invoice_codings_invoice_fk" }),
     foreignKey({ columns: [table.businessId, table.headingId], foreignColumns: [accountHeadings.businessId, accountHeadings.id], name: "invoice_codings_heading_fk" }),
     check("invoice_codings_amount_check", sql`${table.amount} > 0`),
+    check("invoice_codings_gst_treatment_check", sql`${table.gstTreatment} IS NULL OR ${table.gstTreatment} IN ('standard', 'zero_rated', 'exempt', 'outside_scope', 'import_goods', 'reverse_charge_services', 'ise_supply', 'unregistered_supplier')`),
+    check("invoice_codings_gst_amount_check", sql`${table.gstAmount} IS NULL OR ${table.gstAmount} >= 0`),
   ],
 );
 

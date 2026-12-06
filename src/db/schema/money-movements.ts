@@ -83,11 +83,18 @@ export const movements = pgTable(
     sourceRef: text("source_ref"),
     transferGroupId: text("transfer_group_id"),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    // Migration 0016. The foreign keys to statement_periods and coding_rules live in SQL only: bank.ts imports this file.
+    kind: text("kind").notNull().default("ordinary"),
+    statementPeriodId: text("statement_period_id"),
+    codedByRuleId: text("coded_by_rule_id"),
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    uniqueIndex("movements_business_id_unique").on(table.businessId, table.id),
+    index("movements_statement_period_idx").on(table.businessId, table.statementPeriodId).where(sql`statement_period_id IS NOT NULL`),
+    index("movements_coded_by_rule_idx").on(table.businessId, table.codedByRuleId).where(sql`coded_by_rule_id IS NOT NULL`),
     index("movements_listing_idx").on(table.businessId, table.financialYearId, table.moneyAccountId, table.movementDate, table.createdSeq),
     index("movements_source_invoice_idx").on(table.businessId, table.sourceInvoiceId).where(sql`source_invoice_id IS NOT NULL`),
     foreignKey({ columns: [table.businessId, table.financialYearId], foreignColumns: [financialYears.businessId, financialYears.id], name: "movements_year_fk" }),
@@ -99,6 +106,7 @@ export const movements = pgTable(
     check("movements_amount_check", sql`${table.amount} <> 0`),
     check("movements_origin_check", sql`${table.origin} IN ('invoice', 'manual', 'statement')`),
     check("movements_heading_check", sql`${table.headingId} IS NOT NULL OR ${table.origin} = 'statement'`),
+    check("movements_kind_check", sql`${table.kind} IN ('ordinary', 'owner_in', 'owner_out', 'loan_repayment')`),
     check("movements_source_invoice_check", sql`(${table.sourceInvoiceId} IS NOT NULL) = (${table.origin} = 'invoice')`),
   ],
 );

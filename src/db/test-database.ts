@@ -86,6 +86,21 @@ export async function createTestDatabase(): Promise<{
       "utf8",
     );
     await applyMigration(client, invoicePaymentsMigration);
+    for (const file of [
+      "0013_rules_profile",
+      "0014_ledger",
+      "0015_purchases",
+      "0016_bank",
+      "0017_sales",
+      "0018_gst",
+      "0019_year_end",
+      "0020_payroll",
+      "0021_filings",
+      "0022_roles",
+    ]) {
+      const migration = await readFile(new URL(`./migrations/${file}.sql`, import.meta.url), "utf8");
+      await applyMigration(client, migration);
+    }
   } catch (error) {
     await client.close();
     throw error;

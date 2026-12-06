@@ -1,0 +1,6 @@
+-- 0022_roles has no rollback.
+--
+-- PostgreSQL cannot remove a value from an enum type, so 'accountant' and 'viewer' stay in membership_role.
+-- The values are harmless when unused. This file deletes nothing, not even the ledgerharbour_schema_migrations
+-- record, so the version stays applied and a re-run of the migration is a no-op (ADD VALUE IF NOT EXISTS).
+-- The migration runner's rollbackRolesMigration() does not read or run this file.

@@ -27,11 +27,86 @@ import {
   rollbackInvoiceCodingsMigration,
   applyInvoicePaymentsMigration,
   checkInvoicePaymentsMigration,
+  applyBusinessRequestAuditMigration,
+  applyRateLimitMigration,
+  checkRulesProfileMigration,
+  checkPurchasesMigration,
+  checkBankMigration,
   rollbackInvoicePaymentsMigration,
   rollbackMembershipLifecycleMigration,
   rollbackProjectsMigration,
+  applyRulesProfileMigration,
+  rollbackRulesProfileMigration,
+  applyLedgerMigration,
+  rollbackLedgerMigration,
+  applyPurchasesMigration,
+  rollbackPurchasesMigration,
+  applyBankMigration,
+  rollbackBankMigration,
+  applySalesMigration,
+  rollbackSalesMigration,
+  applyGstMigration,
+  rollbackGstMigration,
+  applyYearEndMigration,
+  rollbackYearEndMigration,
+  applyPayrollMigration,
+  rollbackPayrollMigration,
+  applyFilingsMigration,
+  rollbackFilingsMigration,
+  applyRolesMigration,
+  rollbackRolesMigration,
   type MigrationClientFactory,
+  type MigrationConfig,
 } from "../../../src/db/migration-runner";
+
+/**
+ * 0013 to 0021 hang off the tables of 0008 to 0012 (headings, money accounts, movements, invoices, codings),
+ * so a test that rolls back one of those older migrations first rolls the later ones back, newest first.
+ * 0022 only adds enum values: its rollback is a no-op and it stays applied.
+ */
+async function rollbackLaterMigrations(config: MigrationConfig, clientFactory: MigrationClientFactory): Promise<void> {
+  for (const rollback of [
+    rollbackFilingsMigration,
+    rollbackPayrollMigration,
+    rollbackYearEndMigration,
+    rollbackGstMigration,
+    rollbackSalesMigration,
+    rollbackBankMigration,
+    rollbackPurchasesMigration,
+    rollbackLedgerMigration,
+    rollbackRulesProfileMigration,
+  ]) {
+    await expect(rollback(config, clientFactory)).resolves.toMatchObject({ applied: true });
+  }
+}
+
+const LATER_VERSIONS = [
+  "0013_rules_profile",
+  "0014_ledger",
+  "0015_purchases",
+  "0016_bank",
+  "0017_sales",
+  "0018_gst",
+  "0019_year_end",
+  "0020_payroll",
+  "0021_filings",
+  "0022_roles",
+];
+const EARLY_VERSIONS = [
+  "0001_initial",
+  "0002_platform_control_plane",
+  "0003_business_lifecycle",
+  "0004_membership_lifecycle",
+  "0005_projects",
+  "0006_business_request_audit",
+  "0007_rate_limit_windows",
+  "0008_account_headings",
+  "0009_business_templates",
+  "0010_money_movements",
+  "0011_invoice_codings",
+  "0012_invoice_payments",
+];
+const FORBIDDEN_NAME = /password|credential|onegov|government.?login/i;
 
 describe("PGlite test database migrations", () => {
   it("applies platform control plane before business lifecycle", async () => {
@@ -147,7 +222,7 @@ describe("PGlite test database migrations", () => {
     }
   }, 30_000);
 
-  it("runs and checks the canonical migration sequence through projects 0005", async () => {
+  it("runs and checks the canonical migration sequence", async () => {
     const client = new PGlite();
     const clientFactory: MigrationClientFactory = async () => ({
       query: async <Row = Record<string, unknown>>(text: string, values?: readonly unknown[]) => {
@@ -177,6 +252,7 @@ describe("PGlite test database migrations", () => {
         "0010_money_movements",
         "0011_invoice_codings",
         "0012_invoice_payments",
+        ...LATER_VERSIONS,
       ]);
       await expect(checkAllMigrations(config, clientFactory)).resolves.toMatchObject({
         projects: { applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
@@ -213,6 +289,7 @@ describe("PGlite test database migrations", () => {
     try {
       const config = { databaseUrl: "pglite://lh014", allowStagingMigration: true as const };
       await applyAllMigrations(config, clientFactory);
+      await rollbackLaterMigrations(config, clientFactory);
       // 0010 movements and 0011 invoice codings reference account_headings, and 0012 invoice payments
       // references money_accounts, so the later migrations are rolled back first.
       await rollbackInvoicePaymentsMigration(config, clientFactory);
@@ -331,6 +408,7 @@ describe("PGlite test database migrations", () => {
       const config = { databaseUrl: "pglite://lh015", allowStagingMigration: true as const };
       await applyAllMigrations(config, clientFactory);
       await expect(checkAllMigrations(config, clientFactory)).resolves.toMatchObject({ moneyMovements: { version: "0010_money_movements", applied: true } });
+      await rollbackLaterMigrations(config, clientFactory);
       // 0012 invoice payments references money_accounts, so it is rolled back first.
       await rollbackInvoicePaymentsMigration(config, clientFactory);
       const withMoney = await schemaObjects();
@@ -419,6 +497,7 @@ describe("PGlite test database migrations", () => {
       const config = { databaseUrl: "pglite://lh020", allowStagingMigration: true as const };
       await applyAllMigrations(config, clientFactory);
       await expect(checkAllMigrations(config, clientFactory)).resolves.toMatchObject({ invoiceCodings: { version: "0011_invoice_codings", applied: true } });
+      await rollbackLaterMigrations(config, clientFactory);
       // 0012 needs 0011 and references money_accounts, which this test rolls back too.
       await rollbackInvoicePaymentsMigration(config, clientFactory);
       const withCodings = await schemaObjects();
@@ -483,9 +562,10 @@ describe("PGlite test database migrations", () => {
     try {
       const config = { databaseUrl: "pglite://lh021", allowStagingMigration: true as const };
       await applyAllMigrations(config, clientFactory);
+      await expect(checkAllMigrations(config, clientFactory)).resolves.toMatchObject({ invoicePayments: { version: "0012_invoice_payments", applied: true } });
+      await rollbackLaterMigrations(config, clientFactory);
       const withPayments = await schemaObjects();
       await expect(checkInvoicePaymentsMigration(config, clientFactory)).resolves.toMatchObject({ applied: true, requiredTableCount: 6, ledgerRecordPresent: true });
-      await expect(checkAllMigrations(config, clientFactory)).resolves.toMatchObject({ invoicePayments: { version: "0012_invoice_payments", applied: true } });
 
       await expect(rollbackInvoicePaymentsMigration(config, clientFactory)).resolves.toEqual({ version: "0012_invoice_payments", applied: true });
       const withoutPayments = await schemaObjects();
@@ -517,6 +597,154 @@ describe("PGlite test database migrations", () => {
       expect(await schemaObjects()).toEqual(withPayments);
     } finally {
       await client.close();
+    }
+  }, 30_000);
+
+  it("applies 0013 to 0022 after 0012, rolls back 0021 to 0013 in reverse, and reapplies", async () => {
+    const client = new PGlite();
+    const clientFactory: MigrationClientFactory = async () => ({
+      query: async <Row = Record<string, unknown>>(text: string, values?: readonly unknown[]) => {
+        if (!values && /^(BEGIN|COMMIT|ROLLBACK)\b/i.test(text.trim())) {
+          await client.exec(text);
+          return { rows: [] as Row[], rowCount: 0 };
+        }
+        const result = await client.query<Row>(text, values ? [...values] : undefined);
+        return { rows: result.rows, rowCount: result.rows.length };
+      },
+      exec: (text: string) => client.exec(text),
+      end: async () => undefined,
+    });
+    // Relations, constraints and the columns that 0015 and 0016 add to older tables. Enum labels are checked apart: they cannot be removed.
+    const schemaObjects = async () => {
+      const relations = await client.query<{ name: string }>(`
+        SELECT relname AS name FROM pg_class WHERE relnamespace = 'public'::regnamespace
+        UNION
+        SELECT conname AS name FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND contype <> 'n'
+        UNION
+        SELECT table_name || '.' || column_name AS name FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name IN ('invoices', 'invoice_codings', 'movements', 'journal_lines')
+        ORDER BY name
+      `);
+      return relations.rows.map((row) => row.name);
+    };
+    const ledger = async () => (await client.query<{ version: string }>("SELECT version FROM ledgerharbour_schema_migrations ORDER BY version")).rows.map((row) => row.version);
+    const roleLabels = async () => (await client.query<{ label: string }>(`
+      SELECT e.enumlabel AS label FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'membership_role' ORDER BY e.enumsortorder
+    `)).rows.map((row) => row.label);
+    try {
+      const config = { databaseUrl: "pglite://lh-ss0", allowStagingMigration: true as const };
+      await applyInitialMigration(config, clientFactory);
+      await applyPlatformControlPlaneMigration(config, clientFactory);
+      await applyBusinessLifecycleMigration(config, clientFactory);
+      await applyMembershipLifecycleMigration(config, clientFactory);
+      await applyProjectsMigration(config, clientFactory);
+      await applyBusinessRequestAuditMigration(config, clientFactory);
+      await applyRateLimitMigration(config, clientFactory);
+      await applyAccountHeadingsMigration(config, clientFactory);
+      await applyBusinessTemplatesMigration(config, clientFactory);
+      await applyMoneyMovementsMigration(config, clientFactory);
+      await applyInvoiceCodingsMigration(config, clientFactory);
+      await applyInvoicePaymentsMigration(config, clientFactory);
+      const through0012 = await schemaObjects();
+      expect(await ledger()).toEqual(EARLY_VERSIONS);
+      expect(await roleLabels()).toEqual(["owner_admin", "general_admin", "administrator"]);
+
+      // Each migration needs the previous one first.
+      await expect(applyLedgerMigration(config, clientFactory)).rejects.toThrow("Rules profile migration must be applied before ledger migration");
+      // A schema object without its ledger record is refused rather than overwritten.
+      await client.exec("CREATE TABLE rules (name text)");
+      await expect(applyRulesProfileMigration(config, clientFactory)).rejects.toThrow("Database has rules profile schema objects without a migration record");
+      await client.exec("DROP TABLE rules");
+      await expect(checkAllMigrations(config, clientFactory)).rejects.toThrow("rules profile migration");
+
+      const steps = [
+        ["0013_rules_profile", applyRulesProfileMigration, 6],
+        ["0014_ledger", applyLedgerMigration, 5],
+        ["0015_purchases", applyPurchasesMigration, 7],
+        ["0016_bank", applyBankMigration, 7],
+        ["0017_sales", applySalesMigration, 4],
+        ["0018_gst", applyGstMigration, 1],
+        ["0019_year_end", applyYearEndMigration, 4],
+        ["0020_payroll", applyPayrollMigration, 4],
+        ["0021_filings", applyFilingsMigration, 2],
+      ] as const;
+      for (const [version, apply] of steps) {
+        await expect(apply(config, clientFactory)).resolves.toEqual({ version, applied: true });
+        await expect(apply(config, clientFactory)).resolves.toEqual({ version, applied: false });
+      }
+      await expect(applyRolesMigration(config, clientFactory)).resolves.toEqual({ version: "0022_roles", applied: true });
+      await expect(applyRolesMigration(config, clientFactory)).resolves.toEqual({ version: "0022_roles", applied: false });
+      expect(await roleLabels()).toEqual(["owner_admin", "general_admin", "administrator", "accountant", "viewer"]);
+
+      const allVersions = await ledger();
+      expect(allVersions).toEqual([...EARLY_VERSIONS, ...LATER_VERSIONS]);
+      const withAll = await schemaObjects();
+      const checkedAll = await checkAllMigrations(config, clientFactory);
+      expect(checkedAll).toMatchObject({
+        rulesProfile: { version: "0013_rules_profile", applied: true, requiredTableCount: 6, ledgerRecordPresent: true },
+        ledger: { version: "0014_ledger", applied: true, requiredTableCount: 5, ledgerRecordPresent: true },
+        purchases: { version: "0015_purchases", applied: true, requiredTableCount: 7, ledgerRecordPresent: true },
+        bank: { version: "0016_bank", applied: true, requiredTableCount: 7, ledgerRecordPresent: true },
+        sales: { version: "0017_sales", applied: true, requiredTableCount: 4, ledgerRecordPresent: true },
+        gst: { version: "0018_gst", applied: true, requiredTableCount: 1, ledgerRecordPresent: true },
+        yearEnd: { version: "0019_year_end", applied: true, requiredTableCount: 4, ledgerRecordPresent: true },
+        payroll: { version: "0020_payroll", applied: true, requiredTableCount: 4, ledgerRecordPresent: true },
+        filings: { version: "0021_filings", applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
+        roles: { version: "0022_roles", applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
+      });
+      expect(withAll).toEqual(expect.arrayContaining(["rules", "journal_lines", "journal_lines_one_side_check", "journal_entries_posting_key_unique", "invoices.contact_id", "movements.kind", "filing_packs", "distributions"]));
+
+      // Newest first. The rollback of 0022 is a documented no-op: it reports nothing applied and keeps the ledger record.
+      await rollbackLaterMigrations(config, clientFactory);
+      await expect(rollbackRolesMigration(config, clientFactory)).resolves.toEqual({ version: "0022_roles", applied: false });
+      expect(await schemaObjects()).toEqual(through0012);
+      expect(await ledger()).toEqual([...EARLY_VERSIONS, "0022_roles"]);
+      expect(await roleLabels()).toEqual(["owner_admin", "general_admin", "administrator", "accountant", "viewer"]);
+      await expect(checkRulesProfileMigration(config, clientFactory)).resolves.toMatchObject({ applied: false, requiredTableCount: 0, ledgerRecordPresent: false });
+      await expect(checkPurchasesMigration(config, clientFactory)).resolves.toMatchObject({ applied: false, requiredTableCount: 0, ledgerRecordPresent: false });
+      await expect(checkBankMigration(config, clientFactory)).resolves.toMatchObject({ applied: false, requiredTableCount: 0, ledgerRecordPresent: false });
+      await expect(rollbackRulesProfileMigration(config, clientFactory)).resolves.toEqual({ version: "0013_rules_profile", applied: false });
+
+      for (const [version, apply] of steps) {
+        await expect(apply(config, clientFactory)).resolves.toEqual({ version, applied: true });
+      }
+      expect(await ledger()).toEqual(allVersions);
+      expect(await schemaObjects()).toEqual(withAll);
+      await expect(checkAllMigrations(config, clientFactory)).resolves.toEqual(checkedAll);
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
+
+  it("adds no table or column named for a password, credential or government login", async () => {
+    const { db, close } = await createTestDatabase();
+    try {
+      const names = await db.execute<{ name: string }>(`
+        SELECT table_name AS name FROM information_schema.tables WHERE table_schema = 'public'
+        UNION
+        SELECT table_name || '.' || column_name AS name FROM information_schema.columns WHERE table_schema = 'public'
+        ORDER BY name
+      `);
+      expect(names.rows.length).toBeGreaterThan(100);
+      expect(names.rows.map((row) => row.name).filter((name) => FORBIDDEN_NAME.test(name))).toEqual([]);
+
+      // Identifiers are stored as ciphertext in columns named for it.
+      const identifiers = await db.execute<{ name: string }>(`
+        SELECT table_name || '.' || column_name AS name FROM information_schema.columns
+        WHERE table_schema = 'public' AND column_name ~ '(^|_)(tin|social_security_number|gst_number)'
+        ORDER BY name
+      `);
+      expect(identifiers.rows.map((row) => row.name)).toEqual([
+        "business_profiles.gst_number_encrypted",
+        "business_profiles.social_security_number_encrypted",
+        "business_profiles.tin_encrypted",
+        "contacts.gst_number",
+        "employees.social_security_number_encrypted",
+        "employees.tin_encrypted",
+        "invoices.supplier_gst_number",
+      ]);
+    } finally {
+      await close();
     }
   }, 30_000);
 });

@@ -20,6 +20,15 @@ export { accountHeadings } from "./account-headings";
 export { businessTemplates } from "./business-templates";
 export { financialYears, moneyAccountOpenings, moneyAccounts, movements } from "./money-movements";
 export { invoiceCodings } from "./invoice-codings";
+export { rules, businessProfiles, profileFacts, obligations, obligationPeriods, remindersSent, ObligationPeriodStatus } from "./rules-profile";
+export { accounts, headingAccountMap, journalEntries, journalLines, periodLocks } from "./ledger";
+export { contacts, invoiceLines } from "./purchases";
+export { statementPeriods, codingRules, allocations, loans } from "./bank";
+export { salesInvoices, salesInvoiceLines, takings, settlements } from "./sales";
+export { gstAdjustments } from "./gst";
+export { allowancePools, assets, assetEvents, yearEndAnswers } from "./year-end";
+export { employees, payRuns, payLines, benefitsInKind } from "./payroll";
+export { filingPacks, distributions, FilingPackKind } from "./filings";
 export { auditEvents, AuditActorType, auditActorTypeEnum } from "./audit-events";
 export { jobs, JobStatus, jobStatusEnum } from "./jobs";
 export { PlatformRole, platformMembers, platformRoleEnum } from "./platform-members";
@@ -31,6 +40,15 @@ import { accountHeadings } from "./account-headings";
 import { businessTemplates } from "./business-templates";
 import { financialYears, moneyAccountOpenings, moneyAccounts, movements } from "./money-movements";
 import { invoiceCodings } from "./invoice-codings";
+import { rules, businessProfiles, profileFacts, obligations, obligationPeriods, remindersSent } from "./rules-profile";
+import { accounts, headingAccountMap, journalEntries, journalLines, periodLocks } from "./ledger";
+import { contacts, invoiceLines } from "./purchases";
+import { statementPeriods, codingRules, allocations, loans } from "./bank";
+import { salesInvoices, salesInvoiceLines, takings, settlements } from "./sales";
+import { gstAdjustments } from "./gst";
+import { allowancePools, assets, assetEvents, yearEndAnswers } from "./year-end";
+import { employees, payRuns, payLines, benefitsInKind } from "./payroll";
+import { filingPacks, distributions } from "./filings";
 import { auditEvents } from "./audit-events";
 import { businesses } from "./businesses";
 import { categories } from "./categories";
@@ -68,4 +86,36 @@ export const schema = {
   moneyAccountOpenings,
   movements,
   invoiceCodings,
+  rules,
+  businessProfiles,
+  profileFacts,
+  obligations,
+  obligationPeriods,
+  remindersSent,
+  accounts,
+  headingAccountMap,
+  journalEntries,
+  journalLines,
+  periodLocks,
+  contacts,
+  invoiceLines,
+  statementPeriods,
+  codingRules,
+  allocations,
+  loans,
+  salesInvoices,
+  salesInvoiceLines,
+  takings,
+  settlements,
+  gstAdjustments,
+  allowancePools,
+  assets,
+  assetEvents,
+  yearEndAnswers,
+  employees,
+  payRuns,
+  payLines,
+  benefitsInKind,
+  filingPacks,
+  distributions,
 };

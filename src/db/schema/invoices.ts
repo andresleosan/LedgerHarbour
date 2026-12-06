@@ -37,6 +37,9 @@ export const invoices = pgTable(
     paidOn: date("paid_on", { mode: "string" }),
     amountDebited: numeric("amount_debited", { precision: 14, scale: 2 }),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
+    // Migration 0015. The (business_id, contact_id) foreign key to contacts lives in SQL only: contacts imports this file.
+    contactId: text("contact_id"),
+    supplierGstNumber: text("supplier_gst_number"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

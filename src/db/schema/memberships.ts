@@ -6,7 +6,7 @@ import { boolean, check, index, pgEnum, pgTable, text, timestamp, uniqueIndex } 
 import { businesses } from "./businesses";
 import { users } from "./users";
 
-export const MembershipRole = ["owner_admin", "general_admin", "administrator"] as const;
+export const MembershipRole = ["owner_admin", "general_admin", "administrator", "accountant", "viewer"] as const;
 export type MembershipRole = (typeof MembershipRole)[number];
 export const membershipRoleEnum = pgEnum("membership_role", MembershipRole);
 
