@@ -10,6 +10,12 @@ import type { BusinessId, UserId } from "../tenancy/types";
 import type { YearEndRepository } from "./repository";
 import type { AllowancePool, Asset, AssetEvent, AssetEventType, YearEndAnswer } from "./types";
 
+function omit<T extends object, K extends keyof T>(value: T, ...keys: K[]): Omit<T, K> {
+  const copy = { ...value };
+  for (const key of keys) delete copy[key];
+  return copy;
+}
+
 const pence = (value: string | null): number => (value === null ? 0 : parsePounds(value));
 const percent = (value: string | number | null): number | null => (value === null ? null : Number(value));
 const isoOf = (value: Date): string => value.toISOString();
@@ -100,7 +106,7 @@ export function createPostgresYearEndRepository(database: Database): YearEndRepo
         disposedOn: asset.disposedOn,
         disposalProceeds: asset.disposalProceedsPence === null ? null : formatPence(asset.disposalProceedsPence),
       };
-      const { id: _id, businessId: _business, ...changes } = values;
+      const changes = omit(values, "id", "businessId");
       const [row] = await databaseForOperation(database).insert(assets).values(values)
         .onConflictDoUpdate({ target: assets.id, set: { ...changes, updatedAt: new Date() }, setWhere: eq(assets.businessId, asset.businessId) })
         .returning();
@@ -123,7 +129,7 @@ export function createPostgresYearEndRepository(database: Database): YearEndRepo
         journalEntryId: event.journalEntryId,
         note: event.note,
       };
-      const { id: _id, businessId: _business, assetId: _asset, ...changes } = values;
+      const changes = omit(values, "id", "businessId", "assetId");
       const [row] = await databaseForOperation(database).insert(assetEvents).values(values)
         .onConflictDoUpdate({ target: assetEvents.id, set: changes, setWhere: eq(assetEvents.businessId, event.businessId) })
         .returning();
@@ -149,7 +155,7 @@ export function createPostgresYearEndRepository(database: Database): YearEndRepo
         balancingCharge: formatPence(pool.balancingChargePence),
         carriedForward: formatPence(pool.carriedForwardPence),
       };
-      const { id: _id, businessId: _business, financialYearId: _year, poolKey: _key, ...changes } = values;
+      const changes = omit(values, "id", "businessId", "financialYearId", "poolKey");
       const [row] = await databaseForOperation(database).insert(allowancePools).values(values)
         .onConflictDoUpdate({ target: [allowancePools.businessId, allowancePools.financialYearId, allowancePools.poolKey], set: { ...changes, updatedAt: new Date() } })
         .returning();

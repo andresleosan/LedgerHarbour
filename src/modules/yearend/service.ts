@@ -48,7 +48,7 @@ export function createYearEndService(deps: YearEndDeps) {
     recordOwnUseOfGoods: edit((businessId, actorId, yearId: string, marketValuePence: number) => recordOwnUseOfGoods(deps, businessId, yearId, marketValuePence, actorId)),
     createAsset: edit((businessId, _actorId, input: NewAsset) => createAsset(deps, businessId, input)),
     disposeAsset: edit((businessId, _actorId, assetId: string, disposal: { date: string; proceedsPence: number }) => disposeAsset(deps, businessId, assetId, disposal)),
-    postDepreciation: edit((businessId, actorId, yearId: string) => postDepreciation(deps, businessId, yearId, actorId)),
+    postDepreciation: edit((businessId, _actorId, yearId: string) => postDepreciation(deps, businessId, yearId)),
     runCapitalAllowances: edit((businessId, _actorId, yearId: string) => runCapitalAllowances(deps, businessId, yearId)),
     confirmAssetsReviewed: edit((businessId, actorId, yearId: string, note?: string) => confirmAssetsReviewed(deps, businessId, yearId, actorId, note)),
     confirmUnpaidLists: edit((businessId, actorId, yearId: string, note?: string) => confirmUnpaidLists(deps, businessId, yearId, actorId, note)),

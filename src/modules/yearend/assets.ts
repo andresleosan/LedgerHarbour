@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { BusinessId, UserId } from "../tenancy/types";
+import type { BusinessId } from "../tenancy/types";
 import { CONTROL, SYSTEM } from "../ledger/standard-chart";
 import { scalePence, percentToBasisPoints } from "./arithmetic";
 import { isIsoDate, monthsInclusive } from "./dates";
@@ -90,7 +90,7 @@ export async function assetRegister(deps: YearEndDeps, businessId: BusinessId, a
  * Book depreciation for the year: straight line, the rate on cost for each month owned in the year (a part month counts as a month),
  * never beyond the cost. One ledger entry per asset, dated the last day of the year, replaced if run again.
  */
-export async function postDepreciation(deps: YearEndDeps, businessId: BusinessId, yearId: string, _actorId: UserId): Promise<number> {
+export async function postDepreciation(deps: YearEndDeps, businessId: BusinessId, yearId: string): Promise<number> {
   const year = await loadYear(deps, businessId, yearId);
   await assertYearOpen(deps, businessId, year);
   const [assets, events] = await Promise.all([deps.repository.listAssets(businessId), deps.repository.listAssetEvents(businessId)]);

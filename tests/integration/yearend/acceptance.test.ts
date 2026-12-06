@@ -245,8 +245,8 @@ function describeYearEnd(mode: string, create: Create) {
 
     it("book depreciation: straight line by months owned, never beyond cost, one replaceable entry per asset", () => withHarness(create, async (h) => {
       await createAsset(h.deps, h.businessId, { id: "oven", description: "Oven", acquiredOn: "2026-04-15", costPence: 120_000, depreciationRatePercent: 20 });
-      expect(await postDepreciation(h.deps, h.businessId, h.yearId, h.ownerId as never)).toBe(18_000); // nine months of 24000 a year
-      expect(await postDepreciation(h.deps, h.businessId, h.yearId, h.ownerId as never)).toBe(18_000);
+      expect(await postDepreciation(h.deps, h.businessId, h.yearId)).toBe(18_000); // nine months of 24000 a year
+      expect(await postDepreciation(h.deps, h.businessId, h.yearId)).toBe(18_000);
       expect(await h.ledger.listEntries(h.businessId, { sourceKind: "depreciation" })).toHaveLength(1);
       const register = await assetRegister(h.deps, h.businessId, "2026-12-31");
       expect(register).toEqual([expect.objectContaining({ accumulatedDepreciationPence: 18_000, bookValuePence: 102_000 })]);
