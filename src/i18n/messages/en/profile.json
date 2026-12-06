@@ -1,1 +1,218 @@
-{}
+{
+  "nav": {
+    "calendar": "Calendar",
+    "profile": "Business profile"
+  },
+  "kinds": {
+    "personal_return": "Personal tax return",
+    "personal_tax_payment": "Personal tax payment",
+    "class2_contribution": "Class 2 contribution",
+    "manpower_return": "Manpower return (no employees)",
+    "gst_return": "GST return",
+    "gst_interim_payment": "GST interim payment",
+    "accounts_approval": "Approve the company accounts",
+    "corporate_return": "Company tax return",
+    "annual_confirmation": "Annual confirmation to the company registry",
+    "employer_return": "Employer return",
+    "benefits_in_kind": "Benefits in kind return",
+    "business_name_renewal": "Business name renewal",
+    "business_licence_renewal": "Business licence renewal"
+  },
+  "periodWords": {
+    "first": "first payment",
+    "second": "second payment",
+    "balance": "balance"
+  },
+  "authority": {
+    "revenue_jersey": "Revenue Jersey",
+    "social_security": "Social Security",
+    "jfsc_registry": "Jersey Financial Services Commission registry",
+    "company_records": "Your company records",
+    "licensing": "Licensing office"
+  },
+  "status": {
+    "not_started": "Not started",
+    "books_incomplete": "Books incomplete",
+    "ready_to_review": "Ready to review",
+    "approved": "Approved",
+    "filed": "Filed",
+    "paid": "Paid"
+  },
+  "unsupported": {
+    "company_financial_services": "A company in financial services is taxed at 10%, which this app does not prepare.",
+    "company_utilities_or_property": "A company in utilities, Jersey rent or property development is taxed at 20%, which this app does not prepare.",
+    "large_retailer": "A large corporate retailer is taxed at a higher rate, which this app does not prepare.",
+    "economic_substance": "A company with a relevant economic-substance activity needs specialist filings this app does not prepare.",
+    "group_structure": "Groups and consolidated accounts are not prepared by this app.",
+    "public_company": "Public companies and companies that need an auditor are not prepared by this app.",
+    "international_services_entity": "International services entities are not prepared by this app.",
+    "gst_partial_exemption": "GST partial exemption beyond the simple 5% test is not prepared by this app.",
+    "non_sterling_account": "Bank accounts in a currency other than sterling are not supported.",
+    "stock_costing_other": "Stock held under a costing method other than a year-end count is not supported.",
+    "outside_jersey": "Businesses outside Jersey are not supported.",
+    "not_jersey_resident": "A company that is not Jersey tax resident is not supported."
+  },
+  "watch": {
+    "gst_registration": {
+      "approaching": "Your sales over the last 12 months are close to the GST registration limit.",
+      "reached": "Your sales over the last 12 months have reached the GST registration limit."
+    },
+    "gst_scheme_limit": {
+      "approaching": "Your sales are close to the limit of your GST scheme.",
+      "reached": "Your sales have reached the limit of your GST scheme."
+    },
+    "accountant_guidance": {
+      "reached": "Your turnover is above the level at which the tax office suggests using an accountant."
+    },
+    "large_retailer": {
+      "approaching": "Your retail turnover is close to the level at which a company is treated as a large retailer.",
+      "reached": "Your retail turnover has reached the level at which a company is treated as a large retailer."
+    },
+    "actions": {
+      "continue": "Continue with this app",
+      "export_handoff_pack": "Export a pack for my accountant",
+      "review_registration": "Read the official GST guidance"
+    },
+    "current": "Sales in the last 12 months",
+    "limit": "Limit"
+  },
+  "calendar": {
+    "eyebrow": "What is due",
+    "title": "Calendar",
+    "intro": "Everything you have to file or pay, in date order. This shows the app's own dates; check the official page before you rely on one.",
+    "empty": "Nothing falls due in this period.",
+    "loading": "Loading the calendar",
+    "loadError": "The calendar could not be loaded.",
+    "forbidden": "You do not have access to this business.",
+    "due": "Due",
+    "where": "Where",
+    "who": "Who",
+    "whoOwner": "You",
+    "whoDirector": "A director",
+    "fee": "Fee",
+    "window": "Open from {start} to {end}",
+    "overdue": "Overdue",
+    "filedOn": "Filed on {date}",
+    "paidOn": "Paid on {date}",
+    "reference": "Reference {value}",
+    "setStatus": "Status",
+    "save": "Save",
+    "saved": "Saved.",
+    "saveError": "The status could not be changed: {reason}",
+    "remind": "Send today's reminders",
+    "reminded": "{count} reminders sent.",
+    "filedDate": "Filed on",
+    "paidDate": "Paid on",
+    "referenceLabel": "Reference",
+    "profileLink": "Change the business profile",
+    "official": "Not tax advice. See the official page for the rule."
+  },
+  "page": {
+    "eyebrow": "About the business",
+    "title": "Business profile",
+    "intro": "Your answers decide which filings the app prepares and when they fall due. Each answer applies from the date you give.",
+    "loading": "Loading the profile",
+    "loadError": "The profile could not be loaded.",
+    "forbidden": "You do not have access to this business.",
+    "save": "Save answers",
+    "saved": "Saved.",
+    "saveError": "The answers could not be saved: {reason}",
+    "effectiveFrom": "Applies from",
+    "profileCode": "Your profile",
+    "supported": "The app can prepare your filings.",
+    "unsupportedTitle": "The app cannot prepare these filings",
+    "unsupportedHelp": "You can still keep the books here and export a pack for your accountant.",
+    "codes": {
+      "S1": "Sole trader, not registered for GST",
+      "S2": "Sole trader registered for GST",
+      "C1": "Company, not registered for GST",
+      "C2": "Company registered for GST",
+      "P": "Partnership",
+      "unsupported": "Not supported"
+    },
+    "sections": {
+      "business": "The business",
+      "gst": "GST",
+      "people": "People",
+      "company": "Company",
+      "money": "How you are paid",
+      "limits": "Things the app does not support",
+      "dates": "Renewal dates",
+      "identifiers": "Identifiers",
+      "reminders": "Reminders"
+    },
+    "fields": {
+      "legal_form": "Legal form",
+      "trading_name": "Trading name",
+      "start_date": "Start date",
+      "gst_registered": "Registered for GST",
+      "gst_scheme": "GST scheme",
+      "gst_frequency": "GST return frequency",
+      "gst_customs_approved": "Approved for customs deferment",
+      "employer": "I have employees or paid directors",
+      "business_licence": "I hold a business licence",
+      "incorporation_date": "Incorporation date",
+      "jersey_resident": "Jersey tax resident",
+      "company_activity": "What the company does for tax",
+      "economic_substance": "A relevant economic-substance activity",
+      "large_shareholders": "Shareholders above the reporting threshold",
+      "retail_business": "The company is a retailer",
+      "retail_turnover_pence": "Retail turnover in pence",
+      "takings_methods": "How you take money",
+      "stock_held": "I hold stock",
+      "vehicles": "I use vehicles for the business",
+      "home_use": "I use my home for the business",
+      "non_sterling_account": "A bank account not in sterling",
+      "group_structure": "Part of a group",
+      "public_company": "A public company or one that needs an auditor",
+      "international_services_entity": "An international services entity",
+      "stock_costing_other": "Stock costed other than by a year-end count",
+      "outside_jersey": "Trading outside Jersey",
+      "gst_partial_exemption": "GST partial exemption",
+      "reminder_lead_days": "Remind me this many days before (for example 30,7)",
+      "business_name_renewal_date": "Business name renewal date",
+      "business_licence_renewal_date": "Business licence renewal date",
+      "yearEnd": "Financial year end (month and day)"
+    },
+    "options": {
+      "legal_form": {
+        "sole_trader": "Sole trader",
+        "company": "Company",
+        "partnership": "Partnership"
+      },
+      "gst_scheme": {
+        "invoice": "Invoice basis",
+        "cash": "Cash accounting",
+        "retail": "Retail scheme",
+        "annual": "Annual accounting"
+      },
+      "gst_frequency": {
+        "quarterly": "Quarterly",
+        "monthly": "Monthly"
+      },
+      "company_activity": {
+        "none": "Nothing in the list below",
+        "financial_services": "Financial services",
+        "utilities": "Utilities",
+        "jersey_rent_property": "Jersey rent or property development"
+      },
+      "bool": {
+        "true": "Yes",
+        "false": "No",
+        "unset": "Not answered"
+      }
+    },
+    "identifierLabels": {
+      "tin": "Tax reference (TIN)",
+      "gstNumber": "GST number",
+      "socialSecurityNumber": "Social Security number",
+      "employerReference": "Employer reference",
+      "businessLicenceReference": "Business licence reference",
+      "jfscRegistrationNumber": "Company registry number"
+    },
+    "identifierHelp": "Stored encrypted and shown masked. They appear in full only on the filing they belong to. Leave a box empty to keep what is stored.",
+    "identifierClear": "Remove",
+    "month": "Month",
+    "day": "Day"
+  }
+}
