@@ -9,7 +9,7 @@ import { formatPence, parsePounds } from "@/modules/accounting/money";
 import type { FinancialYear } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import { STATEMENT_MAX_BYTES, type DateFormat, type StatementMapping } from "@/modules/accounting/statement-csv";
-import type { StatementPreview, TrayMovement } from "@/modules/accounting/statement-import-service";
+import type { StatementImportResult, StatementLineError, StatementPreview, TrayMovement } from "@/modules/accounting/statement-import-service";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 type Columns = { kind: "single" | "pair"; date: string; description: string; amount: string; moneyIn: string; moneyOut: string; reference?: number };
@@ -42,6 +42,7 @@ export default function StatementImportPage({ params }: { params: Promise<{ busi
   const { businessId } = use(params);
   const { locale, hrefFor } = useUrlLocale();
   const copy = messages[locale].statementImport;
+  const bankCopy = messages[locale].bank.import;
   const movementCopy = messages[locale].movements;
   const groupLabels = messages[locale].workbookSettings.groups;
   const api = `/api/businesses/${businessId}`;
@@ -59,6 +60,7 @@ export default function StatementImportPage({ params }: { params: Promise<{ busi
   const [dateFormat, setDateFormat] = useState<DateFormat | "">("");
   const [fileError, setFileError] = useState<string | null>(null);
   const [importStatus, setImportStatus] = useState("");
+  const [importNote, setImportNote] = useState<{ rejected: StatementLineError[]; fileAlreadyImported: boolean } | null>(null);
   const [tray, setTray] = useState<TrayMovement[]>([]);
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
@@ -118,7 +120,7 @@ export default function StatementImportPage({ params }: { params: Promise<{ busi
   const runPreview = async (text: string, target: { accountId: string; columns?: Columns; dateFormat?: DateFormat | "" }) => {
     const mapping = target.columns ? mappingFrom(target.columns) : null;
     const format = target.dateFormat || undefined;
-    setBusy("preview"); setFileError(null); setImportStatus("");
+    setBusy("preview"); setFileError(null); setImportStatus(""); setImportNote(null);
     const result = await send(`${api}/statement-imports/preview`, "POST", { accountId: target.accountId, csv: text, ...(mapping ? { mapping } : {}), ...(format ? { dateFormat: format } : {}) });
     if (result.ok) {
       const body = result.body as StatementPreview;
@@ -172,10 +174,12 @@ export default function StatementImportPage({ params }: { params: Promise<{ busi
   const runImport = async () => {
     if (!file || !preview || blocked || !year) return;
     const mapping = mappingFrom(columns);
-    setBusy("import"); setFileError(null); setImportStatus(""); setTrayStatus("");
+    setBusy("import"); setFileError(null); setImportStatus(""); setImportNote(null); setTrayStatus("");
     const result = await send(`${api}/statement-imports`, "POST", { accountId, csv: file.text, ...(mapping ? { mapping } : {}), ...(dateFormat ? { dateFormat } : {}) });
     if (result.ok) {
-      setImportStatus(fill(copy.imported, { count: (result.body as { imported: number }).imported }));
+      const done = result.body as StatementImportResult;
+      setImportStatus(fill(copy.imported, { count: done.imported }));
+      setImportNote({ rejected: done.rejected ?? [], fileAlreadyImported: done.fileAlreadyImported === true });
       setFile(null); setPreview(null); setColumns(noColumns); setDateFormat("");
       await loadTray(year.id).catch(() => setLoadError(copy.loadError));
     } else {
@@ -229,6 +233,17 @@ export default function StatementImportPage({ params }: { params: Promise<{ busi
   const ready = year !== null && accounts.length > 0;
   const offered = headings.filter(usable);
   const shownTray = tray.slice(0, visible);
+  const rejectedNote = (rejected: StatementLineError[], fileAlreadyImported: boolean) => (rejected.length > 0 || fileAlreadyImported) && (
+    <div className="page-feedback" role="status" aria-live="polite">
+      {fileAlreadyImported && <p>{bankCopy.alreadyImported}</p>}
+      {rejected.length > 0 && (
+        <p>
+          {rejected.length === 1 ? bankCopy.rejectedOne : fill(bankCopy.rejectedMany, { count: rejected.length })}
+          {" "}{fill(bankCopy.rejectedLines, { lines: rejected.map((item) => item.line).join(", ") })}
+        </p>
+      )}
+    </div>
+  );
   const skipped = preview ? preview.counts.skipped.zero + preview.counts.skipped.notSterling + preview.counts.skipped.notCompleted : 0;
 
   return (
@@ -267,6 +282,7 @@ export default function StatementImportPage({ params }: { params: Promise<{ busi
             </div>
             {fileError && <p className="page-error" role="alert">{fileError}</p>}
             <p className="page-feedback" role="status" aria-live="polite">{busy === "preview" ? copy.reading : importStatus}</p>
+            {importNote && rejectedNote(importNote.rejected, importNote.fileAlreadyImported)}
           </section>
         )}
 
@@ -327,6 +343,8 @@ export default function StatementImportPage({ params }: { params: Promise<{ busi
               <li>{fill(copy.summary.alreadyRecorded, { count: preview.counts.alreadyRecorded })}</li>
               <li>{fill(copy.summary.skipped, { count: skipped, ...preview.counts.skipped })}</li>
             </ul>
+
+            {rejectedNote(preview.rejected ?? [], false)}
 
             {preview.errors.length > 0 && (
               <div role="alert">

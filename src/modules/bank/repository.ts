@@ -77,6 +77,8 @@ export interface StoredAllocation {
   source: string;
   itemId: string;
   account: AccountKey;
+  /** The supplier or customer of the item, when the source says who it is; the creditors or debtors line of the posting carries it. */
+  contactId?: string | null;
   amountPence: number;
   date: string;
   createdAt: string;
@@ -351,6 +353,7 @@ function mapAllocation(row: typeof allocations.$inferSelect): StoredAllocation {
     source: row.source,
     itemId: row.itemId,
     account: row.accountKey,
+    ...(row.contactId ? { contactId: row.contactId } : {}),
     amountPence: parsePounds(row.amount),
     date: row.allocationDate,
     createdAt: row.createdAt.toISOString(),
@@ -443,13 +446,14 @@ export function createPostgresBankRepository(database: Database): BankRepository
         source: allocation.source,
         itemId: allocation.itemId,
         accountKey: allocation.account,
+        contactId: allocation.contactId ?? null,
         amount: formatPence(allocation.amountPence),
         allocationDate: allocation.date,
         createdAt: new Date(allocation.createdAt),
       };
       return mapAllocation(first(await db().insert(allocations).values(values).onConflictDoUpdate({
         target: [allocations.businessId, allocations.movementId, allocations.source, allocations.itemId, allocations.accountKey],
-        set: { amount: values.amount, allocationDate: values.allocationDate },
+        set: { amount: values.amount, allocationDate: values.allocationDate, contactId: values.contactId },
       }).returning()));
     },
     async deleteAllocation(businessId, id) {

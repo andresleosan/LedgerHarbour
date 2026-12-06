@@ -98,6 +98,7 @@ export const allocations = pgTable(
     source: text("source").notNull(),
     itemId: text("item_id").notNull(),
     accountKey: text("account_key").notNull(),
+    contactId: text("contact_id"),
     amount: numeric("amount", { precision: 14, scale: 2 }).notNull(),
     allocationDate: date("allocation_date", { mode: "string" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

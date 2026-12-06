@@ -50,12 +50,16 @@ function resolve(dependencies: AllocationDependencies) {
   };
 }
 
-const toAllocation = (stored: StoredAllocation): Allocation => ({
+/** An allocation as the contract defines it, plus the contact of the item when the source gave one. */
+export type AllocationWithContact = Allocation & { contactId?: string | null };
+
+const toAllocation = (stored: StoredAllocation): AllocationWithContact => ({
   id: stored.id,
   movementId: stored.movementId,
   source: stored.source,
   itemId: stored.itemId,
   account: stored.account,
+  ...(stored.contactId ? { contactId: stored.contactId } : {}),
   amountPence: stored.amountPence,
   date: stored.date,
 });
@@ -160,6 +164,7 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
           const alreadyHere = previous.reduce((sum, row) => sum + Math.abs(row.amountPence), 0);
           if (!item && previous.length === 0) throw new AllocationError(ALLOCATION_ERROR_CODES.ITEM_NOT_FOUND);
           const account = item?.account ?? previous[0].account;
+          const contactId = (item as (OpenItem & { contactId?: string | null }) | undefined)?.contactId ?? previous[0]?.contactId ?? null;
           if (item && item.outstandingPence !== 0 && Math.sign(item.outstandingPence) !== sign && alreadyHere === 0) throw new AllocationError(ALLOCATION_ERROR_CODES.WRONG_DIRECTION);
           // What this movement's earlier part (if any) already took is available again.
           const capacity = Math.abs(item?.outstandingPence ?? 0) + alreadyHere;
@@ -167,7 +172,7 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
           committed += magnitude;
           if (committed > Math.abs(pence)) throw new AllocationError(ALLOCATION_ERROR_CODES.OVER_ALLOCATED);
           stored.push(await resolved.bank.saveAllocation({
-            id: randomUUID(), businessId, movementId, source: part.source, itemId: part.itemId, account,
+            id: randomUUID(), businessId, movementId, source: part.source, itemId: part.itemId, account, contactId,
             amountPence: sign * magnitude, date: movement.movementDate, createdAt: new Date().toISOString(),
           }));
           touched.set(`${part.source}\u0000${part.itemId}`, { source: part.source, itemId: part.itemId, account });

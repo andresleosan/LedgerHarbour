@@ -93,13 +93,15 @@ describe.each<BankMode>(["memory", "postgres"])("allocations (%s)", (mode) => {
   });
 
   it("keys an allocation by the source kind and the id the invoice is posted under, so forItem finds it (GST cash scheme)", async () => {
-    const sale = { source: "sales_invoice", id: "sale-17", account: "trade_debtors", contactName: "Quay Cafe", date: "2026-06-01", reference: "S-17", outstandingPence: 12000 };
+    const sale = { contactId: "contact-quay", source: "sales_invoice", id: "sale-17", account: "trade_debtors", contactName: "Quay Cafe", date: "2026-06-01", reference: "S-17", outstandingPence: 12000 };
     const { w, reader } = await setup([item("p-9", -3000)]);
     const sales = fakeSource("sales_invoice", [sale]);
     const both = createAllocationWriter(w.bank, { money: w.dependencies.money!, ledger: w.ledger, tenancy: w.tenancy, sources: () => [fakeSource("purchase_invoice", [item("p-9", -3000)]), sales] });
     const takings = await importLine(w, "2026-06-03", "Quay Cafe", "120.00");
     await both.allocate(w.businessId, takings.id, [{ source: "sales_invoice", itemId: "sale-17", amountPence: 12000 }], w.actorId);
     expect((await reader.forItem(w.businessId, "sales_invoice", "sale-17")).map((entry) => [entry.source, entry.itemId, entry.amountPence, entry.date])).toEqual([["sales_invoice", "sale-17", 12000, "2026-06-03"]]);
+    // The item's contact travels with the allocation, so the posting can put it on the debtors or creditors line.
+    expect((await reader.forItem(w.businessId, "sales_invoice", "sale-17"))[0]).toMatchObject({ contactId: "contact-quay" });
     expect(await reader.forItem(w.businessId, "purchase_invoice", "sale-17")).toEqual([]);
   });
 });

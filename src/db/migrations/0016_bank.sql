@@ -92,6 +92,7 @@ CREATE TABLE allocations (
   source text NOT NULL,
   item_id text NOT NULL,
   account_key text NOT NULL,
+  contact_id text,
   amount numeric(14,2) NOT NULL,
   allocation_date date NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
