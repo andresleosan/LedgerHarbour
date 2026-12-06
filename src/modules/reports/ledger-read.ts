@@ -27,6 +27,17 @@ export function defaultReportDeps(): ReportDeps {
     profile: persistence.profileReader,
     moneyAccounts: async (businessId) => (await persistence.moneyRepository.listAccounts(businessId)).map((account) => ({ id: account.id, name: account.name })),
     year: async (businessId, yearId) => persistence.moneyRepository.findYear(yearId, businessId),
+    contactNames: async (businessId, ids) => {
+      const byId = new Map((await persistence.purchasesRepository.listContacts(businessId)).map((contact) => [contact.id, contact]));
+      const names = new Map<string, string>();
+      for (const id of ids) {
+        // A merged contact is shown under the contact it was merged into.
+        let contact = byId.get(id);
+        for (let hops = 0; contact?.mergedIntoId && hops < 5; hops += 1) contact = byId.get(contact.mergedIntoId) ?? contact;
+        if (contact) names.set(id, contact.name);
+      }
+      return names;
+    },
   };
 }
 
