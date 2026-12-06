@@ -1,1 +1,155 @@
-{}
+{
+  "nav": {
+    "ledger": "Libros"
+  },
+  "groups": {
+    "income": "Ingresos",
+    "cost_of_sales": "Coste de ventas",
+    "expense": "Gastos",
+    "asset": "Lo que tiene el negocio",
+    "liability": "Lo que debe",
+    "equity": "Dinero del propietario"
+  },
+  "errors": {
+    "signedOut": "Tu sesión ha terminado. Inicia sesión de nuevo y vuelve a intentarlo.",
+    "noPermission": "No tienes permiso para hacer esto.",
+    "notFound": "No encontramos ese negocio o esa categoría. Puede que haya cambiado; recarga la página.",
+    "inactive": "Este negocio está inactivo, así que no se puede cambiar nada.",
+    "invalid": "Algunos datos no son válidos. Revísalos e inténtalo de nuevo.",
+    "conflict": "Eso choca con algo ya registrado. Revisa los datos e inténtalo de nuevo.",
+    "periodLocked": "Esa fecha cae en un periodo cerrado, así que no se puede añadir nada. Si lo necesitas, reabre antes el periodo.",
+    "generic": "Algo salió mal. Inténtalo de nuevo."
+  },
+  "books": {
+    "brand": "LedgerHarbour",
+    "eyebrow": "Libros",
+    "title": "Tus libros",
+    "description": "Mira el saldo de cada categoría en las fechas que elijas y corrige los libros a mano cuando haga falta.",
+    "dates": {
+      "legend": "Fechas mostradas",
+      "from": "Desde",
+      "to": "Hasta",
+      "show": "Mostrar saldos",
+      "invalidRange": "Elige fechas en las que el inicio no sea posterior al final."
+    },
+    "balances": {
+      "title": "Saldos por categoría",
+      "caption": "Saldos por categoría del {from} al {to}",
+      "loading": "Cargando saldos...",
+      "loaded": "Saldos actualizados.",
+      "empty": "Todavía no se ha registrado nada en estas fechas.",
+      "category": "Categoría",
+      "start": "Al inicio",
+      "moved": "Dinero movido",
+      "end": "Al final",
+      "loadError": "No pudimos cargar los saldos."
+    },
+    "unmapped": {
+      "title": "Estos encabezados de tu plantilla de cuentas todavía no están enlazados a una categoría",
+      "hint": "Enlaza cada encabezado a una categoría para que tus cifras queden en el sitio correcto.",
+      "link": "Enlazar encabezados a categorías"
+    },
+    "common": {
+      "choose": "Elige una categoría",
+      "amount": "Importe (en libras)",
+      "amountHint": "Por ejemplo 120 o 45,50.",
+      "date": "Fecha",
+      "explanation": "Explicación",
+      "explanationHint": "Tu explicación se guarda junto con el apunte, para que luego puedas ver por qué se hizo.",
+      "amountInvalid": "Escribe un importe en libras mayor que cero, con como máximo dos decimales.",
+      "dateInvalid": "Elige una fecha.",
+      "explanationRequired": "Escribe una explicación breve."
+    },
+    "move": {
+      "title": "Mover un importe de una categoría a otra",
+      "description": "Úsalo cuando algo se anotó en la categoría equivocada.",
+      "from": "Mover desde",
+      "to": "Mover a",
+      "sameCategory": "Elige dos categorías distintas.",
+      "submit": "Mover importe",
+      "saving": "Guardando...",
+      "success": "Listo. El importe se movió."
+    },
+    "offBank": {
+      "title": "Anotar algo que no está en el banco",
+      "description": "Para un gasto o un ingreso que no pasó por ninguna de tus cuentas de banco o de efectivo.",
+      "category": "Categoría",
+      "kind": "¿De qué se trata?",
+      "cost": "Un gasto",
+      "income": "Un ingreso",
+      "submit": "Anotarlo",
+      "saving": "Guardando...",
+      "success": "Listo. Quedó anotado."
+    },
+    "lock": {
+      "title": "Cerrar un periodo",
+      "description": "Cuando un periodo está cerrado, no se puede añadir nada en él.",
+      "from": "Desde",
+      "to": "Hasta",
+      "kind": "¿Qué tipo de periodo?",
+      "kinds": {
+        "month": "Mes",
+        "gst_period": "Periodo de GST",
+        "year": "Año"
+      },
+      "reason": "Motivo",
+      "reasonRequired": "Escribe un motivo breve.",
+      "submit": "Cerrar periodo",
+      "saving": "Guardando...",
+      "success": "Listo. Ese periodo está cerrado."
+    },
+    "unlock": {
+      "title": "Reabrir un periodo cerrado",
+      "description": "Solo el propietario del negocio puede hacerlo. El motivo se guarda.",
+      "submit": "Reabrir periodo",
+      "confirm": "¿Reabrir este periodo? Se podrán volver a anotar cosas en él.",
+      "saving": "Guardando...",
+      "success": "Listo. Ese periodo está abierto otra vez.",
+      "forbidden": "Solo el propietario del negocio puede reabrir un periodo."
+    }
+  },
+  "chart": {
+    "brand": "LedgerHarbour",
+    "eyebrow": "Ajustes",
+    "title": "Tus categorías",
+    "description": "Las categorías que usan tus libros y cómo se conectan con ellas los encabezados de tu plantilla de cuentas.",
+    "back": "Tus libros",
+    "loading": "Cargando categorías...",
+    "loadError": "No pudimos cargar tus categorías.",
+    "headings": {
+      "title": "Encabezados de la plantilla",
+      "description": "Elige a qué categoría pertenece cada encabezado de tu plantilla de cuentas.",
+      "empty": "Todavía no hay encabezados que enlazar.",
+      "label": "Categoría para {heading}",
+      "notLinked": "Sin enlazar todavía",
+      "linked": "Enlazado",
+      "none": "Sin enlazar",
+      "saved": "Guardado: {heading} ya está enlazado.",
+      "cleared": "Guardado: {heading} ya no está enlazado."
+    },
+    "list": {
+      "title": "Categorías",
+      "own": "Propia",
+      "standard": "Estándar",
+      "inactive": "Sin uso",
+      "rename": "Renombrar",
+      "renameLabel": "Nuevo nombre para {name}",
+      "save": "Guardar",
+      "cancel": "Cancelar",
+      "renamed": "Guardado: ahora se llama {name}."
+    },
+    "add": {
+      "title": "Añadir tu propia categoría",
+      "description": "Va dentro de una categoría existente y toma su tipo y su lugar en tus cuentas.",
+      "name": "Nombre",
+      "parent": "Va dentro de",
+      "submit": "Añadir categoría",
+      "saving": "Guardando...",
+      "added": "Añadida: {name}.",
+      "nameRequired": "Escribe un nombre para la categoría."
+    },
+    "errors": {
+      "nameTaken": "Otra categoría ya tiene ese nombre. Elige uno distinto."
+    }
+  }
+}

@@ -1,0 +1,258 @@
+import { parsePounds } from "../accounting/money";
+import type { Movement } from "../accounting/money-repository";
+import type { InvoiceCodingLine } from "../invoices/invoice-coding-repository";
+import type { Invoice } from "../invoices/invoice-service";
+import type { Allocation, DomainEvent } from "../registry/contract";
+import { NotBuiltYet } from "../shared/not-built-yet";
+import type { BusinessId } from "../tenancy/types";
+import { LedgerError, type Account, type PostingInput, type SourceKind } from "./contract";
+import { runtimeLedgerDeps, type LedgerDeps } from "./ledger-deps";
+import { liveEntries } from "./live-entries";
+import { contactOf, invoiceEntry, movementEntry, openingEntry, paidPrivatelyEntry, transferEntry, type HeadingResolver } from "./posting-rules";
+
+export interface PostCount {
+  /** Entries newly written. */
+  posted: number;
+  /** Sources whose live entry already matched, so nothing was written. */
+  skipped: number;
+}
+
+const none = (): PostCount => ({ posted: 0, skipped: 0 });
+function plus(total: PostCount, more: PostCount): PostCount {
+  total.posted += more.posted;
+  total.skipped += more.skipped;
+  return total;
+}
+
+/** Posts and tells whether anything new was written: the same event twice writes nothing the second time. */
+async function countedPost(deps: LedgerDeps, input: PostingInput): Promise<PostCount> {
+  const before = new Set((await deps.ledger.listEntries(input.businessId, { sourceKind: input.sourceKind, sourceId: input.sourceId })).map((entry) => entry.id));
+  const written = (await deps.ledger.post(input)).filter((entry) => !before.has(entry.id) && entry.reversesEntryId === null);
+  return written.length > 0 ? { posted: 1, skipped: 0 } : { posted: 0, skipped: 1 };
+}
+
+function nextDay(date: string): string {
+  const moved = new Date(`${date}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + 1);
+  return moved.toISOString().slice(0, 10);
+}
+
+/** Today, or the first day after it that is not in a locked period: where a reversal of a locked entry lands. */
+export async function firstOpenDate(deps: LedgerDeps, businessId: BusinessId): Promise<string> {
+  let date = deps.today();
+  for (let step = 0; step < 800; step += 1) {
+    if (!(await deps.ledger.isLocked(businessId, date))) return date;
+    date = nextDay(date);
+  }
+  throw new LedgerError("PERIOD_LOCKED");
+}
+
+async function voidSource(deps: LedgerDeps, businessId: BusinessId, kind: SourceKind, sourceId: string): Promise<void> {
+  const live = liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: kind, sourceId }));
+  if (live.length === 0) return;
+  await deps.ledger.voidSource(businessId, kind, sourceId, await firstOpenDate(deps, businessId));
+}
+
+interface ChartView {
+  accountOf: HeadingResolver;
+}
+
+/** The business's chart and heading map, read once. The chart is seeded for the legal form the first time. */
+async function loadChart(deps: LedgerDeps, businessId: BusinessId, legalForm: "sole_trader" | "company" | "partnership"): Promise<ChartView> {
+  await deps.repository.ensureChart(businessId, legalForm);
+  const accounts = new Map<string, Account>((await deps.repository.listAccounts(businessId)).map((row) => [row.key, row]));
+  const headingMap = await deps.repository.listHeadingMap(businessId);
+  return {
+    accountOf: (headingId) => {
+      const key = headingId === null ? undefined : headingMap.get(headingId);
+      return key === undefined ? null : accounts.get(key) ?? null;
+    },
+  };
+}
+
+async function allocationsOf(deps: LedgerDeps, businessId: BusinessId, movementId: string): Promise<Allocation[]> {
+  try {
+    return await deps.allocations.forMovement(businessId, movementId);
+  } catch (error) {
+    // The bank workstream has not filled the reader yet: no allocations.
+    if (error instanceof NotBuiltYet) return [];
+    throw error;
+  }
+}
+
+/** The balance each money account was opened with, posted once against the first financial year's start. */
+export async function syncOpenings(deps: LedgerDeps, businessId: BusinessId, onlyAccountId?: string): Promise<PostCount> {
+  const [first] = await deps.money.listYears(businessId);
+  const result = none();
+  if (!first) return result;
+  const openings = await deps.money.listOpenings(businessId, first.id);
+  const profile = await deps.profiles.profileAt(businessId, first.startDate);
+  const accounts = (await deps.money.listAccounts(businessId)).filter((account) => onlyAccountId === undefined || account.id === onlyAccountId);
+  for (const account of accounts) {
+    const openingPence = parsePounds(openings.get(account.id) ?? "0.00");
+    if (openingPence === 0) {
+      await voidSource(deps, businessId, "opening_position", `bank:${account.id}`);
+      continue;
+    }
+    plus(result, await countedPost(deps, openingEntry({ businessId, moneyAccountId: account.id, date: first.startDate, openingPence, profile })));
+  }
+  return result;
+}
+
+/** One entry for a transfer once both legs are live, none (and an existing one reversed) otherwise. */
+async function reconcileTransfer(deps: LedgerDeps, businessId: BusinessId, transferGroupId: string, financialYearId: string): Promise<PostCount> {
+  const legs = (await deps.money.listMovements(businessId, financialYearId)).filter((movement) => movement.transferGroupId === transferGroupId);
+  if (legs.length !== 2) {
+    await voidSource(deps, businessId, "transfer", transferGroupId);
+    return none();
+  }
+  for (const leg of legs) await syncOpenings(deps, businessId, leg.moneyAccountId);
+  return countedPost(deps, transferEntry({ businessId, transferGroupId, legs }));
+}
+
+/** The invoice a payment movement belongs to: its document and its supplier. */
+async function invoiceOfMovement(deps: LedgerDeps, movement: Movement): Promise<{ documentId?: string; contactId?: string }> {
+  if (!movement.sourceInvoiceId) return {};
+  const invoice = await deps.invoices.findById(movement.sourceInvoiceId as Invoice["id"]);
+  return invoice ? { documentId: invoice.documentId, contactId: contactOf(invoice) } : {};
+}
+
+/**
+ * The contact of each allocated item the ledger can see. An allocation that carries its own `contactId` needs
+ * nothing here; one against a purchase invoice takes that invoice's supplier.
+ */
+async function allocationContacts(deps: LedgerDeps, allocations: readonly Allocation[]): Promise<Map<string, string>> {
+  const contacts = new Map<string, string>();
+  for (const allocation of allocations) {
+    if (contactOf(allocation) || !allocation.source.includes("purchase")) continue;
+    const contactId = contactOf((await deps.invoices.findById(allocation.itemId as Invoice["id"])) ?? {});
+    if (contactId) contacts.set(allocation.id, contactId);
+  }
+  return contacts;
+}
+
+/** Posts a live movement, or reverses the entry of one that is gone. A movement that does not exist is left alone. */
+export async function reconcileMovement(deps: LedgerDeps, businessId: BusinessId, movementId: string, chart?: ChartView): Promise<PostCount> {
+  const movement = await deps.money.findMovement(movementId, businessId);
+  if (!movement) return none();
+  if (movement.transferGroupId !== null) return reconcileTransfer(deps, businessId, movement.transferGroupId, movement.financialYearId);
+  if (movement.deletedAt !== null) {
+    await voidSource(deps, businessId, "movement", movement.id);
+    return none();
+  }
+  await syncOpenings(deps, businessId, movement.moneyAccountId);
+  const profile = await deps.profiles.profileAt(businessId, movement.movementDate);
+  const view = chart ?? (await loadChart(deps, businessId, profile.legalForm));
+  const allocations = await allocationsOf(deps, businessId, movement.id);
+  const { documentId, contactId } = await invoiceOfMovement(deps, movement);
+  const entry = await movementEntry({ businessId, movement, profile, allocations, accountOf: view.accountOf, documentId, contactId, allocationContacts: await allocationContacts(deps, allocations) });
+  return countedPost(deps, entry);
+}
+
+/**
+ * An invoice, its private payment and its payment movements. The services write an invoice's movements
+ * without a movement event, so this is where they reach the ledger: movements that are gone have their entries reversed.
+ */
+export async function reconcileInvoice(deps: LedgerDeps, businessId: BusinessId, invoiceId: string): Promise<PostCount> {
+  const invoice = await deps.invoices.findById(invoiceId as Invoice["id"]);
+  if (!invoice || invoice.businessId !== businessId) return none();
+  const result = none();
+  const approved = invoice.reviewState === "approved" && !invoice.voidedAt && invoice.invoiceDate !== null;
+  const privateId = `${invoice.id}:paid_privately`;
+  if (!approved) {
+    await voidSource(deps, businessId, "purchase_invoice", invoice.id);
+    await voidSource(deps, businessId, "purchase_invoice", privateId);
+  } else {
+    const coding: InvoiceCodingLine[] = await deps.codings.list(businessId, invoice.id);
+    if (coding.length === 0) throw new LedgerError("EMPTY_ENTRY");
+    const profile = await deps.profiles.profileAt(businessId, invoice.invoiceDate!);
+    const chart = await loadChart(deps, businessId, profile.legalForm);
+    plus(result, await countedPost(deps, await invoiceEntry({ businessId, invoice, coding, profile, accountOf: chart.accountOf })));
+    if (invoice.paymentStatus === "paid_privately") plus(result, await countedPost(deps, paidPrivatelyEntry({ businessId, invoice, coding, profile })));
+    else await voidSource(deps, businessId, "purchase_invoice", privateId);
+    for (const movement of await deps.money.listInvoiceMovements(businessId, invoice.id)) plus(result, await reconcileMovement(deps, businessId, movement.id, chart));
+  }
+  const liveIds = new Set((approved ? await deps.money.listInvoiceMovements(businessId, invoice.id) : []).map((movement) => movement.id));
+  const stale = liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "movement", from: invoice.invoiceDate ?? undefined }))
+    .filter((entry) => entry.documentId === invoice.documentId && !liveIds.has(entry.sourceId));
+  for (const entry of stale) await voidSource(deps, businessId, "movement", entry.sourceId);
+  return result;
+}
+
+/** Every live movement of a money account, posted if it is not in the ledger yet. Statement imports end here. */
+export async function reconcileAccount(deps: LedgerDeps, businessId: BusinessId, accountId: string): Promise<PostCount> {
+  const result = plus(none(), await syncOpenings(deps, businessId, accountId));
+  const posted = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "movement" })).map((entry) => entry.sourceId));
+  const transfers = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "transfer" })).map((entry) => entry.sourceId));
+  for (const year of await deps.money.listYears(businessId)) {
+    for (const movement of await deps.money.listMovements(businessId, year.id, accountId)) {
+      const known = movement.transferGroupId === null ? posted.has(movement.id) : transfers.has(movement.transferGroupId);
+      if (!known) plus(result, await reconcileMovement(deps, businessId, movement.id));
+    }
+  }
+  return result;
+}
+
+/** The handler of `registration.eventHandlers`: one switch over the events the services emit. */
+export async function handleLedgerEvent(deps: LedgerDeps, event: DomainEvent): Promise<void> {
+  switch (event.kind) {
+    case "invoice_approved":
+    case "invoice_payment_changed":
+    case "invoice_voided":
+      await reconcileInvoice(deps, event.businessId, event.invoiceId);
+      return;
+    case "movement_saved":
+    case "movement_deleted":
+    case "movement_allocated":
+      await reconcileMovement(deps, event.businessId, event.movementId);
+      return;
+    case "statement_imported":
+      await reconcileAccount(deps, event.businessId, event.accountId);
+      return;
+  }
+}
+
+/**
+ * Posts every existing movement and approved invoice through the same rules as a live event. Repeatable:
+ * a second run finds every entry in place and writes nothing, no reversal included. It checks no actor: it runs
+ * from the script `scripts/db/backfill-ledger.ts` and from tests, never from a request.
+ */
+export async function backfillLedger(businessId: BusinessId, givenDeps?: LedgerDeps): Promise<PostCount> {
+  const deps = givenDeps ?? (await runtimeLedgerDeps());
+  const result = plus(none(), await syncOpenings(deps, businessId));
+  const profile = await deps.profiles.profileAt(businessId, deps.today());
+  const chart = await loadChart(deps, businessId, profile.legalForm);
+  for (const year of await deps.money.listYears(businessId)) {
+    for (const movement of await deps.money.listMovements(businessId, year.id)) {
+      // A payment movement is posted with its invoice below.
+      if (movement.origin !== "invoice") plus(result, await reconcileMovement(deps, businessId, movement.id, chart));
+    }
+  }
+  for (const invoice of await deps.invoices.listByBusinessId(businessId)) {
+    if (invoice.reviewState !== "approved" || invoice.voidedAt) continue;
+    plus(result, await reconcileInvoice(deps, businessId, invoice.id));
+  }
+  return result;
+}
+
+/** What the ledger is missing: live movements and approved invoices with no live entry. Read only. */
+export async function ledgerGaps(deps: LedgerDeps, businessId: BusinessId): Promise<{ movements: number; invoices: number }> {
+  const movementIds = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "movement" })).map((entry) => entry.sourceId));
+  const transferIds = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "transfer" })).map((entry) => entry.sourceId));
+  const invoiceIds = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "purchase_invoice" })).map((entry) => entry.sourceId));
+  let movements = 0;
+  const seenTransfers = new Set<string>();
+  for (const year of await deps.money.listYears(businessId)) {
+    for (const movement of await deps.money.listMovements(businessId, year.id)) {
+      if (movement.transferGroupId === null) {
+        if (!movementIds.has(movement.id)) movements += 1;
+      } else if (!transferIds.has(movement.transferGroupId) && !seenTransfers.has(movement.transferGroupId)) {
+        seenTransfers.add(movement.transferGroupId);
+        movements += 1;
+      }
+    }
+  }
+  const invoices = (await deps.invoices.listByBusinessId(businessId)).filter((invoice) => invoice.reviewState === "approved" && !invoice.voidedAt && !invoiceIds.has(invoice.id)).length;
+  return { movements, invoices };
+}
+
