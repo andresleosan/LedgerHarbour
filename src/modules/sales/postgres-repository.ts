@@ -23,7 +23,7 @@ function toLine(row: LineRow): SalesInvoiceLine {
   return {
     lineNo: row.lineNo,
     description: row.description,
-    quantity: row.quantity,
+    quantity: row.quantity.includes(".") ? row.quantity.replace(/0+$/, "").replace(/\.$/, "") : row.quantity,
     netPence: pence(row.netAmount),
     gstPence: pence(row.gstAmount),
     gstTreatment: (row.gstTreatment ?? "standard") as GstTreatment,
@@ -181,7 +181,7 @@ export function createPostgresSalesRepository(database: Database): SalesReposito
         await db().execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`sales_serial:${invoice.businessId}`}))`);
         const [last] = await db().select({ top: sql<number>`coalesce(max(${salesInvoices.serialNumber}), 0)` }).from(salesInvoices).where(eq(salesInvoices.businessId, invoice.businessId));
         const serialNumber = Number(last?.top ?? 0) + 1;
-        await db().insert(salesInvoices).values({ id: invoice.id, businessId: invoice.businessId, serialNumber, ...invoiceValues({ ...invoice, serialNumber }) });
+        await db().insert(salesInvoices).values({ id: invoice.id, businessId: invoice.businessId, serialNumber, ...invoiceValues({ ...invoice, serialNumber }), createdAt: new Date(invoice.createdAt), updatedAt: new Date(invoice.updatedAt) });
         if (invoice.lines.length > 0) {
           await db().insert(salesInvoiceLines).values(invoice.lines.map((line) => ({
             id: randomUUID(),
@@ -211,7 +211,7 @@ export function createPostgresSalesRepository(database: Database): SalesReposito
     },
 
     async createTaking(taking) {
-      const [row] = await db().insert(takings).values({ id: taking.id, businessId: taking.businessId, ...takingValues(taking) }).returning();
+      const [row] = await db().insert(takings).values({ id: taking.id, businessId: taking.businessId, ...takingValues(taking), createdAt: new Date(taking.createdAt), updatedAt: new Date(taking.updatedAt) }).returning();
       return toTaking(row);
     },
     async findTaking(businessId, id) {
@@ -230,7 +230,7 @@ export function createPostgresSalesRepository(database: Database): SalesReposito
     },
 
     async createSettlement(settlement) {
-      const [row] = await db().insert(settlements).values({ id: settlement.id, businessId: settlement.businessId, ...settlementValues(settlement) }).returning();
+      const [row] = await db().insert(settlements).values({ id: settlement.id, businessId: settlement.businessId, ...settlementValues(settlement), createdAt: new Date(settlement.createdAt) }).returning();
       return toSettlement(row);
     },
     async findSettlement(businessId, id) {
