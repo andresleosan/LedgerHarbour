@@ -135,7 +135,15 @@ describe("the app never moves money (PAY-9)", () => {
   it("never writes a movement, an allocation or a transfer and never calls out", () => {
     for (const path of sources) {
       const code = readFileSync(path, "utf8");
-      expect(code, path).not.toMatch(/moneyRepository|createMovement|createTransfer|createManualMovement|allocationWriter|\.allocate\(|fetch\(|stripe|payout|bank_transfer_api/i);
+      expect(code, path).not.toMatch(/moneyRepository|createMovement|createTransfer|createManualMovement|allocationWriter|\.allocate\(|stripe|payout|bank_transfer_api/i);
+    }
+  });
+
+  it("only calls its own payroll API from the page", () => {
+    for (const path of sources) {
+      const code = readFileSync(path, "utf8");
+      if (/\bfetch\(/.test(code)) expect(code, path).toMatch(/const api = `\/api\/businesses\/\$\{businessId\}\/payroll`/);
+      expect(code, path).not.toMatch(/https?:\/\//);
     }
   });
 

@@ -131,11 +131,11 @@ describe("payroll authorization", () => {
 });
 
 describe("payroll routes", () => {
-  const params = (values: Record<string, string>) => ({ params: Promise.resolve(values) });
+  const params = (values: { businessId: string; employeeId?: string; runId?: string }) => ({ params: Promise.resolve({ employeeId: "e1", runId: "r1", ...values }) });
   const request = (body?: unknown) => new Request("http://localhost/api", { method: body === undefined ? "GET" : "POST", body: body === undefined ? undefined : JSON.stringify(body) });
 
   function allRoutes(businessId: string) {
-    const p = { businessId, employeeId: "e1", runId: "r1" };
+    const p = { businessId };
     return [
       () => employeesGet(request(), params(p)),
       () => employeesPost(request({}), params(p)),

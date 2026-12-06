@@ -1,3 +1,100 @@
 {
-  "nav": { "payroll": "Nóminas" }
+  "nav": {
+    "payroll": "Nóminas"
+  },
+  "brand": "LedgerHarbour",
+  "eyebrow": "Nóminas",
+  "title": "Nóminas",
+  "description": "Calcule el pago, el impuesto y la seguridad social de cada persona, guarde los registros y prepare la declaración mensual. Esta página nunca paga a nadie: usted paga a su personal y a las autoridades, y luego empareja los pagos con las líneas del banco.",
+  "loadError": "No se pudieron cargar las nóminas. Inténtelo de nuevo.",
+  "forbidden": "No tiene acceso a las nóminas.",
+  "saveError": "No se pudo guardar. Revise los datos e inténtelo de nuevo.",
+  "lockedError": "Ese mes está cerrado. Ábralo de nuevo antes de registrar una nómina.",
+  "blockedError": "Hay empleados sin número fiscal o de seguridad social.",
+  "employees": {
+    "title": "Empleados",
+    "empty": "Todavía no hay empleados.",
+    "add": "Añadir un empleado",
+    "save": "Guardar empleado",
+    "name": "Nombre completo",
+    "tin": "Número de identificación fiscal (TIN)",
+    "ssn": "Número de seguridad social",
+    "basis": "Se paga por",
+    "salary": "Sueldo mensual",
+    "hourly": "Tarifa por hora",
+    "amount": "Importe (libras)",
+    "rate": "Tipo de impuesto (%) de la notificación",
+    "noticeDate": "Fecha de la notificación",
+    "director": "Administrador y propietario",
+    "shareholding": "Participación (%)",
+    "method": "Forma de pago",
+    "contract": "Contrato",
+    "identifiersMissing": "Faltan números",
+    "identifiersOk": "Números guardados",
+    "noNotice": "Sin notificación de tipo: se usa el tipo estándar",
+    "keepStored": "Déjelo vacío para conservar el número guardado"
+  },
+  "basis": {
+    "salary": "Sueldo",
+    "hourly": "Por hora"
+  },
+  "methods": {
+    "bank_transfer": "Transferencia bancaria",
+    "cash": "Efectivo",
+    "cheque": "Cheque"
+  },
+  "contracts": {
+    "full_time": "Jornada completa",
+    "part_time": "Jornada parcial",
+    "zero_hours": "Cero horas"
+  },
+  "runs": {
+    "title": "Nóminas del mes",
+    "empty": "Todavía no hay nóminas.",
+    "new": "Nueva nómina",
+    "period": "Mes",
+    "payDate": "Fecha de pago",
+    "hours": "Horas",
+    "create": "Calcular",
+    "gross": "Pago antes de descuentos",
+    "tax": "Impuesto sobre la renta",
+    "contributions": "Seguridad social del empleado",
+    "employer": "Su seguridad social",
+    "net": "Pago al personal",
+    "status": "Estado",
+    "post": "Añadir a mis libros",
+    "void": "Cancelar esta nómina",
+    "payslip": "Recibo de sueldo (PDF)",
+    "imported": "Importada",
+    "calculated": "Calculada",
+    "draft": "Aún no está en sus libros",
+    "posted": "En sus libros",
+    "voidStatus": "Cancelada",
+    "include": "Incluir"
+  },
+  "warnings": {
+    "no_rate_notice": "Sin notificación de tipo: se usó el tipo estándar.",
+    "rate_notice_old": "La notificación de tipo es de un año anterior.",
+    "below_minimum_wage": "La tarifa por hora está por debajo del salario mínimo.",
+    "below_minimum_earnings": "Los ingresos están por debajo del mínimo de seguridad social: sin cotizaciones.",
+    "director_class_2": "Administrador y propietario: no se calcula seguridad social del empleado."
+  },
+  "import": {
+    "title": "¿Ya hace la nómina en otro sitio?",
+    "description": "Pegue el resumen mensual con las columnas employee, gross, itis, primary, secondary y net, en libras. La aplicación lo añade a sus libros tal cual y no calcula nada.",
+    "csv": "Resumen mensual (CSV)",
+    "submit": "Añadir el resumen",
+    "done": "El resumen está en sus libros."
+  },
+  "return": {
+    "title": "Declaración mensual del empleador",
+    "description": "Los datos para escribir en la declaración en línea, una fila por empleado, con vencimiento 15 días después del fin de mes. La subida en XML llegará cuando Revenue Jersey haya aceptado un archivo real.",
+    "month": "Mes",
+    "show": "Mostrar las filas",
+    "empty": "No se registró ninguna nómina ese mes.",
+    "maskedNote": "Los números están ocultos para su rol. El propietario los ve completos."
+  },
+  "payments": {
+    "note": "Pague a su personal y los dos pagos mensuales desde su propio banco. Esta página nunca mueve dinero."
+  }
 }
