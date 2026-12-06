@@ -102,9 +102,6 @@ async function monthlyAmounts(input: CalcInput, grossPence: number, classOne: bo
   };
 }
 
-/** The 50% line for an owner-director: Class 1 is not calculated at or above it. */
-const DIRECTOR_CONTROL_HUNDREDTHS = 5000;
-
 export async function calculatePay(input: CalcInput): Promise<CalcResult> {
   const { employee, runDate } = input;
   const warnings: PayWarning[] = [];
@@ -117,7 +114,9 @@ export async function calculatePay(input: CalcInput): Promise<CalcResult> {
     if (employee.hourlyRatePence < (await penceRuleAt("employer.minimum_wage_hourly", runDate))) warnings.push({ code: "below_minimum_wage" });
   }
 
-  const director = employee.isDirector && employee.shareholdingHundredths >= DIRECTOR_CONTROL_HUNDREDTHS;
+  // The control line for an owner-director (50% in the register): Class 1 is not calculated at or above it.
+  const control = await rateRuleAt("contributions.director_control_share", runDate);
+  const director = employee.isDirector && employee.shareholdingHundredths * control.denominator >= control.numerator * 10_000;
   if (director) warnings.push({ code: "director_class_2" });
 
   const prior = input.priorGrossPence ?? 0;

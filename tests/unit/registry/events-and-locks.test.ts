@@ -21,6 +21,17 @@ import { approveInvoice, createInvoiceRepository, type InMemoryInvoiceRepository
 import type { DocumentId, InvoiceId } from "../../../src/modules/invoices/ocr-provider";
 import { createMemoryLedgerStore } from "../../../src/modules/ledger/memory-ledger-store";
 import type { LedgerStore } from "../../../src/modules/ledger/contract";
+import { registration as profileRegistration } from "../../../src/modules/profile/registration";
+import { registration as ledgerRegistration } from "../../../src/modules/ledger/registration";
+import { registration as purchasesRegistration } from "../../../src/modules/purchases/registration";
+import { registration as bankRegistration } from "../../../src/modules/bank/registration";
+import { registration as salesRegistration } from "../../../src/modules/sales/registration";
+import { registration as gstRegistration } from "../../../src/modules/gst/registration";
+import { registration as yearendRegistration } from "../../../src/modules/yearend/registration";
+import { registration as reportsRegistration } from "../../../src/modules/reports/registration";
+import { registration as payrollRegistration } from "../../../src/modules/payroll/registration";
+import { registration as filingsRegistration } from "../../../src/modules/filings/registration";
+import { registration as experienceRegistration } from "../../../src/modules/experience/registration";
 import { overrideEventHandlers, type DomainEvent } from "../../../src/modules/registry/contract";
 import { composeRegistrations, REGISTRATIONS } from "../../../src/modules/registry/index";
 import { createInMemoryOnboardingRepository, type MemoryOnboardingRepository } from "../../../src/modules/tenancy/business-service";
@@ -102,9 +113,14 @@ describe("events after the save and the period lock before it", () => {
 
   const manual = (date: string, amount = "-12.00") => createMovement(businessId, { accountId: bankId, date, amount, narrative: "Fuel", headingId: fuelId }, owner, moneyDeps);
 
-  it("composes eleven empty registrations in registration order", () => {
-    expect(REGISTRATIONS).toHaveLength(11);
-    expect(composeRegistrations(REGISTRATIONS)).toEqual({ eventHandlers: [], openItemSources: [], closeChecks: [], inboxSources: [], navItems: [] });
+  it("composes eleven registrations in registration order", () => {
+    expect(REGISTRATIONS).toEqual([profileRegistration, ledgerRegistration, purchasesRegistration, bankRegistration, salesRegistration, gstRegistration, yearendRegistration, reportsRegistration, payrollRegistration, filingsRegistration, experienceRegistration]);
+    const composed = composeRegistrations(REGISTRATIONS);
+    expect(composed.eventHandlers).toEqual(REGISTRATIONS.flatMap((entry) => entry.eventHandlers));
+    expect(composed.openItemSources).toEqual(REGISTRATIONS.flatMap((entry) => entry.openItemSources));
+    expect(composed.closeChecks).toEqual(REGISTRATIONS.flatMap((entry) => entry.closeChecks));
+    expect(composed.inboxSources).toEqual(REGISTRATIONS.flatMap((entry) => entry.inboxSources));
+    expect(composed.navItems.map((item) => item.order)).toEqual([...composed.navItems.map((item) => item.order)].sort((left, right) => left - right));
   });
 
   describe("emit", () => {

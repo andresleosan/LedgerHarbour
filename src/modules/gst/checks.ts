@@ -1,6 +1,6 @@
 import { CONTROL } from "../ledger/standard-chart";
 import type { CloseCheck } from "../registry/contract";
-import { rateRuleAt, RuleMissingError } from "../rules/rules";
+import { rateRuleAt } from "../rules/rules";
 import type { BusinessId } from "../tenancy/types";
 import { resolveGstDependencies, type GstDependencies } from "./deps";
 import { addDays, gstPeriodContaining, previousGstPeriod, type GstPeriod } from "./periods";
@@ -70,9 +70,8 @@ export async function gstChecks(
 
 /**
  * The simple partial exemption test (GST-10): exempt supplies not over 5% of total sales. The ratio is read from
- * the rule register under `gst.partial_exemption_simple_test`; until a seed row exists the spec's 5% is used.
+ * the rule register under `gst.partial_exemption_simple_test`.
  */
-const PARTIAL_EXEMPTION_FALLBACK = { numerator: 5, denominator: 100 };
 
 export interface PartialExemptionResult {
   passes: boolean;
@@ -89,12 +88,7 @@ export async function partialExemptionTest(
   overrides: Partial<GstDependencies> = {},
 ): Promise<PartialExemptionResult> {
   const { exemptSalesPence, totalSalesPence } = await scanGst(businessId, range, await resolveGstDependencies(overrides, ["ledger", "profiles", "allocations"]));
-  let limit = PARTIAL_EXEMPTION_FALLBACK;
-  try {
-    limit = await rateRuleAt("gst.partial_exemption_simple_test", range.to);
-  } catch (error) {
-    if (!(error instanceof RuleMissingError)) throw error;
-  }
+  const limit = await rateRuleAt("gst.partial_exemption_simple_test", range.to);
   const passes = exemptSalesPence * limit.denominator <= totalSalesPence * limit.numerator;
   return {
     passes,

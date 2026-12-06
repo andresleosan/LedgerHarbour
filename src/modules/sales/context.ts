@@ -9,6 +9,8 @@ import type { ChartReader, LedgerStore } from "../ledger/contract";
 import type { ProfileReader } from "../profile/contract";
 import type { AllocationReader, AllocationWriter } from "../registry/contract";
 import type { PersistenceContext } from "../persistence/repository-factory";
+import { contactIdForCustomer } from "../purchases/customer-contact";
+import { decryptIdentifier } from "../security/identifier-crypto";
 import type { SalesRepository } from "./repository";
 import { SalesError } from "./types";
 
@@ -23,21 +25,33 @@ export interface SalesDependencies {
   allocationReader: AllocationReader;
   allocationWriter: AllocationWriter;
   /**
-   * The business's own GST number, shown on its tax invoices. The profile workstream owns where it is stored;
-   * the integration wires it here. A registered business without one cannot issue a tax invoice.
+   * The business's own GST number, shown on its tax invoices; read from the profile identifiers (see `salesLookupsFrom`).
+   * A registered business without one cannot issue a tax invoice.
    */
   supplierGstNumber?: (businessId: BusinessId) => Promise<string | null>;
   /**
-   * Finds or creates the customer as a contact so the debtors lines carry `contactId` for ageing. The purchases workstream
-   * owns contacts; the integration wires this. Without it only an invoice given a `contactId` is grouped by customer.
+   * Finds or creates the customer as a purchases contact so the debtors lines carry `contactId` for ageing
+   * (see `salesLookupsFrom`). Without it only an invoice given a `contactId` is grouped by customer.
    */
   customerContactId?: (businessId: BusinessId, customerName: string) => Promise<string | null>;
   /** ISO date of today; the clock when absent. */
   today?: () => string;
 }
 
+/** The runtime wiring of the two lookups: the business's own GST number from the profile, and the customer as a purchases contact. */
+export function salesLookupsFrom(persistence: Pick<PersistenceContext, "profileRepository" | "purchasesRepository">): Pick<SalesDependencies, "supplierGstNumber" | "customerContactId"> {
+  return {
+    supplierGstNumber: async (businessId) => {
+      const stored = (await persistence.profileRepository.findProfile(businessId))?.identifiers.gstNumber;
+      return stored ? decryptIdentifier(stored) : null;
+    },
+    customerContactId: (businessId, customerName) => contactIdForCustomer(persistence.purchasesRepository, businessId, customerName),
+  };
+}
+
 export function salesDependenciesFrom(persistence: PersistenceContext, extra: Pick<SalesDependencies, "supplierGstNumber" | "customerContactId" | "today"> = {}): SalesDependencies {
   return {
+    ...salesLookupsFrom(persistence),
     tenancy: persistence.tenancyRepository,
     sales: persistence.salesRepository,
     ledger: persistence.ledgerStore,

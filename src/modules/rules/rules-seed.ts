@@ -16,6 +16,7 @@ const GST_REGISTER = "https://www.gov.je/TaxesMoney/GST/Businesses/Registration/
 const GST_CASH = "https://www.gov.je/TaxesMoney/GST/Businesses/SmallBusiness/Pages/CashAccounting.aspx";
 const GST_ANNUAL = "https://www.gov.je/TaxesMoney/GST/Businesses/SmallBusiness/Pages/AnnualAccounting.aspx";
 const GST_RETAIL = "https://www.gov.je/TaxesMoney/GST/Businesses/Industry/Pages/RetailsBusinesses.aspx";
+const GST_PARTIAL = "https://www.gov.je/TaxesMoney/GST/Businesses/Introduction/pages/partialexemptions.aspx";
 const GST_RECORDS = "https://www.gov.je/TaxesMoney/GST/Businesses/SubmittingReturn/Pages/KeepingBooksRecords.aspx";
 const TAX = "https://www.gov.je/TaxesMoney/IncomeTax/Individuals/YourTaxReturn/Pages/PersonalLateFilingFee.aspx";
 const TAX_SELF = "https://www.gov.je/TaxesMoney/IncomeTax/BusinessesSelfEmployed/Pages/SelfEmployed.aspx";
@@ -54,6 +55,7 @@ export const RULES_SEED: readonly Rule[] = [
   row("gst.late_return_penalty", "100.00", GST),
   row("gst.late_return_monthly_penalty", "100.00", GST),
   row("gst.late_payment_penalty", "10/100", GST),
+  row("gst.partial_exemption_simple_test", "5/100", GST_PARTIAL), // test A: exempt supplies of the last 12 months not over 5% of total sales
   // Income tax
   row("tax.personal_return_paper_due", "05-31", TAX),
   row("tax.personal_return_online_due", "07-31", TAX),
@@ -82,6 +84,7 @@ export const RULES_SEED: readonly Rule[] = [
   row("contributions.class2_standard_rate", "125/1000", CONTRIBUTION_CLASS2),
   row("contributions.class2_upper_rate", "25/1000", CONTRIBUTION_CLASS2),
   row("contributions.class2_deductible_share", "52/100", CONTRIBUTION_CLASS2), // plan figure (FIL-3), not read from a page in Task 0
+  row("contributions.director_control_share", "50/100", CONTRIBUTION_CLASS2), // 50% or more of the shares is substantial control: Class 2, not Class 1
   row("contributions.class2_due_day", "15", CONTRIBUTION_CLASS2),
   row("contributions.long_term_care_rate", "15/1000", CONTRIBUTION_LEVELS), // dagger: up to 1.5%, 1.5% proposed for 2027
   // Employer
