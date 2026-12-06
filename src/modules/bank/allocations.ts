@@ -61,7 +61,7 @@ const toAllocation = (stored: StoredAllocation): Allocation => ({
 });
 
 /** Allocations whose movement still exists; a deleted movement settles nothing. */
-async function liveOnly(money: MoneyRepository, businessId: BusinessId, rows: StoredAllocation[]): Promise<StoredAllocation[]> {
+export async function liveAllocations(money: MoneyRepository, businessId: BusinessId, rows: StoredAllocation[]): Promise<StoredAllocation[]> {
   const live: StoredAllocation[] = [];
   const checked = new Map<string, boolean>();
   for (const row of rows) {
@@ -79,11 +79,11 @@ export function createAllocationReader(bank?: BankRepository, money?: MoneyRepos
   return {
     async forItem(businessId, source, itemId) {
       const { bank: store, money: moneyRows } = repositories();
-      return (await liveOnly(moneyRows, businessId, await store.listAllocationsForItem(businessId, source, itemId))).map(toAllocation);
+      return (await liveAllocations(moneyRows, businessId, await store.listAllocationsForItem(businessId, source, itemId))).map(toAllocation);
     },
     async forMovement(businessId, movementId) {
       const { bank: store, money: moneyRows } = repositories();
-      return (await liveOnly(moneyRows, businessId, await store.listAllocationsForMovement(businessId, movementId))).map(toAllocation);
+      return (await liveAllocations(moneyRows, businessId, await store.listAllocationsForMovement(businessId, movementId))).map(toAllocation);
     },
   };
 }
@@ -111,7 +111,7 @@ type Resolved = ReturnType<typeof resolve>;
 async function notifySource(resolved: Resolved, sources: readonly OpenItemSource[], businessId: BusinessId, source: string, itemId: string, account: AccountKey): Promise<void> {
   const target = sources.find((candidate) => candidate.source === source);
   if (!target) return;
-  const rows = await liveOnly(resolved.money, businessId, await resolved.bank.listAllocationsForItem(businessId, source, itemId));
+  const rows = await liveAllocations(resolved.money, businessId, await resolved.bank.listAllocationsForItem(businessId, source, itemId));
   const { total, date } = settledTotal(rows, account);
   await target.settled(businessId, itemId, total, date);
 }

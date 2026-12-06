@@ -6,6 +6,7 @@ import { parsePounds } from "../accounting/money";
 import { LedgerError, type LedgerStore } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import type { DocumentRepository } from "../documents/document-service";
+import { createDefaultProfileReader, type ProfileReader } from "../profile/contract";
 import type { OpenItemSource } from "../registry/contract";
 import { resolveDefaultBankRepository, type BankRepository } from "./repository";
 
@@ -53,6 +54,7 @@ export interface BankDependencies {
   ledger?: LedgerStore;
   bank?: BankRepository;
   documents?: Pick<DocumentRepository, "findById">;
+  profile?: ProfileReader;
   sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[];
 }
 
@@ -65,6 +67,7 @@ export interface BankContext {
   ledger: LedgerStore;
   bank: BankRepository;
   documents?: Pick<DocumentRepository, "findById">;
+  profile: ProfileReader;
   sources?: BankDependencies["sources"];
 }
 
@@ -105,6 +108,7 @@ export async function authorizeBank(businessId: unknown, actor: OnboardingActor,
     ledger: dependencies.ledger ?? resolveDefaultLedgerStore(),
     bank: dependencies.bank ?? resolveDefaultBankRepository(),
     documents: dependencies.documents,
+    profile: dependencies.profile ?? createDefaultProfileReader(),
     sources: dependencies.sources,
   };
 }

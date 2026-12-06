@@ -1,0 +1,90 @@
+import type { BusinessId } from "../tenancy/types";
+import { formatPence } from "../accounting/money";
+import { resolveDefaultHeadingRepository } from "../accounting/heading-service";
+import { liveAllocations } from "./allocations";
+import { BANK_ERROR_CODES, BankError, daysBetween, movementsInRange, penceOf, resolveBankData, type BankDependencies } from "./context";
+import type { OpenItem, OpenItemSource } from "../registry/contract";
+import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-service";
+
+/** How far an item's date may sit from the line: up to this many days before it, or after it. Open items are matched on amount, name and these dates. */
+export const MATCH_DAYS_BEFORE = 90;
+export const MATCH_DAYS_AFTER = 7;
+
+export interface Suggestion {
+  type: "match" | "rule" | "category";
+  reason: string;
+  /** 0 to 1. A match with several equal candidates is lower, and none is ever applied without the owner. */
+  confidence: number;
+  headingId?: string;
+  ruleId?: string;
+  source?: string;
+  itemId?: string;
+}
+
+const normalise = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+
+async function sourcesOf(dependencies: BankDependencies): Promise<readonly OpenItemSource[]> {
+  return dependencies.sources ? dependencies.sources() : (await import("../registry")).registry.openItemSources;
+}
+
+/**
+ * What the app proposes for one line (AUT-3, AUT-4, AUT-6): an open item it probably pays, a rule that matches,
+ * or the heading last used for the same description. Nothing here changes anything.
+ */
+export async function suggestForMovement(businessId: BusinessId, movementId: string, dependencies: BankDependencies = {}): Promise<Suggestion[]> {
+  const data = resolveBankData(dependencies);
+  const movement = typeof movementId === "string" ? await data.money.findMovement(movementId, businessId) : null;
+  if (!movement || movement.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
+  const pence = penceOf(movement);
+  const text = normalise(movement.narrative);
+  const found: Suggestion[] = [];
+  const taken = (await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length > 0;
+
+  if (!taken && (movement.kind ?? "ordinary") === "ordinary") {
+    const candidates: Array<{ source: string; item: OpenItem }> = [];
+    for (const source of await sourcesOf(dependencies)) {
+      for (const item of await source.list(businessId)) {
+        const name = item.contactName === null ? "" : normalise(item.contactName);
+        const offset = daysBetween(item.date, movement.movementDate);
+        if (item.outstandingPence === pence && name !== "" && text.includes(name) && offset >= -MATCH_DAYS_AFTER && offset <= MATCH_DAYS_BEFORE) candidates.push({ source: source.source, item });
+      }
+    }
+    for (const { source, item } of candidates) {
+      const alone = candidates.length === 1;
+      found.push({
+        type: "match",
+        reason: `${alone ? "Looks like" : "Could be"} the payment of ${item.reference ?? "an unpaid item"} from ${item.contactName} for £${formatPence(Math.abs(pence))}${alone ? "" : "; more than one item fits"}`,
+        confidence: alone ? 0.9 : 0.5,
+        source,
+        itemId: item.id,
+      });
+    }
+  }
+
+  if (movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary") {
+    const heading = async (id: string) => (await (dependencies.headings ?? resolveDefaultHeadingRepository()).findById(id, businessId));
+    const usable = async (id: string) => {
+      const found = await heading(id);
+      return found?.isActive === true && found.blockedReason === null ? found : null;
+    };
+    let ruleHeading: string | null = null;
+    for (const rule of await data.bank.listRules(businessId)) {
+      if (!rule.isActive || rule.headingId === null || !text.includes(normalise(rule.descriptionContains))) continue;
+      if ((rule.direction === "in" && pence <= 0) || (rule.direction === "out" && pence >= 0)) continue;
+      if (rule.moneyAccountId !== null && rule.moneyAccountId !== movement.moneyAccountId) continue;
+      const target = await usable(rule.headingId);
+      if (!target) continue;
+      ruleHeading ??= target.id;
+      found.push({ type: "rule", reason: `Your rule "${rule.descriptionContains}" codes this as ${target.displayName}`, confidence: 0.85, headingId: target.id, ruleId: rule.id });
+    }
+
+    if (text !== normalise(STATEMENT_DEFAULT_NARRATIVE)) {
+      const earlier = (await movementsInRange(data, businessId, { from: "0000-01-01", to: "9999-12-31" }))
+        .filter((other) => other.id !== movement.id && other.headingId !== null && normalise(other.narrative) === text)
+        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
+      const target = earlier?.headingId ? await usable(earlier.headingId) : null;
+      if (target && target.id !== ruleHeading) found.push({ type: "category", reason: `The last line called "${movement.narrative}" was coded as ${target.displayName}`, confidence: 0.6, headingId: target.id });
+    }
+  }
+  return found.sort((left, right) => right.confidence - left.confidence);
+}
