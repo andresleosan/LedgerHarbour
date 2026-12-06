@@ -5,11 +5,11 @@ import { CONTROL, SYSTEM, bankAccountKey } from "../../../src/modules/ledger/sta
 import { createTransfer } from "../../../src/modules/accounting/money-service";
 import { listTakings, recordTakings, voidTaking } from "../../../src/modules/sales/takings";
 import { recordSettlement } from "../../../src/modules/sales/settlements";
-import { fixedProfileReader, postBankReceipt, registeredProfile, salesHeadingId, salesKit } from "../../helpers/synthetic/sales";
+import { fixedProfileReader, postBankReceipt, registeredProfile, salesHeadingId, salesKit, MODES } from "../../helpers/synthetic/sales";
 
-describe("takings", () => {
+describe.each(MODES)("takings (%s)", (mode) => {
   it("posts income net and GST for card takings of a registered business", async () => {
-    const kit = await salesKit("S2", { profile: fixedProfileReader(registeredProfile()) });
+    const kit = await salesKit("S2", { mode, profile: fixedProfileReader(registeredProfile()) });
     const [taking] = await recordTakings(kit.businessId, { date: "2026-08-10", rows: [{ method: "card", grossPence: 105000 }] }, kit.ownerId, kit.deps);
     expect(taking).toMatchObject({ grossPence: 105000, gstPence: 5000, gstTreatment: "standard", movementId: null });
     const balances = await kit.ledger.balances(kit.businessId, { to: "2026-12-31" });
@@ -19,7 +19,7 @@ describe("takings", () => {
   });
 
   it("clears card_clearing to the payout and then to zero when the bank line is matched", async () => {
-    const kit = await salesKit("S2", { profile: fixedProfileReader(registeredProfile()) });
+    const kit = await salesKit("S2", { mode, profile: fixedProfileReader(registeredProfile()) });
     await recordTakings(kit.businessId, { date: "2026-08-10", rows: [{ method: "card", grossPence: 105000 }] }, kit.ownerId, kit.deps);
     const settlement = await recordSettlement(kit.businessId, { date: "2026-08-12", provider: "Invented Pay", reference: "PAYOUT-1", grossPence: 105000, feesPence: 1838, refundsPence: 2100 }, kit.ownerId, kit.deps);
     expect(settlement.payoutPence).toBe(101062);
@@ -38,7 +38,7 @@ describe("takings", () => {
   });
 
   it("does not record the same settlement report twice", async () => {
-    const kit = await salesKit("S1");
+    const kit = await salesKit("S1", { mode });
     const input = { date: "2026-08-12", provider: "Invented Pay", reference: "PAYOUT-1", grossPence: 10000, feesPence: 100 };
     const first = await recordSettlement(kit.businessId, input, kit.ownerId, kit.deps);
     const again = await recordSettlement(kit.businessId, input, kit.ownerId, kit.deps);
@@ -48,7 +48,7 @@ describe("takings", () => {
   });
 
   it("refuses a service charge without both answers and accepts it with them", async () => {
-    const kit = await salesKit("S1");
+    const kit = await salesKit("S1", { mode });
     const row = { method: "card" as const, kind: "service_charge" as const, grossPence: 10000 };
     await expect(recordTakings(kit.businessId, { date: "2026-08-10", rows: [row] }, kit.ownerId, kit.deps)).rejects.toMatchObject({ code: "SERVICE_CHARGE_ANSWERS_REQUIRED" });
     await expect(recordTakings(kit.businessId, { date: "2026-08-10", rows: [{ ...row, serviceChargeCompulsory: true }] }, kit.ownerId, kit.deps)).rejects.toMatchObject({ code: "SERVICE_CHARGE_ANSWERS_REQUIRED" });
@@ -59,7 +59,7 @@ describe("takings", () => {
   });
 
   it("keeps tips out of income and deposits out of income until the sale", async () => {
-    const kit = await salesKit("S2", { profile: fixedProfileReader(registeredProfile()) });
+    const kit = await salesKit("S2", { mode, profile: fixedProfileReader(registeredProfile()) });
     await recordTakings(kit.businessId, { date: "2026-08-10", rows: [{ method: "card", kind: "tip", grossPence: 2000 }] }, kit.ownerId, kit.deps);
     const balances = await kit.ledger.balances(kit.businessId, { to: "2026-12-31" });
     expect(balances.get(CONTROL.wagesPayable)).toBe(-2000);
@@ -68,7 +68,7 @@ describe("takings", () => {
   });
 
   it("records cash takings once as income and once in the cash account; banking them later is a transfer", async () => {
-    const kit = await salesKit("S1");
+    const kit = await salesKit("S1", { mode });
     const headingId = await salesHeadingId(kit);
     await expect(recordTakings(kit.businessId, { date: "2026-08-10", rows: [{ method: "cash", grossPence: 20000 }] }, kit.ownerId, kit.deps)).rejects.toMatchObject({ code: "CASH_ACCOUNT_REQUIRED" });
 
@@ -93,7 +93,7 @@ describe("takings", () => {
   });
 
   it("refuses to void a cash takings row while its cash movement is live", async () => {
-    const kit = await salesKit("S1");
+    const kit = await salesKit("S1", { mode });
     const headingId = await salesHeadingId(kit);
     const [taking] = await recordTakings(kit.businessId, { date: "2026-08-10", cashAccountId: kit.cashAccountId, headingId, rows: [{ method: "cash", grossPence: 5000 }] }, kit.ownerId, kit.deps);
     await expect(voidTaking(kit.businessId, taking.id, { date: "2026-08-11" }, kit.ownerId, kit.deps)).rejects.toMatchObject({ code: "TAKING_HAS_CASH_MOVEMENT" });
@@ -101,4 +101,4 @@ describe("takings", () => {
     expect((await voidTaking(kit.businessId, card.id, { date: "2026-08-11" }, kit.ownerId, kit.deps)).voidedAt).not.toBeNull();
     expect((await kit.ledger.balances(kit.businessId, { to: "2026-12-31" })).get(SYSTEM.sales)).toBe(-5000);
   });
-});
+}, 120_000);

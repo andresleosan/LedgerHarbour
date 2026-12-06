@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
 
+import { onTestFinished } from "vitest";
+
+import { createTestDatabase } from "../../../src/db/test-database";
+
 import { importHeadings, listHeadings } from "../../../src/modules/accounting/heading-service";
 import type { MoneyRepository } from "../../../src/modules/accounting/money-repository";
 import { createMemoryLedgerStore } from "../../../src/modules/ledger/memory-ledger-store";
@@ -79,11 +83,37 @@ export interface SalesKit {
  * A synthetic business wired for the sales services: a memory ledger that knows the standard chart, a fresh
  * sales repository, and fake allocations. `profile` decides whether the business is registered for GST.
  */
-export async function salesKit(kind: SyntheticKind = "S1", options: { profile?: ProfileReader; today?: string; sales?: SalesRepository } = {}): Promise<SalesKit> {
-  const persistence = createPersistenceContext({ mode: "memory" });
-  const business = await syntheticBusiness(kind, persistence);
+export const MODES = ["memory", "postgres"] as const;
+export type KitMode = (typeof MODES)[number];
+
+/**
+ * A synthetic business wired for the sales services: a memory ledger that knows the standard chart, a sales
+ * repository (memory or PGlite), and fake allocations. `profile` decides whether the business is registered for GST.
+ */
+export async function salesKit(kind: SyntheticKind = "S1", options: { profile?: ProfileReader; today?: string; sales?: SalesRepository; mode?: KitMode } = {}): Promise<SalesKit> {
+  let persistence: PersistenceContext;
+  if (options.mode === "postgres") {
+    // The sales tables, the money tables and the tenancy tables are real PostgreSQL (PGlite); the ledger store is the memory one until the ledger task fills the PostgreSQL store.
+    const database = await createTestDatabase();
+    onTestFinished(() => database.close());
+    persistence = createPersistenceContext({ mode: "postgres", database: database.db });
+    const business = await syntheticBusiness(kind, persistence);
+    for (const [key, name] of [["income.sales", "Sales"], ["income.other", "Other income"]]) {
+      await database.execute(`INSERT INTO accounts (id, business_id, key, name, type, report_line) VALUES ('${randomUUID()}', '${business.businessId}', '${key}', '${name}', 'income', 'income.turnover');`);
+    }
+    return finishKit(persistence, business, options);
+  }
+  persistence = createPersistenceContext({ mode: "memory" });
+  return finishKit(persistence, await syntheticBusiness(kind, persistence), options);
+}
+
+async function finishKit(
+  persistence: PersistenceContext,
+  business: Awaited<ReturnType<typeof syntheticBusiness>>,
+  options: { profile?: ProfileReader; today?: string; sales?: SalesRepository },
+): Promise<SalesKit> {
   const ledger = createMemoryLedgerStore({ chart: createStandardChartReader() });
-  const sales = options.sales ?? createMemorySalesRepository();
+  const sales = options.sales ?? (persistence.mode === "postgres" ? persistence.salesRepository : createMemorySalesRepository());
   const holder: { sources: OpenItemSource[] } = { sources: [] };
   const allocations = createFakeAllocations(() => holder.sources);
   const deps: SalesDependencies = {

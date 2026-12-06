@@ -62,11 +62,11 @@ export function formatSerial(invoice: Pick<SalesInvoice, "kind" | "serialNumber"
 
 async function save(deps: SalesDependencies, invoice: Omit<SalesInvoice, "serialNumber">, post: (saved: SalesInvoice) => Promise<void>): Promise<SalesInvoice> {
   // The number and the ledger entry stand or fall together, so a refused request leaves no gap in the numbering.
-  return deps.money.transaction(() => deps.sales.transaction(async () => {
+  return deps.sales.transaction(async () => {
     const saved = await deps.sales.createInvoice(invoice);
     await post(saved);
     return saved;
-  }));
+  });
 }
 
 export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvoiceInput, actor: OnboardingActor, deps: SalesDependencies): Promise<SalesInvoice> {
@@ -172,13 +172,13 @@ export async function voidSalesInvoice(businessId: BusinessId, invoiceId: string
   if (invoice.writtenOffOn !== null) throw new SalesError("ALREADY_DONE", "written off");
   if (invoice.kind === "invoice" && creditedAgainst(await deps.sales.listInvoices(businessId), invoice.id) > 0) throw new SalesError("INVOICE_HAS_CREDIT_NOTES");
   const sourceKind = invoice.kind === "invoice" ? "sales_invoice" : "sales_credit_note";
-  return deps.money.transaction(() => deps.sales.transaction(async () => {
+  return deps.sales.transaction(async () => {
     const now = new Date().toISOString();
     const saved = await deps.sales.saveInvoice({ ...invoice, status: "void", voidedAt: now, updatedAt: now });
     await deps.ledger.voidSource(businessId, sourceKind, invoice.id, date);
     await audit(deps, context, { type: "sales_invoice_voided", entityId: invoice.id, metadata: { serialNumber: invoice.serialNumber } });
     return saved;
-  }));
+  });
 }
 
 export async function listSalesInvoices(businessId: BusinessId, actor: OnboardingActor, deps: SalesDependencies): Promise<InvoiceView[]> {

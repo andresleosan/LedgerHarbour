@@ -4,11 +4,11 @@ import { addMonths, distribute, roundDiv } from "../../../src/modules/sales/arit
 import { acceptBadDebtRelief, listBadDebts, reliefEligibleOn, writeOffInvoice } from "../../../src/modules/sales/bad-debts";
 import { issueSalesInvoice } from "../../../src/modules/sales/invoices";
 import { CONTROL, SYSTEM } from "../../../src/modules/ledger/standard-chart";
-import { fixedProfileReader, registeredProfile, salesKit } from "../../helpers/synthetic/sales";
+import { fixedProfileReader, registeredProfile, salesKit, MODES } from "../../helpers/synthetic/sales";
 
-describe("bad debts", () => {
+describe.each(MODES)("bad debts (%s)", (mode) => {
   it("makes an invoice dated 2026-01-10 and written off on 2026-03-01 relief-eligible from 2026-07-10", async () => {
-    const kit = await salesKit("S2", { profile: fixedProfileReader(registeredProfile()) });
+    const kit = await salesKit("S2", { mode, profile: fixedProfileReader(registeredProfile()) });
     const invoice = await issueSalesInvoice(kit.businessId, { customerName: "Invented Customer Ltd", issueDate: "2026-01-10", lines: [{ description: "Work", netPence: 100000 }] }, kit.ownerId, kit.deps);
     const written = await writeOffInvoice(kit.businessId, invoice.id, { date: "2026-03-01" }, kit.ownerId, kit.deps);
     expect(written).toMatchObject({ writtenOffOn: "2026-03-01", badDebtNetPence: 100000, badDebtGstPence: 5000 });
@@ -33,7 +33,7 @@ describe("bad debts", () => {
   });
 
   it("writes off only what is still owed on a part-paid invoice, in proportion", async () => {
-    const kit = await salesKit("S2", { profile: fixedProfileReader(registeredProfile()) });
+    const kit = await salesKit("S2", { mode, profile: fixedProfileReader(registeredProfile()) });
     const invoice = await issueSalesInvoice(kit.businessId, { customerName: "Invented Customer Ltd", issueDate: "2026-01-10", lines: [{ description: "Work", netPence: 100000 }] }, kit.ownerId, kit.deps);
     await kit.sources[0].settled(kit.businessId, invoice.id, 52500, "2026-02-01");
     const written = await writeOffInvoice(kit.businessId, invoice.id, { date: "2026-03-01" }, kit.ownerId, kit.deps);
@@ -42,7 +42,7 @@ describe("bad debts", () => {
   });
 
   it("refuses to write off a paid invoice", async () => {
-    const kit = await salesKit("S1");
+    const kit = await salesKit("S1", { mode });
     const invoice = await issueSalesInvoice(kit.businessId, { customerName: "Invented Customer Ltd", issueDate: "2026-01-10", lines: [{ description: "Work", netPence: 1000 }] }, kit.ownerId, kit.deps);
     await kit.sources[0].settled(kit.businessId, invoice.id, 1000, "2026-02-01");
     await expect(writeOffInvoice(kit.businessId, invoice.id, { date: "2026-03-01" }, kit.ownerId, kit.deps)).rejects.toMatchObject({ code: "NOTHING_OUTSTANDING" });
@@ -58,4 +58,4 @@ describe("bad debts", () => {
     expect(addMonths("2026-01-10", 6)).toBe("2026-07-10");
     expect(addMonths("2026-12-15", 1)).toBe("2027-01-15");
   });
-});
+}, 120_000);
