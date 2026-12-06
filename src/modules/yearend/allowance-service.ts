@@ -39,7 +39,7 @@ export async function computeYearAllowances(
   businessId: BusinessId,
   yearId: string,
   profitBeforeAllowancesPence: number | null,
-): Promise<YearAllowances & { stored: boolean }> {
+): Promise<YearAllowances> {
   const year = await loadYear(deps, businessId, yearId);
   const rate = await rateRuleAt("tax.capital_allowance_rate", year.endDate);
   const carCap = await penceRuleAt("tax.car_cost_cap", year.endDate);
@@ -67,13 +67,12 @@ export async function computeYearAllowances(
     if (asset.disposedOn !== null && asset.disposedOn >= year.startDate && asset.disposedOn <= year.endDate) pool(key).disposalProceedsPence += asset.disposalProceedsPence ?? 0;
   }
 
-  const result = computeAllowances({
+  return computeAllowances({
     pools: [...inputs.values()],
     rate,
     fraction: periodFraction(year.startDate, year.endDate),
     profitBeforeAllowancesPence,
   });
-  return { ...result, stored: ownPools.length > 0 };
 }
 
 /** Saves the pools of the year; each pool's carried-forward figure is next year's brought-forward. */

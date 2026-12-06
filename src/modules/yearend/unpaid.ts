@@ -67,7 +67,7 @@ export async function unpaidAt(deps: YearEndDeps, businessId: BusinessId, asOf: 
   };
   return {
     asOf,
-    creditors: side(creditors, -(balances.get(CONTROL.tradeCreditors) ?? 0)),
+    creditors: side(creditors, 0 - (balances.get(CONTROL.tradeCreditors) ?? 0)),
     debtors: side(debtors, balances.get(CONTROL.tradeDebtors) ?? 0),
   };
 }

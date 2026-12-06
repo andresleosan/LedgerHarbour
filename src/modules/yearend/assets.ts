@@ -104,14 +104,14 @@ export async function postDepreciation(deps: YearEndDeps, businessId: BusinessId
     const amount = Math.max(0, Math.min(scalePence(asset.costPence, percentToBasisPoints(asset.depreciationRatePercent) * months, 10_000 * 12), asset.costPence - before));
     const sourceId = `${yearId}:${asset.id}`;
     if (amount > 0) {
-      const [entry] = (await deps.ledger.post({
+      await deps.ledger.post({
         businessId, sourceKind: "depreciation", sourceId, date: year.endDate, narrative: `Depreciation: ${asset.description}`,
         lines: [
           { account: SYSTEM.depreciation, debitPence: amount, creditPence: 0 },
           { account: CONTROL.accumulatedDepreciation, debitPence: 0, creditPence: amount },
         ],
-      })).slice(-1);
-      await saveEvent(deps, businessId, asset.id, "depreciation", year.endDate, amount, entry?.id ?? null, null);
+      });
+      await saveEvent(deps, businessId, asset.id, "depreciation", year.endDate, amount, null, null);
     } else {
       await deps.ledger.voidSource(businessId, "depreciation", sourceId, year.endDate);
       await saveEvent(deps, businessId, asset.id, "depreciation", year.endDate, 0, null, null);
