@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 
+import { importHeadings, listHeadings } from "../../../src/modules/accounting/heading-service";
 import type { MoneyRepository } from "../../../src/modules/accounting/money-repository";
 import { createMemoryLedgerStore } from "../../../src/modules/ledger/memory-ledger-store";
 import { bankAccountKey, createStandardChartReader } from "../../../src/modules/ledger/standard-chart";
@@ -32,8 +33,9 @@ export function fixedProfileReader(profile: ProfileAt, registeredFrom?: string):
  * Stands in for the bank's allocation reader and writer: it stores allocations and, like the real writer,
  * tells each source the total now allocated to the item.
  */
-export function createFakeAllocations(sources: () => OpenItemSource[]): { reader: AllocationReader; writer: AllocationWriter; all: Allocation[] } {
+export function createFakeAllocations(sources: () => OpenItemSource[]): { reader: AllocationReader; writer: AllocationWriter; all: Allocation[]; clock: { date: string } } {
   const all: Allocation[] = [];
+  const clock = { date: "2026-01-01" };
   const reader: AllocationReader = {
     forItem: async (businessId, source, itemId) => all.filter((allocation) => allocation.source === source && allocation.itemId === itemId),
     forMovement: async (businessId, movementId) => all.filter((allocation) => allocation.movementId === movementId),
@@ -44,18 +46,18 @@ export function createFakeAllocations(sources: () => OpenItemSource[]): { reader
       for (const part of parts) {
         const source = sources().find((candidate) => candidate.source === part.source);
         if (!source) throw new Error(`unknown source ${part.source}`);
-        const allocation: Allocation = { id: randomUUID(), movementId, source: part.source, itemId: part.itemId, account: "card_clearing", amountPence: part.amountPence, date: "2026-01-01" };
+        const allocation: Allocation = { id: randomUUID(), movementId, source: part.source, itemId: part.itemId, account: "card_clearing", amountPence: part.amountPence, date: clock.date };
         all.push(allocation);
         created.push(allocation);
       }
       for (const part of parts) {
         const total = all.filter((allocation) => allocation.source === part.source && allocation.itemId === part.itemId).reduce((sum, allocation) => sum + allocation.amountPence, 0);
-        await sources().find((candidate) => candidate.source === part.source)!.settled(businessId, part.itemId, total, "2026-01-01");
+        await sources().find((candidate) => candidate.source === part.source)!.settled(businessId, part.itemId, total, clock.date);
       }
       return created;
     },
   };
-  return { reader, writer, all };
+  return { reader, writer, all, clock };
 }
 
 export interface SalesKit {
@@ -96,7 +98,7 @@ export async function salesKit(kind: SyntheticKind = "S1", options: { profile?: 
 }
 
 /** Posts the bank side of an allocated receipt, as the bank workstream will: money in on the bank account, credited to the control account. */
-export async function postBankReceipt(kit: SalesKit, movementId: string, date: string, pence: number, creditAccount: string): Promise<void> {
+export async function postBankReceipt(kit: SalesKit, movementId: string, date: string, pence: number, creditAccount: string, moneyAccountId: string = kit.bankAccountId): Promise<void> {
   await kit.ledger.post({
     businessId: kit.businessId,
     sourceKind: "movement",
@@ -104,8 +106,15 @@ export async function postBankReceipt(kit: SalesKit, movementId: string, date: s
     date,
     narrative: "Bank receipt",
     lines: [
-      { account: bankAccountKey(kit.bankAccountId), debitPence: pence, creditPence: 0 },
+      { account: bankAccountKey(moneyAccountId), debitPence: pence, creditPence: 0 },
       { account: creditAccount, debitPence: 0, creditPence: pence },
     ],
   });
+}
+
+/** An income heading of the workbook, which the cash movement of cash takings is filed under. */
+export async function salesHeadingId(kit: SalesKit): Promise<string> {
+  const dependencies = { tenancyRepository: kit.persistence.tenancyRepository, headings: kit.persistence.headingRepository };
+  await importHeadings(kit.businessId, [{ position: 1, templateValue: "Sales", valueType: "text", group: "income", order: 1, blockedReason: null }], kit.ownerId, dependencies);
+  return (await listHeadings(kit.businessId, kit.ownerId, dependencies))[0].id;
 }

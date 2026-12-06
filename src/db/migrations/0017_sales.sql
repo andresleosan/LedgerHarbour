@@ -22,6 +22,7 @@ CREATE TABLE sales_invoices (
   issued_at timestamptz,
   voided_at timestamptz,
   written_off_on date,
+  bad_debt_net_amount numeric(14,2) NOT NULL DEFAULT 0,
   bad_debt_gst_amount numeric(14,2) NOT NULL DEFAULT 0,
   relief_accepted_on date,
   created_by text,

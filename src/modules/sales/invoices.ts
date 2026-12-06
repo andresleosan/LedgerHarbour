@@ -111,7 +111,7 @@ export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvo
     id: randomUUID(), businessId, kind: "invoice", creditForId: null, contactId: input.contactId ?? null, customerName, issueDate, taxPointDate, dueDate,
     reference: boundedText(input.reference, "reference", 100, { optional: true }), notes: boundedText(input.notes, "notes", 1000, { optional: true }),
     netPence, gstPence, grossPence: netPence + gstPence, paidPence: 0, paidOn: null, status: "issued", issuedAt: now, voidedAt: null,
-    writtenOffOn: null, badDebtGstPence: 0, reliefAcceptedOn: null, createdBy: context.actorId, createdAt: now, updatedAt: now, lines,
+    writtenOffOn: null, badDebtNetPence: 0, badDebtGstPence: 0, reliefAcceptedOn: null, createdBy: context.actorId, createdAt: now, updatedAt: now, lines,
   };
   const saved = await save(deps, draft, async (stored) => {
     await deps.ledger.post({ businessId, sourceKind: "sales_invoice", sourceId: stored.id, date: issueDate, narrative: `${formatSerial(stored)} ${customerName}`, lines: invoiceLines(stored) });
@@ -152,7 +152,7 @@ export async function issueCreditNote(businessId: BusinessId, invoiceId: string,
     id: randomUUID(), businessId, kind: "credit_note", creditForId: original.id, contactId: original.contactId, customerName: original.customerName, issueDate: date,
     taxPointDate: null, dueDate: null, reference: null, notes: boundedText(input.reason, "reason", 1000, { optional: true }),
     netPence: creditPence - gstPence, gstPence, grossPence: creditPence, paidPence: 0, paidOn: null, status: "issued", issuedAt: now, voidedAt: null,
-    writtenOffOn: null, badDebtGstPence: 0, reliefAcceptedOn: null, createdBy: context.actorId, createdAt: now, updatedAt: now, lines,
+    writtenOffOn: null, badDebtNetPence: 0, badDebtGstPence: 0, reliefAcceptedOn: null, createdBy: context.actorId, createdAt: now, updatedAt: now, lines,
   };
   return save(deps, draft, async (stored) => {
     await deps.ledger.post({ businessId, sourceKind: "sales_credit_note", sourceId: stored.id, date, narrative: `${formatSerial(stored)} credit for ${formatSerial(original)}`, lines: creditNoteLines(stored) });

@@ -36,6 +36,7 @@ export const salesInvoices = pgTable(
     issuedAt: timestamp("issued_at", { withTimezone: true }),
     voidedAt: timestamp("voided_at", { withTimezone: true }),
     writtenOffOn: date("written_off_on", { mode: "string" }),
+    badDebtNetAmount: numeric("bad_debt_net_amount", { precision: 14, scale: 2 }).notNull().default("0"),
     badDebtGstAmount: numeric("bad_debt_gst_amount", { precision: 14, scale: 2 }).notNull().default("0"),
     reliefAcceptedOn: date("relief_accepted_on", { mode: "string" }),
     createdBy: text("created_by"),

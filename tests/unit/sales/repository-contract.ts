@@ -35,6 +35,7 @@ export function invoiceDraft(businessId: BusinessId, id: string, overrides: Part
     issuedAt: now,
     voidedAt: null,
     writtenOffOn: null,
+    badDebtNetPence: 0,
     badDebtGstPence: 0,
     reliefAcceptedOn: null,
     createdBy: null,
@@ -74,8 +75,8 @@ export function describeSalesRepositoryContract(name: string, create: () => Prom
         expect(found).toMatchObject({ grossPence: 105000, gstPence: 5000, customerName: "Invented Customer Ltd", dueDate: "2026-03-31" });
         expect(found?.lines).toEqual([{ lineNo: 1, description: "Consulting", quantity: "2.5", netPence: 100000, gstPence: 5000, gstTreatment: "standard", accountKey: "income.sales" }]);
         expect(await repository.findInvoice(otherBusinessId, "inv-1")).toBeNull();
-        const saved = await repository.saveInvoice({ ...found!, paidPence: 40000, paidOn: "2026-03-10", writtenOffOn: "2026-03-20", badDebtGstPence: 3000 });
-        expect(saved).toMatchObject({ paidPence: 40000, paidOn: "2026-03-10", writtenOffOn: "2026-03-20", badDebtGstPence: 3000, serialNumber: 1 });
+        const saved = await repository.saveInvoice({ ...found!, paidPence: 40000, paidOn: "2026-03-10", writtenOffOn: "2026-03-20", badDebtNetPence: 57000, badDebtGstPence: 3000 });
+        expect(saved).toMatchObject({ paidPence: 40000, paidOn: "2026-03-10", writtenOffOn: "2026-03-20", badDebtNetPence: 57000, badDebtGstPence: 3000, serialNumber: 1 });
         expect(saved.lines).toHaveLength(1);
       } finally {
         await close?.();

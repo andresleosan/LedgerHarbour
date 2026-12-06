@@ -40,7 +40,8 @@ export interface SalesInvoice {
   issuedAt: string | null;
   voidedAt: string | null;
   writtenOffOn: string | null;
-  /** The GST part of what was written off, kept until relief is accepted. */
+  /** What was written off, split: the net is the loss, the GST waits for relief. */
+  badDebtNetPence: number;
   badDebtGstPence: number;
   reliefAcceptedOn: string | null;
   createdBy: UserId | null;
@@ -104,6 +105,7 @@ export const SALES_ERROR_CODES = [
   "SERVICE_CHARGE_ANSWERS_REQUIRED",
   "CASH_ACCOUNT_REQUIRED",
   "NOTHING_OUTSTANDING",
+  "TAKING_HAS_CASH_MOVEMENT",
   "NOT_WRITTEN_OFF",
   "RELIEF_NOT_YET_ELIGIBLE",
   "ALREADY_DONE",
