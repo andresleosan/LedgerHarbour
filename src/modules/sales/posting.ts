@@ -31,8 +31,8 @@ function takingCredit(taking: Taking, netPence: number): JournalLineInput {
       // Tips belong to the staff until paid out.
       return { account: CONTROL.wagesPayable, debitPence: 0, creditPence: netPence, memo: "Tips held for staff" };
     case "deposit":
-      // Not income until the sale happens; there is no deposits account in the standard chart, so it waits in "not yet sorted".
-      return { account: CONTROL.suspense, debitPence: 0, creditPence: netPence, memo: "Customer deposit" };
+      // Not income until the sale happens, so it is a liability to the customer until then.
+      return { account: CONTROL.depositsHeld, debitPence: 0, creditPence: netPence, memo: "Customer deposit" };
     case "service_charge":
       return { account: "income.other", debitPence: 0, creditPence: netPence, gstTreatment: taking.gstTreatment ?? "standard", gstSide: "sale", memo: "Service charge" };
     default:
