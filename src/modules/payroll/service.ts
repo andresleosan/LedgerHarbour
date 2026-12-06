@@ -5,7 +5,7 @@ import { z } from "zod";
 import { formatPence, parsePounds } from "../accounting/money";
 import { assertPeriodOpen, type LedgerStore } from "../ledger/contract";
 import type { Capability } from "../permissions/capabilities";
-import { AuthorizationError, requireCapability } from "../permissions/authorize";
+import { AuthorizationError, can, requireCapability } from "../permissions/authorize";
 import { renderPdf, type PdfBlock } from "../pdf/render";
 import { decryptIdentifier, encryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
 import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
@@ -14,6 +14,7 @@ import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, Membership, UserId } from "../tenancy/types";
 import { calculatePay, ratioFromFraction, type CalcEmployee } from "./calculation";
 import { percentLabel } from "./format";
+import { employerReturnRows } from "./employer-return";
 import { buildPayRunPosting } from "./posting";
 import {
   PAYROLL_ERROR_CODES,
@@ -492,4 +493,15 @@ export async function payslipPdf(businessId: BusinessId, payRunId: string, emplo
   ];
   await audit(context, "payroll_payslip_prepared", run.id, { employeeId: employee.id });
   return renderPdf({ title: `Payslip ${run.period}`, blocks });
+}
+
+/**
+ * The rows of the employer return for `month`, for the people allowed to prepare it. Identifiers are shown in full
+ * only to a role that may read them, masked otherwise; every preparation is audited with the month and a count.
+ */
+export async function prepareEmployerReturn(businessId: BusinessId, month: string, actor: OnboardingActor, dependencies: PayrollDependencies = {}): Promise<Array<Record<string, string>>> {
+  const context = await authorize(businessId, actor, dependencies, "manage_payroll");
+  const rows = await employerReturnRows(context.businessId, month, { payroll: context.payroll, maskIdentifiers: !can(context.membership.role, "read_payroll_identifiers") });
+  await audit(context, "payroll_return_prepared", month, { rowCount: rows.length });
+  return rows;
 }
