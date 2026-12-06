@@ -1,1 +1,155 @@
-{}
+{
+  "nav": {
+    "ledger": "Books"
+  },
+  "groups": {
+    "income": "Income",
+    "cost_of_sales": "Cost of sales",
+    "expense": "Costs",
+    "asset": "What the business has",
+    "liability": "What it owes",
+    "equity": "Owner's money"
+  },
+  "errors": {
+    "signedOut": "You are signed out. Sign in again and retry.",
+    "noPermission": "You do not have permission to do this.",
+    "notFound": "We could not find that business or category. It may have changed; reload the page.",
+    "inactive": "This business is inactive, so nothing can be changed.",
+    "invalid": "Some of the details are not valid. Check them and try again.",
+    "conflict": "That conflicts with something already recorded. Check the details and try again.",
+    "periodLocked": "That date falls in a period that is closed, so nothing can be added to it. Reopen the period first if you need to.",
+    "generic": "Something went wrong. Please try again."
+  },
+  "books": {
+    "brand": "LedgerHarbour",
+    "eyebrow": "Books",
+    "title": "Your books",
+    "description": "See the balance of each category for any dates you choose, and fix the books by hand when you need to.",
+    "dates": {
+      "legend": "Dates shown",
+      "from": "From",
+      "to": "To",
+      "show": "Show balances",
+      "invalidRange": "Choose dates where the start is not after the end."
+    },
+    "balances": {
+      "title": "Balances by category",
+      "caption": "Balances by category from {from} to {to}",
+      "loading": "Loading balances...",
+      "loaded": "Balances updated.",
+      "empty": "Nothing has been recorded for these dates yet.",
+      "category": "Category",
+      "start": "At the start",
+      "moved": "Money moved",
+      "end": "At the end",
+      "loadError": "We could not load the balances."
+    },
+    "unmapped": {
+      "title": "These headings from your accounts template are not linked to a category yet",
+      "hint": "Link each heading to a category so your figures end up in the right place.",
+      "link": "Link headings to categories"
+    },
+    "common": {
+      "choose": "Choose a category",
+      "amount": "Amount (in pounds)",
+      "amountHint": "For example 120 or 45.50.",
+      "date": "Date",
+      "explanation": "Explanation",
+      "explanationHint": "Your explanation is kept with the entry, so you can see later why it was made.",
+      "amountInvalid": "Enter an amount in pounds above zero, with at most two decimals.",
+      "dateInvalid": "Choose a date.",
+      "explanationRequired": "Write a short explanation."
+    },
+    "move": {
+      "title": "Move an amount from one category to another",
+      "description": "Use this when something was put under the wrong category.",
+      "from": "Move from",
+      "to": "Move to",
+      "sameCategory": "Choose two different categories.",
+      "submit": "Move amount",
+      "saving": "Saving...",
+      "success": "Done. The amount was moved."
+    },
+    "offBank": {
+      "title": "Record something that is not in the bank",
+      "description": "For a cost or an income that did not go through any of your bank or cash accounts.",
+      "category": "Category",
+      "kind": "What is it?",
+      "cost": "A cost",
+      "income": "Income",
+      "submit": "Record it",
+      "saving": "Saving...",
+      "success": "Done. It was recorded."
+    },
+    "lock": {
+      "title": "Close a period",
+      "description": "Once a period is closed, nothing can be added to it.",
+      "from": "From",
+      "to": "To",
+      "kind": "What kind of period?",
+      "kinds": {
+        "month": "Month",
+        "gst_period": "GST period",
+        "year": "Year"
+      },
+      "reason": "Reason",
+      "reasonRequired": "Write a short reason.",
+      "submit": "Close period",
+      "saving": "Saving...",
+      "success": "Done. That period is now closed."
+    },
+    "unlock": {
+      "title": "Reopen a closed period",
+      "description": "Only the owner of the business can do this. The reason is kept.",
+      "submit": "Reopen period",
+      "confirm": "Reopen this period? Entries will be possible in it again.",
+      "saving": "Saving...",
+      "success": "Done. That period is open again.",
+      "forbidden": "Only the owner of the business can reopen a period."
+    }
+  },
+  "chart": {
+    "brand": "LedgerHarbour",
+    "eyebrow": "Settings",
+    "title": "Your categories",
+    "description": "The categories your books use, and how the headings of your accounts template connect to them.",
+    "back": "Your books",
+    "loading": "Loading categories...",
+    "loadError": "We could not load your categories.",
+    "headings": {
+      "title": "Template headings",
+      "description": "Choose the category each heading of your accounts template belongs to.",
+      "empty": "There are no headings to link yet.",
+      "label": "Category for {heading}",
+      "notLinked": "Not linked yet",
+      "linked": "Linked",
+      "none": "Not linked",
+      "saved": "Saved: {heading} is now linked.",
+      "cleared": "Saved: {heading} is no longer linked."
+    },
+    "list": {
+      "title": "Categories",
+      "own": "Your own",
+      "standard": "Standard",
+      "inactive": "Not in use",
+      "rename": "Rename",
+      "renameLabel": "New name for {name}",
+      "save": "Save",
+      "cancel": "Cancel",
+      "renamed": "Saved: renamed to {name}."
+    },
+    "add": {
+      "title": "Add your own category",
+      "description": "It goes under an existing category and takes that category's type and place in your accounts.",
+      "name": "Name",
+      "parent": "Goes under",
+      "submit": "Add category",
+      "saving": "Saving...",
+      "added": "Added: {name}.",
+      "nameRequired": "Write a name for the category."
+    },
+    "errors": {
+      "nameTaken": "Another category already has that name. Choose a different one."
+    }
+  }
+}

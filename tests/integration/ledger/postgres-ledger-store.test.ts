@@ -38,7 +38,7 @@ describeLedgerStoreContract("postgres", async () => {
 
 describe("PostgreSQL ledger store", () => {
   it("creates the standard and bank accounts it posts to, and refuses an unknown one", async () => {
-    const { db, execute, businessId: BUSINESS, actorId: ACTOR } = await postgresFixture();
+    const { db, execute, businessId: BUSINESS } = await postgresFixture();
     {
       const store = createPostgresLedgerStore(db);
       await execute(`
