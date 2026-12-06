@@ -1,4 +1,80 @@
-import { emptyRegistration, type Registration } from "../registry/contract";
+import { emptyRegistration, type CloseCheck, type InboxItem, type InboxSource, type Registration } from "../registry/contract";
+import type { BusinessId } from "../tenancy/types";
+import { periodsEndingIn } from "./checks";
+import { resolveGstDependencies, type GstDependencies } from "./deps";
+import { annualAccountingDates, gstPeriodContaining, gstReturnDueDate, type GstPeriod } from "./periods";
 
-/** Created empty by Task 0; edited only by the task that owns this folder. */
-export const registration: Registration = emptyRegistration();
+/** A period is filed when its last day is locked: filing locks the GST period in the ledger. */
+export function createGstPeriodsFiledCheck(overrides: Partial<GstDependencies> = {}): CloseCheck {
+  return {
+    key: "gst_periods_filed",
+    async run(businessId, range) {
+      const { ledger, profiles } = await resolveGstDependencies(overrides, ["ledger", "profiles"]);
+      const profile = await profiles.profileAt(businessId, range.to);
+      if (!profile.gst.registered) return { status: "not_applicable", detail: "The business is not registered for GST." };
+      const candidates = profile.gst.scheme === "annual" ? [range] : periodsEndingIn(range, profile.gst.frequency);
+      const registered: GstPeriod[] = [];
+      for (const period of candidates) if ((await profiles.profileAt(businessId, period.to)).gst.registered) registered.push(period);
+      if (registered.length === 0) return { status: "not_applicable", detail: "No GST return falls in this range." };
+      const unfiled: GstPeriod[] = [];
+      for (const period of registered) if (!(await ledger.isLocked(businessId, period.to))) unfiled.push(period);
+      if (unfiled.length === 0) return { status: "done", detail: "Every GST return in this range is filed." };
+      return { status: "open", detail: `GST returns not filed: ${unfiled.map((period) => `${period.from} to ${period.to}`).join(", ")}.` };
+    },
+  };
+}
+
+const DAY_MS = 86_400_000;
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+const urgencyFor = (dueDate: string, today: string): 1 | 2 | 3 => (dueDate < today ? 3 : daysBetween(today, dueDate) <= 14 ? 2 : 1);
+
+/** Returns to review, and corrections waiting on Revenue Jersey. `today` is injectable for tests. */
+export function createGstInboxSource(overrides: Partial<GstDependencies> = {}, today: () => string = () => new Date().toISOString().slice(0, 10)): InboxSource {
+  return {
+    async list(businessId: BusinessId) {
+      const { ledger, profiles, repository } = await resolveGstDependencies(overrides, ["ledger", "profiles", "repository"]);
+      const now = today();
+      const profile = await profiles.profileAt(businessId, now);
+      if (!profile.gst.registered) return [];
+      const items: InboxItem[] = [];
+      const href = (period: GstPeriod) => `/business/${businessId}/gst?from=${period.from}&to=${period.to}`;
+
+      if (profile.gst.scheme === "annual") {
+        const year = Number(now.slice(0, 4));
+        const last: GstPeriod = { from: `${year - 1}-01-01`, to: `${year - 1}-12-31` };
+        const dates = await annualAccountingDates(last);
+        if (!(await ledger.isLocked(businessId, last.to))) {
+          items.push({ id: `gst-return-${last.to}`, kind: "gst_return", title: `GST annual return for ${last.from} to ${last.to}`, why: `It is due on ${dates.returnDue}.`, ifSkipped: "A late GST return can cost a penalty.", href: href(last), urgency: urgencyFor(dates.returnDue, now), dueDate: dates.returnDue });
+        }
+        const current = await annualAccountingDates({ from: `${year}-01-01`, to: `${year}-12-31` });
+        if (current.interimPaymentDue >= now) {
+          items.push({ id: `gst-interim-${current.interimPaymentDue}`, kind: "gst_interim_payment", title: "GST interim payment", why: `The interim payment is due on ${current.interimPaymentDue}.`, ifSkipped: "A late GST payment can cost a penalty.", href: `/business/${businessId}/gst`, urgency: urgencyFor(current.interimPaymentDue, now), dueDate: current.interimPaymentDue });
+        }
+      } else {
+        // The two most recent periods that have ended and are not filed.
+        let cursor = gstPeriodContaining(now, profile.gst.frequency);
+        for (let step = 0; step < 4 && items.length < 2; step += 1) {
+          const previousEnd = new Date(Date.parse(`${cursor.from}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+          cursor = gstPeriodContaining(previousEnd, profile.gst.frequency);
+          if (!(await profiles.profileAt(businessId, cursor.to)).gst.registered) break;
+          if (await ledger.isLocked(businessId, cursor.to)) continue;
+          const due = await gstReturnDueDate(cursor.to);
+          items.push({ id: `gst-return-${cursor.to}`, kind: "gst_return", title: `GST return for ${cursor.from} to ${cursor.to}`, why: `It is due on ${due}.`, ifSkipped: "A late GST return can cost a penalty.", href: href(cursor), urgency: urgencyFor(due, now), dueDate: due });
+        }
+      }
+
+      for (const adjustment of await repository.list(businessId, { route: "revenue_jersey" })) {
+        if (adjustment.reportedOn) continue;
+        items.push({ id: `gst-disclosure-${adjustment.id}`, kind: "gst_disclosure", title: "A GST correction is waiting for Revenue Jersey", why: `${adjustment.description} (${adjustment.originalPeriodFrom} to ${adjustment.originalPeriodTo}).`, ifSkipped: "The error stays in the filed return.", href: `/business/${businessId}/gst`, urgency: 2, dueDate: null });
+      }
+      return items;
+    },
+  };
+}
+
+export const registration: Registration = {
+  ...emptyRegistration(),
+  closeChecks: [createGstPeriodsFiledCheck()],
+  inboxSources: [createGstInboxSource()],
+  navItems: [{ key: "gst", href: "/gst", labelKey: "gst.nav.gst", icon: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", order: 60, mobile: false, visible: (profile) => profile.gst.registered }],
+};
