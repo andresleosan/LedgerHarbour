@@ -15,6 +15,7 @@ try {
     moneyMovements,
     invoiceCodings,
     invoicePayments,
+    ...selfService
   } = await applyAllMigrations(config);
   console.log(`${initial.applied ? "Applied" : "Already applied"}: ${initial.version}`);
   console.log(`${platform.applied ? "Applied" : "Already applied"}: ${platform.version}`);
@@ -28,6 +29,7 @@ try {
   console.log(`${moneyMovements.applied ? "Applied" : "Already applied"}: ${moneyMovements.version}`);
   console.log(`${invoiceCodings.applied ? "Applied" : "Already applied"}: ${invoiceCodings.version}`);
   console.log(`${invoicePayments.applied ? "Applied" : "Already applied"}: ${invoicePayments.version}`);
+  for (const migration of Object.values(selfService)) console.log(`${migration.applied ? "Applied" : "Already applied"}: ${migration.version}`);
 } catch (error) {
   console.error(error instanceof Error ? error.message : "Migration failed");
   process.exitCode = 1;
