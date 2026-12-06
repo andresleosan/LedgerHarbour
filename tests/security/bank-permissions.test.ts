@@ -149,9 +149,7 @@ describe("bank routes permission matrix", () => {
     // A's own business, B's ids.
     for (const call of calls(a.businessId, b).filter((candidate) => candidate.byId)) {
       const response = await call.run();
-      // Allocations are read by business and line, so another business's line is an empty list, not a leak.
-      if (call.name === "allocations GET") expect([response.status, await response.json()]).toEqual([200, []]);
-      else expect({ name: call.name, status: response.status }).toEqual({ name: call.name, status: 404 });
+      expect({ name: call.name, status: response.status }).toEqual({ name: call.name, status: 404 });
     }
     // B's ids through A's own movement and B's loan.
     const loanOfB = await repaymentsPost(send("POST", { movementId: a.feeId, loanId: b.loanId, capitalPence: 250, interestPence: 0 }), params({ businessId: a.businessId }));

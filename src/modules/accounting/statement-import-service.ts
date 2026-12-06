@@ -353,8 +353,7 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
       };
     }));
     await emit({ kind: "statement_imported", businessId: context.businessId, accountId: result.accountId, statementPeriodId: result.statementPeriodId }, context.actorId, { tenancy: context.tenancy });
-    const { accountId: _accountId, ...rest } = result;
-    return rest;
+    return { imported: result.imported, counts: result.counts, rejected: result.rejected, statementPeriodId: result.statementPeriodId, fileAlreadyImported: result.fileAlreadyImported, codedByRules: result.codedByRules };
   });
 }
 

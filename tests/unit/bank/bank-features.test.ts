@@ -4,6 +4,7 @@ import { createTestDatabase } from "../../../src/db/test-database";
 import { createMovement, listMovements } from "../../../src/modules/accounting/money-service";
 import { importStatement, listUncodedStatementMovements } from "../../../src/modules/accounting/statement-import-service";
 import { createAllocationWriter } from "../../../src/modules/bank/allocations";
+import { confirmSuggestions } from "../../../src/modules/bank/confirm";
 import { createBankCloseChecks, createBankInboxSource } from "../../../src/modules/bank/checks";
 import { countCash } from "../../../src/modules/bank/cash";
 import { createLoan, createLoanSource, listLoans, loanSplitOf, recordLoanRepayment } from "../../../src/modules/bank/loans";
@@ -70,6 +71,22 @@ describe.each<BankMode>(["memory", "postgres"])("bank features (%s)", (mode) => 
       expect(both.map((entry) => entry.itemId).sort()).toEqual(["a", "b"]);
       expect(both.every((entry) => entry.type === "match" && entry.confidence < 0.9)).toBe(true);
       expect(await w.bank.listAllocations(w.businessId)).toEqual([]);
+    });
+
+    it("applies only what the owner confirms: a heading for one line, an invoice for another, and a refusal does not stop the rest", async () => {
+      const w = await world();
+      const fuel = await importLine(w, "2026-03-02", "Island Fuel stop", "-40.00");
+      const timber = await importLine(w, "2026-03-15", "Harbour Timber Ltd card payment", "-105.00");
+      const source = fakeSource("purchase_invoice", [invoice("a", -10500)]);
+      const results = await confirmSuggestions(w.businessId, [
+        { movementId: fuel.id, heading: w.fuelId },
+        { movementId: timber.id, source: "purchase_invoice", itemId: "a" },
+        { movementId: timber.id, source: "purchase_invoice", itemId: "missing" },
+      ], w.identity, { ...w.dependencies, sources: () => [source] });
+      expect(results.map((entry) => [entry.ok, entry.code])).toEqual([[true, undefined], [true, undefined], [false, "ITEM_NOT_FOUND"]]);
+      expect(source.settledCalls).toEqual([{ itemId: "a", allocatedPence: 10500, date: "2026-03-15" }]);
+      const stored = (await listMovements(w.businessId, { yearId: w.yearId }, w.identity, w.dependencies)).find((movement) => movement.id === fuel.id)!;
+      expect(stored.headingId).toBe(w.fuelId);
     });
 
     it("suggests a rule's heading and the heading last used for the same description", async () => {

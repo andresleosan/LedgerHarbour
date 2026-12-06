@@ -8,7 +8,10 @@ import { suggestForMovement, type Suggestion } from "./suggestions";
 /** Allocations of one line, for a signed-in reader of the business. */
 export async function listMovementAllocations(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: BankDependencies = {}): Promise<Allocation[]> {
   const context = await authorizeBank(businessId, actor, dependencies, "read_finance");
-  return guarded(() => createAllocationReader(context.bank, context.money).forMovement(context.businessId, movementId));
+  return guarded(async () => {
+    if (!(typeof movementId === "string" && (await context.money.findMovement(movementId, context.businessId)))) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
+    return createAllocationReader(context.bank, context.money).forMovement(context.businessId, movementId);
+  });
 }
 
 /** Splits one line across open items (invoices, takings, loans...). Sign follows the line; amounts here are magnitudes or signed pence. */
