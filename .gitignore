@@ -10,7 +10,7 @@ private-storage/
 test-results/
 playwright-report/
 qa/reports/
-coverage/
+/coverage/
 *.tsbuildinfo
 .superpowers/
 .playwright-mcp/
