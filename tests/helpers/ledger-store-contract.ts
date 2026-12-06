@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { LedgerError, type JournalLineInput, type LedgerStore, type PostingInput } from "../../src/modules/ledger/contract";
 import type { BusinessId, UserId } from "../../src/modules/tenancy/types";
 
+/**
+ * The contract every ledger store must meet, run against the memory store and, from Task 2, the PostgreSQL one.
+ * It posts to `expense.motor`, `gst_control` and `trade_creditors`; `journal_lines.account_key` references
+ * `accounts.key` in PostgreSQL, so that fixture must create those accounts (and any `bank:<id>` key) first.
+ */
 export interface LedgerStoreFixture {
   store: LedgerStore;
   businessId: BusinessId;

@@ -8,6 +8,8 @@ export function createNextConfig(nodeEnv: string | undefined = process.env.NODE_
       ? { allowedDevOrigins: [PLAYWRIGHT_DEV_ORIGIN] }
       : {}),
     ...(process.env.LEDGERHARBOUR_STANDALONE === "1" && { output: "standalone" }),
+    // pdfkit reads its font files from disk at load time, so it must not be bundled.
+    serverExternalPackages: ["pdfkit"],
     experimental: {
       middlewareClientMaxBodySize: 12 * 1024 * 1024,
     },

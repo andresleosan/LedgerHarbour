@@ -8,6 +8,7 @@ import { signOutFirebaseUser, type FirebaseClientConfig } from "@/modules/auth/f
 import type { BusinessSummary } from "@/modules/tenancy/portfolio-service";
 import BusinessSwitcher from "@/ui/BusinessSwitcher";
 import LanguageSwitcher from "@/ui/LanguageSwitcher";
+import type { ShellNavItem } from "@/modules/registry/shell-nav";
 
 const businessLinks = [
   { key: "upload", path: "/upload" },
@@ -38,8 +39,9 @@ const icons = {
   settings: "M4 7h10M18 7h2M4 17h4M12 17h8M16 5v4M10 15v4",
 } as const;
 
-function NavIcon({ name }: { name: keyof typeof icons }) {
-  return <svg className="shell-nav-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d={icons[name]} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+function NavIcon({ name }: { name: string }) {
+  const path = name in icons ? icons[name as keyof typeof icons] : name;
+  return <svg className="shell-nav-icon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false"><path d={path} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
 interface AppShellProps {
@@ -50,9 +52,11 @@ interface AppShellProps {
   platformAdmin?: boolean;
   firebaseConfig?: FirebaseClientConfig;
   signOutAction: () => Promise<never>;
+  /** Registered navigation per business, filtered by that business's profile on the server. */
+  extraNav?: Record<string, readonly ShellNavItem[]>;
 }
 
-export default function AppShell({ children, identity, businesses, locale, platformAdmin = false, firebaseConfig, signOutAction }: AppShellProps) {
+export default function AppShell({ children, identity, businesses, locale, platformAdmin = false, firebaseConfig, signOutAction, extraNav = {} }: AppShellProps) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeLocale = searchParams.get("locale") === "es" ? "es" : locale;
@@ -272,7 +276,7 @@ export default function AppShell({ children, identity, businesses, locale, platf
          .danger-action { border-color: #bb584b; }
          @media (max-width: 900px) { .shell-body { grid-template-columns: 200px minmax(0, 1fr); gap: 18px; } }
          @media (max-width: 900px) { .currency-create { grid-template-columns: 1fr 1fr; } .currency-create input:first-of-type { grid-column: span 2; } }
-          @media (max-width: 650px) { .shell-header, .shell-body { width: min(100% - 28px, 1240px); } .shell-header { gap: 12px; } .shell-brand-logo { width: 116px; height: 77px; } .shell-user span { display: none; } .shell-body { display: flex; flex-direction: column; align-items: stretch; gap: 18px; padding-bottom: calc(96px + env(safe-area-inset-bottom)); } .shell-aside { display: contents; max-height: none; } .business-switcher { order: 2; } .shell-content { order: 1; width: 100%; } .shell-nav { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid #d2e0da; border-radius: 0; box-shadow: 0 -8px 24px rgba(23,49,59,.08); } .shell-nav a { flex-direction: column; justify-content: center; gap: 3px; min-height: 54px; padding: 4px 2px; font-size: .6rem; letter-spacing: -.02em; line-height: 1.15; text-align: center; overflow-wrap: anywhere; } .shell-nav .shell-nav-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; } .shell-nav .shell-nav-short { display: inline; } .shell-nav a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--lh-teal); } .shell-nav-disabled, .shell-nav:has(a[href*="/business/"]) .shell-nav-portfolio { display: none; } .settings-nav a { min-height: 36px; padding: 0 10px; } .page-shell { width: 100%; } .invoice-hero { display: block; } .invoice-settings { margin-top: 18px; } .review-grid { grid-template-columns: 1fr; } .review-preview { min-height: auto; } .request-row, .settings-item { align-items: stretch; flex-direction: column; } .page-actions { width: 100%; } .page-actions button { flex: 1 1 100%; } .settings-create, .currency-create { grid-template-columns: 1fr; } .currency-create input:first-of-type { grid-column: auto; } .upload-drop { padding: 18px; } }
+          @media (max-width: 650px) { .shell-header, .shell-body { width: min(100% - 28px, 1240px); } .shell-header { gap: 12px; } .shell-brand-logo { width: 116px; height: 77px; } .shell-user span { display: none; } .shell-body { display: flex; flex-direction: column; align-items: stretch; gap: 18px; padding-bottom: calc(96px + env(safe-area-inset-bottom)); } .shell-aside { display: contents; max-height: none; } .business-switcher { order: 2; } .shell-content { order: 1; width: 100%; } .shell-nav { position: fixed; z-index: 20; left: 0; right: 0; bottom: 0; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0; padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid #d2e0da; border-radius: 0; box-shadow: 0 -8px 24px rgba(23,49,59,.08); } .shell-nav a { flex-direction: column; justify-content: center; gap: 3px; min-height: 54px; padding: 4px 2px; font-size: .6rem; letter-spacing: -.02em; line-height: 1.15; text-align: center; overflow-wrap: anywhere; } .shell-nav .shell-nav-long { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; } .shell-nav .shell-nav-short { display: inline; } .shell-nav a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--lh-teal); } .shell-nav-disabled, .shell-nav:has(a[href*="/business/"]) .shell-nav-portfolio, .shell-nav .shell-nav-desktop-only { display: none; } .settings-nav a { min-height: 36px; padding: 0 10px; } .page-shell { width: 100%; } .invoice-hero { display: block; } .invoice-settings { margin-top: 18px; } .review-grid { grid-template-columns: 1fr; } .review-preview { min-height: auto; } .request-row, .settings-item { align-items: stretch; flex-direction: column; } .page-actions { width: 100%; } .page-actions button { flex: 1 1 100%; } .settings-create, .currency-create { grid-template-columns: 1fr; } .currency-create input:first-of-type { grid-column: auto; } .upload-drop { padding: 18px; } }
          .year-actions a { display: inline-flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; }
          .year-sheets { margin-top: 14px; }
          .year-counts { margin-top: 14px; }
@@ -296,6 +300,9 @@ export default function AppShell({ children, identity, businesses, locale, platf
              {businessLinks.map(({ key, path }) => activeBusiness
                ? <a key={key} href={hrefFor(`/business/${activeBusiness.id}${path}`)} aria-current={isCurrent(path) ? "page" : undefined}><NavIcon name={key} />{copy[key]}</a>
                : <span key={key} className="shell-nav-disabled"><NavIcon name={key} />{copy[key]}</span>)}
+             {activeBusiness && (extraNav[activeBusiness.id] ?? []).map((item) => (
+               <a key={item.key} className={item.mobile ? undefined : "shell-nav-desktop-only"} href={hrefFor(`/business/${activeBusiness.id}${item.href}`)} aria-current={isCurrent(item.href) ? "page" : undefined}><NavIcon name={item.icon} />{item.label[activeLocale]}</a>
+             ))}
            </nav>
          </aside>
          <div className="shell-content">

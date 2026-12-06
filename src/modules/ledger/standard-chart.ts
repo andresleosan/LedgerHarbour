@@ -61,7 +61,9 @@ interface Spec {
 /**
  * Fields 6 to 19 of the self-employment section on the gov.je help page
  * (https://www.gov.je/TaxesMoney/IncomeTax/Individuals/YourTaxReturn/HelpGuides/Pages/SelfEmploymentTaxFormHelp.aspx),
- * read on 2026-12-06. Boxes 1 to 5 are income and stock, 25 is goods for own use.
+ * read on 2026-12-06 (labels 9 to 19 quoted per box). The page groups boxes 2 to 5 (materials and goods sold) and
+ * 6 to 8 (motor expenses) under one heading each, so the split inside those groups follows the paper form's order
+ * and is not stated per box online. Box 1 is income, 25 is goods for own use.
  */
 const SPECS: Spec[] = [
   { key: SYSTEM.sales, name: "Sales", type: "income", reportLine: "income.turnover", field: 1, gst: "standard" },

@@ -73,8 +73,11 @@ export interface InboxSource {
 }
 export interface NavItem {
   key: string;
+  /** Path after `/business/<id>`, for example `/calendar`. */
   href: string;
+  /** A dotted key into the messages, for example `profile.nav.calendar`; both locales must define it. */
   labelKey: string;
+  /** A known shell icon name, or SVG path data (the `d` of a 24 by 24 icon). */
   icon: string;
   order: number;
   mobile: boolean;
