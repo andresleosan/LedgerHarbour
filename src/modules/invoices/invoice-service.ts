@@ -30,6 +30,11 @@ import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit } from "../registry/contract";
 import { resolveInvoiceCodingRepository, supplierKey, type InvoiceCodingLine, type InvoiceCodingRepository } from "./invoice-coding-repository";
 import { invoiceNarrative, shareDebit } from "./payment-shares";
+import type { GstTreatment } from "../gst/contract";
+import { createDefaultProfileReader, type ProfileReader } from "../profile/contract";
+import { settleLines } from "../purchases/lines";
+import { codingsFromLines, fillCodingGst, reviewReasons, type ReviewReason } from "../purchases/purchase-gst";
+import { normalizeContactName, newContactId, survivingContact, type Contact, type PurchaseLine, type PurchasesRepository } from "../purchases/repository";
 
 export const INVOICE_ERROR_CODES = {
   INVOICE_NOT_FOUND: "INVOICE_NOT_FOUND",
@@ -54,6 +59,10 @@ export const INVOICE_ERROR_CODES = {
   MONEY_ACCOUNT_NOT_FOUND: "MONEY_ACCOUNT_NOT_FOUND",
   MONEY_ACCOUNT_INACTIVE: "MONEY_ACCOUNT_INACTIVE",
   FINANCIAL_YEAR_CLOSED: "FINANCIAL_YEAR_CLOSED",
+  LINES_TOTAL_MISMATCH: "LINES_TOTAL_MISMATCH",
+  GST_TREATMENT_REQUIRED: "GST_TREATMENT_REQUIRED",
+  INPUT_GST_EVIDENCE_MISSING: "INPUT_GST_EVIDENCE_MISSING",
+  INVALID_GST_TREATMENT: "INVALID_GST_TREATMENT",
 } as const;
 
 export type InvoiceErrorCode = (typeof INVOICE_ERROR_CODES)[keyof typeof INVOICE_ERROR_CODES];
@@ -81,6 +90,10 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
   MONEY_ACCOUNT_NOT_FOUND: "That account was not found.",
   MONEY_ACCOUNT_INACTIVE: "That account is no longer in use.",
   FINANCIAL_YEAR_CLOSED: "That financial year is closed, so its movements cannot change.",
+  LINES_TOTAL_MISMATCH: "The invoice lines do not add up to the invoice total. Correct the lines or the total first.",
+  GST_TREATMENT_REQUIRED: "Choose how GST applies to each code before approving the invoice.",
+  INPUT_GST_EVIDENCE_MISSING: "To claim the GST, the document needs the supplier's GST number. Add it, or mark the supplier as not registered for GST.",
+  INVALID_GST_TREATMENT: "The GST treatment or amount is not valid.",
 };
 
 const conflictCodes = new Set<InvoiceErrorCode>([
@@ -92,6 +105,9 @@ const conflictCodes = new Set<InvoiceErrorCode>([
   INVOICE_ERROR_CODES.MOVEMENT_OUTSIDE_OPEN_YEAR,
   INVOICE_ERROR_CODES.MONEY_ACCOUNT_INACTIVE,
   INVOICE_ERROR_CODES.FINANCIAL_YEAR_CLOSED,
+  INVOICE_ERROR_CODES.LINES_TOTAL_MISMATCH,
+  INVOICE_ERROR_CODES.GST_TREATMENT_REQUIRED,
+  INVOICE_ERROR_CODES.INPUT_GST_EVIDENCE_MISSING,
 ]);
 
 /** HTTP status of an invoice error, shared by the invoice routes. */
@@ -132,6 +148,10 @@ export interface Invoice extends InvoiceDraft {
   paidOn?: string | null;
   amountDebited?: string | null;
   voidedAt?: string | null;
+  /** The supplier as a contact (CON-1); read through `survivingContact` because contacts can be merged. */
+  contactId?: string | null;
+  /** The supplier's own GST number as printed on the document (AUT-1). */
+  supplierGstNumber?: string | null;
 }
 
 export interface InvoiceRepository {
@@ -269,6 +289,10 @@ export interface InvoiceDependencies {
   money?: MoneyRepository;
   /** The ledger whose period locks guard payment movements; the runtime ledger when absent. */
   ledger?: LedgerStore;
+  /** Contacts and invoice lines. When absent, the runtime's own store is used if these invoices are the runtime's. */
+  purchases?: PurchasesRepository;
+  /** Decides GST on each invoice date; the runtime's reader (the default profile until set up) when absent. */
+  profileReader?: ProfileReader;
 }
 
 function dependencies(input: InvoiceDependencies = {}) {
@@ -283,6 +307,20 @@ function dependencies(input: InvoiceDependencies = {}) {
     money: input.money ?? resolveDefaultMoneyRepository(),
     ledger: input.ledger ?? resolveDefaultLedgerStore(),
   };
+}
+
+const GST_TREATMENT_VALUES: readonly GstTreatment[] = ["standard", "zero_rated", "exempt", "outside_scope", "import_goods", "reverse_charge_services", "ise_supply", "unregistered_supplier"];
+
+/**
+ * The contact and line store that belongs with these invoices: the one given, else the runtime's when the
+ * invoices are the runtime's (so a PostgreSQL invoice never points at a contact that lives in memory), else none.
+ */
+export async function resolvePurchases(input: InvoiceDependencies): Promise<{ purchases: PurchasesRepository | null; profileReader: ProfileReader }> {
+  if (input.purchases) return { purchases: input.purchases, profileReader: input.profileReader ?? createDefaultProfileReader() };
+  const { getPersistenceContext } = await import("../persistence/repository-factory");
+  const context = getPersistenceContext();
+  const runtime = !input.invoices || input.invoices === context.invoiceRepository;
+  return { purchases: runtime ? context.purchasesRepository : null, profileReader: input.profileReader ?? (runtime ? context.profileReader : createDefaultProfileReader()) };
 }
 
 function mapBoundaryError(error: unknown): InvoiceError {
@@ -328,7 +366,7 @@ function validForApproval(invoice: Invoice): boolean {
 }
 
 export type { InvoiceCodingLine } from "./invoice-coding-repository";
-export type InvoiceCodingInput = readonly { headingId: string; amount: string }[];
+export type InvoiceCodingInput = readonly { headingId: string; amount: string; gstTreatment?: GstTreatment; gstAmount?: string; isAsset?: boolean }[];
 export const MAX_CODING_LINES = 20;
 
 function penceOf(amount: string | null): number | null {
@@ -355,7 +393,18 @@ function normalizeCoding(input: InvoiceCodingInput): InvoiceCodingLine[] {
     if (pence === null || !Number.isSafeInteger(pence) || pence <= 0) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_CODING);
     if (seen.has(line.headingId)) throw new InvoiceError(INVOICE_ERROR_CODES.CODING_DUPLICATE_HEADING);
     seen.add(line.headingId);
-    return { headingId: line.headingId, amount: formatPence(pence) };
+    const gstAmount = line.gstAmount === undefined ? undefined : penceOf(line.gstAmount);
+    if ((line.gstTreatment !== undefined && !GST_TREATMENT_VALUES.includes(line.gstTreatment)) ||
+      (gstAmount !== undefined && (gstAmount === null || !Number.isSafeInteger(gstAmount) || gstAmount < 0 || gstAmount > pence))) {
+      throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_GST_TREATMENT);
+    }
+    return {
+      headingId: line.headingId,
+      amount: formatPence(pence),
+      ...(line.gstTreatment === undefined ? {} : { gstTreatment: line.gstTreatment }),
+      ...(gstAmount === undefined || gstAmount === null ? {} : { gstAmount: formatPence(gstAmount) }),
+      ...(line.isAsset ? { isAsset: true } : {}),
+    };
   });
 }
 
@@ -371,7 +420,15 @@ async function requireUsableHeadings(headings: HeadingRepository, businessId: Bu
  * The lines to store with a draft save, or null to keep the stored ones. A single stored line follows
  * a new total; several stored lines must still add up to it.
  */
-async function codingForSave(current: Invoice, updated: Invoice, coding: InvoiceCodingInput | undefined, resolved: ReturnType<typeof dependencies>): Promise<InvoiceCodingLine[] | null> {
+async function codingForSave(current: Invoice, updated: Invoice, coding: InvoiceCodingInput | undefined, resolved: ReturnType<typeof dependencies>, input: InvoiceDependencies): Promise<InvoiceCodingLine[] | null> {
+  const lines = await codingLinesForSave(current, updated, coding, resolved);
+  if (lines === null || !lines.some((line) => line.gstTreatment !== undefined)) return lines;
+  const { profileReader } = await resolvePurchases(input);
+  const profile = await profileReader.profileAt(current.businessId, updated.invoiceDate ?? new Date().toISOString().slice(0, 10));
+  return fillCodingGst(lines, { profile, date: updated.invoiceDate, taxAmount: updated.taxAmount });
+}
+
+async function codingLinesForSave(current: Invoice, updated: Invoice, coding: InvoiceCodingInput | undefined, resolved: ReturnType<typeof dependencies>): Promise<InvoiceCodingLine[] | null> {
   if (coding !== undefined) {
     const lines = normalizeCoding(coding);
     await requireUsableHeadings(resolved.headings, current.businessId, lines);
@@ -383,7 +440,8 @@ async function codingForSave(current: Invoice, updated: Invoice, coding: Invoice
   if (stored.length === 0 || codingCoversTotal(stored, updated.total)) return null;
   const totalPence = penceOf(updated.total)!;
   if (stored.length > 1 || !Number.isSafeInteger(totalPence) || totalPence <= 0) throw new InvoiceError(INVOICE_ERROR_CODES.CODING_TOTAL_MISMATCH);
-  return [{ headingId: stored[0].headingId, amount: formatPence(totalPence) }];
+  // The GST amount belonged to the old total; it is worked out again from the new one.
+  return [{ ...stored[0], gstAmount: undefined, amount: formatPence(totalPence) }];
 }
 
 async function requireApprovableCoding(invoice: Invoice, codings: InvoiceCodingRepository): Promise<void> {
@@ -391,6 +449,12 @@ async function requireApprovableCoding(invoice: Invoice, codings: InvoiceCodingR
     throw new InvoiceError(INVOICE_ERROR_CODES.CODING_REQUIRED);
   }
 }
+
+const reasonErrors: Record<ReviewReason, InvoiceErrorCode> = {
+  lines_total_mismatch: INVOICE_ERROR_CODES.LINES_TOTAL_MISMATCH,
+  gst_treatment_missing: INVOICE_ERROR_CODES.GST_TREATMENT_REQUIRED,
+  supplier_gst_number_missing: INVOICE_ERROR_CODES.INPUT_GST_EVIDENCE_MISSING,
+};
 
 type ApprovalTransaction = (tenancyRepository: OnboardingRepository) => Promise<Invoice>;
 
@@ -413,7 +477,72 @@ export async function createInvoiceFromOcr(
   const existing = await resolved.invoices.findByDocumentId(documentId);
   if (existing) return existing;
   const now = new Date().toISOString();
-  return resolved.invoices.create({ ...draft, id: randomUUID() as InvoiceId, businessId, documentId, createdAt: now, updatedAt: now });
+  const { purchases, profileReader } = await resolvePurchases(input);
+  const base: Invoice = { ...draft, id: randomUUID() as InvoiceId, businessId, documentId, createdAt: now, updatedAt: now };
+  if (!purchases) return resolved.invoices.create(base);
+
+  // Contact, lines and supplier memory (AUT-1, AUT-2, CON-1). The owner still approves everything.
+  const contact = await contactForSupplier(purchases, businessId, draft.supplier, result.supplierGstNumber?.value ?? null, now);
+  const supplierGstNumber = result.supplierGstNumber?.value?.trim() || contact?.gstNumber || null;
+  const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total });
+  const lines: PurchaseLine[] = check.status === "no_lines" ? [] : check.lines;
+  let coding: InvoiceCodingLine[] = [];
+  const headingUsable = contact?.defaultHeadingId ? await resolved.headings.findById(contact.defaultHeadingId, businessId) : null;
+  if (contact?.defaultHeadingId && headingUsable?.isActive && headingUsable.blockedReason === null && draft.total !== null && check.status !== "mismatch") {
+    const defaults = { headingId: contact.defaultHeadingId, gstTreatment: contact.defaultGstTreatment ?? undefined };
+    const coded = lines.length > 0 ? codingsFromLines(lines, defaults) : [{ headingId: defaults.headingId, amount: draft.total, ...(defaults.gstTreatment ? { gstTreatment: defaults.gstTreatment } : {}) }];
+    const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
+    coding = await fillCodingGst(coded, { profile, date: draft.invoiceDate, taxAmount: draft.taxAmount });
+    if (!codingCoversTotal(coding, draft.total)) coding = [];
+  }
+  const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
+  const reasons = await reviewReasons({ invoice: { total: draft.total, invoiceDate: draft.invoiceDate, supplierGstNumber }, lines, codings: coding, profile });
+  // Lines that do not add up to the document stop approval; a missing GST number or treatment only when GST is claimed.
+  const stop = check.status === "mismatch" || reasons.includes("supplier_gst_number_missing");
+  const invoice: Invoice = {
+    ...base,
+    reviewState: stop ? "needs_review" : draft.reviewState,
+    ...(contact ? { contactId: contact.id } : {}),
+    ...(supplierGstNumber ? { supplierGstNumber } : {}),
+  };
+  return resolved.invoices.transaction(async () => {
+    const created = await resolved.invoices.create(invoice);
+    if (lines.length > 0) await purchases.replaceInvoiceLines(businessId, created.id, lines, now);
+    if (coding.length > 0) await resolved.codings.replace(businessId, created.id, coding, now);
+    return created;
+  });
+}
+
+/** The contact for a supplier name, created on its first document (CON-1); a merged spelling finds the survivor. */
+async function contactForSupplier(purchases: PurchasesRepository, businessId: BusinessId, supplier: string | null, gstNumber: string | null, now: string): Promise<Contact | null> {
+  const name = supplier?.trim();
+  if (!name) return null;
+  const found = await purchases.findContactByName(businessId, name);
+  if (found) return found.mergedIntoId ? survivingContact(purchases, businessId, found.id) : found;
+  return purchases.createContact({
+    id: newContactId(), businessId, name: name.slice(0, 200), normalizedName: normalizeContactName(name).slice(0, 200), kind: "supplier",
+    email: null, gstNumber: gstNumber?.trim() || null, defaultHeadingId: null, defaultGstTreatment: null, defaultMoneyAccountId: null,
+    mergedIntoId: null, isActive: true, createdAt: now, updatedAt: now,
+  });
+}
+
+/** After an approval the supplier's first answers become its defaults; answers the owner already set stay (AUT-2). */
+async function learnSupplier(purchases: PurchasesRepository, invoice: Invoice, coding: readonly InvoiceCodingLine[], payment: InvoicePayment): Promise<void> {
+  const now = new Date().toISOString();
+  const contact = invoice.contactId
+    ? await survivingContact(purchases, invoice.businessId, invoice.contactId)
+    : await contactForSupplier(purchases, invoice.businessId, invoice.supplier, invoice.supplierGstNumber ?? null, now);
+  if (!contact) return;
+  const largest = [...coding].sort((left, right) => parsePounds(right.amount) - parsePounds(left.amount))[0];
+  const next: Contact = {
+    ...contact,
+    defaultHeadingId: contact.defaultHeadingId ?? largest?.headingId ?? null,
+    defaultGstTreatment: contact.defaultGstTreatment ?? largest?.gstTreatment ?? null,
+    defaultMoneyAccountId: contact.defaultMoneyAccountId ?? (payment.status === "paid" ? payment.accountId : null),
+    gstNumber: contact.gstNumber ?? (invoice.supplierGstNumber?.trim() || null),
+    updatedAt: now,
+  };
+  if (JSON.stringify(next) !== JSON.stringify(contact)) await purchases.updateContact(next);
 }
 
 export async function getInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<Invoice> {
@@ -468,7 +597,7 @@ export async function updateInvoice(
   }
   const updated = { ...current, ...draft, ...(kind === undefined ? {} : { kind }), updatedAt: new Date().toISOString() };
   await requireInvoiceDocument(current, resolved.documentRepository);
-  const lines = await codingForSave(current, updated, coding, resolved);
+  const lines = await codingForSave(current, updated, coding, resolved, input);
   if (lines === null) return resolved.invoices.updateIfUnchanged(updated, current.reviewState, current.updatedAt);
   return resolved.invoices.transaction(() => resolved.codings.transaction(async () => {
     const saved = await resolved.invoices.updateIfUnchanged(updated, current.reviewState, current.updatedAt);
@@ -616,6 +745,14 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   if (!validForApproval(current)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
   await requireApprovableCoding(current, resolved.codings);
   const answer = normalizePayment(payment);
+  const { purchases, profileReader } = await resolvePurchases(input);
+  const approvedCoding = await resolved.codings.list(current.businessId, current.id);
+  if (purchases) {
+    const profile = await profileReader.profileAt(current.businessId, current.invoiceDate ?? new Date().toISOString().slice(0, 10));
+    const reasons = await reviewReasons({ invoice: current, lines: await purchases.listInvoiceLines(current.businessId, current.id), codings: approvedCoding, profile });
+    const refusal = reasons.map((reason) => reasonErrors[reason])[0];
+    if (refusal) throw new InvoiceError(refusal);
+  }
 
   const approveInTransaction: ApprovalTransaction = async (transactionTenancy) => {
       const latest = await resolved.invoices.findById(invoiceId);
@@ -653,6 +790,8 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
       return resolved.tenancyRepository.transaction((transaction) => approveInTransaction(transaction));
     });
   });
+  // Supplier memory is a convenience: the invoice is already approved, so a failure here must not undo it.
+  if (purchases) await learnSupplier(purchases, approved, approvedCoding, answer).catch(() => undefined);
   await emit({ kind: "invoice_approved", businessId: approved.businessId, invoiceId: approved.id }, actorId, { tenancy: resolved.tenancyRepository });
   return approved;
 }

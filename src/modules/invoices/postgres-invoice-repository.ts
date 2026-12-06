@@ -153,6 +153,9 @@ async function mapInvoice(database: Database, row: typeof invoices.$inferSelect)
     paidOn: row.paidOn,
     amountDebited: row.amountDebited,
     voidedAt: row.voidedAt?.toISOString() ?? null,
+    // Set by the purchases workstream; left off while empty so older invoices keep their shape.
+    ...(row.contactId === null ? {} : { contactId: row.contactId }),
+    ...(row.supplierGstNumber === null ? {} : { supplierGstNumber: row.supplierGstNumber }),
   };
 }
 
@@ -182,6 +185,8 @@ async function valuesFor(database: Database, invoice: Invoice) {
     paidOn: invoice.paidOn,
     amountDebited: invoice.amountDebited,
     voidedAt: invoice.voidedAt === undefined ? undefined : invoice.voidedAt === null ? null : new Date(invoice.voidedAt),
+    contactId: invoice.contactId,
+    supplierGstNumber: invoice.supplierGstNumber,
   };
 }
 

@@ -71,6 +71,14 @@ ALTER TABLE invoice_codings
   ADD CONSTRAINT invoice_codings_gst_treatment_check CHECK (gst_treatment IS NULL OR gst_treatment IN ('standard', 'zero_rated', 'exempt', 'outside_scope', 'import_goods', 'reverse_charge_services', 'ise_supply', 'unregistered_supplier')),
   ADD CONSTRAINT invoice_codings_gst_amount_check CHECK (gst_amount IS NULL OR gst_amount >= 0);
 
+-- Other documents (EVI-5): a stored paper that is not a purchase invoice carries a type and a year and is never read.
+ALTER TABLE documents
+  ADD COLUMN document_type text,
+  ADD COLUMN document_year integer;
+ALTER TABLE documents
+  ADD CONSTRAINT documents_document_type_check CHECK (document_type IS NULL OR document_type IN ('loan', 'asset_purchase', 'licence', 'payroll', 'prior_accounts', 'other')),
+  ADD CONSTRAINT documents_document_year_check CHECK (document_year IS NULL OR document_year BETWEEN 1900 AND 2200);
+
 -- A ledger line may name the supplier or customer it concerns (journal_lines is created in 0014).
 ALTER TABLE journal_lines
   ADD CONSTRAINT journal_lines_contact_fk FOREIGN KEY (business_id, contact_id)

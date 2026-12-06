@@ -34,7 +34,8 @@ export async function listDocuments(businessId: BusinessId, actor: OnboardingAct
     throw mapBoundaryError(error);
   }
 
-  const rows = await documents.listByBusinessId(businessId);
+  // Other documents (loan agreements, licences…) are stored, never read, and listed on their own.
+  const rows = (await documents.listByBusinessId(businessId)).filter((document) => document.documentType === undefined);
   rows.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
   return Promise.all(rows.map(async (document) => {
     const [invoice, job] = await Promise.all([

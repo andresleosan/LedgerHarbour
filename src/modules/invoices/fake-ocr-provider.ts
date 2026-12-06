@@ -19,13 +19,17 @@ function failedOnce(): Set<string> {
 
 export interface FakeOcrProviderOptions {
   failureDocumentIds?: readonly string[];
+  /** Replaces the default reading with what a test needs: fields, lines and the supplier GST number. */
+  reading?: Partial<Pick<OcrResult, "lines" | "supplierGstNumber">> & { fields?: Partial<OcrResult["fields"]>; confidence?: Partial<OcrResult["confidence"]> };
 }
 
 export class FakeOcrProvider implements OcrProvider {
   private readonly failureDocumentIds: ReadonlySet<string>;
+  private readonly reading: FakeOcrProviderOptions["reading"];
 
   constructor(options: FakeOcrProviderOptions = {}) {
     this.failureDocumentIds = new Set(options.failureDocumentIds ?? []);
+    this.reading = options.reading;
   }
 
   async extract(input: OcrInput): Promise<OcrResult> {
@@ -41,7 +45,10 @@ export class FakeOcrProvider implements OcrProvider {
       throw new OcrProviderError(true);
     }
 
+    const reading = this.reading;
     return {
+      ...(reading?.lines ? { lines: reading.lines } : {}),
+      ...(reading?.supplierGstNumber ? { supplierGstNumber: reading.supplierGstNumber } : {}),
       fields: {
         supplier: "LedgerHarbour Demo Supplier",
         invoiceNumber: `FAKE-${input.documentId}`,
@@ -53,6 +60,7 @@ export class FakeOcrProvider implements OcrProvider {
         currencyReference: "GBP",
         expenseCategoryReference: null,
         notes: `Deterministic OCR for ${input.fileName}`,
+        ...reading?.fields,
       },
       confidence: {
         supplier: 0.75,
@@ -65,6 +73,7 @@ export class FakeOcrProvider implements OcrProvider {
         currencyReference: 0.95,
         expenseCategoryReference: 0.95,
         notes: 0.95,
+        ...reading?.confidence,
       },
     };
   }

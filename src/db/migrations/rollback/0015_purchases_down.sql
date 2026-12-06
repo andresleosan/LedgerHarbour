@@ -3,6 +3,12 @@ BEGIN;
 ALTER TABLE journal_lines
   DROP CONSTRAINT IF EXISTS journal_lines_contact_fk;
 
+ALTER TABLE documents
+  DROP CONSTRAINT IF EXISTS documents_document_year_check,
+  DROP CONSTRAINT IF EXISTS documents_document_type_check,
+  DROP COLUMN IF EXISTS document_year,
+  DROP COLUMN IF EXISTS document_type;
+
 ALTER TABLE invoice_codings
   DROP CONSTRAINT IF EXISTS invoice_codings_gst_amount_check,
   DROP CONSTRAINT IF EXISTS invoice_codings_gst_treatment_check,

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { bigint, foreignKey, index, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, foreignKey, integer, index, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 import { businesses } from "./businesses";
@@ -21,6 +21,9 @@ export const documents = pgTable(
     originalMimeType: text("original_mime_type").notNull(),
     originalSizeBytes: bigint("original_size_bytes", { mode: "number" }).notNull(),
     checksum: text("checksum"),
+    // Migration 0015: a type other than an invoice marks a stored paper that is never read (EVI-5).
+    documentType: text("document_type"),
+    documentYear: integer("document_year"),
     status: documentStatusEnum("status").notNull().default("uploaded"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

@@ -7,6 +7,7 @@ import {
   DOCUMENT_ERROR_CODES,
   DocumentError,
   type Document,
+  type OtherDocumentType,
   type DocumentRepository,
 } from "./document-service";
 import type { BusinessId } from "../tenancy/types";
@@ -72,6 +73,9 @@ function mapDocument(row: typeof documents.$inferSelect): Document {
     checksum: row.checksum ?? "",
     status: row.status,
     createdAt: row.createdAt.toISOString(),
+    // Only present on a stored paper that is not a purchase document, so other documents keep their shape.
+    ...(row.documentType === null ? {} : { documentType: row.documentType as OtherDocumentType }),
+    ...(row.documentYear === null ? {} : { documentYear: row.documentYear }),
   };
 }
 
@@ -105,6 +109,8 @@ function createRepository(database: Database): DocumentRepository {
           originalSizeBytes: document.originalSizeBytes,
           checksum: document.checksum || null,
           status: document.status,
+          documentType: document.documentType ?? null,
+          documentYear: document.documentYear ?? null,
           createdAt: new Date(document.createdAt),
           updatedAt: new Date(document.createdAt),
         }).returning();

@@ -5,12 +5,26 @@ import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
 import type { Database } from "../../db/client";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
 import { invoiceCodings, invoices } from "../../db/schema";
-import type { InvoiceCodingLine, InvoiceCodingRepository } from "./invoice-coding-repository";
+import type { GstTreatment } from "../gst/contract";
+import { copyCodingLine, type InvoiceCodingLine, type InvoiceCodingRepository } from "./invoice-coding-repository";
 import { INVOICE_ERROR_CODES, InvoiceError } from "./invoice-service";
 
 function preserveOrMap(error: unknown): never {
   if (error instanceof InvoiceError) throw error;
   throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
+}
+
+type CodingRow = { headingId: string; amount: string; gstTreatment: string | null; gstAmount: string | null; isAsset: boolean };
+
+/** A stored row as a line; the GST fields are left off while they are null, as the memory store does. */
+function lineOf(row: CodingRow): InvoiceCodingLine {
+  return copyCodingLine({
+    headingId: row.headingId,
+    amount: row.amount,
+    ...(row.gstTreatment === null ? {} : { gstTreatment: row.gstTreatment as GstTreatment }),
+    ...(row.gstAmount === null ? {} : { gstAmount: row.gstAmount }),
+    isAsset: row.isAsset,
+  });
 }
 
 // Same characters as String.prototype.trim for the whitespace a typed name can carry.
@@ -29,10 +43,10 @@ export function createPostgresInvoiceCodingRepository(database: Database): Invoi
     async list(businessId, invoiceId) {
       const db = databaseForOperation(database);
       try {
-        const rows = await db.select({ headingId: invoiceCodings.headingId, amount: invoiceCodings.amount }).from(invoiceCodings)
+        const rows = await db.select({ headingId: invoiceCodings.headingId, amount: invoiceCodings.amount, gstTreatment: invoiceCodings.gstTreatment, gstAmount: invoiceCodings.gstAmount, isAsset: invoiceCodings.isAsset }).from(invoiceCodings)
           .where(and(eq(invoiceCodings.businessId, businessId), eq(invoiceCodings.invoiceId, invoiceId)))
           .orderBy(asc(invoiceCodings.sortOrder));
-        return rows;
+        return rows.map(lineOf);
       } catch (error) {
         return preserveOrMap(error);
       }
@@ -52,11 +66,14 @@ export function createPostgresInvoiceCodingRepository(database: Database): Invoi
             invoiceId,
             headingId: line.headingId,
             amount: line.amount,
+            gstTreatment: line.gstTreatment ?? null,
+            gstAmount: line.gstAmount ?? null,
+            isAsset: line.isAsset ?? false,
             sortOrder: index,
             createdAt: at,
             updatedAt: at,
-          }))).returning({ headingId: invoiceCodings.headingId, amount: invoiceCodings.amount, sortOrder: invoiceCodings.sortOrder });
-          return rows.sort((left, right) => left.sortOrder - right.sortOrder).map(({ headingId, amount }): InvoiceCodingLine => ({ headingId, amount }));
+          }))).returning({ headingId: invoiceCodings.headingId, amount: invoiceCodings.amount, gstTreatment: invoiceCodings.gstTreatment, gstAmount: invoiceCodings.gstAmount, isAsset: invoiceCodings.isAsset, sortOrder: invoiceCodings.sortOrder });
+          return rows.sort((left, right) => left.sortOrder - right.sortOrder).map(lineOf);
         });
       } catch (error) {
         return preserveOrMap(error);
