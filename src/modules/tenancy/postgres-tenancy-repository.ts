@@ -153,6 +153,7 @@ const AUDIT_ENTITY_TYPES: readonly (readonly [action: string, entityType: string
   ["transfer_", "transfer"],
   ["workbook_", "workbook_export"],
   ["annex_", "annex"],
+  ["domain_event_", "domain_event"],
 ];
 
 /** The stored entity type of an audit action, or null when it has no mapping (it then falls back to the action). */
