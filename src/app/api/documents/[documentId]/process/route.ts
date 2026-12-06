@@ -56,6 +56,10 @@ export async function POST(request: Request, context: RouteContext) {
   try {
     const { documentId } = await context.params;
     const persistence = getPersistenceContext();
+    // A stored paper that is not a purchase document (a loan agreement…) is never read.
+    if ((await persistence.documentRepository.findById(documentId))?.documentType) {
+      return NextResponse.json({ error: { code: "NOT_A_PURCHASE_DOCUMENT", message: "This document is stored for reference and is not read." } }, { status: 400 });
+    }
     const job = await queueOcr(documentId as DocumentId, identity, {
       tenancyRepository: persistence.tenancyRepository,
       documentRepository: persistence.documentRepository,

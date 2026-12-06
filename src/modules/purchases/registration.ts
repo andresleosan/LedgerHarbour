@@ -11,7 +11,7 @@ export const registration: Registration = {
   ...emptyRegistration(),
   openItemSources: [createPurchaseOpenItemSource(async () => {
     const context = await runtime();
-    return { invoices: context.invoiceRepository, allocations: context.allocationReader, money: context.moneyRepository };
+    return { invoices: context.invoiceRepository, allocations: context.allocationReader, money: context.moneyRepository, purchases: context.purchasesRepository };
   })],
   inboxSources: [createPurchaseInboxSource(async () => ({ invoices: (await runtime()).invoiceRepository }))],
   closeChecks: [createUnpaidSuppliersCheck(async () => {

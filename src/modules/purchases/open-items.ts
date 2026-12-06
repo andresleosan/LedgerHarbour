@@ -5,7 +5,7 @@ import { CONTROL } from "../ledger/standard-chart";
 import type { AllocationReader, CloseCheck, InboxItem, InboxSource, OpenItem, OpenItemSource } from "../registry/contract";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
-import { PurchasesError } from "./repository";
+import { PurchasesError, survivingContact, type PurchasesRepository } from "./repository";
 
 export const PURCHASE_SOURCE = "purchase_invoice";
 
@@ -13,7 +13,12 @@ export interface PurchaseOpenItemDependencies {
   invoices: InvoiceRepository;
   allocations: AllocationReader;
   money: MoneyRepository;
+  /** When given, an invoice's contact is reported as the one it was merged into. */
+  purchases?: PurchasesRepository;
 }
+
+/** An open item with the supplier contact (the creditors ageing groups by it). */
+export type PurchaseOpenItem = OpenItem & { contactId?: string | null };
 
 function totalPence(total: string | null): number {
   try {
@@ -26,10 +31,10 @@ function totalPence(total: string | null): number {
 /**
  * Approved supplier invoices still waiting for money. A supplier invoice expects money out (negative
  * outstanding), a credit note money in. `asOf` counts only allocations dated on or before it and leaves out
- * invoices dated after it, so a year end sees an invoice paid in two parts, one after the year, as part owed.
+ * invoices dated after it, and keeps an invoice that was paid after it, so a year end sees an invoice paid in two parts, one after the year, as part owed.
  */
 export interface PurchaseOpenItemSource extends OpenItemSource {
-  list(businessId: BusinessId, asOf?: string): Promise<OpenItem[]>;
+  list(businessId: BusinessId, asOf?: string): Promise<PurchaseOpenItem[]>;
 }
 
 export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpenItemDependencies> | PurchaseOpenItemDependencies): PurchaseOpenItemSource {
@@ -37,12 +42,15 @@ export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpen
     source: PURCHASE_SOURCE,
 
     async list(businessId: BusinessId, asOf?: string) {
-      const { invoices, allocations } = await resolve();
-      const items: OpenItem[] = [];
+      const { invoices, allocations, purchases } = await resolve();
+      const items: PurchaseOpenItem[] = [];
       for (const invoice of await invoices.listByBusinessId(businessId)) {
-        if (invoice.reviewState !== "approved" || invoice.voidedAt || invoice.paymentStatus !== "unpaid") continue;
+        if (invoice.reviewState !== "approved" || invoice.voidedAt) continue;
         const date = invoice.invoiceDate ?? invoice.createdAt.slice(0, 10);
         if (asOf !== undefined && date > asOf) continue;
+        // At a past date an invoice paid since then was still owed on it.
+        const owedThen = invoice.paymentStatus === "unpaid" || (asOf !== undefined && invoice.paymentStatus === "paid" && (invoice.paidOn ?? "") > asOf);
+        if (!owedThen) continue;
         const allocated = (await allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id))
           .filter((allocation) => asOf === undefined || allocation.date <= asOf)
           .reduce((sum, allocation) => sum + allocation.amountPence, 0);
@@ -53,6 +61,7 @@ export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpen
           id: invoice.id,
           account: CONTROL.tradeCreditors,
           contactName: invoice.supplier,
+          contactId: invoice.contactId && purchases ? ((await survivingContact(purchases, businessId, invoice.contactId))?.id ?? invoice.contactId) : (invoice.contactId ?? null),
           date,
           reference: invoice.invoiceNumber,
           outstandingPence: (invoice.kind ?? "invoice") === "credit_note" ? outstanding : -outstanding,

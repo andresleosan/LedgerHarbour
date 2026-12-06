@@ -17,7 +17,11 @@ const reviewField = z.string().max(REVIEW_FIELD_MAX_LENGTH);
 const fields = z.object({
   supplier: reviewField.nullable().optional(), invoiceNumber: reviewField.nullable().optional(), invoiceDate: reviewField.nullable().optional(), dueDate: reviewField.nullable().optional(), subtotal: reviewField.nullable().optional(), taxAmount: reviewField.nullable().optional(), total: reviewField.nullable().optional(), currencyReference: reviewField.nullable().optional(), expenseCategoryReference: reviewField.nullable().optional(), notes: reviewField.nullable().optional(),
   kind: z.enum(INVOICE_KINDS).optional(),
-  coding: z.array(z.object({ headingId: z.string().min(1).max(200), amount: z.string().max(20) }).strict()).max(MAX_CODING_LINES).optional(),
+  coding: z.array(z.object({
+    headingId: z.string().min(1).max(200), amount: z.string().max(20),
+    gstTreatment: z.enum(["standard", "zero_rated", "exempt", "outside_scope", "import_goods", "reverse_charge_services", "ise_supply", "unregistered_supplier"]).optional(),
+    gstAmount: z.string().max(20).optional(), isAsset: z.boolean().optional(),
+  }).strict()).max(MAX_CODING_LINES).optional(),
 }).strict();
 const patch = z.union([z.object({ action: z.literal("approve"), payment: paymentSchema.optional() }).strict(), fields]).refine((value) => "action" in value || Object.keys(value).length > 0);
 
@@ -47,6 +51,8 @@ export async function GET(_request: Request, context: RouteContext) {
       invoices: persistence.invoiceRepository,
       codings: persistence.invoiceCodingRepository,
       headings: persistence.headingRepository,
+      purchases: persistence.purchasesRepository,
+      profileReader: persistence.profileReader,
     })));
   } catch (error) { return noStore(responseFor(error)); }
 }
@@ -70,6 +76,8 @@ export async function PATCH(request: Request, context: RouteContext) {
       headings: persistence.headingRepository,
       money: persistence.moneyRepository,
       ledger: persistence.ledgerStore,
+      purchases: persistence.purchasesRepository,
+      profileReader: persistence.profileReader,
     };
     if ("action" in parsed.data) return NextResponse.json(await approveInvoice(invoiceId, identity, dependencies, parsed.data.payment));
     const { coding, ...fieldChanges } = parsed.data;

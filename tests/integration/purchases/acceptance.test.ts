@@ -1,0 +1,240 @@
+import { afterEach, describe, expect, it } from "vitest";
+
+import { createDocument } from "../../../src/modules/documents/document-service";
+import { listDocuments } from "../../../src/modules/documents/document-list-service";
+import { validateUpload } from "../../../src/modules/documents/file-validation";
+import { changeInvoicePayment } from "../../../src/modules/invoices/invoice-payment-service";
+import { updateInvoiceDraft } from "../../../src/modules/invoices/invoice-review-service";
+import { approveInvoice, type Invoice } from "../../../src/modules/invoices/invoice-service";
+import { createMovement } from "../../../src/modules/accounting/money-service";
+import { createPurchaseOpenItemSource, createUnpaidSuppliersCheck, confirmUnpaidSuppliers } from "../../../src/modules/purchases/open-items";
+import { getPurchaseDetail, listContactInvoices, listContacts, listOtherDocuments, mergeContacts, saveInvoiceLines, updateContact } from "../../../src/modules/purchases/purchases-service";
+import { normalizeContactName } from "../../../src/modules/purchases/repository";
+import { penceRuleAt } from "../../../src/modules/rules/rules";
+import { purchasesFixture, type PersistenceModeName, type PurchasesFixture } from "../../helpers/synthetic/purchases";
+
+// Synthetic books only: invented suppliers, amounts and dates.
+const SOLID = { supplier: 0.95, invoiceNumber: 0.95 };
+
+describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode", (mode) => {
+  const opened: PurchasesFixture[] = [];
+  const open = async () => {
+    const fixture = await purchasesFixture(mode);
+    opened.push(fixture);
+    return fixture;
+  };
+  afterEach(async () => {
+    while (opened.length) await opened.pop()!.close();
+  });
+
+  const lineSet = (net: string, gst: string, confidence = 0.9) => ({ net, gst, confidence, description: "Item" });
+  const money = (invoice: Invoice) => Math.round(Number(invoice.total) * 100);
+
+  async function addSupplier(f: PurchasesFixture, name: string, defaults: { treatment?: "standard"; withAccount?: boolean } = {}) {
+    const now = new Date().toISOString();
+    return f.context.purchasesRepository.createContact({
+      id: `contact-${name}`.replace(/\s+/g, "-"), businessId: f.businessId, name, normalizedName: normalizeContactName(name), kind: "supplier", email: null, gstNumber: null,
+      defaultHeadingId: f.headings.fuel, defaultGstTreatment: defaults.treatment ?? "standard", defaultMoneyAccountId: defaults.withAccount ? f.bankAccountId : null,
+      mergedIntoId: null, isActive: true, createdAt: now, updatedAt: now,
+    });
+  }
+
+  it("reads two lines into an invoice with two stored lines, each with a confidence, and a total of 10500", async () => {
+    const f = await open();
+    const invoice = await f.read({
+      fields: { total: "105.00", subtotal: "100.00", taxAmount: "5.00" },
+      lines: [lineSet("60.00", "3.00", 0.9), lineSet("40.00", "2.00", 0.8)],
+    });
+    const lines = await f.context.purchasesRepository.listInvoiceLines(f.businessId, invoice.id);
+    expect(lines).toHaveLength(2);
+    expect(lines.map((line) => line.confidence)).toEqual([0.9, 0.8]);
+    expect(lines.map((line) => [line.netPence, line.gstPence])).toEqual([[6000, 300], [4000, 200]]);
+    expect(lines.reduce((sum, line) => sum + line.netPence + line.gstPence, 0)).toBe(10500);
+    expect(money(invoice)).toBe(10500);
+  });
+
+  it("puts a penny of difference between line GST and document GST on the larger line, and the codings add up to the gross (Review Focus 4)", async () => {
+    const f = await open();
+    f.setRegistered(true);
+    await addSupplier(f, "Penny Plant Hire");
+    const invoice = await f.read({
+      fields: { supplier: "Penny Plant Hire", total: "104.80", subtotal: "99.80", taxAmount: "5.00" },
+      lines: [lineSet("50.00", "2.50"), lineSet("49.80", "2.49")],
+      supplierGstNumber: { value: "12345", confidence: 0.9 },
+    });
+    const lines = await f.context.purchasesRepository.listInvoiceLines(f.businessId, invoice.id);
+    // 250 + 249 = 499 against a document GST of 500: the extra penny goes on the 5000 line.
+    expect(lines.map((line) => line.gstPence)).toEqual([251, 249]);
+    const coding = await f.context.invoiceCodingRepository.list(f.businessId, invoice.id);
+    expect(coding).toEqual([{ headingId: f.headings.fuel, amount: "104.80", gstTreatment: "standard", gstAmount: "5.00" }]);
+    expect((await getPurchaseDetail(invoice.id, f.ownerId, f.deps)).reasons).toEqual([]);
+  });
+
+  it("sends lines that are more than rounding away from the document to review and refuses approval until resolved", async () => {
+    const f = await open();
+    const invoice = await f.read({
+      confidence: SOLID, fields: { total: "110.00", subtotal: "105.00", taxAmount: "5.00" },
+      lines: [lineSet("60.00", "3.00"), lineSet("40.00", "2.00")],
+    });
+    expect(invoice.reviewState).toBe("needs_review");
+    await updateInvoiceDraft({ invoiceId: invoice.id, fields: { supplier: "Total Tools" }, coding: [{ headingId: f.headings.fuel, amount: "110.00" }] }, f.ownerId, f.deps);
+    expect((await getPurchaseDetail(invoice.id, f.ownerId, f.deps)).reasons).toEqual(["lines_total_mismatch"]);
+    await expect(approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" })).rejects.toMatchObject({ code: "LINES_TOTAL_MISMATCH" });
+    // The owner settles it by keeping the document total and dropping the lines.
+    await saveInvoiceLines(invoice.id, [], f.ownerId, f.deps);
+    await expect(approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" })).resolves.toMatchObject({ reviewState: "approved" });
+  });
+
+  it("teaches the next document from the same supplier its category, GST treatment and account, and still needs approval", async () => {
+    const f = await open();
+    const first = await f.read({ fields: { supplier: "Memory Motors", total: "120.00", subtotal: "100.00", taxAmount: "20.00" } });
+    await updateInvoiceDraft({ invoiceId: first.id, fields: { supplier: "Memory Motors", invoiceNumber: "MM-1" }, coding: [{ headingId: f.headings.rent, amount: "120.00", gstTreatment: "standard" }] }, f.ownerId, f.deps);
+    await approveInvoice(first.id, f.ownerId, f.deps, { status: "paid", accountId: f.bankAccountId, paidOn: "2026-08-12", amountDebited: "120.00" });
+
+    const second = await f.read({ fields: { supplier: "memory  motors", total: "80.00", subtotal: "66.67", taxAmount: "13.33" } });
+    expect(await f.context.invoiceCodingRepository.list(f.businessId, second.id)).toEqual([{ headingId: f.headings.rent, amount: "80.00", gstTreatment: "standard", gstAmount: "0.00" }]);
+    const detail = await getPurchaseDetail(second.id, f.ownerId, f.deps);
+    expect(detail.contact).toMatchObject({ name: "Memory Motors", defaultHeadingId: f.headings.rent, defaultGstTreatment: "standard", defaultMoneyAccountId: f.bankAccountId });
+    expect(second.reviewState).not.toBe("approved");
+    expect(second.contactId).toBe(first.contactId);
+    // An owner's own default is not overwritten by what a later invoice was coded to.
+    await updateContact(f.businessId, detail.contact!.id, { defaultHeadingId: f.headings.fuel }, f.ownerId, f.deps);
+    await updateInvoiceDraft({ invoiceId: second.id, fields: { invoiceNumber: "MM-2" }, coding: [{ headingId: f.headings.phone, amount: "80.00", gstTreatment: "standard" }] }, f.ownerId, f.deps);
+    await approveInvoice(second.id, f.ownerId, f.deps, { status: "unpaid" });
+    expect((await listContacts(f.businessId, f.ownerId, f.deps))[0]).toMatchObject({ defaultHeadingId: f.headings.fuel });
+  });
+
+  it("asks for the supplier GST number when input GST is claimed above the simplified invoice limit, and not at or below it (GST-2)", async () => {
+    const f = await open();
+    f.setRegistered(true);
+    const limit = await penceRuleAt("gst.simplified_invoice_limit", "2026-08-01");
+    expect(limit).toBe(25000);
+    await addSupplier(f, "Evidence Energy");
+    const read = (total: string, gstNumber?: string) => f.read({
+      confidence: SOLID, fields: { supplier: "Evidence Energy", total, subtotal: total, taxAmount: "0.00" },
+      ...(gstNumber ? { supplierGstNumber: { value: gstNumber, confidence: 0.9 } } : {}),
+    });
+
+    const above = await read("250.01");
+    expect(above.reviewState).toBe("needs_review");
+    expect((await getPurchaseDetail(above.id, f.ownerId, f.deps)).reasons).toEqual(["supplier_gst_number_missing"]);
+    await expect(approveInvoice(above.id, f.ownerId, f.deps, { status: "unpaid" })).rejects.toMatchObject({ code: "INPUT_GST_EVIDENCE_MISSING" });
+
+    const atLimit = await read("250.00");
+    expect((await getPurchaseDetail(atLimit.id, f.ownerId, f.deps)).reasons).toEqual([]);
+    await expect(approveInvoice(atLimit.id, f.ownerId, f.deps, { status: "unpaid" })).resolves.toMatchObject({ reviewState: "approved" });
+
+    const withNumber = await read("400.00", "JE12345");
+    expect(withNumber.supplierGstNumber).toBe("JE12345");
+    await expect(approveInvoice(withNumber.id, f.ownerId, f.deps, { status: "unpaid" })).resolves.toMatchObject({ reviewState: "approved" });
+  });
+
+  it("does not ask an unregistered business for a GST number or a treatment", async () => {
+    const f = await open();
+    const invoice = await f.read({ confidence: SOLID, fields: { total: "900.00", subtotal: "750.00", taxAmount: "150.00" } });
+    await updateInvoiceDraft({ invoiceId: invoice.id, coding: [{ headingId: f.headings.fuel, amount: "900.00" }] }, f.ownerId, f.deps);
+    await expect(approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" })).resolves.toMatchObject({ reviewState: "approved" });
+  });
+
+  describe("settling an approved invoice from the bank", () => {
+    async function unpaidInvoice(f: PurchasesFixture) {
+      const invoice = await f.read({ confidence: SOLID, fields: { supplier: "Settle Supplies", total: "100.00", subtotal: "100.00", taxAmount: "0.00" } });
+      await updateInvoiceDraft({ invoiceId: invoice.id, coding: [{ headingId: f.headings.fuel, amount: "100.00" }] }, f.ownerId, f.deps);
+      await approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" });
+      const movement = async (date: string, amount: string) => (await createMovement(f.businessId, { accountId: f.bankAccountId, date, amount, narrative: "Settle Supplies", headingId: f.headings.fuel }, f.ownerId, { tenancyRepository: f.deps.tenancyRepository, money: f.deps.money, headings: f.deps.headings, ledger: f.deps.ledger })).id;
+      const source = createPurchaseOpenItemSource(() => ({ invoices: f.context.invoiceRepository, allocations: f.allocations, money: f.context.moneyRepository, purchases: f.context.purchasesRepository }));
+      const allocate = async (date: string, amountPence: number) => f.allocations.add({ movementId: await movement(date, `-${amountPence / 100}.00`.replace(/^-(\d+)\.00$/, (_m, v) => `-${v}.00`)), source: "purchase_invoice", itemId: invoice.id, account: "trade_creditors", amountPence, date });
+      return { invoice, source, allocate };
+    }
+    const status = async (f: PurchasesFixture, id: string) => (await f.context.invoiceRepository.findById(id as never))!;
+
+    it("keeps an invoice unpaid at 6000 of 10000, then marks it paid with the last allocation's account and date at 10000 (Review Focus 5)", async () => {
+      const f = await open();
+      const { invoice, source, allocate } = await unpaidInvoice(f);
+      expect(await source.list(f.businessId)).toEqual([expect.objectContaining({ id: invoice.id, account: "trade_creditors", outstandingPence: -10000, contactName: "Settle Supplies", contactId: invoice.contactId })]);
+
+      await allocate("2026-12-20", 6000);
+      await source.settled(f.businessId, invoice.id, 6000, "2026-12-20");
+      expect(await status(f, invoice.id)).toMatchObject({ paymentStatus: "unpaid", paidAccountId: null, paidOn: null, amountDebited: null });
+      expect((await source.list(f.businessId))[0].outstandingPence).toBe(-4000);
+
+      await allocate("2027-01-10", 4000);
+      await source.settled(f.businessId, invoice.id, 10000, "2027-01-10");
+      const paid = await status(f, invoice.id);
+      expect(paid).toMatchObject({ paymentStatus: "paid", paidAccountId: f.bankAccountId, paidOn: "2027-01-10", amountDebited: "100.00" });
+      expect(await source.list(f.businessId)).toEqual([]);
+      // The year-end view: on 31 December the part paid in January is still owed.
+      expect((await source.list(f.businessId, "2026-12-31"))[0].outstandingPence).toBe(-4000);
+      expect(await source.list(f.businessId, "2027-01-31")).toEqual([]);
+
+      // Calling again with the same total changes nothing.
+      await source.settled(f.businessId, invoice.id, 10000, "2027-01-10");
+      expect((await status(f, invoice.id)).updatedAt).toBe(paid.updatedAt);
+      // A lower total later puts a payment that only the allocations made back to unpaid.
+      await source.settled(f.businessId, invoice.id, 6000, "2026-12-20");
+      expect(await status(f, invoice.id)).toMatchObject({ paymentStatus: "unpaid", paidAccountId: null, paidOn: null, amountDebited: null });
+    });
+
+    it("writes no movement of its own: the bank line already exists", async () => {
+      const f = await open();
+      const { invoice, source, allocate } = await unpaidInvoice(f);
+      await allocate("2026-12-20", 10000);
+      const before = (await f.context.moneyRepository.listMovements(f.businessId, f.yearId)).length;
+      await source.settled(f.businessId, invoice.id, 10000, "2026-12-20");
+      expect((await f.context.moneyRepository.listMovements(f.businessId, f.yearId)).length).toBe(before);
+    });
+
+    it("lists the unpaid supplier invoices for the year-end check until the owner confirms them", async () => {
+      const f = await open();
+      await unpaidInvoice(f);
+      const check = createUnpaidSuppliersCheck(() => ({ invoices: f.context.invoiceRepository, tenancy: f.context.tenancyRepository }));
+      const range = { from: "2026-01-01", to: "2026-12-31" };
+      expect(await check.run(f.businessId, range)).toMatchObject({ status: "open" });
+      await confirmUnpaidSuppliers(f.context.tenancyRepository, f.businessId, range, f.ownerId);
+      expect(await check.run(f.businessId, range)).toMatchObject({ status: "done" });
+    });
+  });
+
+  it("refuses to change the payment of an invoice paid in a locked period, and nothing changes", async () => {
+    const f = await open();
+    const invoice = await f.read({ confidence: SOLID, fields: { total: "120.00", subtotal: "100.00", taxAmount: "20.00" } });
+    await updateInvoiceDraft({ invoiceId: invoice.id, coding: [{ headingId: f.headings.fuel, amount: "120.00" }] }, f.ownerId, f.deps);
+    await approveInvoice(invoice.id, f.ownerId, f.deps, { status: "paid", accountId: f.bankAccountId, paidOn: "2026-01-15", amountDebited: "120.00" });
+    await f.lock("2026-01-01", "2026-01-31");
+
+    await expect(changeInvoicePayment(invoice.id, f.ownerId, { status: "unpaid" }, f.deps)).rejects.toMatchObject({ code: "PERIOD_LOCKED" });
+    expect(await f.context.invoiceRepository.findById(invoice.id)).toMatchObject({ paymentStatus: "paid", paidOn: "2026-01-15", paidAccountId: f.bankAccountId });
+    expect(await f.context.moneyRepository.listInvoiceMovements(f.businessId, invoice.id)).toHaveLength(1);
+  });
+
+  it("merges two spellings: both names' invoices list under one contact, later documents find it, and an audit event is written", async () => {
+    const f = await open();
+    const a = await f.read({ fields: { supplier: "Harbour Fuels" } });
+    const b = await f.read({ fields: { supplier: "Harbour Fuels Ltd" } });
+    expect(a.contactId).not.toBe(b.contactId);
+
+    const survivor = await mergeContacts(f.businessId, b.contactId!, a.contactId!, f.ownerId, f.deps);
+    expect(survivor.id).toBe(a.contactId);
+    expect((await listContactInvoices(f.businessId, a.contactId!, f.ownerId, f.deps)).map((invoice) => invoice.id).sort()).toEqual([a.id, b.id].sort());
+    expect((await listContactInvoices(f.businessId, b.contactId!, f.ownerId, f.deps)).map((invoice) => invoice.id).sort()).toEqual([a.id, b.id].sort());
+    expect(await listContacts(f.businessId, f.ownerId, f.deps)).toHaveLength(1);
+
+    const later = await f.read({ fields: { supplier: "HARBOUR FUELS LTD" } });
+    expect(later.contactId).toBe(a.contactId);
+    const audit = await f.context.tenancyRepository.listAuditEvents(f.businessId);
+    expect(audit.filter((event) => event.type === "contact_merged")).toEqual([expect.objectContaining({ entityId: b.contactId })]);
+  });
+
+  it("stores a loan agreement with a type and a year under the business's other documents, never read as an invoice", async () => {
+    const f = await open();
+    const upload = validateUpload({ name: "loan-agreement.pdf", mimeType: "application/pdf", sizeBytes: 12, data: new TextEncoder().encode("%PDF-1.4 loan") });
+    const document = await createDocument({ businessId: f.businessId, upload, other: { type: "loan", year: 2026 } }, f.ownerId, {
+      tenancyRepository: f.deps.tenancyRepository, documentRepository: f.deps.documentRepository, storage: f.context.storage,
+    });
+    expect(document).toMatchObject({ documentType: "loan", documentYear: 2026 });
+    const others = await listOtherDocuments(f.businessId, f.ownerId, { year: 2026 }, f.deps);
+    expect(others.map((item) => item.id)).toEqual([document.id]);
+    expect(await listOtherDocuments(f.businessId, f.ownerId, { year: 2025 }, f.deps)).toEqual([]);
+    expect((await listDocuments(f.businessId, f.ownerId, { tenancyRepository: f.deps.tenancyRepository, documentRepository: f.deps.documentRepository, invoices: f.context.invoiceRepository })).map((item) => item.id)).not.toContain(document.id);
+  });
+});

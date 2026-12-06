@@ -315,12 +315,23 @@ const GST_TREATMENT_VALUES: readonly GstTreatment[] = ["standard", "zero_rated",
  * The contact and line store that belongs with these invoices: the one given, else the runtime's when the
  * invoices are the runtime's (so a PostgreSQL invoice never points at a contact that lives in memory), else none.
  */
-export async function resolvePurchases(input: InvoiceDependencies): Promise<{ purchases: PurchasesRepository | null; profileReader: ProfileReader }> {
-  if (input.purchases) return { purchases: input.purchases, profileReader: input.profileReader ?? createDefaultProfileReader() };
+export async function resolvePurchases(input: InvoiceDependencies): Promise<{
+  purchases: PurchasesRepository | null;
+  profileReader: ProfileReader;
+  /** The runtime's own codings and headings, for callers (the reading worker) that pass only the invoices. */
+  codings: InvoiceCodingRepository | null;
+  headings: HeadingRepository | null;
+}> {
+  if (input.purchases) return { purchases: input.purchases, profileReader: input.profileReader ?? createDefaultProfileReader(), codings: null, headings: null };
   const { getPersistenceContext } = await import("../persistence/repository-factory");
   const context = getPersistenceContext();
   const runtime = !input.invoices || input.invoices === context.invoiceRepository;
-  return { purchases: runtime ? context.purchasesRepository : null, profileReader: input.profileReader ?? (runtime ? context.profileReader : createDefaultProfileReader()) };
+  return {
+    purchases: runtime ? context.purchasesRepository : null,
+    profileReader: input.profileReader ?? (runtime ? context.profileReader : createDefaultProfileReader()),
+    codings: runtime ? context.invoiceCodingRepository : null,
+    headings: runtime ? context.headingRepository : null,
+  };
 }
 
 function mapBoundaryError(error: unknown): InvoiceError {
@@ -477,7 +488,9 @@ export async function createInvoiceFromOcr(
   const existing = await resolved.invoices.findByDocumentId(documentId);
   if (existing) return existing;
   const now = new Date().toISOString();
-  const { purchases, profileReader } = await resolvePurchases(input);
+  const { purchases, profileReader, codings: runtimeCodings, headings: runtimeHeadings } = await resolvePurchases(input);
+  const codings = input.codings ?? runtimeCodings ?? resolved.codings;
+  const headings = input.headings ?? runtimeHeadings ?? resolved.headings;
   const base: Invoice = { ...draft, id: randomUUID() as InvoiceId, businessId, documentId, createdAt: now, updatedAt: now };
   if (!purchases) return resolved.invoices.create(base);
 
@@ -487,7 +500,7 @@ export async function createInvoiceFromOcr(
   const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total });
   const lines: PurchaseLine[] = check.status === "no_lines" ? [] : check.lines;
   let coding: InvoiceCodingLine[] = [];
-  const headingUsable = contact?.defaultHeadingId ? await resolved.headings.findById(contact.defaultHeadingId, businessId) : null;
+  const headingUsable = contact?.defaultHeadingId ? await headings.findById(contact.defaultHeadingId, businessId) : null;
   if (contact?.defaultHeadingId && headingUsable?.isActive && headingUsable.blockedReason === null && draft.total !== null && check.status !== "mismatch") {
     const defaults = { headingId: contact.defaultHeadingId, gstTreatment: contact.defaultGstTreatment ?? undefined };
     const coded = lines.length > 0 ? codingsFromLines(lines, defaults) : [{ headingId: defaults.headingId, amount: draft.total, ...(defaults.gstTreatment ? { gstTreatment: defaults.gstTreatment } : {}) }];
@@ -508,7 +521,7 @@ export async function createInvoiceFromOcr(
   return resolved.invoices.transaction(async () => {
     const created = await resolved.invoices.create(invoice);
     if (lines.length > 0) await purchases.replaceInvoiceLines(businessId, created.id, lines, now);
-    if (coding.length > 0) await resolved.codings.replace(businessId, created.id, coding, now);
+    if (coding.length > 0) await codings.replace(businessId, created.id, coding, now);
     return created;
   });
 }
