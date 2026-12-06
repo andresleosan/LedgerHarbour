@@ -1,7 +1,7 @@
 .notice {
   margin-top: 18px;
   padding: 16px 18px;
-  border-left: 4px solid var(--lh-coral, #d46d42);
+  border: 1px solid color-mix(in srgb, var(--lh-coral, #d46d42) 35%, white);
   border-radius: 12px;
   background: #fff6ef;
   color: var(--lh-navy, #17313b);
