@@ -309,7 +309,7 @@ export async function createManualInvoice(documentId: DocumentId, actor: Onboard
       throw rejection;
     }
     const job = await deps.jobs.findByDocumentId(documentId);
-    const invoice = await createInvoiceFromOcr(document.businessId, documentId, EMPTY_READING, { ...input, invoices });
+    const invoice = await createInvoiceFromOcr(document.businessId, documentId, EMPTY_READING, { ...input, invoices }, { inLock: true });
     try {
       await deps.documentRepository.setStatus(documentId, "needs_review");
       if (job) await deps.jobs.update({ ...job, status: "completed", errorSummary: null, updatedAt: new Date().toISOString() });

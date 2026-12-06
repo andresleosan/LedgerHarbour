@@ -474,6 +474,7 @@ export async function createInvoiceFromOcr(
   documentId: DocumentId,
   result: OcrResult,
   input: InvoiceDependencies = {},
+  options: { inLock?: boolean } = {},
 ): Promise<Invoice> {
   const resolved = dependencies(input);
   let draft: InvoiceDraft;
@@ -485,44 +486,58 @@ export async function createInvoiceFromOcr(
     }
     throw error;
   }
-  const existing = await resolved.invoices.findByDocumentId(documentId);
-  if (existing) return existing;
-  const now = new Date().toISOString();
-  const { purchases, profileReader, codings: runtimeCodings, headings: runtimeHeadings } = await resolvePurchases(input);
-  const codings = input.codings ?? runtimeCodings ?? resolved.codings;
-  const headings = input.headings ?? runtimeHeadings ?? resolved.headings;
-  const base: Invoice = { ...draft, id: randomUUID() as InvoiceId, businessId, documentId, createdAt: now, updatedAt: now };
-  if (!purchases) return resolved.invoices.create(base);
+  const create = async (): Promise<Invoice> => {
+    const existing = await resolved.invoices.findByDocumentId(documentId);
+    if (existing) return existing;
+    const now = new Date().toISOString();
+    const { purchases, profileReader, codings: runtimeCodings, headings: runtimeHeadings } = await resolvePurchases(input);
+    const codings = input.codings ?? runtimeCodings ?? resolved.codings;
+    const headings = input.headings ?? runtimeHeadings ?? resolved.headings;
+    const base: Invoice = { ...draft, id: randomUUID() as InvoiceId, businessId, documentId, createdAt: now, updatedAt: now };
+    if (!purchases) return resolved.invoices.create(base);
 
-  // Contact, lines and supplier memory (AUT-1, AUT-2, CON-1). The owner still approves everything.
-  const contact = await contactForSupplier(purchases, businessId, draft.supplier, result.supplierGstNumber?.value ?? null, now);
-  const supplierGstNumber = result.supplierGstNumber?.value?.trim() || contact?.gstNumber || null;
-  const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total });
-  const lines: PurchaseLine[] = check.status === "no_lines" ? [] : check.lines;
-  let coding: InvoiceCodingLine[] = [];
-  const headingUsable = contact?.defaultHeadingId ? await headings.findById(contact.defaultHeadingId, businessId) : null;
-  if (contact?.defaultHeadingId && headingUsable?.isActive && headingUsable.blockedReason === null && draft.total !== null && check.status !== "mismatch") {
-    const defaults = { headingId: contact.defaultHeadingId, gstTreatment: contact.defaultGstTreatment ?? undefined };
-    const coded = lines.length > 0 ? codingsFromLines(lines, defaults) : [{ headingId: defaults.headingId, amount: draft.total, ...(defaults.gstTreatment ? { gstTreatment: defaults.gstTreatment } : {}) }];
+    // Contact, lines and supplier memory (AUT-1, AUT-2, CON-1). The owner still approves everything.
+    const contact = await contactForSupplier(purchases, businessId, draft.supplier, result.supplierGstNumber?.value ?? null, now);
+    const supplierGstNumber = result.supplierGstNumber?.value?.trim() || contact?.gstNumber || null;
+    const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total });
+    const lines: PurchaseLine[] = check.status === "no_lines" ? [] : check.lines;
+    let coding: InvoiceCodingLine[] = [];
+    const headingUsable = contact?.defaultHeadingId ? await headings.findById(contact.defaultHeadingId, businessId) : null;
+    if (contact?.defaultHeadingId && headingUsable?.isActive && headingUsable.blockedReason === null && draft.total !== null && check.status !== "mismatch") {
+      const defaults = { headingId: contact.defaultHeadingId, gstTreatment: contact.defaultGstTreatment ?? undefined };
+      const coded = lines.length > 0 ? codingsFromLines(lines, defaults) : [{ headingId: defaults.headingId, amount: draft.total, ...(defaults.gstTreatment ? { gstTreatment: defaults.gstTreatment } : {}) }];
+      const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
+      coding = await fillCodingGst(coded, { profile, date: draft.invoiceDate, taxAmount: draft.taxAmount });
+      if (!codingCoversTotal(coding, draft.total)) coding = [];
+    }
     const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
-    coding = await fillCodingGst(coded, { profile, date: draft.invoiceDate, taxAmount: draft.taxAmount });
-    if (!codingCoversTotal(coding, draft.total)) coding = [];
-  }
-  const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
-  const reasons = await reviewReasons({ invoice: { total: draft.total, invoiceDate: draft.invoiceDate, supplierGstNumber }, lines, codings: coding, profile });
-  // Lines that do not add up to the document stop approval; a missing GST number or treatment only when GST is claimed.
-  const stop = check.status === "mismatch" || reasons.includes("supplier_gst_number_missing");
-  const invoice: Invoice = {
-    ...base,
-    reviewState: stop ? "needs_review" : draft.reviewState,
-    ...(contact ? { contactId: contact.id } : {}),
-    ...(supplierGstNumber ? { supplierGstNumber } : {}),
+    const reasons = await reviewReasons({ invoice: { total: draft.total, invoiceDate: draft.invoiceDate, supplierGstNumber }, lines, codings: coding, profile });
+    // Lines that do not add up to the document stop approval; a missing GST number or treatment only when GST is claimed.
+    const stop = check.status === "mismatch" || reasons.includes("supplier_gst_number_missing");
+    const invoice: Invoice = {
+      ...base,
+      reviewState: stop ? "needs_review" : draft.reviewState,
+      ...(contact ? { contactId: contact.id } : {}),
+      ...(supplierGstNumber ? { supplierGstNumber } : {}),
+    };
+    const created = await resolved.invoices.create(invoice);
+    if (lines.length > 0) await purchases.replaceInvoiceLines(businessId, created.id, lines, now);
+    if (coding.length > 0) await codings.replace(businessId, created.id, coding, now);
+    return created;
   };
-  // No transaction of its own: callers (the manual-entry job) already hold the invoice lock, which is not reentrant.
-  const created = await resolved.invoices.create(invoice);
-  if (lines.length > 0) await purchases.replaceInvoiceLines(businessId, created.id, lines, now);
-  if (coding.length > 0) await codings.replace(businessId, created.id, coding, now);
-  return created;
+  // The invoice, its contact, lines and coding are written together or not at all, and the document check is made inside
+  // the same transaction. A caller that already holds the invoice lock (the manual-entry job) says so, as the lock is not reentrant.
+  if (options.inLock) return create();
+  try {
+    return await resolved.invoices.transaction(create);
+  } catch (error) {
+    // Two readings of one document can race: the unique document id refuses the second, and the first one's invoice is the answer.
+    if (error instanceof InvoiceError && error.code === INVOICE_ERROR_CODES.REPOSITORY_CONFLICT) {
+      const existing = await resolved.invoices.findByDocumentId(documentId);
+      if (existing) return existing;
+    }
+    throw error;
+  }
 }
 
 /** The contact for a supplier name, created on its first document (CON-1); a merged spelling finds the survivor. */
