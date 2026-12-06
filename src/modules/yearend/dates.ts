@@ -22,8 +22,10 @@ export function monthsInclusive(from: string, to: string): number {
 
 const lastDayOfMonth = (year: number, month: number) => new Date(Date.UTC(year, month, 0)).getUTCDate();
 
-/** The fraction of a twelve-month year a period covers: whole months when it starts on the 1st and ends on a month end, otherwise days over 365. */
+/** The fraction of a twelve-month year a period covers: exactly one year is 12/12; whole months when it starts on the 1st and ends on a month end, otherwise days over 365. */
 export function periodFraction(from: string, to: string): { numerator: number; denominator: number } {
+  const nextYear = `${Number(from.slice(0, 4)) + 1}${from.slice(4)}`;
+  if (isIsoDate(nextYear) && dayBefore(nextYear) === to) return { numerator: 12, denominator: 12 };
   const wholeMonths = from.endsWith("-01") && Number(to.slice(8, 10)) === lastDayOfMonth(Number(to.slice(0, 4)), Number(to.slice(5, 7)));
   if (wholeMonths) return { numerator: monthsInclusive(from, to), denominator: 12 };
   const days = Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000) + 1;
