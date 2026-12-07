@@ -6,12 +6,17 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { buildSyntheticTemplate, SYNTHETIC_SHEETS } from "../../fixtures/workbook/synthetic-template";
-import { expect, test, type DiagnosticBrowser } from "../fixtures";
+import { expect as baseExpect, test, type DiagnosticBrowser } from "../fixtures";
 import { VIEWPORTS, type GateViewport } from "../foundation/shell-body";
 import { browserApiRequest } from "../helpers/browser-api";
 import { approve, createBusiness } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
-import { expectToast, runUiGates } from "../helpers/ui-gates";
+import { runUiGates } from "../helpers/ui-gates";
+
+// A route is compiled by the dev server the first time a test uses it, which can take a long while on a busy host.
+const expect = baseExpect.configure({ timeout: 60_000 });
+/** A toast lives six seconds in the live region; polling for it from the moment the action started is enough. */
+const expectToast = (page: Page, text: string) => expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: text }).first()).toBeVisible();
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const firstCompile = { timeout: 180_000 };

@@ -163,7 +163,7 @@ for (const viewport of VIEWPORTS) {
       test.setTimeout(300_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
-      await stubUploads(page, [{ status: 500, code: "UPLOAD_FAILED" }, { status: 500, code: "UPLOAD_FAILED" }]);
+      await stubUploads(page, [{ status: 500, code: "UPLOAD_FAILED" }]);
 
       await filesInput(page).setInputFiles(pdf(`retry-${viewport.width}.pdf`));
       const retried = queueRow(page, `retry-${viewport.width}.pdf`);
@@ -174,6 +174,7 @@ for (const viewport of VIEWPORTS) {
       await expect(retried.getByRole("status")).toContainText("Ready for review", firstCompile);
       await expect(retried.getByRole("alert")).toHaveCount(0);
 
+      await stubUploads(page, [{ status: 500, code: "UPLOAD_FAILED" }]);
       await filesInput(page).setInputFiles(pdf(`drop-${viewport.width}.pdf`));
       const dropped = queueRow(page, `drop-${viewport.width}.pdf`);
       await expect(dropped.getByRole("alert")).toBeVisible(firstCompile);
