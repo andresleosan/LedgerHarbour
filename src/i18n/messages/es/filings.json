@@ -2,14 +2,11 @@
   "nav": {
     "filings": "Declaraciones"
   },
-  "eyebrow": "Declaraciones",
   "title": "Declaraciones y pagos",
   "description": "Cada declaración se prepara desde tus libros como una hoja para revisar, imprimir y escribir en el servicio oficial. La presentas tú; aquí no se envía nada por ti.",
-  "back": "Volver a las facturas",
   "forbidden": "No tienes acceso a las declaraciones de este negocio.",
   "notFound": "No pudimos encontrar este negocio.",
   "loadError": "No pudimos cargar las declaraciones. Inténtalo de nuevo en un momento.",
-  "loading": "Cargando...",
   "refresh": "Actualizar",
   "rows": {
     "title": "Qué vence",
@@ -24,7 +21,20 @@
     },
     "prepare": "Preparar",
     "open": "Abrir",
-    "notPrepared": "Aún sin preparar"
+    "notPrepared": "Aún sin preparar",
+    "groups": {
+      "inProgress": "En curso ({count})",
+      "overdue": "Fuera de plazo ({count})",
+      "soon": "Vencen en los próximos 60 días ({count})",
+      "later": "Más adelante ({count})",
+      "done": "Hechas ({count})"
+    },
+    "nothingSoon": "No vence nada en los próximos 60 días.",
+    "overdue": "Fuera de plazo",
+    "quarter": "Trimestre {n} de {year}",
+    "openError": "No se pudo abrir la hoja. Inténtalo de nuevo.",
+    "unknownKind": "Otra declaración",
+    "unknownStatus": "Estado desconocido"
   },
   "kinds": {
     "gst_return": "Declaración de GST",
@@ -74,7 +84,16 @@
     "payTitle": "Qué pagar",
     "pay": "Paga {amount} antes del {date}.",
     "identifiersMasked": "Los identificadores de esta hoja están ocultos porque la preparó alguien que no puede leerlos. El propietario del negocio la prepara de nuevo para mostrarlos completos.",
-    "identifiersShown": "Esta hoja muestra los identificadores completos. Mantén los archivos en privado."
+    "identifiersShown": "Esta hoja muestra los identificadores completos. Mantén los archivos en privado.",
+    "close": "Cerrar esta hoja",
+    "figure": "Cifra",
+    "value": "Valor",
+    "prepared": "Hoja preparada.",
+    "approved": "Versión aprobada y congelada.",
+    "confirmTitle": "¿Aprobar la versión {version} de {title}?",
+    "confirmBody": "Los archivos quedan congelados tal como están. Para cambiar una cifra después preparas una versión nueva.",
+    "confirm": "Aprobar y congelar",
+    "cancel": "Todavía no"
   },
   "record": {
     "title": "Anota lo que hiciste",
@@ -101,7 +120,9 @@
     "notes": "Notas",
     "add": "Registrar una distribución",
     "saving": "Guardando...",
-    "total": "Total"
+    "total": "Total",
+    "saved": "Distribución registrada.",
+    "loadError": "No se pudieron cargar las distribuciones."
   },
   "inputs": {
     "title": "Lo que piden las hojas",
@@ -189,7 +210,11 @@
       "accommodation": "Alojamiento",
       "loan": "Préstamo",
       "other": "Otro"
-    }
+    },
+    "loading": "Cargando lo que anotaste…",
+    "loadError": "No se pudo cargar lo que anotaste antes, así que el formulario no se muestra.",
+    "youOwe": "Debes",
+    "youAreOwed": "Te deben"
   },
   "handoff": {
     "title": "Todo para tu contable",
@@ -205,6 +230,23 @@
     "NO_OBLIGATION": "Este tipo de hoja no tiene fecha de presentación que anotar.",
     "INVALID_REQUEST": "Revisa lo que escribiste e inténtalo de nuevo.",
     "KIND_NOT_BUILT": "Esta hoja aún no está disponible.",
-    "default": "No se pudo hacer. Inténtalo de nuevo en un momento."
-  }
+    "default": "No se pudo hacer. Inténtalo de nuevo en un momento.",
+    "amount": "Escribe un importe, por ejemplo 1250.50.",
+    "date": "Elige una fecha.",
+    "name": "Escribe el nombre del accionista.",
+    "percent": "Escribe un porcentaje, por ejemplo 33.33."
+  },
+  "forbiddenTitle": "Sin acceso",
+  "notFoundTitle": "Negocio no encontrado",
+  "loadingRows": "Cargando tus declaraciones…",
+  "loadErrorTitle": "No se pudieron cargar las declaraciones",
+  "noYearTitle": "Todavía no hay ejercicio",
+  "noYearBody": "Crea el ejercicio y añade primero tus cuentas de banco y de caja.",
+  "noYearLink": "Cuentas y ejercicio",
+  "backHome": "Volver al inicio",
+  "retry": "Reintentar",
+  "jump": {
+    "label": "En esta página"
+  },
+  "yearsError": "No se pudieron cargar tus ejercicios."
 }

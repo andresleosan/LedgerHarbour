@@ -2,14 +2,11 @@
   "nav": {
     "filings": "Filings"
   },
-  "eyebrow": "Filings",
   "title": "Returns and payments",
   "description": "Each return is prepared from your books as a sheet to check, print and type into the official service. You file it yourself; nothing here is sent for you.",
-  "back": "Back to invoices",
   "forbidden": "You do not have access to the filings of this business.",
   "notFound": "We could not find this business.",
   "loadError": "We could not load the filings. Try again in a moment.",
-  "loading": "Loading...",
   "refresh": "Refresh",
   "rows": {
     "title": "What is due",
@@ -24,7 +21,20 @@
     },
     "prepare": "Prepare",
     "open": "Open",
-    "notPrepared": "Not prepared yet"
+    "notPrepared": "Not prepared yet",
+    "groups": {
+      "inProgress": "In progress ({count})",
+      "overdue": "Overdue ({count})",
+      "soon": "Due in the next 60 days ({count})",
+      "later": "Later ({count})",
+      "done": "Done ({count})"
+    },
+    "nothingSoon": "Nothing is due in the next 60 days.",
+    "overdue": "Overdue",
+    "quarter": "Quarter {n} of {year}",
+    "openError": "The sheet could not be opened. Try again.",
+    "unknownKind": "Another return",
+    "unknownStatus": "Status not known"
   },
   "kinds": {
     "gst_return": "GST return",
@@ -74,7 +84,16 @@
     "payTitle": "What to pay",
     "pay": "Pay {amount} by {date}.",
     "identifiersMasked": "The identifiers on this sheet are hidden because it was prepared by someone who may not read them. The business owner prepares it again to show them in full.",
-    "identifiersShown": "This sheet shows identifiers in full. Keep the files private."
+    "identifiersShown": "This sheet shows identifiers in full. Keep the files private.",
+    "close": "Close this sheet",
+    "figure": "Figure",
+    "value": "Value",
+    "prepared": "Sheet prepared.",
+    "approved": "Version approved and frozen.",
+    "confirmTitle": "Approve version {version} of {title}?",
+    "confirmBody": "The files are frozen as they are now. To change a figure later you prepare a new version.",
+    "confirm": "Approve and freeze",
+    "cancel": "Not yet"
   },
   "record": {
     "title": "Record what you did",
@@ -101,7 +120,9 @@
     "notes": "Notes",
     "add": "Record a distribution",
     "saving": "Saving...",
-    "total": "Total"
+    "total": "Total",
+    "saved": "Distribution recorded.",
+    "loadError": "The distributions could not be loaded."
   },
   "inputs": {
     "title": "What the sheets ask you for",
@@ -189,7 +210,11 @@
       "accommodation": "Accommodation",
       "loan": "Loan",
       "other": "Other"
-    }
+    },
+    "loading": "Loading what you entered…",
+    "loadError": "What you entered before could not be loaded, so the form is not shown.",
+    "youOwe": "You owe",
+    "youAreOwed": "You are owed"
   },
   "handoff": {
     "title": "Everything for your accountant",
@@ -205,6 +230,23 @@
     "NO_OBLIGATION": "This kind of sheet has no filing date to record.",
     "INVALID_REQUEST": "Check what you entered and try again.",
     "KIND_NOT_BUILT": "This sheet is not available yet.",
-    "default": "That could not be done. Try again in a moment."
-  }
+    "default": "That could not be done. Try again in a moment.",
+    "amount": "Enter an amount, for example 1250.50.",
+    "date": "Choose a date.",
+    "name": "Write the shareholder's name.",
+    "percent": "Enter a percentage, for example 33.33."
+  },
+  "forbiddenTitle": "No access",
+  "notFoundTitle": "Business not found",
+  "loadingRows": "Loading your returns…",
+  "loadErrorTitle": "The returns could not be loaded",
+  "noYearTitle": "There is no financial year yet",
+  "noYearBody": "Create the year and add your bank and cash accounts first.",
+  "noYearLink": "Accounts and year",
+  "backHome": "Back to home",
+  "retry": "Try again",
+  "jump": {
+    "label": "On this page"
+  },
+  "yearsError": "Your financial years could not be loaded."
 }

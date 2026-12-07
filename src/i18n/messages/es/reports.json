@@ -1,12 +1,28 @@
 {
   "nav": "Informes",
   "title": "Informes",
-  "eyebrow": "Tus cifras",
   "description": "Cada cifra se suma a partir de tus propios registros. Selecciona una cifra para ver los apuntes que la forman.",
   "forbidden": "No tienes acceso a los informes de este negocio.",
   "loadError": "No se pudo cargar el informe. Inténtalo de nuevo.",
-  "loading": "Cargando…",
-  "empty": "Todavía no hay nada que mostrar en este periodo.",
+  "loading": "Cargando el informe…",
+  "loadErrorTitle": "No se pudo cargar el informe",
+  "yearsError": "No se pudieron cargar tus ejercicios.",
+  "emptyTitle": "Todavía no hay nada en estas fechas",
+  "empty": "Las cifras aparecen aquí cuando haya movimientos, facturas o nóminas dentro de las fechas.",
+  "forbiddenTitle": "No puedes ver estos informes",
+  "noYearTitle": "Todavía no hay ejercicio",
+  "noYearBody": "Crea el ejercicio y añade primero tus cuentas de banco y de caja.",
+  "noYearLink": "Cuentas y ejercicio",
+  "backHome": "Volver al inicio",
+  "retry": "Reintentar",
+  "chooser": {
+    "title": "Elige un informe",
+    "label": "Informe"
+  },
+  "figure": {
+    "one": "Ver los apuntes de {row}: {amount}",
+    "many": "Ver los apuntes de {row}, {column}: {amount}"
+  },
   "tabs": {
     "profitAndLoss": "Pérdidas y ganancias",
     "balanceSheet": "Lo que tienes y lo que debes",
@@ -28,6 +44,8 @@
     "to": "Hasta",
     "at": "A fecha de",
     "year": "Ejercicio",
+    "otherDates": "Elegir otras fechas",
+    "rangeInvalid": "La fecha final es anterior a la inicial.",
     "comparative": "Mostrar el año pasado al lado",
     "monthly": "Mostrar cada mes",
     "show": "Mostrar informe",
@@ -120,7 +138,9 @@
     "owedNote": "Una cifra negativa significa que Revenue Jersey te debe a ti."
   },
   "drill": {
-    "title": "Apuntes que forman esta cifra",
+    "title": "Apuntes: {row}",
+    "loading": "Cargando los apuntes…",
+    "retry": "Reintentar",
     "close": "Cerrar",
     "date": "Fecha",
     "description": "Qué fue",

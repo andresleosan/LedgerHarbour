@@ -76,17 +76,17 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   await page.goto(`/business/${businessId}/year?locale=en`);
   const workbook = page.getByRole("region", { name: "Your workbook" });
   await expect(workbook.getByRole("heading", { name: "The workbook cannot be downloaded yet" })).toBeVisible(firstCompile);
-  await expect(workbook).toContainText("3 movements have no code yet.");
+  await expect(workbook).toContainText("3 movements have no category yet.");
   await expect(workbook.getByRole("link", { name: "Download workbook" })).toHaveCount(0);
-  const totals = page.getByRole("region", { name: "Totals by code" });
-  await expect(totals.getByRole("link", { name: "Waiting for a code: 3 movements" })).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
+  const totals = page.getByRole("region", { name: "Totals by category" });
+  await expect(totals.getByRole("link", { name: "Waiting for a category: 3 movements" })).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
   const unpaid = totals.getByRole("link", { name: "Invoices not paid yet: 1" });
   await expect(unpaid).toHaveAttribute("href", `/business/${businessId}/invoices?locale=en&status=unpaid`);
   await expect(totals).toContainText("Paid with your own money: 0");
   await expectNoHorizontalOverflow(page);
 
   // The blocker's link opens the tray with exactly those lines; code them all there.
-  const fix = workbook.getByRole("link", { name: "Give them a code" });
+  const fix = workbook.getByRole("link", { name: "Give them a category" });
   await expect(fix).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
   await fix.click();
   await expect(page).toHaveURL(`/business/${businessId}/movements/import?locale=en`, firstCompile);
@@ -105,8 +105,8 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   await page.goto(`/business/${businessId}/year?locale=en`);
   await expect(workbook).toContainText("Your accountant's workbook with this year's 4 movements filled in.", firstCompile);
   await expect(workbook.getByRole("heading", { name: "The workbook cannot be downloaded yet" })).toHaveCount(0);
-  await expect(totals).toContainText("Waiting for a code: 0 movements");
-  await expect(totals.getByRole("link", { name: /Waiting for a code/ })).toHaveCount(0);
+  await expect(totals).toContainText("Waiting for a category: 0 movements");
+  await expect(totals.getByRole("link", { name: /Waiting for a category/ })).toHaveCount(0);
   expect(await totals.getByRole("article", { name: "Expenses", exact: true }).locator("dd").allTextContents()).toEqual(["-£10.70", "-£10.70"]);
   expect(await totals.getByRole("article", { name: "Income", exact: true }).locator("dd").allTextContents()).toEqual(["£145.00", "£145.00"]);
 
@@ -132,7 +132,7 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   const earlier = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: "2020-01-01", endDate: "2020-12-31" });
   await page.goto(`/business/${businessId}/year?locale=en`);
   await expect(page.getByLabel("Financial year")).toHaveValue(earlier.id, firstCompile);
-  await expect(totals.getByRole("link", { name: "Invoices not paid yet: 0" })).toBeVisible();
+  await expect(totals).toContainText("Invoices not paid yet: 0", firstCompile);
   await expect(totals).toContainText("Paid with your own money: 0");
   await page.getByLabel("Financial year").selectOption(current.id);
   await expect(totals.getByRole("link", { name: "Invoices not paid yet: 1" })).toBeVisible();

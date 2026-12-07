@@ -21,12 +21,11 @@
     "generic": "Something went wrong. Please try again."
   },
   "books": {
-    "brand": "LedgerHarbour",
-    "eyebrow": "Books",
     "title": "Your books",
     "description": "See the balance of each category for any dates you choose, and fix the books by hand when you need to.",
     "dates": {
-      "legend": "Dates shown",
+      "year": "Financial year",
+      "other": "Other dates",
       "from": "From",
       "to": "To",
       "show": "Show balances",
@@ -34,18 +33,22 @@
     },
     "balances": {
       "title": "Balances by category",
-      "caption": "Balances by category from {from} to {to}",
+      "range": "From {from} to {to}",
       "loading": "Loading balances...",
       "loaded": "Balances updated.",
-      "empty": "Nothing has been recorded for these dates yet.",
+      "emptyTitle": "Nothing recorded for these dates",
+      "empty": "Choose other dates, or add movements first.",
+      "loadErrorTitle": "The balances could not be loaded",
+      "loadError": "We could not load the balances.",
+      "sort": "Sort these",
       "category": "Category",
       "start": "At the start",
       "moved": "Money moved",
-      "end": "At the end",
-      "loadError": "We could not load the balances."
+      "end": "At the end"
     },
     "unmapped": {
-      "title": "These headings from your accounts template are not linked to a category yet",
+      "title": "{count} headings from your accountant's workbook are not linked to a category yet",
+      "show": "Show the {count} headings",
       "hint": "Link each heading to a category so your figures end up in the right place.",
       "link": "Link headings to categories"
     },
@@ -59,6 +62,10 @@
       "amountInvalid": "Enter an amount in pounds above zero, with at most two decimals.",
       "dateInvalid": "Choose a date.",
       "explanationRequired": "Write a short explanation."
+    },
+    "fix": {
+      "title": "Fix the books by hand",
+      "retry": "Try again"
     },
     "move": {
       "title": "Move an amount from one category to another",
@@ -81,6 +88,9 @@
       "saving": "Saving...",
       "success": "Done. It was recorded."
     },
+    "periods": {
+      "title": "Close and reopen periods"
+    },
     "lock": {
       "title": "Close a period",
       "description": "Once a period is closed, nothing can be added to it.",
@@ -92,8 +102,13 @@
         "gst_period": "GST period",
         "year": "Year"
       },
+      "tooLongForMonth": "These dates cover more than a month. Shorten them, or choose another kind of period.",
+      "tooLongForYear": "These dates cover more than a year. Shorten them.",
       "reason": "Reason",
       "reasonRequired": "Write a short reason.",
+      "confirmTitle": "Close {from} to {to}?",
+      "confirmBody": "Nothing can be added or changed between these dates once the period is closed. Only the owner of the business can reopen it.",
+      "cancel": "Cancel",
       "submit": "Close period",
       "saving": "Saving...",
       "success": "Done. That period is now closed."
@@ -101,6 +116,7 @@
     "unlock": {
       "title": "Reopen a closed period",
       "description": "Only the owner of the business can do this. The reason is kept.",
+      "confirmTitle": "Reopen {from} to {to}?",
       "submit": "Reopen period",
       "confirm": "Reopen this period? Entries will be possible in it again.",
       "saving": "Saving...",

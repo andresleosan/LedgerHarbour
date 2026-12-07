@@ -4,27 +4,73 @@
   },
   "title": "Year end",
   "intro": "A guided close of your books. Each step is a question in plain words, with the reason we ask it. Figures are yours to confirm; the app does not give tax advice.",
-  "loading": "Loading the year-end questions...",
+  "loading": "Loading the year-end questions…",
   "loadError": "The year-end questions could not be loaded. Try again.",
   "forbidden": "You do not have access to the year end for this business.",
-  "reload": "Reload",
   "year": "Financial year",
-  "noYear": "Add a financial year first.",
   "status": {
-    "approved": "Approved and locked. Hash {hash}.",
+    "approved": "Approved and locked on {date}.",
     "notApproved": "Not approved yet.",
-    "invalid": "This year was reopened. The earlier approval and any filing built on it no longer stand."
+    "invalid": "This year was reopened. The earlier approval and any filing built on it no longer stand.",
+    "fingerprint": "Approval fingerprint",
+    "locked": "This year is approved and locked. Reopen it to change anything.",
+    "badgeApproved": "Approved",
+    "badgeReopened": "Reopened",
+    "badgeNot": "Not approved"
   },
   "checks": {
     "title": "Before you approve",
     "done": "Done",
-    "open": "Open",
+    "open": "Needs you",
     "not_applicable": "Not needed",
     "note": "Why is this still open? Your note is kept with the approval.",
     "names": {
+      "suspense_nil": "Nothing parked as unknown",
+      "ledger_in_step": "Books match your bank and cash",
+      "bank_covered": "Bank statements in for the whole year",
+      "bank_reconciled": "Statements match your records",
+      "tray_empty": "Nothing waiting for a category",
+      "loans_split": "Loan repayments split",
+      "unpaid_suppliers_confirmed": "Unpaid supplier bills confirmed",
+      "unpaid_customers_confirmed": "Unpaid customer invoices confirmed",
+      "unpaid_lists_confirmed": "Unpaid lists confirmed",
+      "gst_periods_filed": "GST returns filed",
+      "payroll_tied": "Pay and payments match",
       "stock_entered": "Stock counted",
-      "assets_reviewed": "Assets reviewed",
-      "unpaid_lists_confirmed": "Unpaid lists confirmed"
+      "assets_reviewed": "Assets reviewed"
+    },
+    "noteToggle": "Leave a note instead",
+    "progress": "{open} of {total} checks still need you.",
+    "allDone": "Every check is done.",
+    "todo": {
+      "suspense_nil": "Some money in your books has no category yet. Give each payment one.",
+      "ledger_in_step": "Your books and your bank and cash accounts do not agree. Open your books to see where.",
+      "bank_covered": "A bank account has no statement for part of the year. Import it, or mark the account as not used.",
+      "bank_reconciled": "A statement does not match what is recorded. Check it in Bank and cash.",
+      "tray_empty": "Some statement lines are still waiting for a category.",
+      "loans_split": "A loan repayment is not split into the part that repays the loan and the interest.",
+      "unpaid_suppliers_confirmed": "Look at the two unpaid lists below and confirm they are complete.",
+      "unpaid_customers_confirmed": "Look at the two unpaid lists below and confirm they are complete.",
+      "unpaid_lists_confirmed": "Look at the two unpaid lists below and confirm they are complete.",
+      "gst_periods_filed": "A GST return for this year is not recorded as filed.",
+      "payroll_tied": "A pay run is not posted, or it does not match your books.",
+      "stock_entered": "Count your stock at cost on the last day of the year, or enter 0 if you hold none.",
+      "assets_reviewed": "Check the list of things the business owns and confirm it."
+    },
+    "fix": {
+      "suspense_nil": "Sort those payments",
+      "ledger_in_step": "Open your books",
+      "bank_covered": "Go to Bank and cash",
+      "bank_reconciled": "Go to Bank and cash",
+      "tray_empty": "Give them a category",
+      "loans_split": "Go to Bank and cash",
+      "unpaid_suppliers_confirmed": "Check the unpaid lists",
+      "unpaid_customers_confirmed": "Check the unpaid lists",
+      "unpaid_lists_confirmed": "Check the unpaid lists",
+      "gst_periods_filed": "Go to GST",
+      "payroll_tied": "Go to Staff pay",
+      "stock_entered": "Enter the stock count",
+      "assets_reviewed": "Review the assets"
     }
   },
   "unpaid": {
@@ -35,7 +81,12 @@
     "none": "Nothing.",
     "total": "Total {amount}",
     "mismatch": "These lists show {listed} but your books hold {books}. An invoice settled after the year end may be missing from the list.",
-    "confirm": "These lists are right"
+    "confirm": "These lists are right",
+    "who": "Who",
+    "reference": "Reference",
+    "date": "Date",
+    "amount": "Amount",
+    "noName": "No name"
   },
   "stock": {
     "title": "Stock",
@@ -76,11 +127,15 @@
     "allowances": "Capital allowances",
     "losses": "Losses brought forward",
     "taxable": "Taxable profit",
-    "guidance": "Guidance",
+    "guidance": "Official guidance",
     "question": "{label}",
     "yes": "Yes",
     "no": "No",
-    "unanswered": "Not answered yet: this is not counted either way."
+    "unanswered": "Not answered yet: this is not counted either way.",
+    "line": "Line",
+    "amount": "Amount",
+    "more": "More",
+    "answered": "Answered. Choose again to change it."
   },
   "prepayments": {
     "title": "Paid in advance and owed but not invoiced",
@@ -104,7 +159,9 @@
     "supplierAmount": "Amount (GBP)",
     "stock": "Stock at cost (GBP)",
     "save": "Save the opening position",
-    "saved": "Saved. Your capital is {amount}."
+    "saved": "Saved. Your capital is {amount}.",
+    "inCredit": "In credit",
+    "overdrawn": "Overdrawn"
   },
   "approve": {
     "title": "Approve the year",
@@ -114,7 +171,72 @@
     "reopenTitle": "Reopen the year",
     "reopenWhy": "Say why. The earlier approval and anything filed from it will be marked as no longer valid.",
     "reason": "Reason",
-    "reopen": "Reopen the year"
+    "reopen": "Reopen the year",
+    "confirmTitle": "Approve and lock {range}?",
+    "confirmBody": "The figures you see are frozen and nothing can be added to this year. You can reopen it later, with a reason.",
+    "confirmOpen": "{count} checks are still open and are approved with your notes.",
+    "confirm": "Approve and lock",
+    "cancel": "Not yet",
+    "reopenConfirmTitle": "Reopen {range}?",
+    "keepLocked": "Keep it locked"
   },
-  "error": "That did not work: {message}"
+  "noYearTitle": "There is no financial year yet",
+  "noYearBody": "Create the year and add your bank and cash accounts first.",
+  "noYearLink": "Accounts and year",
+  "backHome": "Back to home",
+  "retry": "Try again",
+  "loadErrorTitle": "The year end could not be loaded",
+  "jump": {
+    "label": "On this page",
+    "checks": "Checks",
+    "unpaid": "Unpaid lists",
+    "stock": "Stock",
+    "assets": "Assets",
+    "prepayments": "Paid in advance",
+    "bridge": "Tax",
+    "opening": "Opening position",
+    "approve": "Approve"
+  },
+  "fields": {
+    "amountRequired": "Enter an amount, for example 1250.50.",
+    "percent": "Enter a percentage from 0 to 100.",
+    "months": "Enter a whole number of months.",
+    "date": "Choose a date.",
+    "description": "Write what it is.",
+    "asset": "Choose an asset.",
+    "reason": "Write a short reason.",
+    "supplierAll": "Fill in the reference, the date and the amount, or leave all three empty."
+  },
+  "done": {
+    "confirm_unpaid": "Unpaid lists confirmed.",
+    "stock": "Stock count saved.",
+    "create_asset": "Asset added.",
+    "dispose_asset": "Sale recorded.",
+    "depreciation": "Depreciation worked out: {amount}.",
+    "allowances": "Allowances worked out.",
+    "confirm_assets": "Assets marked as reviewed.",
+    "confirm_apportionment": "Added to this year.",
+    "coverage": "Dates saved.",
+    "entertaining": "Answer saved.",
+    "opening_position": "Opening position saved.",
+    "approve": "Year approved and locked.",
+    "reopen": "Year reopened."
+  },
+  "errors": {
+    "CHECKS_OPEN": "Some checks are still open. Close them, or leave a note on each:",
+    "YEAR_LOCKED": "This year is locked. Reopen it first.",
+    "YEAR_NOT_APPROVED": "This year has not been approved.",
+    "REASON_REQUIRED": "Say why you are reopening the year, in 500 characters or fewer.",
+    "INVALID_INPUT": "Check what you entered and try again.",
+    "INVALID_YEAR_END_REQUEST": "Check what you entered and try again.",
+    "NOT_FOUND": "That is no longer there. Reload the page.",
+    "YEAR_NOT_FOUND": "That is no longer there. Reload the page.",
+    "RULE_MISSING": "The official rates for that year are not in the app yet.",
+    "PERIOD_LOCKED": "That period is locked, so the entry could not be made.",
+    "UNBALANCED": "That period is locked, so the entry could not be made.",
+    "INSUFFICIENT_CAPABILITY": "You do not have permission to do that.",
+    "customersNotConfirmed": "The lists were confirmed, but the customer side could not be recorded. Press the button again.",
+    "default": "That could not be done. Try again in a moment."
+  },
+  "forbiddenTitle": "No access"
 }
