@@ -50,7 +50,7 @@ Reader: the builder of group B. You need plan 00 open beside this one; section n
 | B-calendar-P1-3 wording "first half 2027" | **Unverified wording** | Manpower keys are an index into a rule list (`obligations.ts:128`), not halves. The label is "first return of 2027" (1.2). |
 | B-calendar-P1-6 | Confirmed, **only partly buildable** | `WatchWarning` (`watch.ts:9-19`) carries no URL, so the guidance action cannot become a link. See 7.4. |
 | B-profile-P1-1, P1-2, P1-4, P1-5, P2-1 to P2-6 | Confirmed | `profile/page.tsx:71-153`; `measurements.json`: 43 of 61 at 390, 45 of 61 at 412. |
-| B-profile-P1-3 "Saved." when nothing can be cleared | Confirmed, **and wider** | Three more cases the critique missed: (a) "Saved." is shown when nothing was sent at all; (b) unticking every takings method sends nothing; (c) the response is computed at today (`service.ts:117,138`), so answers dated in the future snap back on screen under "Saved.". The proposed fix "send an explicit clear" is not buildable: `invalidAnswer` (`answers.ts:74-94`) rejects an empty value for every key. Fix in 8.4. |
+| B-profile-P1-3 "Saved." when nothing can be cleared | Confirmed, **and wider** | Three more cases the critique missed: (a) "Saved." is shown when nothing was sent at all; (b) unticking every takings method sends nothing; (c) the response is computed at today (`service.ts:117,138`), so an answer dated in the future, or before a later answer, snaps back on screen under "Saved.". The proposed fix "send an explicit clear" is not buildable: `invalidAnswer` (`answers.ts:74-94`) rejects an empty value for every key. Fix in 8.4. |
 
 ### 1.2 Pure helpers (new, in `src/modules/experience/ui/`)
 
@@ -125,7 +125,7 @@ The body is built exactly as `profile/page.tsx:71-74` builds it today, with two 
 ```tsx
 export function ExternalLink({ href, children, button }: { href: string; children: ReactNode; button?: boolean });
 ```
-Renders `<a href target="_blank" rel="noopener noreferrer">` with the children, a 16 px "opens in a new tab" arrow icon (`aria-hidden`) and `<span class="sr-only"> ({common.newTab})</span>`. With `button` it carries `class="lh-button lh-button-secondary"`; without, `class="lh-link"`. Request to the foundation owner (section 12): give `ButtonLink` an `external` prop so this file can go.
+Renders `<a href target="_blank" rel="noopener noreferrer">` with the children, a 16 px "opens in a new tab" arrow icon (`aria-hidden`) and `<span class="sr-only"> ({common.newTab})</span>`. With `button` it carries `class="lh-button lh-button-secondary"`; without, `class="lh-button lh-button-quiet"`. Plan 00 defines no link class, so a link that stands on its own is always `ButtonLink variant="quiet"` (a 44 px target) and a link inside a sentence is a plain unclassed `<a>` or `Link`. Request to the foundation owner (section 12): give `ButtonLink` an `external` prop so this file can go.
 
 ### 1.3 Page states (the five client pages and the dashboard)
 
@@ -143,7 +143,24 @@ A page never shows an error and an empty text together.
 
 ### 1.4 Links
 
-In-app links in client pages are `next/link` `Link` (or `ButtonLink`) with `hrefFor` from `useUrlLocale`, so `?locale=` survives. In server components (`DashboardSections`, the dashboard page) keep `localeHref`. Plain `<a>` to in-app pages is replaced, so navigation no longer reloads the page.
+- Every in-app link of this group builds its address with `localeHref(path, locale)` from `experience/ui/format.ts`, in client pages as well as server components. Do **not** use `hrefFor` from `useUrlLocale` for links: `withLocale` copies the whole current query onto the target (so `?month=` and `?category=` would leak into every link) and appends `?…` even when the target already has a query (an inbox item's `href` can be `/gst?from=…&to=…`). Client pages still take `locale` from `useUrlLocale()`.
+- The element is `next/link` `Link` or `ButtonLink`, so navigation no longer reloads the page. `InboxItemCard`, `QuestionCard`, `DashboardSections` and `ExplainLink` stay free of hooks, so `renderToStaticMarkup` keeps working in the unit tests.
+- Monthly and Activity write their own query with `router.replace(localeHref(pathname + "?month=" + month, locale))`, and the same for `category` (no `category` parameter for "Everything").
+
+### 1.4b Labels looked up by a computed key
+
+`t()` returns the dotted path when a key is missing, which would print a raw key. Wherever the key is built from data, read the map and use `labelFrom(map, value, fallback)`:
+
+| Lookup | Map | Fallback en / es |
+|---|---|---|
+| `dashboard.parts.<key>` | `messages[locale].experience.dashboard.parts` | Another amount / Otro importe |
+| `dashboard.assumptions.<key>` | `…dashboard.assumptions` (fill the `{…}` params after the lookup) | the line is not rendered |
+| `monthly.steps.<key>` | `…monthly.steps` | Another check / Otra comprobación |
+| `monthly.statuses.<status>` | `…monthly.statuses` | Unknown status / Estado desconocido |
+| `inbox.urgency.<n>` | `…inbox.urgency` | the text of urgency 1 |
+| `activity.filters.<name>` | `…activity.filters` | the text of `other` |
+
+Add the three fallback texts as `dashboard.partUnknown`, `monthly.stepUnknown` and `monthly.statusUnknown`.
 
 ### 1.5 Shared copy added to `experience.json` → `common`
 
@@ -187,7 +204,7 @@ Files: `src/app/(app)/business/[businessId]/page.tsx`, `src/modules/experience/u
 | F18 | "Recent uploads": file name, ISO time, raw status, or empty state | `DataTable`: File (link to `/documents`), Uploaded (`formatDateTime`), Status (`Badge` with `humanLabel("documentStatus", …)`); `EmptyState` when none |
 | F19 | `attention.unavailableSources` computed, never shown | Shown (2.4) |
 | F20 | Shell | Plan 00 |
-| new | | Link "See activity" to `/activity` at the foot (00 §13) |
+| new | | `ButtonLink variant="quiet"` "See activity" to `/activity` at the foot (00 §13) |
 
 ### 2.2 Layout
 
@@ -210,8 +227,8 @@ The root is `<div class={home.page}>`: `display: grid; gap: var(--lh-space-6); m
 The switch from one to two columns for Row A is at 900 px. Figures use `font-variant-numeric: tabular-nums`, weight 700, colour `--lh-ink`. Every card is `lh-card`. Lists inside a card are plain rows separated by a 1 px `--lh-border` line; no bordered box inside a card (00 §5.14).
 
 - **Needs you** rows: each of the three items is a `Link` filling the row, `min-height: 48px`, title left (through `humanizeServerText`), a chevron right (`aria-hidden`). Below the list: `lh-actions` with the two buttons.
-- **Next deadlines** rows: title, then "Due 15 Dec 2026" in `--lh-text-sm` muted. Not links; one `Link class="lh-link"` under the list: "See the calendar".
-- **Money cards**: figure, label (weight 600), hint in `--lh-text-sm` muted, then `<p><Link class="lh-link">…</Link></p>`.
+- **Next deadlines** rows: title, then "Due 15 Dec 2026" in `--lh-text-sm` muted. Not links; one `ButtonLink variant="quiet"` under the list: "See the calendar".
+- **Money cards**: figure, label (weight 600), hint in `--lh-text-sm` muted, then a `ButtonLink variant="quiet"`.
 - **To set aside**: `h2` with the badge beside it, intro, total, part rows (label left, amount right), then the two disclosures. Both are closed by default at every width.
 - **Counters**: the whole card is a `Link` (figure over label), `min-height: 72px`; hover changes the border to `--lh-brand`, no lift.
 - **Recent uploads**: `DataTable` with `caption` "Recent uploads" (visible, it replaces the `h2`), `primary` column File. Under 640 px it becomes cards (00 §5.8).
@@ -252,7 +269,7 @@ The "Left out" heading (`dashboard.excludedTitle`) and "Estimate" (`common.estim
 
 ### 2.4 P0 and P1 fixes
 
-- **P1-1 pending business.** In `page.tsx`, in the `catch`: when the error is `AuthorizationError` with code `BUSINESS_ACCESS_DENIED` and `error.reason` is `business_pending`, `business_rejected` or `business_suspended`, call `listUserBusinesses(identity, deps, true)`. If the list holds this `businessId`, render `<BusinessNotOpen name={summary.name} reason={…} locale={locale} />`: a root `<div>` with `PageHeader` (title from the table above), a `Notice tone="info"` (`tone="warning"` for rejected) with the body, and a `ButtonLink` to `/portfolio?locale=<locale>`. If the list does not hold it, or for any other handled error, `redirect(`/portfolio?locale=${locale}`)`. The membership check is what stops the page from telling a stranger that a business exists. Whether a waiting business is in the requester's list was not verified; the e2e of 11.2 decides. If it is not, the page keeps redirecting (now with the locale) and you report it under section 12 so group A shows the reason on the portfolio.
+- **P1-1 pending business.** In `page.tsx`, in the `catch`: when the error is `AuthorizationError` with code `BUSINESS_ACCESS_DENIED` and `error.reason` is `BUSINESS_PENDING`, `BUSINESS_REJECTED` or `BUSINESS_SUSPENDED` of `BUSINESS_ACCESS_DENIAL_REASONS` (import the constant from `src/modules/tenancy/tenant-context.ts`; do not compare string literals), call `listUserBusinesses(identity, deps, true)`. If the list holds this `businessId`, render `<BusinessNotOpen name={summary.name} reason={…} locale={locale} />`: a root `<div>` with `PageHeader` (title from the table above), a `Notice tone="info"` (`tone="warning"` for rejected) with the body, and a `ButtonLink` to `/portfolio?locale=<locale>`. If the list does not hold it, or for any other handled error, `redirect(`/portfolio?locale=${locale}`)`. The membership check is what stops the page from telling a stranger that a business exists. Whether a waiting business is in the requester's list was not verified; the e2e of 11.2 decides. If it is not, the page keeps redirecting (now with the locale) and you report it under section 12 so group A shows the reason on the portfolio.
 - **P1-2 order on a phone.** Layout 2.2: "Needs you" is first, the two money cards share one row.
 - **P1-3 money.** `pounds` becomes `formatMoney` (1.2). In the profit card, when `profit.pence < 0`: label `dashboard.loss` and the figure is `formatMoney(Math.abs(pence))`, so the word carries the sign and there is no double negative. Colour stays `--lh-ink` in both cases.
 - **P1-4 machine text.** `formatDateTime(upload.createdAt, locale)`; `humanLabel("documentStatus", upload.status, locale)` inside a `Badge` (`neutral`; `warning` for a status that waits for the owner); the file name links to `/documents`.
@@ -286,7 +303,7 @@ Files: `inbox/page.tsx`, `InboxItemCard.tsx`, `QuestionCard.tsx`, `src/modules/e
 | F3 | Unavailable-sources warning | `Notice tone="warning"`, same two texts, directly under the header |
 | F4 | Questions card: sentence, date, answer buttons that `POST …/bank/suggestions`, "Something else" link to `/movements`, "no suggestion" text | Same card, same call and body. The first 2 questions are shown; a button reveals the rest (3.2) |
 | F5 | "N more bank lines are waiting. See all bank lines" | Same, at the foot of the questions card |
-| F6 | Save feedback paragraph at the top | Success: toast "Saved as {label}." Failure: `Notice tone="error"` inside the question card, above its buttons |
+| F6 | Save feedback paragraph at the top | Success: toast (3.3). Failure: `Notice tone="error"` inside the question card, above its buttons |
 | F7 | Reload after each answer | Same, with the old content kept on screen (1.3) and focus moved (3.4) |
 | F8 | Item cards: title, urgency badge and due date, "Why we ask", "If you leave it", "Open" | Same content. Most urgent items are listed first, above the questions; the rest after |
 | F9 | Empty card "Nothing needs you right now." and hint | `EmptyState`, only when there are no items, no questions **and no failed source** |
@@ -317,7 +334,8 @@ Item card (`InboxItemCard`), each an `<li class="lh-card">` keeping `data-testid
 - Urgency 3 cards get a 1 px `--lh-danger` border in place of `--lh-border`. No side stripe.
 
 Question card (`QuestionCard`), keeping `data-testid="statement-question"`, `data-movement` and `role="group"` with the sentence as `aria-label`:
-- Every answer is `Button variant="secondary"`, `disabled` while a save is running (all questions, as today). One tap still saves; no confirmation is added, because the toast names what was saved and where to change it.
+- Links in both cards use `localeHref`, as today.
+- Every answer is `Button variant="secondary"`, `disabled` while a save is running (all questions, as today). One tap still saves; no confirmation is added, because the toast names what was saved.
 - "Something else" is `ButtonLink variant="quiet"` to `/movements`.
 - The stop links: "Official guidance" is `ExternalLink button`; "Hand your books to your accountant" is `ButtonLink` (secondary) when the address starts with `/business/`, and a plain `<a class="lh-button lh-button-secondary" href download>` with the label `stops.handoffDownload` when it starts with `/api/`.
 
@@ -334,7 +352,9 @@ Question card (`QuestionCard`), keeping `data-testid="statement-question"`, `dat
 | `inbox.showMore` | Show {count} more questions | Mostrar {count} preguntas más |
 | `inbox.showMoreOne` | Show 1 more question | Mostrar 1 pregunta más |
 | `inbox.moreOne` | 1 more bank line is waiting. | Espera 1 línea más del banco. |
-| `inbox.savedAs` | Saved as {label}. You can change it in Movements. | Guardado como {label}. Puedes cambiarlo en Movimientos. |
+| `inbox.savedAs` | Saved as {label}. | Guardado como {label}. |
+| `inbox.savedMatch` | Saved. Matched with {label}. | Guardado. Emparejado con {label}. |
+| `inbox.notAllowed` | Your role can look at this but cannot answer it. | Tu rol puede ver esto, pero no responderlo. |
 | `inbox.saveError` (changed) | That was not saved. Try again. | No se guardó. Inténtalo de nuevo. |
 | `inbox.emptyAfterAnswers` | That was the last question. | Esa era la última pregunta. |
 | `stops.handoffDownload` | Download a pack for your accountant | Descargar un paquete para tu contador |
@@ -344,9 +364,9 @@ Question card (`QuestionCard`), keeping `data-testid="statement-question"`, `dat
 ### 3.4 P0 and P1 fixes
 
 - **P1-1 order.** Layout 3.2: urgent items, then questions, then the rest.
-- **P1-2 feedback far from the button.** `useToast().show({ message: t(locale, "inbox.savedAs", { label: chosen.label }) })`. On failure the page keeps `{ movementId, text }` and the matching `QuestionCard` gets an `error` prop, rendered as `Notice tone="error"` directly above its answers.
+- **P1-2 feedback far from the button.** `useToast().show(…)` with `inbox.savedAs` when `chosen.kind === "heading"` and `inbox.savedMatch` when it is `"item"`. A 403 from the save shows `inbox.notAllowed` in place of `inbox.saveError`. On failure the page keeps `{ movementId, text }` and the matching `QuestionCard` gets an `error` prop, rendered as `Notice tone="error"` directly above its answers.
 - **P1-3 focus lost.** `QuestionCard` gets `ref` forwarding to its first answer button. After a successful reload: focus the first answer of the question that now stands where the answered one stood; if there is none, the first question; if there are no questions left, focus the "Also waiting" `h2`, or the `EmptyState` title, each with `tabIndex={-1}`. When the last question was answered and items remain, the toast is followed by nothing else; `inbox.emptyAfterAnswers` is the `sr-only` text of a `role="status"` paragraph so a screen reader hears it.
-- **P1-4 one tap, 8 px apart, three filled buttons.** 12 px gap; all answers secondary (also required by "one primary per view"); the toast says what was saved and where to change it. No undo (1.1).
+- **P1-4 one tap, 8 px apart, three filled buttons.** 12 px gap; all answers secondary (also required by "one primary per view"); the toast says what was saved, so a wrong tap is seen at once. No undo (1.1). That the category can be changed afterwards on another page was not verified, so the toast does not promise it.
 - **False reassurance in the inbox (found in planning).** The empty state is rendered only when `items.length === 0 && questions.length === 0 && unavailableSources === 0`. With a failed source and nothing else, the page shows the warning and the stop card, and no all-clear.
 - **Amounts in questions.** `sentence.ts:11`: replace `` `£${formatPence(question.amountPence)}` `` with `formatMoney(question.amountPence)` (relative import of `src/ui/format`), so `£1250.00` reads `£1,250.00`. This is the one edit outside the UI folders; `£240.00` and the unit test's sentence stay the same.
 
@@ -381,15 +401,17 @@ Root `<div class={home.page}>`, max width 45rem. Order: `PageHeader`; month row;
 
 Link of each open step (label = `monthly.goTo` with the frozen nav label of the target):
 
-| Step key | Target | en label | es label |
-|---|---|---|---|
-| `bank_covered` | `/movements/import` | Import a bank statement | Importar un extracto |
-| `tray_empty` | `/inbox` | Go to Inbox | Ir a Bandeja |
-| `bank_reconciled` | `/bank` | Go to Bank and cash | Ir a Banco y efectivo |
-| `loans_split` | `/bank` | Go to Bank and cash | Ir a Banco y efectivo |
-| `suspense_nil` | `/movements` | Go to Movements | Ir a Movimientos |
-| `ledger_in_step` | `/ledger` | Go to Books | Ir a Libros |
-| `payroll_tied` | `/payroll` | Go to Staff pay | Ir a Nóminas |
+| Step key | Target | en label | es label | Checked in source |
+|---|---|---|---|---|
+| `bank_covered` | `/movements/import` | Import a bank statement | Importar un extracto | yes: the statement import page |
+| `tray_empty` | `/inbox` | Go to Inbox | Ir a Bandeja | yes: the bank questions |
+| `bank_reconciled` | `/bank` | Go to Bank and cash | Ir a Banco y efectivo | yes: `bank/page.tsx` is the only page with the reconcile action (the critique's `/movements` is wrong) |
+| `loans_split` | `/bank` | Go to Bank and cash | Ir a Banco y efectivo | yes: loans are on `bank/page.tsx` |
+| `payroll_tied` | `/payroll` | Go to Staff pay | Ir a Nóminas | yes: pay runs are posted there |
+| `suspense_nil` | `/movements` | Go to Movements | Ir a Movimientos | **no**: the check says "Give each of those payments a category" (`ledger/close-checks.ts`); which page does that was not confirmed |
+| `ledger_in_step` | `/ledger` | Go to Books | Ir a Libros | **no**: the check says "Run the books update"; no control with that name was found |
+
+For the two unconfirmed rows: open the target page in the running app. If it has the action the sentence names, keep the link. If not, render no link for that step and list it in your report; do not guess another page.
 
 ### 4.3 Copy (`experience.json` → `monthly`)
 
@@ -409,7 +431,7 @@ Link of each open step (label = `monthly.goTo` with the frozen nav label of the 
 ### 4.4 P0 and P1 fixes
 
 - **P1-1 dead ends.** The link table of 4.2.
-- **P1-2 wrong month.** `load` moves into a `useEffect` keyed on `[businessId, month]` with the `current` flag pattern of `activity/page.tsx:21-33`. The month comes from `useSearchParams().get("month")`; the field and the two buttons call `router.replace(hrefFor(pathname with ?month=…))`. While a month loads the list stays, with `aria-busy="true"`.
+- **P1-2 wrong month.** `load` moves into a `useEffect` keyed on `[businessId, month]` with the `current` flag pattern of `activity/page.tsx:21-33`. The month comes from `useSearchParams().get("month")`; the field and the two buttons call `router.replace` as in 1.4. While a month loads the list stays, with `aria-busy="true"`.
 - **P1-3 English details in Spanish.** Not fixable in this group (1.1). `humanizeServerText` fixes the ISO dates in them. Follow-up in section 12.
 
 ### 4.5 P2 worth doing
@@ -534,7 +556,7 @@ Root `<div class={home.page}>`, max width 45rem, one column at 390, 412 and 1280
 
 1. `PageHeader`. `back`: `{ href, label }` by the figure's area, taken from `explanation.area` when loaded and from the key's prefix before that (`gst.` → `/gst`, "GST"; `yearend.` → `/year-end`, "Year end" / "Cierre del año"; `payroll.` → `/payroll`, "Staff pay" / "Nóminas"; anything else → the dashboard, "Home" / "Inicio"). The labels are the frozen nav labels, read from `messages[locale].gst.nav.gst`, `.yearend.nav.yearEnd`, `.payroll.nav.payroll`.
 2. Sentence card (`lh-card`): the sentence at `--lh-text-lg`, weight 700; then the F4 link.
-3. Rules card (`lh-card`, `h2`): each rule is an `lh-inset` box with an `<h3>` title and a `<dl>` laid out as label left, value right (two columns, `minmax(7rem, auto) 1fr`); labels are `--lh-text-sm`, weight 600, muted, normal case. Then the rule's link (`ExternalLink`, inline).
+3. Rules card (`lh-card`, `h2`): each rule is an `lh-inset` box with an `<h3>` title and a `<dl>` laid out as label left, value right (two columns, `minmax(7rem, auto) 1fr`); labels are `--lh-text-sm`, weight 600, muted, normal case. Then the rule's link (`ExternalLink` without `button`, quiet style).
 4. Footnote, `--lh-text-sm` muted.
 
 `ExplainLink`: `<Link class={home.explainLink}>` with `display: inline-flex; align-items: center; min-height: var(--lh-target); min-width: var(--lh-target); font-size: var(--lh-text-sm); color: var(--lh-brand)`, text unchanged. It is used inside a table cell on the GST page (`gst/page.tsx:180`), where the inline-link exemption of the 44 px gate does not apply; the explicit target makes it pass on every host page. Its props do not change, so groups D and E need no edit.
@@ -609,7 +631,7 @@ File: `calendar/page.tsx`; `calendar.module.css` is deleted.
 | F2 | Eyebrow, `h1` "Calendar", intro | `PageHeader` (no eyebrow) |
 | F3 | Watch warnings: message, sales and limit, action pills that do nothing | `Notice tone="warning"` per warning: message as title, the two figures through `formatMoney`, then "What you can do" as a list (7.4) |
 | F4 | "Send today's reminders"; success text; no failure branch | `Button` secondary with `busy`; a hint says who gets them; success toast; failure `Notice` |
-| F5 | Link "Change the business profile" | Same, `Link class="lh-link"` beside the reminders block |
+| F5 | Link "Change the business profile" | Same, `ButtonLink variant="quiet"` beside the reminders block |
 | F6 | Period list: title, due date, "Overdue", status badge, where, fee, window, filed or paid date and reference | Same content in four groups (7.2); titles through `obligationTitle`; dates through `formatDate`; money through `formatMoney` |
 | F7 | Per-period form: status, "Filed on" or "Paid on", "Reference", "Save", inline result | Same fields and the same `PATCH` body, inside an "Update status" disclosure on each row |
 | F8 | "Nothing falls due in this period." | `EmptyState` with a link to the profile |
@@ -690,7 +712,7 @@ Reminders block (`lh-card`): the button, the hint under it, and the profile link
 - **P1-1 bare controls.** Every control is a primitive (7.2). Target: 0 of the 40 (390, 412) and 70 (1280) small targets, 0 of the 18 and 33 small inputs.
 - **P1-2 flat list.** Groups and the "Update status" disclosure.
 - **P1-3 raw period keys.** `obligationTitle`; the row title is an `h3` at 18 px against a 28 px `h1` under 640 px (ratio 1.56).
-- **P1-4 silent failures.** `save` and `remind` are wrapped in `try`/`catch`; each has its own `busy` flag (per period id for `save`), so a second tap cannot double-send. Save success: toast `calendar.savedAs`, then reload with the list kept on screen. Save failure (response not ok, or the request threw): the row's `Notice` with `calendar.saveErrorTitle` and the mapped sentence. Remind success: toast (`remindedNone` for 0, `remindedOne` for 1, `reminded` otherwise). Remind failure: `Notice tone="error"` with `calendar.remindError` directly above the button.
+- **P1-4 silent failures.** `save` and `remind` are wrapped in `try`/`catch`; each has its own `busy` flag (per period id for `save`), so a second tap cannot double-send. Save success: toast `calendar.savedAs`, then reload with the list kept on screen. Save failure (response not ok, or the request threw): the row's `Notice` with `calendar.saveErrorTitle` and the mapped sentence. Remind success: toast (`remindedNone` for 0, `remindedOne` for 1, `reminded` otherwise). Remind failure: `Notice tone="error"` directly above the button, with `errors.INSUFFICIENT_CAPABILITY` for a 403 and `calendar.remindError` otherwise.
 - **P1-5 forty identical controls.** The `sr-only` title in every Save button; each status `Field` gets `aria-describedby` pointing at the row's `h3` id as well as its own hint.
 - **P1-6 warning actions.** They become a list under "What you can do": `continue` is plain text; `export_handoff_pack` is the text followed by a `Link` "Go to Filings" (`/filings`, where the pack is exported; same target as the inbox stop card's fallback); `review_registration` is plain text, because the warning carries no address. An unknown action key is not rendered. The warning is a `Notice`, not a `<section aria-label>`, so the extra landmarks go.
 
@@ -741,11 +763,11 @@ Controls:
 - Dates: `Field` + `TextInput type="date"`.
 - Takings: `<fieldset>` with the legend; four `<label class="lh-choice">` with native checkboxes; labels from `page.options.takings_methods`.
 - Trading name: `Field` + `TextInput` (`maxLength={200}`).
-- Retail turnover: `Field` (label in pounds) + `AmountInput` (unsigned). The form state for this key holds the pounds text; `planProfileSave` receives `String(parsePounds(text))` (pence, from `src/modules/accounting/money.ts`), and on load the pounds text is `formatPence(Number(stored))`. A text `parsePounds` rejects is a `Field` error.
-- Reminder days: `Field` with the hint, `TextInput inputMode="text" pattern="[0-9, ]*"`. On submit `normalizeLeadDays`; a value that then fails `/^\d{1,3}(,\d{1,3}){0,5}$/` is a `Field` error.
+- Retail turnover: `Field` (label in pounds) + `AmountInput` (unsigned). The form state for this key holds the pounds text; `planProfileSave` receives `String(parsePounds(text))` (pence, from `src/modules/accounting/money.ts`), and on load the pounds text is `formatPence(Number(stored))`. An empty box stays `""`. A non-empty text that `parsePounds` rejects, or a negative amount, is a `Field` error.
+- Reminder days: `Field` with the hint, `TextInput inputMode="text" pattern="[0-9, ]*"`. On submit `normalizeLeadDays`; a non-empty value that then fails `/^\d{1,3}(,\d{1,3}){0,5}$/` is a `Field` error.
 - Identifiers: per kind a `Field` whose hint is `identifierStored` with the masked value (or `identifierNone`), then the `TextInput` (`autoComplete="off"`, `maxLength={100}`, no placeholder), then, **outside the label**, a `Button variant="secondary"`: "Remove" when a value is stored. Pressing it disables the input, shows `Notice tone="warning"` `identifierWillRemove` under the field and changes the button to "Keep it"; pressing "Keep it" undoes it. The `"\u0000"` marker in state stays as today.
 
-Save block (`lh-card`, last in the form): the "Applies from" `Field` with its hint; any save `Notice`; `lh-actions` with `Button variant="primary"` "Save answers" (`busy`, `busyLabel`) and the `Link` "Calendar". At 390 and 412 the button is full width; at 1280 the date field is 14rem wide and the button and link are in one row.
+Save block (`lh-card`, last in the form): the "Applies from" `Field` with its hint; any save `Notice`; `lh-actions` with `Button variant="primary"` "Save answers" (`busy`, `busyLabel`) and the `ButtonLink variant="quiet"` "Calendar". At 390 and 412 the button is full width; at 1280 the date field is 14rem wide and the button and link are in one row.
 
 ### 8.3 Copy (`profile.json` → `page`)
 
@@ -780,7 +802,7 @@ Save block (`lh-card`, last in the form): the "Applies from" `Field` with its hi
 | `saving` | Saving… | Guardando… |
 | `savedCount` | Saved. {count} changes apply from {date}. | Guardado. {count} cambios se aplican desde el {date}. |
 | `savedOne` | Saved. 1 change applies from {date}. | Guardado. 1 cambio se aplica desde el {date}. |
-| `savedFuture` | Saved for {date}. Until that day this page shows the answers that apply today. | Guardado para el {date}. Hasta ese día esta página muestra las respuestas que valen hoy. |
+| `savedNotShown` | Saved for {date}. This page shows the answers that apply today, so the fields still show today's answer. | Guardado para el {date}. Esta página muestra las respuestas que valen hoy, así que los campos siguen mostrando la respuesta de hoy. |
 | `nothingChanged` | Nothing has changed, so nothing was saved. | No ha cambiado nada, así que no se guardó nada. |
 | `cannotClear` | An answer cannot be removed once it is saved. Type the new value, or put the old one back. | Una respuesta no se puede quitar una vez guardada. Escribe el nuevo valor o vuelve a poner el anterior. |
 | `cannotClearTakings` | Keep at least one way of taking money ticked. | Deja marcada al menos una forma de cobrar. |
@@ -795,12 +817,12 @@ Save block (`lh-card`, last in the form): the "Applies from" `Field` with its hi
 - **P1-1 bare controls.** Primitives (8.2). Target: 0 of the 43 (390) and 45 (412) small targets, 0 of the 38 small inputs.
 - **P1-2 one long form.** Two open sections and six disclosures with their counts; the Company section follows the rule of 8.1; after a save, focus moves to the result `Notice`, which is scrolled into view, so the owner sees what the answers now select. No sticky bar: it would sit over focused fields above the tab bar, and with the sections collapsed the save block is a short scroll away.
 - **P1-3 false "Saved."** The submit handler, in this order:
-  1. Validate the year-end day, the reminder days and the turnover; on any error set the `Field` errors, open their sections, call `focusFirstInvalid(form)` and stop.
+  1. Validate the year-end day, and the reminder days and the turnover **only when they are not empty** (an empty value skips validation and goes to `planProfileSave` as `""`, where it is treated like any other empty field); on any error set the `Field` errors, open their sections, call `focusFirstInvalid(form)` and stop.
   2. `plan = planProfileSave(…)`.
   3. If `plan.blocked` is not empty: each blocked field gets the `Field` error `cannotClear` (`cannotClearTakings` for the takings fieldset), a `Notice tone="error"` titled `notSavedTitle` is shown directly above the Save button, `focusFirstInvalid` runs, and **no request is sent**. Selects cannot reach this state, because the empty option is not offered once an answer is stored.
   4. If `plan.sent === 0`: `Notice tone="info"` with `nothingChanged` above the button. No request, no success message.
   5. If `plan.removed` is not empty: `await confirm({ title: removeConfirmTitle with the labels joined by ", ", body: removeConfirmBody, confirmLabel: removeConfirm, cancelLabel: removeCancel, tone: "danger" })`; stop when it resolves `false`.
-  6. Send the `PUT`. On success: `apply(view)`, then a toast with `savedOne` or `savedCount` (`count` = `plan.sent`, `date` = `formatDate(effectiveFrom, locale)`). When `effectiveFrom` is later than today, also show `Notice tone="info"` with `savedFuture` above the button and leave it there, because the returned view is computed at today and the fields have gone back to today's answers. Then focus the result `Notice`.
+  6. Send the `PUT`. On success: `apply(view)`, then a toast with `savedOne` or `savedCount` (`count` = `plan.sent`, `date` = `formatDate(effectiveFrom, locale)`). Then compare every answer that was sent with `view.answers[key]` in the response. The response is computed at today (`service.ts:117,138`), so an answer dated in the future, or dated before a later answer that already exists, does not show. When at least one sent answer differs from the response, also show `Notice tone="info"` with `savedNotShown` above the button and leave it there until the next edit. Then focus the result `Notice`.
   7. On failure (response not ok, or the request threw): `Notice tone="error"` titled `saveErrorTitle` with the sentence from `profile.errors`, above the button. No code is printed.
   The word "Saved" appears only in step 6.
 - **P1-4 units and keyboards.** Retail turnover in pounds with `AmountInput`; reminder days with a text keyboard, a hint and client validation (8.2).
@@ -892,7 +914,7 @@ Commands are those of 00 §11.3. Run unit files one at a time; run `tests/e2e/ex
 - Explain link: both assertions stay.
 - The `BANNED` checks stay.
 
-`tests/unit/experience/owner-words.test.ts`, `tests/unit/i18n/message-parity.test.ts` and `tests/unit/profile/registration.test.ts` pass unchanged.
+`tests/unit/experience/owner-words.test.ts`, `tests/unit/i18n/message-parity.test.ts` and `tests/unit/profile/registration.test.ts` pass unchanged. Monthly and Explain now read `messages[locale].bank`, `.ledger`, `.payroll`, `.gst` and `.yearend` for nav labels, which adds those namespaces to the owner-words scan of these pages; none of the ten files holds any of the four words today (checked with `grep -ciE`).
 
 ### 11.2 Browser
 
@@ -904,7 +926,7 @@ Commands are those of 00 §11.3. Run unit files one at a time; run `tests/e2e/ex
 - no console errors, page errors or failed requests (`browserWithDiagnostics`);
 - none of the raw-text patterns of 00 §11.2.
 
-Before the gates on Calendar, open every "Update status" disclosure and the "Later" group; on Profile, open every section; on the dashboard, open both set-aside disclosures; on the inbox, press "Show more questions" when present. Run the same file at 412 by 915 once before reporting done. Add to the same spec, for this group's pages only: no visible text matches `/\b\d{4}-(Q[1-4]|\d{2})\b(?!-)/` on Calendar and the dashboard (period keys), `/\b(gst|tax|employer|contributions)\.[a-z_0-9]+\b/` or `/\b\d+\/\d+\b/` on Explain (rule keys and ratios), or `/\b[A-Z]{3,}(_[A-Z]+)+\b/` on any of the seven pages (error codes).
+Before the gates on Calendar, open every "Update status" disclosure and the "Later" group; on Profile, open every section; on the dashboard, open both set-aside disclosures; on the inbox, press "Show more questions" when present. Run the same file at 412 by 915 once before reporting done. At 1280 `runUiGates` does not check target size (00 §11.2 checks it at 390 and 412), so this spec adds its own check at 1280: every visible `button`, `select`, `input`, `textarea`, `summary`, `[role=tab]` and `a.lh-button` inside `#main` is at least 44 px high, and at least 44 px wide unless it is a checkbox inside an `lh-choice` label. Add to the same spec, for this group's pages only: no visible text matches `/\b\d{4}-(Q[1-4]|\d{2})\b(?!-)/` on Calendar and the dashboard (period keys), `/\b(gst|tax|employer|contributions)\.[a-z_0-9]+\b/` or `/\b\d+\/\d+\b/` on Explain (rule keys and ratios), or `/\b[A-Z]{3,}(_[A-Z]+)+\b/` on any of the seven pages (error codes).
 
 `tests/e2e/experience/home-functions.spec.ts`, at 390 and 1280 unless a line says otherwise. Each line is one function that must still work:
 
@@ -947,11 +969,18 @@ Profile
 - Change "I hold stock" to Yes and save: toast "Saved. 1 change applies from"; focus is on the result box; after a reload the answer is Yes.
 - **False "Saved."**: with a stored trading name, empty the field and press Save: no `PUT` is sent (assert with `page.on("request")`), a `role="alert"` reads "Nothing was saved", the field has `aria-invalid="true"` and the text "cannot be removed", and no toast appears. Pressing Save with nothing changed shows "Nothing has changed, so nothing was saved." and sends nothing.
 - A select with a stored answer has no "Not answered" option; one without a stored answer has it.
-- "Applies from" set to a date next year, change one answer, save: the page shows "Saved for" and "Until that day".
+- "Applies from" set to a date next year, change one answer, save: the page shows "Saved for" and "the fields still show today's answer".
 - Remove a stored identifier: "Remove" shows "This number will be removed when you save." and the button reads "Keep it"; Save opens a dialog; Cancel sends nothing; "Remove and save" sends `null` for that kind.
 - Reminder days "30, 7" saves; "abc" shows the field error and sends nothing. Retail turnover "250000" sends `"25000000"`.
 - With the legal form "Sole trader" and no company answers the Company section is absent; choosing "Company" shows it.
 - "Calendar" goes to `/calendar`.
+- Field inventory, with every section opened: a control exists for each of the 31 labels of `profile.page.fields` (the year end counts as its two selects) and for each of the six `identifierLabels`; the four takings checkboxes are named Bank transfer, Card machine, Cash and Online payments. In Spanish no checkbox label is English.
+
+Inventory checks that are easy to lose
+- Dashboard: the role in words ("Owner") and the "Active" badge are under the business name.
+- Calendar: the status select of a row has exactly the six options of `profile.status`; the disclaimer "Not tax advice." is on the page; with `GET …/obligations` routed to return one warning `{ kind: "accountant_guidance", level: "reached", currentPence: 30000000, limitPence: 25000000, actions: ["continue", "export_handoff_pack"] }` the page shows the message, "£300,000.00", "£250,000.00", "What you can do" and a link to `/filings`.
+- True empty states, on the fresh business or with the `GET` routed to an empty answer: inbox ("Nothing needs you right now." with the hint), activity ("Nothing has happened yet"), calendar ("Nothing falls due in the next 12 months" with a link to the profile), monthly with `steps: []` ("No checks to run yet"), dashboard uploads ("No uploads yet"). In each, no `role="alert"` is on the page.
+- A forbidden answer (route the page's `GET` to 403) on each of the five client pages shows "You cannot open this" and a link to the dashboard.
 
 Existing specs, with these edits:
 - `dashboard.spec.ts`: before the `assumptions` assertion (line 20) click the summary "What this figure assumes"; line 16 becomes `toContainText(/Profit this year|Loss this year/)`. Everything else stays.
