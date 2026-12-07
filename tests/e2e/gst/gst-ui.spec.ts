@@ -2,7 +2,8 @@ import type { BrowserContext, BrowserContextOptions, Page, Request } from "@play
 
 import { formatDateRange } from "../../../src/ui/format";
 import { expect, test } from "../fixtures";
-import { apiCall, seed, type Actor, type Ids } from "../helpers/design-seed";
+import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
+import { apiCall, approve, createBusiness, L, NAV_TIMEOUT } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
 import { expectToast, runUiGates } from "../helpers/ui-gates";
 
@@ -23,9 +24,56 @@ type Viewport = (typeof VIEWPORTS)[keyof typeof VIEWPORTS];
 const firstCompile = { timeout: 120_000 };
 const localToday = () => new Date().toLocaleDateString("en-CA");
 
-let ids: Ids;
-const states: Record<Actor, string> = { anon: "", owner: "", fresh: "", invitee: "", admin: "" };
+const ids = { A: "", empty: "" };
+const states = { owner: "" };
 let viewerState = "";
+
+/**
+ * A smaller version of the design seed (same helpers, same business shape): the GST page needs a registered business
+ * with books, a statement waiting in the tray and a second, empty business. Uploads, filings and payroll are left out
+ * because a cold dev server compiles every route the seed touches.
+ */
+async function seedGst(browser: import("@playwright/test").Browser, suffix: string) {
+  const year = 2026;
+  const adminContext = await browser.newContext();
+  const admin = await adminContext.newPage();
+  await signIn(admin, "platform-admin@example.com");
+  const ownerContext = await browser.newContext();
+  const owner = await ownerContext.newPage();
+  await signIn(owner, `gst-owner-${suffix}@example.com`);
+  ids.A = await createBusiness(owner, `Harbour Bakes ${suffix}`);
+  ids.empty = await createBusiness(owner, `Quiet Corner Books ${suffix}`);
+  await approve(admin, ids.A);
+  await approve(admin, ids.empty);
+  const base = `/api/businesses/${ids.A}`;
+  await owner.goto(`/business/${ids.A}/movements?${L}`, { timeout: NAV_TIMEOUT });
+  await apiCall(owner, "template", `${base}/template`, "POST", undefined, { file: { name: "accounts.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: await buildSyntheticTemplate() } });
+  await apiCall(owner, "financial year", `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  await apiCall(owner, "profile", `${base}/profile`, "PUT", { answers: [
+    { key: "legal_form", value: "sole_trader", effectiveFrom: `${year}-01-01` },
+    { key: "gst_registered", value: "true", effectiveFrom: `${year}-01-01` },
+    { key: "gst_scheme", value: "invoice", effectiveFrom: `${year}-01-01` },
+    { key: "gst_frequency", value: "quarterly", effectiveFrom: `${year}-01-01` },
+    { key: "employer", value: "true", effectiveFrom: `${year}-01-01` },
+  ], identifiers: { gstNumber: "GST 000123", tin: "JY123456C", employerReference: "EMP-4471" } });
+  const bank = await apiCall(owner, "bank account", `${base}/money-accounts`, "POST", { name: "Barclays", kind: "bank", sheetName: "Current Account" });
+  const headings = (await apiCall(owner, "headings", `${base}/headings`, "GET")).json as Array<{ id: string; displayName: string }> | null;
+  const heading = (name: string) => headings?.find((h) => h.displayName === name)?.id;
+  const bankId = bank.json?.id as string | undefined;
+  if (bankId && headings) {
+    const rows: Array<[string, string, string, string]> = [
+      ["07-04", "Card takings week 27", "Sales", "1710.25"], ["08-09", "Oven repair", "Premises", "-320.00"],
+      ["09-12", "Card takings week 37", "Sales", "1590.00"], ["10-05", "Packaging order", "Stock bought", "-146.80"], ["11-03", "Card takings week 44", "Sales", "1822.10"],
+    ];
+    for (const [md, narrative, h, amount] of rows) await apiCall(owner, `movement ${narrative}`, `${base}/movements`, "POST", { accountId: bankId, date: `${year}-${md}`, narrative, headingId: heading(h), amount });
+    const csv = ["Date,Description,Amount", "02/11/2026,TESCO STORES 4421,-23.45", "03/11/2026,JERSEY ELECTRICITY DD,-118.20", "04/11/2026,CARD SALES SETTLEMENT,640.80"].join("\r\n");
+    await apiCall(owner, "statement import", `${base}/statement-imports`, "POST", { accountId: bankId, csv, period: { start: `${year}-11-01`, end: `${year}-11-30`, openingPence: 250000, closingPence: 310000, fileName: "november.csv" } });
+  }
+  await apiCall(owner, "sales invoice", `${base}/sales/invoices`, "POST", { customerName: "Seaview Hotel Ltd", issueDate: `${year}-09-10`, dueDate: `${year}-10-10`, lines: [{ description: "Wedding cake", quantity: "1", netPence: 85000, gstTreatment: "standard" }] });
+  states.owner = JSON.stringify(await ownerContext.storageState());
+  await Promise.all([adminContext.close()]);
+  return owner;
+}
 
 async function open(browser: { newContext(options?: BrowserContextOptions): Promise<BrowserContext> }, state: string, viewport: Viewport): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({
@@ -79,7 +127,7 @@ async function expectNoOverflow(page: Page, width: number) {
 }
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(1_800_000);
   // The first sign-in compiles the login route on a cold dev server and can take longer than the 15 s of signIn.
   const warm = await browser.newPage();
   await warm.goto("/login", { timeout: 180_000 });
@@ -87,10 +135,9 @@ test.beforeAll(async ({ browser }) => {
     try { await signIn(warm, `gst-warm-${attempt}@example.com`); break; } catch (error) { if (attempt === 2) throw error; }
   }
   await warm.close();
-  ids = await seed(browser, states, `gst${Date.now().toString(36).slice(-5)}`);
+  const seeded = await seedGst(browser, `gst${Date.now().toString(36).slice(-5)}`);
   // A viewer of the seeded business, who accepts the invitation.
-  const owner = await open(browser, states.owner, VIEWPORTS["1280"]);
-  await owner.page.goto(`/business/${ids.A}/gst?locale=en`, { timeout: 180_000 });
+  const owner = { page: seeded, context: seeded.context() };
   const email = `gst-viewer-${Date.now().toString(36)}@example.com`;
   const invite = await apiCall(owner.page, "viewer invitation", `/api/businesses/${ids.A}/invitations`, "POST", { email, role: "viewer" });
   const link = new URL(invite.json.link);
