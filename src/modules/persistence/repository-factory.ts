@@ -48,6 +48,22 @@ import { createMemoryFilingRepository, createPostgresFilingRepository, type Fili
 
 export type PersistenceMode = "memory" | "postgres";
 
+type GlobalState = typeof globalThis & { [key: symbol]: unknown };
+
+/**
+ * One memory repository per process, kept on `globalThis` like the money and bank ones: the development server
+ * bundles each route on its own, and a repository made per bundle would not see what another route saved.
+ */
+function sharedMemory<T>(name: string, create: () => T): T {
+  const key = Symbol.for(`ledgerharbour.ss.memoryRepository.${name}`);
+  const state = globalThis as GlobalState;
+  const existing = state[key] as T | undefined;
+  if (existing) return existing;
+  const created = create();
+  Object.defineProperty(state, key, { configurable: false, enumerable: false, writable: false, value: created });
+  return created;
+}
+
 export type PersistenceContext = {
   mode: PersistenceMode;
   tenancyRepository: OnboardingRepository;
@@ -120,7 +136,7 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
     const tenancyRepository = defaultOnboardingRepository;
     const moneyRepository = resolveDefaultMoneyRepository();
     const ledgerStore = resolveDefaultLedgerStore();
-    const profileRepository = createMemoryProfileRepository();
+    const profileRepository = sharedMemory("profile", createMemoryProfileRepository);
     const ledgerRepository = createMemoryLedgerRepository();
     const bankRepository = createMemoryBankRepository();
     const profileReader = createProfileReader(profileRepository);
@@ -144,13 +160,13 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
       allocationWriter: createAllocationWriter(bankRepository, { money: moneyRepository, ledger: ledgerStore, tenancy: tenancyRepository }),
       profileRepository,
       ledgerRepository,
-      purchasesRepository: createMemoryPurchasesRepository(),
+      purchasesRepository: sharedMemory("purchases", createMemoryPurchasesRepository),
       bankRepository,
-      salesRepository: createMemorySalesRepository(),
-      gstRepository: createMemoryGstRepository(),
-      yearEndRepository: createMemoryYearEndRepository(),
+      salesRepository: sharedMemory("sales", createMemorySalesRepository),
+      gstRepository: sharedMemory("gst", createMemoryGstRepository),
+      yearEndRepository: sharedMemory("yearEnd", createMemoryYearEndRepository),
       payrollRepository: resolveSharedMemoryPayrollRepository(),
-      filingRepository: createMemoryFilingRepository(),
+      filingRepository: sharedMemory("filing", createMemoryFilingRepository),
       storage,
       close: async () => {},
     };
