@@ -98,6 +98,7 @@ export async function createTestDatabase(): Promise<{
       "0021_filings",
       "0022_roles",
       "0023_member_invitations",
+      "0024_idempotency_keys",
     ]) {
       const migration = await readFile(new URL(`./migrations/${file}.sql`, import.meta.url), "utf8");
       await applyMigration(client, migration);

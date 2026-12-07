@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 
 import { businessesReference } from "./businesses";
 import { memberships } from "./memberships";
@@ -33,11 +33,14 @@ export const employees = pgTable(
     startDate: date("start_date", { mode: "string" }),
     endDate: date("end_date", { mode: "string" }),
     isActive: boolean("is_active").notNull().default(true),
+    clientKey: text("client_key"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("employees_business_id_unique").on(table.businessId, table.id),
+    unique("employees_business_client_key_unique").on(table.businessId, table.clientKey),
+    check("employees_client_key_check", sql`${table.clientKey} IS NULL OR char_length(${table.clientKey}) BETWEEN 1 AND 110`),
     check("employees_name_check", sql`char_length(${table.fullName}) BETWEEN 1 AND 200`),
     check("employees_pay_basis_check", sql`${table.payBasis} IN ('salary', 'hourly')`),
     check("employees_payment_method_check", sql`${table.paymentMethod} IN ('bank_transfer', 'cash', 'cheque')`),
@@ -66,12 +69,15 @@ export const payRuns = pgTable(
     secondaryTotal: numeric("secondary_total", { precision: 14, scale: 2 }).notNull().default("0"),
     netTotal: numeric("net_total", { precision: 14, scale: 2 }).notNull().default("0"),
     postedAt: timestamp("posted_at", { withTimezone: true }),
+    clientKey: text("client_key"),
     createdBy: text("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("pay_runs_business_id_unique").on(table.businessId, table.id),
+    unique("pay_runs_business_client_key_unique").on(table.businessId, table.clientKey),
+    check("pay_runs_client_key_check", sql`${table.clientKey} IS NULL OR char_length(${table.clientKey}) BETWEEN 1 AND 110`),
     index("pay_runs_business_period_idx").on(table.businessId, table.period),
     uniqueIndex("pay_runs_business_import_checksum_unique").on(table.businessId, table.importChecksum).where(sql`${table.importChecksum} IS NOT NULL`),
     foreignKey({ columns: [table.createdBy, table.businessId], foreignColumns: [memberships.userId, memberships.businessId], name: "pay_runs_creator_fk" }),

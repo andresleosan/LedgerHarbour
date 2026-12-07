@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, index, integer, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, numeric, pgTable, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 
 import { businessesReference } from "./businesses";
 import { accounts } from "./ledger";
@@ -39,6 +39,7 @@ export const salesInvoices = pgTable(
     badDebtNetAmount: numeric("bad_debt_net_amount", { precision: 14, scale: 2 }).notNull().default("0"),
     badDebtGstAmount: numeric("bad_debt_gst_amount", { precision: 14, scale: 2 }).notNull().default("0"),
     reliefAcceptedOn: date("relief_accepted_on", { mode: "string" }),
+    clientKey: text("client_key"),
     createdBy: text("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -46,6 +47,8 @@ export const salesInvoices = pgTable(
   (table) => [
     uniqueIndex("sales_invoices_business_id_unique").on(table.businessId, table.id),
     uniqueIndex("sales_invoices_business_serial_unique").on(table.businessId, table.serialNumber),
+    unique("sales_invoices_business_client_key_unique").on(table.businessId, table.clientKey),
+    check("sales_invoices_client_key_check", sql`${table.clientKey} IS NULL OR char_length(${table.clientKey}) BETWEEN 1 AND 110`),
     index("sales_invoices_business_date_idx").on(table.businessId, table.issueDate),
     foreignKey({ columns: [table.businessId, table.creditForId], foreignColumns: [table.businessId, table.id], name: "sales_invoices_credit_for_fk" }),
     foreignKey({ columns: [table.businessId, table.contactId], foreignColumns: [contacts.businessId, contacts.id], name: "sales_invoices_contact_fk" }),
@@ -95,6 +98,7 @@ export const takings = pgTable(
     gstAmount: numeric("gst_amount", { precision: 14, scale: 2 }).notNull().default("0"),
     gstTreatment: text("gst_treatment"),
     movementId: text("movement_id"),
+    clientKey: text("client_key"),
     serviceChargeCompulsory: boolean("service_charge_compulsory"),
     serviceChargePassedToStaff: text("service_charge_passed_to_staff"),
     notes: text("notes"),
@@ -105,6 +109,8 @@ export const takings = pgTable(
   },
   (table) => [
     uniqueIndex("takings_business_id_unique").on(table.businessId, table.id),
+    unique("takings_business_client_key_unique").on(table.businessId, table.clientKey),
+    check("takings_client_key_check", sql`${table.clientKey} IS NULL OR char_length(${table.clientKey}) BETWEEN 1 AND 110`),
     index("takings_business_date_idx").on(table.businessId, table.takingDate),
     foreignKey({ columns: [table.businessId, table.movementId], foreignColumns: [movements.businessId, movements.id], name: "takings_movement_fk" }),
     foreignKey({ columns: [table.createdBy, table.businessId], foreignColumns: [memberships.userId, memberships.businessId], name: "takings_creator_fk" }),

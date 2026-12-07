@@ -4,9 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   applyAllMigrations,
   checkAllMigrations,
-  applyMemberInvitationsMigration,
-  checkMemberInvitationsMigration,
-  rollbackMemberInvitationsMigration,
+  applyIdempotencyKeysMigration,
+  checkIdempotencyKeysMigration,
+  rollbackIdempotencyKeysMigration,
   type MigrationConfig,
 } from "../../../src/db/migration-runner";
 
@@ -84,6 +84,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       "0021_filings",
       "0022_roles",
       "0023_member_invitations",
+      "0024_idempotency_keys",
     ]);
     expect(Object.values(applied).every((migration) => migration.applied)).toBe(true);
     expect(checked).toMatchObject({
@@ -110,6 +111,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       filings: { applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
       roles: { applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
       memberInvitations: { applied: true, requiredTableCount: 1, ledgerRecordPresent: true },
+      idempotencyKeys: { applied: true, requiredTableCount: 5, ledgerRecordPresent: true },
     });
   });
 
@@ -250,20 +252,20 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
   }, 30_000);
 
   it("rolls back and reapplies the latest migration with ledger parity", async () => {
-    // 0023 is the latest migration and the latest one with a real rollback (0022 only adds enum values).
-    await expect(rollbackMemberInvitationsMigration(config)).resolves.toEqual({
-      version: "0023_member_invitations",
+    // 0024 is the latest migration; 0023 and 0022 follow it (0022 only adds enum values, so it has no real rollback).
+    await expect(rollbackIdempotencyKeysMigration(config)).resolves.toEqual({
+      version: "0024_idempotency_keys",
       applied: true,
     });
-    await expect(checkMemberInvitationsMigration(config)).resolves.toMatchObject({
+    await expect(checkIdempotencyKeysMigration(config)).resolves.toMatchObject({
       applied: false,
       ledgerRecordPresent: false,
     });
-    await expect(applyMemberInvitationsMigration(config)).resolves.toEqual({
-      version: "0023_member_invitations",
+    await expect(applyIdempotencyKeysMigration(config)).resolves.toEqual({
+      version: "0024_idempotency_keys",
       applied: true,
     });
-    await expect(checkMemberInvitationsMigration(config)).resolves.toMatchObject({
+    await expect(checkIdempotencyKeysMigration(config)).resolves.toMatchObject({
       applied: true,
       ledgerRecordPresent: true,
     });

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { check, date, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, date, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, unique, uniqueIndex } from "drizzle-orm/pg-core";
 
 import { businessesReference } from "./businesses";
 import { journalEntries } from "./ledger";
@@ -24,11 +24,14 @@ export const gstAdjustments = pgTable(
     disclosure: jsonb("disclosure").notNull().default({}),
     reportedOn: date("reported_on", { mode: "string" }),
     journalEntryId: text("journal_entry_id"),
+    clientKey: text("client_key"),
     createdBy: text("created_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("gst_adjustments_business_id_unique").on(table.businessId, table.id),
+    unique("gst_adjustments_business_client_key_unique").on(table.businessId, table.clientKey),
+    check("gst_adjustments_client_key_check", sql`${table.clientKey} IS NULL OR char_length(${table.clientKey}) BETWEEN 1 AND 110`),
     index("gst_adjustments_business_carried_idx").on(table.businessId, table.carriedPeriodFrom),
     foreignKey({ columns: [table.businessId, table.journalEntryId], foreignColumns: [journalEntries.businessId, journalEntries.id], name: "gst_adjustments_entry_fk" }),
     foreignKey({ columns: [table.createdBy, table.businessId], foreignColumns: [memberships.userId, memberships.businessId], name: "gst_adjustments_creator_fk" }),
