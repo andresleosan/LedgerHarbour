@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 const signInWithRedirect = vi.hoisted(() => vi.fn());
 const getRedirectResult = vi.hoisted(() => vi.fn());
@@ -6,6 +6,9 @@ const getApps = vi.hoisted(() => vi.fn(() => [{ name: "app" }]));
 const initializeApp = vi.hoisted(() => vi.fn(() => ({ name: "initialized-app" })));
 const getAuth = vi.hoisted(() => vi.fn(() => "auth"));
 const signOut = vi.hoisted(() => vi.fn());
+const sendEmailVerification = vi.hoisted(() => vi.fn());
+const sendPasswordResetEmail = vi.hoisted(() => vi.fn());
+const signInWithEmailAndPassword = vi.hoisted(() => vi.fn());
 
 vi.mock("firebase/app", () => ({
   getApps,
@@ -17,13 +20,18 @@ vi.mock("firebase/auth", () => ({
   getAuth,
   getRedirectResult,
   GoogleAuthProvider: class GoogleAuthProvider {},
-  signInWithEmailAndPassword: vi.fn(),
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
   signInWithRedirect,
   signOut,
 }));
 
 import {
   getFirebaseGoogleRedirectResult,
+  resendFirebaseVerificationEmail,
+  sendFirebasePasswordReset,
+  sendFirebaseVerificationEmail,
   signInWithFirebaseCredential,
   startFirebaseGoogleRedirect,
   signOutFirebaseUser,
@@ -160,5 +168,84 @@ describe("Firebase Google authentication", () => {
       NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: config.authDomain,
       NEXT_PUBLIC_FIREBASE_PROJECT_ID: config.projectId,
     }))).toBeUndefined();
+  });
+});
+
+describe("Firebase verification and reset emails", () => {
+  const authObject = () => ({ languageCode: null as string | null });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.unstubAllEnvs();
+    getAuth.mockImplementation((() => authObject()) as never);
+  });
+
+  afterEach(() => {
+    getAuth.mockImplementation(() => "auth");
+  });
+
+  it("sends the verification email to the freshly created user", async () => {
+    const auth = authObject();
+    getAuth.mockReturnValueOnce(auth as never);
+    const user = { email: "owner@example.com" };
+
+    await expect(sendFirebaseVerificationEmail(config, { user } as never, "es")).resolves.toBe("sent");
+
+    expect(sendEmailVerification).toHaveBeenCalledWith(user);
+    expect(auth.languageCode).toBe("es");
+  });
+
+  it("skips every mail in the deterministic test adapter and calls nothing", async () => {
+    vi.stubEnv("NEXT_PUBLIC_FIREBASE_TEST_ADAPTER", "true");
+
+    await expect(sendFirebaseVerificationEmail(config, { user: {} } as never, "en")).resolves.toBe("skipped");
+    await expect(resendFirebaseVerificationEmail(config, "a@b.co", "pw", "en")).resolves.toBe("skipped");
+    await expect(sendFirebasePasswordReset(config, "a@b.co", "en")).resolves.toBe("skipped");
+
+    expect(sendEmailVerification).not.toHaveBeenCalled();
+    expect(sendPasswordResetEmail).not.toHaveBeenCalled();
+    expect(signInWithEmailAndPassword).not.toHaveBeenCalled();
+    expect(getAuth).not.toHaveBeenCalled();
+  });
+
+  it("resend signs in, sends, and signs out", async () => {
+    const auth = authObject();
+    getAuth.mockReturnValueOnce(auth as never);
+    const user = { emailVerified: false };
+    signInWithEmailAndPassword.mockResolvedValue({ user });
+
+    await expect(resendFirebaseVerificationEmail(config, "a@b.co", "pw", "en")).resolves.toBe("sent");
+
+    expect(signInWithEmailAndPassword).toHaveBeenCalledWith(auth, "a@b.co", "pw");
+    expect(sendEmailVerification).toHaveBeenCalledWith(user);
+    expect(signOut).toHaveBeenCalledWith(auth);
+  });
+
+  it("resend does not send to a verified address", async () => {
+    signInWithEmailAndPassword.mockResolvedValue({ user: { emailVerified: true } });
+
+    await expect(resendFirebaseVerificationEmail(config, "a@b.co", "pw", "en")).resolves.toBe("already-verified");
+
+    expect(sendEmailVerification).not.toHaveBeenCalled();
+    expect(signOut).toHaveBeenCalledOnce();
+  });
+
+  it("resend signs out even when the send throws", async () => {
+    signInWithEmailAndPassword.mockResolvedValue({ user: { emailVerified: false } });
+    sendEmailVerification.mockRejectedValue(new Error("auth/too-many-requests"));
+
+    await expect(resendFirebaseVerificationEmail(config, "a@b.co", "pw", "en")).rejects.toThrow("auth/too-many-requests");
+
+    expect(signOut).toHaveBeenCalledOnce();
+  });
+
+  it("sends the password reset email for the given address", async () => {
+    const auth = authObject();
+    getAuth.mockReturnValueOnce(auth as never);
+
+    await expect(sendFirebasePasswordReset(config, "a@b.co", "es")).resolves.toBe("sent");
+
+    expect(sendPasswordResetEmail).toHaveBeenCalledWith(auth, "a@b.co");
+    expect(auth.languageCode).toBe("es");
   });
 });

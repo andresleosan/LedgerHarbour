@@ -12,18 +12,20 @@ interface SuccessfulLoginNavigationInput {
   currentSearchParams: URLSearchParams | string;
 }
 
+/** Returns true when it asked the router to leave the page, false when the page stays (adapter, development, register). */
 export function navigateAfterSuccessfulLogin(
   input: SuccessfulLoginNavigationInput,
   replace: (destination: string) => void,
-): void {
+): boolean {
   if (
     (input.flow !== "googleRedirectCompletion" && input.flow !== "email")
     || input.mode !== "login"
     || input.authMode !== "firebase"
     || input.isDeterministicFirebaseTest
   ) {
-    return;
+    return false;
   }
 
   replace(withLocale("/auth/continue", input.currentSearchParams, input.locale));
+  return true;
 }

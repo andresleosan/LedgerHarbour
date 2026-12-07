@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
-import { AUTH_ERROR_CODES, AuthError, toAuthError } from "@/modules/auth/auth-errors";
+import { AUTH_ERROR_CODES, AuthError } from "@/modules/auth/auth-errors";
 import {
   createAuthProviderFromActions,
   type AuthProvider,
@@ -12,19 +13,28 @@ import {
 } from "@/modules/auth/auth-provider";
 import {
   getFirebaseGoogleRedirectResult,
+  resendFirebaseVerificationEmail,
+  sendFirebasePasswordReset,
+  sendFirebaseVerificationEmail,
   signInWithFirebaseCredential,
   signInWithFirebaseEmail,
   startFirebaseGoogleRedirect,
   signOutFirebaseUser,
   type FirebaseClientConfig,
+  type FirebaseMailResult,
 } from "@/modules/auth/firebase-client";
 import { messages } from "@/i18n/config";
+import EntryShell from "@/ui/entry/EntryShell";
+import { Button, ButtonLink, Field, Notice, PageHeader, TextInput, focusFirstInvalid } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
+import { authErrorKey, authErrorTarget, type AuthErrorKey } from "./auth-error-key";
 import { navigateAfterSuccessfulLogin } from "./post-login-navigation";
+import styles from "./auth.module.css";
 
 type AuthFormMode = "login" | "register";
-type Feedback = { type: "signedIn" | "created"; email: string } | null;
-type ErrorKey = "invalidEmail" | "missingIdentity" | "emailNotVerified" | "providerError" | "developmentUnavailable";
+type Busy = "email" | "google" | "resend" | "reset" | null;
+type NoticeState = { tone: "error" | "success" | "warning"; text: string; action?: "resend" | "signInInstead" } | null;
+type Registered = { email: string; mail: FirebaseMailResult | "failed" } | null;
 
 interface AuthFormProps {
   mode: AuthFormMode;
@@ -34,21 +44,26 @@ interface AuthFormProps {
 }
 
 const interpolate = (message: string, email: string) => message.replace("{email}", email);
+const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function AuthForm({ mode, providerActions, authMode = "firebase", firebaseConfig }: AuthFormProps) {
-  const { locale, setLocale, hrefFor, searchParams } = useUrlLocale();
+  const { locale, hrefFor, searchParams } = useUrlLocale();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [feedback, setFeedback] = useState<Feedback>(null);
-  const [errorKey, setErrorKey] = useState<ErrorKey | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<NoticeState>(null);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [registered, setRegistered] = useState<Registered>(null);
   const [provider] = useState<AuthProvider>(() => createAuthProviderFromActions(providerActions));
   const firebaseGoogleCompletionStarted = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const router = useRouter();
   const copy = messages[locale].auth;
   const isLogin = mode === "login";
   const loginCopy = copy.login;
   const registerCopy = copy.register;
-  const authCopy = isLogin ? loginCopy : registerCopy;
   const isFirebase = authMode === "firebase";
   const isDeterministicFirebaseTest = isFirebase && process.env.NEXT_PUBLIC_FIREBASE_TEST_ADAPTER === "true";
   const { apiKey, authDomain, projectId, appId } = firebaseConfig ?? {};
@@ -57,6 +72,13 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
   useLayoutEffect(() => {
     googleNavigation.current = { locale, searchParams, router };
   }, [locale, searchParams, router]);
+
+  // Coming back from Google with the browser's back button restores this page with the Google button still busy.
+  useEffect(() => {
+    const release = (event: PageTransitionEvent) => { if (event.persisted) setBusy(null); };
+    window.addEventListener("pageshow", release);
+    return () => window.removeEventListener("pageshow", release);
+  }, []);
 
   useEffect(() => {
     if (authMode !== "firebase" || mode !== "login" || !apiKey || !authDomain || !projectId || !appId) return;
@@ -71,13 +93,13 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
         if (cancelled) return;
         if (!identity) {
           firebaseGoogleCompletionStarted.current = false;
-          setErrorKey("missingIdentity");
+          setNotice({ tone: "error", text: copy.missingIdentity });
           return;
         }
-        setFeedback({ type: "signedIn", email: identity.email });
+        setNotice({ tone: "success", text: interpolate(copy.login.signedIn, identity.email) });
         // The Server Action can re-render this page before returning the identity.
         const { locale, searchParams, router } = googleNavigation.current;
-        navigateAfterSuccessfulLogin({
+        const navigated = navigateAfterSuccessfulLogin({
           flow: "googleRedirectCompletion",
           mode,
           authMode,
@@ -85,51 +107,96 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
           locale,
           currentSearchParams: searchParams,
         }, (destination) => router.replace(destination));
+        if (navigated) setBusy("google");
       })
-      .catch((error) => {
+      .catch(() => {
         if (!cancelled) {
           firebaseGoogleCompletionStarted.current = false;
-          toAuthError(error);
-          setErrorKey("providerError");
+          setNotice({ tone: "error", text: copy.providerError });
         }
       });
 
     return () => { cancelled = true; };
-  }, [apiKey, appId, authDomain, authMode, isDeterministicFirebaseTest, mode, projectId, provider]);
+  }, [apiKey, appId, authDomain, authMode, copy, isDeterministicFirebaseTest, mode, projectId, provider]);
 
   const clearFeedback = () => {
-    setFeedback(null);
-    setErrorKey(null);
+    setNotice(null);
+    setEmailError(null);
+    setPasswordError(null);
+  };
+
+  /** Shows the error in its own field, or in the notice above the button, and returns nothing. */
+  const showError = (key: AuthErrorKey, address: string) => {
+    const text = interpolate(copy[key], address);
+    const target = authErrorTarget(key);
+    if (target === "email") {
+      flushSync(() => setEmailError(text));
+      if (formRef.current) focusFirstInvalid(formRef.current);
+    } else if (target === "password") {
+      flushSync(() => setPasswordError(text));
+      if (formRef.current) focusFirstInvalid(formRef.current);
+    } else {
+      setNotice({
+        tone: "error",
+        text,
+        action: key === "emailNotVerified" ? "resend" : key === "emailInUse" ? "signInInstead" : undefined,
+      });
+    }
   };
 
   const handleEmailSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     clearFeedback();
+    const address = email.trim();
+    if (!emailPattern.test(address)) {
+      showError("invalidEmail", address);
+      return;
+    }
 
+    setBusy("email");
+    let keepBusy = false;
     try {
       if (isFirebase && !firebaseConfig) throw new AuthError(AUTH_ERROR_CODES.PROVIDER_FAILURE);
       const firebaseCredential = isFirebase
-        ? await signInWithFirebaseEmail(firebaseConfig!, email, password, !isLogin)
+        ? await signInWithFirebaseEmail(firebaseConfig!, address, password, !isLogin)
         : null;
       if (isFirebase && isLogin && firebaseCredential && !firebaseCredential.user.emailVerified) {
         await signOutFirebaseUser(firebaseConfig);
         throw new AuthError(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED);
       }
       const identity = await provider.signInWithEmail({
-        email: firebaseCredential?.user.email ?? email,
+        email: firebaseCredential?.user.email ?? address,
         idToken: firebaseCredential ? await firebaseCredential.user.getIdToken() : undefined,
         requireVerified: isFirebase && isLogin,
       });
 
       if (!identity) {
-        setErrorKey("missingIdentity");
+        showError("missingIdentity", address);
         return;
       }
 
-      if (!isLogin) await provider.signOut();
+      if (!isLogin) {
+        await provider.signOut();
+        // A mail that cannot be sent never turns a created account into an error.
+        let mail: FirebaseMailResult | "failed" = "skipped";
+        if (isFirebase && firebaseCredential) {
+          try {
+            mail = await sendFirebaseVerificationEmail(firebaseConfig!, firebaseCredential, locale);
+          } catch {
+            mail = "failed";
+          }
+        }
+        setRegistered({ email: identity.email, mail });
+        setNotice(
+          mail === "failed" ? { tone: "warning", text: registerCopy.sendFailed }
+            : mail === "skipped" ? { tone: "success", text: interpolate(registerCopy.created, identity.email) }
+              : null,
+        );
+        return;
+      }
 
-      setFeedback({ type: isLogin ? "signedIn" : "created", email: identity.email });
-      navigateAfterSuccessfulLogin({
+      setNotice({ tone: "success", text: interpolate(loginCopy.signedIn, identity.email) });
+      keepBusy = navigateAfterSuccessfulLogin({
         flow: "email",
         mode,
         authMode,
@@ -138,194 +205,217 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
         currentSearchParams: searchParams,
       }, (destination) => router.replace(destination));
     } catch (error) {
-      const authError = toAuthError(error);
-      setErrorKey(
-        authError.code === AUTH_ERROR_CODES.INVALID_EMAIL
-          ? "invalidEmail"
-          : authError.code === AUTH_ERROR_CODES.MISSING_IDENTITY
-            ? "missingIdentity"
-          : authError.code === AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED
-            ? "emailNotVerified"
-          : "providerError",
-      );
+      showError(authErrorKey(error), address);
     } finally {
       if (!isLogin && isFirebase && firebaseConfig) {
         try {
           await signOutFirebaseUser(firebaseConfig);
-        } catch (error) {
-          setFeedback(null);
-          toAuthError(error);
-          setErrorKey("providerError");
+        } catch {
+          setRegistered(null);
+          setNotice({ tone: "error", text: copy.providerError });
         }
       }
+      if (!keepBusy) setBusy(null);
     }
   };
 
   const handleGoogleSignIn = async () => {
     clearFeedback();
+    setBusy("google");
+    let keepBusy = false;
 
     try {
       if (isFirebase && !firebaseConfig) throw new AuthError(AUTH_ERROR_CODES.PROVIDER_FAILURE);
       if (isFirebase) {
         await startFirebaseGoogleRedirect(firebaseConfig!);
+        // The browser leaves for Google, so the button stays busy. The test adapter has nowhere to go.
+        keepBusy = !isDeterministicFirebaseTest;
         return;
       }
       const identity = await provider.signInWithGoogle();
 
       if (!identity) {
-        setErrorKey("missingIdentity");
+        showError("missingIdentity", "");
         return;
       }
-      setFeedback({ type: "signedIn", email: identity.email });
-      if (isFirebase) router.replace("/onboarding");
-    } catch (error) {
+      setNotice({ tone: "success", text: interpolate(loginCopy.signedIn, identity.email) });
+    } catch {
       if (isFirebase) firebaseGoogleCompletionStarted.current = false;
-      toAuthError(error);
-      setErrorKey("providerError");
+      showError("providerError", "");
+    } finally {
+      if (!keepBusy) setBusy(null);
     }
   };
 
+  /** Sends the confirmation link again. Needs the address and password the person already typed. */
+  const handleResend = async () => {
+    if (!firebaseConfig) return;
+    const address = registered?.email ?? email.trim();
+    setNotice(null);
+    setBusy("resend");
+    try {
+      const result = await resendFirebaseVerificationEmail(firebaseConfig, address, password, locale);
+      setNotice({
+        tone: "success",
+        text: interpolate(result === "already-verified" ? copy.alreadyVerified : copy.resendDone, address),
+      });
+    } catch (error) {
+      showError(authErrorKey(error), address);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const handleForgot = async () => {
+    clearFeedback();
+    const address = email.trim();
+    if (!emailPattern.test(address)) {
+      flushSync(() => setEmailError(loginCopy.resetNeedsEmail));
+      if (formRef.current) focusFirstInvalid(formRef.current);
+      return;
+    }
+    setBusy("reset");
+    try {
+      if (isFirebase && !firebaseConfig) throw new AuthError(AUTH_ERROR_CODES.PROVIDER_FAILURE);
+      if (firebaseConfig) await sendFirebasePasswordReset(firebaseConfig, address, locale);
+      setNotice({ tone: "success", text: interpolate(loginCopy.resetSent, address) });
+    } catch (error) {
+      // The answer never says whether an account exists for this address.
+      const code = typeof error === "object" && error !== null && "code" in error ? (error as { code?: unknown }).code : undefined;
+      if (code === "auth/user-not-found") setNotice({ tone: "success", text: interpolate(loginCopy.resetSent, address) });
+      else showError(authErrorKey(error), address);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const sent = registered?.mail === "sent";
+  const title = sent ? registerCopy.checkEmailTitle : (isLogin ? loginCopy.title : registerCopy.title);
+  const description = registered
+    ? (sent ? interpolate(registerCopy.checkEmailBody, registered.email) : undefined)
+    : (isLogin ? loginCopy.description : registerCopy.description);
+  const canResend = isFirebase && Boolean(firebaseConfig) && !isDeterministicFirebaseTest;
+  const resendButton = (
+    <Button variant="secondary" busy={busy === "resend"} busyLabel={copy.resendBusy} disabled={busy !== null} onClick={() => void handleResend()}>
+      {copy.resendAction}
+    </Button>
+  );
+
   return (
-    <main className="auth-page">
-      <style>{`
-        :root { color-scheme: light; }
-        * { box-sizing: border-box; }
-        body { margin: 0; background: #f8f4ec; color: #10283d; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-        a { color: inherit; }
-        .auth-page { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 15% 10%, rgba(49, 154, 145, .16), transparent 32%), #f8f4ec; }
-        .auth-shell { width: min(100%, 1080px); min-height: 650px; display: grid; grid-template-columns: .9fr 1.1fr; overflow: hidden; border: 1px solid #d8ded8; border-radius: 28px; background: #fffdf8; box-shadow: 0 24px 70px rgba(16, 40, 61, .12); }
-         .auth-aside { display: flex; flex-direction: column; justify-content: space-between; padding: 42px; background: #10283d; color: #f8f4ec; }
-         .aside-top { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
-          .brand { display: block; width: fit-content; }
-          .brand-logo { display: block; width: 180px; height: 120px; object-fit: contain; }
-         .home-link { width: 42px; height: 42px; display: grid; place-items: center; border: 1px solid rgba(101, 198, 186, .7); border-radius: 10px; color: #65c6ba; transition: background-color .18s ease, color .18s ease; }
-         .home-link:hover { background: #65c6ba; color: #10283d; }
-         .home-link svg { width: 19px; height: 19px; }
-        .aside-note { max-width: 260px; color: #c6d5d5; font-size: .95rem; line-height: 1.65; }
-        .aside-rule { width: 70px; height: 4px; margin-bottom: 22px; border-radius: 99px; background: #e47d6c; }
-        .auth-panel { padding: 42px clamp(26px, 6vw, 74px); }
-        .auth-toolbar { display: flex; justify-content: flex-end; align-items: center; gap: 12px; color: #4c6270; font-size: .8rem; }
-        .locale-button { border: 0; border-radius: 7px; padding: 6px 7px; background: transparent; color: #4c6270; cursor: pointer; font: inherit; font-weight: 650; }
-        .locale-button[aria-pressed="true"] { background: #d9eeea; color: #0b6663; }
-        .auth-content { max-width: 480px; margin: 74px auto 0; }
-        .eyebrow { margin: 0 0 14px; color: #0b7772; font-size: .76rem; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; }
-        h1 { max-width: 450px; margin: 0; color: #10283d; font-size: clamp(2.1rem, 5vw, 3.8rem); line-height: 1.03; letter-spacing: -.055em; }
-        .description { max-width: 450px; margin: 20px 0 34px; color: #536572; font-size: 1rem; line-height: 1.65; }
-        .auth-form { display: grid; gap: 12px; }
-        label { color: #263f50; font-size: .86rem; font-weight: 750; }
-        input { width: 100%; min-height: 50px; margin-top: 7px; padding: 0 15px; border: 1px solid #aabbb9; border-radius: 10px; background: #fff; color: #10283d; font: inherit; font-size: 1rem; }
-        input[aria-invalid="true"] { border-color: #bb584b; }
-        button, .secondary-link { min-height: 48px; border-radius: 10px; font: inherit; font-weight: 750; cursor: pointer; }
-        .primary-button { border: 1px solid #0b7772; background: #0b7772; color: #fff; }
-        .primary-button:hover { background: #095f5b; }
-        .google-button { position: relative; border: 1px solid #aabbb9; background: #fffdf8; color: #173348; }
-        .google-button:hover { border-color: #0b7772; background: #f1faf7; }
-        .divider { display: flex; align-items: center; gap: 12px; margin: 12px 0; color: #73838a; font-size: .75rem; }
-        .divider::before, .divider::after { content: ""; height: 1px; flex: 1; background: #d8ded8; }
-        .feedback { margin: 16px 0 0; color: #0b6663; font-size: .86rem; line-height: 1.45; }
-        .error { margin: 4px 0 0; color: #913f35; font-size: .84rem; line-height: 1.4; }
-        .auth-footer { margin-top: 30px; color: #536572; font-size: .86rem; }
-        .auth-footer a { color: #0b6663; font-weight: 750; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-        button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid #e47d6c; outline-offset: 3px; }
-        @media (max-width: 720px) {
-          .auth-page { padding: 0; align-items: stretch; }
-          .auth-shell { min-height: 100vh; grid-template-columns: 1fr; border: 0; border-radius: 0; box-shadow: none; }
-          .auth-aside { min-height: 170px; padding: 28px 24px; }
-          .aside-note { display: none; }
-           .auth-panel { padding: 24px; }
-           .brand-logo { width: 150px; height: 100px; }
-          .auth-content { margin-top: 54px; }
-        }
-        @media (prefers-reduced-motion: reduce) {
-          *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; }
-        }
-      `}</style>
-      <section className="auth-shell" aria-labelledby="auth-title">
-         <aside className="auth-aside">
-           <div className="aside-top">
-              <div className="brand"><img className="brand-logo" src="/brand/ledgerharbour-logo.png" alt="LedgerHarbour" width={180} height={120} /></div>
-              <Link className="home-link" href={hrefFor("/")} aria-label={copy.login.homeLabel}>
-               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                 <path d="m3 10 9-7 9 7" />
-                 <path d="M5 9.5V21h14V9.5M9 21v-6h6v6" />
-               </svg>
-             </Link>
-           </div>
-          <div>
-            <div className="aside-rule" />
-            <p className="aside-note">{copy.asideNote}</p>
+    <EntryShell layout="auth">
+      <PageHeader title={title} description={description} />
+      {registered ? (
+        <div className={styles.result}>
+          {notice ? <Notice tone={notice.tone}>{notice.text}</Notice> : null}
+          <div className="lh-actions">
+            <ButtonLink href={hrefFor("/login")} variant="primary">{registerCopy.goToSignIn}</ButtonLink>
+            {canResend && registered.mail !== "skipped" ? resendButton : null}
           </div>
-        </aside>
-        <section className="auth-panel">
-          <div className="auth-toolbar" aria-label={copy.languageLabel}>
-            <span>{copy.languageLabel}</span>
-            {(["en", "es"] as const).map((candidate) => (
-              <button
-                className="locale-button"
-                key={candidate}
-                type="button"
-                aria-pressed={locale === candidate}
-                onClick={() => setLocale(candidate)}
-              >
-                {candidate === "en" ? copy.localeEnglish : copy.localeSpanish}
-              </button>
-            ))}
-          </div>
-          <div className="auth-content">
-            <p className="eyebrow">{authCopy.eyebrow}</p>
-            <h1 id="auth-title">{authCopy.title}</h1>
-            <p className="description">{authCopy.description}</p>
-             <form className="auth-form" onSubmit={handleEmailSubmit} noValidate>
-              <label htmlFor="email">{authCopy.emailLabel}</label>
-              <input
-                id="email"
+        </div>
+      ) : (
+        <form ref={formRef} className={styles.form} onSubmit={handleEmailSubmit} noValidate aria-busy={busy !== null ? true : undefined}>
+          <Field label={isLogin ? loginCopy.emailLabel : registerCopy.emailLabel} error={emailError}>
+            {(control) => (
+              <TextInput
+                {...control}
                 name="email"
                 type="email"
                 autoComplete="email"
-                placeholder={authCopy.emailPlaceholder}
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder={isLogin ? loginCopy.emailPlaceholder : registerCopy.emailPlaceholder}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                aria-invalid={errorKey === "invalidEmail"}
-                aria-describedby={errorKey ? "auth-error" : undefined}
               />
-              {isFirebase && (
-                <label htmlFor="password">
-                  Password
-                  <input
-                    id="password"
+            )}
+          </Field>
+          {isFirebase && (
+            <Field label={copy.passwordLabel} hint={isLogin ? undefined : copy.passwordHint} error={passwordError}>
+              {(control) => (
+                <div className={styles.passwordRow}>
+                  <TextInput
+                    {...control}
                     name="password"
-                    type="password"
+                    type={showPassword ? "text" : "password"}
                     autoComplete={isLogin ? "current-password" : "new-password"}
                     value={password}
                     onChange={(event) => setPassword(event.target.value)}
                   />
-                </label>
+                  <Button
+                    variant="quiet"
+                    aria-pressed={showPassword}
+                    aria-label={copy.showPassword}
+                    disabled={busy !== null}
+                    onClick={() => setShowPassword((current) => !current)}
+                  >
+                    {showPassword ? copy.hideShort : copy.showShort}
+                  </Button>
+                </div>
               )}
-              {errorKey && <p id="auth-error" className="error" role="alert">{copy[errorKey]}</p>}
-              <button className="primary-button" type="submit">{authCopy.emailAction}</button>
-            </form>
-            {isLogin && (
-              <>
-                <div className="divider">{copy.separator}</div>
-                <button className="google-button" type="button" onClick={handleGoogleSignIn}>
-                   {loginCopy.googleAction}
-                 </button>
-               </>
-            )}
-            {feedback && (
-              <p className="feedback" role="status" aria-live="polite">
-                {interpolate(isLogin ? copy.login.signedIn : copy.register.created, feedback.email)}
-              </p>
-            )}
-            <p className="auth-footer">
-              {isLogin ? copy.login.registerPrompt : copy.register.loginPrompt}{" "}
-              <Link href={hrefFor(isLogin ? "/register" : "/login")}>
-                {isLogin ? copy.login.registerAction : copy.register.loginAction}
-              </Link>
-            </p>
-          </div>
-        </section>
-      </section>
-    </main>
+            </Field>
+          )}
+          {isFirebase && isLogin && (
+            <div className={styles.forgot}>
+              <Button variant="quiet" busy={busy === "reset"} busyLabel={copy.resendBusy} disabled={busy !== null} onClick={() => void handleForgot()}>
+                {loginCopy.forgotAction}
+              </Button>
+            </div>
+          )}
+          {notice ? (
+            <Notice
+              tone={notice.tone}
+              action={
+                notice.action === "resend" && canResend ? resendButton
+                  : notice.action === "signInInstead" ? <ButtonLink href={hrefFor("/login")} variant="secondary">{copy.signInInstead}</ButtonLink>
+                    : undefined
+              }
+            >
+              {notice.text}
+            </Notice>
+          ) : null}
+          <Button
+            type="submit"
+            variant="primary"
+            fullWidth
+            busy={busy === "email"}
+            busyLabel={isLogin ? loginCopy.emailBusy : registerCopy.emailBusy}
+            disabled={busy !== null}
+          >
+            {isLogin ? loginCopy.emailAction : registerCopy.emailAction}
+          </Button>
+          {isLogin && (
+            <>
+              <div className={styles.divider} aria-hidden="true">{copy.separator}</div>
+              <Button
+                fullWidth
+                busy={busy === "google"}
+                busyLabel={loginCopy.googleBusy}
+                disabled={busy !== null}
+                onClick={() => void handleGoogleSignIn()}
+              >
+                {loginCopy.googleAction}
+              </Button>
+            </>
+          )}
+        </form>
+      )}
+      <div className={styles.footer}>
+        {isLogin ? null : <p className={styles.note}>{registerCopy.nextStep}</p>}
+        {!isLogin && !registered ? (
+          <p>
+            {registerCopy.googlePrompt}{" "}
+            <Link href={hrefFor("/login")}>{registerCopy.googleAction}</Link>
+          </p>
+        ) : null}
+        {registered ? null : (
+          <p>
+            {isLogin ? loginCopy.registerPrompt : registerCopy.loginPrompt}{" "}
+            <Link href={hrefFor(isLogin ? "/register" : "/login")}>
+              {isLogin ? loginCopy.registerAction : registerCopy.loginAction}
+            </Link>
+          </p>
+        )}
+      </div>
+    </EntryShell>
   );
 }

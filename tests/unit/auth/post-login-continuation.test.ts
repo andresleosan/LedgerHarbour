@@ -20,8 +20,21 @@ describe("post-login continuation redirect", () => {
   it("preserves functional query parameters", () => {
     expect(buildPostLoginRedirect("/admin", {
       locale: "es",
-      next: "/onboarding",
       status: "pending",
-    })).toBe("/admin?locale=es&next=%2Fonboarding&status=pending");
+    })).toBe("/admin?locale=es&status=pending");
+  });
+
+  it.each(["/admin", "/portfolio", "/onboarding"] as const)("never copies next onto %s", (destination) => {
+    expect(buildPostLoginRedirect(destination, {
+      locale: "en",
+      next: "/invitations/accept?token=abc",
+    })).toBe(`${destination}?locale=en`);
+  });
+
+  it("keeps next on the redirect to login so it survives the sign-in", () => {
+    expect(buildPostLoginRedirect("/login", {
+      locale: "en",
+      next: "/invitations/accept?token=abc",
+    })).toBe("/login?locale=en&next=%2Finvitations%2Faccept%3Ftoken%3Dabc");
   });
 });
