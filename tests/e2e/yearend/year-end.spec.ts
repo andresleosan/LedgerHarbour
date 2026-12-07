@@ -30,7 +30,7 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await page.goto(`/business/${businessId}/year-end?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Year end" })).toBeVisible(firstCompile);
   const stock = page.locator("#checks").getByRole("listitem").filter({ hasText: "Stock counted" });
-  await expect(stock).toContainText("Needs you");
+  await expect(stock).toContainText("Needs you", firstCompile);
 
   // Every check reads as words, and an open one says what to do and where.
   const checks = page.locator('li[id^="check-"]');
@@ -115,14 +115,14 @@ test("changing the year keeps the page in place; an approved year is locked unti
   await page.goto(`/business/${businessId}/year-end?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Year end" })).toBeVisible(firstCompile);
   const picker = page.getByLabel("Financial year");
-  await expect(picker).toHaveValue(current.id);
+  await expect(picker).toHaveValue(current.id, firstCompile);
   await picker.selectOption(earlier.id);
   // While the other year loads the heading and the picker stay in the page.
   await expect(page.getByRole("heading", { level: 1, name: "Year end" })).toBeVisible();
   await expect(picker).toBeVisible();
   await expect(picker).toHaveValue(earlier.id);
   // A year that cannot be shown says so, and the picker stays so the owner can go back.
-  await expect(page.getByRole("alert").filter({ hasText: "official rates" })).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "official rates" })).toBeVisible(firstCompile);
   await expect(picker).toBeVisible();
   await picker.selectOption(current.id);
   await expect(picker).toHaveValue(current.id);

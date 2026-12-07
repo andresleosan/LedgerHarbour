@@ -1,8 +1,58 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { expect, test, type DiagnosticBrowser } from "../fixtures";
-import { seed, type Actor, type Ids } from "../helpers/design-seed";
+import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
+import { apiCall, approve, createBusiness, NAV_TIMEOUT } from "../helpers/design-seed";
+import { signIn } from "../helpers/session";
 import { runUiGates } from "../helpers/ui-gates";
+
+interface Ids { A: string; empty: string }
+const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+/**
+ * The foundation's design-seed `seed` also uploads supplier PDFs, which crashes the page on a loaded host and is not
+ * needed here. This is its populated business without the uploads, payroll and projects, plus the second business with no setup.
+ */
+async function seedYearReports(browser: DiagnosticBrowser, suffix: string): Promise<{ ids: Ids; ownerState: string }> {
+  const year = 2026;
+  const adminContext = await browser.newContext();
+  const admin = await adminContext.newPage();
+  await signIn(admin, "platform-admin@example.com");
+  const ownerContext = await browser.newContext();
+  const owner = await ownerContext.newPage();
+  await signIn(owner, `yr-owner-${suffix}@example.com`);
+  const ids: Ids = { A: await createBusiness(owner, `Harbour Bakes ${suffix}`), empty: await createBusiness(owner, `Quiet Corner Books ${suffix}`) };
+  await approve(admin, ids.A);
+  await approve(admin, ids.empty);
+  const base = `/api/businesses/${ids.A}`;
+  await owner.goto(`/business/${ids.A}/movements?locale=en`, { timeout: NAV_TIMEOUT });
+  await apiCall(owner, "template", `${base}/template`, "POST", undefined, { file: { name: "accounts.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate() } });
+  await apiCall(owner, "financial year", `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  await apiCall(owner, "profile", `${base}/profile`, "PUT", { answers: [
+    { key: "legal_form", value: "sole_trader", effectiveFrom: `${year}-01-01` },
+    { key: "gst_registered", value: "true", effectiveFrom: `${year}-01-01` },
+    { key: "gst_scheme", value: "invoice", effectiveFrom: `${year}-01-01` },
+    { key: "gst_frequency", value: "quarterly", effectiveFrom: `${year}-01-01` },
+  ], identifiers: { gstNumber: "GST 000123", tin: "JY123456C" } });
+  const bank = await apiCall(owner, "bank account", `${base}/money-accounts`, "POST", { name: "Barclays", kind: "bank", sheetName: "Current Account" });
+  await apiCall(owner, "cash account", `${base}/money-accounts`, "POST", { name: "Till cash", kind: "cash", sheetName: "Cash Float" });
+  const headings = (await apiCall(owner, "headings", `${base}/headings`, "GET")).json as Array<{ id: string; displayName: string }> | null;
+  const heading = (name: string) => headings?.find((h) => h.displayName === name)?.id;
+  const rows: Array<[string, string, string, string]> = [
+    ["01-14", "Rent January", "Premises", "-650.00"], ["02-14", "Rent February", "Premises", "-650.00"], ["01-20", "Flour and butter, Jersey Mills", "Stock bought", "-212.40"],
+    ["03-02", "Card takings week 9", "Sales", "1480.00"], ["04-02", "Card takings week 13", "Sales", "1625.50"], ["06-10", "Mobile phone", "Phone", "-34.99"],
+  ];
+  for (const [md, narrative, h, amount] of rows) {
+    await apiCall(owner, `movement ${narrative}`, `${base}/movements`, "POST", { accountId: bank.json?.id, date: `${year}-${md}`, narrative, headingId: heading(h), amount });
+  }
+  const csv = ["Date,Description,Amount", "02/11/2026,TESCO STORES 4421,-23.45", "04/11/2026,CARD SALES SETTLEMENT,640.80"].join("\r\n");
+  await apiCall(owner, "statement import", `${base}/statement-imports`, "POST", { accountId: bank.json?.id, csv });
+  await apiCall(owner, "sales invoice", `${base}/sales/invoices`, "POST", { customerName: "Seaview Hotel Ltd", issueDate: `${year}-09-10`, dueDate: `${year}-10-10`, lines: [{ description: "Wedding cake", quantity: "1", netPence: 85000, gstTreatment: "standard" }] });
+  await apiCall(owner, "filing pack", `${base}/filings/packs`, "POST", { kind: "self_employment", periodKey: String(year) });
+  const ownerState = JSON.stringify(await ownerContext.storageState());
+  await Promise.all([adminContext.close(), ownerContext.close()]);
+  return { ids, ownerState };
+}
 
 export interface GateViewport { name: string; width: number; height: number; mobile: boolean; userAgent?: string }
 
@@ -69,17 +119,17 @@ async function pageChecks(page: Page, name: PageName, width: number, es: boolean
 
 export function registerYearReportsGate(viewport: GateViewport) {
   const { width, height, mobile } = viewport;
-  const states = {} as Record<Actor, string>;
+  let ownerState = "";
   let ids: Ids;
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(900_000);
-    ids = await seed(browser, states, `yr${viewport.width}${Date.now().toString(36).slice(-4)}`);
+    test.setTimeout(600_000);
+    ({ ids, ownerState } = await seedYearReports(browser, `yr${viewport.width}${Date.now().toString(36).slice(-4)}`));
   });
 
   async function open(browser: DiagnosticBrowser) {
     const context = await browser.newContext({
-      storageState: JSON.parse(states.owner),
+      storageState: JSON.parse(ownerState),
       viewport: { width, height }, userAgent: viewport.userAgent, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 1,
     });
     await hideDevIndicatorEverywhere(context);
