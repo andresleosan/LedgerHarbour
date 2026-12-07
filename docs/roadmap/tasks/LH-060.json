@@ -1,0 +1,30 @@
+{
+  "id": "LH-060",
+  "titulo": "Terminar y verificar el rediseño móvil de todas las páginas (fase D)",
+  "estado": "parcial",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Las 46 páginas cumplen los planes de docs/design-review/2026-12-07/plans/ a 390, 412 y 1280 px: sin desbordamiento horizontal, objetivos táctiles de 44 px, un solo #main y el idioma correcto.",
+    "No se pierde ninguna función: las pruebas de navegador existentes de cada carpeta pasan sin permisos de error de consola nuevos ni esperas infladas.",
+    "/admin no se desborda a 390 px y el panel de inicio no da error de hidratación.",
+    "La verificación de lote y todas las carpetas de tests/e2e pasan."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/ui",
+    "src/app",
+    "src/i18n/messages",
+    "tests/e2e"
+  ],
+  "hecho": "Crítica (docs/design-review/2026-12-07/critique), 7 planes y la construcción de todas las páginas (base común + grupos A–F) unidos en main. Verificación de lote pasada tras la unión (lint, tsc, vitest, build). Pasan en navegador: smoke, auth, auth-onboarding, branding, entry, foundation (390/412/1280) y filings.",
+  "falta": "platform: 8 fallos, entre ellos /admin a 405 px en 390. documents: 3 fallos (failed-reading y otros). Error de hidratación del panel de inicio a 390. Sin terminar o sin correr: experience, money-in-out, group-f, settings, navigation, onboarding, tenancy, year, yearend, production, movements, ledger, reports, year-reports, invoices, sales, gst, payroll, critical-path, console-gate-synthetic. Revisar las pruebas aflojadas por carga en las últimas horas (commits test(e2e) con esperas largas o allowConsoleError) y revertir las que no hagan falta.",
+  "bloqueo": "",
+  "siguiente": "Seguir docs/roadmap/work/LH-060/relevo.md: un servidor dev por carril, una ejecución de Playwright por carril, arreglar por carpetas.",
+  "evidencia": [
+    "2026-12-07 · Unión de ss/ui-a..f y carriles en d8bcf28. Lint, tsc, vitest y build correctos tras arreglar 2 pruebas unitarias de la unión (21fa72d).",
+    "2026-12-07 · foundation 131 pruebas pasadas en dos tandas (68+45 y la repetición tras 32568c4); entry 13, auth 4, branding 3, smoke 2, auth-onboarding 1, filings pasan tras 86e670d.",
+    "2026-12-07 · platform 10 pasadas y 8 fallidas; documents 3 fallidas. El operador paró la sesión a las 21:20 antes de terminar."
+  ],
+  "actualizado": "2026-12-07"
+}

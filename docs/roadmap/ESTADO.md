@@ -2,6 +2,7 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-07 · LH-060 parcial · Rediseño móvil de todas las páginas (crítica, planes y construcción) unido en main; falta terminar la verificación en navegador y arreglar platform, documents y la hidratación del inicio · 35 de 35 → 35 de 36.
 - 2026-11-25 · LH-046 · Los PDF con texto seleccionable recuperan el número de factura si el OCR lo deja vacío · 34 de 34 → 35 de 35.
 - 2026-11-25 · LH-045 · El alta conserva el aviso de duplicado cuando el servidor carga el repositorio y la ruta por separado · 34 de 34.
 - 2026-11-25 · LH-045 · El alta avisa cuando un solicitante repite el nombre de un negocio y guarda solo una solicitud · 33 de 33 → 34 de 34.
