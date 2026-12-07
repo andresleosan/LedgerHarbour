@@ -17,7 +17,7 @@ for (const viewport of VIEWPORTS) {
     // A new business has no documents or bank lines to ask about. Its default profile can still list a recent
     // deadline (a monthly contribution that fell due in the last 60 days), so the empty line and a list of
     // deadlines are both a valid start; what it must never hold is a question about documents or bank lines.
-    await expect(page.getByText("Nothing needs you right now.").or(page.getByRole("list", { name: "Inbox" })).first()).toBeVisible();
+    await expect(page.getByText("Nothing needs you right now.").or(page.getByRole("list", { name: /Inbox|Most urgent/ })).first()).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText(/photographed|needs a category/i);
     // Where the app stops: the official guidance and the handoff pack, and nothing that recommends.
     const stops = page.getByRole("region", { name: "Where the app stops" });
@@ -31,7 +31,7 @@ for (const viewport of VIEWPORTS) {
     // The same page in Spanish.
     await page.goto(`/business/${businessId}/inbox?locale=es`);
     await expect(page.getByRole("heading", { level: 1, name: "Bandeja" })).toBeVisible();
-    await expect(page.getByText("Nada necesita tu atención ahora mismo.").or(page.getByRole("list", { name: "Bandeja" })).first()).toBeVisible();
+    await expect(page.getByText("Nada necesita tu atención ahora mismo.").or(page.getByRole("list", { name: /Bandeja|Lo más urgente/ })).first()).toBeVisible();
     await expectNoHorizontalOverflow(page, `${viewport.name} es`);
 
     // The navigation has the inbox entry.

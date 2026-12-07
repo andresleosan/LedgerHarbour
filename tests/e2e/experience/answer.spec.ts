@@ -1,4 +1,5 @@
 import { expect, test } from "../fixtures";
+import { expectToast } from "../helpers/ui-gates";
 import { BANNED, VIEWPORTS, api, createBooks, expectNoHorizontalOverflow, expectTouchTargets, firstCompile, signIn } from "./helpers";
 
 test.describe.configure({ mode: "serial" });
@@ -32,7 +33,7 @@ for (const viewport of VIEWPORTS) {
     if (viewport.width < 600) await expectTouchTargets(page);
 
     await question.getByRole("button", { name: "Premises" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Saved. Thank you." })).toBeVisible();
+    await expectToast(page, "Saved as Premises");
     // The answered line is gone; the other one is still waiting.
     await expect(page.getByTestId("statement-question")).toHaveCount(1);
     await expect(page.getByTestId("statement-question")).toContainText("What was this £300.00 from ACME LTD PAYMENT for?");
