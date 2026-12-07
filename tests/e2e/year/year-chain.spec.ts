@@ -40,13 +40,13 @@ async function addUnpaidInvoice(page: Page, businessId: string) {
   await page.goto(`/business/${businessId}/invoices?status=needs_review&locale=en`);
   await page.getByRole("link", { name: "Open review" }).click();
   await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
-  await page.getByLabel("Code", { exact: true }).selectOption({ label: "Premises" });
+  await page.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
   await page.getByRole("button", { name: "Save correction" }).click();
-  await expect(page.getByRole("status")).toContainText("Correction saved.");
+  await expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: "Correction saved." }).first()).toBeVisible();
   await page.getByRole("button", { name: "Approve invoice" }).click();
   await page.getByLabel("Not paid yet").check();
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(page.getByRole("status")).toContainText("Invoice approved.");
+  await expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: "Invoice approved." }).first()).toBeVisible();
 }
 
 test("uncoded statement lines block the workbook until they are coded in the tray; the closing notes download", async ({ page, browserWithDiagnostics: browser }) => {
@@ -90,16 +90,16 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   await expect(fix).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
   await fix.click();
   await expect(page).toHaveURL(`/business/${businessId}/movements/import?locale=en`, firstCompile);
-  const tray = page.getByRole("region", { name: "Waiting for a code" });
+  const tray = page.getByRole("region", { name: "3. Give each line a category" });
   const trayRows = tray.getByRole("listitem");
   await expect(trayRows).toHaveCount(3, firstCompile);
   for (const [narrative, code, left] of [["Coffee Co", "Premises", 2], ["Bank fee", "Premises", 1], ["Customer payment", "Sales", 0]] as const) {
     const row = trayRows.filter({ hasText: narrative });
-    await row.getByLabel("Code", { exact: true }).selectOption({ label: code });
+    await row.getByLabel("Category", { exact: true }).selectOption({ label: code });
     await row.getByRole("button", { name: /^Save/ }).click();
     await expect(trayRows).toHaveCount(left, firstCompile);
   }
-  await expect(tray).toContainText("Every statement line has a code.");
+  await expect(tray).toContainText("Every statement line has a category.");
 
   // Back on the year: the workbook downloads again and nothing waits for a code.
   await page.goto(`/business/${businessId}/year?locale=en`);
@@ -123,8 +123,8 @@ test("uncoded statement lines block the workbook until they are coded in the tra
 
   await unpaid.click();
   await expect(page).toHaveURL(/\/invoices\?locale=en&status=unpaid$/, firstCompile);
-  await expect(page.locator(".invoice-row")).toHaveCount(1);
-  await expect(page.locator(".invoice-row .status-badge")).toHaveText("Not paid");
+  await expect(page.getByTestId("invoice-row")).toHaveCount(1);
+  await expect(page.getByTestId("invoice-payment")).toHaveText("Not paid");
 
   // An earlier year does not owe an invoice dated after its end: the counts follow the closing notes.
   const current = (await api<{ id: string; status: string }[]>(page, `${base}/financial-years`, "GET", undefined)).find((item) => item.status === "open")!;
