@@ -16,3 +16,4 @@
 .rowAction { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-2); min-width: 0; white-space: normal; }
 @media (min-width: 640px) { .rowAction { justify-items: end; max-width: 22rem; margin-inline-start: auto; } }
 .totalRow { display: flex; justify-content: space-between; gap: var(--lh-space-3); }
+.page caption:global(.sr-only) { width: 1px; }
