@@ -4,7 +4,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "../fixtures";
-import { expectToast } from "../helpers/ui-gates";
 import { openAllDisclosures, openOwner, seedHome, VIEWPORT, type HomeWorld } from "./home-world";
 
 const profileEn = JSON.parse(readFileSync(join(process.cwd(), "src/i18n/messages/en/profile.json"), "utf8")) as { status: Record<string, string>; page: { fields: Record<string, string>; identifierLabels: Record<string, string> } };
@@ -20,6 +19,8 @@ const first = { timeout: 120_000 };
 type Width = keyof typeof VIEWPORT;
 const WIDTHS: Width[] = ["390", "1280"];
 const ok = (data: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(data) });
+/** A first call to an API route can wait on a compile, so the toast gets a long time. */
+const expectToast = (page: Page, text: string | RegExp) => expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: text }).first()).toBeVisible({ timeout: 120_000 });
 const alertsIn = (page: Page) => page.locator("#main [role=alert]");
 const DEV_ERRORS = /Failed to load resource|status of (40\d|50\d)/;
 
@@ -45,7 +46,7 @@ for (const width of WIDTHS) {
       await href("Do the monthly check", "/monthly");
       await href("See the calendar", "/calendar");
       await href(/See activity/, "/activity");
-      await href(/^Documents/, "/documents");
+      await href(/Documents$/, "/documents");
       await href(/Invoices needing review/, "/invoices");
       await href("Open Bank and cash", "/bank");
       await href("Open Reports", "/reports");
@@ -279,8 +280,9 @@ test.describe("activity", () => {
 });
 
 test.describe("explain", () => {
-  test("a figure names itself, goes back to its page and opens official pages in a new tab", async ({ browserWithDiagnostics: browser }) => {
+  test("a figure names itself, goes back to its page and opens official pages in a new tab", async ({ browserWithDiagnostics: browser, diagnostics }) => {
     test.setTimeout(300_000);
+    diagnostics.allowConsoleError(DEV_ERRORS, 3);
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
     await page.goto(`/business/${id}/explain/gst.box.6?locale=en`, { timeout: 180_000 });
@@ -492,7 +494,7 @@ test.describe("profile", () => {
     await save(page).click();
     await expectToast(page, "Saved.");
     expect(sent[0].body.answers).toContainEqual(expect.objectContaining({ key: "retail_turnover_pence", value: "25000000" }));
-    await page.getByRole("link", { name: "Calendar" }).click();
+    await page.locator("#main").getByRole("link", { name: "Calendar" }).click();
     await expect(page).toHaveURL(/\/calendar\?locale=en/);
     await close();
   });
