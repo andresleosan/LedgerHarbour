@@ -98,5 +98,54 @@ export function registerMoneyGates(viewport: GateViewport) {
     }
   }
 
+  // States that change the page: forms open, an item failed, a step in progress. English, populated business.
+  const stateGate = (name: string, run: (page: Page) => Promise<void>) => test(`state: ${name}`, async ({ browserWithDiagnostics: browser }) => {
+    test.setTimeout(300_000);
+    const { context, page } = await open(browser);
+    await run(page);
+    await page.waitForTimeout(300);
+    await runUiGates(page, width, { locale: "en", wholePage: true });
+    await context.close();
+  });
+  const go = async (page: Page, path: string) => {
+    await page.goto(url(ids.A, path, "en"), { timeout: 180_000 });
+    await expect(page.locator("h1")).toHaveCount(1, firstCompile);
+  };
+
+  stateGate("movements, the transfer form open", async (page) => {
+    await go(page, "/movements");
+    await page.getByRole("radio", { name: /moved money between/i }).check({ timeout: 90_000 });
+    await expect(page.getByRole("button", { name: "Save transfer" })).toBeVisible();
+  });
+  stateGate("movements, one row in edit mode", async (page) => {
+    await go(page, "/movements");
+    await page.getByRole("button", { name: /^Edit/ }).first().click({ timeout: 90_000 });
+    await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
+  });
+  stateGate("import, after a file is previewed", async (page) => {
+    await go(page, "/movements/import");
+    const csv = ["Date,Description,Amount", "12/12/2026,GATE PROBE ONE,-10.00", "13/12/2026,GATE PROBE TWO,25.00"].join("\r\n");
+    await page.locator("#statement-file").setInputFiles({ name: "gate.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+    await expect(page.getByRole("region", { name: "2. Check what we understood" })).toBeVisible(firstCompile);
+    await expect(page.getByRole("status").filter({ hasText: /Ready/ })).toBeVisible(firstCompile);
+  });
+  stateGate("bank, every section open", async (page) => {
+    await go(page, "/bank");
+    await expect(page.locator("details.lh-disclosure").first()).toBeVisible(firstCompile);
+    await page.locator("details.lh-disclosure").evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = true; }));
+  });
+  stateGate("upload, one finished and one failed item", async (page) => {
+    await go(page, "/upload");
+    const pdf = { name: "gate-ok.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n% gate-ok\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n") };
+    await page.locator('input[type="file"][multiple]').setInputFiles([pdf, { name: "gate-empty.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(0) }]);
+    await expect(page.getByRole("listitem").filter({ hasText: "gate-ok.pdf" }).getByRole("status")).toContainText("Ready for review", { timeout: 180_000 });
+    await expect(page.getByRole("listitem").filter({ hasText: "gate-empty.pdf" }).getByRole("alert")).toBeVisible({ timeout: 60_000 });
+  });
+  stateGate("invoice review, the payment step open", async (page) => {
+    await go(page, `/invoices/${ids.invoiceId}`);
+    await page.getByRole("button", { name: "Approve invoice" }).click({ timeout: 90_000 });
+    await expect(page.getByRole("radio", { name: "Not paid yet" })).toBeVisible();
+  });
+
   return world;
 }
