@@ -39,6 +39,7 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await expect(stock).toContainText("Count your stock at cost");
   await expect(stock.getByRole("link", { name: "Enter the stock count" })).toBeVisible();
 
+  await page.getByRole("heading", { name: "Starting mid-life? Enter your opening position" }).click();
   // Function preservation: the buttons of the year-end actions that always render.
   for (const name of ["These lists are right", "Save the count", "Add the asset", "Record the sale", "Work out depreciation", "Work out allowances", "I have reviewed the assets", "Save the opening position", "Approve and lock the year"]) {
     await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(1);
@@ -104,8 +105,10 @@ test("changing the year keeps the page in place; an approved year is locked unti
   const businessId = await createApprovedBusiness(browser, page, `Year End Lock ${suffix}`);
   const base = `/api/businesses/${businessId}`;
   const year = new Date().getFullYear();
-  const current = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  // Only one year may be open: the earlier one is created first and closed.
   const earlier = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: "2020-01-01", endDate: "2020-12-31" });
+  await api(page, `${base}/financial-years/${earlier.id}`, "PATCH", { status: "closed" });
+  const current = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
 
   await page.goto(`/business/${businessId}/year-end?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Year end" })).toBeVisible(firstCompile);
