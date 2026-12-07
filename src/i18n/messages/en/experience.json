@@ -222,7 +222,7 @@
     "ownerOnly": "Only the owner can invite people.",
     "accept": {
       "title": "Accept your invitation",
-      "intro": "You were invited to a business as {role}. You must be signed in with the email address that was invited.",
+      "intro": "You were invited to read the books of a business. Sign in with the email address that was invited, then accept.",
       "button": "Accept",
       "done": "You now have access.",
       "open": "Open the business",
