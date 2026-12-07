@@ -1,6 +1,7 @@
 import type { Document, DocumentRepository } from "../documents/document-service";
 import type { StorageAdapter } from "../documents/storage-adapter";
 import type { LedgerStore } from "../ledger/contract";
+import { formatPence } from "../accounting/money";
 import { toCsv } from "../shared/csv";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
@@ -28,7 +29,6 @@ function safeName(name: string): string {
   return cleaned || "file";
 }
 
-const pounds = (pence: number) => (pence / 100).toFixed(2);
 
 /**
  * CTL-4: the whole archive of a business, for the owner: every document as it was stored, an index of them,
@@ -58,7 +58,7 @@ export async function buildBusinessArchive(businessId: BusinessId, actorId: User
     name: "ledger.csv",
     data: Buffer.from(toCsv([
       ["entry", "date", "source", "source id", "narrative", "version", "account", "debit", "credit"],
-      ...entries.flatMap((entry) => entry.lines.map((line) => [entry.id, entry.date, entry.sourceKind, entry.sourceId, entry.narrative, String(entry.version), line.account, pounds(line.debitPence), pounds(line.creditPence)])),
+      ...entries.flatMap((entry) => entry.lines.map((line) => [entry.id, entry.date, entry.sourceKind, entry.sourceId, entry.narrative, String(entry.version), line.account, formatPence(line.debitPence), formatPence(line.creditPence)])),
     ]), "utf8"),
   });
   const events = await deps.tenancy.listAuditEvents(businessId);

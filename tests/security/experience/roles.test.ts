@@ -27,6 +27,9 @@ import { POST as unlockPost } from "../../../src/app/api/businesses/[businessId]
 import { POST as identifiersPost } from "../../../src/app/api/businesses/[businessId]/payroll/employees/[employeeId]/identifiers/route";
 import { GET as reportGet } from "../../../src/app/api/businesses/[businessId]/reports/[report]/route";
 import { POST as yearEndPost } from "../../../src/app/api/businesses/[businessId]/year-end/[yearId]/route";
+import { POST as financialYearsPost } from "../../../src/app/api/businesses/[businessId]/financial-years/route";
+import { POST as moneyAccountsPost } from "../../../src/app/api/businesses/[businessId]/money-accounts/route";
+import { POST as movementsPost } from "../../../src/app/api/businesses/[businessId]/movements/route";
 import { POST as acceptPost } from "../../../src/app/api/invitations/accept/route";
 
 const identity = (name: string): AuthIdentity => ({ providerUserId: `${name}-${randomUUID().slice(0, 6)}`, email: `${name}-${randomUUID().slice(0, 6)}@example.test`, displayName: name, emailVerified: true });
@@ -171,6 +174,16 @@ describe("the viewer (CTL-1)", () => {
     expect(await status(yearEndPost(json({ action: "stock", closingPence: 100 }), params(businessA, { yearId: "any-year" })))).toBe(403);
     expect(await status(lockPost(json({ from: "2026-01-01", to: "2026-01-31", kind: "month", reason: "Month closed" }), params(businessA)))).toBe(403);
     expect(await status(identifiersPost(json({}), params(businessA, { employeeId: "any-employee" })))).toBe(403);
+  });
+
+  it("gets 403, not a validation error, on core writes sent with a valid body", async () => {
+    signedInAs(people.viewer);
+    expect(await status(financialYearsPost(json({ startDate: "2026-01-01", endDate: "2026-12-31" }), params(businessA)))).toBe(403);
+    expect(await status(moneyAccountsPost(json({ name: "Barclays", kind: "bank", sheetName: "Current Account" }), params(businessA)))).toBe(403);
+    expect(await status(movementsPost(json({ accountId: "an-account", date: "2026-03-10", narrative: "Rent", headingId: "a-heading", amount: "-45.00" }), params(businessA)))).toBe(403);
+    // The owner's own valid request goes through the same routes, so the 403 above is about the role.
+    signedInAs(people.owner);
+    expect(await status(financialYearsPost(json({ startDate: "2026-01-01", endDate: "2026-12-31" }), params(businessA)))).toBe(201);
   });
 
   it("is refused by every write route of the business, found by walking the route folder: never a 2xx", async () => {

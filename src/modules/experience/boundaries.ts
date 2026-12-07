@@ -28,17 +28,18 @@ export interface Stop {
   body: string;
   /** The official page. */
   guidanceUrl: string;
-  /** Where the handoff pack is built: the filings area. */
+  /** The handoff archive for the year that holds today, or the filings screen when there is no such year. */
   handoffHref: string;
 }
 
 /** EXP-6: what the app says instead of an answer. It never names a course of action. */
-export async function whereTheAppStops(businessId: BusinessId, topic: StopTopic, date: string, locale: SupportedLocale): Promise<Stop> {
+export async function whereTheAppStops(businessId: BusinessId, topic: StopTopic, date: string, locale: SupportedLocale, handoffYearId: string | null = null): Promise<Stop> {
   return {
     topic,
     title: t(locale, `stops.topics.${topic}.title`),
     body: t(locale, `stops.topics.${topic}.body`),
     guidanceUrl: (await ruleAt(GUIDANCE_RULE[topic], date)).sourceUrl,
-    handoffHref: `/business/${businessId}/filings`,
+    // The filings area builds the archive; this is its route, by address only.
+    handoffHref: handoffYearId ? `/api/businesses/${businessId}/filings/handoff?yearId=${encodeURIComponent(handoffYearId)}` : `/business/${businessId}/filings`,
   };
 }

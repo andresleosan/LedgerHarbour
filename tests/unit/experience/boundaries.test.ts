@@ -7,6 +7,11 @@ const business = "business-stop" as BusinessId;
 const RECOMMENDS = /\b(you should|we recommend|i recommend|better to|best to|choose|take a dividend|pay yourself)\b/i;
 
 describe("where the app stops (EXP-6)", () => {
+  it("offers the handoff archive of the current year when there is one", async () => {
+    const stop = await whereTheAppStops(business, "taxable_item", "2026-12-07", "en", "year-1");
+    expect(stop.handoffHref).toBe(`/api/businesses/${business}/filings/handoff?yearId=year-1`);
+  });
+
   it("recognises the questions it must not answer", () => {
     expect(classifyQuestion("How should I split my salary and dividends?")).toBe("pay_and_dividends");
     expect(classifyQuestion("Is this one-off gift taxable?")).toBe("taxable_item");

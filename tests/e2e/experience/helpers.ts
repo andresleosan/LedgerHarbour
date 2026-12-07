@@ -35,7 +35,7 @@ export async function expectNoHorizontalOverflow(page: Page, label: string) {
 
 /** Touch targets: every button and link in the main area is at least 44 px high on the phone. */
 export async function expectTouchTargets(page: Page) {
-  const small = await page.getByRole("main").locator("button, a.button, [role='button']").evaluateAll((nodes) =>
+  const small = await page.getByRole("main").locator("button, a[class*='button'], [role='button']").evaluateAll((nodes) =>
     nodes.filter((node) => { const box = node.getBoundingClientRect(); return box.width > 0 && box.height > 0 && box.height < 44; }).map((node) => node.textContent?.trim()));
   expect(small, "buttons under 44 px high").toEqual([]);
 }

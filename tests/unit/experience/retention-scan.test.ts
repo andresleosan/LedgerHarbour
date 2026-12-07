@@ -21,6 +21,7 @@ const SITES: Record<string, Entry> = {
   "src/modules/security/postgres-rate-limit.ts": { reason: "expired rate-limit windows, not business data" },
   "src/modules/documents/local-private-storage.ts": { reason: "the storage adapter's own removal; its callers are listed below" },
   "src/modules/documents/document-service.ts": { reason: "the stored copy of an upload that failed, or of a failed upload replaced by an identical file (same checksum); the document record stays" },
+  "src/modules/documents/r2-private-storage.ts": { reason: "the storage adapter's own removal of an object; its callers are the ones listed above (a failed upload, an identical replacement, a replaced template)" },
   "src/modules/accounting/template-service.ts": { reason: "the workbook template the owner uploaded, replaced by a newer one; not a record of the books" },
   "src/modules/tenancy/business-service.ts": { reason: "the in-memory repository's membership removal: access, not a record" },
   "src/modules/tenancy/postgres-tenancy-repository.ts": { reason: "membership removal: access, not a record; the audit events of that person stay" },
@@ -37,7 +38,7 @@ const SITES: Record<string, Entry> = {
   "src/app/api/platform/administrators/[membershipId]/route.ts": { reason: "removes a platform administrator's access, not a business record" },
 };
 
-const PATTERN = /(db\(\)|\bdb|\btx|\bdatabase|\btransaction)\.delete\(|DELETE FROM|\brm\(|unlink\(|storage\.delete|\.delete\?\.\(|deleteMembership\(|export (async )?function DELETE/;
+const PATTERN = /(db\(\)|\bdb|\btx|\bdatabase|\btransaction)\.delete\(|DELETE FROM|\brm\(|unlink\(|storage\.delete|DeleteObject|\.delete\?\.\(|deleteMembership\(|export (async )?function DELETE/;
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((name) => {

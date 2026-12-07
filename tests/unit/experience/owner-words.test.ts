@@ -12,12 +12,17 @@ import { messages } from "../../../src/i18n/config";
  */
 const BANNED = /debit|credit|journal|nominal/i;
 
-/** Pages and sources whose files this task does not own. Each hit is a document name the app's other screens already use. */
-const KNOWN: Record<string, string> = {
-  "src/app/(app)/business/[businessId]/sales": "the sales namespace names credit notes: a document an invoice can have; for the owner of that workstream to rename if Luis wants",
+/**
+ * Text this task does not own that uses the word for a document an invoice can have (a credit note). Each is excused by
+ * where the text comes from, not by which page shows it: a page that reads an excused namespace is still checked for its own words.
+ */
+const KNOWN_FILES: Record<string, string> = {
+  "src/app/(app)/business/[businessId]/sales": "the sales screens name credit notes: a document a sales invoice can have",
   "src/app/(app)/business/[businessId]/invoices/[invoiceId]/page.tsx": "the purchase invoice page names credit notes and the amount debited from a bank statement",
-  "namespace:onboarding": "the base file's invoice review text names credit notes",
-  "namespace:invoices": "the base file's invoice review text names credit notes",
+};
+const KNOWN_NAMESPACES: Record<string, string> = {
+  sales: "names credit notes",
+  invoices: "the invoice review text names credit notes (kindCreditNote)",
 };
 
 const root = join(process.cwd(), "src/app/(app)");
@@ -42,24 +47,28 @@ describe("owner screens use no accountant words", () => {
   it("would notice one: the reader finds a banned sentence, and the listed exceptions still exist", () => {
     expect(sentences('const label = "Issue a credit note"; const id = "debit_account";')).toEqual(["Issue a credit note"]);
     expect(values(messages.en.sales).some((text) => BANNED.test(text))).toBe(true);
-    expect(values(messages.en.onboarding).concat(values(messages.en.invoices)).some((text) => BANNED.test(text))).toBe(true);
+    expect(values(messages.en.invoices).some((text) => BANNED.test(text))).toBe(true);
+    expect(Object.keys(KNOWN_FILES).every((known) => walk(root).some((file) => relative(process.cwd(), file).startsWith(known)))).toBe(true);
   });
 
   it("has none in my own message namespace, in either language", () => {
     for (const locale of ["en", "es"] as const) expect(values(messages[locale].experience).filter((text) => BANNED.test(text)), locale).toEqual([]);
   });
 
-  it("has none on a page, its files or the namespaces it reads, outside the listed ones", () => {
+  it("has none on a page's own files or in the namespaces it reads, outside the excused sources", () => {
     const hits: string[] = [];
     for (const page of pages) {
-      const folder = join(page, "..");
-      const files = walk(folder).filter((file) => /\.(tsx?|css)$/.test(file) && !file.endsWith(".css"));
-      const display = relative(process.cwd(), page);
-      const texts = files.flatMap((file) => sentences(readFileSync(file, "utf8")));
+      const files = walk(join(page, "..")).filter((file) => /\.tsx?$/.test(file));
+      for (const file of files) {
+        const display = relative(process.cwd(), file);
+        if (Object.keys(KNOWN_FILES).some((known) => display.startsWith(known))) continue;
+        for (const text of sentences(readFileSync(file, "utf8")).filter((candidate) => BANNED.test(candidate))) hits.push(`${display}: ${text.slice(0, 100)}`);
+      }
       const namespaces = new Set(files.flatMap((file) => [...readFileSync(file, "utf8").matchAll(/messages\[[^\]]+\]\.(\w+)/g)].map((match) => match[1])));
-      for (const namespace of namespaces) for (const locale of ["en", "es"] as const) texts.push(...values((messages[locale] as Record<string, unknown>)[namespace]));
-      const known = Object.keys(KNOWN).some((key) => display.startsWith(key) || [...namespaces].some((namespace) => key === `namespace:${namespace}`));
-      for (const text of texts.filter((candidate) => BANNED.test(candidate))) if (!known) hits.push(`${display}: ${text.slice(0, 100)}`);
+      for (const namespace of namespaces) {
+        if (namespace in KNOWN_NAMESPACES) continue;
+        for (const locale of ["en", "es"] as const) for (const text of values((messages[locale] as Record<string, unknown>)[namespace]).filter((candidate) => BANNED.test(candidate))) hits.push(`${relative(process.cwd(), page)} reads ${locale}.${namespace}: ${text.slice(0, 100)}`);
+      }
     }
     expect(hits).toEqual([]);
   });

@@ -66,7 +66,7 @@ export default function InboxPage({ params }: { params: Promise<{ businessId: st
         <section className={styles.card} aria-labelledby="stops-title">
           <h2 id="stops-title">{t(locale, "stops.title")}</h2>
           <p className={styles.muted}>{t(locale, "stops.intro")}</p>
-          <ul className={styles.list}>{data.stops.map((stop) => <li className={styles.item} key={stop.topic}><p className={styles.title}>{stop.title}</p><p className={styles.muted}>{stop.body}</p><div className={styles.answers}><a className={styles.button} href={stop.guidanceUrl} target="_blank" rel="noopener noreferrer">{t(locale, "stops.official")}</a><a className={styles.button} href={localeHref(stop.handoffHref, locale)}>{t(locale, "stops.handoff")}</a></div></li>)}</ul>
+          <ul className={styles.list}>{data.stops.map((stop) => <li className={styles.item} key={stop.topic}><p className={styles.title}>{stop.title}</p><p className={styles.muted}>{stop.body}</p><div className={styles.answers}><a className={styles.button} href={stop.guidanceUrl} target="_blank" rel="noopener noreferrer">{t(locale, "stops.official")}</a><a className={styles.button} href={stop.handoffHref.startsWith("/api/") ? stop.handoffHref : localeHref(stop.handoffHref, locale)}>{t(locale, "stops.handoff")}</a></div></li>)}</ul>
           <p className={styles.muted}>{t(locale, "stops.note")}</p>
         </section>
       </>}

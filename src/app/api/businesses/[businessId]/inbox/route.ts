@@ -24,7 +24,9 @@ export async function GET(request: Request, context: RouteContext) {
       sources: deps.inboxSources,
       questions: (id) => statementQuestions(id, { data: deps.bank, headings: deps.headings, sources: deps.openItemSources }, QUESTIONS_SHOWN),
     });
-    const stops = await Promise.all(STOP_TOPICS.map((topic) => whereTheAppStops(businessId, topic, deps.today(), localeOf(request))));
+    const today = deps.today();
+    const year = (await deps.money.listYears(businessId)).find((candidate) => candidate.startDate <= today && today <= candidate.endDate);
+    const stops = await Promise.all(STOP_TOPICS.map((topic) => whereTheAppStops(businessId, topic, today, localeOf(request), year?.id ?? null)));
     return NextResponse.json({ ...view, stops });
   } catch (error) { return experienceErrorResponse(error); }
 }
