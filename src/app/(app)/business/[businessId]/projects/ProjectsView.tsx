@@ -42,6 +42,8 @@ export default function ProjectsView({ businessId, access }: { businessId: strin
   const readOnly = (access !== null && !access.canEdit) || denied;
 
   const load = useCallback(async () => {
+    // The server refuses the list to roles that cannot edit, so a known read-only role is not asked at all.
+    if (access && !access.canEdit) { setProjects([]); setListHidden(true); return; }
     try {
       const response = await fetch(`/api/businesses/${businessId}/projects`, { cache: "no-store" });
       const payload = await response.json() as { projects?: Project[] };
@@ -52,7 +54,7 @@ export default function ProjectsView({ businessId, access }: { businessId: strin
     } catch {
       setLoadFailed(true);
     }
-  }, [businessId]);
+  }, [businessId, access]);
 
   useEffect(() => { void load(); }, [load]);
 
