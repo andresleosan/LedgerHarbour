@@ -1,0 +1,41 @@
+.page { display: grid; gap: var(--lh-space-4); min-width: 0; }
+.stack { display: grid; gap: var(--lh-space-4); min-width: 0; }
+.card { display: grid; gap: var(--lh-space-3); min-width: 0; }
+.card h2 { margin: 0; font-size: var(--lh-text-lg); }
+.card h3 { margin: 0; font-size: var(--lh-text-md); }
+.card p { margin: 0; }
+.muted { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+
+.explain a { display: inline-flex; align-items: center; min-height: var(--lh-target); min-width: var(--lh-target); margin-left: 0; }
+
+.periodNav { display: grid; grid-template-columns: 1fr 1fr; gap: var(--lh-space-2); }
+.range { grid-column: 1 / -1; order: -1; font-weight: 700; }
+.owe { font-size: var(--lh-text-xl); font-weight: 700; }
+.owe .explain { display: block; font-size: var(--lh-text-sm); font-weight: 400; }
+.readiness { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2) var(--lh-space-3); }
+.updated { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-1) var(--lh-space-3); }
+
+.verdict { font-size: var(--lh-text-lg); font-weight: 700; }
+.list { display: grid; gap: var(--lh-space-3); margin: 0; padding: 0; list-style: none; }
+.blocker { display: grid; gap: var(--lh-space-2); }
+.blocker p { margin: 0; }
+.blockerAction > a { width: 100%; }
+.warnings { margin: 0; padding-left: var(--lh-space-5); }
+
+.figure { display: grid; justify-items: end; }
+.derived { color: var(--lh-ink-muted); }
+
+.correction { display: grid; gap: var(--lh-space-1); }
+.correction p { margin: 0; }
+.form { display: grid; gap: var(--lh-space-4); max-width: 40rem; }
+.fieldset { display: grid; gap: var(--lh-space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
+.dates { display: grid; gap: var(--lh-space-4); }
+.signLegend { margin: 0; font-weight: 600; }
+
+@media (min-width: 640px) {
+  .periodNav { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-3) var(--lh-space-4); }
+  .range { order: 0; }
+  .blocker { grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--lh-space-4); }
+  .blockerAction > a { width: auto; }
+  .dates { grid-template-columns: 1fr 1fr; }
+}

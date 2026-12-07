@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -19,7 +19,8 @@ function leaves(value: unknown): string[] {
 
 const lookup = (root: unknown, path: string) => path.split(".").reduce<unknown>((node, key) => (node as Record<string, unknown> | undefined)?.[key], root);
 
-const page = readFileSync(join(__dirname, "../../../src/app/(app)/business/[businessId]/gst/page.tsx"), "utf8");
+const pageFolder = join(__dirname, "../../../src/app/(app)/business/[businessId]/gst");
+const page = readdirSync(pageFolder).filter((name) => name.endsWith(".tsx")).map((name) => readFileSync(join(pageFolder, name), "utf8")).join("\n");
 
 describe("GST screen messages", () => {
   it("has the same keys in English and Spanish", () => {
