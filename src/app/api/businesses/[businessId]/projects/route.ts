@@ -10,6 +10,7 @@ import {
 } from "../../../../../modules/projects/project-service";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
+import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
 const projectSchema = z.object({ name: z.string().trim().min(1).max(160) }).strict();
 type RouteContext = { params: Promise<{ businessId: string }> };
@@ -41,6 +42,8 @@ export async function GET(_request: Request, context: RouteContext) {
 }
 
 export async function POST(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const identity = await getCurrentIdentity();
   if (!identity) return NextResponse.json({ error: { code: "IDENTITY_REQUIRED", message: "Sign in is required." } }, { status: 401 });
   const limited = await authenticatedRateLimitResponse("project-request", request, identity);

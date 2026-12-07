@@ -9,6 +9,7 @@ import {
 } from "../../../../../../modules/tenancy/membership-service";
 import type { BusinessId } from "../../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../../modules/persistence/repository-factory";
+import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read-only-guard";
 
 const actionSchema = z.object({
   action: z.union([
@@ -48,6 +49,8 @@ export async function GET(_request: Request, context: RouteContext) {
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
    const actor = await identityOr401();
    if (!actor) return NextResponse.json({ error: { code: "IDENTITY_REQUIRED", message: "Sign in is required." } }, { status: 401 });
   const { businessId, membershipId } = await context.params;

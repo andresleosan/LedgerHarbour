@@ -5,6 +5,7 @@ import { getPersistenceContext } from "../../../../../../modules/persistence/rep
 import { invalidYearEndRequest, yearEndErrorResponse, yearEndIdentityRequired, yearEndJson } from "../../../../../../modules/yearend/route-support";
 import { createYearEndService } from "../../../../../../modules/yearend/service";
 import { YearEndError } from "../../../../../../modules/yearend/types";
+import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string; yearId: string }> };
 
@@ -39,6 +40,8 @@ export async function GET(_request: Request, context: RouteContext) {
 
 /** One action of the year-end questions, named in the body. Entering figures needs `edit_finance`; approving `approve_filing`; reopening `unlock_period`. */
 export async function POST(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const actor = await getCurrentIdentity();
   if (!actor) return yearEndIdentityRequired();
   let body: unknown;

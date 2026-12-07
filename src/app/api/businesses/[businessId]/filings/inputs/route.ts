@@ -4,6 +4,7 @@ import { getCurrentIdentity } from "../../../../../../modules/auth/session";
 import { FILING_INPUT_KEYS, listFilingInputs, saveFilingInput } from "../../../../../../modules/filings/inputs";
 import { filingErrorResponse, identityRequired, readJsonBody } from "../../../../../../modules/filings/route-support";
 import type { BusinessId } from "../../../../../../modules/tenancy/types";
+import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 const MAX_JSON_LENGTH = 20_000;
@@ -19,6 +20,8 @@ export async function GET(request: Request, context: RouteContext) {
 
 /** `{ yearId, key, value }`: saves one input of a year. Only the keys the packs read are accepted. */
 export async function PUT(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   const body = await readJsonBody(request);

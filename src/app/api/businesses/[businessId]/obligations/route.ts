@@ -8,6 +8,7 @@ import { currentActorId, identityRequired, invalidProfileRequest, profileErrorRe
 import { changeObligationStatus, listObligationPeriodsFor } from "../../../../../modules/profile/service";
 import { thresholdWarnings } from "../../../../../modules/profile/watch";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
+import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
@@ -43,6 +44,8 @@ export async function GET(request: Request, context: RouteContext) {
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   try {
     const actor = await currentActorId();
     if (!actor) return identityRequired();

@@ -5,6 +5,7 @@ import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { CategoryError, CATEGORY_ERROR_CODES, createCategory, listCategories, updateCategory } from "../../../../../modules/accounting/category-service";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
+import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
@@ -38,6 +39,8 @@ export async function GET(_request: Request, context: RouteContext) {
 }
 
 export async function POST(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
    const actor = await identity();
   if (!actor) return NextResponse.json({ error: { code: "IDENTITY_REQUIRED", message: "Sign in is required." } }, { status: 401 });
   let body: unknown;
@@ -53,6 +56,8 @@ export async function POST(request: Request, context: RouteContext) {
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
    const actor = await identity();
   if (!actor) return NextResponse.json({ error: { code: "IDENTITY_REQUIRED", message: "Sign in is required." } }, { status: 401 });
   let body: unknown;

@@ -5,6 +5,7 @@ import { getCurrentIdentity } from "../../../../../../modules/auth/session";
 import { HeadingError, HEADING_ERROR_CODES, renameHeading, setHeadingActive, type AccountHeading } from "../../../../../../modules/accounting/heading-service";
 import type { BusinessId } from "../../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../../modules/persistence/repository-factory";
+import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string; headingId: string }> };
 
@@ -26,6 +27,8 @@ function invalidRequest(): NextResponse {
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const actor = await getCurrentIdentity();
   if (!actor) return NextResponse.json({ error: { code: "IDENTITY_REQUIRED", message: "Sign in is required." } }, { status: 401 });
   let body: unknown;

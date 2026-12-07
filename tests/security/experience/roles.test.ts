@@ -215,12 +215,10 @@ describe("the viewer (CTL-1)", () => {
     expect(results.length).toBeGreaterThan(40);
     // No write succeeds for a viewer.
     expect(results.filter((result) => result.status >= 200 && result.status < 300)).toEqual([]);
-    // Everything else is a refusal: 403, or a request refused for its shape or target before its capability was checked.
-    expect(results.filter((result) => ![400, 403, 404, 405, 409, 411, 415, 422].includes(result.status))).toEqual([]);
-    // Routes that answer something other than 403 to an empty body check the body or the target first. They are listed
-    // so a reviewer can see which ones rest on a viewer being unable to produce a valid request.
+    // Every write answers 403 to an empty body: the role is checked before the body is read. The one exception is a
+    // request to join the business, which anyone may send, so it validates its body first.
     const notRefusedAs403 = results.filter((result) => result.status !== 403).map((result) => `${result.method} ${result.route} ${result.status}`);
-    console.info(`viewer writes not answered 403 on an empty body (${notRefusedAs403.length} of ${results.length}):\n${notRefusedAs403.join("\n")}`);
+    expect(notRefusedAs403).toEqual(["POST /join-requests 400"]);
   }, 120_000);
 });
 

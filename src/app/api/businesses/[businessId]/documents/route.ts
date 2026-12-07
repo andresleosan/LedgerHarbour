@@ -18,6 +18,7 @@ import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import { enforceAuthenticatedRateLimit } from "../../../../../modules/security/authenticated-rate-limit";
 import { AuthenticatedRateLimitError, AuthenticatedRateLimitUnavailableError } from "../../../../../modules/security/rate-limit-errors";
+import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
@@ -46,6 +47,8 @@ function requestLengthError(status: 411 | 413): NextResponse {
 }
 
 export async function POST(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const identity = await getCurrentIdentity();
   if (!identity) return NextResponse.json({ error: { code: "IDENTITY_REQUIRED", message: "Sign in is required." } }, { status: 401 });
   try {

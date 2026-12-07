@@ -5,12 +5,15 @@ import { getCurrentIdentity } from "../../../../../../../modules/auth/session";
 import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson } from "../../../../../../../modules/accounting/money-route-support";
 import { codeStatementMovement, deleteStatementMovement } from "../../../../../../../modules/accounting/statement-import-service";
 import type { BusinessId } from "../../../../../../../modules/tenancy/types";
+import { refuseReadOnlyMember } from "../../../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string; movementId: string }> };
 
 const codeSchema = z.object({ headingId: z.string().min(1).nullable() }).strict();
 
 export async function PATCH(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   const json = await readJson(request);

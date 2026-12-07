@@ -6,12 +6,15 @@ import { identityRequired, invalidMoneyRequest, readJson } from "../../../../../
 import { countCash } from "../../../../../../modules/bank/cash";
 import { bankDependencies, bankErrorResponse } from "../../../../../../modules/bank/route-support";
 import type { BusinessId } from "../../../../../../modules/tenancy/types";
+import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
 const bodySchema = z.object({ accountId: z.string().min(1), date: z.string(), countedPence: z.number().int() }).strict();
 
 export async function POST(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   const json = await readJson(request);

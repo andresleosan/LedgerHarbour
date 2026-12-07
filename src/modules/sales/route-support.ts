@@ -6,6 +6,7 @@ import { moneyErrorResponse, readJson } from "../accounting/money-route-support"
 import { getCurrentIdentity } from "../auth/session";
 import type { AuthIdentity } from "../auth/auth-provider";
 import { LedgerError } from "../ledger/contract";
+import { refuseReadOnlyMember } from "../permissions/read-only-guard";
 import { getPersistenceContext } from "../persistence/repository-factory";
 import { RuleMissingError } from "../rules";
 import type { BusinessId } from "../tenancy/types";
@@ -41,6 +42,10 @@ export async function handle<Body>(
 ): Promise<NextResponse> {
   const actor = await getCurrentIdentity();
   if (!actor) return NextResponse.json({ error: { code: "IDENTITY_REQUIRED", message: "Sign in is required." } }, { status: 401 });
+  if (request.method !== "GET") {
+    const readOnly = await refuseReadOnlyMember(context);
+    if (readOnly) return readOnly;
+  }
   let body = undefined as Body;
   if (options.schema) {
     const json = await readJson(request);

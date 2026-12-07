@@ -9,6 +9,7 @@ import {
 } from "../../../../../modules/tenancy/business-service";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
+import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
 const requestSchema = z.object({ requestedRole: z.literal("administrator") });
 const reviewSchema = z.object({
@@ -94,6 +95,8 @@ export async function GET(request: Request, context: RouteContext) {
 }
 
 export async function PATCH(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const session = await identityOr401();
   if (!session) {
     return NextResponse.json(

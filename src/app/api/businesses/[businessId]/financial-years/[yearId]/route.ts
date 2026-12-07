@@ -6,6 +6,7 @@ import { closeFinancialYear, reopenFinancialYear, updateFinancialYearDates } fro
 import type { FinancialYear } from "../../../../../../modules/accounting/money-repository";
 import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson } from "../../../../../../modules/accounting/money-route-support";
 import type { BusinessId } from "../../../../../../modules/tenancy/types";
+import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string; yearId: string }> };
 
@@ -13,6 +14,8 @@ const updateSchema = z.object({ startDate: z.string().optional(), endDate: z.str
   .refine((value) => value.startDate !== undefined || value.endDate !== undefined || value.status !== undefined);
 
 export async function PATCH(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   const json = await readJson(request);

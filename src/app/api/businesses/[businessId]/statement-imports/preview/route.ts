@@ -5,10 +5,13 @@ import { identityRequired, invalidMoneyRequest, moneyDependencies, readJson } fr
 import { previewStatement } from "../../../../../../modules/accounting/statement-import-service";
 import type { BusinessId } from "../../../../../../modules/tenancy/types";
 import { guardStatementUpload, statementBodySchema, statementErrorResponse } from "../support";
+import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
 export async function POST(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   const refused = await guardStatementUpload(request, actor);
