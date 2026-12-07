@@ -1,73 +1,136 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import type { FormEvent, ReactNode } from "react";
 
 import { messages, type SupportedLocale } from "@/i18n/config";
 import type { PlatformAdminMemberDto, PlatformAdministratorDto, PlatformBusinessDto } from "@/modules/platform/platform-service";
 import type { PlatformSummaryDto } from "@/modules/platform/platform-summary";
 import type { ProjectDto } from "@/modules/projects/types";
-import ActionDialog, { type ActionDialogValues } from "@/ui/platform/ActionDialog";
-import StatusBadge from "@/ui/platform/StatusBadge";
+import { humanLabel, labelFrom } from "@/ui/labels/human-label";
+import { AdminActionDialog, type AdminActionValues } from "@/ui/platform/AdminActionDialog";
+import {
+  ADMINISTRATOR_STATUSES,
+  BUSINESS_STATUSES,
+  PLATFORM_ADMINISTRATOR_STATUSES,
+  PROJECT_STATUSES,
+  type AdminSection,
+} from "@/ui/platform/admin-sections";
 import { formatPlatformDate } from "@/ui/platform/platform-date";
+import StatusBadge from "@/ui/platform/StatusBadge";
+import { Button } from "@/ui/primitives/Button";
+import { Chips } from "@/ui/primitives/Chips";
+import { DataTable, type Column } from "@/ui/primitives/DataTable";
+import { Field } from "@/ui/primitives/Field";
+import { Notice } from "@/ui/primitives/Notice";
+import { PageHeader } from "@/ui/primitives/PageHeader";
+import { EmptyState } from "@/ui/primitives/States";
+import { TextInput } from "@/ui/primitives/TextInput";
+import { useToast } from "@/ui/primitives/Toast";
 
-type Section = "all" | "businesses" | "projects" | "administrators";
+import styles from "./admin.module.css";
+
 type Action = "approve" | "reject" | "suspend" | "reactivate" | "revoke" | "remove";
+type Kind = "business" | "project" | "administrator" | "platformAdministrator";
 
 interface DialogState {
-  kind: "business" | "project" | "administrator" | "platformAdministrator";
+  kind: Kind;
   id: string;
   name: string;
   action: Action;
-  requiresReason: boolean;
-  requiresExpiration: boolean;
 }
 
 interface PlatformAdminPanelProps {
   summary: PlatformSummaryDto;
   locale: SupportedLocale;
-  section?: Section;
+  section?: AdminSection;
+  /** The table filter the page opens with (`?status=`), already checked against the section's statuses. */
+  initialStatus?: string;
 }
 
-export default function PlatformAdminPanel({ summary, locale, section = "all" }: PlatformAdminPanelProps) {
+const DANGER_ACTIONS: ReadonlySet<Action> = new Set(["reject", "suspend", "revoke", "remove"]);
+
+/** Pending first, then by name. */
+function byPendingThenName<Row>(rows: Row[], isPending: (row: Row) => boolean, nameOf: (row: Row) => string, locale: SupportedLocale): Row[] {
+  return [...rows].sort((a, b) => Number(isPending(b)) - Number(isPending(a)) || nameOf(a).localeCompare(nameOf(b), locale));
+}
+
+function actionsForBusiness(business: PlatformBusinessDto): Action[] {
+  if (business.status === "pending") return ["approve", "reject"];
+  if (business.status === "active") return ["suspend"];
+  if (business.status === "suspended") return ["reactivate"];
+  return [];
+}
+
+function actionsForProject(project: ProjectDto): Action[] {
+  if (project.status === "pending") return ["approve", "reject"];
+  if (project.status === "active") return ["suspend"];
+  if (project.status === "suspended") return ["reactivate"];
+  return [];
+}
+
+function actionsForAdministrator(administrator: PlatformAdministratorDto): Action[] {
+  if (administrator.status === "pending") return ["approve"];
+  if (administrator.status === "active") return ["suspend", "revoke"];
+  return [];
+}
+
+export default function PlatformAdminPanel({ summary, locale, section = "all", initialStatus = "all" }: PlatformAdminPanelProps) {
   const router = useRouter();
+  const toast = useToast();
   const copy = messages[locale].platform;
-  const [status, setStatus] = useState("all");
+  const onSection = section !== "all";
+  const startWith = (allowed: readonly string[]) => (allowed.includes(initialStatus) ? initialStatus : "all");
+
+  const [filters, setFilters] = useState({
+    businesses: startWith(BUSINESS_STATUSES),
+    projects: startWith(PROJECT_STATUSES),
+    platformAdministrators: startWith(PLATFORM_ADMINISTRATOR_STATUSES),
+    administrators: startWith(ADMINISTRATOR_STATUSES),
+  });
   const [dialog, setDialog] = useState<DialogState | null>(null);
+  const lastDialog = useRef<DialogState | null>(null);
+  if (dialog) lastDialog.current = dialog;
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [dialogError, setDialogError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [platformAdminEmail, setPlatformAdminEmail] = useState("");
   const [platformAdminReason, setPlatformAdminReason] = useState("");
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [reasonError, setReasonError] = useState<string | null>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const reasonRef = useRef<HTMLInputElement>(null);
 
-  const statusLabel = (value: string) => copy[value as keyof typeof copy] ?? value;
-  const matchesStatus = (value: string) => status === "all" || status === value;
+  const statusMap: Record<string, string> = {
+    pending: copy.pending,
+    active: copy.active,
+    suspended: copy.suspended,
+    rejected: copy.rejected,
+    revoked: copy.revoked,
+    inactive: copy.inactive,
+  };
+  const statusLabel = (value: string) => labelFrom(statusMap, value, copy.statusUnknown);
   const actionLabel = (action: Action) => copy[action];
+  const businessName = (id: string) => summary.businesses.find((business) => business.id === id)?.name ?? copy.unknownBusiness;
+  const requesterEmail = (id: string) => summary.requesters[id] ?? copy.unknownPerson;
+  const personName = (administrator: PlatformAdministratorDto) => administrator.email ?? copy.unknownPerson;
 
-  const openAction = (kind: DialogState["kind"], id: string, name: string, action: Action) => {
-    setFeedback(null);
-    setError(null);
-    setDialog({
-      kind,
-      id,
-      name,
-      action,
-      requiresReason: true,
-      requiresExpiration: kind === "business" && action === "approve",
-    });
+  const openAction = (kind: Kind, id: string, name: string, action: Action) => {
+    setDialogError(null);
+    setDialog({ kind, id, name, action });
   };
 
-  const submitAction = async (values: ActionDialogValues) => {
+  const submitAction = async (values: AdminActionValues) => {
     if (!dialog) return;
     setBusy(true);
-    setError(null);
+    setDialogError(null);
     try {
       const basePath = dialog.kind === "business"
         ? `/api/platform/businesses/${dialog.id}`
         : dialog.kind === "project"
           ? `/api/platform/projects/${dialog.id}`
-          : dialog.kind === "platformAdministrator"
-            ? `/api/platform/administrators/${dialog.id}`
           : `/api/platform/administrators/${dialog.id}`;
       const endpointAction = dialog.kind === "platformAdministrator"
         ? ""
@@ -89,246 +152,301 @@ export default function PlatformAdminPanel({ summary, locale, section = "all" }:
       const payload = await response.json().catch(() => null) as { error?: { message?: string } } | null;
       if (!response.ok) throw new Error(payload?.error?.message ?? copy.actionError);
       setDialog(null);
-      setFeedback(copy.saved);
+      toast.show({ message: copy.saved });
       router.refresh();
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : copy.actionError);
+      setDialogError(actionError instanceof Error ? actionError.message : copy.actionError);
     } finally {
       setBusy(false);
     }
   };
 
-  const actionsForBusiness = (business: PlatformBusinessDto): Action[] => {
-    if (business.status === "pending") return ["approve", "reject"];
-    if (business.status === "active") return ["suspend"];
-    if (business.status === "suspended") return ["reactivate"];
-    return [];
-  };
-
-  const actionsForProject = (project: ProjectDto): Action[] => {
-    if (project.status === "pending") return ["approve", "reject"];
-    if (project.status === "active") return ["suspend"];
-    if (project.status === "suspended") return ["reactivate"];
-    return [];
-  };
-
-  const actionsForAdministrator = (administrator: PlatformAdministratorDto): Action[] => {
-    if (administrator.status === "pending") return ["approve"];
-    if (administrator.status === "active") return ["suspend", "revoke"];
-    return [];
-  };
-
-  const actionsForPlatformAdministrator = (administrator: PlatformAdminMemberDto): Action[] => administrator.isActive ? ["remove"] : [];
-
-  const actionButtons = (kind: DialogState["kind"], id: string, name: string, actions: Action[]) => (
-    <div className="platform-row-actions">
-      {actions.length === 0 ? <span className="platform-no-actions">{copy.noActions}</span> : actions.map((action) => (
-        <button
-           className={`platform-button ${action === "reject" || action === "suspend" || action === "revoke" || action === "remove" ? "platform-button-danger" : "platform-button-primary"}`}
-          key={action}
-          type="button"
-          onClick={() => openAction(kind, id, name, action)}
-          disabled={busy}
-          aria-label={`${actionLabel(action)} ${name}`}
-        >
-          {actionLabel(action)}
-        </button>
-      ))}
-    </div>
-  );
-
-  const sectionHeader = (id: string, title: string, description: string, count: number) => (
-    <header className="platform-section-header">
-      <div><h2 id={id}>{title}</h2><p>{description}</p></div>
-      <span className="platform-section-count">{count}</span>
-    </header>
-  );
-
-  const businessRows = summary.businesses.filter((business) => matchesStatus(business.status));
-  const projectRows = summary.projects.filter((project) => matchesStatus(project.status));
-  const administratorRows = summary.administrators.filter((administrator) => matchesStatus(administrator.status));
-  const platformAdministratorRows = summary.platformAdministrators.filter((administrator) => matchesStatus(administrator.isActive ? "active" : "inactive"));
-
-  const addPlatformAdministrator = async (event: React.FormEvent<HTMLFormElement>) => {
+  const addPlatformAdministrator = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    const email = platformAdminEmail.trim();
+    const reason = platformAdminReason.trim();
+    setFormError(null);
+    setEmailError(email === "" ? copy.emailRequired : null);
+    setReasonError(reason === "" ? copy.reasonRequired : null);
+    if (email === "") { emailRef.current?.focus(); return; }
+    if (reason === "") { reasonRef.current?.focus(); return; }
     setBusy(true);
-    setError(null);
     try {
       const response = await fetch("/api/platform/administrators", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: platformAdminEmail, reason: platformAdminReason }),
+        body: JSON.stringify({ email, reason }),
       });
       const payload = await response.json().catch(() => null) as { error?: { message?: string } } | null;
       if (!response.ok) throw new Error(payload?.error?.message ?? copy.actionError);
       setPlatformAdminEmail("");
       setPlatformAdminReason("");
-      setFeedback(copy.saved);
+      toast.show({ message: copy.saved });
       router.refresh();
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : copy.actionError);
+      setFormError(actionError instanceof Error ? actionError.message : copy.actionError);
     } finally {
       setBusy(false);
     }
   };
 
+  const rowActions = (kind: Kind, id: string, name: string, actions: Action[]): ReactNode => actions.length === 0 ? null : (
+    <div className="lh-row-actions">
+      {actions.map((action) => (
+        <Button
+          key={action}
+          variant={action === "approve" ? "primary" : "secondary"}
+          onClick={() => openAction(kind, id, name, action)}
+          disabled={busy}
+          aria-label={`${actionLabel(action)} ${name}`}
+        >
+          {actionLabel(action)}
+        </Button>
+      ))}
+    </div>
+  );
+
+  const statusCell = (status: string) => <StatusBadge status={status} label={statusLabel(status)} />;
+  const dateLine = (label: string, value: string | null) => value === null ? null : <span key={label} className={styles.note}>{label} {formatPlatformDate(value, locale)}</span>;
+  const dateCell = (lines: ReactNode[]) => {
+    const shown = lines.filter(Boolean);
+    return shown.length === 0 ? <span className={styles.note}>{formatPlatformDate(null, locale)}</span> : <span className={styles.cell}>{shown}</span>;
+  };
+
+  const emptyFor = (title: string, body: string, filter: string, reset: () => void) => (
+    filter === "all"
+      ? <EmptyState title={title} body={body} />
+      : <EmptyState title={copy.emptyFiltered} body={body} action={<Button onClick={reset}>{copy.showAll}</Button>} />
+  );
+
+  const chips = (statuses: readonly string[], value: string, onChange: (next: string) => void) => (
+    <Chips
+      label={copy.filterLabel}
+      options={[{ value: "all", label: copy.showAll }, ...statuses.map((status) => ({ value: status, label: statusLabel(status) }))]}
+      value={value}
+      onChange={onChange}
+    />
+  );
+
+  // ---------------------------------------------------------------- tables
+
+  const businessColumns: Column<PlatformBusinessDto>[] = [
+    { key: "name", header: copy.business, primary: true, cell: (business) => <span className={styles.name}>{business.name}</span> },
+    { key: "requester", header: copy.requestedBy, cell: (business) => requesterEmail(business.requesterId) },
+    { key: "status", header: copy.status, cell: (business) => statusCell(business.status) },
+    {
+      key: "dates",
+      header: copy.dates,
+      cell: (business) => business.status === "pending"
+        ? <span className={styles.note}>{copy.waitingDecision}</span>
+        : dateCell([dateLine(copy.activated, business.activatedAt), dateLine(copy.serviceExpires, business.serviceExpiresAt)]),
+    },
+  ];
+  const projectColumns: Column<ProjectDto>[] = [
+    { key: "name", header: copy.project, primary: true, cell: (project) => <span className={styles.name}>{project.name}</span> },
+    { key: "business", header: copy.business, cell: (project) => businessName(project.businessId) },
+    { key: "requester", header: copy.requestedBy, cell: (project) => requesterEmail(project.requesterId) },
+    { key: "status", header: copy.status, cell: (project) => statusCell(project.status) },
+    { key: "dates", header: copy.dates, cell: (project) => dateCell([dateLine(copy.requested, project.createdAt), dateLine(copy.activated, project.activatedAt), dateLine(copy.reviewed, project.reviewedAt)]) },
+  ];
+  const platformAdministratorColumns: Column<PlatformAdminMemberDto>[] = [
+    { key: "email", header: copy.email, primary: true, cell: (administrator) => <span className={styles.name}>{administrator.email}</span> },
+    { key: "status", header: copy.status, cell: (administrator) => statusCell(administrator.isActive ? "active" : "inactive") },
+    { key: "signIn", header: copy.signIn, cell: (administrator) => administrator.userId ? copy.linked : copy.unlinked },
+  ];
+  const administratorColumns: Column<PlatformAdministratorDto>[] = [
+    { key: "person", header: copy.administrator, primary: true, cell: (administrator) => <span className={styles.name}>{personName(administrator)}</span> },
+    {
+      key: "business",
+      header: copy.business,
+      cell: (administrator) => (
+        <span className={styles.cell}>
+          <span>{businessName(administrator.businessId)}</span>
+          {administrator.businessStatus !== "active" ? <span className={styles.note}>{statusLabel(administrator.businessStatus)}</span> : null}
+        </span>
+      ),
+    },
+    { key: "role", header: copy.role, cell: (administrator) => humanLabel("role", administrator.role, locale) },
+    { key: "status", header: copy.status, cell: (administrator) => statusCell(administrator.status) },
+  ];
+
+  const matches = (filter: string, value: string) => filter === "all" || filter === value;
+  const pendingRows = {
+    businesses: summary.businesses.filter((business) => business.status === "pending"),
+    projects: summary.projects.filter((project) => project.status === "pending"),
+    administrators: summary.administrators.filter((administrator) => administrator.status === "pending"),
+  };
+
+  const businessTable = (rows: PlatformBusinessDto[], caption: string, hideCaption: boolean, empty: ReactNode) => (
+    <DataTable
+      caption={caption}
+      captionHidden={hideCaption}
+      columns={businessColumns}
+      rows={byPendingThenName(rows, (business) => business.status === "pending", (business) => business.name, locale)}
+      rowKey={(business) => business.id}
+      actionsHeader={copy.actions}
+      actions={(business) => rowActions("business", business.id, business.name, actionsForBusiness(business))}
+      empty={empty}
+    />
+  );
+  const projectTable = (rows: ProjectDto[], caption: string, hideCaption: boolean, empty: ReactNode) => (
+    <DataTable
+      caption={caption}
+      captionHidden={hideCaption}
+      columns={projectColumns}
+      rows={byPendingThenName(rows, (project) => project.status === "pending", (project) => project.name, locale)}
+      rowKey={(project) => project.id}
+      actionsHeader={copy.actions}
+      actions={(project) => rowActions("project", project.id, project.name, actionsForProject(project))}
+      empty={empty}
+    />
+  );
+  const administratorTable = (rows: PlatformAdministratorDto[], caption: string, hideCaption: boolean, empty: ReactNode) => (
+    <DataTable
+      caption={caption}
+      captionHidden={hideCaption}
+      columns={administratorColumns}
+      rows={byPendingThenName(rows, (administrator) => administrator.status === "pending", personName, locale)}
+      rowKey={(administrator) => administrator.membershipId}
+      actionsHeader={copy.actions}
+      actions={(administrator) => rowActions("administrator", administrator.membershipId, personName(administrator), actionsForAdministrator(administrator))}
+      empty={empty}
+    />
+  );
+
+  // ---------------------------------------------------------------- pages
+
+  const titles: Record<AdminSection, string> = { all: copy.title, businesses: copy.businesses, projects: copy.projects, administrators: copy.administrators };
+  const descriptions: Record<AdminSection, string> = {
+    all: copy.description,
+    businesses: copy.businessSectionDescription,
+    projects: copy.projectSectionDescription,
+    administrators: copy.administratorSectionDescription,
+  };
+
+  const localeQuery = (status?: string) => `?${new URLSearchParams({ ...(status ? { status } : {}), locale }).toString()}`;
+  const summaryLinks = [
+    { href: `/admin/businesses${localeQuery("pending")}`, total: summary.counts.businesses, name: copy.businesses, waiting: summary.counts.pendingBusinesses },
+    { href: `/admin/projects${localeQuery("pending")}`, total: summary.counts.projects, name: copy.projects, waiting: summary.counts.pendingProjects },
+    { href: `/admin/administrators${localeQuery("pending")}`, total: summary.counts.administrators, name: copy.businessAdministrators, waiting: summary.counts.pendingAdministrators },
+    { href: `/admin/administrators${localeQuery()}`, total: summary.counts.platformAdministrators, name: copy.platformAdministrators, waiting: null },
+  ];
+
+  const nothingWaiting = pendingRows.businesses.length + pendingRows.projects.length + pendingRows.administrators.length === 0;
+
+  const businessRows = summary.businesses.filter((business) => matches(filters.businesses, business.status));
+  const projectRows = summary.projects.filter((project) => matches(filters.projects, project.status));
+  const platformAdministratorRows = summary.platformAdministrators.filter((administrator) => matches(filters.platformAdministrators, administrator.isActive ? "active" : "inactive"));
+  const administratorRows = summary.administrators.filter((administrator) => matches(filters.administrators, administrator.status));
+
+  const dialogShown = dialog ?? lastDialog.current;
+  const dialogTexts = copy.dialog as Record<string, Record<string, string>>;
+
   return (
-    <div className="platform-panel">
-      <style>{`
-        .platform-panel { max-width: 1180px; margin: 0 auto; }
-        .platform-overview { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 26px; }
-        .platform-eyebrow { margin: 0 0 9px; color: #0b7772; font-size: .74rem; font-weight: 850; letter-spacing: .14em; text-transform: uppercase; }
-        .platform-title { margin: 0; color: #17313b; font-size: clamp(2rem, 5vw, 4rem); line-height: 1.02; letter-spacing: -.055em; overflow-wrap: anywhere; }
-        .platform-description { max-width: 700px; margin: 15px 0 0; color: #49636b; line-height: 1.6; }
-        .platform-filter { display: grid; gap: 6px; min-width: 180px; color: #49636b; font-size: .78rem; font-weight: 800; }
-        .platform-filter select { min-height: 42px; border: 1px solid #9fbab1; border-radius: 9px; padding: 0 10px; background: #fff; color: #17313b; font: inherit; }
-        .platform-summary-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 28px; }
-        .platform-summary-card { padding: 18px; border: 1px solid #cbd9d5; border-radius: 14px; background: #fff; box-shadow: 0 12px 30px rgba(23,49,59,.05); }
-        .platform-summary-card strong { display: block; color: #17313b; font-size: 2rem; letter-spacing: -.05em; }
-        .platform-summary-card span { color: #49636b; font-size: .78rem; font-weight: 800; }
-        .platform-section { margin-top: 20px; padding: 22px; border: 1px solid #cbd9d5; border-radius: 16px; background: rgba(255,255,255,.82); box-shadow: 0 14px 34px rgba(23,49,59,.05); }
-        .platform-section-header { display: flex; justify-content: space-between; align-items: start; gap: 16px; margin-bottom: 18px; }
-        .platform-section-header h2 { margin: 0; color: #17313b; font-size: 1.35rem; letter-spacing: -.03em; }
-        .platform-section-header p { margin: 7px 0 0; color: #49636b; line-height: 1.5; }
-         .platform-section-count { display: grid; min-width: 38px; height: 38px; place-items: center; border-radius: 12px; background: #d9eeea; color: #075b57; font-weight: 850; }
-         .platform-subsection { margin-bottom: 24px; padding-bottom: 22px; border-bottom: 1px solid #e0e9e5; }
-         .platform-subsection > p:first-child { margin: 0; color: #17313b; font-size: 1.05rem; }
-         .platform-subsection > p { margin: 7px 0 0; color: #49636b; line-height: 1.5; }
-         .platform-admin-form { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto; align-items: end; gap: 10px; margin: 12px 0 18px; }
-         .platform-admin-form .platform-field { margin-top: 0; }
-         .platform-admin-form .platform-button { min-height: 44px; white-space: nowrap; }
-        .platform-table-wrap { width: 100%; }
-        .platform-table { width: 100%; border-collapse: collapse; }
-        .platform-table th { padding: 10px 9px; border-bottom: 1px solid #9fbab1; color: #55716f; font-size: .7rem; letter-spacing: .08em; text-align: left; text-transform: uppercase; }
-        .platform-table td { padding: 14px 9px; border-bottom: 1px solid #e0e9e5; color: #31515a; vertical-align: top; }
-        .platform-table tbody tr:last-child td { border-bottom: 0; }
-        .platform-table td strong { display: block; color: #17313b; overflow-wrap: anywhere; }
-        .platform-table td small { display: block; margin-top: 4px; color: #55716f; overflow-wrap: anywhere; }
-        .platform-row-actions { display: flex; flex-wrap: wrap; gap: 6px; min-width: 130px; }
-        .platform-row-actions .platform-button { min-height: 36px; padding: 0 9px; font-size: .76rem; }
-        .platform-no-actions { color: #738783; font-size: .78rem; }
-        .platform-table .platform-button:disabled { cursor: wait; opacity: .56; }
-        .platform-empty { margin: 12px 0 0; color: #49636b; }
-        .platform-feedback { margin: 0 0 14px; color: #075b57; font-weight: 800; }
-        .platform-error { margin: 0 0 14px; color: #913f35; font-weight: 800; }
-         @media (max-width: 850px) { .platform-overview { align-items: stretch; flex-direction: column; } .platform-filter { width: min(100%, 260px); } .platform-summary-cards { grid-template-columns: 1fr 1fr; } .platform-admin-form { grid-template-columns: 1fr 1fr; } .platform-admin-form .platform-button { grid-column: 1 / -1; justify-self: start; } }
-        @media (max-width: 650px) { .platform-summary-cards { grid-template-columns: 1fr; } .platform-section { padding: 18px 14px; } .platform-table, .platform-table thead, .platform-table tbody, .platform-table tr, .platform-table td { display: block; } .platform-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } .platform-table tr { margin-bottom: 12px; padding: 12px; border: 1px solid #d7e3de; border-radius: 12px; background: #fff; } .platform-table tr:last-child { margin-bottom: 0; } .platform-table td { display: grid; grid-template-columns: minmax(90px, 34%) minmax(0, 1fr); gap: 9px; padding: 7px 0; border: 0; overflow-wrap: anywhere; } .platform-table td::before { content: attr(data-label); color: #55716f; font-size: .7rem; font-weight: 850; letter-spacing: .05em; text-transform: uppercase; } .platform-table td[colspan] { display: block; } .platform-table td[colspan]::before { display: none; } .platform-row-actions { justify-content: flex-start; } }
-      `}</style>
-      <div className="platform-overview">
-        <div>
-          <p className="platform-eyebrow">{copy.eyebrow}</p>
-          <h1 className="platform-title">{copy.title}</h1>
-          <p className="platform-description">{copy.description}</p>
+    <div className={styles.panel}>
+      <PageHeader title={titles[section]} description={descriptions[section]} />
+
+      {section === "all" ? (
+        <>
+          <ul className={styles.summary}>
+            {summaryLinks.map((item) => (
+              <li key={item.href}>
+                <Link className={styles.summaryLink} href={item.href}>
+                  <span className={styles.summaryTotal}>{item.total}</span>
+                  <span className={styles.summaryName}>{item.name}</span>
+                  {item.waiting === null ? null : (
+                    <span className={`${styles.summaryWaiting} ${item.waiting > 0 ? styles.summaryPending : ""}`}>{copy.waitingCount.replace("{count}", String(item.waiting))}</span>
+                  )}
+                </Link>
+              </li>
+            ))}
+          </ul>
+
+          <section className={styles.section} aria-labelledby="platform-waiting-title">
+            <h2 className={styles.sectionTitle} id="platform-waiting-title">{copy.waitingTitle}</h2>
+            {nothingWaiting ? <EmptyState title={copy.nothingWaiting} body={copy.description} /> : null}
+            {pendingRows.businesses.length > 0 ? businessTable(pendingRows.businesses, copy.businesses, false, null) : null}
+            {pendingRows.projects.length > 0 ? projectTable(pendingRows.projects, copy.projects, false, null) : null}
+            {pendingRows.administrators.length > 0 ? administratorTable(pendingRows.administrators, copy.administrators, false, null) : null}
+          </section>
+        </>
+      ) : null}
+
+      {section === "businesses" ? (
+        <div className={styles.section}>
+          {chips(BUSINESS_STATUSES, filters.businesses, (next) => setFilters((current) => ({ ...current, businesses: next })))}
+          {businessTable(businessRows, copy.businesses, true, emptyFor(copy.emptyBusinesses, copy.businessSectionDescription, filters.businesses, () => setFilters((current) => ({ ...current, businesses: "all" }))))}
         </div>
-        <label className="platform-filter">
-          {copy.statusFilter}
-          <select value={status} onChange={(event) => setStatus(event.target.value)}>
-            <option value="all">{copy.allStatuses}</option>
-            <option value="pending">{copy.pending}</option>
-            <option value="active">{copy.active}</option>
-            <option value="suspended">{copy.suspended}</option>
-            <option value="rejected">{copy.rejected}</option>
-            <option value="revoked">{copy.revoked}</option>
-          </select>
-        </label>
-      </div>
-      <div className="platform-summary-cards" aria-label={copy.pendingQueue}>
-        <article className="platform-summary-card"><strong>{summary.counts.businesses}</strong><span>{copy.businesses} · {summary.counts.pendingBusinesses} {copy.pending.toLowerCase()}</span></article>
-        <article className="platform-summary-card"><strong>{summary.counts.projects}</strong><span>{copy.projects} · {summary.counts.pendingProjects} {copy.pending.toLowerCase()}</span></article>
-        <article className="platform-summary-card"><strong>{summary.counts.administrators}</strong><span>{copy.administrators} · {summary.counts.pendingAdministrators} {copy.pending.toLowerCase()}</span></article>
-        <article className="platform-summary-card"><strong>{summary.counts.platformAdministrators}</strong><span>{copy.platformAdministrators}</span></article>
-      </div>
-      {feedback && <p className="platform-feedback" role="status">{feedback}</p>}
-       {error && <p className="platform-error" role="alert">{error}</p>}
+      ) : null}
 
-      {(section === "all" || section === "businesses") && (
-        <section className="platform-section" aria-labelledby="platform-businesses-title">
-          {sectionHeader("platform-businesses-title", copy.businesses, copy.businessSectionDescription, businessRows.length)}
-          <div className="platform-table-wrap"><table className="platform-table" aria-label={copy.businesses}>
-            <thead><tr><th>{copy.business}</th><th>{copy.requesterOwner}</th><th>{copy.statusFilter}</th><th>{copy.dates}</th><th>{copy.actions}</th></tr></thead>
-            <tbody>{businessRows.length === 0 ? <tr><td colSpan={5}>{copy.empty}</td></tr> : businessRows.map((business) => <tr data-testid="business-record" key={business.id}>
-              <td data-label={copy.business}><strong>{business.name}</strong><small>{business.id}</small></td>
-              <td data-label={copy.requesterOwner}><span>{business.requesterId}</span><small>{copy.requesterOwner}</small></td>
-              <td data-label={copy.statusFilter}><StatusBadge status={business.status} label={statusLabel(business.status)} /></td>
-              <td data-label={copy.dates}><small>{copy.activated}: {formatPlatformDate(business.activatedAt, locale)}</small><small>{copy.serviceExpires}: {formatPlatformDate(business.serviceExpiresAt, locale)}</small></td>
-              <td data-label={copy.actions}>{actionButtons("business", business.id, business.name, actionsForBusiness(business))}</td>
-            </tr>)}</tbody>
-          </table></div>
-        </section>
-      )}
+      {section === "projects" ? (
+        <div className={styles.section}>
+          {chips(PROJECT_STATUSES, filters.projects, (next) => setFilters((current) => ({ ...current, projects: next })))}
+          {projectTable(projectRows, copy.projects, true, emptyFor(copy.emptyProjects, copy.projectSectionDescription, filters.projects, () => setFilters((current) => ({ ...current, projects: "all" }))))}
+        </div>
+      ) : null}
 
-      {(section === "all" || section === "projects") && (
-        <section className="platform-section" aria-labelledby="platform-projects-title">
-          {sectionHeader("platform-projects-title", copy.projects, copy.projectSectionDescription, projectRows.length)}
-          <div className="platform-table-wrap"><table className="platform-table" aria-label={copy.projects}>
-            <thead><tr><th>{copy.project}</th><th>{copy.business}</th><th>{copy.requesterOwner}</th><th>{copy.statusFilter}</th><th>{copy.dates}</th><th>{copy.actions}</th></tr></thead>
-            <tbody>{projectRows.length === 0 ? <tr><td colSpan={6}>{copy.empty}</td></tr> : projectRows.map((project) => <tr key={project.id}>
-              <td data-label={copy.project}><strong>{project.name}</strong><small>{project.id}</small></td>
-              <td data-label={copy.business}>{project.businessId}</td>
-              <td data-label={copy.requesterOwner}>{project.requesterId}</td>
-              <td data-label={copy.statusFilter}><StatusBadge status={project.status} label={statusLabel(project.status)} /></td>
-              <td data-label={copy.dates}><small>{copy.created}: {formatPlatformDate(project.createdAt, locale)}</small><small>{copy.activated}: {formatPlatformDate(project.activatedAt, locale)}</small><small>{copy.reviewed}: {formatPlatformDate(project.reviewedAt, locale)}</small></td>
-              <td data-label={copy.actions}>{actionButtons("project", project.id, project.name, actionsForProject(project))}</td>
-            </tr>)}</tbody>
-          </table></div>
-        </section>
-      )}
-
-      {(section === "all" || section === "administrators") && (
-        <section className="platform-section" aria-labelledby="platform-administrators-title">
-          {sectionHeader("platform-administrators-title", copy.administrators, copy.administratorSectionDescription, administratorRows.length)}
-          <div className="platform-subsection">
-            <p><strong>{copy.platformAdministrators}</strong></p>
-            <p>{copy.platformAdministratorSectionDescription}</p>
-            <form className="platform-admin-form" onSubmit={addPlatformAdministrator}>
-              <label className="platform-field" htmlFor="platform-admin-email">{copy.email}
-                <input id="platform-admin-email" type="email" value={platformAdminEmail} onChange={(event) => setPlatformAdminEmail(event.target.value)} maxLength={320} required />
-              </label>
-              <label className="platform-field" htmlFor="platform-admin-reason">{copy.reason}
-                <input id="platform-admin-reason" value={platformAdminReason} onChange={(event) => setPlatformAdminReason(event.target.value)} maxLength={1000} required />
-              </label>
-              <button className="platform-button platform-button-primary" type="submit" disabled={busy}>{copy.addAdministrator}</button>
+      {section === "administrators" ? (
+        <>
+          <section className={`lh-card ${styles.section}`} aria-labelledby="platform-administrators-title">
+            <div className={styles.sectionHead}>
+              <h2 className={styles.sectionTitle} id="platform-administrators-title">{copy.platformAdministrators}</h2>
+              <span className={styles.count}>{platformAdministratorRows.length}</span>
+            </div>
+            <p className={styles.sectionText}>{copy.platformAdministratorSectionDescription}</p>
+            <form className={styles.addForm} onSubmit={(event) => void addPlatformAdministrator(event)} noValidate>
+              <div className={styles.addFields}>
+                <Field label={copy.email} error={emailError}>
+                  {(control) => <TextInput {...control} ref={emailRef} type="email" value={platformAdminEmail} maxLength={320} autoComplete="off" onChange={(event) => setPlatformAdminEmail(event.target.value)} />}
+                </Field>
+                <Field label={copy.reason} error={reasonError}>
+                  {(control) => <TextInput {...control} ref={reasonRef} value={platformAdminReason} maxLength={1000} onChange={(event) => setPlatformAdminReason(event.target.value)} />}
+                </Field>
+              </div>
+              <div className={styles.addActions}>
+                {formError ? <Notice tone="error">{formError}</Notice> : null}
+                <Button type="submit" variant="primary" disabled={busy}>{copy.addAdministrator}</Button>
+              </div>
             </form>
-            <div className="platform-table-wrap"><table className="platform-table" aria-label={copy.globalOperators}>
-              <thead><tr><th>{copy.email}</th><th>{copy.statusFilter}</th><th>{copy.actions}</th></tr></thead>
-              <tbody>{platformAdministratorRows.length === 0 ? <tr><td colSpan={3}>{copy.empty}</td></tr> : platformAdministratorRows.map((administrator) => <tr data-testid="platform-admin-record" key={administrator.id}>
-                <td data-label={copy.email}><strong>{administrator.email}</strong><small>{administrator.userId ?? copy.unlinked}</small></td>
-                <td data-label={copy.statusFilter}><StatusBadge status={administrator.isActive ? "active" : "inactive"} label={administrator.isActive ? copy.active : copy.inactive} /></td>
-                <td data-label={copy.actions}>{actionButtons("platformAdministrator", administrator.id, administrator.email, actionsForPlatformAdministrator(administrator))}</td>
-              </tr>)}</tbody>
-            </table></div>
-          </div>
-          <div className="platform-table-wrap"><table className="platform-table" aria-label={copy.administrators}>
-            <thead><tr><th>{copy.administrator}</th><th>{copy.business}</th><th>{copy.role}</th><th>{copy.statusFilter}</th><th>{copy.actions}</th></tr></thead>
-            <tbody>{administratorRows.length === 0 ? <tr><td colSpan={5}>{copy.empty}</td></tr> : administratorRows.map((administrator) => {
-              const name = administrator.email ?? administrator.userId;
-              return <tr key={administrator.membershipId}>
-                <td data-label={copy.administrator}><strong>{name}</strong><small>{administrator.userId}</small></td>
-                <td data-label={copy.business}>{administrator.businessId}<small>{statusLabel(administrator.businessStatus)}</small></td>
-                <td data-label={copy.role}>{administrator.role}</td>
-                <td data-label={copy.statusFilter}><StatusBadge status={administrator.status} label={statusLabel(administrator.status)} /></td>
-                <td data-label={copy.actions}>{actionButtons("administrator", administrator.membershipId, name, actionsForAdministrator(administrator))}</td>
-              </tr>;
-            })}</tbody>
-          </table></div>
-        </section>
-      )}
+            {chips(PLATFORM_ADMINISTRATOR_STATUSES, filters.platformAdministrators, (next) => setFilters((current) => ({ ...current, platformAdministrators: next })))}
+            <DataTable
+              caption={copy.platformAdministrators}
+              captionHidden
+              columns={platformAdministratorColumns}
+              rows={byPendingThenName(platformAdministratorRows, () => false, (administrator) => administrator.email, locale)}
+              rowKey={(administrator) => administrator.id}
+              actionsHeader={copy.actions}
+              actions={(administrator) => rowActions("platformAdministrator", administrator.id, administrator.email, administrator.isActive ? ["remove"] : [])}
+              empty={emptyFor(copy.emptyPlatformAdministrators, copy.platformAdministratorSectionDescription, filters.platformAdministrators, () => setFilters((current) => ({ ...current, platformAdministrators: "all" })))}
+            />
+          </section>
 
-      {dialog && <ActionDialog
-        open
-        title={`${copy.confirmAction}: ${actionLabel(dialog.action)}`}
-        description={`${copy.confirmDescription} ${dialog.name}`}
-        actionLabel={busy ? copy.saving : copy.confirm}
-        cancelLabel={copy.cancel}
-        reasonLabel={copy.reason}
-        reasonHint={copy.reasonHint}
-        expirationLabel={copy.serviceExpiration}
-        requiresReason={dialog.requiresReason}
-        requiresExpiration={dialog.requiresExpiration}
-        busy={busy}
-        onCancel={() => { if (!busy) setDialog(null); }}
-        onConfirm={(values) => { if (!busy) void submitAction(values); }}
-      />}
+          <section className={`lh-card ${styles.section}`} aria-labelledby="platform-business-administrators-title">
+            <div className={styles.sectionHead}>
+              <h2 className={styles.sectionTitle} id="platform-business-administrators-title">{copy.businessAdministrators}</h2>
+              <span className={styles.count}>{administratorRows.length}</span>
+            </div>
+            {chips(ADMINISTRATOR_STATUSES, filters.administrators, (next) => setFilters((current) => ({ ...current, administrators: next })))}
+            {administratorTable(administratorRows, copy.administrators, true, emptyFor(copy.emptyAdministrators, copy.administratorSectionDescription, filters.administrators, () => setFilters((current) => ({ ...current, administrators: "all" }))))}
+          </section>
+        </>
+      ) : null}
+
+      {dialogShown ? (
+        <AdminActionDialog
+          open={dialog !== null}
+          title={dialogTexts.title[dialogShown.action].replace("{name}", dialogShown.name)}
+          body={dialogTexts[dialogShown.kind][dialogShown.action].replace("{name}", dialogShown.name)}
+          verb={actionLabel(dialogShown.action)}
+          tone={DANGER_ACTIONS.has(dialogShown.action) ? "danger" : "default"}
+          withDate={dialogShown.kind === "business" && dialogShown.action === "approve"}
+          busy={busy}
+          error={dialogError}
+          copy={copy}
+          onSubmit={(values) => { if (!busy) void submitAction(values); }}
+          onCancel={() => setDialog(null)}
+        />
+      ) : null}
     </div>
   );
 }

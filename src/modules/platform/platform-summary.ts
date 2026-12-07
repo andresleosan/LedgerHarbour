@@ -19,6 +19,8 @@ export interface PlatformSummaryDto {
   projects: ProjectDto[];
   administrators: PlatformAdministratorDto[];
   platformAdministrators: PlatformAdminMemberDto[];
+  /** User id to email, for the people who requested a business or a project. A missing user is left out. */
+  requesters: Record<string, string>;
 }
 
 export interface PlatformSummaryDependencies {
@@ -49,6 +51,13 @@ export async function getPlatformSummary(
     platform.listPlatformAdministrators(actor),
   ]);
 
+  const requesterIds = [...new Set([...businesses.map((business) => business.requesterId), ...projectRows.map((project) => project.requesterId)])];
+  const requesters: Record<string, string> = {};
+  await Promise.all(requesterIds.map(async (id) => {
+    const email = (await dependencies.tenancyRepository.findUserById?.(id))?.email;
+    if (email) requesters[id] = email;
+  }));
+
   return {
     counts: {
       businesses: businesses.length,
@@ -63,6 +72,7 @@ export async function getPlatformSummary(
     projects: projectRows,
     administrators,
     platformAdministrators,
+    requesters,
   };
 }
 

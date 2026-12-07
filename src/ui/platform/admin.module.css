@@ -1,0 +1,29 @@
+/* Platform administration pages. Flat surfaces on the shared tokens; the tables, chips, dialogs and fields come from the primitives. */
+.panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-8); }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); min-width: 0; }
+.sectionHead { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); }
+.sectionTitle { margin: 0; font-size: var(--lh-text-xl); line-height: 1.25; color: var(--lh-ink); }
+.sectionText { margin: 0; color: var(--lh-ink-muted); line-height: 1.5; }
+.count { min-width: var(--lh-space-8); padding: var(--lh-space-1) var(--lh-space-3); border-radius: var(--lh-radius-pill); background: var(--lh-surface-sunken); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+
+.summary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-3); margin: 0; padding: 0; list-style: none; }
+.summaryLink { display: grid; gap: var(--lh-space-1); align-content: start; min-height: var(--lh-target); height: 100%; padding: var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); color: var(--lh-ink); text-decoration: none; }
+.summaryLink:hover { background: var(--lh-surface-sunken); }
+.summaryTotal { font-size: var(--lh-text-2xl); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.summaryName { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 600; overflow-wrap: anywhere; }
+.summaryWaiting { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.summaryPending { color: var(--lh-warning-ink); font-weight: 700; }
+
+.cell { display: grid; gap: var(--lh-space-1); min-width: 0; overflow-wrap: anywhere; }
+.name { color: var(--lh-ink); font-weight: 600; }
+.note { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+
+.addForm { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); }
+.addFields { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); }
+.addActions { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); }
+
+@media (min-width: 640px) {
+  .summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .addFields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .addActions { justify-items: start; }
+}
