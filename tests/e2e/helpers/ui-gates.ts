@@ -98,6 +98,8 @@ export async function collectGates(page: Page, width: number, scope?: string): P
 export async function runUiGates(page: Page, width: number, options: GateOptions = {}): Promise<GateReport> {
   const { locale = "en", scope, wholePage = false } = options;
   await hideDevIndicator(page);
+  // The page's own title is set by its header after hydration: wait for it before the measure that judges it.
+  if (wholePage) await expect(page, "the page sets its own document title").not.toHaveTitle("LedgerHarbour");
   const report = await collectGates(page, width, scope);
   expect(report.overflow.scrollWidth, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(width);
   expect(report.lang, "html lang").toBe(locale);
