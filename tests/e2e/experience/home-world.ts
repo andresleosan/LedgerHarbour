@@ -47,7 +47,9 @@ export async function openOwner(browser: DiagnosticBrowser, world: HomeWorld, wi
       document.head.appendChild(style);
     });
   });
-  return { page: await context.newPage(), close: () => context.close() };
+  const page = await context.newPage();
+  page.on("console", (message) => { if (message.type() === "error") console.log(`[console.error] ${page.url()} ${message.text().slice(0, 3000)}`); });
+  return { page, close: () => context.close() };
 }
 
 /** Opens every disclosure inside the main area, so a gate measures what a person could reach. */
