@@ -25,6 +25,8 @@ export default defineConfig({
     url,
     reuseExistingServer: process.env.LH_DR_REUSE === "1",
     timeout: 240_000,
+    stdout: "pipe",
+    stderr: "pipe",
     env: { ...createPlaywrightServerEnv(), WATCHPACK_POLLING: "true" } as Record<string, string>,
   },
 });

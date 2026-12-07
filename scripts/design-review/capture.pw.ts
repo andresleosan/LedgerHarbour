@@ -6,7 +6,7 @@
  * Nothing here changes app code. The script is written to keep going: a failed seed step or a page that will not
  * open is recorded, never fatal.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { test, type Browser, type BrowserContext, type Page } from "@playwright/test";
@@ -333,7 +333,10 @@ async function measure(page: Page, viewport: Viewport) {
   }, viewport.name);
 }
 
-const results: Record<string, unknown> = {};
+// LH_DR_VIEWPORTS=iphone-390 captures only those viewports and keeps the rest of an existing measurements file:
+// the dev server grows past 8 GB over a full run, so a viewport per server is the safe way to run it.
+const ONLY = process.env.LH_DR_VIEWPORTS?.split(",").filter(Boolean);
+const results: Record<string, unknown> = ONLY && existsSync(MEASUREMENTS) ? (JSON.parse(readFileSync(MEASUREMENTS, "utf8")) as { pages: Record<string, unknown> }).pages : {};
 function flush(meta: Record<string, unknown>) {
   mkdirSync(dirname(MEASUREMENTS), { recursive: true });
   writeFileSync(MEASUREMENTS, JSON.stringify({ meta, pages: results }, null, 2));
@@ -353,6 +356,8 @@ async function capturePage(ctx: BrowserContext, def: PageDef, viewport: Viewport
     const response = await page.goto(path, { timeout: NAV_TIMEOUT, waitUntil: "domcontentloaded" });
     await page.waitForLoadState("networkidle", { timeout: 20_000 }).catch(() => undefined);
     await page.waitForTimeout(700);
+    // The Next.js dev indicator is a dev-only round button that sits on top of the mobile bottom navigation.
+    await page.addStyleTag({ content: "nextjs-portal { display: none !important; }" });
     const dir = join(SHOTS, def.group); mkdirSync(dir, { recursive: true });
     const shots: string[] = [];
     const full = join(dir, `${label}-${viewport.name}.png`);
@@ -383,7 +388,7 @@ test("design review: seed one business, capture every page at three viewports", 
   meta.ids = ids;
   flush(meta);
 
-  for (const viewport of VIEWPORTS) {
+  for (const viewport of VIEWPORTS.filter((v) => !ONLY || ONLY.includes(v.name))) {
     const contexts = {} as Record<Actor, BrowserContext>;
     for (const actor of Object.keys(states) as Actor[]) {
       contexts[actor] = await browser.newContext({
