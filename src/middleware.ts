@@ -1,14 +1,18 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 
+import { resolveLocale } from "./i18n/locale";
 import {
   assertProductionConfiguration,
   ProductionConfigurationError,
 } from "./modules/config/production-gate";
 
-export function middleware() {
+export function middleware(request: NextRequest) {
   try {
     assertProductionConfiguration();
-    return NextResponse.next();
+    // The root layout reads the language from this header; whatever the client sent is overwritten.
+    const headers = new Headers(request.headers);
+    headers.set("x-lh-locale", resolveLocale(request.nextUrl.searchParams.get("locale")));
+    return NextResponse.next({ request: { headers } });
   } catch (error) {
     if (!(error instanceof ProductionConfigurationError)) throw error;
 

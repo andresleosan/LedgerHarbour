@@ -1,0 +1,47 @@
+/* Platform administration shell and the classes its panel still uses until it moves to the primitives. */
+.platform-shell { display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh; overflow-x: hidden; background: var(--lh-bg); }
+.platform-header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--lh-space-5); align-items: center; width: min(100% - 2 * var(--lh-space-5), 77.5rem); margin: 0 auto; padding: var(--lh-space-4) 0; padding-top: max(var(--lh-space-4), env(safe-area-inset-top)); border-bottom: 1px solid var(--lh-border); }
+.platform-brand { display: inline-flex; align-items: center; gap: var(--lh-space-3); min-height: var(--lh-target); color: var(--lh-ink); font-weight: 700; text-decoration: none; }
+.platform-brand-mark { display: grid; width: 36px; height: 36px; place-items: center; border-radius: var(--lh-radius-md); background: var(--lh-ink); color: var(--lh-brand-soft); font-size: var(--lh-text-xs); font-weight: 700; }
+.platform-nav { display: flex; flex-wrap: wrap; gap: var(--lh-space-1); align-items: center; }
+.platform-nav a { display: inline-flex; align-items: center; min-height: var(--lh-target); padding: 0 var(--lh-space-3); border-radius: var(--lh-radius-md); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 600; text-decoration: none; }
+.platform-nav a:hover { background: var(--lh-surface-sunken); color: var(--lh-ink); }
+.platform-nav a[aria-current="page"] { background: var(--lh-brand-soft); color: var(--lh-brand-strong); font-weight: 700; }
+.platform-user { display: flex; align-items: center; justify-content: flex-end; gap: var(--lh-space-3); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.platform-user strong { display: block; color: var(--lh-ink); }
+.platform-main { flex: 1; width: min(100% - 2 * var(--lh-space-5), 77.5rem); margin: 0 auto; padding: var(--lh-space-8) 0 var(--lh-space-16); }
+.platform-status { display: inline-flex; align-items: center; width: fit-content; border-radius: var(--lh-radius-pill); padding: 4px 8px; font-size: var(--lh-text-xs); font-weight: 700; }
+.platform-status-pending { background: var(--lh-warning-soft); color: var(--lh-warning-ink); }
+.platform-status-active { background: var(--lh-brand-soft); color: var(--lh-brand-strong); }
+.platform-status-suspended, .platform-status-rejected, .platform-status-revoked { background: var(--lh-danger-soft); color: var(--lh-danger-strong); }
+.platform-status-neutral { background: var(--lh-surface-sunken); color: var(--lh-ink-muted); }
+.platform-dialog-backdrop { position: fixed; inset: 0; z-index: var(--lh-z-dialog); display: grid; place-items: center; padding: var(--lh-space-5); background: var(--lh-overlay); }
+.platform-dialog { width: min(100%, 32.5rem); padding: var(--lh-space-6); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); box-shadow: var(--lh-shadow-overlay); }
+.platform-dialog h2 { margin: 0; font-size: var(--lh-text-xl); }
+.platform-dialog p { color: var(--lh-ink-muted); line-height: 1.55; }
+.platform-field { display: grid; gap: var(--lh-space-2); margin-top: var(--lh-space-4); color: var(--lh-ink); font-weight: 600; }
+.platform-field input, .platform-field textarea { width: 100%; min-height: var(--lh-target); border: 1px solid var(--lh-border-control); border-radius: var(--lh-radius-md); padding: 10px 12px; color: var(--lh-ink); background: var(--lh-surface); font: inherit; font-size: max(1rem, 16px); }
+.platform-field textarea { min-height: 90px; resize: vertical; }
+.platform-dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--lh-space-2); margin-top: var(--lh-space-5); }
+.platform-button { min-height: var(--lh-target); border: 1px solid var(--lh-brand); border-radius: var(--lh-radius-md); padding: 0 var(--lh-space-4); cursor: pointer; font: inherit; font-weight: 600; transition: background-color var(--lh-dur) ease-out; }
+.platform-button-primary { background: var(--lh-brand); color: var(--lh-ink-inverse); }
+.platform-button-primary:hover { background: var(--lh-brand-strong); }
+.platform-button-muted { border-color: var(--lh-border-control); background: var(--lh-surface); color: var(--lh-ink); }
+.platform-button-muted:hover { background: var(--lh-surface-sunken); }
+.platform-button-danger { border-color: var(--lh-danger); background: var(--lh-danger); color: var(--lh-ink-inverse); }
+.platform-button-danger:hover { background: var(--lh-danger-strong); }
+.platform-button:disabled { border-color: var(--lh-border); background: var(--lh-surface-sunken); color: var(--lh-ink-muted); cursor: not-allowed; }
+@media (max-width: 899.98px) {
+  .platform-header { grid-template-columns: auto 1fr; }
+  .platform-nav { grid-column: 1 / -1; grid-row: 2; overflow-x: auto; flex-wrap: nowrap; }
+  .platform-nav a { white-space: nowrap; }
+}
+@media (max-width: 639.98px) {
+  .platform-header, .platform-main { width: min(100% - 2 * var(--lh-space-4), 77.5rem); }
+  .platform-header { gap: var(--lh-space-3); }
+  .platform-user > span { display: none; }
+  .platform-brand-label { display: none; }
+  .platform-main { padding-top: var(--lh-space-5); }
+  .platform-dialog { padding: var(--lh-space-5); }
+  .platform-dialog-actions > * { flex: 1 1 100%; }
+}

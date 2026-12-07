@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 
+import { messages } from "@/i18n/config";
+
 interface LanguageSwitcherProps {
   locale: "en" | "es";
   labels?: {
@@ -17,17 +19,17 @@ export default function LanguageSwitcher({ locale, labels }: LanguageSwitcherPro
   const searchParams = useSearchParams();
 
   const hrefFor = (candidate: "en" | "es") => {
-    const params = new URLSearchParams(searchParams.toString());
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
     params.set("locale", candidate);
     return `${pathname}?${params.toString()}`;
   };
 
   return (
-    <nav className="language-switcher" aria-label={labels?.ariaLabel ?? (locale === "es" ? "Idioma" : "Language")}>
-      <Link href={hrefFor("en")} aria-current={locale === "en" ? "page" : undefined}>
+    <nav className="language-switcher" aria-label={labels?.ariaLabel ?? messages[locale].ui.shell.language}>
+      <Link href={hrefFor("en")} lang="en" aria-current={locale === "en" ? "page" : undefined}>
         {labels?.english ?? "English"}
       </Link>
-      <Link href={hrefFor("es")} aria-current={locale === "es" ? "page" : undefined}>
+      <Link href={hrefFor("es")} lang="es" aria-current={locale === "es" ? "page" : undefined}>
         {labels?.spanish ?? "Español"}
       </Link>
     </nav>

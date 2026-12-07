@@ -1,0 +1,80 @@
+/* Design tokens. One source for colour, type, space, radii, sizes and layers.
+   Every contrast pair in this file is asserted by tests/unit/ui/tokens.test.ts. */
+:root {
+  color-scheme: light;
+
+  /* Colour */
+  --lh-bg: #f7f8f5;
+  --lh-surface: #ffffff;
+  --lh-surface-sunken: #eef3f1;
+  --lh-ink: #17313b;
+  --lh-ink-muted: #49636b;
+  --lh-ink-inverse: #ffffff;
+  --lh-brand: #0b7772;
+  --lh-brand-strong: #075b57;
+  --lh-brand-soft: #d9eeea;
+  --lh-border: #cbd9d5;
+  --lh-border-control: #5f7a75;
+  --lh-danger: #a63a2c;
+  --lh-danger-strong: #8a3329;
+  --lh-danger-soft: #fdeee9;
+  --lh-warning-ink: #6b4708;
+  --lh-warning-soft: #fff3d6;
+  --lh-focus: #8b452f;
+  --lh-focus-inverse: #ffffff;
+  --lh-overlay: rgb(23 49 59 / 0.48);
+
+  /* Legacy aliases, kept for the css files that predate the tokens */
+  --lh-navy: var(--lh-ink);
+  --lh-teal: var(--lh-brand);
+  --lh-teal-dark: var(--lh-brand-strong);
+  --lh-off-white: var(--lh-bg);
+  --lh-muted: var(--lh-ink-muted);
+  --lh-coral-focus: var(--lh-focus);
+  --lh-coral: #b4532a;
+
+  /* Type */
+  --lh-font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --lh-text-xs: 0.75rem;
+  --lh-text-sm: 0.875rem;
+  --lh-text-md: 1rem;
+  --lh-text-lg: 1.125rem;
+  --lh-text-xl: 1.375rem;
+  --lh-text-2xl: 1.75rem;
+  --lh-text-3xl: 2.25rem;
+
+  /* Space */
+  --lh-space-1: 0.25rem;
+  --lh-space-2: 0.5rem;
+  --lh-space-3: 0.75rem;
+  --lh-space-4: 1rem;
+  --lh-space-5: 1.25rem;
+  --lh-space-6: 1.5rem;
+  --lh-space-8: 2rem;
+  --lh-space-10: 2.5rem;
+  --lh-space-12: 3rem;
+  --lh-space-16: 4rem;
+
+  /* Radii and elevation */
+  --lh-radius-sm: 6px;
+  --lh-radius-md: 10px;
+  --lh-radius-lg: 16px;
+  --lh-radius-pill: 999px;
+  --lh-shadow-overlay: 0 12px 32px rgb(23 49 59 / 0.18);
+
+  /* Sizes */
+  --lh-target: 2.75rem;
+  --lh-tabbar-h: 3.5rem;
+  --lh-header-h: 3.5rem;
+  --lh-sidebar-w: 15.5rem;
+  --lh-content-max: 77.5rem;
+
+  /* Layers */
+  --lh-z-bar: 20;
+  --lh-z-sheet: 40;
+  --lh-z-dialog: 50;
+  --lh-z-toast: 60;
+
+  /* Motion */
+  --lh-dur: 160ms;
+}

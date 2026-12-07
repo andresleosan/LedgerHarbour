@@ -1,19 +1,47 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
+import { Suspense } from "react";
 import type { ReactNode } from "react";
 
-export const metadata: Metadata = {
-  title: "LedgerHarbour | Control financiero por negocio",
-  description: "Revisa facturas, automatiza OCR y controla varios negocios desde un mismo workspace.",
+import { messages } from "@/i18n/config";
+import { resolveLocale } from "@/i18n/locale";
+import LocaleSync from "@/ui/shell/LocaleSync";
+import "@/ui/styles/tokens.css";
+import "@/ui/styles/base.css";
+import "@/ui/styles/shell.css";
+import "@/ui/styles/primitives.css";
+import "@/ui/styles/platform.css";
+import "@/ui/styles/legacy.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#f7f8f5",
+  colorScheme: "light",
 };
 
-export default function RootLayout({
+async function requestLocale() {
+  return resolveLocale((await headers()).get("x-lh-locale"));
+}
+
+export async function generateMetadata(): Promise<Metadata> {
+  const copy = messages[await requestLocale()].ui.meta;
+  return { title: copy.title, description: copy.description };
+}
+
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: ReactNode;
 }>) {
+  const locale = await requestLocale();
   return (
-    <html lang="es">
-      <body>{children}</body>
+    <html lang={locale}>
+      <body>
+        <Suspense fallback={null}><LocaleSync /></Suspense>
+        {children}
+      </body>
     </html>
   );
 }

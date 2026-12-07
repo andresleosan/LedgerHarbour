@@ -3,6 +3,7 @@
 import { signOutAction } from "@/app/onboarding/actions";
 import { signOutFirebaseUser } from "@/modules/auth/firebase-client";
 import { useOnboardingFirebaseConfig } from "@/ui/OnboardingFirebaseConfigProvider";
+import { Button } from "@/ui/primitives/Button";
 
 export default function OnboardingSignOut({ label }: { label: string }) {
   const firebaseConfig = useOnboardingFirebaseConfig();
@@ -19,7 +20,7 @@ export default function OnboardingSignOut({ label }: { label: string }) {
         }
       }}
     >
-      <button className="sign-out" type="submit">{label}</button>
+      <Button type="submit" variant="secondary">{label}</Button>
     </form>
   );
 }
