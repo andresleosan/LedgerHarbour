@@ -31,7 +31,7 @@ async function hideDevIndicator(context: BrowserContext) {
   });
 }
 
-for (const viewport of [VIEWPORTS["390"], VIEWPORTS["1280"]] as GateViewport[]) {
+for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) {
   test.describe(`bank functions at ${viewport.width}`, () => {
     test.describe.configure({ mode: "serial" });
     const year = new Date().getFullYear();
