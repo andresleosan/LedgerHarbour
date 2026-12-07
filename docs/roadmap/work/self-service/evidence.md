@@ -1,6 +1,6 @@
 # Self-service acceptance evidence (Task 12)
 
-Run on 2026-12-07 on branch `ss/acceptance`, all data synthetic (D15). Nothing was pushed.
+Run on 2026-12-07 on branch `ss/acceptance`, all data synthetic (D15). Nothing was pushed. The gaps of the first run (repeated creates, the S2 year close, five routes that told a stranger 403) were closed afterwards on branch `ss/finish`; the figures below are from that branch.
 
 ## Batch verification
 
@@ -8,15 +8,15 @@ Run on 2026-12-07 on branch `ss/acceptance`, all data synthetic (D15). Nothing w
 | --- | --- |
 | `corepack pnpm lint` | clean |
 | `corepack pnpm exec tsc --noEmit` | clean |
-| `corepack pnpm exec vitest run --no-file-parallelism` | 233 files passed, 2 skipped; 2215 tests passed, 7 skipped, **10 expected failures** (the idempotency gap below: 5 create routes, each checked in both modes, kept visible with `it.fails`; the suite is green only because they are expected to fail) |
+| `corepack pnpm exec vitest run --no-file-parallelism` | 234 files passed, 2 skipped; 2245 tests passed, 7 skipped, **0 expected failures** (`grep -rn "\.fails" tests` finds nothing: the five idempotency gaps are ordinary passing tests, in memory and PGlite) |
 | `corepack pnpm build` | green |
 | Performance test of Task 8 (`tests/performance/reports.test.ts`, run alone: 5000 statement lines, 1500 documents, PostgreSQL) | passed: every report under the 2 s limit |
 
 ## Browser suite, one folder at a time under `flock /tmp/lh-e2e.lock`, after the batch (`.next` removed first)
 
-All folders passed, none flaky:
+Run on `ss/finish` after its changes, one folder at a time, `.next` removed first: sales 1, payroll 1, settings 2, tenancy 5, year 3, movements 2. The earlier full run, before these changes, passed every folder:
 
-auth 4, auth-onboarding 1, branding 3, documents 10, experience 12, filings 1, invoices 7, movements 2, navigation 2, onboarding 1, payroll 1, platform 11, production 1, reports 1, sales 1, settings 2, smoke 2, tenancy 5, year 3, yearend 1, `console-gate-synthetic.spec.ts` 5, `critical-path.spec.ts` 1. No `tests/e2e/acceptance` folder was added: no acceptance requirement needs a browser.
+auth 4, auth-onboarding 1, branding 3, documents 10, experience 12, filings 1, invoices 7, movements 2, navigation 2, onboarding 1, payroll 1, platform 11, production 1, reports 1, sales 1, settings 2, smoke 2, tenancy 5, year 3, yearend 1, `console-gate-synthetic.spec.ts` 5, `critical-path.spec.ts` 1. No `tests/e2e/acceptance` folder was added: no acceptance requirement needs a browser. There is no browser spec for the GST page; its new client key is covered by the route tests.
 
 ## The Task 12 acceptance tests
 
