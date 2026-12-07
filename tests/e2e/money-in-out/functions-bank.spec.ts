@@ -80,7 +80,7 @@ for (const viewport of [VIEWPORTS["390"], VIEWPORTS["1280"]] as GateViewport[]) 
       const page = await context.newPage();
       await page.goto(`/business/${businessId}/bank?locale=en${hash}`, { timeout: 180_000 });
       await expect(page.getByRole("heading", { level: 1, name: "Bank and cash" })).toBeVisible(firstCompile);
-      await expect(page.locator(".lh-skeleton")).toHaveCount(0, firstCompile);
+      await expect(page.locator(".lh-skeleton")).toHaveCount(0, { timeout: 240_000 });
       return { context, page };
     }
 

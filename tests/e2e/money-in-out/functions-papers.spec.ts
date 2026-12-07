@@ -145,8 +145,12 @@ for (const viewport of VIEWPORTS) {
       test.setTimeout(300_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
-      await page.getByLabel("What is this paper?").selectOption({ label: "A loan agreement" });
-      await page.getByLabel("Which year is it for?").fill("2025");
+      // A pick made before the page is hydrated snaps back, so repeat it until the year field appears.
+      await expect(async () => {
+        await page.getByLabel("What is this paper?").selectOption({ label: "A loan agreement" });
+        await expect(page.getByLabel("Which year is it for?")).toBeVisible({ timeout: 2_000 });
+      }).toPass({ timeout: 30_000 });
+      await page.getByLabel("Which year is it for?").fill("2025", { timeout: 10_000 });
       await filesInput(page).setInputFiles(pdf(`filed-loan-${viewport.width}.pdf`));
       const row = queueRow(page, `filed-loan-${viewport.width}.pdf`);
       await expect(row.getByRole("status")).toContainText("Filed.", firstCompile);

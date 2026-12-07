@@ -175,8 +175,10 @@ function registerInvoiceReview(viewport: GateViewport) {
       await context.close();
     });
 
-    test("approving with an empty invoice number marks the field; the payment step moves focus and gives it back", async ({ browserWithDiagnostics: browser }) => {
+    test("approving with an empty invoice number marks the field; the payment step moves focus and gives it back", async ({ browserWithDiagnostics: browser, diagnostics }) => {
       test.setTimeout(300_000);
+      // The server refuses the first approval on purpose (400); Chromium logs a refused request as a console error.
+      diagnostics.allowConsoleError(/status of 400/);
       const { context, page } = await openReview(browser, seed.invoices.missing);
       await page.getByLabel("Invoice number", { exact: true }).fill("");
       await page.getByRole("button", { name: "Approve invoice" }).click();
