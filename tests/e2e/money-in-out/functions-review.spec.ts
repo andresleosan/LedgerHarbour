@@ -58,7 +58,8 @@ async function seedBusiness(browser: DiagnosticBrowser, suffix: string): Promise
   const businessId = await createBusiness(owner, `Review Functions ${suffix}`);
   await approve(admin, businessId);
   const base = `/api/businesses/${businessId}`;
-  await owner.goto(`/business/${businessId}/invoices?locale=en`, { timeout: 180_000 });
+  // Any light page of the app gives the API calls below their origin.
+  await owner.goto("/login?locale=en", { timeout: 180_000 });
   await api(owner, `${base}/template`, "POST", undefined, { file: { name: "accounts.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate() } });
   await api(owner, `${base}/financial-years`, "POST", { startDate: "2026-04-06", endDate: "2027-04-05" });
   await api(owner, `${base}/money-accounts`, "POST", { name: "Main bank", kind: "bank", sheetName: SYNTHETIC_SHEETS.main });

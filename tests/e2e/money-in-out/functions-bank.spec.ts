@@ -146,8 +146,12 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       const gaps = page.getByRole("region", { name: "Dates with no statement" });
       const cover = gaps.getByRole("button", { name: /This account was not used then.*1 Apr .* to 30 Apr/ });
       await expect(cover).toBeVisible();
+      const posts: string[] = [];
+      page.on("response", (response) => { if (response.request().method() === "POST" && response.url().includes("/bank/coverage")) posts.push(`${response.status()}`); });
       await cover.click();
-      await expectToast(page, "Saved. Those dates are now covered.");
+      await expectToast(page, "Saved. Those dates are now covered.").catch(async (error) => {
+        throw new Error(`no toast after covering the gap (coverage POST answers: ${posts.join(",") || "none"}); the section says: ${(await gaps.innerText()).replace(/\s+/g, " ")}\n${error}`);
+      });
       await expect(gaps.getByRole("button", { name: /1 Apr .* to 30 Apr/ })).toHaveCount(0);
       await context.close();
     });
