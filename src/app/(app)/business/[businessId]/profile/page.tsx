@@ -1,20 +1,26 @@
 "use client";
 
-import Link from "next/link";
-import { use, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { messages } from "@/i18n/config";
+import { localeHref } from "@/modules/experience/ui/format";
+import home from "@/modules/experience/ui/home.module.css";
+import { daysInMonth, normalizeLeadDays, planProfileSave, REMOVE_MARKER } from "@/modules/experience/ui/profile-save";
+import { formatPence, parsePounds } from "@/modules/accounting/money";
 import { BOOLEAN_ANSWERS, COMPANY_ACTIVITIES, TAKINGS_METHODS, type Answers } from "@/modules/profile/answers";
 import { IDENTIFIER_KINDS, type IdentifierKind } from "@/modules/profile/identifier-kinds";
 import type { ProfileView } from "@/modules/profile/service";
+import { formatDate } from "@/ui/format";
+import { labelFrom } from "@/ui/labels/human-label";
+import { AmountInput, Button, ButtonLink, EmptyState, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
-
-import styles from "./profile.module.css";
 
 const SELECTS = { legal_form: ["sole_trader", "company", "partnership"], gst_scheme: ["invoice", "cash", "retail", "annual"], gst_frequency: ["quarterly", "monthly"], company_activity: [...COMPANY_ACTIVITIES] } as const;
 const DATES = ["start_date", "incorporation_date", "business_name_renewal_date", "business_licence_renewal_date"] as const;
-const TEXTS = ["trading_name", "retail_turnover_pence", "reminder_lead_days"] as const;
-const SECTIONS: Array<{ id: "business" | "gst" | "people" | "company" | "money" | "limits" | "dates" | "reminders"; keys: string[] }> = [
+type SectionId = "business" | "gst" | "people" | "company" | "money" | "limits" | "dates" | "reminders" | "identifiers";
+const SECTIONS: Array<{ id: Exclude<SectionId, "identifiers">; keys: string[] }> = [
   { id: "business", keys: ["legal_form", "trading_name", "start_date", "business_licence"] },
   { id: "gst", keys: ["gst_registered", "gst_scheme", "gst_frequency", "gst_customs_approved"] },
   { id: "people", keys: ["employer"] },
@@ -24,146 +30,393 @@ const SECTIONS: Array<{ id: "business" | "gst" | "people" | "company" | "money" 
   { id: "dates", keys: ["business_name_renewal_date", "business_licence_renewal_date"] },
   { id: "reminders", keys: ["reminder_lead_days"] },
 ];
+const SECTION_OF: Record<string, SectionId> = Object.fromEntries(SECTIONS.flatMap((section) => section.keys.map((key) => [key, section.id])));
+const COMPANY_KEYS = SECTIONS.find((section) => section.id === "company")!.keys;
+const CARD_SECTIONS = SECTIONS.filter((section) => section.id === "business" || section.id === "gst");
+const DISCLOSURE_SECTIONS = SECTIONS.filter((section) => section.id !== "business" && section.id !== "gst");
+const LEAD_DAYS = /^\d{1,3}(,\d{1,3}){0,5}$/;
+
+type SaveNotice = { tone: "error" | "info"; title?: string; text?: string };
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
 
+/** The sentence for a failed request: from the error code when there is one, never the code itself. */
+async function failureText(response: Response | null, errors: Record<string, string>): Promise<string> {
+  if (!response) return errors._unknown;
+  const code = (await response.json().catch(() => null) as { error?: { code?: string } } | null)?.error?.code;
+  if (code) return labelFrom(errors, code, errors._unknown);
+  return response.status === 403 ? errors.INSUFFICIENT_CAPABILITY : errors._unknown;
+}
+
+/** The stored retail turnover is pence; the form asks in pounds. */
+function toForm(answers: Answers): Answers {
+  const turnover = answers.retail_turnover_pence;
+  if (turnover === undefined || turnover === "") return { ...answers };
+  try { return { ...answers, retail_turnover_pence: formatPence(Number(turnover)) }; } catch { return { ...answers, retail_turnover_pence: "" }; }
+}
+
+function sameAnswers(a: Answers, b: Answers): boolean {
+  const left = a as Record<string, string | undefined>;
+  const right = b as Record<string, string | undefined>;
+  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) if ((left[key] ?? "") !== (right[key] ?? "")) return false;
+  return true;
+}
+
 export default function ProfilePage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = use(params);
-  const { locale, hrefFor } = useUrlLocale();
+  const { locale } = useUrlLocale();
+  const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
   const copy = messages[locale].profile;
+  const common = messages[locale].experience.common;
   const page = copy.page;
+  const errorTexts = copy.errors as Record<string, string>;
   const api = `/api/businesses/${businessId}/profile`;
+  const dashboard = localeHref(`/business/${businessId}`, locale);
+  const calendar = localeHref(`/business/${businessId}/calendar`, locale);
+  const formRef = useRef<HTMLFormElement>(null);
+  const resultRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<ProfileView | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "forbidden" | "error">("loading");
+  const [baseline, setBaseline] = useState<Answers>({});
   const [values, setValues] = useState<Answers>({});
   const [effectiveFrom, setEffectiveFrom] = useState(new Date().toISOString().slice(0, 10));
   const [yearEnd, setYearEnd] = useState({ month: "12", day: "31" });
   const [identifiers, setIdentifiers] = useState<Partial<Record<IdentifierKind, string>>>({});
-  const [message, setMessage] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [opened, setOpened] = useState<Record<string, boolean>>({});
+  const [notice, setNotice] = useState<SaveNotice | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const apply = (loaded: ProfileView) => {
+    const form = toForm(loaded.answers);
     setView(loaded);
-    setValues(loaded.answers);
+    setBaseline(form);
+    setValues(form);
     setYearEnd({ month: String(loaded.profile.yearEnd.month), day: String(loaded.profile.yearEnd.day) });
     setIdentifiers({});
+    setFieldErrors({});
     setState("ready");
   };
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const response = await fetch(api);
-        if (response.status === 403 || response.status === 404) { setState("forbidden"); return; }
-        if (!response.ok) throw new Error();
-        apply(await response.json() as ProfileView);
-      } catch {
-        setState("error");
-      }
-    })();
-  }, [businessId]);
+  const load = async () => {
+    try {
+      const response = await fetch(api);
+      if (response.status === 403 || response.status === 404) { setState("forbidden"); return; }
+      if (!response.ok) throw new Error();
+      apply(await response.json() as ProfileView);
+    } catch {
+      setState("error");
+    }
+  };
+  useEffect(() => { void load(); }, [businessId]);
 
-  const set = (key: string, value: string) => setValues((current) => ({ ...current, [key]: value }));
+  const valueOf = (key: string) => (values as Record<string, string | undefined>)[key] ?? "";
+  const storedOf = (key: string) => (view?.answers as Record<string, string | undefined> | undefined)?.[key] ?? "";
+  const touch = () => setNotice(null);
+  const set = (key: string, value: string) => {
+    touch();
+    setValues((current) => ({ ...current, [key]: value }));
+    setFieldErrors((current) => { if (!(key in current)) return current; const next = { ...current }; delete next[key]; return next; });
+  };
+
+  const dirty = view !== null && (!sameAnswers(values, baseline)
+    || Number(yearEnd.month) !== view.profile.yearEnd.month || Number(yearEnd.day) !== view.profile.yearEnd.day
+    || Object.values(identifiers).some((value) => value !== undefined && value !== ""));
+
+  useEffect(() => {
+    if (!dirty) return undefined;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+
+  const monthNames = useMemo(() => {
+    const format = new Intl.DateTimeFormat(locale === "es" ? "es-ES" : "en-GB", { month: "long", timeZone: "UTC" });
+    return Array.from({ length: 12 }, (_, index) => format.format(new Date(Date.UTC(2024, index, 1))));
+  }, [locale]);
+
   const fieldLabels = page.fields as Record<string, string>;
   const optionLabels = page.options as unknown as Record<string, Record<string, string>>;
+  const identifierLabels = page.identifierLabels as Record<string, string>;
+
+  /** Shows the errors, opens the sections that hold them, and only then moves focus to the first one. */
+  const reveal = (errors: Record<string, string>, extra: Record<string, string> = {}) => {
+    const open: Record<string, boolean> = {};
+    for (const key of Object.keys(errors)) { const section = SECTION_OF[key]; if (section) open[section] = true; }
+    flushSync(() => {
+      setFieldErrors({ ...errors, ...extra });
+      setOpened((current) => ({ ...current, ...open }));
+    });
+    if (formRef.current) focusFirstInvalid(formRef.current);
+  };
 
   const submit = async () => {
-    if (!view) return;
-    const answers = Object.entries(values).filter(([key, value]) => value !== undefined && value !== "" && value !== view.answers[key as keyof Answers]).map(([key, value]) => ({ key, value: value as string, effectiveFrom }));
-    const changedIdentifiers = Object.fromEntries(Object.entries(identifiers).filter(([, value]) => value !== undefined && value !== "").map(([kind, value]) => [kind, value === "\u0000" ? null : value]));
-    const yearEndChanged = Number(yearEnd.month) !== view.profile.yearEnd.month || Number(yearEnd.day) !== view.profile.yearEnd.day;
-    const body = { answers, ...(yearEndChanged ? { yearEnd: { month: Number(yearEnd.month), day: Number(yearEnd.day) } } : {}), identifiers: changedIdentifiers };
-    const response = await fetch(api, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    if (response.ok) {
-      apply(await response.json() as ProfileView);
-      setMessage(page.saved);
-    } else {
-      const reason = (await response.json().catch(() => null) as { error?: { code?: string } } | null)?.error?.code ?? String(response.status);
-      setMessage(fill(page.saveError, { reason }));
+    if (!view || saving) return;
+    setNotice(null);
+
+    const errors: Record<string, string> = {};
+    if (!effectiveFrom) errors.effectiveFrom = errorTexts.INVALID_RANGE;
+    const day = Number(yearEnd.day);
+    if (!Number.isInteger(day) || day < 1 || day > daysInMonth(Number(yearEnd.month))) errors.yearEndDay = errorTexts.INVALID_RANGE;
+    const leadDays = normalizeLeadDays(valueOf("reminder_lead_days"));
+    if (leadDays !== "" && !LEAD_DAYS.test(leadDays)) errors.reminder_lead_days = page.reminderError;
+    let turnover = "";
+    if (valueOf("retail_turnover_pence") !== "") {
+      try {
+        const pence = parsePounds(valueOf("retail_turnover_pence"));
+        if (pence < 0) throw new RangeError("negative");
+        turnover = String(pence);
+      } catch { errors.retail_turnover_pence = page.turnoverError; }
+    }
+    if (Object.keys(errors).length > 0) { reveal(errors); return; }
+
+    const plan = planProfileSave({
+      stored: view.answers,
+      values: { ...values, retail_turnover_pence: turnover },
+      storedYearEnd: view.profile.yearEnd,
+      yearEnd,
+      identifiers,
+      effectiveFrom,
+    });
+
+    if (plan.blocked.length > 0) {
+      const blocked: Record<string, string> = {};
+      for (const key of plan.blocked) blocked[key] = key === "takings_methods" ? page.cannotClearTakings : page.cannotClear;
+      flushSync(() => setNotice({ tone: "error", title: page.notSavedTitle }));
+      reveal(blocked);
+      return;
+    }
+    if (plan.sent === 0) { setNotice({ tone: "info", text: page.nothingChanged }); return; }
+
+    if (plan.removed.length > 0) {
+      const labels = plan.removed.map((kind) => labelFrom(identifierLabels, kind, kind)).join(", ");
+      const confirmed = await confirm({ title: fill(page.removeConfirmTitle, { labels }), body: page.removeConfirmBody, confirmLabel: page.removeConfirm, cancelLabel: page.removeCancel, tone: "danger" });
+      if (!confirmed) return;
+    }
+
+    setSaving(true);
+    try {
+      const response = await fetch(api, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(plan.body) });
+      if (response.ok) {
+        const saved = await response.json() as ProfileView;
+        apply(saved);
+        const date = formatDate(effectiveFrom, locale);
+        toast.show({ message: plan.sent === 1 ? fill(page.savedOne, { date }) : fill(page.savedCount, { count: plan.sent, date }) });
+        const hidden = plan.body.answers.some((answer) => (saved.answers as Record<string, string | undefined>)[answer.key] !== answer.value);
+        setNotice(hidden ? { tone: "info", text: fill(page.savedNotShown, { date }) } : null);
+        resultRef.current?.focus();
+        resultRef.current?.scrollIntoView({ block: "start" });
+      } else {
+        setNotice({ tone: "error", title: page.saveErrorTitle, text: await failureText(response, errorTexts) });
+      }
+    } catch {
+      setNotice({ tone: "error", title: page.saveErrorTitle, text: errorTexts._unknown });
+    } finally {
+      setSaving(false);
     }
   };
 
-  const field = (key: string) => {
+  const leaveForCalendar = async () => {
+    if (await confirm({ title: page.leaveWarning, confirmLabel: page.leave, cancelLabel: page.stay, tone: "default" })) router.push(calendar);
+  };
+
+  const renderKey = (key: string) => {
     const label = fieldLabels[key];
+    const error = fieldErrors[key] ?? null;
+    const value = valueOf(key);
     if (key in SELECTS) {
       const options = SELECTS[key as keyof typeof SELECTS] as readonly string[];
-      return <label className={styles.field} key={key}>{label}<select value={values[key as keyof Answers] ?? ""} onChange={(event) => set(key, event.target.value)}><option value="">{page.options.bool.unset}</option>{options.map((option) => <option key={option} value={option}>{optionLabels[key][option]}</option>)}</select></label>;
+      return (
+        <Field key={key} label={label} error={error}>
+          {(control) => (
+            <Select {...control} value={value} onChange={(event) => set(key, event.target.value)}>
+              {!storedOf(key) && <option value="">{page.options.bool.unset}</option>}
+              {options.map((option) => <option key={option} value={option}>{optionLabels[key][option]}</option>)}
+            </Select>
+          )}
+        </Field>
+      );
     }
     if ((BOOLEAN_ANSWERS as readonly string[]).includes(key)) {
-      return <label className={styles.field} key={key}>{label}<select value={values[key as keyof Answers] ?? ""} onChange={(event) => set(key, event.target.value)}><option value="">{page.options.bool.unset}</option><option value="true">{page.options.bool.true}</option><option value="false">{page.options.bool.false}</option></select></label>;
-    }
-    if ((DATES as readonly string[]).includes(key)) return <label className={styles.field} key={key}>{label}<input type="date" value={values[key as keyof Answers] ?? ""} onChange={(event) => set(key, event.target.value)} /></label>;
-    if (key === "takings_methods") {
-      const chosen = new Set((values.takings_methods ?? "").split(",").filter(Boolean));
       return (
-        <fieldset className={styles.field} key={key}><legend>{label}</legend>
-          <span className={styles.methods}>{TAKINGS_METHODS.map((method) => (
-            <label key={method}><input type="checkbox" checked={chosen.has(method)} onChange={(event) => { const next = new Set(chosen); if (event.target.checked) next.add(method); else next.delete(method); set(key, [...next].join(",")); }} /> {method.replace(/_/g, " ")}</label>
-          ))}</span>
+        <Field key={key} label={label} error={error}>
+          {(control) => (
+            <Select {...control} value={value} onChange={(event) => set(key, event.target.value)}>
+              {!storedOf(key) && <option value="">{page.options.bool.unset}</option>}
+              <option value="true">{page.options.bool.true}</option>
+              <option value="false">{page.options.bool.false}</option>
+            </Select>
+          )}
+        </Field>
+      );
+    }
+    if ((DATES as readonly string[]).includes(key)) {
+      return <Field key={key} label={label} error={error}>{(control) => <TextInput {...control} type="date" value={value} onChange={(event) => set(key, event.target.value)} />}</Field>;
+    }
+    if (key === "takings_methods") {
+      const chosen = new Set(value.split(",").filter(Boolean));
+      return (
+        <fieldset className={`${home.plainFieldset} ${home.spanBoth}`} key={key}>
+          <legend className={home.subLegend}>{label}</legend>
+          <div className={home.checkRow}>
+            {TAKINGS_METHODS.map((method, index) => (
+              <label className="lh-choice" key={method}>
+                <input
+                  type="checkbox"
+                  checked={chosen.has(method)}
+                  aria-invalid={index === 0 && error ? true : undefined}
+                  aria-describedby={index === 0 && error ? "takings-error" : undefined}
+                  onChange={(event) => {
+                    const next = new Set(chosen);
+                    if (event.target.checked) next.add(method); else next.delete(method);
+                    set(key, [...next].join(","));
+                  }}
+                />
+                <span>{labelFrom(optionLabels.takings_methods, method, method)}</span>
+              </label>
+            ))}
+          </div>
+          {error && <p className="lh-field-error" id="takings-error" role="alert"><span>{error}</span></p>}
         </fieldset>
       );
     }
-    if ((TEXTS as readonly string[]).includes(key)) return <label className={styles.field} key={key}>{label}<input type="text" inputMode={key === "trading_name" ? "text" : "numeric"} maxLength={200} value={values[key as keyof Answers] ?? ""} onChange={(event) => set(key, event.target.value)} /></label>;
+    if (key === "trading_name") {
+      return <Field key={key} label={label} error={error}>{(control) => <TextInput {...control} maxLength={200} value={value} onChange={(event) => set(key, event.target.value)} />}</Field>;
+    }
+    if (key === "retail_turnover_pence") {
+      return <Field key={key} label={label} error={error}>{(control) => <AmountInput {...control} value={value} onValueChange={(text) => set(key, text)} />}</Field>;
+    }
+    if (key === "reminder_lead_days") {
+      return (
+        <Field key={key} label={label} hint={page.reminderHint} error={error}>
+          {(control) => <TextInput {...control} inputMode="text" pattern="[0-9, ]*" value={value} onChange={(event) => set(key, event.target.value)} />}
+        </Field>
+      );
+    }
     return null;
   };
 
-  const reason = view?.unsupportedReasonCode ? (copy.unsupported as Record<string, string>)[view.unsupportedReasonCode] : null;
+  const yearEndFields = (
+    <fieldset className={`${home.plainFieldset} ${home.spanBoth}`}>
+      <legend className={home.subLegend}>{page.fields.yearEnd}</legend>
+      <div className={home.yearEnd}>
+        <Field label={page.month}>
+          {(control) => (
+            <Select {...control} value={yearEnd.month} onChange={(event) => {
+              touch();
+              const month = event.target.value;
+              setYearEnd((current) => ({ month, day: String(Math.min(Number(current.day), daysInMonth(Number(month)))) }));
+              setFieldErrors((current) => { const next = { ...current }; delete next.yearEndDay; return next; });
+            }}>
+              {monthNames.map((name, index) => <option key={name} value={String(index + 1)}>{name}</option>)}
+            </Select>
+          )}
+        </Field>
+        <Field label={page.day} error={fieldErrors.yearEndDay ?? null}>
+          {(control) => (
+            <Select {...control} value={yearEnd.day} onChange={(event) => { touch(); setYearEnd((current) => ({ ...current, day: event.target.value })); setFieldErrors((current) => { const next = { ...current }; delete next.yearEndDay; return next; }); }}>
+              {Array.from({ length: daysInMonth(Number(yearEnd.month)) }, (_, index) => <option key={index + 1} value={String(index + 1)}>{index + 1}</option>)}
+            </Select>
+          )}
+        </Field>
+      </div>
+    </fieldset>
+  );
+
+  const identifierFields = IDENTIFIER_KINDS.map((kind) => {
+    const stored = view?.identifiers[kind] ?? null;
+    const label = identifierLabels[kind];
+    const removing = identifiers[kind] === REMOVE_MARKER;
+    return (
+      <div className={home.identifier} key={kind}>
+        <Field label={label} hint={stored ? fill(page.identifierStored, { masked: stored }) : page.identifierNone}>
+          {(control) => (
+            <TextInput {...control} autoComplete="off" maxLength={100} value={removing ? "" : identifiers[kind] ?? ""} disabled={removing} onChange={(event) => { touch(); setIdentifiers({ ...identifiers, [kind]: event.target.value }); }} />
+          )}
+        </Field>
+        {stored && (
+          <div>
+            <Button variant="secondary" onClick={() => { touch(); setIdentifiers({ ...identifiers, [kind]: removing ? "" : REMOVE_MARKER }); }}>
+              {removing ? page.identifierKeep : page.identifierClear}<span className="sr-only">: {label}</span>
+            </Button>
+          </div>
+        )}
+        {removing && <Notice tone="warning">{page.identifierWillRemove}</Notice>}
+      </div>
+    );
+  });
+
+  const unsupported = view?.profile.code === "unsupported";
+  const reason = view?.unsupportedReasonCode ? labelFrom(copy.unsupported as Record<string, string>, view.unsupportedReasonCode, "") : "";
+  const showCompany = view !== null && (valueOf("legal_form") === "company" || COMPANY_KEYS.some((key) => storedOf(key) !== ""));
+  const identifiersAnswered = IDENTIFIER_KINDS.filter((kind) => (view?.identifiers[kind] ?? "") !== "" || (identifiers[kind] ?? "") !== "").length;
+
+  const disclosure = (id: SectionId, answered: number, total: number, children: ReactNode) => (
+    <details className="lh-disclosure" key={id} open={opened[id] ?? false} onToggle={(event) => { const open = event.currentTarget.open; setOpened((current) => (current[id] === open ? current : { ...current, [id]: open })); }}>
+      <summary>{fill(page.answeredCount, { section: (page.sections as Record<string, string>)[id], answered, total })}</summary>
+      <fieldset className={home.plainFieldset}>
+        <legend className="sr-only">{(page.sections as Record<string, string>)[id]}</legend>
+        <div className={home.fieldGrid}>{children}</div>
+      </fieldset>
+    </details>
+  );
 
   return (
-    <main className="operational-page settings-page">
-      <div className="page-shell settings-shell">
-        <section className="page-card" aria-labelledby="profile-title">
-          <p className="page-eyebrow">{page.eyebrow}</p>
-          <h1 className="page-title" id="profile-title">{page.title}</h1>
-          <p className="money-hint">{page.intro}</p>
-          {state === "loading" && <p role="status">{page.loading}</p>}
-          {state === "error" && <p role="alert">{page.loadError}</p>}
-          {state === "forbidden" && <p role="alert">{page.forbidden}</p>}
-          {state === "ready" && view && (
-            <>
-              <div className={`${styles.result} ${view.profile.code === "unsupported" ? styles.resultBad : ""}`} role="status">
-                <strong>{page.profileCode}: {(page.codes as Record<string, string>)[view.profile.code]}</strong>
-                {view.profile.code === "unsupported" ? <><span>{page.unsupportedTitle}</span><span>{reason}</span><span>{page.unsupportedHelp}</span></> : <span>{page.supported}</span>}
-              </div>
-              <form className={styles.form} onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-                <label className={styles.field}>{page.effectiveFrom}<input type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} required /></label>
-                {SECTIONS.map((section) => (
-                  <fieldset className={styles.section} key={section.id}>
-                    <legend>{(page.sections as Record<string, string>)[section.id]}</legend>
-                    <div className={styles.grid}>
-                      {section.id === "business" && (
-                        <div className={styles.field}><span>{page.fields.yearEnd}</span>
-                          <span className={styles.methods}>
-                            <label>{page.month} <input type="number" min={1} max={12} value={yearEnd.month} onChange={(event) => setYearEnd({ ...yearEnd, month: event.target.value })} /></label>
-                            <label>{page.day} <input type="number" min={1} max={31} value={yearEnd.day} onChange={(event) => setYearEnd({ ...yearEnd, day: event.target.value })} /></label>
-                          </span>
-                        </div>
-                      )}
-                      {section.keys.map(field)}
-                    </div>
-                  </fieldset>
-                ))}
-                <fieldset className={styles.section}>
-                  <legend>{page.sections.identifiers}</legend>
-                  <p className={styles.help}>{page.identifierHelp}</p>
-                  <div className={styles.grid}>
-                    {IDENTIFIER_KINDS.map((kind) => (
-                      <label className={styles.field} key={kind}>{(page.identifierLabels as Record<string, string>)[kind]}
-                        <input type="text" autoComplete="off" maxLength={100} placeholder={view.identifiers[kind] ?? ""} value={identifiers[kind] === "\u0000" ? "" : identifiers[kind] ?? ""} disabled={identifiers[kind] === "\u0000"} onChange={(event) => setIdentifiers({ ...identifiers, [kind]: event.target.value })} />
-                        {view.identifiers[kind] && <button type="button" onClick={() => setIdentifiers({ ...identifiers, [kind]: identifiers[kind] === "\u0000" ? "" : "\u0000" })}>{page.identifierClear}</button>}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                <div className={styles.actions}>
-                  <button type="submit">{page.save}</button>
-                  {message && <span role="status">{message}</span>}
-                  <Link className="money-link" href={hrefFor(`/business/${businessId}/calendar`)}>{copy.calendar.title}</Link>
+    <div className={home.page}>
+      <PageHeader title={page.title} description={page.intro} />
+      {state === "loading" && <LoadingState label={page.loading} />}
+      {state === "error" && <ErrorState title={common.loadErrorTitle} body={common.loadErrorBody} retry={{ label: common.retry, onClick: () => { setState("loading"); void load(); } }} />}
+      {state === "forbidden" && <EmptyState title={common.forbiddenTitle} body={common.forbiddenBody} action={<ButtonLink href={dashboard}>{common.toHome}</ButtonLink>} />}
+      {state === "ready" && view && (
+        <>
+          <div className={home.resultNotice} ref={resultRef} tabIndex={-1}>
+            <Notice tone={unsupported ? "error" : "success"} title={`${page.profileCode}: ${labelFrom(page.codes as Record<string, string>, view.profile.code, page.codes.unsupported)}`}>
+              {unsupported
+                ? <><p className={home.text}>{page.unsupportedTitle}</p>{reason && <p className={home.text}>{reason}</p>}<p className={home.text}>{page.unsupportedHelp}</p></>
+                : <p className={home.text}>{page.supported}</p>}
+            </Notice>
+          </div>
+          <form className={home.form} ref={formRef} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            {CARD_SECTIONS.map((section) => (
+              <fieldset className={`lh-card ${home.fieldset}`} key={section.id}>
+                <legend className={home.legend}>{(page.sections as Record<string, string>)[section.id]}</legend>
+                <div className={home.fieldGrid}>
+                  {section.id === "business" && yearEndFields}
+                  {section.keys.map(renderKey)}
                 </div>
-              </form>
-            </>
-          )}
-        </section>
-      </div>
-    </main>
+              </fieldset>
+            ))}
+            <div className="lh-card">
+              {DISCLOSURE_SECTIONS.filter((section) => section.id !== "company" || showCompany).map((section) => disclosure(
+                section.id,
+                section.keys.filter((key) => valueOf(key) !== "").length,
+                section.keys.length,
+                section.keys.map(renderKey),
+              ))}
+              {disclosure("identifiers", identifiersAnswered, IDENTIFIER_KINDS.length, <>
+                <p className={`${home.muted} ${home.spanBoth}`}>{page.identifierHelp}</p>
+                {identifierFields}
+              </>)}
+            </div>
+            <div className={`lh-card ${home.saveBlock}`}>
+              <div className={home.dateField}>
+                <Field label={page.effectiveFrom} hint={page.effectiveFromHint} error={fieldErrors.effectiveFrom ?? null}>
+                  {(control) => <TextInput {...control} type="date" required value={effectiveFrom} onChange={(event) => { touch(); setEffectiveFrom(event.target.value); setFieldErrors((current) => { const next = { ...current }; delete next.effectiveFrom; return next; }); }} />}
+                </Field>
+              </div>
+              {notice && <Notice tone={notice.tone} title={notice.title}>{notice.text ?? null}</Notice>}
+              <div className="lh-actions">
+                <Button type="submit" variant="primary" busy={saving} busyLabel={page.saving}>{page.save}</Button>
+                {dirty
+                  ? <Button variant="quiet" onClick={() => void leaveForCalendar()}>{copy.calendar.title}</Button>
+                  : <ButtonLink href={calendar} variant="quiet">{copy.calendar.title}</ButtonLink>}
+              </div>
+            </div>
+          </form>
+        </>
+      )}
+    </div>
   );
 }

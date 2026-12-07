@@ -115,3 +115,6 @@
   .spanBoth { grid-column: 1 / -1; }
   .dateField { max-width: 14rem; }
 }
+
+/* Profile: a fieldset that is only a group (no card), so the browser's own border and padding go. */
+.plainFieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
