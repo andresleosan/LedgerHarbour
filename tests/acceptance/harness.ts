@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 /**
  * The acceptance harness (Task 12). It drives the REAL route handlers of `src/app/api` against either persistence mode:
  * the in-memory context or a PostgreSQL context on PGlite. It does not swap the ledger, the registry or the close checks.
