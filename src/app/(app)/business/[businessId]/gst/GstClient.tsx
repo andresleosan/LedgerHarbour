@@ -264,7 +264,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   };
 
   const renderBoxes = (current: GstReturnView) => {
-    const entries = (number: number) => {
+    const entries = (number: (typeof BOXES)[number]) => {
       if (number === 3) return copy.boxes.derived3;
       if (number === 8) return copy.boxes.derived8;
       const count = current.return.lines[number]?.length ?? 0;

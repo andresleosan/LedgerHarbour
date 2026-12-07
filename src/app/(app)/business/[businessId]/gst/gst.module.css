@@ -23,7 +23,6 @@
 .warnings { margin: 0; padding-left: var(--lh-space-5); }
 
 .figure { display: grid; justify-items: end; }
-.derived { color: var(--lh-ink-muted); }
 
 .correction { display: grid; gap: var(--lh-space-1); }
 .correction p { margin: 0; }
