@@ -80,6 +80,13 @@ async function expectNoOverflow(page: Page, width: number) {
 
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(900_000);
+  // The first sign-in compiles the login route on a cold dev server and can take longer than the 15 s of signIn.
+  const warm = await browser.newPage();
+  await warm.goto("/login", { timeout: 180_000 });
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try { await signIn(warm, `gst-warm-${attempt}@example.com`); break; } catch (error) { if (attempt === 2) throw error; }
+  }
+  await warm.close();
   ids = await seed(browser, states, `gst${Date.now().toString(36).slice(-5)}`);
   // A viewer of the seeded business, who accepts the invitation.
   const owner = await open(browser, states.owner, VIEWPORTS["1280"]);
