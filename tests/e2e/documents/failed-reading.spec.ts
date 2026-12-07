@@ -4,6 +4,7 @@ import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { relayFetches } from "./relay-fetch";
 import { signIn } from "../helpers/session";
+import { expectToast } from "../helpers/ui-gates";
 
 test.describe.configure({ mode: "serial" });
 
@@ -36,7 +37,7 @@ test("reads a document again after its first reading failed", async ({ page, bro
   const file = pdf("fail-reading-once-invoice.pdf", "failed-reading-once");
   await page.goto(`/business/${businessId}/upload?locale=en`);
   await filesInput(page).setInputFiles(file);
-  await expect(queueRow(page, file.name).getByRole("status")).toContainText("The document could not be processed with OCR.", ocrCompile);
+  await expect(queueRow(page, file.name).getByRole("alert")).toContainText("We could not read this file.", ocrCompile);
   expect(relayed.map(({ status }) => status)).toEqual([201, 502]);
 
   await page.goto(`/business/${businessId}/documents?locale=en`);
@@ -61,7 +62,7 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   const file = pdf("fail-reading-invoice.pdf", "failed-reading-always");
   await page.goto(`/business/${businessId}/upload?locale=en`);
   await filesInput(page).setInputFiles(file);
-  await expect(queueRow(page, file.name).getByRole("status")).toContainText("The document could not be processed with OCR.", ocrCompile);
+  await expect(queueRow(page, file.name).getByRole("alert")).toContainText("We could not read this file.", ocrCompile);
 
   // The upload used the first of three attempts; "Read again" uses the other two.
   await page.goto(`/business/${businessId}/documents?locale=en`);
@@ -70,18 +71,18 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   const readAgain = failed.getByRole("button", { name: "Read again" });
   await readAgain.click();
-  await expect(failed.getByRole("status")).toContainText("It still could not be read. Try again or fill it in by hand.", ocrCompile);
+  await expect(failed.getByRole("alert")).toContainText("It still could not be read. Try again or fill it in by hand.", ocrCompile);
   await expect(readAgain).toBeEnabled();
   await readAgain.click();
   await expect(readAgain).toHaveCount(0);
   await expect(failed).toContainText("No reading attempts left. Fill it in by hand.");
-  await expect(failed.getByRole("button", { name: "Fill in by hand" })).toHaveClass(/primary-button/);
+  await expect(failed.getByRole("button", { name: "Fill in by hand" })).toHaveClass(/lh-button-secondary/);
   expect(relayed.map(({ status }) => status)).toEqual([201, 502, 502, 502]);
 
   // Uploading the same file again is not a duplicate: the failed document gets a fresh reading.
   await page.goto(`/business/${businessId}/upload?locale=en`);
   await filesInput(page).setInputFiles(file);
-  await expect(queueRow(page, file.name).getByRole("status")).toContainText("The document could not be processed with OCR.", ocrCompile);
+  await expect(queueRow(page, file.name).getByRole("alert")).toContainText("We could not read this file.", ocrCompile);
   expect(relayed.slice(-2).map(({ status }) => status)).toEqual([201, 502]);
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -105,8 +106,8 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   await page.getByLabel(/supplier/i).fill("Hand Filled Supplier");
   await page.getByLabel(/invoice number/i).fill("HAND-001");
   await page.getByRole("button", { name: "Save correction" }).click();
-  await expect(page.getByRole("status")).toContainText("Correction saved.");
-  await expect(page.locator(".page-error")).toHaveCount(0);
+  await expectToast(page, "Correction saved.");
+  await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
   await page.reload();
   await expect(page.getByLabel(/supplier/i)).toHaveValue("Hand Filled Supplier");
 

@@ -40,7 +40,7 @@ test("verifies the local MVP critical path and cross-tenant access block", async
   await expect(processResponse.json()).resolves.toMatchObject({ job: { documentId, status: "completed" } });
   await expect(owner.getByRole("listitem").filter({ hasText: "task11-invoice.pdf" }).getByRole("status")).toContainText("Ready for review");
   // The success link opens the review of the invoice just read.
-  const reviewLink = owner.getByRole("link", { name: "Review invoices" });
+  const reviewLink = owner.getByRole("link", { name: "Review this invoice" });
   await expect(reviewLink).toHaveCount(1);
   const reviewHref = await reviewLink.getAttribute("href");
   expect(reviewHref).toMatch(new RegExp(`/business/${businessId}/invoices/[^?]+\\?locale=en`));
@@ -109,7 +109,7 @@ test("verifies the local MVP critical path and cross-tenant access block", async
   await expect(owner.getByRole("link", { name: "Español" })).toBeVisible();
 
   await owner.goto(`/business/${businessId}/upload?locale=es`);
-  await expect(owner.getByRole("heading", { name: "Sube un documento de factura" })).toBeVisible();
+  await expect(owner.getByRole("heading", { name: "Cargar un documento" })).toBeVisible();
   await owner.getByRole("link", { name: "English" }).focus();
   await expect(owner.getByRole("link", { name: "English" })).toBeFocused();
   await expect(owner.getByRole("link", { name: "English" })).toHaveCSS("outline-style", "solid");

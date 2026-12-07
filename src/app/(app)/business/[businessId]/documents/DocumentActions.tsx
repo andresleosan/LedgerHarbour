@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import type { messages } from "@/i18n/config";
+import { Button, ButtonLink, Notice } from "@/ui/primitives";
 
 type Copy = typeof messages.en.documentList;
 
@@ -61,15 +61,18 @@ export default function DocumentActions({ businessId, documentId, fileName, invo
     router.refresh();
   };
 
+  const showRead = failed && canRetry;
+  const showManual = failed && !invoiceId;
+  if (!showRead && !showManual && !invoiceId) return null;
+
   return (
-    <div className="document-actions-block">
-      <div className="document-actions" role="group" aria-label={copy.actionsLabel.replace("{name}", fileName)}>
-        {failed && canRetry && <button className="primary-button" type="button" disabled={pending !== null} onClick={readAgain}>{pending === "retry" ? copy.reading : copy.readAgain}</button>}
-        {failed && !invoiceId && <button className={canRetry ? "tertiary-button" : "primary-button"} type="button" disabled={pending !== null} onClick={fillByHand}>{pending === "manual" ? copy.creating : copy.fillByHand}</button>}
-        {invoiceId && <Link className="tertiary-button" href={`/business/${businessId}/invoices/${invoiceId}?locale=${locale}`}>{copy.openReview}</Link>}
-        <a className="tertiary-button" href={`/api/documents/${documentId}/download`} aria-label={copy.downloadLabel.replace("{name}", fileName)}>{copy.download}</a>
+    <div>
+      <div className="lh-row-actions" role="group" aria-label={copy.actionsLabel.replace("{name}", fileName)}>
+        {showRead && <Button variant="secondary" disabled={pending !== null} busy={pending === "retry"} busyLabel={copy.reading} onClick={readAgain}>{copy.readAgain}</Button>}
+        {showManual && <Button variant="secondary" disabled={pending !== null} busy={pending === "manual"} busyLabel={copy.creating} onClick={fillByHand}>{copy.fillByHand}</Button>}
+        {invoiceId && <ButtonLink variant="secondary" href={`/business/${businessId}/invoices/${invoiceId}?locale=${locale}`}>{copy.openReview}</ButtonLink>}
       </div>
-      {message && <p className="page-error" role="status">{message}</p>}
+      {message && <Notice tone="error">{message}</Notice>}
     </div>
   );
 }

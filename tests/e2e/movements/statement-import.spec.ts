@@ -5,6 +5,7 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
+import { expectToast } from "../helpers/ui-gates";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the import page and the statement routes on first use.
@@ -28,7 +29,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 // A synthetic statement: invented payees and amounts, day-first dates as UK banks write them.
 const statementFile = (lines: string[]) => ({ name: "statement.csv", mimeType: "text/csv", buffer: Buffer.from(["Date,Description,Amount", ...lines].join("\r\n"), "utf8") });
 
-test("owner imports a bank statement, skips what is already recorded and codes its lines", async ({ page, browserWithDiagnostics: browser }) => {
+test("owner imports a bank statement, skips what is already recorded and gives its lines a category", async ({ page, browserWithDiagnostics: browser }) => {
   test.setTimeout(600_000);
   const suffix = Date.now().toString();
   const year = new Date().getFullYear();
@@ -52,8 +53,8 @@ test("owner imports a bank statement, skips what is already recorded and codes i
   await expect(link).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`, firstCompile);
   await page.goto(`/business/${businessId}/movements/import?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Import bank statement" })).toBeVisible();
-  const tray = page.getByRole("region", { name: "Waiting for a code" });
-  await expect(tray).toContainText("Every statement line has a code.", firstCompile);
+  const tray = page.getByRole("region", { name: "3. Give each line a category" });
+  await expect(tray).toContainText("Every statement line has a category.", firstCompile);
   const step1 = page.getByRole("region", { name: "1. Account and file" });
   await expect(step1).toContainText("Download the statement as CSV from your bank's website");
   await expect(step1.getByLabel("Account", { exact: true })).toHaveValue(bank.id);
@@ -68,6 +69,9 @@ test("owner imports a bank statement, skips what is already recorded and codes i
     `16/03/${year},"Customer, refund",25.00`,
   ]);
   await page.locator("#statement-file").setInputFiles(statement);
+  // The first preview of a file takes the keyboard to step 2, and region 1 holds the one status.
+  await expect(page.getByRole("heading", { name: "2. Check what we understood" })).toBeFocused(firstCompile);
+  await expect(step1.getByRole("status")).toHaveText("Ready. Check the columns below.");
   const preview = page.getByRole("region", { name: "2. Check what we understood" });
   await expect(preview).toContainText("4 new lines to import", firstCompile);
   await expect(preview).toContainText("1 already recorded from invoices or by hand");
@@ -84,16 +88,16 @@ test("owner imports a bank statement, skips what is already recorded and codes i
   await expect(step1.getByRole("status")).toContainText("4 lines imported.");
   await expect(preview).toHaveCount(0);
 
-  // The tray: four lines waiting; code one.
+  // The tray: four lines waiting; give one a category.
   const trayRows = tray.getByRole("listitem");
   await expect(trayRows).toHaveCount(4);
   await expect(trayRows.filter({ hasText: "Customer, refund" })).toContainText("+£25.00 in");
   const coffee = trayRows.filter({ hasText: "Coffee Co" });
-  expect(await coffee.getByLabel("Code", { exact: true }).locator("optgroup").evaluateAll((groups) => groups.length)).toBeGreaterThan(1);
-  await coffee.getByLabel("Code", { exact: true }).selectOption({ label: "Premises" });
+  expect(await coffee.getByLabel("Category", { exact: true }).locator("optgroup").evaluateAll((groups) => groups.length)).toBeGreaterThan(1);
+  await coffee.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
   await coffee.getByRole("button", { name: /^Save/ }).click();
-  await expect(tray.getByRole("status")).toContainText("Code saved.", firstCompile);
-  await expect(trayRows).toHaveCount(3);
+  await expect(trayRows).toHaveCount(3, firstCompile);
+  await expectToast(page, "Category saved.");
   await expect(trayRows.filter({ hasText: "Coffee Co" })).toHaveCount(0);
 
   // The same file again imports nothing.
@@ -117,7 +121,7 @@ test("owner imports a bank statement, skips what is already recorded and codes i
 
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
   await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible();
-  const bandeja = page.getByRole("region", { name: "Esperando un código" });
+  const bandeja = page.getByRole("region", { name: "3. Pon una categoría a cada línea" });
   await expect(bandeja.getByRole("listitem")).toHaveCount(3, firstCompile);
   await expect(bandeja.getByRole("listitem").filter({ hasText: "Bank fee" })).toContainText("sale");
   await expect(page.getByRole("region", { name: "1. Cuenta y archivo" }).getByRole("button", { name: "Elegir archivo CSV" })).toBeVisible();

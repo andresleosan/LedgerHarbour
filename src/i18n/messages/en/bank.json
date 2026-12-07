@@ -11,7 +11,10 @@
     "retry": "Try again",
     "saveError": "We could not save this. Please try again.",
     "noBankAccounts": "You have no bank account yet. Add one in your settings, then import a statement.",
-    "settingsLink": "Go to your accounts"
+    "settingsLink": "Go to your accounts",
+    "loadErrorTitle": "This did not load",
+    "noBankAccountsTitle": "No bank account yet",
+    "readOnly": "You can look at this page, but you cannot change anything on it."
   },
   "errors": {
     "PERIOD_NOT_FOUND": "We could not find that statement.",
@@ -64,7 +67,9 @@
     "saveBalances": "Save balances",
     "balanceInvalid": "Type each balance in pounds, like 1250.40.",
     "balancesSaved": "Balances saved.",
-    "markedChecked": "Marked as checked."
+    "markedChecked": "Marked as checked.",
+    "signCredit": "In credit",
+    "signOverdrawn": "Overdrawn"
   },
   "gaps": {
     "title": "Dates with no statement",
@@ -88,7 +93,9 @@
     "countedIs": "You counted {amount}.",
     "match": "Your count matches your records.",
     "over": "You have {amount} more than your records show.",
-    "under": "You have {amount} less than your records show."
+    "under": "You have {amount} less than your records show.",
+    "countedInvalid": "Type the cash you counted in pounds, like 85.50.",
+    "dateInvalid": "Pick the date of the count."
   },
   "loans": {
     "title": "Loans",
@@ -106,7 +113,7 @@
     "added": "Loan added.",
     "invalid": "Fill in who lent the money, the amount in pounds, and the date.",
     "repayTitle": "Record a loan repayment",
-    "repayHelp": "Split a payment from your bank statement into the part that pays back the loan and the part that is interest. The two parts must add up to the amount of the statement line.",
+    "repayHelp": "Split a payment to the lender into the part that pays back the loan and the part that is interest.",
     "line": "Statement line ID",
     "lineHelp": "Copy it from the line in your imported statement.",
     "loan": "Loan",
@@ -115,7 +122,32 @@
     "interest": "Part that is interest (£)",
     "record": "Record repayment",
     "recorded": "Repayment recorded.",
-    "repayInvalid": "Fill in the line ID, choose the loan, and type both parts in pounds (use 0 if there is no interest)."
+    "repayInvalid": "Fill in the line ID, choose the loan, and type both parts in pounds (use 0 if there is no interest).",
+    "count": "{n} still owed",
+    "countNone": "none yet",
+    "addFirst": "Add a loan first. Then you can record its repayments here.",
+    "lenderInvalid": "Say who lent the money.",
+    "amountInvalid": "Type the amount in pounds, above zero.",
+    "dateInvalid": "Pick the date you received it.",
+    "loanOption": "{lender}, still owed {amount}",
+    "payment": "Payment on your bank statement",
+    "paymentHint": "Pick the payment that went to the lender.",
+    "choosePayment": "Choose a payment",
+    "groupWaiting": "From your statements",
+    "groupRepayment": "Already recorded as a repayment",
+    "groupCoded": "Already has a category",
+    "paymentIs": "This payment was {amount}. The two parts must add up to it.",
+    "leftToSplit": "Left to split: {amount}",
+    "loanRequired": "Choose the loan.",
+    "paymentRequired": "Choose the payment.",
+    "partInvalid": "Type the amount in pounds. Use 0 if there is no interest.",
+    "partsMismatch": "The two parts must add up to {amount}.",
+    "capitalTooMuch": "This loan only has {amount} left to pay back.",
+    "noPayments": "No payments going out were found in your imported statements. Import the statement that shows the repayment first.",
+    "noPaymentsAction": "Import a bank statement",
+    "confirmTitle": "Record this payment as a loan repayment?",
+    "confirmBody": "It has a category now. The category is removed and the payment counts as a repayment of {lender}.",
+    "confirmAction": "Record repayment"
   },
   "rules": {
     "title": "Rules for bank lines",
@@ -136,7 +168,9 @@
     "turnedOff": "Rule switched off.",
     "previousTitle": "Lines this rule filled in before",
     "previousHelp": "These lines keep the category the rule gave them. Look them over if you do not want that.",
-    "previousNone": "This rule has not filled in any lines."
+    "previousNone": "This rule has not filled in any lines.",
+    "count": "{on} on, {off} off",
+    "countNone": "none yet"
   },
   "owner": {
     "title": "Money you put in or took out",
@@ -146,7 +180,8 @@
     "invalidRange": "Pick two dates, with the end on or after the start.",
     "empty": "Nothing between those dates.",
     "owner_put_in": "You put money in",
-    "owner_took_out": "You took money out"
+    "owner_took_out": "You took money out",
+    "show": "Show"
   },
   "import": {
     "rejectedOne": "1 line is in a month that is already filed and was left out.",

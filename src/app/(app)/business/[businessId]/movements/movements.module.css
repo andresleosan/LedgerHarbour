@@ -1,0 +1,11 @@
+/* Layout only for the movements page (group C). Tokens only. */
+.kinds { display: grid; gap: var(--lh-space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.kinds legend { padding: 0; margin-bottom: var(--lh-space-1); font-weight: 600; }
+.focusTarget:focus { outline: none; }
+.listHead { display: grid; gap: var(--lh-space-3); }
+.moreRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-3); }
+.editForm { padding: var(--lh-space-3) 0; }
+.balanceList { display: grid; gap: var(--lh-space-2); margin: var(--lh-space-2) 0 0; }
+.balanceList > div { display: flex; justify-content: space-between; gap: var(--lh-space-3); }
+.balance .balanceList dt { font-weight: 400; color: var(--lh-ink-muted); }
+.balance .balanceList dd { margin: 0; font-weight: 600; }

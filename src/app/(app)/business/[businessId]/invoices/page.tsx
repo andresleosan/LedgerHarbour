@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { listInvoices, type InvoiceListItem } from "@/modules/invoices/invoice-review-service";
 import { messages, type SupportedLocale } from "@/i18n/config";
@@ -7,14 +5,31 @@ import type { BusinessId } from "@/modules/tenancy/types";
 import { getPersistenceContext } from "@/modules/persistence/repository-factory";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES } from "@/modules/tenancy/business-lifecycle-service";
 import { AUTHORIZATION_ERROR_CODES, AuthorizationError } from "@/modules/permissions/authorize";
+import { formatDate, formatMoney } from "@/ui/format";
+import { humanLabel } from "@/ui/labels/human-label";
+import { Badge, ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
+
+import styles from "../_money/money.module.css";
+import InvoiceFilters from "./InvoiceFilters";
 
 type Filter = "all" | "needs_review" | "approved" | "unpaid" | "failed";
+const FILTERS: Filter[] = ["all", "needs_review", "approved", "unpaid", "failed"];
+
+/** The total as written on the invoice: in pounds when it is a pounds invoice and the number is clean, otherwise as it was read. */
+function totalText(invoice: InvoiceListItem): string | null {
+  const total = invoice.total?.trim();
+  if (!total) return null;
+  const currency = invoice.currencyReference?.trim() ?? "";
+  const clean = total.replace(/,/g, "");
+  if ((currency === "" || currency.toUpperCase() === "GBP" || currency === "£") && /^-?\d+(\.\d{1,2})?$/.test(clean)) return formatMoney(Math.round(Number(clean) * 100));
+  return currency ? `${total} ${currency}` : total;
+}
 
 export default async function InvoicesPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ status?: string; locale?: string }> }) {
   const { businessId } = await params;
   const query = await searchParams;
   const locale: SupportedLocale = query?.locale === "es" ? "es" : "en";
-  const filter: Filter = query?.status === "needs_review" || query?.status === "approved" || query?.status === "unpaid" || query?.status === "failed" ? query.status : "all";
+  const requested: Filter | null = query?.status === "needs_review" || query?.status === "approved" || query?.status === "unpaid" || query?.status === "failed" ? query.status : query?.status ? "all" : null;
   const preservedQuery = new URLSearchParams({ locale });
   if (query?.status) preservedQuery.set("status", query.status);
   const copy = messages[locale].invoices;
@@ -38,24 +53,79 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
     }
   }
   const unpaid = (invoice: InvoiceListItem) => invoice.reviewState === "approved" && !invoice.voidedAt && invoice.paymentStatus === "unpaid";
-  const visible = filter === "all" ? invoices : invoices.filter((invoice) => filter === invoice.reviewState || (filter === "failed" && invoice.documentStatus === "failed") || (filter === "unpaid" && unpaid(invoice)));
-  const filters: Array<[Filter, string]> = [["all", copy.allInvoices], ["needs_review", copy.needsReview], ["approved", copy.approvedFilter], ["unpaid", copy.unpaidFilter], ["failed", copy.failed]];
+  const matches = (invoice: InvoiceListItem, filter: Filter) => filter === "all" || filter === invoice.reviewState || (filter === "failed" && invoice.documentStatus === "failed") || (filter === "unpaid" && unpaid(invoice));
+  // With no status in the address the list opens on what needs the owner's attention, if anything does.
+  const filter: Filter = requested ?? (invoices.some((invoice) => matches(invoice, "needs_review")) ? "needs_review" : "all");
+  const visible = invoices.filter((invoice) => matches(invoice, filter));
+  const chipTemplates: Record<Filter, string> = { all: copy.chipAll, needs_review: copy.chipNeedsReview, approved: copy.chipApproved, unpaid: copy.chipUnpaid, failed: copy.chipFailed };
+  const filterNames: Record<Filter, string> = { all: copy.allInvoices, needs_review: copy.needsReview, approved: copy.approvedFilter, unpaid: copy.unpaidFilter, failed: copy.failed };
+  const options = FILTERS.map((value) => ({
+    value,
+    // Counts are unknown when the list could not be loaded.
+    label: listError ? chipTemplates[value].replace(" ({n})", "") : chipTemplates[value].replace("{n}", String(invoices.filter((invoice) => matches(invoice, value)).length)),
+    href: `/business/${businessId}/invoices?locale=${locale}&status=${value}`,
+  }));
   // How an approved invoice was paid, or that it was voided; nothing for older approvals without an answer.
-  const paymentLabel = (invoice: InvoiceListItem) => invoice.reviewState !== "approved" ? null : invoice.voidedAt ? copy.stateVoided
-    : invoice.paymentStatus === "paid" ? copy.statePaid : invoice.paymentStatus === "unpaid" ? copy.stateUnpaid : invoice.paymentStatus === "paid_privately" ? copy.statePaidPrivately : null;
-  const statusLabel = (invoice: InvoiceListItem) => invoice.documentStatus === "failed" ? copy.failed : invoice.reviewState === "needs_review" ? copy.needsReview : invoice.reviewState === "approved" ? copy.approvedFilter : invoice.reviewState;
+  const payment = (invoice: InvoiceListItem): { tone: "warning" | "positive" | "neutral"; text: string } | null => invoice.reviewState !== "approved" ? null : invoice.voidedAt ? { tone: "neutral", text: copy.stateVoided }
+    : invoice.paymentStatus === "paid" ? { tone: "positive", text: copy.statePaid } : invoice.paymentStatus === "unpaid" ? { tone: "warning", text: copy.stateUnpaid } : invoice.paymentStatus === "paid_privately" ? { tone: "neutral", text: copy.statePaidPrivately } : null;
+  const status = (invoice: InvoiceListItem): { tone: "warning" | "positive" | "negative" | "neutral"; text: string } => invoice.documentStatus === "failed" ? { tone: "negative", text: copy.failed }
+    : invoice.reviewState === "needs_review" ? { tone: "warning", text: copy.needsReview } : invoice.reviewState === "approved" ? { tone: "positive", text: copy.approvedFilter } : { tone: "neutral", text: humanLabel("invoiceStatus", invoice.reviewState, locale) };
+  const rowTitle = (invoice: InvoiceListItem) => invoice.supplier ?? (invoice.invoiceNumber ? copy.rowTitleNumber.replace("{number}", invoice.invoiceNumber) : copy.rowTitleUnknown);
+  const rowMeta = (invoice: InvoiceListItem) => [totalText(invoice), invoice.invoiceDate ? formatDate(invoice.invoiceDate, locale) : null, invoice.supplier ? invoice.invoiceNumber : null].filter(Boolean).join(" · ");
+  const settingsQuery = `locale=${locale}`;
+  const setupLinks: Array<[string, string]> = [
+    [messages[locale].categories.title, "categories"],
+    [messages[locale].currencies.title, "currencies"],
+    [messages[locale].workbookSettings.title, "workbook"],
+    [messages[locale].moneySettings.title, "accounts"],
+  ];
+  const uploadHref = `/business/${businessId}/upload?${settingsQuery}`;
 
   return (
-    <main className="operational-page invoice-list-page">
-      <div className="page-shell invoice-shell">
-        <Link className="page-back" href={`/business/${businessId}/members?${preservedQuery.toString()}`}>LedgerHarbour / {copy.listTitle}</Link>
-        <section className="invoice-hero" aria-labelledby="invoice-list-title">
-          <div><p className="page-eyebrow">{copy.title}</p><h1 className="page-title" id="invoice-list-title">{copy.listTitle}</h1><p className="page-description">{copy.listDescription}</p></div>
-          <nav className="invoice-settings" aria-label={messages[locale].categories.eyebrow}><Link href={`/business/${businessId}/settings/categories?${preservedQuery.toString()}`}>{messages[locale].categories.title}</Link><Link href={`/business/${businessId}/settings/currencies?${preservedQuery.toString()}`}>{messages[locale].currencies.title}</Link><Link href={`/business/${businessId}/settings/workbook?${preservedQuery.toString()}`}>{messages[locale].workbookSettings.title}</Link><Link href={`/business/${businessId}/settings/accounts?${preservedQuery.toString()}`}>{messages[locale].moneySettings.title}</Link></nav>
+    <div className={styles.page}>
+      <PageHeader title={copy.listTitle} description={copy.listDescription} />
+      <InvoiceFilters label={copy.filterLabel} options={options} value={filter} />
+      {listError ? (
+        <Notice tone="error" action={<ButtonLink variant="secondary" href={`/business/${businessId}/invoices?${preservedQuery.toString()}`}>{copy.tryAgain}</ButtonLink>}>{copy.loadError}</Notice>
+      ) : visible.length === 0 ? (
+        filter === "all"
+          ? <EmptyState title={copy.emptyTitle} body={copy.emptyBody} action={<ButtonLink variant="primary" href={uploadHref}>{copy.uploadInvoice}</ButtonLink>} />
+          : <EmptyState title={copy.filterEmptyTitle} body={copy.filterEmptyBody.replace("{filter}", filterNames[filter])} action={<ButtonLink variant="secondary" href={`/business/${businessId}/invoices?locale=${locale}&status=all`}>{copy.showAll}</ButtonLink>} />
+      ) : (
+        <section className="lh-card" aria-label={copy.listTitle}>
+          <div className={styles.rows}>
+            {visible.map((invoice) => {
+              const state = status(invoice);
+              const paid = payment(invoice);
+              const meta = rowMeta(invoice);
+              return (
+                <article className={`${styles.row} ${styles.rowWide}`} key={invoice.id} data-testid="invoice-row">
+                  <div className={styles.stackTight}>
+                    <p className={styles.rowTitle}>{rowTitle(invoice)}</p>
+                    {meta ? <p className={styles.rowMeta}>{meta}</p> : null}
+                    <div className={styles.badges}>
+                      <Badge tone={state.tone}>{state.text}</Badge>
+                      {paid ? <span data-testid="invoice-payment"><Badge tone={paid.tone}>{paid.text}</Badge></span> : null}
+                    </div>
+                  </div>
+                  <div className="lh-row-actions">
+                    <ButtonLink variant="secondary" href={`/business/${businessId}/invoices/${invoice.id}?${preservedQuery.toString()}`}>{copy.openReview}<span className="sr-only"> {rowTitle(invoice)}</span></ButtonLink>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
         </section>
-        <div className="invoice-filters" role="group" aria-label={copy.listTitle}>{filters.map(([value, label]) => <form key={value} method="get"><input type="hidden" name="locale" value={locale} /><button className="filter-button" type="submit" name="status" value={value} aria-pressed={filter === value}>{label}</button></form>)}</div>
-        {listError ? <section className="page-card page-empty" role="alert"><strong>{copy.loadError}</strong></section> : visible.length === 0 ? <section className="page-card page-empty" aria-live="polite"><strong>{copy.empty}</strong><span>{filter === "all" ? copy.allInvoices : filters.find(([value]) => value === filter)?.[1]}</span></section> : <section className="invoice-list" aria-label={copy.listTitle}>{visible.map((invoice) => <article className="invoice-row" key={invoice.id}><div><strong>{invoice.supplier ?? invoice.invoiceNumber ?? invoice.id}</strong><p>{statusLabel(invoice)}{paymentLabel(invoice) && <> <span className="status-badge status-badge-neutral">{paymentLabel(invoice)}</span></>}</p></div><Link className="tertiary-button" href={`/business/${businessId}/invoices/${invoice.id}?${preservedQuery.toString()}`}>{copy.openReview}</Link></article>)}</section>}
-      </div>
-    </main>
+      )}
+      <section className="lh-card" aria-labelledby="invoice-setup-title">
+        <div className={styles.stackTight}>
+          <h2 className={styles.sectionTitle} id="invoice-setup-title">{copy.setupTitle}</h2>
+          <p className={styles.muted}>{copy.setupHelp}</p>
+          <div className="lh-row-actions">
+            {setupLinks.map(([name, slug]) => <ButtonLink key={slug} variant="quiet" href={`/business/${businessId}/settings/${slug}?${settingsQuery}`}>{name}</ButtonLink>)}
+          </div>
+        </div>
+      </section>
+    </div>
   );
 }

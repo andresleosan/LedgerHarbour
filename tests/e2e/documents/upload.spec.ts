@@ -91,7 +91,7 @@ test("shows invalid and oversized validation errors, including Spanish copy", as
   expect(JSON.parse(invalidResponse.body)).toMatchObject({ error: { code: "UNSUPPORTED_DOCUMENT_FORMAT" } });
   await stubUploadResponse(page, 400, "UNSUPPORTED_DOCUMENT_FORMAT");
   await filesInput(page).setInputFiles({ name: "bad.txt", mimeType: "text/plain", buffer: Buffer.from("not a document") });
-  await expect(queueRow(page, "bad.txt").getByRole("status")).toContainText("formato");
+  await expect(queueRow(page, "bad.txt").getByRole("alert")).toContainText("dañado");
   const oversizedResponse = await browserApiRequest(page, `/api/businesses/${businessId}/documents`, {
     method: "POST",
     multipart: { file: { name: "large.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 0x20) } },
@@ -101,8 +101,8 @@ test("shows invalid and oversized validation errors, including Spanish copy", as
   let oversizedSent = false;
   page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/documents")) oversizedSent = true; });
   await filesInput(page).setInputFiles({ name: "large.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 0x20) });
-  await expect(queueRow(page, "large.pdf").getByRole("status")).toContainText("10 MiB");
-  await expect(queueRow(page, "bad.txt").getByRole("status")).toContainText("formato");
+  await expect(queueRow(page, "large.pdf").getByRole("alert")).toContainText("10 MB");
+  await expect(queueRow(page, "bad.txt").getByRole("alert")).toContainText("dañado");
   expect(oversizedSent).toBe(false);
 });
 
@@ -150,7 +150,7 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
     for (const name of ["invoice.pdf", "receipt.png"]) {
       const row = queueRow(page, name);
       await expect(row.getByRole("status")).toContainText("Ready for review", ocrCompile);
-      await expect(row.getByRole("link", { name: "Review invoices" })).toHaveAttribute("href", new RegExp(`^/business/${businessId}/invoices/[^/?]+\\?locale=en$`));
+      await expect(row.getByRole("link", { name: "Review this invoice" })).toHaveAttribute("href", new RegExp(`^/business/${businessId}/invoices/[^/?]+\\?locale=en$`));
     }
     expect(processed).toHaveLength(2);
     await expect(queueRow(page, "invoice.pdf").getByText("PDF", { exact: true })).toBeVisible();
@@ -174,7 +174,11 @@ test("shows a duplicate file error while the other file in the selection succeed
   await expect(queueRow(page, "invoice.pdf").getByRole("status")).toContainText("Ready for review", ocrCompile);
 
   await filesInput(page).setInputFiles([{ ...validPdf, name: "invoice-again.pdf" }, validPng]);
-  await expect(queueRow(page, "invoice-again.pdf").getByRole("status")).toContainText("This document has already been uploaded.");
+  const again = queueRow(page, "invoice-again.pdf");
+  await expect(again.getByRole("alert")).toContainText("This document has already been uploaded.");
+  // A retry cannot succeed for a duplicate, so only Remove is offered.
+  await expect(again.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  await expect(again.getByRole("button", { name: "Remove" })).toBeVisible();
   expect(relayed.slice(0, 2).map(({ status }) => status)).toEqual([201, 409]);
   await expect(queueRow(page, "receipt.png").getByRole("status")).toContainText("Ready for review", ocrCompile);
   await expect(queueRow(page, "invoice.pdf").getByRole("status")).toContainText("Ready for review", ocrCompile);
@@ -220,6 +224,4 @@ test("keeps upload usable on mobile with keyboard focus and reduced motion", asy
   const reducedDuration = await filesButton.evaluate((element) => parseFloat(getComputedStyle(element).transitionDuration));
   expect(normalDuration).toBeGreaterThan(0.1);
   expect(reducedDuration).toBeLessThan(0.1);
-  const styles = (await page.locator("style").allTextContents()).join("\n");
-  expect(styles).toContain("prefers-reduced-motion");
 });

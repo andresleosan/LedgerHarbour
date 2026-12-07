@@ -1,0 +1,4 @@
+/* Layout only, tokens only. */
+.progress { width: 100%; height: var(--lh-space-2); }
+.itemBody { display: grid; gap: var(--lh-space-2); min-width: 0; }
+.limit { margin: var(--lh-space-3) 0 0; }

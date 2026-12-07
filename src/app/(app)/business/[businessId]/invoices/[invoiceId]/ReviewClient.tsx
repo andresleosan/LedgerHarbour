@@ -1,0 +1,410 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+
+import { messages } from "@/i18n/config";
+import type { AccountHeading } from "@/modules/accounting/heading-service";
+import { formatPence } from "@/modules/accounting/money";
+import { formatDate, formatMoney } from "@/ui/format";
+import { Badge, Button, ErrorState, LoadingState, Notice, PageHeader, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
+import { useUrlLocale } from "@/ui/useUrlLocale";
+
+import moneyStyles from "../../_money/money.module.css";
+import { CodingBlock } from "./CodingBlock";
+import { DocumentPreview } from "./DocumentPreview";
+import { PaymentStep } from "./PaymentStep";
+import { ReviewFields } from "./ReviewFields";
+import styles from "./review.module.css";
+import {
+  codingMessageFor, fill, gstExtras, gstMessageFor, ISO_DAY, invoiceDescription, messageForError, MIN_APPROVAL_CONFIDENCE, paymentMessageFor, penceOf, REQUIRED_FIELDS,
+  type ApprovalReason, type CodingLine, type FieldKey, type Invoice, type Kind, type MoneyAccount, type Payment, type PaymentChoice, type ReviewPayload,
+} from "./review-shared";
+
+type BusyAction = "save" | "payment" | "void" | null;
+type ApiError = { error?: { code?: string } };
+
+const DEFAULT_LINES: CodingLine[] = [{ headingId: "", amount: "" }];
+// An answer that says the viewer may look but not change: the page turns read-only instead of failing.
+const FORBIDDEN_CODES = ["BUSINESS_ACCESS_DENIED", "INSUFFICIENT_CAPABILITY"];
+
+export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: string; invoiceId: string; canEdit: boolean }) {
+  const { locale, hrefFor } = useUrlLocale();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const copy = messages[locale].invoices;
+  const gstCopy = messages[locale].purchases.gst;
+  const groupLabels = messages[locale].workbookSettings.groups;
+
+  const [payload, setPayload] = useState<ReviewPayload | null>(null);
+  const [values, setValues] = useState<Record<string, string>>({});
+  const [headings, setHeadings] = useState<AccountHeading[]>([]);
+  const [lines, setLines] = useState<CodingLine[]>(DEFAULT_LINES);
+  const [split, setSplit] = useState(false);
+  const [suggested, setSuggested] = useState(false);
+  const [kind, setKind] = useState<Kind>("invoice");
+  // What the page looked like after the load and after every successful save; "dirty" is a difference from it.
+  const [snapshot, setSnapshot] = useState("");
+  const [codingError, setCodingError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
+  const [invalidTick, setInvalidTick] = useState(0);
+  // The initial load keeps the error code, so its message follows a later language change.
+  const [loadErrorCode, setLoadErrorCode] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [busy, setBusy] = useState<BusyAction>(null);
+  const [forbidden, setForbidden] = useState(false);
+  const [accounts, setAccounts] = useState<MoneyAccount[]>([]);
+  const [hasOpenYear, setHasOpenYear] = useState(false);
+  // null: the payment step is closed; "approve" asks it before approving, "change" after approval.
+  const [paymentStep, setPaymentStep] = useState<"approve" | "change" | null>(null);
+  const [choice, setChoice] = useState<PaymentChoice>("");
+  const [accountId, setAccountId] = useState("");
+  const [paidOn, setPaidOn] = useState("");
+  const [amount, setAmount] = useState("");
+  const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [reasons, setReasons] = useState<ApprovalReason[]>([]);
+  const [reasonsVersion, setReasonsVersion] = useState(0);
+
+  const formRef = useRef<HTMLFormElement>(null);
+  const errorRef = useRef<HTMLDivElement>(null);
+  const focusAfterRender = useRef<string | null>(null);
+  const readOnly = !canEdit || forbidden;
+
+  useEffect(() => {
+    // A superseded load (strict-mode remount, new params, a retry) must not overwrite what the user has started editing.
+    let active = true;
+    void Promise.all([
+      fetch(`/api/invoices/${invoiceId}/review`),
+      fetch(`/api/businesses/${businessId}/headings`),
+      fetch(`/api/businesses/${businessId}/money-accounts`),
+      fetch(`/api/businesses/${businessId}/financial-years`),
+    ]).then(async ([response, headingsResponse, accountsResponse, yearsResponse]) => {
+      const next = await response.json() as ReviewPayload;
+      if (!active) return;
+      if (!response.ok) { setLoadErrorCode(next.error?.code ?? "REVIEW_FAILED"); return; }
+      if (!headingsResponse.ok) { setLoadErrorCode("REVIEW_FAILED"); return; }
+      const loadedHeadings = await headingsResponse.json() as AccountHeading[];
+      if (!active) return;
+      // Without accounts or an open year the business account option is offered disabled; the other two still work.
+      const loadedAccounts = accountsResponse.ok ? await accountsResponse.json() as MoneyAccount[] : [];
+      const loadedYears = yearsResponse.ok ? await yearsResponse.json() as { status: string }[] : [];
+      if (!active) return;
+      const loadedValues = Object.fromEntries((["supplier", "invoiceNumber", "invoiceDate", "dueDate", "subtotal", "taxAmount", "total", "currencyReference", "notes"] as const).map((field) => [field, next.invoice[field] ?? ""]));
+      const loadedKind = next.kind ?? "invoice";
+      let loadedLines = DEFAULT_LINES;
+      let loadedSplit = false;
+      let loadedSuggested = false;
+      if (next.coding.length > 0) {
+        loadedLines = next.coding;
+        loadedSplit = next.coding.length > 1;
+      } else if (next.suggestedHeadingId) {
+        loadedLines = [{ headingId: next.suggestedHeadingId, amount: "" }];
+        loadedSuggested = true;
+      }
+      setAccounts(loadedAccounts);
+      setHasOpenYear(loadedYears.some((year) => year.status === "open"));
+      setHeadings(loadedHeadings);
+      setPayload(next);
+      setKind(loadedKind);
+      setValues(loadedValues);
+      setLines(loadedLines);
+      setSplit(loadedSplit);
+      setSuggested(loadedSuggested);
+      setSnapshot(JSON.stringify({ values: loadedValues, kind: loadedKind, lines: loadedLines, split: loadedSplit }));
+    }).catch(() => { if (active) setLoadErrorCode("NETWORK_ERROR"); });
+    return () => { active = false; };
+  }, [invoiceId, businessId, reloadKey]);
+
+  // What still blocks approval; re-read after every save. A failed read just shows no list: approving still checks it.
+  const invoiceLoaded = payload !== null;
+  useEffect(() => {
+    if (!invoiceLoaded) return;
+    let active = true;
+    void fetch(`/api/invoices/${invoiceId}/lines`).then(async (response) => {
+      if (!response.ok) return;
+      const result = await response.json() as { reasons?: ApprovalReason[] };
+      if (active) setReasons(result.reasons ?? []);
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [invoiceId, reasonsVersion, invoiceLoaded]);
+
+  const current = JSON.stringify({ values, kind, lines, split });
+  const dirty = snapshot !== "" && current !== snapshot;
+  const approved = payload?.invoice.reviewState === "approved";
+  const voided = Boolean(payload?.invoice.voidedAt);
+  const locked = approved || voided || readOnly;
+
+  // Leaving the page with changes that were never saved asks first.
+  useEffect(() => {
+    if (!dirty || locked) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty, locked]);
+
+  // Focus moves are asked for before a state change and carried out once the new screen is on the page.
+  useEffect(() => {
+    const key = focusAfterRender.current;
+    if (!key) return;
+    focusAfterRender.current = null;
+    const target = key === "heading" ? document.getElementById("payment-title") : formRef.current?.querySelector<HTMLElement>(`[data-focus-key="${key}"]`);
+    target?.focus();
+  });
+  useEffect(() => { if (invalidTick > 0 && formRef.current) focusFirstInvalid(formRef.current); }, [invalidTick]);
+  useEffect(() => { if (error) errorRef.current?.scrollIntoView({ block: "nearest" }); }, [error]);
+  useEffect(() => { if (codingError) document.getElementById("coding-error")?.scrollIntoView({ block: "nearest" }); }, [codingError]);
+
+  const totalPence = penceOf(values.total);
+  const leftPence = totalPence === null ? null : lines.reduce((left, line) => left - (penceOf(line.amount) ?? 0), totalPence);
+
+  // One line carries the whole total implicitly; split lines must leave nothing to assign.
+  // undefined keeps the stored coding (a single category with no usable total yet); null stops the save.
+  const codingPayload = (): CodingLine[] | null | undefined => {
+    if (!split) {
+      const headingId = lines[0]?.headingId ?? "";
+      if (!headingId) return [];
+      return totalPence !== null && totalPence > 0 ? [{ headingId, amount: formatPence(totalPence), ...gstExtras(lines[0]) }] : undefined;
+    }
+    if (lines.some((line) => !line.headingId || penceOf(line.amount) === null)) { setCodingError(copy.codingInvalid); return null; }
+    if (leftPence !== 0) { setCodingError(copy.codingLeftError); return null; }
+    return lines.map((line) => ({ headingId: line.headingId, amount: formatPence(penceOf(line.amount)!), ...gstExtras(line) }));
+  };
+
+  const showFailure = (code: string | undefined) => {
+    if (code && FORBIDDEN_CODES.includes(code)) setForbidden(true);
+    const codingMessage = codingMessageFor(code, copy);
+    const paymentMessage = paymentMessageFor(code, copy);
+    const gstMessage = gstMessageFor(code, gstCopy);
+    if (codingMessage) setCodingError(codingMessage);
+    else if (gstMessage) setCodingError(gstMessage);
+    else if (paymentMessage && paymentStep !== null) setPaymentError(paymentMessage);
+    else setError(paymentMessage ?? messageForError(code, copy));
+  };
+
+  /** Saves the fields and the category. Returns the saved invoice, or null when nothing was saved (the error is on screen). */
+  const save = async (options: { quiet?: boolean } = {}): Promise<Invoice | null> => {
+    setError(null); setCodingError(null); setFieldErrors({});
+    const coding = codingPayload();
+    if (coding === null) return null;
+    const sent = current;
+    setBusy("save");
+    try {
+      const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(coding === undefined ? { ...values, kind } : { ...values, kind, coding }) });
+      const result = await response.json() as Invoice & ApiError;
+      if (!response.ok) { showFailure(result.error?.code); return null; }
+      setPayload((previous) => previous && { ...previous, invoice: result });
+      if (coding !== undefined) setSuggested(false);
+      setSnapshot(sent);
+      setReasonsVersion((version) => version + 1);
+      if (!options.quiet) toast.show({ message: copy.saved });
+      return result;
+    } catch { setError(messageForError("NETWORK_ERROR", copy)); return null; } finally { setBusy(null); }
+  };
+
+  const activeAccounts = accounts.filter((account) => account.isActive);
+  const canPayFromAccount = activeAccounts.length > 0 && hasOpenYear;
+
+  /** Opens the payment question, pre-filled with the stored payment or the invoice's own date and (in pounds) total. */
+  const openPayment = (step: "approve" | "change", preset: PaymentChoice) => {
+    const invoice = payload?.invoice;
+    const stored = invoice?.paymentStatus === "paid";
+    const inPounds = (values.currencyReference ?? "").trim().toUpperCase() === "GBP";
+    const totalText = totalPence !== null && totalPence > 0 ? formatPence(totalPence) : "";
+    setChoice(preset === "paid" && !canPayFromAccount ? "" : preset);
+    setAccountId(stored ? invoice?.paidAccountId ?? "" : "");
+    setPaidOn(stored ? invoice?.paidOn ?? "" : ISO_DAY.test(values.invoiceDate ?? "") ? values.invoiceDate : "");
+    setAmount(stored ? invoice?.amountDebited ?? "" : inPounds ? totalText : "");
+    setPaymentError(null); setError(null); setCodingError(null);
+    setPaymentStep(step);
+  };
+
+  const requiredLowConfidence = REQUIRED_FIELDS.some((field) => (payload?.invoice.confidenceData?.[field] ?? 1) < MIN_APPROVAL_CONFIDENCE);
+  // The approve request only approves what is stored, so anything unsaved (or an unsaved suggestion) is saved first.
+  // A required field still marked low confidence is saved too: pressing Approve is the owner's check.
+  const needsSaveBeforeApprove = dirty || suggested || requiredLowConfidence;
+
+  const startApprove = async () => {
+    if (needsSaveBeforeApprove && !await save({ quiet: true })) return;
+    openPayment("approve", "");
+  };
+
+  /** The fields the server refused at approval, each with the words for why. */
+  const approvalFieldErrors = (invoice: Invoice): Partial<Record<FieldKey, string>> => {
+    const found: Partial<Record<FieldKey, string>> = {};
+    for (const field of REQUIRED_FIELDS) {
+      if ((values[field] ?? "").trim() === "") found[field] = copy.fillBeforeApproving;
+      else if ((invoice.confidenceData?.[field] ?? 0) < MIN_APPROVAL_CONFIDENCE) found[field] = copy.checkThenSave;
+    }
+    return found;
+  };
+
+  const paymentPayload = (): Payment | null => {
+    if (choice === "") { setPaymentError(copy.paymentRequired); return null; }
+    if (choice !== "paid") return { status: choice };
+    const pence = penceOf(amount);
+    if (!accountId || !ISO_DAY.test(paidOn) || pence === null || pence <= 0) { setPaymentError(copy.paymentInvalid); return null; }
+    return { status: "paid", accountId, paidOn, amountDebited: formatPence(pence) };
+  };
+
+  const submitPayment = async () => {
+    if (!payload || paymentStep === null) return;
+    setError(null); setCodingError(null); setPaymentError(null);
+    const payment = paymentPayload();
+    if (payment === null) return;
+    const approving = paymentStep === "approve";
+    let stored = payload.invoice;
+    if (approving && needsSaveBeforeApprove) {
+      const saved = await save({ quiet: true });
+      if (!saved) return;
+      stored = saved;
+    }
+    setBusy("payment");
+    try {
+      const response = approving
+        ? await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "approve", payment }) })
+        : await fetch(`/api/invoices/${invoiceId}/payment`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payment) });
+      const result = await response.json() as Invoice & ApiError;
+      if (!response.ok) {
+        if (result.error?.code === "INVOICE_INVALID_FOR_APPROVAL") {
+          // Mark each field that is missing or unchecked and close the step: the owner fixes them, then approves again.
+          setFieldErrors(approvalFieldErrors(stored));
+          setPaymentStep(null);
+          setError(copy.approvalRequired);
+          setInvalidTick((tick) => tick + 1);
+        } else showFailure(result.error?.code);
+        return;
+      }
+      setPayload((previous) => previous && { ...previous, invoice: result });
+      toast.show({ message: approving ? copy.approved : copy.paymentSaved });
+      focusAfterRender.current = approving ? "heading" : "change";
+      setPaymentStep(null);
+    } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
+  };
+
+  const cancelPayment = () => {
+    focusAfterRender.current = paymentStep === "approve" ? "approve" : "change";
+    setPaymentStep(null);
+    setPaymentError(null);
+  };
+
+  const voidInvoice = async () => {
+    const confirmed = await confirm({ title: copy.voidTitle, body: copy.voidBody, confirmLabel: copy.voidInvoice, cancelLabel: copy.cancel, tone: "danger" });
+    if (!confirmed) return;
+    setBusy("void"); setError(null); setPaymentError(null);
+    try {
+      const response = await fetch(`/api/invoices/${invoiceId}/void`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      const result = await response.json() as Invoice & ApiError;
+      if (!response.ok) { showFailure(result.error?.code); return; }
+      setPayload((previous) => previous && { ...previous, invoice: result });
+      toast.show({ message: copy.voided });
+      focusAfterRender.current = "heading";
+    } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
+  };
+
+  const changeLine = (index: number, change: Partial<CodingLine>) => {
+    setLines((previous) => previous.map((line, at) => at === index ? { ...line, ...change } : line));
+    if (change.headingId !== undefined) setSuggested(false);
+  };
+  const startSplit = () => { setSplit(true); setLines((previous) => [{ headingId: previous[0]?.headingId ?? "", amount: "", ...(previous[0]?.gstTreatment ? { gstTreatment: previous[0].gstTreatment } : {}) }, { headingId: "", amount: "" }]); };
+  const removeLine = (index: number) => {
+    const next = lines.filter((_, at) => at !== index);
+    setLines(next);
+    if (next.length === 1) setSplit(false);
+  };
+  const changeValue = (field: FieldKey, value: string) => {
+    setValues((previous) => ({ ...previous, [field]: value }));
+    setFieldErrors((previous) => (field in previous ? { ...previous, [field]: undefined } : previous));
+  };
+
+  const invoice = payload?.invoice;
+  const paymentStatus = invoice?.paymentStatus ?? null;
+  const paidAccount = accounts.find((account) => account.id === invoice?.paidAccountId);
+  const paidPence = penceOf(invoice?.amountDebited);
+  const paymentSummary = paymentStatus === "paid"
+    ? fill(copy.paymentPaidSummary, { account: paidAccount?.name ?? "-", date: invoice?.paidOn ? formatDate(invoice.paidOn, locale) : "-", amount: paidPence === null ? "-" : formatMoney(paidPence) })
+    : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
+  const notInPounds = (values.currencyReference ?? "").trim().toUpperCase() !== "GBP";
+
+  const paymentStepView = paymentStep === null ? null : (
+    <PaymentStep
+      copy={copy} step={paymentStep} choice={choice} onChoice={(next) => { setChoice(next); setPaymentError(null); }}
+      accountId={accountId} onAccountId={setAccountId} paidOn={paidOn} onPaidOn={setPaidOn} amount={amount} onAmount={setAmount}
+      accounts={accounts} canPayFromAccount={canPayFromAccount} notInPounds={notInPounds} paymentError={paymentError} busy={busy === "payment"}
+      accountsSettingsHref={hrefFor(`/business/${businessId}/settings/accounts`)} onSubmit={() => void submitPayment()} onCancel={cancelPayment}
+    />
+  );
+
+  const title = invoice?.supplier ? fill(copy.reviewTitleKnown, { supplier: invoice.supplier }) : copy.reviewTitleUnknown;
+  const stateBadge = voided ? <Badge tone="neutral">{copy.badgeVoided}</Badge> : approved ? <Badge tone="positive">{copy.badgeApproved}</Badge> : <Badge tone="warning">{copy.badgeNeedsReview}</Badge>;
+  const anyBusy = busy !== null;
+
+  return (
+    <div className={moneyStyles.page}>
+      <PageHeader title={title} description={invoice ? invoiceDescription(invoice, locale) || undefined : undefined} back={{ href: hrefFor(`/business/${businessId}/invoices`), label: copy.backToList }} />
+      {invoice ? <div className={moneyStyles.badges} data-testid="review-state">{stateBadge}</div> : null}
+      {readOnly ? <Notice tone="info">{copy.readOnly}</Notice> : null}
+      {loadErrorCode ? (
+        <ErrorState
+          title={copy.loadErrorTitle}
+          body={messageForError(loadErrorCode, copy)}
+          retry={{ label: copy.retry, onClick: () => { setLoadErrorCode(null); setReloadKey((key) => key + 1); } }}
+        />
+      ) : !payload ? (
+        <LoadingState label={copy.loadingReview} />
+      ) : (
+        <div className={moneyStyles.reviewGrid}>
+          <DocumentPreview copy={copy} fileName={payload.document.originalFileName} mimeType={payload.document.originalMimeType} downloadUrl={payload.documentDownloadUrl} />
+          <section className="lh-card" aria-labelledby="fields-title">
+            <form ref={formRef} className={moneyStyles.stack} noValidate onSubmit={(event) => event.preventDefault()}>
+              <h2 className={moneyStyles.sectionTitle} id="fields-title">{copy.extractedFields}</h2>
+              {voided ? <Notice tone="warning">{copy.voidedBanner}</Notice> : approved ? <Notice tone="info">{copy.approvedNotice}</Notice> : null}
+              <ReviewFields
+                copy={copy} kind={kind} onKind={setKind} values={values} onValue={changeValue} confidence={payload.invoice.confidenceData}
+                fieldErrors={fieldErrors} disabled={locked} suppliersHref={hrefFor(`/business/${businessId}/contacts`)}
+              />
+              <CodingBlock
+                copy={copy} gstCopy={gstCopy} groupLabels={groupLabels} headings={headings} lines={lines} split={split} suggested={suggested} disabled={locked}
+                codingError={codingError} leftText={leftPence === null ? "-" : formatPence(leftPence)} setupHref={hrefFor(`/business/${businessId}/settings/workbook`)}
+                onChangeLine={changeLine} onStartSplit={startSplit} onRemoveLine={removeLine} onAddLine={() => setLines((previous) => [...previous, { headingId: "", amount: "" }])}
+              />
+              {approved ? (
+                <section className={moneyStyles.stackTight} aria-labelledby="payment-title">
+                  <h3 className={moneyStyles.subTitle} id="payment-title" tabIndex={-1}>{copy.paymentTitle}</h3>
+                  <p className={moneyStyles.line} data-testid="payment-summary">{paymentSummary}</p>
+                  {!voided && !readOnly && paymentStep === null ? (
+                    <>
+                      <div className="lh-actions">
+                        <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => openPayment("change", paymentStatus === "paid_privately" ? "paid_privately" : paymentStatus === null ? "" : "paid")}>
+                          {paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
+                        </Button>
+                      </div>
+                      <div className={styles.dividerBlock}>
+                        <div><Button variant="danger" disabled={anyBusy} onClick={() => void voidInvoice()}>{copy.voidInvoice}</Button></div>
+                      </div>
+                    </>
+                  ) : null}
+                  {!voided && paymentStep === "change" ? paymentStepView : null}
+                </section>
+              ) : paymentStep === "approve" ? paymentStepView : null}
+              {!approved && reasons.length > 0 ? (
+                <Notice tone="warning" title={gstCopy.reasonsTitle}>
+                  <ul className={styles.reasonList}>{reasons.map((reason) => <li key={reason}>{gstCopy.reasons[reason] ?? reason}</li>)}</ul>
+                </Notice>
+              ) : null}
+              {error ? <div ref={errorRef}><Notice tone="error">{error}</Notice></div> : null}
+              {!readOnly ? (
+                <>
+                  {dirty && !approved ? <p className={moneyStyles.muted}>{copy.unsavedHint}</p> : null}
+                  <div className="lh-actions">
+                    <Button variant="secondary" busy={busy === "save"} busyLabel={copy.saving} disabled={anyBusy || approved} onClick={() => void save()}>{copy.save}</Button>
+                    <Button variant={paymentStep === null ? "primary" : "secondary"} data-focus-key="approve" disabled={anyBusy || approved || paymentStep !== null} onClick={() => void startApprove()}>{copy.approve}</Button>
+                  </div>
+                </>
+              ) : null}
+            </form>
+          </section>
+        </div>
+      )}
+    </div>
+  );
+}

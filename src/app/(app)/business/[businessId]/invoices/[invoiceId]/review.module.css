@@ -1,0 +1,7 @@
+/* Layout only for the invoice review (group C). Tokens only: no colours or font sizes of its own. */
+.choiceGroup { display: grid; gap: var(--lh-space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
+.choiceGroup > legend { padding: 0; margin-bottom: var(--lh-space-1); font-weight: 600; }
+.flagged { position: relative; }
+.flagBadge { position: absolute; top: 0; right: 0; }
+.reasonList { margin: 0; padding-left: var(--lh-space-5); }
+.dividerBlock { display: grid; gap: var(--lh-space-3); padding-top: var(--lh-space-3); border-top: 1px solid var(--lh-border); }

@@ -11,7 +11,10 @@
     "retry": "Intentar de nuevo",
     "saveError": "No hemos podido guardar esto. Inténtalo de nuevo.",
     "noBankAccounts": "Todavía no tienes ninguna cuenta bancaria. Añade una en los ajustes y luego importa un extracto.",
-    "settingsLink": "Ir a tus cuentas"
+    "settingsLink": "Ir a tus cuentas",
+    "loadErrorTitle": "Esto no se cargó",
+    "noBankAccountsTitle": "Aún no hay cuenta de banco",
+    "readOnly": "Puedes ver esta página, pero no puedes cambiar nada en ella."
   },
   "errors": {
     "PERIOD_NOT_FOUND": "No hemos encontrado ese extracto.",
@@ -64,7 +67,9 @@
     "saveBalances": "Guardar saldos",
     "balanceInvalid": "Escribe cada saldo en libras, por ejemplo 1250.40.",
     "balancesSaved": "Saldos guardados.",
-    "markedChecked": "Marcado como revisado."
+    "markedChecked": "Marcado como revisado.",
+    "signCredit": "Con saldo a favor",
+    "signOverdrawn": "En descubierto"
   },
   "gaps": {
     "title": "Fechas sin extracto",
@@ -88,7 +93,9 @@
     "countedIs": "Contaste {amount}.",
     "match": "Tu recuento coincide con tus registros.",
     "over": "Tienes {amount} más de lo que muestran tus registros.",
-    "under": "Tienes {amount} menos de lo que muestran tus registros."
+    "under": "Tienes {amount} menos de lo que muestran tus registros.",
+    "countedInvalid": "Escribe el efectivo contado en libras, por ejemplo 85.50.",
+    "dateInvalid": "Elige la fecha del recuento."
   },
   "loans": {
     "title": "Préstamos",
@@ -106,7 +113,7 @@
     "added": "Préstamo añadido.",
     "invalid": "Indica quién prestó el dinero, el importe en libras y la fecha.",
     "repayTitle": "Anotar el pago de un préstamo",
-    "repayHelp": "Divide un pago de tu extracto del banco en la parte que devuelve el préstamo y la parte de intereses. Las dos partes deben sumar el importe de la línea del extracto.",
+    "repayHelp": "Divide un pago al prestamista entre la parte que devuelve el préstamo y la parte que son intereses.",
     "line": "Identificador de la línea del extracto",
     "lineHelp": "Cópialo de la línea de tu extracto importado.",
     "loan": "Préstamo",
@@ -115,7 +122,32 @@
     "interest": "Parte de intereses (£)",
     "record": "Anotar el pago",
     "recorded": "Pago anotado.",
-    "repayInvalid": "Indica el identificador de la línea, elige el préstamo y escribe las dos partes en libras (usa 0 si no hay intereses)."
+    "repayInvalid": "Indica el identificador de la línea, elige el préstamo y escribe las dos partes en libras (usa 0 si no hay intereses).",
+    "count": "{n} pendientes",
+    "countNone": "ninguno aún",
+    "addFirst": "Primero añade un préstamo. Después podrás registrar aquí sus pagos.",
+    "lenderInvalid": "Indica quién prestó el dinero.",
+    "amountInvalid": "Escribe el importe en libras, mayor que cero.",
+    "dateInvalid": "Elige la fecha en que lo recibiste.",
+    "loanOption": "{lender}, pendiente {amount}",
+    "payment": "Pago en tu extracto bancario",
+    "paymentHint": "Elige el pago que fue al prestamista.",
+    "choosePayment": "Elige un pago",
+    "groupWaiting": "De tus extractos",
+    "groupRepayment": "Ya registrados como pago de préstamo",
+    "groupCoded": "Ya tienen categoría",
+    "paymentIs": "Este pago fue de {amount}. Las dos partes deben sumar ese importe.",
+    "leftToSplit": "Falta por repartir: {amount}",
+    "loanRequired": "Elige el préstamo.",
+    "paymentRequired": "Elige el pago.",
+    "partInvalid": "Escribe el importe en libras. Pon 0 si no hay intereses.",
+    "partsMismatch": "Las dos partes deben sumar {amount}.",
+    "capitalTooMuch": "A este préstamo solo le quedan {amount} por devolver.",
+    "noPayments": "No hay pagos salientes en los extractos importados. Importa primero el extracto donde aparece el pago.",
+    "noPaymentsAction": "Importar un extracto bancario",
+    "confirmTitle": "¿Registrar este pago como pago de préstamo?",
+    "confirmBody": "Ahora tiene una categoría. Se quitará y el pago contará como devolución a {lender}.",
+    "confirmAction": "Registrar pago"
   },
   "rules": {
     "title": "Reglas para las líneas del banco",
@@ -136,7 +168,9 @@
     "turnedOff": "Regla apagada.",
     "previousTitle": "Líneas que esta regla rellenó antes",
     "previousHelp": "Estas líneas conservan la categoría que les dio la regla. Revísalas si no quieres que sea así.",
-    "previousNone": "Esta regla no ha rellenado ninguna línea."
+    "previousNone": "Esta regla no ha rellenado ninguna línea.",
+    "count": "{on} activas, {off} apagadas",
+    "countNone": "ninguna aún"
   },
   "owner": {
     "title": "Dinero que pusiste o sacaste",
@@ -146,7 +180,8 @@
     "invalidRange": "Elige dos fechas; la final debe ser igual o posterior a la inicial.",
     "empty": "No hay nada entre esas fechas.",
     "owner_put_in": "Pusiste dinero",
-    "owner_took_out": "Sacaste dinero"
+    "owner_took_out": "Sacaste dinero",
+    "show": "Ver"
   },
   "import": {
     "rejectedOne": "1 línea está en un mes que ya está presentado y se dejó fuera.",
