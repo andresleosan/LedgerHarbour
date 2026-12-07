@@ -148,6 +148,15 @@ async function requireBusinessProjectManager(
   return actorId;
 }
 
+/**
+ * The member routes of a project tell a person with no membership in the business "project not found", whatever the business's
+ * state, so the answer is the same for a business that is not there (see the tenant isolation sweep).
+ */
+async function requireBusinessMemberVisible(tenancy: OnboardingRepository, businessId: BusinessId, actor: OnboardingActor): Promise<void> {
+  const actorId = await resolveOnboardingActor(tenancy, actor);
+  if (!(await createTenantContext(tenancy).getMembership(actorId, businessId))) throw new ProjectError(PROJECT_ERROR_CODES.PROJECT_NOT_FOUND);
+}
+
 function statusReasonForBusiness(status: string | null): EffectiveProjectAccess["reason"] | null {
   if (status === null) return "business_not_found";
   if (status === "pending") return "business_pending";
@@ -296,6 +305,7 @@ export function createProjectService(dependencies: ProjectServiceDependencies): 
     },
 
     async addProjectMember(businessId, projectId, actor, input) {
+      await requireBusinessMemberVisible(tenancy, businessId, actor);
       if (await tenancy.findBusinessStatus(businessId) !== "active") throw new ProjectError(PROJECT_ERROR_CODES.BUSINESS_INACTIVE);
       const actorId = await requireBusinessProjectManager(tenancy, businessId, actor);
       if (!input || typeof input.userId !== "string" || !input.userId.trim() || input.role !== "member") {
@@ -322,6 +332,7 @@ export function createProjectService(dependencies: ProjectServiceDependencies): 
     },
 
     async listProjectMembers(businessId, projectId, actor) {
+      await requireBusinessMemberVisible(tenancy, businessId, actor);
       if (await tenancy.findBusinessStatus(businessId) !== "active") throw new ProjectError(PROJECT_ERROR_CODES.BUSINESS_INACTIVE);
       const actorId = await requireBusinessProjectManager(tenancy, businessId, actor);
       return tenancy.transaction(async (transactionTenancy) => projects.transaction(async (transactionProjects) => {

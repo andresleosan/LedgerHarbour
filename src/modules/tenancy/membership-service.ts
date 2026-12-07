@@ -97,7 +97,7 @@ async function ensureOwnerInvariant(repository: OnboardingRepository, businessId
   }
 }
 
-async function requireActiveBusiness(repository: OnboardingRepository, businessId: BusinessId): Promise<void> {
+async function requireActiveBusiness(repository: OnboardingRepository, businessId: BusinessId, actorId: UserId): Promise<void> {
   try {
     await requireBusinessOperational(repository, businessId);
   } catch (error) {
@@ -105,17 +105,32 @@ async function requireActiveBusiness(repository: OnboardingRepository, businessI
       throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.MEMBER_NOT_FOUND);
     }
     if (error instanceof BusinessLifecycleError && error.code === LIFECYCLE_ERROR_CODES.INACTIVE_BUSINESS) {
+      // Only a member is told the business is inactive; anyone else is told what they would be told for a business that is not there.
+      if (!(await createTenantContext(repository).getMembership(actorId, businessId))) {
+        throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.MEMBER_NOT_FOUND);
+      }
       throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.INACTIVE_BUSINESS);
     }
     throw error;
   }
 }
 
+/**
+ * A person who is not an active member of the business is told "not found", the same as for a business that does not exist,
+ * so the answer does not reveal that the business is there. Only a member who lacks the capability is told "no permission".
+ */
+async function requireMember(repository: OnboardingRepository, businessId: BusinessId, actorId: UserId): Promise<Membership> {
+  try {
+    return await createTenantContext(repository).requireBusinessAccess(actorId, businessId);
+  } catch {
+    throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.MEMBER_NOT_FOUND);
+  }
+}
+
 async function requireOwner(repository: OnboardingRepository, businessId: BusinessId, actorId: UserId): Promise<Membership> {
   requireActor(actorId);
-  let membership: Membership;
+  const membership = await requireMember(repository, businessId, actorId);
   try {
-    membership = await createTenantContext(repository).requireBusinessAccess(actorId, businessId);
     requireCapability(membership, "manage_general_admin");
   } catch {
     throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.INSUFFICIENT_CAPABILITY);
@@ -132,9 +147,8 @@ async function requireMutationActor(
   actorId: UserId,
 ): Promise<Membership> {
   requireActor(actorId);
-  let membership: Membership;
+  const membership = await requireMember(repository, businessId, actorId);
   try {
-    membership = await createTenantContext(repository).requireBusinessAccess(actorId, businessId);
     requireCapability(membership, "remove_administrator");
   } catch {
     throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.INSUFFICIENT_CAPABILITY);
@@ -192,7 +206,7 @@ export function createMembershipService(repository: OnboardingRepository = defau
   return {
     async setGeneralAdmin(input, actor) {
       const actorId = await resolveOnboardingActor(repository, actor);
-      await requireActiveBusiness(repository, input.businessId);
+      await requireActiveBusiness(repository, input.businessId, actorId);
       await requireOwner(repository, input.businessId, actorId);
       const target = await findTarget(repository, input.businessId, input.membershipId);
         if (target.role !== "administrator" || target.status !== "active" || !target.isActive) {
@@ -216,7 +230,7 @@ export function createMembershipService(repository: OnboardingRepository = defau
 
     async removeAdministrator(input, actor, expectedRole) {
       const actorId = await resolveOnboardingActor(repository, actor);
-      await requireActiveBusiness(repository, input.businessId);
+      await requireActiveBusiness(repository, input.businessId, actorId);
       const actorMembership = await requireMutationActor(repository, input.businessId, actorId);
       const target = await findTarget(repository, input.businessId, input.membershipId);
       if (target.role === "owner_admin") {
@@ -255,7 +269,7 @@ export function createMembershipService(repository: OnboardingRepository = defau
 
     async transferOwnership(input, actor) {
       const actorId = await resolveOnboardingActor(repository, actor);
-      await requireActiveBusiness(repository, input.businessId);
+      await requireActiveBusiness(repository, input.businessId, actorId);
       await requireOwner(repository, input.businessId, actorId);
       const business = await repository.findBusiness(input.businessId);
       if (!business) {
@@ -290,7 +304,7 @@ export function createMembershipService(repository: OnboardingRepository = defau
 
     async listMemberships(businessId, actor) {
       const actorId = await resolveOnboardingActor(repository, actor);
-      await requireActiveBusiness(repository, businessId);
+      await requireActiveBusiness(repository, businessId, actorId);
       const actorMembership = await requireMutationActor(repository, businessId, actorId);
       if (actorMembership.role !== "owner_admin" && actorMembership.role !== "general_admin") {
         throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.INSUFFICIENT_CAPABILITY);
