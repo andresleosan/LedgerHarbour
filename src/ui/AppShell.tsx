@@ -17,7 +17,7 @@ import MoreSheet from "@/ui/shell/MoreSheet";
 import SettingsNav from "@/ui/shell/SettingsNav";
 import Sidebar from "@/ui/shell/Sidebar";
 import TabBar from "@/ui/shell/TabBar";
-import { buildNavModel, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
+import { buildNavModel, navHref, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
 import type { ShellState } from "@/ui/shell/shell-context";
 
 interface AppShellProps {
@@ -41,11 +41,7 @@ export default function AppShell({ children, identity, businesses, locale, platf
   const businessIdFromPath = pathname.match(/^\/business\/([^/]+)/)?.[1];
   // No fallback: the bar never points at a business the user did not choose.
   const activeBusiness = businesses.find((business) => business.isActive && business.id === businessIdFromPath);
-  const hrefFor = (targetPath: string) => {
-    const params = new URLSearchParams(searchParams?.toString() ?? "");
-    params.set("locale", activeLocale);
-    return `${targetPath}?${params.toString()}`;
-  };
+  const hrefFor = (targetPath: string) => navHref(targetPath, activeLocale);
   const model = activeBusiness ? buildNavModel(SHELL_NAV_ITEMS, extraNav[activeBusiness.id] ?? []) : { tabs: [], groups: [], all: [] };
   const state: ShellState = {
     locale: activeLocale,

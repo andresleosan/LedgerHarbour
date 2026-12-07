@@ -1,12 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 
 import { messages } from "@/i18n/config";
 import type { BusinessSummary } from "@/modules/tenancy/portfolio-service";
 import { humanLabel } from "@/ui/labels/human-label";
 import { Badge } from "@/ui/primitives/Badge";
+import { navHref } from "@/ui/shell/nav-model";
 
 interface BusinessSwitcherProps {
   businesses: readonly BusinessSummary[];
@@ -18,14 +18,9 @@ interface BusinessSwitcherProps {
 
 /** Every business the user may open: active ones are links to their dashboard, inactive ones are shown but not selectable. */
 export default function BusinessSwitcher({ businesses, locale, activeBusinessId, label }: BusinessSwitcherProps) {
-  const searchParams = useSearchParams();
   const copy = messages[locale].ui.shell;
 
-  const hrefFor = (businessId: string) => {
-    const params = new URLSearchParams(searchParams?.toString() ?? "");
-    params.set("locale", locale);
-    return `/business/${businessId}?${params.toString()}`;
-  };
+  const hrefFor = (businessId: string) => navHref(`/business/${businessId}`, locale);
 
   return (
     <ul className="business-list business-switcher" aria-label={label}>

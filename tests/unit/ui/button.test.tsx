@@ -58,6 +58,11 @@ describe("ButtonLink", () => {
     expect(html).toContain('rel="noopener noreferrer"');
   });
 
+  it("passes aria-label through on both kinds of link", () => {
+    expect(render(<ButtonLink href="/portfolio" aria-label="Open Seaview Hotel">Open</ButtonLink>)).toContain('aria-label="Open Seaview Hotel"');
+    expect(render(<ButtonLink href="/api/x/pack" aria-label="Download the pack">Download</ButtonLink>)).toContain('aria-label="Download the pack"');
+  });
+
   it("keeps a named download file name", () => {
     expect(render(<ButtonLink href="/files/a" download="a.pdf">x</ButtonLink>)).toContain('download="a.pdf"');
   });

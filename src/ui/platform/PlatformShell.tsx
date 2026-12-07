@@ -11,6 +11,7 @@ import LanguageSwitcher from "@/ui/LanguageSwitcher";
 import { Button } from "@/ui/primitives/Button";
 import { ConfirmProvider } from "@/ui/primitives/ConfirmDialog";
 import { ToastProvider } from "@/ui/primitives/Toast";
+import { navHref } from "@/ui/shell/nav-model";
 
 interface PlatformShellProps {
   children: ReactNode;
@@ -25,12 +26,8 @@ export default function PlatformShell({ children, identity, locale, firebaseConf
   const searchParams = useSearchParams();
   const activeLocale = searchParams?.get("locale") === "es" ? "es" : locale;
   const copy = messages[activeLocale].platform;
-  // The query, and with it the language, is kept on every link.
-  const hrefFor = (targetPath: string) => {
-    const params = new URLSearchParams(searchParams?.toString() ?? "");
-    params.set("locale", activeLocale);
-    return `${targetPath}?${params.toString()}`;
-  };
+  // Only the language follows the user from tab to tab.
+  const hrefFor = (targetPath: string) => navHref(targetPath, activeLocale);
 
   return (
     <ToastProvider>

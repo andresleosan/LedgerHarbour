@@ -15,6 +15,7 @@ export interface ButtonLinkProps {
   download?: boolean | string;
   target?: string;
   rel?: string;
+  "aria-label"?: string;
 }
 
 function classes(variant: NonNullable<ButtonProps["variant"]>, fullWidth: boolean | undefined, iconOnly?: boolean): string {
@@ -38,11 +39,11 @@ function isPlainLink(href: string, download: ButtonLinkProps["download"]): boole
   return download !== undefined && download !== false || href.startsWith("/api/") || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//");
 }
 
-export function ButtonLink({ href, variant = "secondary", children, fullWidth, download, target, rel }: ButtonLinkProps) {
+export function ButtonLink({ href, variant = "secondary", children, fullWidth, download, target, rel, "aria-label": ariaLabel }: ButtonLinkProps) {
   const className = classes(variant, fullWidth);
   if (isPlainLink(href, download)) {
     const safeRel = rel ?? (target === "_blank" ? "noopener noreferrer" : undefined);
-    return <a className={className} href={href} download={download} target={target} rel={safeRel}>{children}</a>;
+    return <a className={className} href={href} download={download} target={target} rel={safeRel} aria-label={ariaLabel}>{children}</a>;
   }
-  return <Link href={href} className={className} target={target} rel={rel}>{children}</Link>;
+  return <Link href={href} className={className} target={target} rel={rel} aria-label={ariaLabel}>{children}</Link>;
 }

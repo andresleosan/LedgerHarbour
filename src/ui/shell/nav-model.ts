@@ -81,3 +81,8 @@ export function isCurrent(item: Pick<ShellNavItem, "key" | "href">, businessPath
   if (item.key === "settings") return businessPath.startsWith("/settings/");
   return businessPath === item.href || businessPath.startsWith(`${item.href}/`);
 }
+
+/** A navigation link carries the language and nothing else: filters such as tab, from and to must not follow the user to another page. */
+export function navHref(path: string, locale: SupportedLocale): string {
+  return `${path}?${new URLSearchParams({ locale }).toString()}`;
+}
