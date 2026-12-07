@@ -1,13 +1,14 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
+import { withLocale } from "@/i18n/locale";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
+import { AmountInput, Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, SegmentedChoice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
 
 import { dateText, fill, poundsText, todayIso, typedPence } from "./money-format";
-import { callApi, errorText, writer, type SectionProps, type Taking } from "./sales-api";
+import { callApi, errorText, focusInvalidSoon, useMounted, writer, type SectionProps, type Taking } from "./sales-api";
 import styles from "./sales.module.css";
 
 const METHODS = ["cash", "card", "transfer", "other"] as const;
@@ -17,16 +18,19 @@ type Errors = Record<string, string>;
 
 const usable = (heading: AccountHeading) => heading.group === "income" && heading.isActive && heading.blockedReason === null;
 
-export function TakingsSection({ copy, locale, businessId, readOnly, onForbidden, hrefFor }: SectionProps & { hrefFor: (path: string) => string }) {
+export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden }: SectionProps) {
   const text = copy.takings;
   const api = `/api/businesses/${businessId}`;
+  const toast = useToast();
+  const confirm = useConfirm();
+  const formRef = useRef<HTMLFormElement>(null);
   const nextKey = useRef(1);
   const newRow = (): Row => ({ key: nextKey.current++, method: "card", kind: "sales", amount: "", compulsory: "", passed: "", note: "" });
   const [takings, setTakings] = useState<Taking[]>([]);
   const [accounts, setAccounts] = useState<MoneyAccountWithOpening[]>([]);
   const [headings, setHeadings] = useState<AccountHeading[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const [date, setDate] = useState(todayIso());
   const [rows, setRows] = useState<Row[]>(() => [{ key: 0, method: "card", kind: "sales", amount: "", compulsory: "", passed: "", note: "" }]);
   const [cashAccountId, setCashAccountId] = useState("");
@@ -35,13 +39,14 @@ export function TakingsSection({ copy, locale, businessId, readOnly, onForbidden
   const [busy, setBusy] = useState<string | null>(null);
   // One key per set of takings the person is recording: a double click or a retry sends the same key, so the server records them once.
   const [clientKey, setClientKey] = useState(() => crypto.randomUUID());
-  const [status, setStatus] = useState("");
-  const [listMessage, setListMessage] = useState<{ text: string; error: boolean }>({ text: "", error: false });
+  const [listError, setListError] = useState("");
+  const mounted = useMounted();
   const write = writer(onForbidden);
 
   const cashAccounts = accounts.filter((account) => account.kind === "cash" && account.isActive);
   const incomeHeadings = headings.filter(usable);
   const hasCash = rows.some((row) => row.method === "cash");
+  const plainHref = (path: string) => withLocale(path, "", locale);
 
   const load = async () => {
     const [list, accountList, headingList] = await Promise.all([
@@ -49,15 +54,15 @@ export function TakingsSection({ copy, locale, businessId, readOnly, onForbidden
       callApi<MoneyAccountWithOpening[]>(`${api}/money-accounts`),
       callApi<AccountHeading[]>(`${api}/headings`),
     ]);
-    if (!list.ok) { setLoadError(copy.loadError); return; }
+    // The accounts and categories do not depend on the list, so a failed list never hides the form's choices.
     const cash = accountList.ok ? accountList.data.filter((account) => account.kind === "cash" && account.isActive) : [];
     const income = headingList.ok ? headingList.data.filter(usable) : [];
-    setTakings(list.data);
     setAccounts(accountList.ok ? accountList.data : []);
     setHeadings(headingList.ok ? headingList.data : []);
     setCashAccountId((current) => (cash.some((account) => account.id === current) ? current : cash.length === 1 ? cash[0].id : ""));
     setHeadingId((current) => (income.some((heading) => heading.id === current) ? current : income.length === 1 ? income[0].id : ""));
-    setLoadError("");
+    if (list.ok) setTakings(list.data);
+    setLoadFailed(!list.ok);
     setLoaded(true);
   };
 
@@ -83,8 +88,7 @@ export function TakingsSection({ copy, locale, businessId, readOnly, onForbidden
   const submit = async () => {
     const found = validate();
     setErrors(found);
-    setStatus("");
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0) { focusInvalidSoon(formRef.current); return; }
     setBusy("save");
     const result = await write<Taking[]>(`${api}/sales/takings`, {
       clientKey,
@@ -103,196 +107,193 @@ export function TakingsSection({ copy, locale, businessId, readOnly, onForbidden
     } else {
       setClientKey(crypto.randomUUID());
       setRows([newRow()]);
-      setStatus(text.saved);
-      setListMessage({ text: "", error: false });
+      toast.show({ message: text.saved });
+      setListError("");
       await load();
     }
     setBusy(null);
   };
 
   const cancelTaking = async (taking: Taking) => {
-    if (!window.confirm(text.confirmCancel)) return;
+    const agreed = await confirm({
+      title: fill(text.confirmCancelTitle, { date: dateText(taking.takingDate, locale), amount: poundsText(taking.grossPence) }),
+      body: text.confirmCancel,
+      confirmLabel: text.cancel,
+      cancelLabel: copy.common.keep,
+      tone: "danger",
+    });
+    if (!agreed) return;
     setBusy(taking.id);
-    setListMessage({ text: "", error: false });
-    setStatus("");
+    setListError("");
     const result = await write(`${api}/sales/takings/${taking.id}/void`, {});
     if (result.ok) {
-      setListMessage({ text: text.cancelDone, error: false });
+      toast.show({ message: text.cancelDone });
       await load();
     } else {
-      setListMessage({ text: errorText(result.code, copy), error: true });
+      setListError(errorText(result.code, copy));
     }
     setBusy(null);
   };
 
-  const fieldError = (name: string) => (errors[name] ? <p className="page-error" id={`tak-${name}-error`} role="alert">{errors[name]}</p> : null);
-  const invalid = (name: string) => ({ "aria-invalid": errors[name] ? true : undefined, "aria-describedby": errors[name] ? `tak-${name}-error` : undefined });
   const sorted = [...takings].sort((a, b) => b.takingDate.localeCompare(a.takingDate) || b.createdAt.localeCompare(a.createdAt));
+  const fieldError = (name: string) => ({ error: errors[name] ?? null });
+
+  let list;
+  if (!loaded) list = <LoadingState label={copy.loading} />;
+  else if (loadFailed) list = <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: () => void load() }} />;
+  else {
+    list = (
+      <>
+        <DataTable
+          caption={text.tableCaption}
+          captionHidden
+          actionsHeader={text.columns.actions}
+          rows={sorted}
+          rowKey={(taking) => taking.id}
+          empty={<EmptyState title={text.emptyTitle} body={text.empty} />}
+          columns={[
+            { key: "date", header: text.columns.date, primary: true, cell: (taking) => dateText(taking.takingDate, locale) },
+            { key: "method", header: text.columns.method, cell: (taking) => text.methods[taking.method] },
+            {
+              key: "kind", header: text.columns.kind,
+              cell: (taking) => (
+                <>
+                  {text.kinds[taking.kind]}
+                  {taking.kind === "service_charge" && taking.serviceChargeCompulsory !== null && (
+                    <span className={styles.subtle}>{fill(text.serviceChargeLine, { compulsory: taking.serviceChargeCompulsory ? text.compulsory : text.optional, how: taking.serviceChargePassedToStaff ?? "" })}</span>
+                  )}
+                </>
+              ),
+            },
+            { key: "amount", header: text.columns.amount, align: "end", cell: (taking) => poundsText(taking.grossPence) },
+            { key: "gst", header: text.columns.gst, align: "end", cell: (taking) => poundsText(taking.gstPence) },
+            { key: "status", header: text.columns.status, cell: (taking) => (taking.voidedAt ? <Badge tone="negative">{text.cancelled}</Badge> : <Badge tone="neutral">{text.recorded}</Badge>) },
+          ]}
+          actions={canEdit ? (taking) => {
+            if (taking.voidedAt) return null;
+            const label = fill(text.cancelFor, { method: text.methods[taking.method], kind: text.kinds[taking.kind], date: dateText(taking.takingDate, locale), amount: poundsText(taking.grossPence) });
+            return (
+              <div className="lh-row-actions">
+                <Button variant="quiet" disabled={busy !== null} onClick={() => void cancelTaking(taking)}>{text.cancel}<span className="sr-only"> {label}</span></Button>
+              </div>
+            );
+          } : undefined}
+        />
+        {listError && <Notice tone="error">{listError}</Notice>}
+      </>
+    );
+  }
 
   return (
-    <section className="page-card" aria-labelledby="takings-title">
-      <h2 id="takings-title">{text.title}</h2>
-      <p className="money-hint">{text.intro}</p>
-      {loadError && <p className="page-error" role="alert">{loadError}</p>}
-      {loaded && (sorted.length === 0 ? (
-        <p className="page-empty">{text.empty}</p>
-      ) : (
-        <div className={styles.tableWrap} role="region" aria-label={text.tableCaption} tabIndex={0}>
-          <table className={styles.table}>
-            <caption>{text.tableCaption}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{text.columns.date}</th>
-                <th scope="col">{text.columns.method}</th>
-                <th scope="col">{text.columns.kind}</th>
-                <th scope="col" className={styles.numeric}>{text.columns.amount}</th>
-                <th scope="col" className={styles.numeric}>{text.columns.gst}</th>
-                <th scope="col">{text.columns.status}</th>
-                {!readOnly && <th scope="col">{text.columns.actions}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((taking) => {
-                const label = fill(text.cancelFor, { method: text.methods[taking.method], kind: text.kinds[taking.kind], date: dateText(taking.takingDate, locale), amount: poundsText(taking.grossPence) });
-                return (
-                  <tr key={taking.id}>
-                    <td className={styles.nowrap}>{dateText(taking.takingDate, locale)}</td>
-                    <td>{text.methods[taking.method]}</td>
-                    <td>
-                      {text.kinds[taking.kind]}
-                      {taking.kind === "service_charge" && taking.serviceChargeCompulsory !== null && (
-                        <><br /><small>{fill(text.serviceChargeLine, { compulsory: taking.serviceChargeCompulsory ? text.compulsory : text.optional, how: taking.serviceChargePassedToStaff ?? "" })}</small></>
-                      )}
-                    </td>
-                    <td className={styles.numeric}>{poundsText(taking.grossPence)}</td>
-                    <td className={styles.numeric}>{poundsText(taking.gstPence)}</td>
-                    <td>{taking.voidedAt ? <span className={`${styles.pill} ${styles.pillGone}`}>{text.cancelled}</span> : null}</td>
-                    {!readOnly && (
-                      <td>
-                        {!taking.voidedAt && (
-                          <div className={styles.rowActions}>
-                            <button type="button" disabled={busy !== null} onClick={() => void cancelTaking(taking)}>{text.cancel}<span className="sr-only"> {label}</span></button>
-                          </div>
-                        )}
-                      </td>
-                    )}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ))}
-      {listMessage.text && (listMessage.error ? <p className="page-error" role="alert">{listMessage.text}</p> : <p className="page-feedback" role="status" aria-live="polite">{listMessage.text}</p>)}
+    <section className={`lh-card ${styles.card}`} aria-labelledby="takings-title">
+      <h2 className={styles.title} id="takings-title">{text.title}</h2>
+      <p className={styles.intro}>{text.intro}</p>
+      {list}
 
-      {!readOnly && loaded && (
-        <div className={styles.divider}>
-          <h3>{text.formTitle}</h3>
-          <form className="money-form" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-            <div className="money-field">
-              <label htmlFor="tak-date">{text.date}</label>
-              <input className="page-input" id="tak-date" type="date" value={date} disabled={busy !== null} {...invalid("date")} onChange={(event) => setDate(event.target.value)} />
-              {fieldError("date")}
-            </div>
+      {canEdit && mounted && (
+        <details className="lh-disclosure" open>
+          <summary>{text.formTitle}</summary>
+          <form className={styles.form} ref={formRef} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            <Field label={text.date} {...fieldError("date")}>
+              {(control) => <TextInput {...control} type="date" value={date} disabled={busy !== null} onChange={(event) => setDate(event.target.value)} />}
+            </Field>
             <fieldset className={styles.fieldset}>
               <legend>{text.rowsLegend}</legend>
               {rows.map((row, index) => (
-                <div className={styles.lineBox} key={row.key}>
-                  <h3>{fill(text.rowLabel, { n: index + 1 })}</h3>
+                <div className="lh-inset" key={row.key}>
+                  <p className={styles.rowTitle}>{fill(text.rowLabel, { n: index + 1 })}</p>
                   <div className={styles.lineGridTakings}>
-                    <div className="money-field">
-                      <label htmlFor={`tak-method-${row.key}`}>{text.method}</label>
-                      <select className="page-input" id={`tak-method-${row.key}`} value={row.method} disabled={busy !== null} onChange={(event) => patchRow(row.key, { method: event.target.value as Row["method"] })}>
-                        {METHODS.map((method) => <option key={method} value={method}>{text.methods[method]}</option>)}
-                      </select>
-                    </div>
-                    <div className="money-field">
-                      <label htmlFor={`tak-kind-${row.key}`}>{text.kind}</label>
-                      <select className="page-input" id={`tak-kind-${row.key}`} value={row.kind} disabled={busy !== null} onChange={(event) => patchRow(row.key, { kind: event.target.value as Row["kind"] })}>
-                        {KINDS.map((kind) => <option key={kind} value={kind}>{text.kinds[kind]}</option>)}
-                      </select>
-                    </div>
-                    <div className="money-field">
-                      <label htmlFor={`tak-amount-${row.key}`}>{text.amount}</label>
-                      <input className="page-input" id={`tak-amount-${row.key}`} value={row.amount} inputMode="decimal" autoComplete="off" disabled={busy !== null} {...invalid(`amount-${row.key}`)} onChange={(event) => patchRow(row.key, { amount: event.target.value })} />
-                      {fieldError(`amount-${row.key}`)}
-                    </div>
+                    <Field label={text.method}>
+                      {(control) => (
+                        <Select {...control} value={row.method} disabled={busy !== null} onChange={(event) => patchRow(row.key, { method: event.target.value as Row["method"] })}>
+                          {METHODS.map((method) => <option key={method} value={method}>{text.methods[method]}</option>)}
+                        </Select>
+                      )}
+                    </Field>
+                    <Field label={text.kind}>
+                      {(control) => (
+                        <Select {...control} value={row.kind} disabled={busy !== null} onChange={(event) => patchRow(row.key, { kind: event.target.value as Row["kind"] })}>
+                          {KINDS.map((kind) => <option key={kind} value={kind}>{text.kinds[kind]}</option>)}
+                        </Select>
+                      )}
+                    </Field>
+                    <Field label={text.amount} {...fieldError(`amount-${row.key}`)}>
+                      {(control) => <AmountInput {...control} value={row.amount} disabled={busy !== null} onValueChange={(value) => patchRow(row.key, { amount: value })} />}
+                    </Field>
                   </div>
-                  {row.kind === "tip" && <p className="money-hint">{text.tipHint}</p>}
+                  {row.kind === "tip" && <p className="lh-field-hint">{text.tipHint}</p>}
                   {row.kind === "service_charge" && (
                     <>
-                      <fieldset className={styles.fieldset} aria-describedby={`tak-compulsory-${row.key}-hint`}>
-                        <legend>{text.serviceChargeCompulsory}</legend>
-                        <div className={styles.radioRow}>
-                          {(["yes", "no"] as const).map((answer) => (
-                            <label key={answer}>
-                              <input type="radio" name={`tak-compulsory-${row.key}`} value={answer} checked={row.compulsory === answer} disabled={busy !== null} {...invalid(`compulsory-${row.key}`)} onChange={() => patchRow(row.key, { compulsory: answer })} />
-                              {answer === "yes" ? copy.common.yes : copy.common.no}
-                            </label>
-                          ))}
-                        </div>
-                        <p className="money-hint" id={`tak-compulsory-${row.key}-hint`}>{text.serviceChargeCompulsoryHint}</p>
-                        {fieldError(`compulsory-${row.key}`)}
-                      </fieldset>
-                      <div className="money-field">
-                        <label htmlFor={`tak-passed-${row.key}`}>{text.serviceChargePassed}</label>
-                        <input className="page-input" id={`tak-passed-${row.key}`} value={row.passed} maxLength={500} autoComplete="off" disabled={busy !== null} {...invalid(`passed-${row.key}`)} onChange={(event) => patchRow(row.key, { passed: event.target.value })} />
-                        <p className="money-hint">{text.serviceChargePassedHint}</p>
-                        {fieldError(`passed-${row.key}`)}
+                      <div data-invalid={errors[`compulsory-${row.key}`] ? "true" : undefined}>
+                        <SegmentedChoice
+                          legend={text.serviceChargeCompulsory}
+                          name={`tak-compulsory-${row.key}`}
+                          value={row.compulsory}
+                          options={[{ value: "yes", label: copy.common.yes }, { value: "no", label: copy.common.no }]}
+                          onChange={(answer) => patchRow(row.key, { compulsory: answer as Row["compulsory"] })}
+                        />
+                        <p className="lh-field-hint">{text.serviceChargeCompulsoryHint}</p>
+                        {errors[`compulsory-${row.key}`] && <p className="lh-field-error" role="alert"><span>{errors[`compulsory-${row.key}`]}</span></p>}
                       </div>
+                      <Field label={text.serviceChargePassed} hint={text.serviceChargePassedHint} {...fieldError(`passed-${row.key}`)}>
+                        {(control) => <TextInput {...control} value={row.passed} maxLength={500} autoComplete="off" disabled={busy !== null} onChange={(event) => patchRow(row.key, { passed: event.target.value })} />}
+                      </Field>
                     </>
                   )}
-                  <div className="money-field">
-                    <label htmlFor={`tak-note-${row.key}`}>{text.note}</label>
-                    <input className="page-input" id={`tak-note-${row.key}`} value={row.note} maxLength={500} autoComplete="off" disabled={busy !== null} onChange={(event) => patchRow(row.key, { note: event.target.value })} />
-                  </div>
+                  <Field label={text.note}>
+                    {(control) => <TextInput {...control} value={row.note} maxLength={500} autoComplete="off" disabled={busy !== null} onChange={(event) => patchRow(row.key, { note: event.target.value })} />}
+                  </Field>
                   {rows.length > 1 && (
-                    <div className="page-actions">
-                      <button className="tertiary-button" type="button" disabled={busy !== null} onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))}>{fill(text.removeRow, { n: index + 1 })}</button>
+                    <div className="lh-actions">
+                      <Button variant="quiet" disabled={busy !== null} onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))}>{fill(text.removeRow, { n: index + 1 })}</Button>
                     </div>
                   )}
                 </div>
               ))}
-              <div className="page-actions">
-                <button className="tertiary-button" type="button" disabled={busy !== null} onClick={() => setRows((current) => [...current, newRow()])}>{text.addRow}</button>
+              <div className="lh-actions">
+                <Button variant="secondary" disabled={busy !== null} onClick={() => setRows((current) => [...current, newRow()])}>{text.addRow}</Button>
               </div>
             </fieldset>
             {hasCash && (
               <div className={styles.lineGridTakings}>
                 {cashAccounts.length === 0 ? (
-                  <div className="money-field"><p className="page-empty">{text.noCashAccount} <Link className="money-link" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{text.noCashAccountLink}</Link></p>{fieldError("cashAccountId")}</div>
-                ) : (
-                  <div className="money-field">
-                    <label htmlFor="tak-cashAccountId">{text.cashAccount}</label>
-                    <select className="page-input" id="tak-cashAccountId" value={cashAccountId} disabled={busy !== null} aria-describedby={["tak-cash-hint", errors.cashAccountId ? "tak-cashAccountId-error" : ""].filter(Boolean).join(" ")} aria-invalid={errors.cashAccountId ? true : undefined} onChange={(event) => setCashAccountId(event.target.value)}>
-                      <option value="">{text.chooseAccount}</option>
-                      {cashAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-                    </select>
-                    <p className="money-hint" id="tak-cash-hint">{text.cashAccountHint}</p>
-                    {fieldError("cashAccountId")}
+                  <div className={styles.stack}>
+                    <Notice tone="warning" action={<ButtonLink variant="secondary" href={plainHref(`/business/${businessId}/settings/accounts`)}>{text.noCashAccountLink}</ButtonLink>}>{text.noCashAccount}</Notice>
+                    {errors.cashAccountId && <p className="lh-field-error" role="alert"><span>{errors.cashAccountId}</span></p>}
                   </div>
+                ) : (
+                  <Field label={text.cashAccount} hint={text.cashAccountHint} {...fieldError("cashAccountId")}>
+                    {(control) => (
+                      <Select {...control} value={cashAccountId} disabled={busy !== null} onChange={(event) => setCashAccountId(event.target.value)}>
+                        <option value="">{text.chooseAccount}</option>
+                        {cashAccounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                      </Select>
+                    )}
+                  </Field>
                 )}
                 {incomeHeadings.length === 0 ? (
-                  <div className="money-field"><p className="page-empty">{text.noIncomeHeading} <Link className="money-link" href={hrefFor(`/business/${businessId}/settings/workbook`)}>{text.noIncomeHeadingLink}</Link></p>{fieldError("headingId")}</div>
-                ) : (
-                  <div className="money-field">
-                    <label htmlFor="tak-headingId">{text.cashHeading}</label>
-                    <select className="page-input" id="tak-headingId" value={headingId} disabled={busy !== null} {...invalid("headingId")} onChange={(event) => setHeadingId(event.target.value)}>
-                      <option value="">{text.chooseHeading}</option>
-                      {incomeHeadings.map((heading) => <option key={heading.id} value={heading.id}>{heading.displayName}</option>)}
-                    </select>
-                    {fieldError("headingId")}
+                  <div className={styles.stack}>
+                    <Notice tone="warning" action={<ButtonLink variant="secondary" href={plainHref(`/business/${businessId}/settings/workbook`)}>{text.noIncomeHeadingLink}</ButtonLink>}>{text.noIncomeHeading}</Notice>
+                    {errors.headingId && <p className="lh-field-error" role="alert"><span>{errors.headingId}</span></p>}
                   </div>
+                ) : (
+                  <Field label={text.cashHeading} {...fieldError("headingId")}>
+                    {(control) => (
+                      <Select {...control} value={headingId} disabled={busy !== null} onChange={(event) => setHeadingId(event.target.value)}>
+                        <option value="">{text.chooseHeading}</option>
+                        {incomeHeadings.map((heading) => <option key={heading.id} value={heading.id}>{heading.displayName}</option>)}
+                      </Select>
+                    )}
+                  </Field>
                 )}
               </div>
             )}
-            <div className="page-actions">
-              <button className="primary-button" type="submit" disabled={busy !== null}>{busy === "save" ? copy.common.working : text.save}</button>
+            {errors.form && <Notice tone="error">{errors.form}</Notice>}
+            <div className="lh-actions">
+              <Button variant="primary" type="submit" busy={busy === "save"} busyLabel={copy.common.working} disabled={busy !== null}>{text.save}</Button>
             </div>
-            {fieldError("form")}
           </form>
-          <p className="page-feedback" role="status" aria-live="polite">{status}</p>
-        </div>
+        </details>
       )}
     </section>
   );

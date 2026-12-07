@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import { messages } from "../../../src/i18n/config";
+import { statusOf } from "../../../src/app/(app)/business/[businessId]/sales/invoice-status";
 import { poundsText, typedPence } from "../../../src/app/(app)/business/[businessId]/sales/money-format";
+import type { InvoiceView } from "../../../src/app/(app)/business/[businessId]/sales/sales-api";
 
 function leaves(value: unknown, prefix = ""): Array<[string, string]> {
   if (typeof value === "string") return [[prefix, value]];
@@ -34,5 +36,24 @@ describe("sales money helpers", () => {
     expect(typedPence("0")).toBeNull();
     expect(typedPence("-5")).toBeNull();
     expect(typedPence("abc")).toBeNull();
+  });
+});
+
+describe("invoice status", () => {
+  const copy = messages.en.sales;
+  const open = { kind: "invoice", status: "issued", writtenOffOn: null, outstandingPence: 5000, dueDate: "2026-10-10", paymentStatus: "unpaid" } as unknown as InvoiceView;
+
+  it("is Overdue only for an issued invoice that is past its due date with money still owed", () => {
+    expect(statusOf(open, copy, "2026-12-07")).toEqual({ label: "Overdue", tone: "negative" });
+    expect(statusOf(open, copy, "2026-10-10")).toEqual({ label: "Unpaid", tone: "warning" });
+    expect(statusOf({ ...open, dueDate: null }, copy, "2026-12-07")).toEqual({ label: "Unpaid", tone: "warning" });
+    expect(statusOf({ ...open, paymentStatus: "paid", outstandingPence: 0 } as InvoiceView, copy, "2026-12-07")).toEqual({ label: "Paid", tone: "positive" });
+    expect(statusOf({ ...open, paymentStatus: "part_paid" } as InvoiceView, copy, "2026-10-09")).toEqual({ label: "Part paid", tone: "warning" });
+  });
+
+  it("keeps cancelled, written-off and credit-note documents neutral", () => {
+    expect(statusOf({ ...open, status: "void" } as InvoiceView, copy, "2026-12-07").tone).toBe("neutral");
+    expect(statusOf({ ...open, writtenOffOn: "2026-11-01" } as InvoiceView, copy, "2026-12-07")).toEqual({ label: "Written off", tone: "neutral" });
+    expect(statusOf({ ...open, kind: "credit_note" } as InvoiceView, copy, "2026-12-07")).toEqual({ label: "Issued", tone: "neutral" });
   });
 });
