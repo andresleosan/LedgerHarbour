@@ -42,7 +42,9 @@ const publicMessages: Record<MembershipErrorCode, string> = {
 const isoConfirmationTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export type MembershipAction = "set_general_admin" | "remove_general_admin" | "remove_administrator" | "transfer_ownership";
-export type SafeMembershipDto = Membership & { capabilities: readonly MembershipAction[] };
+/** What the signed-in member may do about this row; `invite_members` is on every row the owner sees, the owner's own included, so the screen can tell who may invite. */
+export type MembershipCapability = MembershipAction | "invite_members";
+export type SafeMembershipDto = Membership & { capabilities: readonly MembershipCapability[] };
 
 export class MembershipAdministrationError extends Error {
   readonly name = "MembershipAdministrationError";
@@ -294,7 +296,7 @@ export function createMembershipService(repository: OnboardingRepository = defau
         throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.INSUFFICIENT_CAPABILITY);
       }
       return (await repository.listMemberships(businessId))
-        .map((membership) => ({ ...membership, capabilities: capabilitiesFor(actorMembership, membership) }));
+        .map((membership) => ({ ...membership, capabilities: [...capabilitiesFor(actorMembership, membership), ...(actorMembership.role === "owner_admin" ? ["invite_members" as const] : [])] }));
     },
   };
 }

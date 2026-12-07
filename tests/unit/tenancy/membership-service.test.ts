@@ -191,11 +191,12 @@ describe("membership administration", () => {
 
     const ownerView = await service.listMemberships(created.id, user("owner"));
     expect(ownerView.find((member) => member.userId === user("administrator"))).toMatchObject({
-      capabilities: ["set_general_admin", "remove_administrator", "transfer_ownership"],
+      capabilities: ["set_general_admin", "remove_administrator", "transfer_ownership", "invite_members"],
     });
     expect(ownerView.find((member) => member.userId === user("general"))).toMatchObject({
-      capabilities: ["remove_general_admin", "transfer_ownership"],
+      capabilities: ["remove_general_admin", "transfer_ownership", "invite_members"],
     });
+    expect(ownerView.find((member) => member.userId === user("owner"))).toMatchObject({ capabilities: ["invite_members"] });
 
     const generalView = await service.listMemberships(created.id, user("general"));
     expect(generalView.find((member) => member.userId === user("administrator"))).toMatchObject({

@@ -82,7 +82,7 @@ export default function MembershipSettingsPage({ params }: { params: Promise<{ b
           </div></article>)}</div>
           {selectedTarget && <div className="transfer-panel" aria-labelledby="transfer-title"><h2 id="transfer-title">{copy.transferTitle}</h2><p>{copy.transferDescription}</p><label htmlFor="transfer-confirmation">{copy.businessNameConfirmation}<input className="page-input" id="transfer-confirmation" value={confirmationName} onChange={(event) => setConfirmationName(event.target.value)} /></label><div className="page-actions"><button className="primary-button" type="button" disabled={busy || !confirmationName} onClick={() => void transfer()}>{copy.confirmTransfer}</button><button className="tertiary-button" type="button" disabled={busy} onClick={() => setSelectedTarget(null)}>{copy.cancel}</button></div></div>}
         </section>
-        <InvitationsSection businessId={businessId} locale={locale} onChanged={() => void load()} />
+        {members.some((member) => member.capabilities.includes("invite_members")) && <InvitationsSection businessId={businessId} locale={locale} onChanged={() => void load()} />}
       </div>
     </main>
   );
