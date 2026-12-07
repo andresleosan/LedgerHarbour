@@ -1,1 +1,282 @@
-{}
+{
+  "nav": {
+    "inbox": "Bandeja",
+    "monthly": "Revisión mensual",
+    "activity": "Actividad"
+  },
+  "common": {
+    "loading": "Cargando...",
+    "loadError": "No se pudo cargar. Inténtalo de nuevo en un momento.",
+    "forbidden": "No tienes acceso a esto.",
+    "retry": "Reintentar",
+    "estimate": "Estimación",
+    "source": "Página oficial",
+    "back": "Volver al resumen"
+  },
+  "inbox": {
+    "title": "Bandeja",
+    "intro": "Todo lo que necesita tu atención, lo más urgente primero. Cada línea dice qué se pide, por qué y qué pasa si lo dejas.",
+    "empty": "Nada necesita tu atención ahora mismo.",
+    "emptyHint": "Aquí aparecerán novedades cuando se lea un documento, una línea del banco necesite categoría o se acerque una fecha límite.",
+    "why": "Por qué lo preguntamos",
+    "ifSkipped": "Si lo dejas",
+    "due": "Vence el {date}",
+    "open": "Abrir",
+    "unavailable": "No se pudo cargar {count} fuente de avisos, así que puede faltar alguno. Inténtalo de nuevo en un momento.",
+    "unavailableMany": "No se pudieron cargar {count} fuentes de avisos, así que puede faltar alguno. Inténtalo de nuevo en un momento.",
+    "urgency": {
+      "3": "Lo más urgente",
+      "2": "Pronto",
+      "1": "Cuando puedas"
+    },
+    "questionsTitle": "Preguntas sobre tus líneas del banco",
+    "questionsIntro": "Toca la respuesta que encaje. No se guarda nada hasta que toques.",
+    "more": "Esperan {count} líneas más del banco.",
+    "seeAll": "Ver todas las líneas del banco",
+    "somethingElse": "Otra cosa",
+    "noSuggestion": "No tenemos ninguna sugerencia para esta línea.",
+    "on": "El {date}",
+    "saved": "Guardado. Gracias.",
+    "saveError": "No se pudo guardar. Inténtalo de nuevo."
+  },
+  "question": {
+    "out": "¿Para qué fueron estos {amount} a {who}?",
+    "in": "¿Qué eran estos {amount} de {who}?",
+    "outUnnamed": "¿Para qué fue este pago de {amount}?",
+    "inUnnamed": "¿Qué era este cobro de {amount}?"
+  },
+  "stops": {
+    "title": "Hasta dónde llega la aplicación",
+    "intro": "Algunas preguntas necesitan a una persona que conozca toda tu situación. La aplicación no las responde. Te muestra la guía oficial y te deja pasar tus libros a quien pueda.",
+    "topics": {
+      "pay_and_dividends": {
+        "title": "Cómo repartir lo que sacas entre sueldo y dividendos",
+        "body": "La decisión depende de toda tu situación, así que la aplicación no sugiere ninguna."
+      },
+      "taxable_item": {
+        "title": "Si una partida poco común tributa o se puede deducir",
+        "body": "La aplicación registra la partida y te pregunta; no decide el tratamiento fiscal."
+      }
+    },
+    "official": "Guía oficial",
+    "handoff": "Pasa tus libros a tu contable",
+    "note": "La aplicación explica sus propias cifras y enlaza la página oficial. No recomienda qué debes hacer."
+  },
+  "dashboard": {
+    "bank": "En el banco",
+    "bankHint": "Lo que tienen hoy tus cuentas bancarias, según tus libros.",
+    "profit": "Beneficio de este año",
+    "profitRange": "Del {from} al {to}",
+    "next": "Próximas fechas límite",
+    "noDeadlines": "No vence nada en el próximo año.",
+    "due": "Vence el {date}",
+    "attention": "Necesita tu atención",
+    "attentionNone": "Nada necesita tu atención ahora mismo.",
+    "attentionCount": "{count} en tu bandeja",
+    "seeInbox": "Abrir la bandeja",
+    "monthly": "Hacer la revisión mensual",
+    "setAside": "Para apartar",
+    "setAsideIntro": "Una cifra aproximada para apartar para impuestos, GST y cotizaciones. Es una estimación, no una factura.",
+    "assumptionsTitle": "Qué supone",
+    "includedTitle": "Incluido",
+    "excludedTitle": "Fuera de la cifra",
+    "nothingToSet": "No hay nada que apartar según lo que muestran tus libros.",
+    "parts": {
+      "gst": "GST que debes",
+      "payroll": "Impuesto y cotizaciones de las nóminas",
+      "class2": "Cotizaciones de Clase 2",
+      "income_tax": "Impuesto sobre la renta",
+      "company_tax": "Impuesto de la empresa"
+    },
+    "assumptions": {
+      "gst": "El GST es lo que tus libros muestran que se debe ahora a Revenue Jersey.",
+      "payroll": "El impuesto y las cotizaciones de las nóminas son lo que tus libros muestran que aún no se ha pagado a las autoridades.",
+      "class2": "La Clase 2 se calcula al {standard}% del beneficio hasta el límite estándar y al {upper}% de la parte hasta el límite superior, con el beneficio de lo que va de año. La Seguridad Social la cobra sobre los ingresos de dos años antes.",
+      "income_tax": "El impuesto sobre la renta se calcula al tipo estándar del {rate}% sobre todo el beneficio, sin contar deducciones personales ni desgravaciones. Manda la liquidación de Revenue Jersey.",
+      "income_tax_not_included": "No se incluye el impuesto sobre la renta: el tipo aún no está en las reglas.",
+      "company_tax": "El impuesto de la empresa se calcula al tipo estándar del {rate}%.",
+      "profit_basis": "El beneficio es el de lo que va de año según tus libros, antes de los ajustes de fin de ejercicio.",
+      "left_out": "Fuera de la cifra: las cotizaciones de cuidados de larga duración, los pagos a cuenta ya hechos y todo lo que la aplicación no ve en tus libros."
+    }
+  },
+  "monthly": {
+    "title": "Revisión mensual",
+    "intro": "Una revisión corta una vez al mes: extractos dentro, nada esperando, nada raro. Hacerla cada mes convierte el cierre del año en una confirmación.",
+    "month": "Mes",
+    "allDone": "Este mes está en orden.",
+    "openSteps": "{count} pasos necesitan tu atención.",
+    "openStep": "1 paso necesita tu atención.",
+    "empty": "Aún no hay revisiones que hacer.",
+    "statuses": {
+      "done": "Hecho",
+      "open": "Necesita tu atención",
+      "not_applicable": "No hace falta"
+    },
+    "steps": {
+      "bank_covered": "Extractos dentro",
+      "tray_empty": "Nada esperando categoría",
+      "bank_reconciled": "Los extractos cuadran con tus registros",
+      "loans_split": "Cuotas de préstamos separadas",
+      "suspense_nil": "Nada aparcado como desconocido",
+      "ledger_in_step": "Los libros están al día",
+      "payroll_tied": "Nóminas y pagos cuadran"
+    },
+    "go": "Abrir la bandeja"
+  },
+  "activity": {
+    "title": "Actividad",
+    "intro": "Quién hizo qué, y cuándo.",
+    "someone": "Un miembro",
+    "empty": "Todavía no ha pasado nada.",
+    "show": "Mostrar",
+    "filters": {
+      "all": "Todo",
+      "posting": "Asientos",
+      "approval": "Aprobaciones",
+      "lock": "Cierres",
+      "unlock": "Reaperturas",
+      "rule": "Reglas",
+      "profile": "Perfil",
+      "export": "Descargas",
+      "other": "Otros"
+    },
+    "categories": {
+      "posting": "Se añadió o cambió un asiento en los libros.",
+      "approval": "Se aprobó algo.",
+      "lock": "Se cerró un periodo.",
+      "unlock": "Se reabrió un periodo.",
+      "rule": "Cambió una regla.",
+      "profile": "Cambió el perfil del negocio o una obligación.",
+      "export": "Se descargó algo.",
+      "other": "Cambió otra cosa."
+    },
+    "types": {
+      "invoice_approved": "Se aprobó una factura.",
+      "invoice_voided": "Se anuló una factura.",
+      "invoice_payment_changed": "Cambió el pago de una factura.",
+      "invoice_created_manually": "Se escribió una factura a mano.",
+      "sales_invoice_issued": "Se emitió una factura de venta.",
+      "sales_invoice_voided": "Se anuló una factura de venta.",
+      "sales_credit_note_issued": "Se emitió un documento que descuenta dinero de una factura de venta.",
+      "sales_invoice_written_off": "Se dio por perdida una factura de venta.",
+      "takings_recorded": "Se registró la recaudación.",
+      "takings_voided": "Se anuló la recaudación.",
+      "settlement_recorded": "Se registró un abono de tarjeta o aplicación.",
+      "settlement_voided": "Se anuló un abono de tarjeta o aplicación.",
+      "statement_imported": "Se importó un extracto del banco.",
+      "statement_movement_coded": "Se dio categoría a una línea del banco.",
+      "period_locked": "Se cerró un periodo.",
+      "period_unlocked": "Se reabrió un periodo.",
+      "financial_year_approved": "Se aprobó un año.",
+      "financial_year_reopened": "Se reabrió un año.",
+      "profile_changed": "Cambió el perfil del negocio.",
+      "obligation_status_changed": "Se marcó o cambió una fecha límite.",
+      "identifier_changed": "Se cambió un número fiscal o de seguridad social.",
+      "identifier_read": "Se consultó un número fiscal o de seguridad social.",
+      "report_exported": "Se descargó un informe.",
+      "workbook_exported": "Se descargó el libro.",
+      "annex_downloaded": "Se descargó un anexo.",
+      "archive_downloaded": "Se descargó el archivo completo.",
+      "member_invited": "Se invitó a alguien al negocio.",
+      "member_invitation_accepted": "Se aceptó una invitación.",
+      "member_invitation_revoked": "Se retiró una invitación.",
+      "membership_removed": "Se quitó a un miembro.",
+      "membership_role_changed": "Cambió el rol de un miembro.",
+      "domain_event_failed": "Un paso en segundo plano no terminó."
+    }
+  },
+  "members": {
+    "title": "Personas con acceso",
+    "intro": "Invita a tu contable o a quien solo necesite mirar. Entran con el correo que invitas y abren el enlace.",
+    "roles": {
+      "owner_admin": "Propietario",
+      "general_admin": "Gestor",
+      "administrator": "Administrativo",
+      "accountant": "Contable",
+      "viewer": "Solo lectura"
+    },
+    "roleHelp": {
+      "accountant": "Puede leer todos los informes y la lista completa de asientos. No puede aprobar, cerrar ni reabrir nada, y no ve los números de las nóminas.",
+      "viewer": "Puede mirar los libros. No puede cambiar nada."
+    },
+    "invite": "Invitar a alguien",
+    "email": "Su correo electrónico",
+    "role": "Será",
+    "send": "Enviar la invitación",
+    "sent": "Invitación creada. Envía este enlace a {email} si el correo no llega:",
+    "linkOnce": "El enlace se muestra una sola vez.",
+    "pending": "Esperando respuesta",
+    "none": "Aún no hay invitaciones.",
+    "status": {
+      "open": "Abierta hasta el {date}",
+      "accepted": "Aceptada",
+      "revoked": "Retirada",
+      "expired": "Caducada"
+    },
+    "withdraw": "Retirar",
+    "remove": "Quitar el acceso",
+    "removed": "Acceso quitado.",
+    "withdrawn": "Invitación retirada.",
+    "error": "No se pudo hacer. Revisa la dirección e inténtalo de nuevo.",
+    "ownerOnly": "Solo el propietario puede invitar a personas.",
+    "accept": {
+      "title": "Acepta tu invitación",
+      "intro": "Te invitaron a un negocio como {role}. Debes haber entrado con el correo que se invitó.",
+      "button": "Aceptar",
+      "done": "Ya tienes acceso.",
+      "open": "Abrir el negocio",
+      "errors": {
+        "INVITATION_NOT_FOUND": "Esta invitación no existe.",
+        "INVITATION_EXPIRED": "Esta invitación ha caducado. Pide una nueva al propietario.",
+        "INVITATION_REVOKED": "Esta invitación fue retirada.",
+        "INVITATION_USED": "Esta invitación ya se usó.",
+        "INVITATION_EMAIL_MISMATCH": "Has entrado con un correo distinto del invitado.",
+        "ALREADY_MEMBER": "Ya tienes acceso a este negocio.",
+        "GENERIC": "No se pudo aceptar la invitación."
+      }
+    }
+  },
+  "archive": {
+    "title": "Tu archivo",
+    "description": "Todos los documentos del negocio tal como se guardaron, con una lista, todos los asientos de los libros y el registro de actividad. La aplicación conserva tus registros diez años.",
+    "download": "Descargar el archivo"
+  },
+  "explain": {
+    "title": "¿Cómo se calculó esto?",
+    "link": "¿Cómo se calculó esto?",
+    "rules": "Las reglas que hay detrás",
+    "name": "Regla",
+    "value": "Valor",
+    "from": "Desde",
+    "readOn": "Leída el",
+    "source": "Página oficial",
+    "notAdvice": "Esto explica cómo la aplicación calculó su propia cifra. No es asesoramiento fiscal.",
+    "notFound": "No hay nada que explicar para esta cifra.",
+    "figures": {
+      "gst_box_1": "La casilla 1 suma tus ventas del periodo sin GST, sin contar las ventas exentas.",
+      "gst_box_2": "La casilla 2 suma las ventas a tipo cero y las ventas hechas como entidad de servicios internacionales.",
+      "gst_box_3": "La casilla 3 es la casilla 1 menos la casilla 2: las ventas que llevan GST.",
+      "gst_box_4": "La casilla 4 suma lo que compraste a proveedores de Jersey sin GST.",
+      "gst_box_5": "La casilla 5 suma las importaciones y los servicios comprados fuera de Jersey.",
+      "gst_box_6": "La casilla 6 es el GST de tus ventas, al tipo estándar del {rate}.",
+      "gst_box_7": "La casilla 7 es el GST de tus compras que puedes recuperar, al tipo estándar del {rate}.",
+      "gst_box_8": "La casilla 8 es la casilla 6 menos la casilla 7: si es positiva pagas, si es negativa te devuelven.",
+      "gst_settlement": "El resultado es la casilla 6 menos la casilla 7, como se calcula la declaración del periodo.",
+      "yearend_profit": "Tu beneficio es lo que ganaste menos lo que gastaste en el año, según tus libros.",
+      "yearend_add_back": "Algunos gastos no se admiten frente al impuesto; cada uno se suma de nuevo al beneficio.",
+      "yearend_allowances": "Las deducciones de capital sustituyen a la amortización: el {rate} de lo que queda del coste cada año.",
+      "yearend_losses": "Las pérdidas de años anteriores que puedes usar se restan del beneficio de este año.",
+      "yearend_taxable": "El beneficio imponible es tu beneficio, más los gastos sumados de nuevo, menos las deducciones y las pérdidas usadas.",
+      "yearend_stock_closing": "La existencia final es lo que contaste el último día, a lo que te costó.",
+      "yearend_cost_of_goods_sold": "El coste de lo vendido es la existencia inicial más lo comprado, menos la existencia final.",
+      "yearend_asset_book_value": "El valor en libros es el coste menos la amortización tomada hasta ahora.",
+      "yearend_unpaid_owed": "Suma las facturas de proveedores que seguían sin pagar el último día del año.",
+      "yearend_unpaid_owed_to_you": "Suma las facturas que los clientes no habían pagado el último día del año.",
+      "payroll_gross": "El pago antes de descuentos es el sueldo mensual, o las horas trabajadas por el precio por hora.",
+      "payroll_tax": "El impuesto sobre la renta es el pago por el tipo de la notificación del empleado, o por el tipo estándar si no hay: {rate}.",
+      "payroll_contributions": "La seguridad social del empleado es el {rate} del pago hasta el límite estándar del mes.",
+      "payroll_employer": "Tu seguridad social es el {rate} del pago del empleado hasta el límite estándar del mes.",
+      "payroll_net": "El pago al personal es el pago antes de descuentos menos el impuesto sobre la renta y la seguridad social del empleado."
+    }
+  }
+}
