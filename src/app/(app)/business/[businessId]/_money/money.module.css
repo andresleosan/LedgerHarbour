@@ -48,7 +48,7 @@
   .rowWide { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
   .codingLine { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 8rem) auto; align-items: end; }
   .codingRemove { justify-self: auto; }
-  .row .lh-row-actions { justify-content: flex-end; }
+  .row :global(.lh-row-actions) { justify-content: flex-end; }
 }
 @media (min-width: 900px) {
   .reviewGrid { grid-template-columns: minmax(0, 1fr) minmax(0, 28rem); gap: var(--lh-space-6); align-items: start; }
