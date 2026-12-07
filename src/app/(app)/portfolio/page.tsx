@@ -39,7 +39,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams?: P
       {businesses.length > 0 ? (
         <ul className={styles.grid}>
           {businesses.map((business) => (
-            <li className={`lh-card ${styles.card}`} key={business.id}>
+            <li key={business.id}><article className={`lh-card ${styles.card}`} aria-label={business.name}>
               <div className={styles.head}>
                 <h2 className={styles.name}>{business.name}</h2>
                 <Badge tone={business.isActive ? "positive" : "neutral"}>{business.isActive ? copy.active : copy.inactive}</Badge>
@@ -52,7 +52,7 @@ export default async function PortfolioPage({ searchParams }: { searchParams?: P
               ) : (
                 <p className={styles.note}>{copy.inactiveNote}</p>
               )}
-            </li>
+            </article></li>
           ))}
         </ul>
       ) : null}
