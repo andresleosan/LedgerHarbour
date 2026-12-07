@@ -1,18 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { use, useEffect, useState, type ReactNode } from "react";
+import { use, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
 import type { YearAnnex } from "@/modules/accounting/annex-service";
 import type { ExportBlocker, ExportReport } from "@/modules/accounting/export-service";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
-import { formatPence, parsePounds, sumPence } from "@/modules/accounting/money";
+import { parsePounds, sumPence } from "@/modules/accounting/money";
 import type { FinancialYear, Movement } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import type { YearSummary } from "@/modules/accounting/year-summary";
 import type { TemplateDefect } from "@/modules/workbook/template-profile";
+import { formatDate, formatMoney } from "@/ui/format";
+import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
+
+import styles from "./year.module.css";
 
 type Data = { summary: YearSummary; report: ExportReport; accounts: MoneyAccountWithOpening[]; headings: AccountHeading[]; movements: Movement[]; invoices: { unpaid: number; paidPrivately: number } | null };
 
@@ -57,15 +61,22 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
   const [loading, setLoading] = useState(true);
   const [loadedAt, setLoadedAt] = useState<Date | null>(null);
 
+  // Only the newest request may write its answer: picking a year quickly twice must not show the first one's figures.
+  const latest = useRef(0);
+
   const load = async (chosen?: string) => {
+    const ticket = ++latest.current;
+    const current = () => ticket === latest.current;
     setLoading(true);
+    if (chosen) setYearId(chosen);
     try {
       const yearsResponse = await fetch(`${api}/financial-years`);
-      if (yearsResponse.status === 403) { setForbidden(true); return; }
+      if (yearsResponse.status === 403) { setForbidden(true); setData(null); return; }
       if (!yearsResponse.ok) throw new Error();
       // The open year first, then the others from the newest.
       const loadedYears = (await yearsResponse.json() as FinancialYear[]).sort((a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1) || b.startDate.localeCompare(a.startDate));
       const year = loadedYears.find((item) => item.id === chosen) ?? loadedYears[0];
+      if (!current()) return;
       setYears(loadedYears);
       setYearId(year?.id ?? "");
       if (year) {
@@ -77,12 +88,13 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
           fetch(`${api}/headings`),
           fetch(`${api}/movements?yearId=${id}`),
         ]);
-        if (responses.some((response) => response.status === 403)) { setForbidden(true); return; }
+        if (responses.some((response) => response.status === 403)) { setForbidden(true); setData(null); return; }
         if (responses.some((response) => !response.ok)) throw new Error();
         const [summary, report, accounts, headings, movements] = await Promise.all(responses.map((response) => response.json())) as [YearSummary, ExportReport, MoneyAccountWithOpening[], AccountHeading[], Movement[]];
         // The closing notes decide which invoices belong to this year.
         const annexResponse = await fetch(`${api}/financial-years/${id}/annex?format=json`);
         const annex = annexResponse.ok ? await annexResponse.json() as YearAnnex : null;
+        if (!current()) return;
         setData({ summary, report, accounts, headings, movements, invoices: annex && { unpaid: annex.totals.unpaidInvoices.count, paidPrivately: annex.totals.privatelyPaidInvoices.count } });
       } else {
         setData(null);
@@ -90,18 +102,20 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
       setLoadError(false);
       setLoadedAt(new Date());
     } catch {
+      if (!current()) return;
+      // On any failure the old figures go, so a stale card never stands under an error.
+      setData(null);
       setLoadError(true);
     } finally {
-      setLoading(false);
+      if (current()) setLoading(false);
     }
   };
 
   useEffect(() => { void load(); }, [businessId]);
 
-  const date = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
-  const pounds = (pence: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "GBP", currencyDisplay: "narrowSymbol" }).format(formatPence(pence) as `${number}`);
-  const fixLink = (path: string, label: string) => <> <Link className="money-link" href={hrefFor(`/business/${businessId}${path}`)}>{label}</Link></>;
   const exportUrl = `${api}/financial-years/${encodeURIComponent(yearId)}`;
+  const home = hrefFor(`/business/${businessId}`);
+  const fixLink = (path: string, label: string) => <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}${path}`)}>{label}</ButtonLink>;
 
   const blockerSentence = (blocker: ExportBlocker, { accounts, movements }: Data): ReactNode => {
     const accountName = (id: string) => accounts.find((account) => account.id === id)?.name ?? id;
@@ -124,27 +138,39 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
 
   const renderWorkbook = (current: Data) => {
     const { report } = current;
-    if (report.blocked) {
-      return (
-        <>
-          <h3>{copy.blockedTitle}</h3>
-          <p className="money-hint">{copy.blockedIntro}</p>
-          <ul className="workbook-list">{report.blockers.map((blocker, index) => <li key={index}>{blockerSentence(blocker, current)}</li>)}</ul>
-        </>
-      );
-    }
-    const rows = report.sheets.reduce((sum, sheet) => sum + sheet.rowsWritten, 0);
     return (
-      <>
-        <p>{fill(plural(copy.workbookReady, rows), { count: rows })}</p>
-        <div className="page-actions year-actions">
-          <a className="primary-button" href={`${exportUrl}/export`} download>{copy.download}</a>
-          <a className="tertiary-button" href={`${exportUrl}/annex`} download>{copy.annex}</a>
-        </div>
-        <ul className="workbook-list year-sheets">{report.sheets.map((sheet) => <li key={sheet.sheetName}>{fill(copy.sheetRows, { name: sheet.sheetName, rows: sheet.rowsWritten, capacity: sheet.capacity })}</li>)}</ul>
-      </>
+      <section className={`lh-card ${styles.section}`} aria-labelledby="workbook-title">
+        <h2 id="workbook-title">{copy.workbookTitle}</h2>
+        {report.blocked ? (
+          <Notice tone="warning">
+            <h3>{copy.blockedTitle}</h3>
+            <p>{copy.blockedIntro}</p>
+            <ul className={styles.list}>{report.blockers.map((blocker, index) => <li key={index}>{blockerSentence(blocker, current)}</li>)}</ul>
+          </Notice>
+        ) : (
+          <>
+            <p>{fill(plural(copy.workbookReady, report.sheets.reduce((sum, sheet) => sum + sheet.rowsWritten, 0)), { count: report.sheets.reduce((sum, sheet) => sum + sheet.rowsWritten, 0) })}</p>
+            <div className="lh-actions">
+              <ButtonLink variant="primary" href={`${exportUrl}/export`} download>{copy.download}</ButtonLink>
+              <ButtonLink variant="secondary" href={`${exportUrl}/annex`} download>{copy.annex}</ButtonLink>
+            </div>
+            <ul className={styles.sheets}>{report.sheets.map((sheet) => <li key={sheet.sheetName}>{fill(copy.sheetRows, { name: sheet.sheetName, rows: sheet.rowsWritten, capacity: sheet.capacity })}</li>)}</ul>
+          </>
+        )}
+      </section>
     );
   };
+
+  const renderNext = () => (
+    <section className={`lh-card ${styles.section}`} aria-labelledby="next-title">
+      <h2 id="next-title">{copy.nextTitle}</h2>
+      <div className="lh-actions">
+        <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/year-end`)}>{copy.nextYearEnd}</ButtonLink>
+        <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/reports`)}>{copy.nextReports}</ButtonLink>
+        <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/filings`)}>{copy.nextFilings}</ButtonLink>
+      </div>
+    </section>
+  );
 
   const renderAdvice = ({ report, headings }: Data) => {
     // Only a template that was read has defects and sheets to talk about.
@@ -153,18 +179,18 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
     if (report.unconsolidatedTransferCount > 0) advice.push(fill(plural(copy.unconsolidatedTransfers, report.unconsolidatedTransferCount), { count: report.unconsolidatedTransferCount }));
     if (report.openingBalancesNeedTrialBalanceEntry) advice.push(copy.openingBalances);
     return (
-      <section className="page-card" aria-labelledby="advice-title">
+      <section className={`lh-card ${styles.section}`} aria-labelledby="advice-title">
         <h2 id="advice-title">{copy.adviceTitle}</h2>
-        <p className="page-description">{settingsCopy.adviceIntro}</p>
-        <ul className="workbook-list">{advice.map((sentence) => <li key={sentence}>{sentence}</li>)}</ul>
+        <p>{settingsCopy.adviceIntro}</p>
+        <ul className={styles.sheets}>{advice.map((sentence) => <li key={sentence}>{sentence}</li>)}</ul>
       </section>
     );
   };
 
   const renderAccounts = ({ summary, accounts, movements }: Data) => (
-    <section className="page-card" aria-labelledby="accounts-title">
+    <section className={`lh-card ${styles.section}`} aria-labelledby="accounts-title">
       <h2 id="accounts-title">{copy.accountsTitle}</h2>
-      <div className="movement-balances">
+      <div className={styles.grid}>
         {accounts.flatMap((account) => {
           const totals = summary.byAccount.find((row) => row.accountId === account.id);
           if (!totals) return [];
@@ -172,13 +198,13 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
           const moneyIn = sumPence(amounts.filter((pence) => pence > 0));
           const moneyOut = -sumPence(amounts.filter((pence) => pence < 0));
           return [(
-            <article className="movement-balance" key={account.id} aria-labelledby={`account-${account.id}`}>
+            <article className="lh-inset" key={account.id} aria-labelledby={`account-${account.id}`}>
               <h3 id={`account-${account.id}`}>{account.name}</h3>
-              <dl>
-                <div><dt>{copy.opening}</dt><dd>{pounds(totals.openingPence)}</dd></div>
-                <div><dt>{copy.moneyIn}</dt><dd>{pounds(moneyIn)}</dd></div>
-                <div><dt>{copy.moneyOut}</dt><dd>{pounds(moneyOut)}</dd></div>
-                <div><dt>{copy.closing}</dt><dd>{pounds(totals.closingPence)}</dd></div>
+              <dl className={styles.pairs}>
+                <div><dt>{copy.opening}</dt><dd>{formatMoney(totals.openingPence)}</dd></div>
+                <div><dt>{copy.moneyIn}</dt><dd>{formatMoney(moneyIn)}</dd></div>
+                <div><dt>{copy.moneyOut}</dt><dd>{formatMoney(moneyOut)}</dd></div>
+                <div><dt>{copy.closing}</dt><dd>{formatMoney(totals.closingPence)}</dd></div>
               </dl>
             </article>
           )];
@@ -191,76 +217,85 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
     const pence = new Map(summary.byHeading.map((row) => [row.headingId, row.pence]));
     const sections = GROUPS.map((group) => ({ group, rows: headings.filter((heading) => heading.group === group && (pence.get(heading.id) ?? 0) !== 0) })).filter((section) => section.rows.length > 0);
     return (
-      <section className="page-card" aria-labelledby="totals-title">
+      <section className={`lh-card ${styles.section}`} aria-labelledby="totals-title">
         <h2 id="totals-title">{copy.totalsTitle}</h2>
-        {sections.length === 0 ? <p className="page-empty">{copy.totalsEmpty}</p> : (
-          <div className="movement-balances">
+        <p>{copy.totalsHint}</p>
+        {sections.length === 0 ? <p>{copy.totalsEmpty}</p> : (
+          <div className={styles.grid}>
             {sections.map(({ group, rows }) => (
-              <article className="movement-balance" key={group} aria-labelledby={`group-${group}`}>
+              <article className="lh-inset" key={group} aria-labelledby={`group-${group}`}>
                 <h3 id={`group-${group}`}>{settingsCopy.groups[group]}</h3>
-                <dl>
-                  {rows.map((heading) => <div key={heading.id}><dt>{heading.displayName}</dt><dd>{pounds(pence.get(heading.id)!)}</dd></div>)}
-                  <div className="year-subtotal"><dt>{copy.subtotal}</dt><dd>{pounds(sumPence(rows.map((heading) => pence.get(heading.id)!)))}</dd></div>
+                <dl className={styles.pairs}>
+                  {rows.map((heading) => <div key={heading.id}><dt>{heading.displayName}</dt><dd>{formatMoney(pence.get(heading.id)!)}</dd></div>)}
+                  <div className={styles.subtotal}><dt>{copy.subtotal}</dt><dd>{formatMoney(sumPence(rows.map((heading) => pence.get(heading.id)!)))}</dd></div>
                 </dl>
               </article>
             ))}
           </div>
         )}
-        <ul className="workbook-list year-counts">
+        <ul className={styles.sheets}>
           <li>{summary.uncodedCount > 0
-            ? <Link className="money-link" href={hrefFor(`/business/${businessId}/movements/import`)}>{fill(plural(copy.uncoded, summary.uncodedCount), { count: summary.uncodedCount })}</Link>
+            ? <Link href={hrefFor(`/business/${businessId}/movements/import`)}>{fill(plural(copy.uncoded, summary.uncodedCount), { count: summary.uncodedCount })}</Link>
             : fill(plural(copy.uncoded, 0), { count: 0 })}</li>
-          {invoices && (
+          {invoices ? (
             <>
-              <li><Link className="money-link" href={`${hrefFor(`/business/${businessId}/invoices`)}&status=unpaid`}>{fill(copy.unpaid, { count: invoices.unpaid })}</Link></li>
+              <li>{invoices.unpaid > 0
+                ? <Link href={`${hrefFor(`/business/${businessId}/invoices`)}&status=unpaid`}>{fill(copy.unpaid, { count: invoices.unpaid })}</Link>
+                : fill(copy.unpaid, { count: invoices.unpaid })}</li>
               <li>{fill(copy.paidPrivately, { count: invoices.paidPrivately })}</li>
             </>
-          )}
+          ) : <li>{copy.countsUnavailable}</li>}
         </ul>
       </section>
     );
   };
 
+  const hasYear = !forbidden && years !== null && years.length > 0;
+  const statusText = loading ? copy.loading : loadedAt && !loadError ? fill(copy.loadedAt, { time: new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(loadedAt) }) : "";
+
   return (
-    <main className="operational-page settings-page">
-      <div className="page-shell settings-shell money-shell">
-        <Link className="page-back" href={hrefFor(`/business/${businessId}/invoices`)}>{copy.brand} / {copy.title}</Link>
-        <section className="page-card" aria-labelledby="year-title">
-          <p className="page-eyebrow">{copy.eyebrow}</p>
-          <h1 className="page-title" id="year-title">{copy.title}</h1>
-          <p className="page-description">{copy.description}</p>
-          {forbidden && <p className="page-empty">{copy.forbidden}</p>}
-          {loadError && <p className="page-error" role="alert">{copy.loadError}</p>}
-          {!forbidden && years?.length === 0 && <p className="page-empty">{copy.noYear} <Link className="money-link" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.noYearLink}</Link></p>}
-          {!forbidden && years && years.length > 0 && (
-            <div className="money-field movement-filter">
-              <label htmlFor="year-picker">{copy.yearLabel}</label>
-              <select className="page-input" id="year-picker" value={yearId} disabled={loading} onChange={(event) => void load(event.target.value)}>
-                {years.map((year) => <option key={year.id} value={year.id}>{fill(year.status === "closed" ? copy.closedRange : copy.range, { start: date(year.startDate), end: date(year.endDate) })}</option>)}
-              </select>
-            </div>
-          )}
-        </section>
+    <div className={styles.page}>
+      <PageHeader
+        title={copy.title}
+        description={copy.description}
+        actions={hasYear ? <Button variant="secondary" disabled={loading} onClick={() => void load(yearId)}>{copy.refresh}</Button> : undefined}
+      />
 
-        {!forbidden && data && (
-          <>
-            <section className="page-card" aria-labelledby="workbook-title">
-              <h2 id="workbook-title">{copy.workbookTitle}</h2>
-              {renderWorkbook(data)}
-            </section>
-            {renderAdvice(data)}
-            {renderAccounts(data)}
-            {renderTotals(data)}
-          </>
-        )}
+      {forbidden && (
+        <EmptyState title={copy.forbiddenTitle} body={copy.forbidden} action={<ButtonLink variant="secondary" href={home}>{copy.backHome}</ButtonLink>} />
+      )}
+      {!forbidden && loadError && (
+        <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: copy.retry, onClick: () => void load(yearId || undefined) }} />
+      )}
+      {!forbidden && !loadError && years === null && <LoadingState label={copy.loading} />}
+      {!forbidden && !loadError && years?.length === 0 && (
+        <EmptyState title={copy.noYearTitle} body={copy.noYearBody} action={<ButtonLink variant="primary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.noYearLink}</ButtonLink>} />
+      )}
 
-        {!forbidden && (
-          <div className="page-actions year-refresh">
-            <p className="page-feedback" role="status" aria-live="polite">{loading ? copy.loading : loadedAt ? fill(copy.loadedAt, { time: new Intl.DateTimeFormat(locale, { timeStyle: "short" }).format(loadedAt) }) : ""}</p>
-            <button className="tertiary-button" type="button" disabled={loading} onClick={() => void load(yearId)}>{copy.refresh}</button>
+      {hasYear && (
+        <div className={`lh-card ${styles.section}`} data-testid="year-card">
+          <div className={styles.picker}>
+            <Field label={copy.yearLabel}>
+              {(control) => (
+                <Select {...control} value={yearId} onChange={(event) => void load(event.target.value)}>
+                  {years.map((year) => <option key={year.id} value={year.id}>{fill(year.status === "closed" ? copy.closedRange : copy.range, { start: formatDate(year.startDate, locale), end: formatDate(year.endDate, locale) })}</option>)}
+                </Select>
+              )}
+            </Field>
           </div>
-        )}
-      </div>
-    </main>
+          <p role="status" aria-live="polite">{statusText}</p>
+        </div>
+      )}
+
+      {hasYear && data && (
+        <div className={`${styles.page} ${loading ? styles.busy : ""}`} aria-busy={loading}>
+          {renderWorkbook(data)}
+          {renderNext()}
+          {renderAccounts(data)}
+          {renderTotals(data)}
+          {renderAdvice(data)}
+        </div>
+      )}
+    </div>
   );
 }

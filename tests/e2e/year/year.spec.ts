@@ -49,11 +49,12 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
   const base = `/api/businesses/${businessId}`;
 
   await page.goto(`/business/${businessId}/invoices?locale=en`);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Year", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace" }).getByRole("button", { name: "More" }).click();
+  await page.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "Year", exact: true }).click();
   await expect(page).toHaveURL(`/business/${businessId}/year?locale=en`, firstCompile);
   await expect(page.getByRole("heading", { level: 1, name: "Your year" })).toBeVisible();
-  await expect(page.getByText("There is no financial year yet.")).toBeVisible(firstCompile);
-  await expect(page.getByRole("link", { name: "Money accounts and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
+  await expect(page.getByText("There is no financial year yet")).toBeVisible(firstCompile);
+  await expect(page.getByRole("link", { name: "Accounts and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
   await expect(page.getByRole("link", { name: "Download workbook" })).toHaveCount(0);
 
   // Set-up through the API: template, open year, a bank and a cash account, a handful of movements.
@@ -83,16 +84,23 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
 
   expect(await rows(page, "Accounts", "Barclays")()).toEqual(["Opening balance: £1,000.00", "Money in: £125.10", "Money out: £237.75", "Closing balance: £887.35"]);
   expect(await rows(page, "Accounts", "Petty cash")()).toEqual(["Opening balance: £0.00", "Money in: £200.00", "Money out: £45.00", "Closing balance: £155.00"]);
-  const totals = page.getByRole("region", { name: "Totals by code" });
-  expect(await rows(page, "Totals by code", "Income")()).toEqual(["Sales: £120.00", "Subtotal: £120.00"]);
-  expect(await rows(page, "Totals by code", "Cost of sales")()).toEqual(["Stock bought: -£25.15", "Subtotal: -£25.15"]);
-  expect(await rows(page, "Totals by code", "Expenses")()).toEqual(["Premises: -£7.50", "Subtotal: -£7.50"]);
-  expect(await rows(page, "Totals by code", "Equity")()).toEqual(["Owner drawings: -£45.00", "Subtotal: -£45.00"]);
+  const totals = page.getByRole("region", { name: "Totals by category" });
+  expect(await rows(page, "Totals by category", "Income")()).toEqual(["Sales: £120.00", "Subtotal: £120.00"]);
+  expect(await rows(page, "Totals by category", "Cost of sales")()).toEqual(["Stock bought: -£25.15", "Subtotal: -£25.15"]);
+  expect(await rows(page, "Totals by category", "Expenses")()).toEqual(["Premises: -£7.50", "Subtotal: -£7.50"]);
+  expect(await rows(page, "Totals by category", "Equity")()).toEqual(["Owner drawings: -£45.00", "Subtotal: -£45.00"]);
   // The transfer nets to zero on its code, and zero rows are hidden.
   await expect(totals.getByRole("article", { name: "Liabilities", exact: true })).toHaveCount(0);
-  await expect(totals).toContainText("Waiting for a code: 0 movements");
-  await expect(totals.getByRole("link", { name: "Invoices not paid yet: 0" })).toHaveAttribute("href", `/business/${businessId}/invoices?locale=en&status=unpaid`);
+  await expect(totals).toContainText("Waiting for a category: 0 movements");
+  // With nothing unpaid the count is plain text, not a link to an empty list.
+  await expect(totals).toContainText("Invoices not paid yet: 0");
+  await expect(totals.getByRole("link", { name: "Invoices not paid yet: 0" })).toHaveCount(0);
   await expect(totals).toContainText("Paid with your own money: 0");
+
+  // The three next steps keep the locale in their links.
+  for (const [name, path] of [["Close this year", "year-end"], ["See the reports", "reports"], ["Returns and payments", "filings"]]) {
+    await expect(page.getByRole("link", { name })).toHaveAttribute("href", `/business/${businessId}/${path}?locale=en`);
+  }
 
   const advice = page.getByRole("region", { name: "Tell your accountant" });
   await expect(advice).toContainText("LedgerHarbour already works around the small quirks of the template.");
@@ -112,11 +120,11 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
   await uploadTemplate(page, base, await buildSyntheticTemplate({ notReadPosition: ordinal("Sales"), truncate: [{ sheet: "cash", position: ordinal("Premises"), lastFormulaRow: 8 }] }));
   await page.getByRole("button", { name: "Refresh" }).click();
   await expect(workbook.getByRole("heading", { name: "The workbook cannot be downloaded yet" })).toBeVisible();
-  await expect(workbook).toContainText("1 movement uses a code the template no longer accepts.");
-  await expect(workbook).toContainText("The sheet Cash Float has room for 2 rows and this year has 3, so your accountant must extend the template.");
+  await expect(workbook).toContainText("1 movement uses a category that your accountant's workbook file no longer accepts.");
+  await expect(workbook).toContainText("The sheet Cash Float has room for 2 rows and this year has 3. Ask your accountant to add rows to the workbook file.");
   await expect(workbook.getByRole("link", { name: "Movements" })).toHaveAttribute("href", `/business/${businessId}/movements?locale=en`);
   await expect(workbook.getByRole("link", { name: "Download workbook" })).toHaveCount(0);
-  await expect(page.getByRole("status")).toContainText("Figures loaded");
+  await expect(page.getByTestId("year-card").getByRole("status")).toContainText("Figures loaded");
   expect(await rows(page, "Accounts", "Petty cash")()).toEqual(["Opening balance: £0.00", "Money in: £200.00", "Money out: £47.00", "Closing balance: £153.00"]);
   await expect(advice).toContainText("The app will not let you use Sales");
   await expectNoHorizontalOverflow(page);
@@ -125,9 +133,9 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
   await expect(page.getByRole("heading", { level: 1, name: "Tu ejercicio" })).toBeVisible();
   const libro = page.getByRole("region", { name: "Tu libro de cuentas" });
   await expect(libro.getByRole("heading", { name: "Todavía no se puede descargar el libro" })).toBeVisible(firstCompile);
-  await expect(libro).toContainText("1 movimiento usa un código que la plantilla ya no acepta.");
-  await expect(libro).toContainText("La hoja Cash Float tiene sitio para 2 filas y este ejercicio tiene 3, así que tu contable debe ampliar la plantilla.");
-  expect(await rows(page, "Cuentas", "Barclays")()).toEqual(["Saldo inicial: 1000,00 £", "Entradas: 125,10 £", "Salidas: 237,75 £", "Saldo final: 887,35 £"]);
+  await expect(libro).toContainText("1 movimiento usa una categoría que el libro de tu contable ya no acepta.");
+  await expect(libro).toContainText("La hoja Cash Float tiene sitio para 2 filas y este ejercicio tiene 3. Pide a tu contable que añada filas al libro.");
+  expect(await rows(page, "Cuentas", "Barclays")()).toEqual(["Saldo inicial: £1,000.00", "Entradas: £125.10", "Salidas: £237.75", "Saldo final: £887.35"]);
   await expect(page.getByRole("navigation", { name: "Espacio de trabajo" }).getByRole("link", { name: "Ejercicio", exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });
