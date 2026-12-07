@@ -80,16 +80,24 @@ function recordCalls(page: Page): Array<{ method: string; path: string; body: Re
   return calls;
 }
 
-async function inviteMember(browser: { newContext(options?: BrowserContextOptions): Promise<BrowserContext> }, ownerPage: Page, role: string): Promise<string> {
+/** A viewer or an accountant is invited; an administrator asks to join and the owner approves (the invitation form does not offer that role). */
+async function addMember(browser: { newContext(options?: BrowserContextOptions): Promise<BrowserContext> }, ownerPage: Page, role: "administrator" | "viewer"): Promise<string> {
   const email = `payroll-${role}-${Date.now().toString(36)}@example.com`;
-  const invite = await apiCall(ownerPage, `${role} invitation`, `/api/businesses/${ids.A}/invitations`, "POST", { email, role });
-  const link = new URL(invite.json.link);
   const context = await browser.newContext();
   const page = await context.newPage();
   await signIn(page, email);
-  await page.goto(`${link.pathname}${link.search}`);
-  await page.getByRole("button", { name: "Accept" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible({ timeout: 120_000 });
+  if (role === "administrator") {
+    const request = await apiCall(page, "join request", `/api/businesses/${ids.A}/join-requests`, "POST", { requestedRole: "administrator" });
+    expect(request.ok).toBe(true);
+    const approved = await apiCall(ownerPage, "approve join request", `/api/businesses/${ids.A}/join-requests`, "PATCH", { joinRequestId: request.json.id, decision: "approved" });
+    expect(approved.ok).toBe(true);
+  } else {
+    const invite = await apiCall(ownerPage, "viewer invitation", `/api/businesses/${ids.A}/invitations`, "POST", { email, role });
+    const link = new URL(invite.json.link);
+    await page.goto(`${link.pathname}${link.search}`);
+    await page.getByRole("button", { name: "Accept" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible({ timeout: 120_000 });
+  }
   const state = JSON.stringify(await context.storageState());
   await context.close();
   return state;
@@ -100,8 +108,8 @@ test.beforeAll(async ({ browser }) => {
   ids = await seed(browser, states, `pay${Date.now().toString(36).slice(-5)}`);
   const owner = await open(browser, states.owner, VIEWPORTS["1280"]);
   await owner.page.goto(`/business/${ids.A}/payroll?locale=en`, { timeout: 180_000 });
-  administratorState = await inviteMember(browser, owner.page, "administrator");
-  viewerState = await inviteMember(browser, owner.page, "viewer");
+  administratorState = await addMember(browser, owner.page, "administrator");
+  viewerState = await addMember(browser, owner.page, "viewer");
   await owner.context.close();
 });
 
@@ -246,7 +254,7 @@ test("import: its own month and pay date, and the body is exactly period, runDat
   const form = page.getByRole("form", { name: "Already run payroll somewhere else?" });
   await form.getByRole("button", { name: "Add the summary" }).click();
   await expect(form.getByText("Paste the monthly summary first.")).toBeVisible();
-  await form.getByLabel("Month").fill("2026-03");
+  await form.getByLabel("Month", { exact: true }).fill("2026-03");
   await form.getByLabel("Pay date").fill("2026-03-28");
   const csv = "employee,gross,itis,primary,secondary,net\nAlex Example,3000.00,660.00,180.00,150.00,2160.00\n";
   await form.getByLabel("Monthly summary (CSV)").fill(csv);
@@ -422,7 +430,7 @@ for (const name of ["390", "1280"] as const) {
     await runForm(page).getByLabel("Month").fill("2026-12");
     await runForm(page).getByLabel("Pay date").fill("2026-12-28");
     // The form says the numbers are missing, and offers the shortcut.
-    await expect(runForm(page).getByText("Numbers missing. You can pay this person")).toBeVisible();
+    await expect(runForm(page).getByRole("button", { name: `Add the numbers ${person}` })).toBeVisible();
     await runForm(page).getByLabel(`Include: ${person}`).check();
     await runForm(page).getByRole("button", { name: "Calculate" }).click();
     await expectToast(page, "Pay run worked out. Check it, then add it to your books.");
