@@ -21,7 +21,7 @@ async function expectNoHorizontalOverflow(page: Page) {
   }
 }
 
-test("prepares a sheet, keeps it from being approved while it is not ready, and records distributions with the voucher notice, in English and Spanish", async ({ browserWithDiagnostics: browser }) => {
+test("prepares a sheet, keeps it from being approved while it is not ready, and records distributions with the voucher notice, in English and Spanish", async ({ browserWithDiagnostics: browser, diagnostics }) => {
   test.setTimeout(240_000);
   const year = new Date().getFullYear();
   const suffix = Date.now().toString(36);
@@ -51,6 +51,8 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   await expect(pack).toContainText("Box 30: Taxable profits");
   await expect(pack.getByRole("link", { name: "Download the sheet (PDF)" })).toBeVisible();
   await expect(pack.getByRole("link", { name: "Open the official page" })).toBeVisible();
+  // Approving a sheet that is not ready is refused with 409; the browser logs that refusal, which is the point of the step.
+  diagnostics.allowConsoleError(/status of 409/);
   await pack.getByRole("button", { name: "Approve and freeze this version" }).click();
   await expect(owner.locator(".page-error[role=alert]")).toContainText("Some things must be put right first.");
   await expectNoHorizontalOverflow(owner);
@@ -58,7 +60,7 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   // Distributions: the voucher notice is on the screen, a record is listed once however many times it is sent.
   await expect(owner.getByTestId("voucher-notice")).toContainText("A voucher is required for each distribution");
   await owner.getByLabel("Date", { exact: true }).last().fill(`${year}-03-31`);
-  await owner.getByLabel("Shareholder").fill("Sam Example");
+  await owner.getByLabel("Shareholder", { exact: true }).fill("Sam Example");
   await owner.getByLabel("Amount", { exact: true }).last().fill("1500.00");
   await owner.getByRole("button", { name: "Record a distribution" }).click();
   await expect(owner.getByRole("cell", { name: "Sam Example" })).toHaveCount(1);

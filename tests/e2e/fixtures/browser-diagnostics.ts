@@ -16,6 +16,8 @@ export interface BrowserDiagnostic {
 export interface BrowserDiagnostics {
   recordConsoleError(url: string, message: string): void;
   recordPageError(url: string, message: string): void;
+  /** The next `times` console errors that match are an expected refusal the test provokes on purpose. */
+  allowConsoleError(pattern: RegExp, times?: number): void;
   assertClean(): void;
 }
 
@@ -38,7 +40,13 @@ function safePath(value: string): string {
 export function createBrowserDiagnostics(): BrowserDiagnostics {
   const errors: BrowserDiagnostic[] = [];
   let totalErrors = 0;
+  const allowed: Array<{ pattern: RegExp; times: number }> = [];
   const record = (kind: BrowserDiagnostic["kind"], url: string, message: string) => {
+    const expected = kind === "console.error" ? allowed.find((entry) => entry.times > 0 && entry.pattern.test(message)) : undefined;
+    if (expected) {
+      expected.times -= 1;
+      return;
+    }
     totalErrors += 1;
     if (errors.length < MAX_DIAGNOSTIC_EVENTS) {
       errors.push({ kind, url: safePath(url), message: safeMessage(message) });
@@ -48,6 +56,7 @@ export function createBrowserDiagnostics(): BrowserDiagnostics {
   return {
     recordConsoleError: (url, message) => record("console.error", url, message),
     recordPageError: (url, message) => record("pageerror", url, message),
+    allowConsoleError: (pattern, times = 1) => { allowed.push({ pattern, times }); },
     assertClean() {
       if (totalErrors === 0) return;
       const omitted = totalErrors - errors.length;
