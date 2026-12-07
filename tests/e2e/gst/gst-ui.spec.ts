@@ -135,7 +135,11 @@ test.beforeAll(async ({ browser }) => {
     try { await signIn(warm, `gst-warm-${attempt}@example.com`); break; } catch (error) { if (attempt === 2) throw error; }
   }
   await warm.close();
-  const seeded = await seedGst(browser, `gst${Date.now().toString(36).slice(-5)}`);
+  // A starved machine can crash a page during the seed ("Page crashed"): start the seed over, with new names.
+  let seeded: Awaited<ReturnType<typeof seedGst>> | undefined;
+  for (let attempt = 0; !seeded; attempt += 1) {
+    try { seeded = await seedGst(browser, `gst${attempt}${Date.now().toString(36).slice(-5)}`); } catch (error) { if (attempt >= 2) throw error; }
+  }
   // A viewer of the seeded business, who accepts the invitation.
   const owner = { page: seeded, context: seeded.context() };
   const email = `gst-viewer-${Date.now().toString(36)}@example.com`;
