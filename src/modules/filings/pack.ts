@@ -23,6 +23,7 @@ const PERIOD_KEY = /^[A-Za-z0-9_-]{1,50}$/;
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const IDENTIFIERS_FIGURE = "identifiers";
 export const YEAR_BASIS_FIGURE = "year_snapshot";
+export const BLOCKERS_FIGURE = "blockers";
 const NOT_APPROVED = "not approved";
 
 /** The FilingPack of the plan: a stored pack whose `status` already reflects whether its year was reopened. */
@@ -123,11 +124,12 @@ async function framed(deps: FilingDeps, businessId: BusinessId, built: BuiltPack
     figures.push({ key: YEAR_BASIS_FIGURE, label: "Year approval (hash)", kind: "text", value: snapshot?.valid ? snapshot.sha256 : NOT_APPROVED });
   }
   if (built.warnings.length > 0) figures.push({ key: "warnings", label: "Notes", kind: "text", value: built.warnings.join(" ") });
+  if (built.blockers.length > 0) figures.push({ key: BLOCKERS_FIGURE, label: "Not ready", kind: "text", value: built.blockers.join(" ") });
   return figures;
 }
 
 async function render(built: BuiltPack, figures: PackFigure[], version: number): Promise<{ pdf: Uint8Array; csv: string }> {
-  const warnings = built.warnings.map((text) => ({ type: "paragraph" as const, text: `Note: ${text}` }));
+  const warnings = [...built.blockers.map((text) => `Not ready: ${text}`), ...built.warnings.map((text) => `Note: ${text}`)].map((text) => ({ type: "paragraph" as const, text }));
   const pdf = await renderPdf({
     title: built.title,
     blocks: [
@@ -201,6 +203,8 @@ export async function approvePack(businessId: BusinessId, packId: string, actor:
   if (pack.status === "approved") return pack;
   if (pack.status !== "draft") throw new FilingError(FILING_ERROR_CODES.INVALID_STATE, { status: pack.status });
   if (hashOf(pack) !== pack.sha256) throw new FilingError(FILING_ERROR_CODES.HASH_MISMATCH);
+  const blockers = figureValue(pack, BLOCKERS_FIGURE);
+  if (typeof blockers === "string") throw new FilingError(FILING_ERROR_CODES.NOT_READY, { blockers });
   if (figureValue(pack, IDENTIFIERS_FIGURE) === "masked") throw new FilingError(FILING_ERROR_CODES.IDENTIFIERS_MASKED);
   const approved = await deps.repository.approve(businessId, pack.id, actorId, new Date().toISOString());
   if (!approved) throw new FilingError(FILING_ERROR_CODES.INVALID_STATE);

@@ -65,7 +65,7 @@ export function fakeBuilt(figures: Array<[string, number]>, extra: Partial<Built
     figures: figures.map(([key, value]) => ({ key, label: key, kind: "pence" as const, value })),
     blocks: [{ type: "heading", text: "Test pack", level: 1 }],
     csvRows: [["Field", "Value"], ...figures.map(([key, value]) => [key, String(value)])],
-    ruleRows: [], evidenceIds: [], officialUrl: "https://example.test/form", payByDate: null, payPence: null, financialYearId: null, warnings: [], identifiers: "none",
+    ruleRows: [], evidenceIds: [], officialUrl: "https://example.test/form", payByDate: null, payPence: null, financialYearId: null, warnings: [], blockers: [], identifiers: "none",
     ...extra,
   };
 }

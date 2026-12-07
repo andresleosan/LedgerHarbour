@@ -42,6 +42,8 @@ export interface BuiltPack {
   financialYearId: string | null;
   /** Things the owner should know before relying on the pack. */
   warnings: string[];
+  /** Things that stop approval until they are put right (GST-5: an uncoded line, a bank account not reconciled). */
+  blockers: string[];
   /**
    * Whether the sheet prints a TIN, Social Security number or similar: `shown` in full (the pack then needs the identifier
    * capability to download), `masked` when the person who built it may not read them, `none` when it prints none.
@@ -97,6 +99,8 @@ export const FILING_ERROR_CODES = {
   INPUT_MISSING: "INPUT_MISSING",
   /** The stored pack no longer matches its hash. */
   HASH_MISMATCH: "HASH_MISMATCH",
+  /** The pack has open blockers; `detail.blockers` lists them. */
+  NOT_READY: "NOT_READY",
   /** The kind has no builder yet. */
   KIND_NOT_BUILT: "KIND_NOT_BUILT",
   /** Approving needs the pack built with identifiers in full, so build it again as the owner. */
