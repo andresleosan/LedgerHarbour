@@ -3,7 +3,7 @@ import { AuthorizationError, requireCapability } from "../permissions/authorize"
 import type { Capability } from "../permissions/capabilities";
 import type { GstScheme } from "../profile/contract";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
-import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
+import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId } from "../tenancy/types";
 import { gstChecks, partialExemptionTest, type GstChecks, type PartialExemptionResult } from "./checks";
@@ -34,7 +34,8 @@ export class GstError extends Error {
 type ServiceDependencies = Partial<GstDependencies>;
 
 async function authorize(businessId: unknown, actor: OnboardingActor, capability: Capability, overrides: ServiceDependencies) {
-  const tenancy = overrides.tenancy ?? defaultOnboardingRepository;
+  // The runtime context's repository, never the in-memory default: in PostgreSQL mode the default knows no business.
+  const { tenancy } = await resolveGstDependencies(overrides, ["tenancy"]);
   const actorId = await resolveOnboardingActor(tenancy, actor);
   if (typeof businessId !== "string" || !businessId.trim()) throw new GstError(GST_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   try {
