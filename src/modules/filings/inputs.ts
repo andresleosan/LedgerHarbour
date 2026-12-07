@@ -38,6 +38,7 @@ export async function yearEndingIn(deps: FilingDeps, businessId: BusinessId, cal
 /** The inputs a pack kind reads, by key. A route saves only these. */
 export const FILING_INPUT_KEYS = [
   "class2_contributions", "trading_details", "assessment", "partners",
+  "company_accounts", "corporate_return", "benefits_in_kind", "manpower_owners", "annual_confirmation",
 ] as const;
 
 /** Every input saved for a year, by key. Needs `read_finance`. */

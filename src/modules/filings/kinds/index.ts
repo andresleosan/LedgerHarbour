@@ -1,6 +1,9 @@
 import type { PackBuilder } from "../builder";
 import { annualConfirmationBuilder } from "./annual-confirmation";
 import { benefitsInKindBuilder } from "./benefits-in-kind";
+import { companyAccountsBuilder } from "./company-accounts";
+import { corporateReturnBuilder } from "./corporate-return";
+import { distributionsBuilder } from "./distributions";
 import { employerReturnBuilder } from "./employer-return";
 import { gstReturnBuilder } from "./gst-return";
 import { manpowerReturnBuilder } from "./manpower-return";
@@ -14,6 +17,9 @@ const BUILDERS: Partial<Record<PackKind, PackBuilder>> = {
   self_employment: selfEmploymentBuilder,
   sole_trader_payments: soleTraderPaymentsBuilder,
   partnership: partnershipBuilder,
+  company_accounts: companyAccountsBuilder,
+  corporate_return: corporateReturnBuilder,
+  distributions: distributionsBuilder,
   employer_return: employerReturnBuilder,
   benefits_in_kind: benefitsInKindBuilder,
   manpower_return: manpowerReturnBuilder,

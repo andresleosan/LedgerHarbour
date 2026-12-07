@@ -54,7 +54,7 @@ for (const [name, create] of MODES) {
         const viewer = await h.addMember("viewer");
         await expect(buildPack(h.businessId, "gst_return", PERIOD, viewer, deps)).rejects.toMatchObject({ code: "INSUFFICIENT_CAPABILITY" });
         await expect(listPacks(h.businessId, viewer, {}, deps)).resolves.toEqual([]);
-        await expect(buildPack(h.businessId, "partnership", "2026", h.ownerId, h.deps)).rejects.toBeInstanceOf(FilingError);
+        await expect(buildPack(h.businessId, "partnership", "2030", h.ownerId, h.deps)).rejects.toBeInstanceOf(FilingError);
       } finally {
         await mode.close();
       }
