@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { messages } from "@/i18n/config";
 import { resolveLocale } from "@/i18n/locale";
 import { getCurrentIdentity } from "@/modules/auth/session";
