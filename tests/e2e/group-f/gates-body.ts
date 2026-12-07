@@ -1,0 +1,164 @@
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "../fixtures";
+import { VIEWPORTS, type GateViewport } from "../foundation/shell-body";
+import { runUiGates } from "../helpers/ui-gates";
+import { seedF, type FSeed } from "./seed";
+
+export { VIEWPORTS };
+const firstCompile = { timeout: 120_000 };
+
+const ROUTES: Array<[string, string, string]> = [
+  ["accounts", "/settings/accounts", "Money accounts and year"],
+  ["workbook", "/settings/workbook", "Your accountant's workbook"],
+  ["categories", "/settings/categories", "Invoice categories"],
+  ["chart", "/settings/chart", "Book categories"],
+  ["currencies", "/settings/currencies", "Currencies"],
+  ["members", "/settings/members", "Members"],
+  ["danger zone", "/settings/danger-zone", "Danger zone"],
+  ["join requests", "/members", "Join requests"],
+  ["projects", "/projects", "Projects"],
+];
+
+async function hideDevIndicatorEverywhere(context: import("@playwright/test").BrowserContext) {
+  await context.addInitScript(() => {
+    document.addEventListener("DOMContentLoaded", () => {
+      const style = document.createElement("style");
+      style.textContent = "nextjs-portal { display: none !important; }";
+      document.head.appendChild(style);
+    });
+  });
+}
+
+/** The page has finished its first load: the h1 is there and no skeleton is left. */
+async function settled(page: Page) {
+  await expect(page.locator("#main h1")).toHaveCount(1, firstCompile);
+  await expect(page.locator("#main .lh-loading")).toHaveCount(0, firstCompile);
+}
+
+export function registerGroupFGates(viewport: GateViewport) {
+  const { width, height, mobile } = viewport;
+  let seed: FSeed;
+
+  test.beforeAll(async ({ browser }) => {
+    test.setTimeout(600_000);
+    seed = await seedF(browser, `${width}${Date.now().toString(36).slice(-4)}`);
+  });
+
+  type Browser = import("../fixtures").DiagnosticBrowser;
+  async function open(browser: Browser, who: keyof FSeed["states"] = "owner") {
+    const context = await browser.newContext({
+      storageState: JSON.parse(seed.states[who]),
+      viewport: { width, height }, userAgent: viewport.userAgent, isMobile: mobile, hasTouch: mobile, deviceScaleFactor: 1,
+    });
+    await hideDevIndicatorEverywhere(context);
+    return { context, page: await context.newPage() };
+  }
+  const url = (path: string, locale = "en") => `/business/${seed.businessId}${path}?locale=${locale}`;
+
+  const locales = mobile && width === 390 ? (["en", "es"] as const) : (["en"] as const);
+  for (const locale of locales) {
+    test(`${viewport.name} ${locale}: the nine pages pass the gates as the owner`, async ({ browserWithDiagnostics: browser }) => {
+      test.setTimeout(600_000);
+      const owner = await open(browser);
+      for (const [name, path] of ROUTES) {
+        await owner.page.goto(url(path, locale), { timeout: 180_000 });
+        await settled(owner.page);
+        await runUiGates(owner.page, width, { locale, wholePage: true });
+        expect(await owner.page.locator("#main").count(), name).toBe(1);
+      }
+      await owner.context.close();
+    });
+  }
+
+  test(`${viewport.name}: opened states pass the gates`, async ({ browserWithDiagnostics: browser }) => {
+    test.setTimeout(600_000);
+    const owner = await open(browser);
+    const page = owner.page;
+    const gates = () => runUiGates(page, width, { wholePage: true });
+
+    // accounts: the opening-balance form, then the More sheet
+    await page.goto(url("/settings/accounts"), { timeout: 180_000 });
+    await settled(page);
+    await page.getByRole("button", { name: /Set opening balance for Barclays/ }).click();
+    await expect(page.getByRole("group", { name: "The account was" })).toBeVisible();
+    await gates();
+    await page.getByRole("button", { name: "Cancel" }).first().click();
+    await page.getByRole("button", { name: /More actions for Barclays/ }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await gates();
+    await page.keyboard.press("Escape");
+
+    // categories: a confirmation dialog
+    await page.goto(url("/settings/categories"), { timeout: 180_000 });
+    await settled(page);
+    await page.getByRole("button", { name: /Stop using/ }).first().click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await gates();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+
+    // members: the ownership dialog, then a created invitation
+    await page.goto(url("/settings/members"), { timeout: 180_000 });
+    await settled(page);
+    await page.getByRole("button", { name: new RegExp(`Transfer ownership for ${seed.emails.manager}`) }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await gates();
+    await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await page.getByLabel("Their email address").fill(`f-gate-${width}-${Date.now()}@example.com`);
+    await page.getByRole("button", { name: "Send the invitation" }).click();
+    await expect(page.getByTestId("invitation-link")).toBeVisible(firstCompile);
+    await gates();
+
+    // chart: one group open; workbook: the largest group is open on its own
+    await page.goto(url("/settings/chart"), { timeout: 180_000 });
+    await settled(page);
+    await page.locator("details.lh-disclosure > summary").last().click();
+    await gates();
+    await page.goto(url("/settings/workbook"), { timeout: 180_000 });
+    await settled(page);
+    await expect(page.locator("details.lh-disclosure[open]")).toHaveCount(1);
+    await gates();
+    await owner.context.close();
+  });
+
+  test(`${viewport.name}: an accountant sees the settings read-only`, async ({ browserWithDiagnostics: browser }) => {
+    test.setTimeout(600_000);
+    const accountant = await open(browser, "accountant");
+    const page = accountant.page;
+    const requests: string[] = [];
+    page.on("request", (request) => requests.push(new URL(request.url()).pathname));
+    const writes = /^(Rename|Stop using|Use again|Add account|Add category|Add currency|Upload workbook|Replace workbook|Submit request)/;
+    for (const path of ["/settings/accounts", "/settings/workbook", "/settings/categories", "/settings/currencies", "/settings/chart", "/projects"]) {
+      await page.goto(url(path), { timeout: 180_000 });
+      await settled(page);
+      await expect(page.locator("#main .lh-notice-info"), path).toContainText("Accountant");
+      await expect(page.getByRole("button", { name: writes }), path).toHaveCount(0);
+      await runUiGates(page, width, { wholePage: true });
+    }
+    for (const path of ["/settings/members", "/members"]) {
+      requests.length = 0;
+      await page.goto(url(path), { timeout: 180_000 });
+      await expect(page.locator("#main .lh-notice-info"), path).toContainText("Only the owner and managers", firstCompile);
+      await runUiGates(page, width, { wholePage: true });
+      expect(requests.filter((r) => r.endsWith("/members/list") || r.endsWith("/join-requests")), path).toEqual([]);
+    }
+    await accountant.context.close();
+  });
+
+  if (mobile) {
+    test(`${viewport.name}: the two visible actions of an account row share a line`, async ({ browserWithDiagnostics: browser }) => {
+      test.setTimeout(300_000);
+      const owner = await open(browser);
+      await owner.page.goto(url("/settings/accounts"), { timeout: 180_000 });
+      await settled(owner.page);
+      const row = owner.page.getByRole("listitem").filter({ hasText: "Barclays" }).first();
+      const rename = await row.getByRole("button", { name: /^Rename/ }).boundingBox();
+      const opening = await row.getByRole("button", { name: /opening balance/i }).boundingBox();
+      expect(rename && opening).toBeTruthy();
+      expect(Math.abs(rename!.y - opening!.y)).toBeLessThan(1);
+      expect(rename!.height).toBeGreaterThanOrEqual(44);
+      expect(opening!.height).toBeGreaterThanOrEqual(44);
+      await owner.context.close();
+    });
+  }
+}

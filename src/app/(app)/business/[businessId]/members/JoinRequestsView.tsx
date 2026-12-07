@@ -78,7 +78,7 @@ export default function JoinRequestsView({ businessId, access }: { businessId: s
     <div className={s.page}>
       <PageHeader title={title} description={description} />
       {loadError ? (
-        <ErrorState title={t(locale, "members.requests.title")} body={t(locale, `members.requests.errors.${loadError}`)} retry={{ label: t(locale, "members.requests.retry"), onClick: () => { setLoadError(null); void load(); } }} />
+        <ErrorState title={t(locale, "members.requests.listTitle")} body={t(locale, `members.requests.errors.${loadError}`)} retry={{ label: t(locale, "members.requests.retry"), onClick: () => { setLoadError(null); void load(); } }} />
       ) : requests === null ? <LoadingState label={t(locale, "members.requests.listTitle")} /> : (
         <section className="lh-card" aria-labelledby="requests-title">
           <div className={s.section}>

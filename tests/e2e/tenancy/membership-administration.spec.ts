@@ -6,25 +6,6 @@ import { signIn } from "../helpers/session";
 test.describe.configure({ mode: "serial" });
 
 
-async function stubFetchResponse(page: import("@playwright/test").Page, path: string, status: number, body: unknown, count = 1, persist = false) {
-  const install = ({ path, status, body, count, persist }: { path: string; status: number; body: unknown; count: number; persist: boolean }) => {
-    const originalFetch = window.fetch.bind(window);
-    const storageKey = `lh-002-fetch-stub:${path}`;
-    let remaining = persist ? Number(sessionStorage.getItem(storageKey) ?? count) : count;
-    window.fetch = async (input, init) => {
-      const requestUrl = typeof input === "string" ? input : input instanceof Request ? input.url : input.toString();
-      if (remaining > 0 && requestUrl.includes(path)) {
-        remaining -= 1;
-        if (persist) sessionStorage.setItem(storageKey, String(remaining));
-        return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
-      }
-      return originalFetch(input, init);
-    };
-  };
-  if (persist) await page.addInitScript(install, { path, status, body, count, persist });
-  await page.evaluate(install, { path, status, body, count, persist });
-}
-
 type E2EMember = { membershipId: string; userId: string; role: string; capabilities: string[] };
 
 async function readMembers(page: import("@playwright/test").Page, businessId: string): Promise<E2EMember[]> {
@@ -82,20 +63,25 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
   await owner.getByRole("button", { name: "Approve request" }).click();
 
   await owner.goto(`/business/${businessId}/settings/members`);
-  await expect(owner.getByRole("heading", { name: "Manage members" })).toBeVisible();
+  await expect(owner.getByRole("heading", { level: 1, name: "Members" })).toBeVisible();
   const membersBeforeRoleChanges = await readMembers(owner, businessId);
-  const administratorIds = membersBeforeRoleChanges
-    .filter((candidate) => candidate.role === "administrator")
-    .map((candidate) => candidate.userId);
-  expect(administratorIds).toHaveLength(3);
-  const memberCard = owner.locator("article").filter({ hasText: administratorIds[0] });
-  const secondMemberCard = owner.locator("article").filter({ hasText: administratorIds[1] });
-  await memberCard.getByRole("button", { name: "Make General Admin" }).click();
-  await expect(owner.getByText("General Admin", { exact: true })).toBeVisible();
-  await memberCard.getByRole("button", { name: "Remove General Admin" }).click();
-  await expect(owner.getByText("General Admin", { exact: true })).toHaveCount(0);
-  await secondMemberCard.getByRole("button", { name: "Make General Admin" }).click();
-  await expect(owner.getByText("General Admin", { exact: true })).toBeVisible();
+  // The owner sees every address, so each bookkeeper is found by the email they signed in with.
+  const administrators = membersBeforeRoleChanges.filter((candidate) => candidate.role === "administrator") as Array<E2EMember & { email: string }>;
+  expect(administrators).toHaveLength(3);
+  const memberCard = owner.getByRole("listitem").filter({ hasText: administrators[0].email });
+  const secondMemberCard = owner.getByRole("listitem").filter({ hasText: administrators[1].email });
+  const confirmDialog = (name: string) => owner.getByRole("dialog").getByRole("button", { name, exact: true });
+  await memberCard.getByRole("button", { name: "Make manager" }).click();
+  await expect(owner.getByRole("dialog")).toContainText(administrators[0].email);
+  await confirmDialog("Make manager").click();
+  await expect(memberCard.getByText("Manager", { exact: true })).toBeVisible();
+  await memberCard.getByRole("button", { name: /^Remove access/ }).click();
+  await expect(owner.getByRole("dialog")).toContainText(administrators[0].email);
+  await confirmDialog("Remove access").click();
+  await expect(memberCard).toHaveCount(0);
+  await secondMemberCard.getByRole("button", { name: "Make manager" }).click();
+  await confirmDialog("Make manager").click();
+  await expect(secondMemberCard.getByText("Manager", { exact: true })).toBeVisible();
   await owner.setViewportSize({ width: 375, height: 812 });
   await owner.emulateMedia({ reducedMotion: "reduce" });
   expect(await owner.evaluate(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
@@ -130,9 +116,9 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
     body: JSON.stringify(secondMemberView),
   }));
   await secondMember.goto(`/business/${businessId}/settings/members`);
-  await expect(secondMember.getByRole("button", { name: "Transfer ownership" })).toHaveCount(0);
-  await expect(secondMember.getByRole("button", { name: "Remove General Admin" })).toHaveCount(0);
-  await expect(secondMember.getByRole("button", { name: "Remove Administrator" })).toHaveCount(1);
+  await expect(secondMember.getByRole("button", { name: /^Transfer ownership/ })).toHaveCount(0);
+  await expect(secondMember.getByRole("button", { name: /^Make manager/ })).toHaveCount(0);
+  await expect(secondMember.getByRole("button", { name: /^Remove access/ })).toHaveCount(1);
   await secondMember.unroute(secondMemberListPattern);
   const generalAdminMembers = await readMembers(secondMember, businessId);
   const ownerMember = generalAdminMembers.find((candidate) => candidate.role === "owner_admin");
@@ -150,8 +136,10 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
   });
   expect(blockedGeneralAdminChange.status).toBe(403);
   expect(JSON.parse(blockedGeneralAdminChange.body)).toMatchObject({ error: { code: "INSUFFICIENT_CAPABILITY" } });
-  await secondMember.getByRole("button", { name: "Remove Administrator" }).click();
-  await expect(secondMember.getByText("Administrator", { exact: true })).toHaveCount(0);
+  await secondMember.getByRole("button", { name: /^Remove access/ }).click();
+  await expect(secondMember.getByRole("dialog")).toBeVisible();
+  await secondMember.getByRole("dialog").getByRole("button", { name: "Remove access", exact: true }).click();
+  await expect(secondMember.getByRole("listitem").filter({ hasText: "Bookkeeper" })).toHaveCount(0);
 
   const transferFixture = ownerViewAfterRoleChanges
     .filter((candidate) => candidate.capabilities.includes("transfer_ownership"))
@@ -162,31 +150,31 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
     body: JSON.stringify(transferFixture),
   }));
   await owner.goto(`/business/${businessId}/settings/members`);
-  await expect(owner.getByRole("button", { name: "Transfer ownership" })).toHaveCount(1);
-  await owner.getByRole("button", { name: "Transfer ownership" }).click();
-  await owner.getByLabel("Business name confirmation").fill("wrong");
-  await stubFetchResponse(owner, `/api/businesses/${businessId}/ownership/transfer`, 400, { error: { code: "CONFIRMATION_REQUIRED" } }, 2, true);
-  await owner.getByRole("button", { name: "Confirm transfer" }).click();
-  await expect(owner.getByText(/exact current business name/)).toBeVisible();
-  await owner.getByRole("link", { name: "Español" }).click();
-  await owner.getByRole("button", { name: "Confirmar transferencia" }).click();
-  await expect(owner.getByText(/Introduce el nombre actual exacto/)).toBeVisible();
-  await owner.getByRole("link", { name: "English" }).click();
-  await owner.getByLabel("Business name confirmation").fill("Task Six Harbour");
-  await owner.getByRole("button", { name: "Confirm transfer" }).click();
-  await expect(owner.getByRole("status")).toContainText("Ownership transferred.");
+  await expect(owner.getByRole("button", { name: /^Transfer ownership/ })).toHaveCount(1);
+  await owner.getByRole("button", { name: /^Transfer ownership/ }).click();
+  // The dialog shows the business name; Transfer stays disabled until it is typed exactly.
+  const transferDialog = owner.getByRole("dialog");
+  await expect(transferDialog).toContainText("Task Six Harbour");
+  const transferConfirm = transferDialog.getByRole("button", { name: "Transfer ownership", exact: true });
+  await expect(transferConfirm).toBeDisabled();
+  await transferDialog.getByRole("textbox").fill("wrong");
+  await expect(transferConfirm).toBeDisabled();
+  await transferDialog.getByRole("textbox").fill("Task Six Harbour");
+  await expect(transferConfirm).toBeEnabled();
+  await transferConfirm.click();
+  await expect(owner.locator(".lh-toast-region .lh-toast").filter({ hasText: "is now the owner" })).toBeVisible();
 
   const transferredMembers = await readMembers(secondMember, businessId);
   expect(transferredMembers.find((candidate) => candidate.userId === ownerMember.userId)?.role).toBe("administrator");
   expect(transferredMembers.find((candidate) => candidate.userId === transferTargetId)?.role).toBe("owner_admin");
 
-  await owner.route(`**/api/businesses/${businessId}/members/list`, (route) => route.fulfill({
-    status: 200,
-    contentType: "application/json",
-    body: "[]",
-  }));
-  await owner.getByRole("link", { name: "Español" }).click();
-  await expect(owner.getByRole("heading", { name: "Gestionar miembros" })).toBeVisible();
+  // The caller is a bookkeeper now: the page says so and no longer asks for the list.
+  const listRequests: string[] = [];
+  owner.on("request", (request) => { if (request.url().endsWith("/members/list")) listRequests.push(request.url()); });
+  await expect(owner.getByText(/Only the owner and managers can see who has access/)).toBeVisible();
+  await owner.goto(`/business/${businessId}/settings/members?locale=es`);
+  await expect(owner.getByRole("heading", { level: 1, name: "Miembros" })).toBeVisible();
+  expect(listRequests).toEqual([]);
   await expect(owner.locator("html")).toHaveJSProperty("scrollWidth", await owner.evaluate(() => document.documentElement.clientWidth));
 
   await ownerContext.close();
