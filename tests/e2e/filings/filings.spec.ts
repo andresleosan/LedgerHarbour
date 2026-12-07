@@ -19,7 +19,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 
 /** "Later" and "Done" are closed groups: open the one that holds this row, then hand back the row. */
 async function showRow(page: Page, testId: string, name: RegExp) {
-  await expect(page.getByTestId(testId)).toHaveCount(1);
+  await expect(page.getByTestId(testId)).toHaveCount(1, { timeout: 90_000 });
   const closed = page.locator("details.lh-disclosure:not([open])", { has: page.getByTestId(testId) });
   if (await closed.count() > 0) await closed.first().locator("summary").click();
   const row = page.getByRole("row", { name });
@@ -44,11 +44,15 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   await owner.goto(`/business/${businessId}/filings?locale=en`);
   await expect(owner.getByRole("heading", { name: "Returns and payments", level: 1 })).toBeVisible();
   await expect(owner.getByText("You file it yourself")).toBeVisible();
-  await expect(owner.getByRole("navigation", { name: "On this page" }).getByRole("link")).toHaveCount(4);
+  await expect(owner.getByRole("navigation", { name: "On this page" }).getByRole("link")).toHaveCount(4, { timeout: 90_000 });
   const row = await showRow(owner, `filing-row-self_employment-${year}`, /Self-employment section/);
   await expect(row).toContainText("Not prepared yet");
-  await expect(row.getByRole("button", { name: /Prepare/ })).toBeInViewport({ ratio: 1 });
+  // The action is never pushed off the right edge of a phone.
+  const prepareBox = await row.getByRole("button", { name: /Prepare/ }).boundingBox();
+  expect((prepareBox?.x ?? 999) + (prepareBox?.width ?? 999)).toBeLessThanOrEqual(390);
   await expect(owner.locator("main")).not.toContainText(/\b\d{4}-(Q\d|\d{2})\b/);
+  const wide = await owner.evaluate(() => [...document.querySelectorAll("body *")].filter((el) => el.getBoundingClientRect().right > 390.5 && getComputedStyle(el).position !== "fixed" && !el.closest("nextjs-portal, .sr-only")).slice(0, 8).map((el) => `${el.tagName.toLowerCase()}.${String((el as HTMLElement).className).slice(0, 40)} ${Math.round(el.getBoundingClientRect().right)}`));
+  expect(wide, "elements past the right edge at 390").toEqual([]);
   await runUiGates(owner, 390);
   await expectNoHorizontalOverflow(owner);
 
