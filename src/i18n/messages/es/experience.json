@@ -269,7 +269,8 @@
       "copyManually": "Este navegador no permite copiar. Mantén pulsado el enlace para copiarlo.",
       "withdrawTitle": "¿Retirar la invitación de {email}?",
       "withdrawBody": "El enlace que enviaste dejará de funcionar. Puedes volver a invitarle.",
-      "inviteError": "No se pudo crear la invitación. Inténtalo de nuevo."
+      "inviteError": "No se pudo crear la invitación. Inténtalo de nuevo.",
+      "thisBusiness": "este negocio"
     },
     "guide": {
       "title": "Qué puede hacer cada rol",

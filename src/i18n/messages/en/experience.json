@@ -269,7 +269,8 @@
       "copyManually": "Copying is blocked in this browser. Press and hold the link to copy it.",
       "withdrawTitle": "Withdraw the invitation for {email}?",
       "withdrawBody": "The link you sent stops working. You can invite them again.",
-      "inviteError": "The invitation could not be created. Please try again."
+      "inviteError": "The invitation could not be created. Please try again.",
+      "thisBusiness": "this business"
     },
     "guide": {
       "title": "What each role can do",
