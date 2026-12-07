@@ -123,8 +123,16 @@ export function registerYearReportsGate(viewport: GateViewport) {
   let ids: Ids;
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(600_000);
+    test.setTimeout(1_800_000);
     ({ ids, ownerState } = await seedYearReports(browser, `yr${viewport.width}${Date.now().toString(36).slice(-4)}`));
+    // The dev server compiles each page on first use, which can take minutes on a loaded host: do it once, here, outside the gates.
+    const warm = await browser.newContext({ storageState: JSON.parse(ownerState) });
+    const warmPage = await warm.newPage();
+    for (const name of PAGES) {
+      await warmPage.goto(`/business/${ids.A}/${name}?locale=en`, { timeout: 400_000 });
+      await expect(warmPage.locator("h1")).toHaveCount(1, { timeout: 400_000 });
+    }
+    await warm.close();
   });
 
   async function open(browser: DiagnosticBrowser) {
