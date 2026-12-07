@@ -29,7 +29,6 @@ export function registerShellGate(viewport: GateViewport) {
   const { width, height, mobile } = viewport;
   let seed: ShellSeed;
 
-  test.describe.configure({ mode: "serial" });
 
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(400_000);
@@ -251,8 +250,12 @@ export function registerShellGate(viewport: GateViewport) {
       await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
       for (const button of await dialog.getByRole("button").all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       await page.keyboard.press("Tab");
-      await page.keyboard.press("Tab");
-      expect(await page.evaluate(() => Boolean(document.activeElement?.closest("dialog")))).toBe(true);
+      await expect(dialog.getByRole("button", { name: "Remove" })).toBeFocused();
+      // Focus is trapped: it never lands on the page behind the dialog (it may leave to the browser, which reads as body).
+      for (let press = 0; press < 4; press += 1) {
+        await page.keyboard.press("Tab");
+        expect(await page.evaluate(() => document.activeElement === document.body || Boolean(document.activeElement?.closest("dialog")))).toBe(true);
+      }
       await page.keyboard.press("Escape");
       await expect(dialog).toBeHidden();
       await expect(page.getByTestId("confirm-answer")).toHaveText("cancelled");

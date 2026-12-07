@@ -21,7 +21,7 @@ export default function Sidebar({ state }: { state: ShellState }) {
   // Keep the current row in view inside the sidebar's own scroll box, without moving the page.
   useEffect(() => {
     const aside = root.current?.closest<HTMLElement>(".shell-aside");
-    const current = root.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    const current = root.current?.querySelector<HTMLElement>('.shell-sidebar-nav [aria-current="page"]');
     if (!aside || !current || aside.clientHeight === 0) return;
     const box = aside.getBoundingClientRect();
     const row = current.getBoundingClientRect();

@@ -74,8 +74,9 @@ export default function UiKitGallery() {
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
+            const form = event.currentTarget;
             setSubmitted(true);
-            if (name.trim() === "") requestAnimationFrame(() => focusFirstInvalid(event.currentTarget));
+            if (name.trim() === "") requestAnimationFrame(() => focusFirstInvalid(form));
           }}
           style={{ display: "grid", gap: "var(--lh-space-4)", maxWidth: "32rem" }}
         >

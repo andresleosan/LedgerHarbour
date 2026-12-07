@@ -48,13 +48,10 @@ select.lh-input { appearance: none; padding-right: 2.5rem; background-image: url
 
 /* Amount input */
 .lh-amount { display: grid; gap: var(--lh-space-2); }
-.lh-amount-box { display: flex; align-items: stretch; border: 1px solid var(--lh-border-control); border-radius: var(--lh-radius-md); background: var(--lh-surface); }
-.lh-amount-box:focus-within { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
-.lh-amount-box[data-invalid="true"] { border: 2px solid var(--lh-danger); }
-.lh-amount-prefix { display: inline-flex; align-items: center; padding: 0 0 0 12px; color: var(--lh-ink-muted); font-size: max(1rem, 16px); font-variant-numeric: tabular-nums; }
-.lh-amount-input { flex: 1 1 auto; min-width: 0; min-height: calc(var(--lh-target) - 2px); padding: 0 12px 0 6px; border: 0; background: transparent; color: var(--lh-ink); font: inherit; font-size: max(1rem, 16px); font-variant-numeric: tabular-nums; }
-.lh-amount-input:focus-visible { outline: none; }
-.lh-amount-input:disabled { color: var(--lh-ink-muted); cursor: not-allowed; }
+.lh-amount-box { position: relative; }
+.lh-amount-prefix { position: absolute; top: 0; bottom: 0; left: 12px; display: flex; align-items: center; color: var(--lh-ink-muted); font-size: max(1rem, 16px); pointer-events: none; }
+.lh-amount .lh-amount-input { padding-left: 28px; font-variant-numeric: tabular-nums; }
+.lh-amount .lh-amount-input[aria-invalid="true"] { padding-left: 27px; }
 
 /* Notice */
 .lh-notice { display: flex; align-items: flex-start; gap: var(--lh-space-3); padding: var(--lh-space-3) var(--lh-space-4); border: 1px solid; border-radius: var(--lh-radius-md); }

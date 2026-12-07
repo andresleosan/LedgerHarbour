@@ -46,10 +46,10 @@ export function AmountInput({ value, onValueChange, signed = false, signLabels, 
           onChange={(choice) => { setNegative(choice === "negative"); emit(choice === "negative", magnitude); }}
         />
       ) : null}
-      <div className="lh-amount-box" data-invalid={invalid ? "true" : undefined}>
+      <div className="lh-amount-box">
         <span className="lh-amount-prefix" aria-hidden="true">£</span>
         <input
-          className="lh-amount-input"
+          className="lh-input lh-amount-input"
           id={inputId}
           type="text"
           inputMode="decimal"
