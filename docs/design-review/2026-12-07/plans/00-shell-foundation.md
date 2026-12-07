@@ -19,7 +19,7 @@ Everything here is a decision. Where a builder would otherwise have to choose, t
 | At least 10 destinations are `mobile: false` | Confirmed, 12: monthly, bank, sales, contacts, ledger, gst, payroll, reports, year-end, filings, profile, activity | the eleven `src/modules/*/registration.ts` files |
 | `/activity` has no link on a phone | Confirmed | only reference is `experience/registration.ts:10` |
 | `/projects` has no link anywhere | Confirmed | no `href` to it in `src` |
-| The cap of five in the registry limits the bar | **Wrong in effect.** `MAX_MOBILE_NAV_ITEMS = 5` only counts registry items. The six hard-coded links never count, so the cap never binds. | `registry/shell-nav.ts`, `AppShell.tsx:13-20,300-305` |
+| `MAX_MOBILE_NAV_ITEMS = 5` caps registered items (group D) | Confirmed as written. Planning note, not a critique error: the cap counts registry items only; the six hard-coded links never count, which is how the bar reaches 8. | `registry/shell-nav.ts`, `AppShell.tsx:13-20,300-305` |
 | Desktop sidebar clips its list | Confirmed | `AppShell.tsx:119`: `max-height: calc(100vh - 36px); overflow-y: auto` |
 | Settings tabs miss chart, members, projects | Confirmed. `/settings/chart` is linked only from the ledger page. | `AppShell.tsx:22-29` |
 | `<html lang="es">` hard-coded, same Spanish `<title>` on every page | Confirmed | `src/app/layout.tsx:5,15` |
@@ -29,7 +29,7 @@ Everything here is a decision. Where a builder would otherwise have to choose, t
 | Only Sales overflows sideways | Confirmed in `measurements.json` | |
 | `inputMode="decimal"` on fields that need a minus | Confirmed in code (`gst/page.tsx:330`, hint `gst.json:95`; `settings/accounts/page.tsx`, hint `en.json:410`). That the iOS keypad has no minus key is **source-inferred**, not device-tested. | |
 | `env(safe-area-inset-bottom)` is inert | Confirmed in code: no `viewport` export, so no `viewport-fit=cover`. Behaviour on a real iPhone is source-inferred. | `src/app/layout.tsx` |
-| "Destructive one-tap actions have no confirmation (remove member, void, close period)" | **Partly wrong.** Void, write-off, delete movement, delete import, unlock period, cancel takings and payouts, replace workbook and deactivate currency all call `window.confirm` (10 call sites). Remove member and remove administrator really have none (`settings/members/page.tsx:39-55`). Locking a period has none either. | `grep window.confirm src` |
+| "Destructive one-tap actions have no confirmation (remove member, void, close period)" | **Partly wrong.** Void, write-off, delete movement, delete import, unlock period, cancel takings and payouts, replace workbook and deactivate currency all call `window.confirm` (12 call sites in 11 files). Remove member and remove administrator really have none (`settings/members/page.tsx:39-55`). Locking a period has none either. | `grep -rn window.confirm src` |
 | Shell falls back to the first active business on `/portfolio` | Confirmed | `AppShell.tsx:64-65` |
 | `next-intl` in use | Not a critique claim, noted for builders: it is in `package.json` but imported nowhere. Locale is the `?locale=` query only. | |
 
@@ -57,7 +57,7 @@ Styles (all new):
 - `src/ui/styles/tokens.css`, `base.css`, `shell.css`, `primitives.css`, `platform.css`, `legacy.css`
 
 Primitives (all new, under `src/ui/primitives/`):
-- `Button.tsx`, `Field.tsx`, `TextInput.tsx`, `Select.tsx`, `Textarea.tsx`, `AmountInput.tsx`, `amount-text.ts`, `SegmentedChoice.tsx`, `Notice.tsx`, `Toast.tsx`, `ConfirmDialog.tsx`, `Sheet.tsx`, `DataTable.tsx`, `States.tsx`, `PageHeader.tsx`, `Badge.tsx`, `form.ts`, `index.ts`
+- `Button.tsx`, `Field.tsx`, `TextInput.tsx`, `Select.tsx`, `Textarea.tsx`, `AmountInput.tsx`, `amount-text.ts`, `SegmentedChoice.tsx`, `Notice.tsx`, `Toast.tsx`, `ConfirmDialog.tsx`, `Sheet.tsx`, `DataTable.tsx`, `States.tsx`, `PageHeader.tsx`, `Badge.tsx`, `Tabs.tsx`, `Chips.tsx`, `form.ts`, `index.ts`
 - `src/ui/labels/human-label.ts`, `src/ui/format.ts`
 
 i18n and registry:
@@ -65,15 +65,20 @@ i18n and registry:
 - `src/modules/registry/contract.ts`, `src/modules/registry/index.ts`, `src/modules/registry/shell-nav.ts` (owned so nobody changes them; this plan leaves all three unchanged)
 
 Tests and scripts:
-- `tests/e2e/navigation/*`, `tests/e2e/branding/logo-assets.spec.ts`, new `tests/e2e/foundation/*`, new `tests/e2e/helpers/ui-gates.ts`, new `tests/e2e/helpers/design-seed.ts`
+- `tests/e2e/navigation/*`, `tests/e2e/branding/logo-assets.spec.ts`, new `tests/e2e/foundation/*`
+- the shared e2e plumbing every group uses: `tests/e2e/fixtures.ts`, `tests/e2e/fixtures/*`, `tests/e2e/helpers/business.ts`, `tests/e2e/helpers/browser-api.ts`, new `tests/e2e/helpers/session.ts`, new `tests/e2e/helpers/ui-gates.ts`, new `tests/e2e/helpers/design-seed.ts`
 - `tests/unit/ui/*`, `tests/unit/registry/shell-nav.test.ts`, `tests/unit/i18n/message-parity.test.ts`
-- `scripts/design-review/*`
+- `scripts/design-review/*`, `scripts/playwright-server.ts`
+
+Configuration (nobody else edits these; no dependency is added by anyone):
+- `package.json`, `pnpm-lock.yaml`, `tsconfig.json`, `next.config.ts`, `vitest.config.ts`, `playwright.config.ts`
 
 ### 2.2 Files the foundation does not own, with the rule for each
 
 - `src/modules/*/registration.ts`: owned by their modules. Not edited by anyone in this redesign. Navigation works from the fields they already have (section 3.2).
 - `src/i18n/messages/en.json` and `es.json` (base files): several groups have keys there. Rule: a group edits only its own top-level sections and never reorders or reformats the file. Sections: `landing`, `auth`, `onboarding`, `platform` belong to A; `documents`, `documentList`, `invoices`, `movements`, `statementImport` to C; `yearSummary` to E; `categories`, `currencies`, `workbookSettings`, `moneySettings` to F. The foundation adds nothing there.
-- `src/i18n/messages/<locale>/<namespace>.json`: owned by the group that owns the pages of that namespace.
+- `src/i18n/messages/<locale>/<namespace>.json`: owned by the group that owns the pages of that namespace, with the same per-section rule where two groups share a file: in `experience.json` the `members` section belongs to F (settings members, invitations) and the rest to B; in `ledger.json` the `chart` section belongs to F and the rest to E.
+- **Every `nav` label is frozen** (`experience.nav.*`, `profile.nav.*`, `bank.nav.bank`, `sales.nav.sales`, `gst.nav.gst`, `payroll.nav.payroll`, `reports.nav`, `yearend.nav.yearEnd`, `filings.nav.filings`, `ledger.nav.ledger`, `purchases.contacts.nav`). A group that wants a different word asks the foundation owner, because a longer label can break the one-line tab.
 - `src/ui/auth/AuthForm.tsx`, `src/app/page.tsx`, `src/app/page.module.css`, `src/app/onboarding/**`, `src/ui/platform/PlatformAdminPanel.tsx`, `src/ui/platform/ActionDialog.tsx`, `src/ui/platform/platform-date.ts`: group A. They must consume the tokens and primitives; `ActionDialog` is replaced by `ConfirmDialog` with children.
 - Every `page.tsx` and CSS module under `src/app/(app)/business/[businessId]/**` and `src/modules/experience/ui/**`: the group that has that page.
 
@@ -109,8 +114,9 @@ Every route has exactly one home. "Child" means it is reached from its parent pa
 | `/explain/<figureKey>` | child, no highlight | | | |
 | `/activity` | `activity` | registry | More | Books and reports |
 | `/profile` | `profile` | registry | More | Your business |
-| `/settings/members` and the settings sub-pages | `settings` | shell | More | Your business |
-| `/members`, `/projects` | inside the settings sub-nav (3.5) | | | |
+| `/settings/members` and the six other settings sub-pages (3.5) | `settings` | shell | More | Your business |
+| `/members` (join requests) | `requests` | shell | More | Your business |
+| `/projects` | `projects` | shell | More | Your business |
 | `/portfolio` | `portfolio` | shell | More (tab 1 when no business is open) | Account |
 | `/admin` | `admin` | shell, platform admins only | More | Account |
 
@@ -131,23 +137,27 @@ Shell items live in `nav-model.ts` in the same shape as registry items, so there
 | key | href | order | mobile | label en / es | icon |
 |---|---|---|---|---|---|
 | home | `` | 0 | fixed slot 1 | Home / Inicio | `M3 11l9-8 9 8M5 10v10h14V10` |
-| upload | `/upload` | 15 | true | Add / Añadir | existing `upload` |
-| invoices | `/invoices` | 32 | false | Bills to review / Facturas por revisar | existing `invoices` |
+| upload | `/upload` | 15 | true | Upload / Cargar | existing `upload` |
+| invoices | `/invoices` | 32 | false | Supplier invoices / Facturas de proveedores | existing `invoices` |
 | documents | `/documents` | 34 | false | Documents / Documentos | existing `documents` |
-| movements | `/movements` | 36 | false | Money in and out / Entradas y salidas | existing `movements` |
+| movements | `/movements` | 36 | false | Movements / Movimientos | existing `movements` |
 | year | `/year` | 68 | false | Year / Ejercicio | existing `year` |
 | settings | `/settings/members` | 95 | false | Settings / Configuración | existing `settings` |
+| requests | `/members` | 96 | false | Join requests / Solicitudes de acceso | `M16 11a4 4 0 10-8 0M4 21c0-4 4-6 8-6M19 14v6M16 17h6` |
+| projects | `/projects` | 97 | false | Projects / Proyectos | `M3 7h7l2 2h9v11H3z` |
 
-With today's registrations the tabs are therefore: **Home, Inbox (10), Add (15), Calendar (20), More**. In Spanish: Inicio, Bandeja, Añadir, Calendario, Más.
+With today's registrations the tabs are therefore: **Home, Inbox (10), Upload (15), Calendar (20), More**. In Spanish: Inicio, Bandeja, Cargar, Calendario, Más.
 
-`buildNavModel(shellItems, registryItems)` is a pure function in `nav-model.ts` returning `{ tabs: Item[] (max 4, Home first), groups: Array<{ id, items }>, all: Item[] }`. `isCurrent(item, businessPath)` is also pure: `home` is current only on an exact match; `settings` is current when the path starts with `/settings/`, `/members` or `/projects`; any other item is current on an exact match or a `href + "/"` prefix.
+Label rule: a nav label uses the same key noun as the `h1` of the page it opens (it may be shorter). Shell labels are in `ui.json`; registry labels are frozen (2.2). A group that renames an `h1` so that it no longer matches tells the foundation owner.
+
+`buildNavModel(shellItems, registryItems)` is a pure function in `nav-model.ts` returning `{ tabs: Item[] (max 4, Home first), groups: Array<{ id, items }>, all: Item[] }`. `isCurrent(item, businessPath)` is also pure: `home` is current only on an exact match; `settings` is current when the path starts with `/settings/`; any other item is current on an exact match or a `href + "/"` prefix.
 
 Group ids, labels and order (in `ui.json` under `shell.groups`): `day` Day to day / Día a día; `money` Money in and out / Entradas y salidas; `tax` Tax and year / Impuestos y ejercicio; `books` Books and reports / Libros e informes; `business` Your business / Tu negocio; `other` Other / Otros (rendered only when it has items); `account` Account / Cuenta.
 
 ### 3.3 The bar
 
 - Component `src/ui/shell/TabBar.tsx`, rendered by `AppShell`, shown under 900 px, `position: fixed; bottom: 0; left: 0; right: 0`.
-- It is `<nav aria-label="Workspace">` (Spanish: "Espacio de trabajo"), the same accessible name as today.
+- It is `<nav class="shell-tabbar" aria-label="Workspace">` (Spanish: "Espacio de trabajo"), the same accessible name as today. The sidebar is `<nav class="shell-sidebar-nav">` with the same name. Both are in the markup; CSS shows exactly one (`display: none` on the other), so exactly one is in the accessibility tree at any width.
 - Five equal columns (`grid-template-columns: repeat(5, minmax(0, 1fr))`). Each tab: icon 24 px over a label, `min-height: var(--lh-tabbar-h)` (3.5rem, 56 px at default size), so each target is about 75 by 56 px at 390.
 - Label: `font-size: var(--lh-text-xs)` (12 px), weight 600, `white-space: nowrap; overflow-wrap: normal; hyphens: none`. No short and long label pairs; the `.shell-nav-short` and `.shell-nav-long` spans are removed.
 - Current tab: `aria-current="page"`, text and icon in `--lh-brand-strong`, background `--lh-brand-soft` on a pill behind the icon (56 by 28 px, radius pill). No inset stripe. The More tab gets the current style when the current page is not one of the four tabs.
@@ -172,7 +182,7 @@ Group ids, labels and order (in `ui.json` under `shell.groups`): `day` Day to da
 - At the top: the current business (name, role in words, status badge). With more than one business, a "Switch business" / "Cambiar de negocio" `<details>` lists the others. This replaces the always-open "Authorized businesses" card and frees about 150 px.
 - Rows are 40 px high on desktop (pointer devices; above the 24 px WCAG 2.2 AA minimum). Current row: `--lh-brand-soft` background, `--lh-brand-strong` text, weight 700. The `box-shadow: inset 3px 0 0` stripe is removed.
 - The aside is `position: sticky; top: 0; height: 100dvh; overflow-y: auto; scrollbar-gutter: stable`. On mount and on route change the current row is scrolled into view with `scrollIntoView({ block: "nearest" })`. A bottom scroll shadow (`background-attachment: local` technique) shows when more rows are below.
-- `src/ui/shell/SettingsNav.tsx`, shown when the business path starts with `/settings/`, `/members` or `/projects`. Nine tabs, in this order: Members (`/settings/members`), Join requests / Solicitudes de acceso (`/members`), Accounts and year (`/settings/accounts`), Workbook (`/settings/workbook`), Invoice categories / Categorías de facturas (`/settings/categories`), Book categories / Categorías de los libros (`/settings/chart`), Currencies (`/settings/currencies`), Projects / Proyectos (`/projects`), Danger zone (`/settings/danger-zone`). `aria-label` "Settings" / "Configuración" as today.
+- `src/ui/shell/SettingsNav.tsx`, shown when the business path starts with `/settings/`. Seven tabs, in this order: Members (`/settings/members`), Accounts and year (`/settings/accounts`), Workbook (`/settings/workbook`), Invoice categories / Categorías de facturas (`/settings/categories`), Book categories / Categorías de los libros (`/settings/chart`), Currencies (`/settings/currencies`), Danger zone (`/settings/danger-zone`). Join requests and Projects are not tabs: they are rows of their own in "Your business" (3.1), so each is one tap from the More sheet. `aria-label` "Settings" / "Configuración" as today.
   - 640 px and wider: wraps. Under 640: one row that scrolls sideways inside its own box (`overflow-x: auto; scroll-snap-type: x proximity`), the current tab scrolled into view. This is the one allowed sideways scroll; the page itself never scrolls sideways.
   - Tabs are 44 px high. Current tab: `--lh-ink` background, white text (13.65:1).
 
@@ -276,7 +286,7 @@ Line height 1.5 for text, 1.2 for headings. Weights: 400, 600, 700 only (750, 80
 
 All under `src/ui/primitives/`, exported from `src/ui/primitives/index.ts`. Class names start with `lh-` and are styled in `primitives.css`. Group builders **must** use these and must not write their own button, input, error, toast, dialog, table or state styles.
 
-No dependency is added. There is no jsdom in this repository, so unit tests render with `renderToStaticMarkup` (as `tests/unit/ui/route-states.test.ts` does) and test extracted pure functions; behaviour that needs a browser is tested in Playwright on the `/ui-kit` page (section 5.14).
+No dependency is added. There is no jsdom in this repository, so unit tests render with `renderToStaticMarkup` (as `tests/unit/ui/route-states.test.ts` does) and test extracted pure functions; behaviour that needs a browser is tested in Playwright on the `/ui-kit` page (section 5.15).
 
 ### 5.1 Button
 
@@ -347,7 +357,7 @@ How it works, exactly:
 - When `signed`, a `SegmentedChoice` with two options sits above the box. The options are words that say what the sign means on that page, passed in `signLabels`: for GST corrections "More GST was due" / "Less GST was due"; for an opening balance "In credit" / "Overdrawn". Choosing the negative option makes the emitted value start with `-`. Nobody has to type a minus.
 - `onValueChange` receives sign plus magnitude in the form `parsePounds` already accepts (`src/modules/accounting/money.ts`). No API, server code or stored value changes.
 - If the user types or pastes a leading `-` or `−` (hardware keyboard, Android keypad, paste of `-12.50`), it is removed from the box and the negative option is selected. When `signed` is false the minus is dropped.
-- A comma is turned into a point when the text has no point (the iOS decimal keypad shows a comma under a Spanish region setting; source-inferred). `£`, spaces and thousands separators in pasted text are removed.
+- Commas: when the text also has a point, commas are thousands separators and are removed (`1,234.50`). When it has no point, a comma followed by exactly three digits at the end is a thousands separator (`1,250` is 1250); a single comma followed by one or two digits is the decimal mark and becomes a point (`45,50` is 45.50; the iOS decimal keypad shows a comma under a Spanish region setting, source-inferred). `£` and spaces are removed.
 - A zero magnitude with the negative option selected emits `0`-form text without the minus, as `parsePounds` treats `-0` as 0.
 
 `amount-text.ts`:
@@ -360,7 +370,7 @@ export function cleanMagnitude(raw: string): { magnitude: string; sawMinus: bool
 `SegmentedChoice.tsx`: `{ legend: string; options: Array<{ value: string; label: string }>; value: string; onChange(value): void; name: string }`, rendered as a `<fieldset>` of visually joined radio labels, each at least 44 px high.
 
 Acceptance:
-- Unit (pure): `cleanMagnitude("-12.50")` gives `{ "12.50", true }`; `"−3"` gives `{ "3", true }`; `"12,5"` gives `"12.5"`; `"£1,234.50"` gives `"1234.50"`; `joinAmount(true, "250.00")` is `"-250.00"`; `joinAmount(true, "0")` is `"0"`; for every case `parsePounds(joinAmount(...))` does not throw when the magnitude is a valid amount.
+- Unit (pure): `cleanMagnitude("-12.50")` gives `{ "12.50", true }`; `"−3"` gives `{ "3", true }`; `"12,5"` gives `"12.5"`; `"45,50"` gives `"45.50"`; `"1,250"` gives `"1250"`; `"£1,234.50"` gives `"1234.50"`; `joinAmount(true, "250.00")` is `"-250.00"`; `joinAmount(true, "0")` is `"0"`; for every case `parsePounds(joinAmount(...))` does not throw when the magnitude is a valid amount.
 - Browser (`/ui-kit`, 390 px): typing `250` then choosing the negative option shows the emitted value `-250`; pasting `-12.50` selects the negative option and leaves `12.50` in the box; the input's computed font size is 16 px; both segment targets are at least 44 px high.
 - Device check, not automatable here: on an iPhone the decimal keypad opens and a negative amount can be entered using only the keypad and the two options.
 
@@ -384,11 +394,12 @@ toast.show({ message: string, tone?: "success" | "info" }); // default "success"
 ```
 
 - Rule for groups: **success after an action is a toast; errors are never a toast.** Pages outside a shell (login, register, onboarding) use `Notice tone="success"` instead.
-- `ToastProvider` is mounted once in `AppShell` and once in `PlatformShell`. Its live region (`role="status" aria-live="polite"`) is always in the DOM.
+- `ToastProvider` is mounted once in `AppShell` and once in `PlatformShell`. Its live region is `<div class="lh-toast-region" aria-live="polite">`, always in the DOM, **with no `role`**; each toast is `<div class="lh-toast">`, also without a role. Reason: 37 e2e specs use an unscoped `page.getByRole("status")` (118 uses); an always-present `role="status"` would make every one of them ambiguous.
+- `tests/e2e/helpers/ui-gates.ts` exports `expectToast(page, text)`. A group that turns an inline success message into a toast changes that spec's assertion from `getByRole("status")` to `expectToast`.
 - A toast stays 6 seconds, pauses while hovered or focused, has a 44 px dismiss button (`aria-label` "Dismiss" / "Cerrar aviso"). At most three are shown; a fourth removes the oldest.
 - Position: under 900 px, centred, `bottom: calc(var(--lh-tabbar-h) + env(safe-area-inset-bottom) + var(--lh-space-3))`; at 900 px and wider, bottom right, 24 px from the edges.
 
-Acceptance: static markup of the provider contains the live region; in the browser a shown toast does not overlap the bar (its bottom edge is above the bar's top edge) and can be dismissed by keyboard.
+Acceptance: static markup of the provider contains the live region and no `role="status"`; in the browser a shown toast does not overlap the bar (its bottom edge is above the bar's top edge) and can be dismissed by keyboard.
 
 ### 5.6 ConfirmDialog and useConfirm
 
@@ -416,7 +427,7 @@ if (!(await confirm({ title, body, confirmLabel, cancelLabel, tone }))) return;
 - Native `<dialog>` with `showModal()`. Escape and the backdrop call `onCancel`. Focus returns to the trigger on close.
 - Initial focus: Cancel when `tone` is danger, Confirm otherwise.
 - Width `min(100% - 32px, 30rem)`, radius lg, the overlay shadow. Under 640 px the two buttons stack full width, Confirm first.
-- `useConfirm` is the drop-in replacement for the 10 `window.confirm` call sites; `ConfirmProvider` is mounted in both shells. The controlled `ConfirmDialog` is for dialogs that carry fields or must show a server error (`ActionDialog` in the admin panel becomes this).
+- `useConfirm` is the drop-in replacement for the 12 `window.confirm` call sites (and the `window.prompt` in settings categories becomes a `ConfirmDialog` with a field); `ConfirmProvider` is mounted in both shells. The controlled `ConfirmDialog` is for dialogs that carry fields or must show a server error (`ActionDialog` in the admin panel becomes this).
 - Rule for groups: every action that deletes, removes access, voids, unlocks, deactivates or replaces data goes through one of the two. `window.confirm` is not used anywhere after the redesign.
 
 Acceptance: static markup has `<dialog`, `aria-labelledby` pointing at the title, both labels, and the error text when `error` is set. Browser: opens, traps focus, Escape cancels, Confirm resolves `true`, focus returns to the trigger, buttons at least 44 px high, with `confirmPhrase` the Confirm button is disabled until the phrase matches.
@@ -499,7 +510,7 @@ export function labelFrom(map: Record<string, string>, value: string, fallback: 
 - `actorLabel`: the display name from `people`, else "A team member" / "Alguien del equipo". It never returns `user-1`.
 - `closeCheck` is seeded with every key of `registry.closeChecks` (the 13 year-end checks and the GST one).
 - `labelFrom` is for enums that belong to a single group: the group keeps the map in its own namespace file and passes it in, so `ui.json` stays foundation-only.
-- The builder seeds the cross-page domains from the source enums: `src/db/schema/documents.ts`, `src/db/schema/invoices.ts`, the sales invoice status type in `src/modules/sales`, `src/db/schema/jobs.ts`, `src/db/schema/memberships.ts` (roles; replaces `business.role.replace("_", " ")` in `BusinessSwitcher`), `src/db/schema/join-requests.ts`, the lock kinds in `src/modules/ledger`.
+- The builder seeds the cross-page domains from the source enums: `src/db/schema/documents.ts`, `src/db/schema/invoices.ts`, the sales invoice status type in `src/modules/sales`, `src/db/schema/jobs.ts`, `src/db/schema/memberships.ts` (roles, with the words the members page already uses in `experience.json` `members.roles`: Owner, Manager, Bookkeeper, Accountant, Viewer; replaces `business.role.replace("_", " ")` in `BusinessSwitcher`), `src/db/schema/join-requests.ts`, the lock kinds in `src/modules/ledger`.
 
 Acceptance (unit, `tests/unit/ui/human-label.test.ts`):
 - For every value of every seeded enum and every `registry.closeChecks` key, and for both locales, `humanLabel` returns a string that is not the input, does not contain `_`, and is not the `_unknown` text.
@@ -530,7 +541,7 @@ Acceptance (unit): `formatMoney(-55219)` is `"-£552.19"`; `formatMoney(619817)`
 `PageHeader.tsx`: `{ title: string; description?: string; back?: { href: string; label: string }; actions?: ReactNode }`.
 
 - Renders the optional back link (44 px high, text "‹ {label}", where the label is the **name of the page it goes to**), the page's only `<h1>` (2xl under 640 px, 3xl above), the description (16 px muted) and the actions in `lh-actions`.
-- Sets `document.title` to `"{title} · LedgerHarbour"` in an effect, so every page gets its own title in the active language.
+- Sets `document.title` to `"{title} · LedgerHarbour"` in an effect that depends on `title`, so every page gets its own title in the active language. The browser test checks that the title is still the page's after a client navigation away and back (Next re-applies the root default on navigation; the effect must run after it).
 - No eyebrow line.
 - Rule for groups: every page starts with `PageHeader` inside a root `<div>` (not `<main>`). A top-level page has no back link (the nav shows where it is); a child page links to its parent.
 
@@ -540,9 +551,22 @@ Acceptance: static markup has one `h1`; the back link is an `<a>` with the label
 
 `Badge.tsx`: `{ tone: "positive" | "negative" | "warning" | "neutral"; children: ReactNode }`, 12 px weight 700, radius pill, padding 4 px 8 px, no dot. `src/ui/StatusBadge.tsx` and `src/ui/platform/StatusBadge.tsx` become thin wrappers over it and keep their props.
 
-### 5.14 The `/ui-kit` page
+### 5.14 Small shared patterns
 
-`src/app/(app)/ui-kit/page.tsx` renders every primitive in every state inside the real shell, with sample data that is plainly labelled as sample. It calls `notFound()` unless `process.env.AUTH_MODE` is `development` or `test` (the same guard as `src/app/api/test/ocr/[jobId]/route.ts`). It gives the browser tests a target before any page is migrated, and gives group builders a live reference. It has no nav entry.
+Several groups need the same small things; they are defined once here so no group invents its own.
+
+- **Tabs inside a page** (Sales: invoices, takings, payouts). `Tabs.tsx`: `{ label: string; tabs: Array<{ id: string; label: string }>; value: string; onChange(id): void }`, rendered as `role="tablist"` with `role="tab"` buttons, 44 px high, arrow keys move between tabs, same look as the settings sub-nav (current: `--lh-ink` ground, white text). The panel is the caller's, with `role="tabpanel"` and `aria-labelledby`.
+- **Filter chips** (activity categories, supplier invoice filters). `Chips.tsx`: `{ label: string; options: Array<{ value: string; label: string }>; value: string; onChange(value): void }`, a labelled group of `aria-pressed` buttons, 44 px high, radius md, wrapping. Pressed: `--lh-brand-soft` ground, `--lh-brand-strong` text, 1 px `--lh-brand` border. Replaces `.filter-button`.
+- **Disclosure** for long pages: native `<details class="lh-disclosure">` with a `<summary>` at least 44 px high, 16 px weight 600, a chevron that turns when open. No component.
+- **Card**: `class="lh-card"` (surface, 1 px `--lh-border`, radius lg, padding 16 px under 640 and 24 px above, no shadow). A box inside a card is `class="lh-inset"` (`--lh-surface-sunken`, radius md, no border). A bordered card is never placed inside a bordered card.
+- **Row actions**: the actions of one list row or table row sit in `<div class="lh-row-actions">`. Under 640 px they are a two-column grid (one column when there is a single action), not a full-width stack; a row shows at most two actions, further ones go behind a "More" `Button variant="quiet"` that opens a `Sheet`. `lh-actions` (full-width stack) is only for the actions of a form or a page.
+- **Loaded flag**: a list shows `LoadingState` until the first load ends, `ErrorState` with retry when it failed, and `EmptyState` only when it loaded without error and has no rows. An error and an empty text are never shown together.
+
+Acceptance: `tabs.test.tsx` and `chips.test.tsx` check roles, `aria-selected` and `aria-pressed` in static markup; on `/ui-kit` every tab, chip and summary is at least 44 px high at 390 px.
+
+### 5.15 The `/ui-kit` page
+
+`src/app/(app)/ui-kit/page.tsx` renders every primitive in every state inside the real shell, with sample data that is plainly labelled as sample. It calls `notFound()` unless `process.env.LEDGERHARBOUR_PLAYWRIGHT_HARNESS === "true"` or `process.env.NODE_ENV === "development"`. (The e2e server runs with `AUTH_MODE=firebase` and the harness flag, see `scripts/playwright-server.ts`, so an `AUTH_MODE` guard would hide the page from the tests.) It gives the browser tests a target before any page is migrated, and gives group builders a live reference. It has no nav entry.
 
 ## 6. `<html lang>` and titles
 
@@ -556,7 +580,7 @@ Acceptance: a server response for `/login?locale=es` contains `<html lang="es"`;
 
 ## 7. Safe areas and the fixed bar
 
-- `src/app/layout.tsx` exports `viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#f7f8f5" }`. Zoom is not disabled (no `maximumScale`, no `userScalable`).
+- `src/app/layout.tsx` exports `viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#f7f8f5", colorScheme: "light" }`. Zoom is not disabled (no `maximumScale`, no `userScalable`).
 - Bar: height `calc(var(--lh-tabbar-h) + env(safe-area-inset-bottom))`, `padding-bottom: env(safe-area-inset-bottom)`, `padding-left: max(var(--lh-space-2), env(safe-area-inset-left))`, the same on the right.
 - Header: `padding-top: env(safe-area-inset-top)`; header and body side padding `max(var(--lh-space-4), env(safe-area-inset-left))` and the same on the right.
 - Content under 900 px: `.shell-body { padding-bottom: calc(var(--lh-tabbar-h) + env(safe-area-inset-bottom) + var(--lh-space-6)); }`. `--lh-tabbar-h` is in rem, so the reserved space grows with the system font size together with the bar.
@@ -582,9 +606,9 @@ Nothing is removed.
 | 8 | Six business links: Upload, Invoices / review, Documents, Movements, Year, Settings | Shell items in `nav-model.ts` (3.2): sidebar on desktop; Add is a tab, the rest are in the More sheet |
 | 9 | Disabled nav items when no business is open | The business groups are not rendered at all when no business is open; the sidebar shows a line "Choose a business to see its pages" / "Elige un negocio para ver sus páginas" |
 | 10 | Registry nav items per business, filtered by `visible(profile)` on the server | Unchanged server side; rendered through `buildNavModel` |
-| 11 | `aria-current="page"` on the current item; Settings current on any `/settings/` path | `isCurrent` in `nav-model.ts`; Settings also current on `/members` and `/projects` |
+| 11 | `aria-current="page"` on the current item; Settings current on any `/settings/` path | `isCurrent` in `nav-model.ts`, same rule; Join requests and Projects get their own rows and highlight |
 | 12 | `?locale=` and the rest of the query kept on every nav link | Same `hrefFor`; now also in `PlatformShell` |
-| 13 | Settings sub-nav (6 tabs) on `/settings/` paths | `SettingsNav` with 9 tabs (3.5) |
+| 13 | Settings sub-nav (6 tabs) on `/settings/` paths | `SettingsNav` with 7 tabs (adds Book categories, 3.5) |
 | 14 | Dashboard reachable only through the business switcher | Home tab and Home sidebar row |
 | 15 | Route loading skeleton and route error with retry (`RouteStates.tsx`) | Same exports, built on `LoadingState` and `ErrorState` |
 | 16 | Focus ring on links, buttons, inputs, textareas, selects, summaries; white ring on dark heroes | `base.css` (4.5) |
@@ -599,19 +623,21 @@ Nothing is removed.
 
 Each step ends with its check. Commands are in section 11.3.
 
+0. Copy the two untracked e2e helpers from the avanzar copy into the worktree (they are not in git): `cp /root/LedgerHarbour-avanzar/.playwright-alt.config.ts /root/LedgerHarbour-avanzar/.playwright-alt-server.ts .`. Add `resolve: { alias: { "@": <absolute path of src> } }` to `vitest.config.ts`: shell files import with `@/`, the config has no alias today, and the only existing UI unit test imports a file without `@/` imports (whether Vitest resolves `@/` without it was not verified; the alias is harmless either way). Check: a throwaway test that renders `BusinessSwitcher` with `renderToStaticMarkup` passes.
 1. Add `ui.json` (en, es) with `shell`, `meta`, `labels`, `common` (Close, Cancel, optional, Dismiss, Loading); register the `ui` namespace in `src/i18n/config.ts`; add `"ui"` to the namespace list in `tests/unit/i18n/message-parity.test.ts`. Check: the parity test passes.
 2. Create the six style files; move the CSS out of `AppShell.tsx`, `PlatformShell.tsx` and `RouteStates.tsx` as in 4.1; import them in `src/app/layout.tsx`. Check: the existing e2e folders `tests/e2e/navigation` and `tests/e2e/smoke` still pass before any markup change.
 3. `nav-model.ts` with `buildNavModel` and `isCurrent`, and its unit test. Check: section 11.1 unit list.
-4. Primitives 5.1 to 5.13 with their unit tests, then the `/ui-kit` page.
+4. Primitives and patterns 5.1 to 5.14 with their unit tests, then the `/ui-kit` page.
 5. Rebuild `AppShell` on `TabBar`, `MoreSheet`, `Sidebar`, `SettingsNav`, `AccountMenu`; mount `ToastProvider` and `ConfirmProvider`; add the skip link and `id="main"`. Rebuild `PlatformShell` (3.7).
 6. Middleware header, async root layout, `generateMetadata`, `viewport`, `LocaleSync` (sections 6 and 7).
-7. Rewrite the pinned tests: `tests/e2e/navigation/shell-layout.spec.ts` (five tabs, More sheet, nine settings tabs), `tests/e2e/navigation/business-switcher.spec.ts` (switcher inside the sidebar and the sheet; `.language-switcher` selected with `:visible`; no fallback business on `/portfolio`), `tests/e2e/branding/logo-assets.spec.ts` (logo size only if it asserts one). `tests/unit/registry/shell-nav.test.ts` and `tests/unit/profile/registration.test.ts` must pass unchanged. Run `grep -rln "Workspace\|shell-nav\|Sign out\|Authorized businesses" tests/e2e` and fix every other spec that drove the old bar (seven files match today).
-8. Move the seeding code of `scripts/design-review/capture.pw.ts` into `tests/e2e/helpers/design-seed.ts` (the capture script imports it), write `tests/e2e/helpers/ui-gates.ts` and the two foundation specs (section 11).
-9. Run `node /root/.claude/skills/impeccable/scripts/detect.mjs --json src/ui src/app/layout.tsx` once and fix what it reports in foundation files.
+7. Rewrite the pinned tests: `tests/e2e/navigation/shell-layout.spec.ts` (five tabs, More sheet, seven settings tabs), `tests/e2e/navigation/business-switcher.spec.ts` (switcher inside the sidebar and the sheet; `.language-switcher` selected with `:visible`; no fallback business on `/portfolio`), `tests/e2e/branding/logo-assets.spec.ts` (logo size only if it asserts one). `tests/unit/registry/shell-nav.test.ts` and `tests/unit/profile/registration.test.ts` must pass unchanged. Run `grep -rln "Workspace\|shell-nav\|Sign out\|Authorized businesses" tests/e2e` and fix every other spec that drove the old bar (seven files match today).
+8. Shared e2e plumbing. Create `tests/e2e/helpers/session.ts` with the one `signIn(page, email)`; replace the 30 copies of `async function signIn` in the specs with an import of it (mechanical; no other change to group specs). In `helpers/business.ts`, read the new business id from the JSON response of the create request (`page.waitForResponse` on the POST the create-business form sends) instead of matching `business-…` in the status text, because the redesign removes raw ids from the screen. Contract with group A: the helper finds the login form by the label "Work email", the button "Continue with email" and a status that contains "Signed in as", and the create form by the label "Business name" and the button "Submit request". Group A keeps those five accessible names, or names the new ones in its report so the foundation owner changes `session.ts` and `business.ts` in the same merge.
+9. Move the seeding code of `scripts/design-review/capture.pw.ts` into `tests/e2e/helpers/design-seed.ts` (the capture script imports it; it already runs with the same server environment as the e2e suite, `createPlaywrightServerEnv`), write `tests/e2e/helpers/ui-gates.ts` and the foundation specs (section 11).
+10. Run `node /root/.claude/skills/impeccable/scripts/detect.mjs --json src/ui src/app/layout.tsx` once and fix what it reports in foundation files.
 
 ## 10. Rules the group builders follow (summary)
 
-- Use the primitives of section 5. No new button, input, error, toast, dialog, table or state styles; no `window.confirm`; no `<style>` elements; no hex colours, only tokens.
+- Use the primitives and patterns of section 5. No new button, input, error, toast, dialog, table, tab, chip, card or state styles; no `window.confirm`; no `<style>` elements; no hex colours, only tokens.
 - Page root is a `<div>` that starts with `PageHeader`. One `<h1>` per page.
 - No text under 12 px; inputs 16 px; every control at least 44 by 44 px under 900 px (inline links inside a sentence are exempt, as in the critique's measure).
 - Errors next to the control or directly above the failing button; success as a toast.
@@ -625,27 +651,27 @@ Each step ends with its check. Commands are in section 11.3.
 ### 11.1 Foundation gate (must pass before any group starts)
 
 Unit, in `tests/unit/ui/` (render with `renderToStaticMarkup`, mock `next/navigation` as `route-states.test.ts` does):
-- `nav-model.test.ts`: with the real `registry.navItems` and a profile where GST and employer are on, `tabs` keys are `home, inbox, upload, calendar`; every visible registry key and every shell key appears exactly once in `all`; ties sort by key (`gst` before `payroll`, `filings` before `profile`); an unknown key lands in `other`; with GST and employer off, `gst` and `payroll` are absent everywhere; `isCurrent` cases for `home`, `settings` on `/members`, a child path.
-- `app-shell.test.tsx`: static markup for a phone-agnostic render contains one `nav` named "Workspace", five tab elements, a `dialog` that contains a link for every item of `all` that is not a tab, the business names, both language links, the Sign out button, exactly one `<main id="main">`, and no `<style`. The same in Spanish with the Spanish labels.
+- `nav-model.test.ts`: with the real `registry.navItems` and a profile where GST and employer are on, `tabs` keys are `home, inbox, upload, calendar`; every visible registry key and every shell key appears exactly once in `all`; ties sort by key (`gst` before `payroll`, `filings` before `profile`); an unknown key lands in `other`; with GST and employer off, `gst` and `payroll` are absent everywhere; `isCurrent` cases for `home` (exact match only), `settings` on `/settings/chart`, `requests` on `/members`, a child path (`/movements/import` highlights `movements`).
+- `app-shell.test.tsx`: static markup for a phone-agnostic render contains the two `nav` elements named "Workspace" (`.shell-tabbar` and `.shell-sidebar-nav`), five tab elements in the first, a `dialog` that contains a link for every item of `all` that is not a tab, the business names, both language links, the Sign out button, exactly one `<main id="main">`, and no `<style`. The same in Spanish with the Spanish labels.
 - `button.test.tsx`, `field.test.tsx`, `amount-text.test.ts`, `amount-input.test.tsx`, `notice.test.tsx`, `toast.test.tsx`, `confirm-dialog.test.tsx`, `data-table.test.tsx`, `states.test.tsx`, `page-header.test.tsx`, `human-label.test.ts`, `format.test.ts`: the acceptance lines of section 5.
 - `tokens.test.ts`: reads `tokens.css`, computes WCAG contrast for the pairs of table 4.2 and asserts text pairs are at least 4.5 and `--lh-border-control` on `--lh-surface` and on `--lh-bg` is at least 3; asserts no `font-size` below `0.75rem` or `12px` in the six style files.
 - `route-states.test.ts` and `tests/unit/i18n/message-parity.test.ts` pass (the parity test now covers `ui.json`).
 
-Browser, `tests/e2e/foundation/shell.spec.ts`, seeded with `design-seed.ts` (GST registration and employer profile on, so GST and Staff pay are visible; two businesses; a platform admin), run at **390 by 844, 412 by 915 and 1280 by 800**, in **English and Spanish**:
+Browser, `tests/e2e/foundation/shell-<width>.spec.ts` (one file per viewport, one shared body in `tests/e2e/foundation/shell-body.ts`), seeded with `design-seed.ts` (GST registration and employer profile on, so GST and Staff pay are visible; two businesses; a platform admin), run at **390 by 844, 412 by 915 and 1280 by 800**, in **English and Spanish**:
 - Shell pages `/business/<id>`, `/business/<id>/movements`, `/business/<id>/settings/workbook`, `/portfolio`, `/admin`, and `/ui-kit`:
   - no horizontal overflow: `document.documentElement.scrollWidth <= viewport width` (the configured width, not `innerWidth`);
   - no console errors, page errors or failed requests (the existing `browserWithDiagnostics` fixture);
   - `document.documentElement.lang` equals the locale;
   - exactly one `main` element **inside the shell chrome and `/ui-kit`** (pages are checked in the final gate).
 - Shell chrome (header, bar, sheet, sidebar, settings nav) and everything on `/ui-kit`: every visible interactive element is at least 44 by 44 px at 390 and 412, with the same exemptions as `capture.pw.ts` lines 279 to 287; every text input, select and textarea has a computed font size of at least 16 px; no visible text node is under 12 px.
-- Navigation reaches every destination. At 390 and 412: the bar has five tabs; each tab label is on one line (`scrollWidth <= clientWidth`, element height under 20 px) in both locales; for every item in the expected list (built from the same `buildNavModel` the app uses, for the seeded profile) the test opens the More sheet when the item is not a tab, clicks the item, and expects the URL path and an `h1`. `/activity` and `/projects` are in that list. At 1280: the same through the sidebar, scrolling the row into view first. All nine settings tabs are reached.
+- Navigation reaches every destination. At 390 and 412: the bar has five tabs; each tab label is on one line (`scrollWidth <= clientWidth`, element height under 20 px) in both locales; for every item in the expected list (built from the same `buildNavModel` the app uses, for the seeded profile) the test opens the More sheet when the item is not a tab, clicks the item, and expects the URL path and an `h1`. `/activity` and `/projects` are in that list. At 1280: the same through the sidebar, scrolling the row into view first. All seven settings tabs are reached.
 - More sheet: opens from the More tab and from the business name; focus moves inside; Escape closes and returns focus; switching to the second business lands on its dashboard; Sign out ends on `/login`.
 - Bar clearance: on `/business/<id>/movements` at 390, after scrolling to the end, the last element of `#main` ends above the bar.
-- Primitives on `/ui-kit`: the browser lines of 5.3, 5.5, 5.6 and 5.8.
+- Primitives on `/ui-kit`: the browser lines of 5.3, 5.5, 5.6, 5.8, 5.12 and 5.14.
 
 ### 11.2 Final gate (after the six groups are merged)
 
-`tests/e2e/foundation/final-gate.spec.ts`, skipped unless `LH_UI_FINAL_GATE=1`. It iterates the full page list of `capture.pw.ts` (46 routes plus the `-empty` variants) at the three viewports and applies `runUiGates(page, width)` from `tests/e2e/helpers/ui-gates.ts` to the whole page:
+`tests/e2e/foundation/final-gate.spec.ts`, skipped unless `LH_UI_FINAL_GATE` is set. It iterates the full page list of `capture.pw.ts` (46 routes plus the `-empty` variants) and applies `runUiGates(page, width)` from `tests/e2e/helpers/ui-gates.ts` to the whole page. It runs **one viewport per server start**, chosen by the variable (`LH_UI_FINAL_GATE=390`, then `412`, then `1280`, then `es-390`): the design capture showed the dev server growing to about 8 GB and crashing when all viewports ran against one server. Checks:
 - no horizontal overflow; no console errors, page errors or failed requests;
 - zero interactive elements under 44 by 44 px at 390 and 412 (same exemptions);
 - zero text inputs under 16 px; zero text nodes under 12 px;
@@ -654,7 +680,7 @@ Browser, `tests/e2e/foundation/shell.spec.ts`, seeded with `design-seed.ts` (GST
 - no visible text matching `/\b(needs_review|suspense_nil|user-\d+|business-\d+|bank:[0-9a-f-]{8,})\b/` or an ISO timestamp `/\d{4}-\d{2}-\d{2}T\d{2}:/`;
 - every destination is reachable by nav from the dashboard.
 
-The same list is run once with `?locale=es` at 390 for overflow, single-line tab labels and the raw-text check.
+The `es-390` run uses `?locale=es` and checks overflow, single-line tab labels, `html lang` and the raw-text pattern.
 
 Each group runs `runUiGates` on its own pages in its own spec before it reports done; the helper is the single definition of the gate.
 
@@ -670,7 +696,7 @@ corepack pnpm lint
 rm -rf .next; PLAYWRIGHT_HTML_OPEN=never LH_E2E_PORT=3101 flock /tmp/lh-e2e-3101.lock corepack pnpm exec playwright test --config .playwright-alt.config.ts tests/e2e/foundation --reporter=line
 ```
 
-Run e2e folders one at a time (`tests/e2e/foundation`, then `tests/e2e/navigation`, then `tests/e2e/branding`). Under load a PGlite unit file can time out at 30 s and Chromium can report "Page crashed"; rerun that file alone before blaming the change. The Playwright projects stay Chromium; the phone runs set viewport, `isMobile`, `hasTouch` and the user agents of `capture.pw.ts`.
+`.playwright-alt.config.ts` and `.playwright-alt-server.ts` are untracked files that exist only in `/root/LedgerHarbour-avanzar`; every builder copies them into its own worktree first (step 0 of section 9). Run e2e folders one at a time (`tests/e2e/foundation`, then `tests/e2e/navigation`, then `tests/e2e/branding`). `shell.spec.ts` is split into three files by viewport (`shell-390.spec.ts`, `shell-412.spec.ts`, `shell-1280.spec.ts`) that share one body, so a crash costs one viewport, not the run. Under load a PGlite unit file can time out at 30 s and Chromium can report "Page crashed"; rerun that file alone before blaming the change. The Playwright projects stay Chromium; the phone runs set viewport, `isMobile`, `hasTouch` and the user agents of `capture.pw.ts`.
 
 ### 11.4 Not testable on this machine (manual device check for the operator)
 
@@ -692,7 +718,8 @@ The foundation gives the tools; these are fixed in the group plans.
 - **C (money in and out):** loan repayment asking for a "Statement line ID" (C-bank-P0-1); breadcrumbs that link to the wrong page (use `PageHeader` back rules); Approve styled as a warning and ignoring unsaved edits; bank page length; list row layout; delete confirmations through `useConfirm`.
 - **D (sales, GST, payroll):** the Sales table that makes the page pan (move to `DataTable`); GST corrections and other signed fields (move to `AmountInput signed`); saving an employee without TIN or social security number (D-pay-P0-1); success styling used for errors on Payroll; takings and payouts dialogs.
 - **E (year and reports):** year-end inputs at 14.4 px and buttons at 37 px; ten of thirteen checks shown as keys (labels come from `humanLabel("closeCheck")`, texts reviewed by E); errors far from the button; silent approve; Reports loading forever with no financial year; Ledger and Filings tables; `bank:<uuid>` in the ledger.
-- **F (settings and members):** Danger zone Deactivate and Reactivate that always fail (F-danger-P0-1); remove member and remove administrator with no confirmation; `user-1` in members (use `actorLabel`); the opening balance sign (use `AmountInput signed`); the "Your categories" and "Categories" page titles (the tab labels are fixed here in 3.5; the `h1` texts are F's and E's).
+- **F (settings and members):** Danger zone Deactivate and Reactivate that always fail (F-danger-P0-1); remove member and remove administrator with no confirmation; `user-1` in members (use `actorLabel`); the opening balance sign (use `AmountInput signed`); the "Your categories" and "Categories" page titles (the tab labels are fixed here in 3.5; the `h1` texts are F's).
+- **Shared by two groups, decided in their plans with the tools above:** long pages with no orientation (use `lh-disclosure`); read-only roles that learn it only from a 403 (a `Notice tone="info"` on load); jargon ("workbook", "template", "heading", "trial balance") and the role glossary.
 - **Every group:** change the page root from `<main>` to `<div>` and adopt `PageHeader`. The 25 pages are: year, invoices, invoices/[invoiceId], filings, bank, sales, sales/invoices/[invoiceId], ledger, payroll, gst, reports, profile, calendar, upload, movements, movements/import, projects, members, and settings accounts, workbook, members, chart, danger-zone, categories, currencies. Also remove page-level `<style>` elements (portfolio, dashboard, documents, contacts, projects, the three onboarding pages, `AuthForm`, `PlatformAdminPanel`).
 
 Not done by anyone in this redesign: a dark theme, a web font, cookie-based locale, a change of the registry contract, new routes.
