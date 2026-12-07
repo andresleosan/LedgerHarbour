@@ -8,6 +8,7 @@ import {
   MEMBERSHIP_ERROR_CODES,
 } from "../../../../../../modules/tenancy/membership-service";
 import type { BusinessId } from "../../../../../../modules/tenancy/types";
+import { resolveOnboardingActor } from "../../../../../../modules/tenancy/business-service";
 import { getPersistenceContext } from "../../../../../../modules/persistence/repository-factory";
 import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read-only-guard";
 
@@ -42,7 +43,17 @@ export async function GET(_request: Request, context: RouteContext) {
   try {
      const persistence = getPersistenceContext();
      const members = await createMembershipService(persistence.tenancyRepository).listMemberships(businessId as BusinessId, actor);
-    return NextResponse.json(members);
+     // Addresses are shown only for the caller's own row and for people the caller can act on:
+     // the owner sees every address, a manager sees the bookkeepers they can remove.
+     const callerId = await resolveOnboardingActor(persistence.tenancyRepository, actor);
+     const withPeople = await Promise.all(members.map(async (member) => {
+       const isSelf = member.userId === callerId;
+       const email = isSelf || member.capabilities.length > 0
+         ? (await persistence.tenancyRepository.findUserById?.(member.userId))?.email ?? null
+         : null;
+       return { ...member, email, isSelf };
+     }));
+    return NextResponse.json(withPeople);
   } catch (error) {
     return errorResponse(error);
   }

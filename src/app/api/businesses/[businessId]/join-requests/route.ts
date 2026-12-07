@@ -85,10 +85,16 @@ export async function GET(request: Request, context: RouteContext) {
   try {
     const persistence = getPersistenceContext();
     const services = createOnboardingServices(persistence.tenancyRepository);
-    const result = query.data.mine
-      ? await services.listUserJoinRequests(businessId as BusinessId, session.identity)
-      : await services.listJoinRequests(businessId as BusinessId, session.identity);
-    return NextResponse.json(result);
+    if (query.data.mine) {
+      return NextResponse.json(await services.listUserJoinRequests(businessId as BusinessId, session.identity));
+    }
+    // The service has already refused callers who cannot approve requests, so the addresses go only to them.
+    const requests = await services.listJoinRequests(businessId as BusinessId, session.identity);
+    const withPeople = await Promise.all(requests.map(async (request) => ({
+      ...request,
+      requesterEmail: (await persistence.tenancyRepository.findUserById?.(request.requesterId))?.email ?? null,
+    })));
+    return NextResponse.json(withPeople);
   } catch (error) {
     return responseForError(error);
   }
