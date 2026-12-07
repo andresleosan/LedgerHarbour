@@ -175,6 +175,13 @@ const AUDIT_ENTITY_TYPES: readonly (readonly [action: string, entityType: string
   ["profile_changed", "profile"],
   ["obligation_", "obligation"],
   ["contact_", "contact"],
+  ["archive_", "archive"],
+  ["member_invited", "invitation"],
+  ["member_invitation_", "invitation"],
+  ["distribution_", "distribution"],
+  ["handoff_", "handoff"],
+  ["filing_input_", "filing_input"],
+  ["filing_", "filing_pack"],
 ];
 
 /** The stored entity type of an audit action, or null when it has no mapping (it then falls back to the action). */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { notBuiltYet } from "../../../src/modules/shared/not-built-yet";
 import { createPersistenceContext } from "../../../src/modules/persistence/repository-factory";
 import { syntheticBusiness } from "../../helpers/synthetic-books";
 
@@ -22,8 +23,8 @@ describe("synthetic books", () => {
     }
   });
 
-  it("throws NotBuiltYet from a repository slot nobody has filled", () => {
-    const persistence = createPersistenceContext({ mode: "memory" });
-    expect(() => (persistence.filingRepository as unknown as { anything: () => void }).anything()).toThrow("not built yet");
+  it("throws NotBuiltYet from a slot nobody has filled (every repository slot is built now, so the stand-in is tried on its own)", () => {
+    const slot = notBuiltYet<{ anything: () => void }>("persistence.someRepository");
+    expect(() => slot.anything()).toThrow("not built yet");
   });
 });

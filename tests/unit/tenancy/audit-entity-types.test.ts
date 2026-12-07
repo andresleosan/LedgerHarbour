@@ -67,6 +67,15 @@ describe("audit entity types", () => {
     ["identifier_read", "identifier"],
     ["loan_repayment_split", "loan"],
     ["contact_merged", "contact"],
+    ["archive_downloaded", "archive"],
+    ["member_invited", "invitation"],
+    ["member_invitation_accepted", "invitation"],
+    ["distribution_recorded", "distribution"],
+    ["handoff_exported", "handoff"],
+    ["filing_input_saved", "filing_input"],
+    ["filing_input_identifier_read", "filing_input"],
+    ["filing_pack_approved", "filing_pack"],
+    ["filing_recorded_paid", "filing_pack"],
   ])("stores %s as %s", (action, entityType) => {
     expect(auditEntityType(action)).toBe(entityType);
   });
