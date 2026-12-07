@@ -1,0 +1,49 @@
+.page { max-width: 880px; display: grid; gap: 1.25rem; }
+.page h1 { margin: 0; font-size: clamp(1.6rem, 5vw, 2.2rem); letter-spacing: -0.03em; overflow-wrap: anywhere; }
+.page h2 { margin: 0 0 0.6rem; font-size: 1.15rem; }
+.intro { margin: 0.4rem 0 0; color: #49636b; line-height: 1.5; }
+.card { padding: 1rem 1.1rem; border: 1px solid #cbd9d5; border-radius: 14px; background: #fff; display: grid; gap: 0.7rem; min-width: 0; }
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.75rem; }
+.item { padding: 0.9rem 1rem; border: 1px solid #d7e3e0; border-radius: 12px; background: #fff; display: grid; gap: 0.5rem; min-width: 0; }
+.itemTop { border-color: #b4412f; }
+.itemHead { display: flex; flex-wrap: wrap; gap: 0.4rem 0.8rem; align-items: baseline; justify-content: space-between; }
+.title { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+.badge { display: inline-block; padding: 0.1rem 0.6rem; border-radius: 999px; background: #edf7f3; color: #075b57; font-size: 0.8rem; font-weight: 700; white-space: nowrap; }
+.badgeTop { background: #fbe9e4; color: #8b2f1f; }
+.facts { margin: 0; display: grid; gap: 0.35rem; }
+.facts dt { font-size: 0.78rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: #49636b; }
+.facts dd { margin: 0; line-height: 1.45; overflow-wrap: anywhere; }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 1rem; border: 1px solid #0b7772; border-radius: 10px; background: #fff; color: #075b57; font: inherit; font-weight: 750; text-decoration: none; cursor: pointer; }
+.button:hover { background: #edf7f3; }
+.button:focus-visible { outline: 3px solid #8b452f; outline-offset: 2px; }
+.button:disabled { opacity: 0.6; cursor: wait; }
+.buttonPrimary { background: #0b7772; color: #fff; }
+.buttonPrimary:hover { background: #075b57; }
+.answers { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.sentence { margin: 0; font-size: 1.1rem; font-weight: 700; line-height: 1.35; overflow-wrap: anywhere; }
+.muted { margin: 0; color: #49636b; font-size: 0.9rem; }
+.notice { margin: 0; padding: 0.7rem 0.9rem; border-radius: 10px; background: #edf7f3; color: #075b57; }
+.problem { margin: 0; padding: 0.7rem 0.9rem; border-radius: 10px; background: #fbe9e4; color: #8b2f1f; }
+.metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.8rem; }
+.metric { padding: 1rem; border: 1px solid #cbd9d5; border-radius: 14px; background: #fff; display: grid; gap: 0.25rem; min-width: 0; }
+.metric strong { font-size: clamp(1.5rem, 5vw, 2.2rem); line-height: 1.1; color: #0b6b66; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.metric span { color: #49636b; font-weight: 700; line-height: 1.3; }
+.metric small { color: #647876; }
+.estimate { display: inline-block; margin-left: 0.4rem; padding: 0.05rem 0.5rem; border-radius: 999px; background: #fff8e1; border: 1px solid #c9a227; color: #6b5200; font-size: 0.75rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.05em; vertical-align: middle; }
+.table { width: 100%; border-collapse: collapse; }
+.table th, .table td { text-align: left; padding: 0.5rem 0.4rem; border-top: 1px solid #e2ebe7; vertical-align: top; overflow-wrap: anywhere; }
+.table th { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.05em; color: #49636b; border-top: 0; }
+.right { text-align: right !important; font-variant-numeric: tabular-nums; }
+.form { display: grid; gap: 0.7rem; }
+.form label { display: grid; gap: 0.25rem; font-weight: 700; }
+.form input, .form select { min-height: 44px; padding: 0 0.7rem; border: 1px solid #9bb7b0; border-radius: 9px; font: inherit; max-width: 100%; }
+.filters { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.filter { min-height: 44px; padding: 0 0.9rem; border: 1px solid #cbd9d5; border-radius: 999px; background: #fff; color: #315b60; font: inherit; font-weight: 700; cursor: pointer; }
+.filterOn { background: #17313b; border-color: #17313b; color: #fff; }
+.code { display: block; padding: 0.6rem 0.7rem; border-radius: 8px; background: #f1f6f4; font-family: ui-monospace, monospace; font-size: 0.85rem; overflow-wrap: anywhere; user-select: all; }
+.link { color: #075b57; font-weight: 700; }
+.explainLink { font-size: 0.8rem; margin-left: 0.4rem; color: #075b57; white-space: nowrap; }
+@media (max-width: 600px) {
+  .metrics { grid-template-columns: 1fr; }
+  .answers .button { flex: 1 1 100%; }
+}

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requireAccess } from "../../../../../modules/experience/access";
+import { appBaseUrl } from "../../../../../modules/experience/base-url";
 import { INVITATION_ROLES } from "../../../../../modules/experience/invitation-repository";
 import { inviteMember, listInvitations } from "../../../../../modules/experience/invitations";
 import { currentActorId, experienceErrorResponse, identityRequired, invalidExperienceRequest, readJsonBody } from "../../../../../modules/experience/route-support";
@@ -37,6 +38,6 @@ export async function POST(request: Request, context: RouteContext) {
     const json = await readJsonBody(request);
     const parsed = json.ok ? bodySchema.safeParse(json.body) : null;
     if (!parsed?.success) return invalidExperienceRequest();
-    return NextResponse.json(await inviteMember(businessId, actor, parsed.data, new URL(request.url).origin, deps), { status: 201 });
+    return NextResponse.json(await inviteMember(businessId, actor, parsed.data, appBaseUrl(), deps), { status: 201 });
   } catch (error) { return experienceErrorResponse(error); }
 }

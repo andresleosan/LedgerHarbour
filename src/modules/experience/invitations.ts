@@ -52,9 +52,9 @@ export async function inviteMember(
   businessId: BusinessId,
   actorId: UserId,
   input: { email: unknown; role: unknown },
-  origin: string,
+  baseUrl: string | null,
   deps: InvitationDependencies,
-): Promise<{ invitation: InvitationView; link: string }> {
+): Promise<{ invitation: InvitationView; link: string | null; path: string }> {
   await requireAccess(businessId, actorId, deps.tenancy, "manage_general_admin");
   const email = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
   if (!EMAIL.test(email) || email.length > 320 || !INVITATION_ROLES.includes(input.role as InvitationRole)) throw new ExperienceError(EXPERIENCE_ERROR_CODES.INVALID_REQUEST);
@@ -80,14 +80,17 @@ export async function inviteMember(
     await deps.invitations.create(record);
     await transaction.appendAuditEvent({ businessId, actorId, type: "member_invited", entityId: record.id, metadata: { role } });
   });
-  const link = `${origin}/invitations/accept?token=${encodeURIComponent(token)}`;
+  // The address comes from configuration, never from the request. With none, no link is emailed or returned: only the path,
+  // which the owner's own browser completes with the address it is already on.
+  const path = `/invitations/accept?token=${encodeURIComponent(token)}`;
+  const link = baseUrl === null ? null : `${baseUrl}${path}`;
   const business = await deps.tenancy.findBusiness(businessId);
   await deps.email.send({
     to: email,
     subject: `You are invited to ${business?.name ?? "a business"} on LedgerHarbour`,
-    text: `You have been invited to read the books of ${business?.name ?? "a business"} as ${role === "accountant" ? "an accountant" : "a viewer"}.\n\nSign in with this email address and open this link within ${INVITATION_DAYS} days:\n${link}\n\nIf you were not expecting this, ignore this message.`,
+    text: `You have been invited to read the books of ${business?.name ?? "a business"} as ${role === "accountant" ? "an accountant" : "a viewer"}.\n\n${link === null ? `Ask the person who invited you for the link, then sign in with this email address and open it within ${INVITATION_DAYS} days.` : `Sign in with this email address and open this link within ${INVITATION_DAYS} days:\n${link}`}\n\nIf you were not expecting this, ignore this message.`,
   });
-  return { invitation: view(record, record.createdAt), link };
+  return { invitation: view(record, record.createdAt), link, path };
 }
 
 export async function listInvitations(businessId: BusinessId, actorId: UserId, deps: InvitationDependencies): Promise<InvitationView[]> {

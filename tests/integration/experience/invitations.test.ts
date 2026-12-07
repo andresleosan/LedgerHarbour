@@ -12,7 +12,8 @@ import type { BusinessId, UserId } from "../../../src/modules/tenancy/types";
 import { createApprovedBusiness } from "../../helpers/business-fixtures";
 
 const identity = (name: string, emailVerified = true): AuthIdentity => ({ providerUserId: `${name}-${randomUUID().slice(0, 8)}`, email: `${name}-${randomUUID().slice(0, 8)}@Example.test`, displayName: name, emailVerified });
-const tokenOf = (link: string) => new URL(link).searchParams.get("token")!;
+/** The token of an invitation, from the path the owner is given. */
+const tokenOf = (path: string) => new URL(path, "https://app.example.test").searchParams.get("token")!;
 
 function describeInvitations(mode: "memory" | "postgres") {
   describe(`member invitations (CTL-1): ${mode}`, () => {
@@ -33,18 +34,18 @@ function describeInvitations(mode: "memory" | "postgres") {
     it("lets the owner invite an accountant: the email is sent, only a hash is stored, and the invitee joins with that role", async () => {
       const { deps, email, businessId, ownerId, persistence } = await world();
       const invitee = identity("accountant");
-      const { invitation, link } = await inviteMember(businessId, ownerId, { email: ` ${invitee.email} `, role: "accountant" }, "https://app.example.test", deps);
+      const { invitation, link, path } = await inviteMember(businessId, ownerId, { email: ` ${invitee.email} `, role: "accountant" }, "https://app.example.test", deps);
       expect(invitation).toMatchObject({ email: invitee.email.toLowerCase(), role: "accountant", status: "open" });
-      expect(link.startsWith("https://app.example.test/invitations/accept?token=")).toBe(true);
+      expect(link).toBe(`https://app.example.test${path}`);
       expect(email.sent).toHaveLength(1);
       expect(email.sent[0].to).toBe(invitee.email.toLowerCase());
       expect(email.sent[0].text).toContain(link);
       const stored = (await deps.invitations.listForBusiness(businessId))[0];
       expect(stored.tokenHash).toMatch(/^[0-9a-f]{64}$/);
-      expect(JSON.stringify(stored)).not.toContain(tokenOf(link));
+      expect(JSON.stringify(stored)).not.toContain(tokenOf(path));
       expect(new Date(stored.expiresAt).getTime() - new Date(stored.createdAt).getTime()).toBe(INVITATION_DAYS * 86_400_000);
 
-      const joined = await acceptInvitation(tokenOf(link), invitee, deps);
+      const joined = await acceptInvitation(tokenOf(path), invitee, deps);
       expect(joined).toEqual({ businessId, role: "accountant" });
       const userId = await persistence.tenancyRepository.upsertUser(invitee);
       expect(await persistence.tenancyRepository.findMembership(userId, businessId)).toMatchObject({ role: "accountant", status: "active", isActive: true });
@@ -53,12 +54,24 @@ function describeInvitations(mode: "memory" | "postgres") {
       expect((await listInvitations(businessId, ownerId, deps))[0].status).toBe("accepted");
     });
 
+    it("sends no link when the app has no configured address, and returns only the path for the owner's own screen", async () => {
+      const { deps, email, businessId, ownerId } = await world();
+      const invitee = identity("nolink");
+      const result = await inviteMember(businessId, ownerId, { email: invitee.email, role: "viewer" }, null, deps);
+      expect(result.link).toBeNull();
+      expect(result.path.startsWith("/invitations/accept?token=")).toBe(true);
+      expect(email.sent[0].text).not.toContain(tokenOf(result.path));
+      expect(email.sent[0].text).not.toMatch(/https?:\/\//);
+      // The invitation exists and works.
+      await expect(acceptInvitation(tokenOf(result.path), invitee, deps)).resolves.toMatchObject({ role: "viewer" });
+    });
+
     it("works once, only for the invited verified address, and never after it expires or is withdrawn", async () => {
       let clock = new Date("2026-12-07T10:00:00Z");
       const { deps, businessId, ownerId } = await world(() => clock);
       const invitee = identity("viewer");
-      const { link } = await inviteMember(businessId, ownerId, { email: invitee.email, role: "viewer" }, "https://app.example.test", deps);
-      const token = tokenOf(link);
+      const { path } = await inviteMember(businessId, ownerId, { email: invitee.email, role: "viewer" }, "https://app.example.test", deps);
+      const token = tokenOf(path);
 
       await expect(acceptInvitation(token, identity("someoneelse"), deps)).rejects.toMatchObject({ code: "INVITATION_EMAIL_MISMATCH" });
       await expect(acceptInvitation(token, { ...invitee, emailVerified: false }, deps)).rejects.toMatchObject({ code: "INVITATION_EMAIL_MISMATCH" });
@@ -70,13 +83,13 @@ function describeInvitations(mode: "memory" | "postgres") {
       const late = identity("late");
       const second = await inviteMember(businessId, ownerId, { email: late.email, role: "viewer" }, "https://app.example.test", deps);
       clock = new Date(clock.getTime() + (INVITATION_DAYS * 86_400_000 + 1000));
-      await expect(acceptInvitation(tokenOf(second.link), late, deps)).rejects.toMatchObject({ code: "INVITATION_EXPIRED" });
+      await expect(acceptInvitation(tokenOf(second.path), late, deps)).rejects.toMatchObject({ code: "INVITATION_EXPIRED" });
       expect((await listInvitations(businessId, ownerId, deps)).find((entry) => entry.email === late.email.toLowerCase())?.status).toBe("expired");
 
       const gone = identity("gone");
       const third = await inviteMember(businessId, ownerId, { email: gone.email, role: "accountant" }, "https://app.example.test", deps);
       await revokeInvitation(businessId, ownerId, third.invitation.id, deps);
-      await expect(acceptInvitation(tokenOf(third.link), gone, deps)).rejects.toMatchObject({ code: "INVITATION_REVOKED" });
+      await expect(acceptInvitation(tokenOf(third.path), gone, deps)).rejects.toMatchObject({ code: "INVITATION_REVOKED" });
       await expect(revokeInvitation(businessId, ownerId, third.invitation.id, deps)).rejects.toMatchObject({ code: "INVITATION_NOT_FOUND" });
     });
 
@@ -85,10 +98,10 @@ function describeInvitations(mode: "memory" | "postgres") {
       const invitee = identity("again");
       const first = await inviteMember(businessId, ownerId, { email: invitee.email, role: "viewer" }, "https://app.example.test", deps);
       const second = await inviteMember(businessId, ownerId, { email: invitee.email.toUpperCase(), role: "accountant" }, "https://app.example.test", deps);
-      await expect(acceptInvitation(tokenOf(first.link), invitee, deps)).rejects.toMatchObject({ code: "INVITATION_REVOKED" });
-      await acceptInvitation(tokenOf(second.link), invitee, deps);
+      await expect(acceptInvitation(tokenOf(first.path), invitee, deps)).rejects.toMatchObject({ code: "INVITATION_REVOKED" });
+      await acceptInvitation(tokenOf(second.path), invitee, deps);
       const third = await inviteMember(businessId, ownerId, { email: invitee.email, role: "viewer" }, "https://app.example.test", deps);
-      await expect(acceptInvitation(tokenOf(third.link), invitee, deps)).rejects.toMatchObject({ code: "ALREADY_MEMBER" });
+      await expect(acceptInvitation(tokenOf(third.path), invitee, deps)).rejects.toMatchObject({ code: "ALREADY_MEMBER" });
       // The refused acceptance did not use the invitation up.
       expect((await listInvitations(businessId, ownerId, deps)).find((entry) => entry.id === third.invitation.id)?.status).toBe("open");
     });
@@ -106,8 +119,8 @@ function describeInvitations(mode: "memory" | "postgres") {
       await expect(inviteMember(businessId, ownerId, { email: "not an email", role: "viewer" }, "https://x.test", deps)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
 
       const invitee = identity("leaving");
-      const { link } = await inviteMember(businessId, ownerId, { email: invitee.email, role: "viewer" }, "https://x.test", deps);
-      await acceptInvitation(tokenOf(link), invitee, deps);
+      const { path } = await inviteMember(businessId, ownerId, { email: invitee.email, role: "viewer" }, "https://x.test", deps);
+      await acceptInvitation(tokenOf(path), invitee, deps);
       const inviteeId = await persistence.tenancyRepository.upsertUser(invitee);
       const membership = (await persistence.tenancyRepository.listMemberships(businessId)).find((entry) => entry.userId === inviteeId)!;
       await expect(removeInvitedMember(businessId, bookkeeper, membership.membershipId, deps)).rejects.toMatchObject({ code: "INSUFFICIENT_CAPABILITY" });

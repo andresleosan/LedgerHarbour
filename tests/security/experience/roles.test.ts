@@ -47,7 +47,7 @@ async function inviteThroughRoutes(who: AuthIdentity, role: "accountant" | "view
   signedInAs(people.owner);
   const created = await invitationsPost(json({ email: who.email, role }), params(businessA));
   expect(created.status).toBe(201);
-  const token = new URL((await created.json()).link).searchParams.get("token")!;
+  const token = new URL((await created.json()).path, "https://app.example.test").searchParams.get("token")!;
   signedInAs(who);
   const accepted = await acceptPost(json({ token }));
   expect(accepted.status).toBe(200);
@@ -91,11 +91,52 @@ describe("invitations through the routes (CTL-1)", () => {
   it("refuses an acceptance by someone signed in with another address", async () => {
     signedInAs(people.owner);
     const created = await invitationsPost(json({ email: "someone-else@example.test", role: "viewer" }), params(businessA));
-    const token = new URL((await created.json()).link).searchParams.get("token")!;
+    const token = new URL((await created.json()).path, "https://app.example.test").searchParams.get("token")!;
     signedInAs(people.stranger);
     expect(await status(acceptPost(json({ token })))).toBe(403);
     signedInAs(null);
     expect(await status(acceptPost(json({ token })))).toBe(401);
+  });
+});
+
+describe("the invitation link", () => {
+  const forged = (body: unknown) => new Request("https://evil.example/api/businesses/x/invitations", { method: "POST", headers: { "content-type": "application/json", host: "evil.example", "x-forwarded-host": "evil.example", origin: "https://evil.example" }, body: JSON.stringify(body) });
+
+  it("is built from the configured address, whatever Host the request claims", async () => {
+    vi.stubEnv("LH_APP_BASE_URL", "https://books.example.test");
+    try {
+      signedInAs(people.owner);
+      const response = await invitationsPost(forged({ email: "forged-host@example.test", role: "viewer" }), params(businessA));
+      expect(response.status).toBe(201);
+      const body = await response.json();
+      expect(body.link).toMatch(/^https:\/\/books\.example\.test\/invitations\/accept\?token=/);
+      expect(JSON.stringify(body)).not.toContain("evil.example");
+      const { email } = await import("../../../src/modules/email/sender").then((module) => ({ email: module.resolveEmailSender() as unknown as { sent: Array<{ to: string; text: string }> } }));
+      const sent = email.sent.find((message) => message.to === "forged-host@example.test")!;
+      expect(sent.text).toContain("https://books.example.test/invitations/accept");
+      expect(sent.text).not.toContain("evil.example");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("is not created in production without a configured address: the invitation exists, no link is emailed or returned", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("LH_APP_BASE_URL", "");
+    try {
+      signedInAs(people.owner);
+      const response = await invitationsPost(forged({ email: "no-base@example.test", role: "viewer" }), params(businessA));
+      expect(response.status).toBe(201);
+      const body = await response.json();
+      expect(body.link).toBeNull();
+      expect(body.path).toMatch(/^\/invitations\/accept\?token=/);
+      expect(JSON.stringify(body)).not.toContain("evil.example");
+      const { resolveEmailSender } = await import("../../../src/modules/email/sender");
+      const sent = (resolveEmailSender() as unknown as { sent: Array<{ to: string; text: string }> }).sent.find((message) => message.to === "no-base@example.test")!;
+      expect(sent.text).not.toMatch(/https?:\/\//);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
 
