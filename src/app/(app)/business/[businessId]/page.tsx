@@ -84,7 +84,7 @@ export default async function BusinessDashboardPage({ params, searchParams }: { 
         rows={uploads}
         rowKey={(upload) => upload.id}
         columns={[
-          { key: "file", header: copy.colFile, primary: true, cell: (upload) => <Link href={documentsHref}>{upload.originalFileName}</Link> },
+          { key: "file", header: copy.colFile, primary: true, cell: (upload) => <Link className={styles.fileLink} href={documentsHref}>{upload.originalFileName}</Link> },
           { key: "uploaded", header: copy.colUploaded, cell: (upload) => <time dateTime={upload.createdAt}>{dateTime(upload.createdAt, locale)}</time> },
           { key: "status", header: copy.colStatus, cell: (upload) => <Badge tone={upload.status === "needs_review" || upload.status === "failed" ? "warning" : "neutral"}>{humanLabel("documentStatus", upload.status, locale)}</Badge> },
         ]}

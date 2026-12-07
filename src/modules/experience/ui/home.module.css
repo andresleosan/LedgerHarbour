@@ -35,6 +35,7 @@
 .amount { font-variant-numeric: tabular-nums; font-weight: 600; }
 .counter { display: grid; align-content: center; gap: var(--lh-space-1); min-height: 72px; color: inherit; text-decoration: none; }
 .counter:hover { border-color: var(--lh-brand); }
+.fileLink { display: inline-flex; align-items: center; min-height: var(--lh-target); overflow-wrap: anywhere; }
 .disclosureBody { display: grid; gap: var(--lh-space-2); padding-bottom: var(--lh-space-3); }
 .disclosureBody ul { display: grid; gap: var(--lh-space-2); margin: 0; padding-left: var(--lh-space-5); }
 
@@ -107,7 +108,7 @@
   .stopGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .monthRow { grid-template-columns: auto 16rem auto; justify-content: start; }
   .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-2) var(--lh-space-6); }
-  .inlineForm { display: flex; flex-wrap: wrap; align-items: end; gap: var(--lh-space-3) var(--lh-space-4); }
+  .inlineForm { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--lh-space-3) var(--lh-space-4); }
   .inlineForm > * { width: 14rem; }
   .inlineForm > .inlineAction { width: auto; }
   .toolbar { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }

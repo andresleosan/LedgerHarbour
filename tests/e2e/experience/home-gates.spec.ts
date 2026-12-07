@@ -4,8 +4,6 @@ import { expect, test } from "../fixtures";
 import { runUiGates } from "../helpers/ui-gates";
 import { homePages, openAllDisclosures, openOwner, seedHome, VIEWPORT, type HomeWorld } from "./home-world";
 
-test.describe.configure({ mode: "serial" });
-
 let world: HomeWorld;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(600_000);
@@ -35,7 +33,9 @@ for (const run of RUNS) {
       test.setTimeout(900_000);
       const { page, close } = await openOwner(browser, world, run.width);
       const id = which === "populated" ? world.ids.A : world.ids.empty;
+      const failures: string[] = [];
       for (const entry of homePages(id)) {
+        try {
         await page.goto(`${entry.path}?locale=${run.locale}`, { timeout: 180_000 });
         await settle(page);
         const report = await runUiGates(page, VIEWPORT[run.width].width, { locale: run.locale, wholePage: true });
@@ -45,8 +45,10 @@ for (const run of RUNS) {
         if (entry.name === "calendar" || entry.name === "dashboard") expect(text, `period keys on ${label}`).not.toMatch(PERIOD_KEY);
         if (entry.name === "explain") { expect(text, `rule keys on ${label}`).not.toMatch(RULE_KEY); expect(text, `ratios on ${label}`).not.toMatch(RATIO); }
         expect(report.smallText).toEqual([]);
+        } catch (error) { failures.push(`${entry.name}: ${String((error as Error).message).split("\n").slice(0, 30).join("\n")}`); }
       }
       await close();
+      expect(failures, failures.join("\n---\n")).toEqual([]);
     });
   }
 }
