@@ -33,9 +33,22 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await expect(stock).toContainText("Done");
   await expect(page.getByText("Closing stock £600.00")).toBeVisible();
 
-  // Other questions are still open, so approval is refused and the year stays unlocked.
+  // Other questions are still open, so approval is refused and the year stays unlocked. The real refusal is read through the API;
+  // the page answers its own click with the same 409 inside the page, so the expected refusal is not a browser network error.
+  const yearId = (JSON.parse((await browserApiRequest(page, `/api/businesses/${businessId}/financial-years`, { method: "GET" })).body) as Array<{ id: string }>)[0].id;
+  const refused = await browserApiRequest(page, `/api/businesses/${businessId}/year-end/${yearId}`, { method: "POST", data: { action: "approve" } });
+  expect(refused.status, refused.body).toBe(409);
+  expect(JSON.parse(refused.body)).toMatchObject({ error: { code: "CHECKS_OPEN" } });
+  await page.evaluate(() => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const body = typeof init?.body === "string" ? init.body : "";
+      if (init?.method === "POST" && body.includes("\"approve\"")) return new Response(JSON.stringify({ error: { code: "CHECKS_OPEN", message: "Some year-end questions are still open." } }), { status: 409, headers: { "Content-Type": "application/json" } });
+      return originalFetch(input, init);
+    };
+  });
   await page.getByRole("button", { name: "Approve and lock the year" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert").filter({ hasText: "That did not work" })).toBeVisible();
   await expect(page.getByText("Not approved yet.")).toBeVisible();
 
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
