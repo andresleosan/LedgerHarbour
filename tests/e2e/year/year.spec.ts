@@ -119,7 +119,7 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
   const ordinal = (name: string) => heading(name).position - SYNTHETIC_LAYOUT.firstAnalysisColumn + 1;
   await uploadTemplate(page, base, await buildSyntheticTemplate({ notReadPosition: ordinal("Sales"), truncate: [{ sheet: "cash", position: ordinal("Premises"), lastFormulaRow: 8 }] }));
   await page.getByRole("button", { name: "Refresh" }).click();
-  await expect(workbook.getByRole("heading", { name: "The workbook cannot be downloaded yet" })).toBeVisible();
+  await expect(workbook.getByRole("heading", { name: "The workbook cannot be downloaded yet" })).toBeVisible(firstCompile);
   await expect(workbook).toContainText("1 movement uses a category that your accountant's workbook file no longer accepts.");
   await expect(workbook).toContainText("The sheet Cash Float has room for 2 rows and this year has 3. Ask your accountant to add rows to the workbook file.");
   await expect(workbook.getByRole("link", { name: "Movements" })).toHaveAttribute("href", `/business/${businessId}/movements?locale=en`);
