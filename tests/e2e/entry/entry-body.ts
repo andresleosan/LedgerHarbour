@@ -158,7 +158,7 @@ export function registerEntryGates(viewport: GateViewport) {
     test.setTimeout(300_000);
     const owner = await open(browser, seed.ownerState);
     await owner.page.goto("/portfolio?locale=en", { timeout: 180_000 });
-    const open_ = owner.page.getByRole("link", { name: `Open business: ${seed.active.name}`, exact: false });
+    const open_ = owner.page.getByRole("link", { name: new RegExp(`Open business\\s*:?\\s*${seed.active.name}`) });
     await expect(open_).toBeVisible(firstCompile);
     await expect(open_).toContainText("Open business");
     await expect(open_).toHaveAttribute("href", `/business/${seed.active.id}?locale=en`);

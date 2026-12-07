@@ -51,8 +51,9 @@
 }
 
 .footer a {
-  display: inline-block;
-  padding-block: var(--lh-space-2);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--lh-target);
   color: var(--lh-brand-strong);
   font-weight: 600;
 }
