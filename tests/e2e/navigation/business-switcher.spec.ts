@@ -4,7 +4,8 @@ import { browserApiRequest } from "../helpers/browser-api";
 import { signIn } from "../helpers/session";
 
 async function openSwitcher(page: import("@playwright/test").Page) {
-  await page.locator(".shell-switch summary:visible").click();
+  const details = page.locator(".shell-switch:visible");
+  if (!(await details.evaluate((element) => (element as HTMLDetailsElement).open))) await details.locator("summary").click();
 }
 
 test("authenticates, switches authorized businesses, preserves locale, and keeps inactive businesses non-selectable", async ({ page, browserWithDiagnostics: browser }) => {
@@ -33,11 +34,11 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   // No business is open on the portfolio, so no business page is offered and none is picked for the user.
   await expect(page.locator('.shell-sidebar-nav [data-nav-key="upload"]')).toHaveCount(0);
 
-  await page.getByRole("link", { name: new RegExp(firstName) }).click();
+  await page.getByRole("article", { name: new RegExp(firstName) }).getByRole("link").click();
   await expect(page).toHaveURL(`/business/${firstId}?locale=en`);
   await expect(page.getByRole("heading", { name: firstName })).toBeVisible();
   await expect(page.locator("#main").getByText("Documents")).toBeVisible();
-  await expect(page.getByText("0").first()).toBeVisible();
+  await expect(page.locator("#main").getByText("0").first()).toBeVisible();
 
   await openSwitcher(page);
   await page.locator(".shell-aside").getByRole("link", { name: secondName }).click();
@@ -103,8 +104,9 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   await expect(page.locator(".shell-more .business-option-name").filter({ hasText: inactiveName })).toHaveCSS("overflow-wrap", "anywhere");
   await page.keyboard.press("Escape");
   await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(`/business/${secondId}/upload?locale=es`);
   await page.keyboard.press("Tab");
-  await expect(page.locator(":focus")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
   await page.getByRole("button", { name: "Más" }).click();
   await expect(page.locator(".language-switcher:visible")).toHaveCSS("transition-duration", "1e-05s");
   await expect(page.locator("html")).toHaveJSProperty(
