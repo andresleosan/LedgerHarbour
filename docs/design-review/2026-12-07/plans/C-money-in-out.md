@@ -44,7 +44,7 @@ All eight: 0 inputs under 16 px, no sideways overflow, 13 or 14 text nodes under
 | C-invoices-P1-3 (chips as links with `aria-current`) | **Superseded by plan 00 section 5.14**: `Chips`, `aria-pressed` buttons. | `Chips` in a client child; the URL still carries `?status=`. |
 | C-contacts-P1-2 (use `window.confirm`) | **Superseded by plan 00 section 5.6.** Merge really cannot be undone: `mergeContacts` sets `mergedIntoId` and there is no reverse (`purchases/repository.ts:121-142`). | `useConfirm`, tone danger. |
 | C-documents-P2-3 (`timeZone: "Europe/Jersey"`) | **Superseded**: `formatDateTime` (Europe/London, same clock). | |
-| C-upload-P1-2 h1 "Add a paper"; C-contacts-P2-3 nav "Suppliers"; C-invoices-P2-3 nav "Invoices" | **Nav labels are frozen** (plan 00 section 2.2) and an `h1` shares its nav noun (3.2). | h1 "Upload a paper", "Supplier invoices", "Suppliers". One request to the foundation owner, section 11. |
+| C-upload-P1-2 h1 "Add a paper"; C-contacts-P2-3 nav "Suppliers"; C-invoices-P2-3 nav "Invoices" | **Nav labels are frozen** (plan 00 section 2.2) and an `h1` shares its nav noun (3.2). | h1 "Upload a paper", "Supplier invoices", "Suppliers". One request to the foundation owner, section 10. |
 | C-shell-P1-1, P1-2, P1-3 (shell part), P1-4, P1-5, P1-8, C-shell-P2-1, P2-2, P2-4, C-bank-P1-1, C-contacts-P1-1 (reachability) | **Done by the foundation** (tab bar, More sheet, sidebar, `lang`, borders, scroll padding). | Group C adds only the in-page links named in sections 3 to 9. |
 
 ### 1.2 Problems the critique missed (found in the code)
@@ -109,7 +109,7 @@ The label is "Category" / "Categoría" on every page of the group (C-movements-P
 
 - Client pages (movements, import, bank, invoice review): `LoadingState` until the first load ends; `ErrorState` with a retry button that runs the page's load again; `EmptyState` only after a load without error (plan 00 "Loaded flag"). Fixes C-movements-P1-2, C-import-P1-2, C-detail-P1-2, C-bank-P2-2.
 - Server pages (documents, invoices, contacts): on a load error, `Notice tone="error"` with a `ButtonLink` "Try again" / "Reintentar" to the same URL.
-- Read-only members: the server has no "can I edit" read for a page, so the page still learns it from the first 403, as today. The message becomes `Notice tone="info"` at the top of the page and the write controls are hidden, as today. (A notice on load needs the member's role in the page; that is a foundation or layout change and is listed in section 11.)
+- Read-only members: the server has no "can I edit" read for a page, so the page still learns it from the first 403, as today. The message becomes `Notice tone="info"` at the top of the page and the write controls are hidden, as today. (A notice on load needs the member's role in the page; that is a foundation or layout change and is listed in section 10.)
 - Success after an action is a toast (`useToast`), never an inline line. Exceptions that stay inline because the owner must read them, not just know it worked: the import result (section 3.4), the cash count result, the upload queue status, the "left to assign" hint and the list of what blocks approval.
 - An action's error is a `Notice tone="error"` directly above the button that failed, inside the same form or row. A field's error is the `Field` error. Every submit that finds errors calls `focusFirstInvalid`.
 - `window.confirm` (three call sites: `movements/page.tsx:199`, `movements/import/page.tsx:214`, `invoices/[invoiceId]/page.tsx:238`) becomes `useConfirm`.
