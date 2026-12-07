@@ -148,6 +148,16 @@ Specs outside group C drive these pages. **Frozen** means: the accessible name, 
 | `.invoice-row`, `.invoice-row .status-badge` | `[data-testid="invoice-row"]`, `[data-testid="invoice-payment"]` |
 | `main.invoice-list-page`, `main .page-error`, `.page-error`, `.review-coding`, `#payment-title + p`, `locator("style")` | role or test-id selectors, section 11.3 |
 
+### 2.7 Using the primitives within their props
+
+Plan 00 fixes the props of the primitives; group C does not widen them.
+
+- **One primary per card or form.** Plan 00's "one primary button per view" is read here as: among the buttons of one card (`lh-card`) or one form, at most one is `primary`, and a button that repeats per list row is never `primary`. So: movements has one (the add form's Save); the import page has one per step card ("Import {n} lines", "Save all suggested"); bank has none in its statement and gap rows and one in each form inside a disclosure; the invoice review has "Approve invoice", and inside the payment step, while it is open, "Approve" or "Save payment".
+- **`ButtonLink` has no `aria-label`, `target` or `rel`.** A link that needs a fuller name gets it from an sr-only suffix inside its children: `Download<span className="sr-only"> {name}</span>` (accessible name "Download {name}", which is what the specs ask for). The one link that opens a new tab (8.3) is a plain `<a className="lh-button lh-button-secondary" target="_blank" rel="noopener">`: the classes are plan 00's, no new style.
+- **`Badge` and other primitives take no `data-testid`.** A test id goes on a wrapper: `<span data-testid="invoice-payment"><Badge …/></span>`.
+- **`DataTable` takes functions (`cell`, `rowKey`, `actions`), so it is rendered from a client component.** The two server pages that need a table pass plain data to a small client wrapper: `P/documents/OtherPapersTable.tsx` (props: `rows: Array<{ id; fileName; typeLabel; year; uploaded }>` already formatted on the server, and `copy`) and `P/contacts/SuppliersTable.tsx` (props: `rows: Array<{ id; name; gstNumber; treatment }>`, `copy`).
+- **Spanish agreement.** "categoría" is feminine: "Elige una categoría", "Categoría guardada.", "{count} categorías guardadas.", "Esta categoría ya no está disponible.", "Cada categoría solo puede usarse una vez."
+
 ## 3. movements and movements/import
 
 Files: `P/movements/page.tsx`, `P/movements/import/page.tsx`.
@@ -211,7 +221,7 @@ Controls:
 | F22 | Lines we could not use | `Notice tone="error"` with the title and the list. |
 | F23 | Import button with blocked reason | `Button variant="primary"`, disabled with the reason below it, tied by `aria-describedby` as today. |
 | F24 | Tray heading and help | Region "3. Give each line a category" (C-import-P2-2). |
-| F25 | "Save all suggested" | `Button variant="primary"` at the top of the tray (the tray's one primary). |
+| F25 | "Save all suggested" | `Button variant="primary"` at the top of the tray (the tray card's one primary, 2.7). |
 | F26, F27 | Per line: description, date, amount, category select with "Suggested" | Row pattern: amount on the title line; `Field` label "Category" + `CategorySelect`; `Badge tone="neutral"` with the suggested text when the choice is the suggestion. |
 | F28, F29 | Per line Save and Delete (confirm) | `lh-row-actions`: "Save" secondary, "Delete" quiet; delete through `useConfirm`. Both keep their sr-only row context. |
 | F30 | Per line error | `Field` error on the select when no category is chosen; otherwise `Notice tone="error"` in the row. |
@@ -269,8 +279,8 @@ A disclosure opens itself on load when `location.hash` is its id, and when one o
 - **1280**: statements and gaps full width; forms inside disclosures `.narrow`; `.grid2` for date + amount pairs.
 
 Controls:
-- Balances form (C-bank-P1-5): two `Field` + `AmountInput signed signLabels={{ positive: "In credit", negative: "Overdrawn" }}` (es "Con saldo a favor", "En descubierto"). Labels stay "Balance at the start of the statement (£)" and "Balance at the end of the statement (£)". "Save balances" is `primary` (never shown together with "Mark as checked"). An amount that does not parse sets that field's error, `bank.statements.balanceInvalid`.
-- "Mark as checked": `primary`, disabled with the reason text tied by `aria-describedby`, as today.
+- Balances form (C-bank-P1-5): two `Field` + `AmountInput signed signLabels={{ positive: "In credit", negative: "Overdrawn" }}` (es "Con saldo a favor", "En descubierto"). Labels stay "Balance at the start of the statement (£)" and "Balance at the end of the statement (£)". "Save balances" is `secondary` (it repeats per row, 2.7). An amount that does not parse sets that field's error, `bank.statements.balanceInvalid`.
+- "Mark as checked": `secondary`, disabled with the reason text tied by `aria-describedby`, as today.
 - Rule switch (C-bank-P1-3): `<label class="lh-choice">` containing the native `<input type="checkbox" role="switch">` (20 px, brand accent, from `base.css`) and the word On or Off plus the sr-only rule text. The label is the 44 px target.
 - Field errors (C-bank-P1-4): each form validates per field and sets `Field` errors, then `focusFirstInvalid`:
   - cash: counted not an amount or negative → "Type the cash you counted in pounds, like 85.50." / "Escribe el efectivo contado en libras, por ejemplo 85.50."; no date → "Pick the date of the count." / "Elige la fecha del recuento."
@@ -389,7 +399,7 @@ Files: `P/documents/page.tsx` (server), `P/documents/DocumentActions.tsx` (clien
 | F5 | Rows: file name, upload time (UTC), status in the date line | `<article>` rows (kept: specs select `article`): file name; `Badge` with the status on its own line (needs review: warning; approved: positive; could not be read: negative; waiting, reading: neutral) (C-documents-P2-1); "Uploaded {date}" with `formatDateTime` (C-documents-P2-3). |
 | F6 | "No reading attempts left. Fill it in by hand." | Kept under the badge. |
 | F7-F9 | Read again; Fill in by hand; Open review | `lh-row-actions`, at most two at once: "Read again" when it failed and can be retried; "Fill in by hand" when it failed and has no invoice; `ButtonLink` "Open review" when it has an invoice. Conditions exactly as today (at most two show at once). |
-| F10 | Download with file name in its accessible name | `ButtonLink variant="quiet"` "Download", `aria-label` "Download {name}", in the row's information column, outside `lh-row-actions` (so the row never shows three buttons in the action grid). |
+| F10 | Download with file name in its accessible name | `ButtonLink variant="quiet"` "Download" with the sr-only file name (2.7), in the row's information column, outside `lh-row-actions` (so the row never shows three buttons in the action grid). |
 | F11 | Row action error (`role="status"`) | `Notice tone="error"` (`role="alert"`) under the actions (C-documents-P2-4). |
 | F12 | Action group with label | Kept on the `lh-row-actions` element (`role="group"`, `aria-label`). |
 | new | | Section "Other papers" (C-documents-P1-1), 6.2. |
@@ -400,7 +410,7 @@ Note on variants inside a row (rule 2.2): "Read again" and "Fill in by hand" are
 
 The server page also calls `listOtherDocuments(businessId as BusinessId, identity, {}, { tenancyRepository: persistence.tenancyRepository, documentRepository: persistence.documentRepository })` from `@/modules/purchases/purchases-service`, inside the same `try`; a `PurchasesError` or `AuthorizationError` counts as the load error.
 
-`<section class="lh-card" id="other-papers" aria-labelledby>` with `h2` "Other papers" / "Otros documentos" and one sentence "Loan agreements, licences and other papers you filed. They are kept, not read." / "Contratos de préstamo, licencias y otros documentos que archivaste. Se guardan, no se leen." Rendered only when there is at least one. A `DataTable`:
+`<section class="lh-card" id="other-papers" aria-labelledby>` with `h2` "Other papers" / "Otros documentos" and one sentence "Loan agreements, licences and other papers you filed. They are kept, not read." / "Contratos de préstamo, licencias y otros documentos que archivaste. Se guardan, no se leen." Rendered only when there is at least one. A `DataTable`, through `OtherPapersTable` (2.7):
 
 | Column | Cell |
 |---|---|
@@ -408,7 +418,7 @@ The server page also calls `listOtherDocuments(businessId as BusinessId, identit
 | What it is | `labelFrom(purchases.upload.types, document.documentType, purchases.upload.types.other)` |
 | Year | `documentYear` |
 | Uploaded | `formatDateTime(createdAt)` |
-| actions | `ButtonLink variant="quiet"` "Download", `aria-label` "Download {name}", to `/api/documents/{id}/download` |
+| actions | `ButtonLink variant="quiet"` "Download" with the sr-only file name (2.7), to `/api/documents/{id}/download` |
 
 Caption "Other papers", hidden (the `h2` is visible). Column headers en / es: File / Archivo, What it is / Qué es, Year / Año, Uploaded / Subido.
 
@@ -446,7 +456,7 @@ Files: `P/invoices/page.tsx` (server), new `P/invoices/InvoiceFilters.tsx` (clie
 Row (`<article data-testid="invoice-row">`):
 - Title: `invoice.supplier`, else "Invoice {number}" / "Factura {number}" when there is a number, else "Supplier not read yet" / "Proveedor aún sin leer". Never the id (C-list-P1-1).
 - Second line (C-invoices-P1-1), parts joined by " · ", each omitted when missing: the total (`formatMoney` when the currency is GBP or empty and the total parses; otherwise "{total} {currency}"), `formatDate(invoiceDate)`, the invoice number (when it is not already the title).
-- Badges: status (`Needs review` warning, `Approved` positive, `Failed` negative; any other value through `humanLabel("invoiceStatus", …)`), then for approved invoices the payment badge `data-testid="invoice-payment"`: Not paid warning, Paid positive, Paid privately neutral, Voided neutral (C-invoices-P2-2).
+- Badges: status (`Needs review` warning, `Approved` positive, `Failed` negative; any other value through `humanLabel("invoiceStatus", …)`), then for approved invoices the payment badge inside a `data-testid="invoice-payment"` wrapper (2.7): Not paid warning, Paid positive, Paid privately neutral, Voided neutral (C-invoices-P2-2).
 
 Empty states: filter all and no invoices → `EmptyState` "No invoices yet" / "Aún no hay facturas", body "Take a photo of an invoice or a receipt to get started." / "Haz una foto de una factura o un recibo para empezar.", action `ButtonLink variant="primary"` "Upload an invoice" / "Subir una factura". Any other filter with no rows → "Nothing here" / "Aquí no hay nada", body "No invoice is under “{filter}” right now." / "Ahora mismo no hay facturas en «{filter}».", action `ButtonLink` "Show all invoices" / "Ver todas las facturas" (`status=all`).
 
@@ -486,7 +496,7 @@ File: `P/invoices/[invoiceId]/page.tsx`, split as in 8.5. Route change in 8.4.
 - **Title (C-detail-P1-6).** `PageHeader title`: "Invoice from {supplier}" / "Factura de {supplier}" when the supplier is known, else "Invoice to check" / "Factura por revisar". `description`: total and date joined by " · " (same rules as 7.3). Under the header one `Badge`: Needs review (warning), Approved (positive), Voided (neutral).
 - **Loading (C-detail-P1-2).** While `payload === null && loadErrorCode === null`: `LoadingState label="Loading this invoice…"` / "Cargando esta factura…". The file-name line no longer falls back to the error text.
 - **Unsaved changes (C-detail-P1-3).** Confirmed in the code: the approve request sends only `{ action: "approve", payment }` and `approveInvoice` works on the stored invoice. Keep a snapshot (`JSON.stringify({ values, kind, lines, split })`) taken after the load and after every successful save; `dirty` is "current differs from the snapshot". Pressing "Approve invoice" while dirty runs `save()` first; if it fails the error shows and the payment step does not open; if it succeeds the payment step opens. While dirty, a 14 px line under the buttons reads "Your changes are saved first when you approve." / "Al aprobar, primero se guardan tus cambios." While dirty a `beforeunload` handler is registered.
-- **Approval refused for missing details (C-detail-P2-4).** On `INVOICE_INVALID_FOR_APPROVAL`, each of supplier, invoice number, invoice date, total, currency that is empty gets the `Field` error "Fill this in before approving." / "Rellena esto antes de aprobar.", then `focusFirstInvalid`; the notice above the buttons reads "Some details are missing. They are marked above." / "Faltan algunos datos. Están marcados arriba." (`invoices.approvalRequired`).
+- **Approval refused for missing or unchecked details (C-detail-P2-4).** The server refuses approval when one of supplier, invoice number, invoice date, total, currency is empty **or** still has a confidence under 0.8; a save raises the confidence of every field it sends to 1. Two cases, both handled in the page on `INVOICE_INVALID_FOR_APPROVAL`: each of the five that is empty gets the `Field` error "Fill this in before approving." / "Rellena esto antes de aprobar."; each that is filled but still marked low confidence gets "Check this value, then press Save correction." / "Revisa este valor y pulsa Guardar corrección." Then `focusFirstInvalid`. The notice above the buttons (`invoices.approvalRequired`) reads "Some details are missing or not checked yet. They are marked above." / "Faltan datos o hay datos sin revisar. Están marcados arriba." To make the second case rare, "Approve invoice" also runs `save()` first when any of the five required fields is marked low confidence, even if nothing was typed (the owner pressing Approve is the check).
 - **Payment step focus (C-detail-P1-5).** The step renders directly above the action row. `openPayment` then focuses the fieldset's `legend` (`tabIndex={-1}`) and calls `scrollIntoView({ block: "nearest" })`. Cancel and a successful submit return focus to the button that opened it ("Approve invoice" or "Change payment" / "Mark as paid"); after approval, when that button no longer exists, focus goes to the payment section heading.
 - **Void dialog.** Title "Void this invoice?" / "¿Anular esta factura?"; body "It stays in the list as voided and its payment is removed from your movements. This cannot be undone." / "Seguirá en la lista como anulada y su pago se quita de tus movimientos. No se puede deshacer."; confirm "Void invoice" / "Anular factura".
 - Radios take the brand accent from `base.css` (C-detail-P2-2).
@@ -498,7 +508,7 @@ File: `P/invoices/[invoiceId]/page.tsx`, split as in 8.5. Route change in 8.4.
 - Document card (`h2` "Original document"), file name, then by type of `document.originalMimeType`:
   - `image/jpeg`, `image/png`: `<img src="{documentDownloadUrl}?inline=1" alt="Original document: {file name}">`, `max-width: 100%`, `max-height: 70dvh`, `object-fit: contain`. Under 900 px it sits in a `details.lh-disclosure` "See the original document" / "Ver el documento original", open by default.
   - `application/pdf`, 900 px and wider (`useIsWide`): `<object data="{url}?inline=1" type="application/pdf" aria-label="Original document: {file name}">`, `width: 100%; height: min(80dvh, 56rem)`, with the two links below as its fallback content.
-  - `application/pdf` under 900 px: no embed (phone browsers do not show a PDF inside a page reliably; source-inferred). `ButtonLink variant="secondary"` "Open the original document" / "Abrir el documento original", `href="{url}?inline=1" target="_blank" rel="noopener"`.
+  - `application/pdf` under 900 px: no embed (phone browsers do not show a PDF inside a page reliably; source-inferred). a new-tab link "Open the original document" / "Abrir el documento original" to `{url}?inline=1`, built as 2.7 says.
   - anything else (HEIC, TIFF): the sentence "This kind of file cannot be shown here." / "Este tipo de archivo no se puede mostrar aquí."
   - always: `ButtonLink variant="quiet"` "Download original document".
 - Split line (C-detail-P2-3): `.codingLine { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 8rem) auto; align-items: end }` from 640 px; one column below, Remove right-aligned.
@@ -521,7 +531,7 @@ Files: `P/contacts/page.tsx` (server), `P/contacts/ContactMerge.tsx` (client).
 | F2 | Hero: eyebrow, h1, description | `PageHeader`: "Suppliers", description unchanged. |
 | F3 | Load error | `Notice tone="error"` + "Try again". |
 | F4 | Empty state, text only | `EmptyState`: "No suppliers yet" / "Aún no hay proveedores", body "They appear here once you approve an invoice." / "Aparecen aquí cuando apruebas una factura.", action `ButtonLink variant="primary"` "Upload an invoice" (C-contacts-P2-2 a). |
-| F5 | Supplier rows: name, GST number, usual GST treatment (customers filtered out) | `DataTable`, caption "Suppliers" hidden: Name (primary); GST number (the number or "Not known yet" / "Aún no se conoce"); Usual GST treatment (the label or "Not known yet"). Headers es: Nombre, Número de GST, Tratamiento de GST habitual. |
+| F5 | Supplier rows: name, GST number, usual GST treatment (customers filtered out) | `DataTable` through `SuppliersTable` (2.7), caption "Suppliers" hidden: Name (primary); GST number (the number or "Not known yet" / "Aún no se conoce"); Usual GST treatment (the label or "Not known yet"). Headers es: Nombre, Número de GST, Tratamiento de GST habitual. |
 | F6 | Merge card (2 or more suppliers): two selects, Merge suppliers | `lh-card`, `h2` in `--lh-text-xl` (C-contacts-P2-1), `Field` + `Select` twice, `Button variant="primary"` "Merge suppliers", `busy`. Help text: "Pick the duplicate and the supplier to keep. Invoices move to the one you keep. This cannot be undone." / "Elige el duplicado y el proveedor que quieres conservar. Las facturas pasan al que conservas. No se puede deshacer." |
 | F7 | Validation: two different suppliers | `Field` error on the second select, same text. |
 | F8 | Error mapping | `Notice tone="error"` above the button. |
@@ -545,10 +555,10 @@ Pages and components:
 - `P/movements/page.tsx`, `P/movements/import/page.tsx`
 - `P/bank/page.tsx` and new `P/bank/bank-shared.ts`, `StatementsSection.tsx`, `GapsSection.tsx`, `CashSection.tsx`, `LoansSection.tsx`, `RulesSection.tsx`, `OwnerSection.tsx`
 - `P/upload/page.tsx`
-- `P/documents/page.tsx`, `P/documents/DocumentActions.tsx`
+- `P/documents/page.tsx`, `P/documents/DocumentActions.tsx`, new `P/documents/OtherPapersTable.tsx`
 - `P/invoices/page.tsx`, new `P/invoices/InvoiceFilters.tsx`
 - `P/invoices/[invoiceId]/page.tsx` and new `review-shared.ts`, `DocumentPreview.tsx`, `ReviewFields.tsx`, `CodingBlock.tsx`, `PaymentStep.tsx` in that folder
-- `P/contacts/page.tsx`, `P/contacts/ContactMerge.tsx`
+- `P/contacts/page.tsx`, `P/contacts/ContactMerge.tsx`, new `P/contacts/SuppliersTable.tsx`
 - new `P/_money/CategorySelect.tsx`, `P/_money/useIsWide.ts`, `P/_money/money.module.css`
 
 API routes:
@@ -640,7 +650,7 @@ movements/import
 bank
 - **the P0**: add a loan through the form; open "Record a loan repayment"; the page has no text field labelled "Statement line ID" and `getByLabel("Payment on your bank statement")` is a `select` whose options include the seeded outflow lines by description and amount and no internal id (no option text matches a UUID pattern); choose one; the two parts are prefilled and add up; change them so they do not add up: the error is on the interest field and nothing is sent; set them right; "Record repayment": toast "Repayment recorded.", the loan's "Still owed" falls by the capital part, and the line is now under "Already recorded as a repayment";
 - `GET /api/businesses/{id}/bank/loans/repayment-lines` answers 200 with an array for the owner and 401 without a session;
-- a period without balances: choose "Overdrawn", type 250, Save balances: the row shows the balance as -£250.00;
+- a period without balances (the test imports its own CSV for a new date range, because the seeded period already has balances): choose "Overdrawn" for the end balance, type 250, Save balances: the row shows that balance as -£250.00;
 - "Mark as checked" is disabled with its reason while the statement does not match;
 - "This account was not used then" on a gap covers it;
 - cash count: an empty amount puts the error on the amount field and focus on it; a valid count shows the three result sentences;
@@ -668,9 +678,10 @@ invoices
 
 invoice review
 - the `h1` is "Invoice from {supplier}"; the badge says "Needs review";
-- at 1280 a PDF is embedded (`object[type="application/pdf"]` is visible) and a JPEG upload shows an `img` whose natural width is above 0; at 390 the PDF shows "Open the original document"; `GET …/download?inline=1` answers `content-disposition` starting `inline` for a PDF and `…/download` answers `attachment`;
+- at 1280 a PDF has an `object[type="application/pdf"]` whose `data` ends `?inline=1` (headless Chromium has no PDF viewer, so the test checks the attribute and the response header, not the rendering) and a JPEG upload shows an `img` whose natural width is above 0; at 390 the PDF shows "Open the original document"; `GET …/download?inline=1` answers `content-disposition` starting `inline` for a PDF and `…/download` answers `attachment`;
 - **unsaved changes**: change the supplier, do not press Save, press "Approve invoice", choose "Not paid yet", "Approve": the toast "Invoice approved." shows and `GET /api/invoices/{id}/review` returns the new supplier;
 - approving with an empty invoice number: the field shows "Fill this in before approving." and has focus;
+- an invoice whose category was stored through the API and whose supplier is still low confidence: "Approve invoice" with no edit, "Not paid yet", "Approve" ends in the toast "Invoice approved." (the page saved first);
 - Save correction with a category: toast "Correction saved."; split between two categories with amounts that add up saves; amounts that do not add up show the error in the coding block;
 - opening the payment step moves focus to its legend; Cancel returns focus to "Approve invoice";
 - after approval: the summary shows the formatted date and amount; "Change payment" saves; "Void invoice" asks first, and after confirming the voided notice shows and every control is disabled;
@@ -690,3 +701,61 @@ contacts
 5. `grep -rnE "#[0-9a-fA-F]{3,6}\b" "src/app/(app)/business/[businessId]/_money"` prints nothing (tokens only).
 6. `node /root/.claude/skills/impeccable/scripts/detect.mjs --json` on the group's page folders reports nothing new.
 7. The build report lists: the handoff lines edited in other groups' specs (11.3), anything in section 10 that is still open, and the three device checks that cannot run here (the sign options of the balances fields on an iPhone keypad, the camera button on a real phone, a PDF opened from the review on iOS and Android).
+
+## 12. Where every finding of the critique is handled
+
+| Finding | Where |
+|---|---|
+| C-bank-P0-1 | 4.3 |
+| C-shell-P1-1, C-shell-P1-2, C-shell-P1-4, C-shell-P1-5, C-shell-P1-8, C-shell-P2-1, C-shell-P2-2, C-shell-P2-4 | plan 00 (1.1) |
+| C-shell-P1-3 | 2.1: six page roots change from `main` to `div` |
+| C-shell-P1-6 | 2.2, 2.7: no peach button; variants say what a button does |
+| C-shell-P1-7 | 1.1; `PageHeader` back only on the two child pages (3.3, 8.1) |
+| C-shell-P2-3 | 2.1: `h2` 22 px, `h3` 18 px from plan 00's tokens |
+| C-movements-P1-1 | 3.2 focus |
+| C-movements-P1-2 | 2.4, 3.1 F5 |
+| C-movements-P1-3 | 2.3, 1.1 |
+| C-movements-P2-1 | 2.2 |
+| C-movements-P2-2 | 3.1, 3.2: the add form is the first section |
+| C-movements-P2-3 | 3.1 "new", 1.1 |
+| C-movements-P2-4 | 3.2 last bullet |
+| C-movements-P2-5 | 3.2, 3.1 F17 |
+| C-import-P1-1 | 3.4 |
+| C-import-P1-2 | 2.4, 3.3 F4 |
+| C-import-P2-1 | 2.2, 3.4 |
+| C-import-P2-2 | 3.3 F24, 3.4, 1.1 |
+| C-bank-P1-1 | plan 00, plus the links in 3.1 F3 and 3.3 F12 |
+| C-bank-P1-2 | 4.2 |
+| C-bank-P1-3 | 4.2 rule switch |
+| C-bank-P1-4 | 4.2 field errors, 4.3 validation |
+| C-bank-P1-5 (new) | 4.2 balances form |
+| C-bank-P2-1 | 4.1 F32-F37 |
+| C-bank-P2-2 | 4.1 F2 |
+| C-upload-P1-1 | 5.1 "new" |
+| C-upload-P1-2 | 5.2 copy, 1.1 |
+| C-upload-P1-3 (new) | 5.2 `unknownError` |
+| C-upload-P2-1, C-upload-P2-2 | 5.2 |
+| C-upload-P2-3 | 5.1 F9 |
+| C-documents-P1-1 | 6.2 |
+| C-documents-P2-1, C-documents-P2-3 | 6.1 F5 |
+| C-documents-P2-2 | 6.1 F2 |
+| C-documents-P2-4 | 6.1 F11; the 43 px link is a 44 px `ButtonLink` |
+| C-invoices-P1-1, C-invoices-P1-2, C-list-P1-1 (new) | 7.3 |
+| C-invoices-P1-3 | 7.1 F4, 7.2 |
+| C-invoices-P1-4 | 7.1 F3 |
+| C-invoices-P2-1 | 7.1: `Chips` and `ButtonLink` are 44 px |
+| C-invoices-P2-2 | 7.3 |
+| C-invoices-P2-3 | 7.1 F2, 1.1 |
+| C-detail-P1-1 | 8.3, 8.4 |
+| C-detail-P1-2, C-detail-P1-3, C-detail-P1-5, C-detail-P1-6 | 8.2 |
+| C-detail-P1-4 | 8.1 F2, F3 |
+| C-detail-P1-7, C-detail-P1-8 (new) | 8.1 F9-F17 |
+| C-detail-P2-1 | 8.1 F28, F35 |
+| C-detail-P2-2 | 8.2 last bullet |
+| C-detail-P2-3 | 8.3 |
+| C-detail-P2-4 | 8.2, 1.1 |
+| C-contacts-P1-1 | plan 00, plus the link in 8.1 F9-F17 |
+| C-contacts-P1-2 | 9 "new" |
+| C-contacts-P2-1 | 9 F6 |
+| C-contacts-P2-2 | 9 F4; part (b) not done, 1.1 |
+| C-contacts-P2-3 | 10, request 1 |
