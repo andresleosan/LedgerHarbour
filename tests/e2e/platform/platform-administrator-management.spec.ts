@@ -1,6 +1,7 @@
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { signIn } from "../helpers/session";
+import { expectToast } from "../helpers/ui-gates";
 
 
 test("adds, claims, and removes a platform administrator", async ({ browserWithDiagnostics: browser }) => {
@@ -11,12 +12,20 @@ test("adds, claims, and removes a platform administrator", async ({ browserWithD
   try {
     await signIn(admin, "platform-admin@example.com");
     await admin.goto("/admin/administrators");
-    await admin.getByLabel("Email").last().fill(email);
-    await admin.getByLabel("Reason").last().fill("Final operator onboarding");
-    await admin.getByRole("button", { name: "Add platform administrator" }).click();
-    const record = admin.locator("[data-testid='platform-admin-record']").filter({ hasText: email });
+    const addForm = admin.locator("form").filter({ has: admin.getByRole("button", { name: "Add platform administrator" }) });
+    // Empty fields are refused next to the field and nothing is sent.
+    await addForm.getByRole("button", { name: "Add platform administrator" }).click();
+    await expect(addForm.getByText("Enter an email address.")).toBeVisible();
+    await addForm.getByLabel("Email").fill(email);
+    await addForm.getByRole("button", { name: "Add platform administrator" }).click();
+    await expect(addForm.getByText("Write a reason.")).toBeVisible();
+    await addForm.getByLabel("Reason").fill("Final operator onboarding");
+    await addForm.getByRole("button", { name: "Add platform administrator" }).click();
+    await expectToast(admin, "Action saved.");
+    await expect(addForm.getByLabel("Email")).toHaveValue("");
+    const record = admin.getByRole("row").filter({ hasText: email });
     await expect(record).toContainText("Active");
-    await expect(record).toContainText("Unlinked; claim pending");
+    await expect(record).toContainText("Has not signed in yet");
 
     await signIn(addedAdmin, email);
     const claimedBusinesses = await addedAdmin.evaluate(async () => {
@@ -28,7 +37,7 @@ test("adds, claims, and removes a platform administrator", async ({ browserWithD
     await record.getByRole("button", { name: new RegExp(`Remove ${email}`) }).click();
     const dialog = admin.getByRole("dialog");
     await dialog.getByLabel("Reason").fill("Final operator offboarding");
-    await dialog.getByRole("button", { name: "Confirm" }).click();
+    await dialog.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(record).toContainText("Inactive");
 
     const deniedAfterRemoval = await browserApiRequest(addedAdmin, "/api/platform/businesses");

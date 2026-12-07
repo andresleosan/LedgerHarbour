@@ -20,9 +20,7 @@ test("submits a business request and requires platform approval before operation
   await expect.poll(submissionStatuses, { timeout: 15_000, message: "Original business registration response status" })
     .toEqual([201]);
   const requestStatus = requester.getByRole("status");
-  await expect(requestStatus).toContainText("awaiting platform approval");
-  const businessId = (await requestStatus.textContent())?.match(/business-[\w-]+/)?.[0];
-  expect(businessId).toBeTruthy();
+  await expect(requestStatus).toContainText(businessName);
 
   await requester.getByLabel("Business name").fill(` e2e  approval harbour ${attemptId} `);
   await requester.getByRole("button", { name: "Submit request" }).click();
@@ -30,6 +28,18 @@ test("submits a business request and requires platform approval before operation
     .toEqual([201, 409]);
   await expect(requester.getByRole("alert").filter({ hasText: "You already requested a business with this name." }))
     .toBeVisible();
+
+  // The page relays its request, so the new id is read from the platform administrator's list of requests.
+  const admin = await browser.newPage();
+  await signIn(admin, "platform-admin@example.com");
+  const pending = await admin.evaluate(async () => {
+    const response = await fetch("/api/platform/businesses");
+    return { status: response.status, body: await response.json() } as { status: number; body: { businesses?: Array<{ id: string; name: string; status: string }> } };
+  });
+  expect(pending.status, JSON.stringify(pending.body)).toBe(200);
+  const matching = pending.body.businesses?.filter((business) => business.name.toLowerCase() === businessName.toLowerCase());
+  expect(matching).toEqual([expect.objectContaining({ status: "pending" })]);
+  const businessId = matching![0].id;
 
   const beforeApproval = await browserApiRequest(requester, `/api/businesses/${businessId}/documents`, {
     method: "POST",
@@ -42,17 +52,6 @@ test("submits a business request and requires platform approval before operation
     },
   });
   expect(beforeApproval.status).toBe(403);
-
-  const admin = await browser.newPage();
-  await signIn(admin, "platform-admin@example.com");
-  const pending = await admin.evaluate(async () => {
-    const response = await fetch("/api/platform/businesses");
-    return { status: response.status, body: await response.json() } as { status: number; body: { businesses?: Array<{ id: string; name: string; status: string }> } };
-  });
-  expect(pending.status, JSON.stringify(pending.body)).toBe(200);
-  expect(pending.body.businesses?.filter((business) => business.name.toLowerCase() === businessName.toLowerCase())).toEqual([
-    expect.objectContaining({ id: businessId, status: "pending" }),
-  ]);
 
   const approval = await admin.evaluate(async (id) => {
     const response = await fetch(`/api/platform/businesses/${id}/approve`, {
