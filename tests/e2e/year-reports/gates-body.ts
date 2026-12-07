@@ -20,7 +20,7 @@ async function signInPatient(page: Page, email: string) {
  * The foundation's design-seed `seed` also uploads supplier PDFs, which crashes the page on a loaded host and is not
  * needed here. This is its populated business without the uploads, payroll and projects, plus the second business with no setup.
  */
-async function seedYearReports(browser: DiagnosticBrowser, suffix: string): Promise<{ ids: Ids; ownerState: string }> {
+export async function seedYearReports(browser: DiagnosticBrowser, suffix: string): Promise<{ ids: Ids; ownerState: string }> {
   const year = 2026;
   const adminContext = await browser.newContext();
   const admin = await adminContext.newPage();
