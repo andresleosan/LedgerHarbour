@@ -3,6 +3,7 @@ import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
 import { signIn as signInAs } from "../helpers/session";
+import { expectToast } from "../helpers/ui-gates";
 
 async function signIn(page: import("@playwright/test").Page) {
   await signInAs(page, "invoice-review-shell@example.com");
@@ -28,7 +29,7 @@ test.describe("invoice review workspace", () => {
     await signIn(page);
     await page.goto("/business/demo-business/invoices");
 
-    await expect(page.getByRole("heading", { name: /invoices|facturas/i })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: /invoices|facturas/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /needs review|necesita revisión/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /approved|aprobadas/i })).toBeVisible();
     await expect(page.getByRole("button", { name: /failed|fallidas/i })).toBeVisible();
@@ -38,7 +39,7 @@ test.describe("invoice review workspace", () => {
     await expect(page.locator(":focus")).toBeVisible();
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(page.locator("main.invoice-list-page")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Supplier invoices" })).toBeVisible();
   });
 
   test("a load error on the review follows a later language change", async ({ page }) => {
@@ -54,11 +55,11 @@ test.describe("invoice review workspace", () => {
       };
     });
     await page.goto("/business/demo-business/invoices/missing-invoice?locale=en");
-    const loadError = page.locator("main .page-error");
-    await expect(loadError).toHaveText("This invoice is no longer available.");
+    const loadError = page.locator(".lh-error");
+    await expect(loadError).toContainText("This invoice is no longer available.");
     await page.getByRole("link", { name: "Español" }).first().click();
     await expect(page).toHaveURL(/locale=es/);
-    await expect(loadError).toHaveText("Esta factura ya no está disponible.");
+    await expect(loadError).toContainText("Esta factura ya no está disponible.");
   });
 
   test("settings routes expose category and currency controls", async ({ page }) => {
@@ -132,7 +133,7 @@ test.describe("invoice review workspace", () => {
     await page.getByRole("button", { name: "Continue with email" }).click();
     await expect(page.getByRole("status")).toContainText("Signed in as");
     const businessId = await createApprovedBusiness(browser, page, `Review Books ${suffix}`);
-    // Approval needs a code from the business's chart of accounts, which comes from its template.
+    // Approval needs a category from the business's chart of accounts, which comes from its template.
     const template = await browserApiRequest(page, `/api/businesses/${businessId}/template`, {
       method: "POST",
       multipart: { file: { name: "accounts.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: await buildSyntheticTemplate() } },
@@ -146,7 +147,7 @@ test.describe("invoice review workspace", () => {
       buffer: Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n"),
     });
     await expect(page.getByRole("listitem").filter({ hasText: "review-invoice.pdf" }).getByRole("status")).toContainText("Ready for review");
-    await page.getByRole("link", { name: "Review invoices" }).click();
+    await page.getByRole("link", { name: "Review this invoice" }).click();
     await expect(page).toHaveURL(new RegExp(`/business/${businessId}/invoices/[^/?]+\\?locale=en$`));
     await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible();
     await expect(page.getByText(/low confidence/i).first()).toBeVisible();
@@ -154,17 +155,17 @@ test.describe("invoice review workspace", () => {
     await page.getByLabel(/supplier/i).fill("Corrected Supplier");
     await page.getByLabel(/invoice number/i).fill("REVIEW-001");
     await page.getByLabel(/notes/i).fill("Checked by finance");
-    await page.getByLabel("Code", { exact: true }).selectOption({ label: "Premises" });
+    await page.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
     await page.getByRole("button", { name: "Save correction" }).click();
-    await expect(page.getByRole("status")).toContainText("Correction saved.");
-    await expect(page.locator(".page-error")).toHaveCount(0);
+    await expectToast(page, "Correction saved.");
+    await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
     await expect(page.getByLabel(/supplier/i)).toHaveValue("Corrected Supplier");
 
     await page.getByRole("button", { name: "Approve invoice" }).click();
     await page.getByLabel("Not paid yet").check();
     await page.getByRole("button", { name: "Approve", exact: true }).click();
-    await expect(page.getByRole("status")).toContainText("Invoice approved.");
-    await expect(page.locator(".page-error")).toHaveCount(0);
+    await expectToast(page, "Invoice approved.");
+    await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
     await expect(page.getByLabel(/notes/i)).toBeDisabled();
     await expect(page.getByRole("button", { name: "Approve invoice" })).toBeDisabled();
 
