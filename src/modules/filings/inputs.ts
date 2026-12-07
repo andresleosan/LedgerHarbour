@@ -34,3 +34,19 @@ export async function yearContaining(deps: FilingDeps, businessId: BusinessId, d
 export async function yearEndingIn(deps: FilingDeps, businessId: BusinessId, calendarYear: string): Promise<FinancialYear | null> {
   return (await deps.money.listYears(businessId)).find((year) => year.endDate.startsWith(`${calendarYear}-`)) ?? null;
 }
+
+/** The inputs a pack kind reads, by key. A route saves only these. */
+export const FILING_INPUT_KEYS = [
+  "class2_contributions", "trading_details", "assessment", "partners",
+] as const;
+
+/** Every input saved for a year, by key. Needs `read_finance`. */
+export async function listFilingInputs(businessId: BusinessId, yearId: string, actor: OnboardingActor, overrides: Partial<FilingDeps> = {}): Promise<Record<string, unknown>> {
+  const { deps } = await authorizeFiling(businessId, actor, "read_finance", overrides);
+  if (!(await deps.money.findYear(yearId, businessId))) throw new FilingError(FILING_ERROR_CODES.NOT_FOUND);
+  const found: Record<string, unknown> = {};
+  for (const answer of await deps.yearEnd.repository.listAnswers(businessId, yearId)) {
+    if (answer.questionKey.startsWith(PREFIX) && answer.answer !== null) found[answer.questionKey.slice(PREFIX.length)] = answer.answer;
+  }
+  return found;
+}
