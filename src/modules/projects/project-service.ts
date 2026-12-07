@@ -149,12 +149,13 @@ async function requireBusinessProjectManager(
 }
 
 /**
- * The member routes of a project tell a person with no membership in the business "project not found", whatever the business's
+ * The member routes of a project tell a person who is not an active member of the business "project not found", whatever the business's
  * state, so the answer is the same for a business that is not there (see the tenant isolation sweep).
  */
 async function requireBusinessMemberVisible(tenancy: OnboardingRepository, businessId: BusinessId, actor: OnboardingActor): Promise<void> {
   const actorId = await resolveOnboardingActor(tenancy, actor);
-  if (!(await createTenantContext(tenancy).getMembership(actorId, businessId))) throw new ProjectError(PROJECT_ERROR_CODES.PROJECT_NOT_FOUND);
+  const held = await createTenantContext(tenancy).getMembership(actorId, businessId);
+  if (!held || held.status !== "active" || !held.isActive) throw new ProjectError(PROJECT_ERROR_CODES.PROJECT_NOT_FOUND);
 }
 
 function statusReasonForBusiness(status: string | null): EffectiveProjectAccess["reason"] | null {

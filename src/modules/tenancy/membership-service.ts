@@ -1,11 +1,11 @@
-import { requireCapability } from "../permissions/authorize";
+import { AuthorizationError, requireCapability } from "../permissions/authorize";
 import {
   defaultOnboardingRepository,
   resolveOnboardingActor,
   type OnboardingActor,
   type OnboardingRepository,
 } from "./business-service";
-import { createTenantContext } from "./tenant-context";
+import { BUSINESS_ACCESS_DENIAL_REASONS, createTenantContext } from "./tenant-context";
 import type { BusinessId, Membership, UserId } from "./types";
 import {
   BusinessLifecycleError,
@@ -105,8 +105,9 @@ async function requireActiveBusiness(repository: OnboardingRepository, businessI
       throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.MEMBER_NOT_FOUND);
     }
     if (error instanceof BusinessLifecycleError && error.code === LIFECYCLE_ERROR_CODES.INACTIVE_BUSINESS) {
-      // Only a member is told the business is inactive; anyone else is told what they would be told for a business that is not there.
-      if (!(await createTenantContext(repository).getMembership(actorId, businessId))) {
+      // Only an active member is told the business is inactive; anyone else is told what they would be told for a business that is not there.
+      const held = await createTenantContext(repository).getMembership(actorId, businessId);
+      if (!held || held.status !== "active" || !held.isActive) {
         throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.MEMBER_NOT_FOUND);
       }
       throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.INACTIVE_BUSINESS);
@@ -116,17 +117,23 @@ async function requireActiveBusiness(repository: OnboardingRepository, businessI
 }
 
 /**
- * A person with no membership in the business is told "not found", the same as for a business that does not exist,
- * so the answer does not reveal that the business is there. Only a member who lacks the capability is told "no permission".
+ * Only an active member is ever told "no permission": anyone else (no membership, a pending, suspended or revoked one, a business
+ * that is not there) is told "not found", the same as for a business that does not exist, so the answer does not reveal that the
+ * business is there. The one refusal an active member gets without lacking a capability is a business that just stopped being
+ * active (suspended, pending or rejected) under them.
  */
 async function requireMember(repository: OnboardingRepository, businessId: BusinessId, actorId: UserId): Promise<Membership> {
   const tenant = createTenantContext(repository);
   try {
     return await tenant.requireBusinessAccess(actorId, businessId);
-  } catch {
-    // Someone with a membership whose access just ended (a suspended business or member) is refused, not told "not found".
-    const held = await tenant.getMembership(actorId, businessId).catch(() => null);
-    throw new MembershipAdministrationError(held ? MEMBERSHIP_ERROR_CODES.INSUFFICIENT_CAPABILITY : MEMBERSHIP_ERROR_CODES.MEMBER_NOT_FOUND);
+  } catch (error) {
+    const reason = error instanceof AuthorizationError ? error.reason : undefined;
+    const businessStopped = reason === BUSINESS_ACCESS_DENIAL_REASONS.BUSINESS_SUSPENDED
+      || reason === BUSINESS_ACCESS_DENIAL_REASONS.BUSINESS_PENDING
+      || reason === BUSINESS_ACCESS_DENIAL_REASONS.BUSINESS_REJECTED;
+    const held = businessStopped ? await tenant.getMembership(actorId, businessId).catch(() => null) : null;
+    const activeMember = held !== null && held.status === "active" && held.isActive;
+    throw new MembershipAdministrationError(activeMember ? MEMBERSHIP_ERROR_CODES.INSUFFICIENT_CAPABILITY : MEMBERSHIP_ERROR_CODES.MEMBER_NOT_FOUND);
   }
 }
 
