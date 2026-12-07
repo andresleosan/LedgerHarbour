@@ -92,8 +92,9 @@ test.describe("invoice review workspace", () => {
     await page.goto(`/business/${createdBusinessId}/settings/categories`);
     const categoryName = `E2E Category ${suffix}`;
     await page.getByLabel(/category name|nombre de categoría/i).fill(categoryName);
-    await page.getByRole("button", { name: /create category|crear categoría/i }).click();
-    await expect(page.getByText(categoryName)).toBeVisible();
+    await page.getByRole("button", { name: /add category|añadir categoría/i }).click();
+    const categoryList = page.getByRole("list", { name: /your categories|tus categorías/i });
+    await expect(categoryList.getByText(categoryName)).toBeVisible();
     const duplicateCategory = await browserApiRequest(page, `/api/businesses/${createdBusinessId}/categories`, {
       method: "POST",
       data: { name: categoryName },
@@ -101,28 +102,42 @@ test.describe("invoice review workspace", () => {
     expect(duplicateCategory.status).toBe(409);
     await stubFetchResponse(page, `/api/businesses/${createdBusinessId}/categories`, 409, { error: { code: "CATEGORY_NAME_CONFLICT" } });
     await page.getByLabel(/category name|nombre de categoría/i).fill(categoryName);
-    await page.getByRole("button", { name: /create category|crear categoría/i }).click();
-    await expect(page.locator("#categories-error")).toContainText(/already exists|ya existe/i);
-    const categoryItem = page.locator("article").filter({ hasText: categoryName });
-    page.once("dialog", (dialog) => void dialog.accept("Renamed Category"));
+    await page.getByRole("button", { name: /add category|añadir categoría/i }).click();
+    // The duplicate message is the name field's own error, not a banner or a toast.
+    await expect(page.getByLabel(/category name|nombre de categoría/i)).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByRole("alert").filter({ hasText: /already exists|ya existe/i })).toBeVisible();
+    const categoryItem = categoryList.getByRole("listitem").filter({ hasText: categoryName });
     await categoryItem.getByRole("button", { name: /rename|renombrar/i }).click();
-    await expect(page.getByText("Renamed Category")).toBeVisible();
-    const renamedCategoryItem = page.locator("article").filter({ hasText: "Renamed Category" });
-    page.once("dialog", (dialog) => void dialog.accept());
-    await renamedCategoryItem.getByRole("button", { name: /deactivate|desactivar/i }).click();
-    await expect(renamedCategoryItem).toContainText(/inactive|inactiva/i);
+    await page.getByLabel(/new name for|nuevo nombre para/i).fill("Renamed Category");
+    await page.keyboard.press("Enter");
+    const renamedCategoryItem = categoryList.getByRole("listitem").filter({ hasText: "Renamed Category" });
+    await expect(renamedCategoryItem).toBeVisible();
+    await expect(renamedCategoryItem.getByRole("button", { name: /rename|renombrar/i })).toBeFocused();
+    // Stopping asks first, in the app's own dialog (no native dialog), and it names the category.
+    await renamedCategoryItem.getByRole("button", { name: /stop using|dejar de usar/i }).click();
+    const stopDialog = page.getByRole("dialog");
+    await expect(stopDialog).toContainText("Renamed Category");
+    await stopDialog.getByRole("button", { name: /^(stop using|dejar de usar)$/i }).click();
+    await expect(renamedCategoryItem).toContainText(/not in use|sin uso/i);
+    await renamedCategoryItem.getByRole("button", { name: /use again|volver a usar/i }).click();
+    await expect(renamedCategoryItem).toContainText(/in use|en uso/i);
+    await expect(renamedCategoryItem).not.toContainText(/not in use|sin uso/i);
 
     await page.goto(`/business/${createdBusinessId}/settings/currencies`);
     const currencyName = `E2E Currency ${suffix}`;
     await page.getByLabel(/currency name|nombre de moneda/i).fill(currencyName);
     await page.getByLabel(/symbol|símbolo/i).fill("EC");
+    await page.getByLabel(/decimal places|decimales/i).selectOption("2");
     await page.getByLabel(/iso code|código ISO/i).fill("EAB");
-    await page.getByRole("button", { name: /create currency|crear moneda/i }).click();
-    await expect(page.getByText(currencyName)).toBeVisible();
-    const currencyItem = page.locator("article").filter({ hasText: currencyName });
-    page.once("dialog", (dialog) => void dialog.accept());
-    await currencyItem.getByRole("button", { name: /deactivate|desactivar/i }).click();
-    await expect(currencyItem).toContainText(/inactive|inactiva/i);
+    await page.getByRole("button", { name: /add currency|añadir moneda/i }).click();
+    const currencyItem = page.getByRole("list", { name: /your currencies|tus monedas/i }).getByRole("listitem").filter({ hasText: currencyName });
+    await expect(currencyItem).toBeVisible();
+    await expect(currencyItem).toContainText(/EAB/);
+    await currencyItem.getByRole("button", { name: /stop using|dejar de usar/i }).click();
+    const currencyDialog = page.getByRole("dialog");
+    await expect(currencyDialog).toContainText(currencyName);
+    await currencyDialog.getByRole("button", { name: /^(stop using|dejar de usar)$/i }).click();
+    await expect(currencyItem).toContainText(/not in use|sin uso/i);
   });
 
   test("review saves and approves through the real review API without errors", async ({ page, browserWithDiagnostics: browser }) => {
