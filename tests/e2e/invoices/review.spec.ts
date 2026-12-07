@@ -112,7 +112,7 @@ test.describe("invoice review workspace", () => {
     await page.keyboard.press("Enter");
     const renamedCategoryItem = categoryList.getByRole("listitem").filter({ hasText: "Renamed Category" });
     await expect(renamedCategoryItem).toBeVisible();
-    await expect(renamedCategoryItem.getByRole("button", { name: /rename|renombrar/i })).toBeFocused();
+    await expect(renamedCategoryItem.getByRole("button", { name: /^(rename|renombrar) /i })).toBeFocused();
     // Stopping asks first, in the app's own dialog (no native dialog), and it names the category.
     await renamedCategoryItem.getByRole("button", { name: /stop using|dejar de usar/i }).click();
     const stopDialog = page.getByRole("dialog");
