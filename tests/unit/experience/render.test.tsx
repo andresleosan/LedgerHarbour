@@ -17,7 +17,7 @@ describe("a statement-line question (EXP-2)", () => {
   it("is a sentence with the amount, and the answers are buttons", () => {
     const markup = renderToStaticMarkup(createElement(QuestionCard, { question, locale: "en", businessId: "b1", busy: false, onAnswer: () => {} }));
     expect(text(markup)).toContain("What was this £240.00 to GARAGE LTD for?");
-    expect([...markup.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((match) => match[1])).toEqual(["Motor costs", "Acme: INV-7"]);
+    expect([...markup.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((match) => text(match[1]))).toEqual(["Motor costs", "Acme: INV-7"]);
     expect(markup).toContain('href="/business/b1/movements?locale=en"');
     expect(markup).not.toMatch(/<select|<input|<textarea/);
     expect(text(markup)).not.toMatch(BANNED);
@@ -33,8 +33,8 @@ describe("an inbox item (EXP-1)", () => {
   it("shows what is asked, why, what happens if it is skipped, and when it is due", () => {
     const markup = renderToStaticMarkup(createElement(InboxItemCard, { locale: "en", item: { id: "x", kind: "gst_return", title: "GST return for 2026-10-01 to 2026-12-31", why: "It is due on 2027-01-31.", ifSkipped: "A late GST return can cost a penalty.", href: "/business/b1/gst?from=2026-10-01&to=2026-12-31", urgency: 3, dueDate: "2027-01-31" } }));
     const plain = text(markup);
-    expect(plain).toContain("GST return for 2026-10-01 to 2026-12-31");
-    expect(plain).toContain("Why we ask It is due on 2027-01-31.");
+    expect(plain).toContain("GST return for 1 Oct 2026 to 31 Dec 2026");
+    expect(plain).toContain("Why we ask It is due on 31 Jan 2027.");
     expect(plain).toContain("If you leave it A late GST return can cost a penalty.");
     expect(plain).toContain("Most urgent");
     expect(markup).toContain('href="/business/b1/gst?from=2026-10-01&amp;to=2026-12-31&amp;locale=en"');
@@ -54,8 +54,8 @@ describe("the dashboard sections (REP-7)", () => {
   it("shows the bank balance, the profit, the next three obligations, and a set-aside figure labelled estimate with its assumptions", () => {
     const markup = renderToStaticMarkup(createElement(DashboardSections, { dashboard, businessId: "b1", locale: "en" }));
     const plain = text(markup);
-    expect(plain).toContain("£3800.00 In the bank");
-    expect(plain).toContain("£3880.00 Profit this year");
+    expect(plain).toContain("£3,800.00 In the bank");
+    expect(plain).toContain("£3,880.00 Profit this year");
     expect(markup.match(/data-testid="next-obligations"[\s\S]*?<\/section>/)![0].match(/<li /g)).toHaveLength(3);
     expect(plain).toContain("To set aside Estimate");
     expect(markup).toContain('data-testid="set-aside-total">£485.00');
@@ -65,9 +65,37 @@ describe("the dashboard sections (REP-7)", () => {
     expect(plain).not.toMatch(BANNED);
   });
 
+  it("shows a loss with its word and no minus sign", () => {
+    const plain = text(renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, profit: { ...dashboard.profit, pence: -55_219 } }, businessId: "b1", locale: "en" })));
+    expect(plain).toContain("£552.19 Loss this year");
+    expect(plain).not.toMatch(/£-|-£/);
+  });
+
+  it("never says nothing needs you when a source could not be read", () => {
+    const render = (attention: Dashboard["attention"]) => text(renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, attention }, businessId: "b1", locale: "en" })));
+    const unknown = render({ total: 0, top: [], unavailableSources: 1 });
+    expect(unknown).not.toContain("Nothing needs you right now.");
+    expect(unknown).toContain("We could not check what needs you.");
+    expect(render({ total: 0, top: [], unavailableSources: 0 })).toContain("Nothing needs you right now.");
+    const partial = render({ ...dashboard.attention, total: 4, unavailableSources: 1 });
+    expect(partial).toContain("4 in your inbox");
+    expect(partial).toContain("We could not check everything");
+  });
+
+  it("links each attention item to its own page and names the deadlines in words", () => {
+    const markup = renderToStaticMarkup(createElement(DashboardSections, { dashboard, businessId: "b1", locale: "en" }));
+    expect(markup).toMatch(/<a[^>]*href="\/x\?locale=en"[^>]*>[\s\S]*Check the invoice from Acme/);
+    const plain = text(markup);
+    expect(plain).toContain("GST return, Oct to Dec 2026");
+    expect(plain).toContain("Personal tax return, 2026");
+    expect(plain).toContain("Class 2 contribution, January 2027");
+    expect(markup).not.toContain("2026-Q4");
+    expect(markup).not.toContain("2027-01");
+  });
+
   it("reads in Spanish too, with the same figures", () => {
     const plain = text(renderToStaticMarkup(createElement(DashboardSections, { dashboard, businessId: "b1", locale: "es" })));
-    expect(plain).toContain("£3800.00 En el banco");
+    expect(plain).toContain("£3,800.00 En el banco");
     expect(plain).toContain("Para apartar Estimación");
   });
 });
