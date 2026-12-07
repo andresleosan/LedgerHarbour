@@ -73,7 +73,7 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   // Prepare the sheet: its 30 boxes appear in form order, and it cannot be approved until the missing details are in.
   await row.getByRole("button", { name: /Prepare/ }).click();
   const pack = owner.getByTestId("filing-pack");
-  await expect(pack.getByRole("heading", { level: 2 })).toContainText(`Self-employment section for ${year}`);
+  await expect(pack.getByRole("heading", { level: 2 })).toContainText(`Self-employment section for 1 Jan ${year} – 31 Dec ${year}`);
   // The sheet opens above the table, the address remembers it, and its heading is in view with focus.
   await expect(owner).toHaveURL(/[?&]pack=/);
   await expect(pack.getByRole("heading", { level: 2 })).toBeInViewport();
@@ -90,7 +90,7 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   const refusal = owner.getByRole("alert").filter({ hasText: "Some things must be put right first." });
   await pack.getByRole("button", { name: "Approve and freeze this version" }).click();
   const dialog = owner.getByRole("dialog");
-  await expect(dialog).toContainText(`Approve version 1 of Self-employment section for ${year}?`);
+  await expect(dialog).toContainText(`Approve version 1 of Self-employment section for 1 Jan ${year} – 31 Dec ${year}?`);
   await dialog.getByRole("button", { name: "Approve and freeze", exact: true }).click();
   await expect(refusal).toBeVisible();
   // Cancel keeps the refusal above the button.
