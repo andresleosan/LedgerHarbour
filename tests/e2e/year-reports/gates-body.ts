@@ -9,6 +9,13 @@ import { runUiGates } from "../helpers/ui-gates";
 interface Ids { A: string; empty: string }
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+/** The first sign-in of a run waits for the dev server to compile the login route, which can take longer than the 15 s of `signIn`. */
+async function signInPatient(page: Page, email: string) {
+  for (let attempt = 1; ; attempt += 1) {
+    try { await signIn(page, email); return; } catch (error) { if (attempt >= 4) throw error; }
+  }
+}
+
 /**
  * The foundation's design-seed `seed` also uploads supplier PDFs, which crashes the page on a loaded host and is not
  * needed here. This is its populated business without the uploads, payroll and projects, plus the second business with no setup.
@@ -17,10 +24,10 @@ async function seedYearReports(browser: DiagnosticBrowser, suffix: string): Prom
   const year = 2026;
   const adminContext = await browser.newContext();
   const admin = await adminContext.newPage();
-  await signIn(admin, "platform-admin@example.com");
+  await signInPatient(admin, "platform-admin@example.com");
   const ownerContext = await browser.newContext();
   const owner = await ownerContext.newPage();
-  await signIn(owner, `yr-owner-${suffix}@example.com`);
+  await signInPatient(owner, `yr-owner-${suffix}@example.com`);
   const ids: Ids = { A: await createBusiness(owner, `Harbour Bakes ${suffix}`), empty: await createBusiness(owner, `Quiet Corner Books ${suffix}`) };
   await approve(admin, ids.A);
   await approve(admin, ids.empty);
