@@ -115,14 +115,22 @@ async function warmUp(browser: { newContext(options?: BrowserContextOptions): Pr
 }
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(1_800_000);
   await warmUp(browser);
-  ids = await seed(browser, states, `pay${Date.now().toString(36).slice(-5)}`);
-  const owner = await open(browser, states.owner, VIEWPORTS["1280"]);
-  await owner.page.goto(`/business/${ids.A}/payroll?locale=en`, { timeout: 180_000 });
-  administratorState = await addMember(browser, owner.page, "administrator");
-  viewerState = await addMember(browser, owner.page, "viewer");
-  await owner.context.close();
+  // A loaded machine can make one sign-in or one click miss its 15 s: the seed is made again under a new name, up to three times.
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      ids = await seed(browser, states, `pay${Date.now().toString(36).slice(-5)}`);
+      const owner = await open(browser, states.owner, VIEWPORTS["1280"]);
+      await owner.page.goto(`/business/${ids.A}/payroll?locale=en`, { timeout: 180_000 });
+      administratorState = await addMember(browser, owner.page, "administrator");
+      viewerState = await addMember(browser, owner.page, "viewer");
+      await owner.context.close();
+      return;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+    }
+  }
 });
 
 for (const [name, viewport] of Object.entries(VIEWPORTS)) {
