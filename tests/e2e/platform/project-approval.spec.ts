@@ -1,12 +1,7 @@
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
+import { signIn } from "../helpers/session";
 
-async function signIn(page: import("@playwright/test").Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 async function createProjectFromTenantView(page: import("@playwright/test").Page, businessId: string, name: string) {
   await page.goto(`/business/${businessId}/projects`);

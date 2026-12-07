@@ -1,17 +1,10 @@
-import type { Page } from "@playwright/test";
-
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
 
 const firstCompile = { timeout: 90_000 };
 
-async function signIn(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 // Written to be run by the controller at the gate; the sales pages were not loaded in a browser while the task was built.
 test("owner issues an invoice through the API and finds it on the sales pages", async ({ page, browserWithDiagnostics: browser }) => {

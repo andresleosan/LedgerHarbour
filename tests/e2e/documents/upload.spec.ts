@@ -2,15 +2,10 @@ import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
 import { relayFetches } from "./relay-fetch";
+import { signIn } from "../helpers/session";
 
 test.describe.configure({ mode: "serial" });
 
-async function signIn(page: import("@playwright/test").Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 async function stubUploadResponse(page: import("@playwright/test").Page, status: number, code: string) {
   await page.evaluate(({ status, code }) => {

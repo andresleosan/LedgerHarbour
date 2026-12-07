@@ -1,17 +1,10 @@
-import type { Page } from "@playwright/test";
-
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
 
 // The dev server compiles the page and the routes on first use.
 const firstCompile = { timeout: 90_000 };
 
-async function signIn(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 test("an owner opens the reports, switches report and language, and the page does not overflow", async ({ page, browserWithDiagnostics: browser }) => {
   const suffix = `${Date.now()}`;

@@ -2,15 +2,10 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
 
 const firstCompile = { timeout: 90_000 };
 
-async function signIn(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 async function expectNoHorizontalOverflow(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);

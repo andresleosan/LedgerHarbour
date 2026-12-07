@@ -1,15 +1,10 @@
 import { expect, test } from "../fixtures";
 import type { Page } from "@playwright/test";
 import { browserApiRequest } from "../helpers/browser-api";
+import { signIn } from "../helpers/session";
 
 type ApiResult = { status: number; body: unknown };
 
-async function signIn(page: Page, email: string): Promise<void> {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 async function api(page: Page, path: string, options: { method?: string; body?: unknown } = {}): Promise<ApiResult> {
   const response = await browserApiRequest(page, path, { method: options.method, data: options.body });

@@ -4,17 +4,12 @@ import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-templa
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the template route, its reader and the review page on first use.
 const firstCompile = { timeout: 90_000 };
 
-async function signIn(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 async function uploadInvoice(page: Page, businessId: string, name: string) {
   await page.goto(`/business/${businessId}/upload?locale=en`);

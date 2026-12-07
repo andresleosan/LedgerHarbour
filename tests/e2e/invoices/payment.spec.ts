@@ -4,6 +4,7 @@ import { buildSyntheticTemplate, SYNTHETIC_SHEETS } from "../../fixtures/workboo
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the routes and pages on first use.
@@ -11,12 +12,6 @@ const firstCompile = { timeout: 180_000 };
 
 type Movement = { sourceInvoiceId: string | null; moneyAccountId: string; movementDate: string; narrative: string; headingId: string | null; amount: string };
 
-async function signIn(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 async function api<T>(page: Page, url: string, method = "GET", body?: unknown): Promise<T> {
   const result = await browserApiRequest(page, url, body === undefined ? { method } : { method, data: body });

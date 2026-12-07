@@ -1,13 +1,7 @@
 import { expect, test } from "../fixtures";
-import type { Page } from "@playwright/test";
 import { browserApiRequest } from "../helpers/browser-api";
+import { signIn } from "../helpers/session";
 
-async function signIn(page: Page, email: string): Promise<void> {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 test("adds, claims, and removes a platform administrator", async ({ browserWithDiagnostics: browser }) => {
   const admin = await browser.newPage();

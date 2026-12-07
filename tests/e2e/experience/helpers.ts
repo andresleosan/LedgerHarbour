@@ -5,6 +5,7 @@ import { expect } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import type { DiagnosticBrowser } from "../fixtures";
+import { signIn } from "../helpers/session";
 
 export const PHONE = { width: 390, height: 844 };
 export const DESKTOP = { width: 1280, height: 800 };
@@ -15,12 +16,7 @@ export const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsh
 export const firstCompile = { timeout: 90_000 };
 export const BANNED = /debit|credit|journal|nominal/i;
 
-export async function signIn(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
+export { signIn };
 
 export async function api<T>(page: Page, url: string, method: string, data?: unknown): Promise<T> {
   const response = await browserApiRequest(page, url, { method, data });

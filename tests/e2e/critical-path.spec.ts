@@ -2,15 +2,10 @@ import { buildSyntheticTemplate } from "../fixtures/workbook/synthetic-template"
 import { expect, test } from "./fixtures";
 import { createApprovedBusiness } from "./helpers/business";
 import { browserApiRequest } from "./helpers/browser-api";
+import { signIn } from "./helpers/session";
 
 test.describe.configure({ mode: "serial" });
 
-async function signIn(page: import("@playwright/test").Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 test("verifies the local MVP critical path and cross-tenant access block", async ({ browserWithDiagnostics: browser }) => {
   const ownerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });

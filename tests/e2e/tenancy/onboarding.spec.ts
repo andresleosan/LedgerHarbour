@@ -2,15 +2,10 @@ import { expect, test } from "../fixtures";
 import type { Locator } from "@playwright/test";
 import { withPlatformAdmin } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
+import { signIn } from "../helpers/session";
 
 test.describe.configure({ mode: "serial" });
 
-async function signIn(page: import("@playwright/test").Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 async function stubFetchFailure(page: import("@playwright/test").Page, path: string) {
   const install = (path: string) => {

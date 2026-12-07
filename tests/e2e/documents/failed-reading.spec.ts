@@ -3,15 +3,10 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { relayFetches } from "./relay-fetch";
+import { signIn } from "../helpers/session";
 
 test.describe.configure({ mode: "serial" });
 
-async function signIn(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 // The fake OCR provider fails the reading of a file named "fail-reading-…" every time, and of a file
 // named "fail-reading-once-…" only the first time.

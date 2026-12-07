@@ -3,13 +3,8 @@ import { randomUUID } from "node:crypto";
 import { relayFetches } from "../documents/relay-fetch";
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
+import { signIn } from "../helpers/session";
 
-async function signIn(page: import("@playwright/test").Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 test("submits a business request and requires platform approval before operation", async ({ browserWithDiagnostics: browser }) => {
   const attemptId = randomUUID();

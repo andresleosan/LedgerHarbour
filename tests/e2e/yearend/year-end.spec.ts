@@ -1,18 +1,11 @@
-import type { Page } from "@playwright/test";
-
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
 
 // The dev server compiles the pages and routes on first use.
 const firstCompile = { timeout: 180_000 };
 
-async function signIn(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 test("the owner answers the stock question, sees the checklist and cannot approve around an open one", async ({ browser, page }) => {
   const suffix = Date.now().toString(36);

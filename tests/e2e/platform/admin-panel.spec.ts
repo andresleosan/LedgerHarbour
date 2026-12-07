@@ -1,11 +1,6 @@
 import { expect, test } from "../fixtures";
+import { signIn } from "../helpers/session";
 
-async function signIn(page: import("@playwright/test").Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 test("allows only active platform administrators into the global panel", async ({ browserWithDiagnostics: browser }) => {
   const ordinary = await browser.newPage();

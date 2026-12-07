@@ -4,17 +4,12 @@ import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-templa
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the import page and the statement routes on first use.
 const firstCompile = { timeout: 90_000 };
 
-async function signIn(page: Page, email: string) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
-}
 
 async function api<T>(page: Page, url: string, method: string, data: unknown): Promise<T> {
   const response = await browserApiRequest(page, url, { method, data });

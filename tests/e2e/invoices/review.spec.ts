@@ -2,12 +2,10 @@ import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-templa
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
+import { signIn as signInAs } from "../helpers/session";
 
 async function signIn(page: import("@playwright/test").Page) {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill("invoice-review-shell@example.com");
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
+  await signInAs(page, "invoice-review-shell@example.com");
 }
 
 async function stubFetchResponse(page: import("@playwright/test").Page, path: string, status: number, body: unknown) {
