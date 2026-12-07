@@ -1,0 +1,14 @@
+/* Layout only for the statement import page (group C). Tokens only. */
+.focusTarget:focus { outline: none; }
+.categoryField { min-width: 0; display: grid; gap: var(--lh-space-2); }
+.fileRow { display: grid; gap: var(--lh-space-2); justify-items: start; }
+.summary { margin: 0; padding-left: var(--lh-space-5); display: grid; gap: var(--lh-space-1); }
+.moreRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-3); }
+.trayTop { display: grid; gap: var(--lh-space-3); justify-items: start; }
+@media (min-width: 640px) {
+  .categoryField { max-width: 20rem; }
+}
+.catRow { display: grid; gap: var(--lh-space-3); }
+@media (min-width: 640px) {
+  .catRow { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+}
