@@ -141,7 +141,9 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
   }, [invoiceId, businessId]);
 
   // What still blocks approval; re-read after every save. A failed read just shows no list: approving still checks it.
+  const invoiceLoaded = payload !== null;
   useEffect(() => {
+    if (!invoiceLoaded) return;
     let active = true;
     void fetch(`/api/invoices/${invoiceId}/lines`).then(async (response) => {
       if (!response.ok) return;
@@ -149,7 +151,7 @@ export default function InvoiceReviewPage({ params }: { params: Promise<{ busine
       if (active) setReasons(result.reasons ?? []);
     }).catch(() => undefined);
     return () => { active = false; };
-  }, [invoiceId, reasonsVersion]);
+  }, [invoiceId, reasonsVersion, invoiceLoaded]);
 
   const totalPence = penceOf(values.total);
   const leftPence = totalPence === null ? null : lines.reduce((left, line) => left - (penceOf(line.amount) ?? 0), totalPence);

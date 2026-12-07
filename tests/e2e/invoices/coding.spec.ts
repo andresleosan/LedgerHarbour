@@ -109,7 +109,8 @@ test("owner codes invoices from the chart of accounts, gets the supplier's last 
   const secondId = await openPendingReview(page, businessId);
   expect(secondId).not.toBe(firstId);
   await expect(code.locator("option:checked")).toHaveText("Premises");
-  await expect(page.getByText("Suggested from your last invoice from this supplier")).toBeVisible();
+  // Supplier memory (AUT-2) now codes the reading itself, so the page shows a saved code rather than a suggestion.
+  await expect(page.getByText("Suggested from your last invoice from this supplier")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Split between codes" }).click();
   await expect(page.getByLabel("Code 1").locator("option:checked")).toHaveText("Premises");
