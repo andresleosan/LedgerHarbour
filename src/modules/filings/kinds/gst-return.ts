@@ -82,7 +82,7 @@ export const gstReturnBuilder: PackBuilder = {
       payByDate: payPence === null ? null : dueDate,
       payPence,
       financialYearId: null,
-      warnings: [...result.warnings, ...checks.warnings],
+      warnings: [...new Set([...result.warnings, ...checks.warnings])],
       blockers,
       identifiers: ids.mode,
     };
