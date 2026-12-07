@@ -13,7 +13,10 @@
     "notApproved": "Aún sin aprobar.",
     "invalid": "Este año se reabrió. La aprobación anterior y cualquier presentación basada en ella ya no valen.",
     "fingerprint": "Huella de la aprobación",
-    "locked": "Este año está aprobado y bloqueado. Reábrelo para cambiar algo."
+    "locked": "Este año está aprobado y bloqueado. Reábrelo para cambiar algo.",
+    "badgeApproved": "Aprobado",
+    "badgeReopened": "Reabierto",
+    "badgeNot": "Sin aprobar"
   },
   "checks": {
     "title": "Antes de aprobar",
@@ -132,7 +135,6 @@
     "line": "Línea",
     "amount": "Importe",
     "more": "Más",
-    "newTab": "(se abre en una pestaña nueva)",
     "answered": "Respondido. Elige otra vez para cambiarlo."
   },
   "prepayments": {
@@ -235,5 +237,6 @@
     "INSUFFICIENT_CAPABILITY": "No tienes permiso para hacer eso.",
     "customersNotConfirmed": "Las listas se confirmaron, pero no se pudo registrar la parte de clientes. Pulsa el botón otra vez.",
     "default": "No se pudo hacer. Inténtalo de nuevo en un momento."
-  }
+  },
+  "forbiddenTitle": "Sin acceso"
 }

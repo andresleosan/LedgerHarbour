@@ -13,7 +13,10 @@
     "notApproved": "Not approved yet.",
     "invalid": "This year was reopened. The earlier approval and any filing built on it no longer stand.",
     "fingerprint": "Approval fingerprint",
-    "locked": "This year is approved and locked. Reopen it to change anything."
+    "locked": "This year is approved and locked. Reopen it to change anything.",
+    "badgeApproved": "Approved",
+    "badgeReopened": "Reopened",
+    "badgeNot": "Not approved"
   },
   "checks": {
     "title": "Before you approve",
@@ -132,7 +135,6 @@
     "line": "Line",
     "amount": "Amount",
     "more": "More",
-    "newTab": "(opens in a new tab)",
     "answered": "Answered. Choose again to change it."
   },
   "prepayments": {
@@ -235,5 +237,6 @@
     "INSUFFICIENT_CAPABILITY": "You do not have permission to do that.",
     "customersNotConfirmed": "The lists were confirmed, but the customer side could not be recorded. Press the button again.",
     "default": "That could not be done. Try again in a moment."
-  }
+  },
+  "forbiddenTitle": "No access"
 }
