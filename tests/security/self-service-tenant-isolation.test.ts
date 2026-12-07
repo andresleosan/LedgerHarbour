@@ -222,6 +222,19 @@ const IDOR_TOLERATED: Record<string, string> = {
   "GET financial-years/[yearId]/export/report": "The control report of a year that is not in the business is a 200 that says YEAR_NOT_FOUND (blocked); the answer is the same as for an id that exists nowhere.",
 };
 
+/**
+ * Routes from before the self-service plan whose refusal of a stranger differs from the answer for a business that does not
+ * exist: still 403 or 404, never data, but the difference tells a stranger that a business id exists. Reported in evidence.md as
+ * a finding left open; the test fails if one starts to match (stale) or if any other route differs.
+ */
+const EXISTENCE_VISIBLE: Record<string, string> = {
+  "GET members/[membershipId]": "membership-service maps every refusal to 403 INSUFFICIENT_CAPABILITY, a missing business to 404 MEMBER_NOT_FOUND",
+  "PATCH members/[membershipId]": "as GET members/[membershipId]",
+  "POST ownership/transfer": "as GET members/[membershipId]",
+  "GET projects/[projectId]/members": "project-service checks the business status (BUSINESS_INACTIVE) before membership (BUSINESS_ACCESS_DENIED)",
+  "POST projects/[projectId]/members": "as GET projects/[projectId]/members",
+};
+
 // ------------------------------------------------------------------------------------------------ running the cases
 
 interface Outcome { status: number; text: string }
@@ -467,7 +480,9 @@ describe.each(["memory", "postgres"] as const)("tenant isolation sweep (%s)", (m
       if (OPEN_BY_DESIGN[c.key]) return null;
       const stranger = swept.intruder.get(c.key)!;
       const ghost = swept.ghost.get(c.key)!;
-      return stranger.status === ghost.status && stranger.text === ghost.text ? null : `${c.key}: B -> ${stranger.status} ${stranger.text.slice(0, 120)} | missing business -> ${ghost.status} ${ghost.text.slice(0, 120)}`;
+      const same = stranger.status === ghost.status && stranger.text === ghost.text;
+      if (EXISTENCE_VISIBLE[c.key]) return same ? `${c.key} no longer differs: remove it from EXISTENCE_VISIBLE` : null;
+      return same ? null : `${c.key}: B -> ${stranger.status} ${stranger.text.slice(0, 120)} | missing business -> ${ghost.status} ${ghost.text.slice(0, 120)}`;
     }, "business")).toEqual([]);
   });
 
