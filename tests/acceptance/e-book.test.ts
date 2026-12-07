@@ -415,6 +415,23 @@ describe.each(MODES)("book E, an employer with three pay runs (%s)", (mode) => {
     await w.ok("POST", `${w.base}/payroll/runs/${second.id}/void`);
   }, TIMEOUT);
 
+  // KNOWN GAP (NFR-1), reported in evidence.md: the strict form. `it.fails` keeps the gap visible and turns red when it is closed.
+  it.fails("KNOWN GAP: replaying POST payroll/employees creates no second record", async () => {
+    const body = { fullName: "Dina Strict", tin: "TIN-E-1006", socialSecurityNumber: "SSN-E-2006", payBasis: "salary", monthlySalary: "1500.00" };
+    await w.ok("POST", `${w.base}/payroll/employees`, body);
+    const afterFirst = await snap();
+    await w.call("POST", `${w.base}/payroll/employees`, body);
+    expect(await snap(), "the same person, with the same TIN, is still one employee").toEqual(afterFirst);
+  }, TIMEOUT);
+
+  it.fails("KNOWN GAP: replaying POST payroll/runs creates no second record", async () => {
+    const body = { period: "2026-06", runDate: "2026-06-29", lines: [{ employeeId: need().employeeIds.alice }, { employeeId: need().employeeIds.bob }] };
+    await w.ok("POST", `${w.base}/payroll/runs`, body);
+    const afterFirst = await snap();
+    await w.call("POST", `${w.base}/payroll/runs`, body);
+    expect(await snap(), "the same month and people, replayed, is still one run").toEqual(afterFirst);
+  }, TIMEOUT);
+
   it("a pay run for an hourly employee dated before the minimum-wage rule starts is refused in plain words, not guessed", async () => {
     const hourly = await w.ok<EmployeeView>("POST", `${w.base}/payroll/employees`, { fullName: "Hank Hourly", tin: "TIN-E-1005", socialSecurityNumber: "SSN-E-2005", payBasis: "hourly", hourlyRate: "15.00" });
     const answer = await w.call<{ error: { code: string; message: string } }>("POST", `${w.base}/payroll/runs`, { period: "2026-01", runDate: "2026-01-31", lines: [{ employeeId: hourly.id, hours: "100" }] });
