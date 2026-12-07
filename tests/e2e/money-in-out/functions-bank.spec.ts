@@ -78,7 +78,10 @@ for (const viewport of [VIEWPORTS["390"], VIEWPORTS["1280"]] as GateViewport[]) 
       });
       await hideDevIndicator(context);
       const page = await context.newPage();
+      // The first load compiles the page and a dozen routes: say which request is missing instead of timing out on skeletons.
+      const accounts = page.waitForResponse((response) => response.url().includes("/money-accounts") && response.request().method() === "GET", { timeout: 240_000 });
       await page.goto(`/business/${businessId}/bank?locale=en${hash}`, { timeout: 180_000 });
+      expect((await accounts).status()).toBe(200);
       await expect(page.getByRole("heading", { level: 1, name: "Bank and cash" })).toBeVisible(firstCompile);
       await expect(page.locator(".lh-skeleton")).toHaveCount(0, { timeout: 240_000 });
       return { context, page };
