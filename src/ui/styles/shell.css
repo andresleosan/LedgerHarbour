@@ -6,7 +6,7 @@
 
 /* Header */
 .shell-header { display: flex; align-items: center; gap: var(--lh-space-3); min-height: calc(var(--lh-header-h) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(var(--lh-space-4), env(safe-area-inset-right)) 0 max(var(--lh-space-4), env(safe-area-inset-left)); border-bottom: 1px solid var(--lh-border); background: var(--lh-surface); }
-.shell-brand { display: inline-flex; flex: none; align-items: center; color: var(--lh-ink); text-decoration: none; }
+.shell-brand { display: inline-flex; flex: none; align-items: center; min-width: var(--lh-target); min-height: var(--lh-target); color: var(--lh-ink); text-decoration: none; }
 .shell-brand-logo { display: block; width: 60px; height: 40px; object-fit: contain; }
 .shell-business-button { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: var(--lh-space-2); min-width: 0; min-height: var(--lh-target); padding: 0 var(--lh-space-3); border: 1px solid var(--lh-border-control); border-radius: var(--lh-radius-md); background: var(--lh-surface); color: var(--lh-ink); cursor: pointer; font: inherit; font-weight: 600; text-align: start; }
 .shell-business-button:hover { background: var(--lh-surface-sunken); }
