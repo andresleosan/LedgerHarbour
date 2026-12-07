@@ -457,7 +457,7 @@ function createRepository(db: Database, transactionCount: { value: number }): On
     async listAuditEvents(businessId) {
       try {
         const rows = await db.select().from(auditEvents).where(eq(auditEvents.businessId, businessId)).orderBy(asc(auditEvents.createdAt));
-        return rows.map((row) => ({ id: row.id, businessId: id<BusinessId>(row.businessId), actorId: id<UserId>(row.actorId ?? ""), type: row.action, entityId: row.entityId, createdAt: row.createdAt.toISOString() }));
+        return rows.map((row) => ({ id: row.id, businessId: id<BusinessId>(row.businessId), actorId: id<UserId>(row.actorId ?? ""), type: row.action, entityId: row.entityId, metadata: (row.metadata ?? {}) as Record<string, unknown>, createdAt: row.createdAt.toISOString() }));
       } catch (error) {
         return preserveOrMap(error);
       }

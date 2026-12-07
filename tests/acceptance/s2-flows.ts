@@ -9,31 +9,6 @@ import { buildSyntheticTemplate } from "../fixtures/workbook/synthetic-template"
 import { HEADING_ACCOUNTS, XLSX, type OpenBooks } from "./books";
 import type { World } from "./harness";
 
-/**
- * `openBooks(w, "S2")` with one difference: the financial year runs 2026-04-01 to 2027-03-31, not the calendar year. Only one
- * year can be open at a time and the Q4 return is paid in January 2027, so that payment must fall inside the open year.
- * The steps and answers are those of `books.ts`.
- */
-export async function openS2Books(w: World): Promise<OpenBooks> {
-  const year = await w.ok<{ id: string }>("POST", `${w.base}/financial-years`, { startDate: "2026-04-01", endDate: "2027-03-31" });
-  const form = new FormData();
-  form.set("file", new File([new Uint8Array(await buildSyntheticTemplate())], "accounts.xlsx", { type: XLSX }));
-  await w.ok("POST", `${w.base}/template`, undefined, { raw: form });
-  const bank = await w.ok<{ id: string }>("POST", `${w.base}/money-accounts`, { name: "Main bank", kind: "bank", sheetName: "Current Account" });
-  const cash = await w.ok<{ id: string }>("POST", `${w.base}/money-accounts`, { name: "Till cash", kind: "cash", sheetName: "Cash Float" });
-  const listed = await w.ok<Array<{ id: string; displayName: string }>>("GET", `${w.base}/headings`);
-  const headings: Record<string, string> = {};
-  for (const heading of listed) headings[heading.displayName] = heading.id;
-  for (const [name, account] of Object.entries(HEADING_ACCOUNTS)) await w.ok("PUT", `${w.base}/ledger/headings/${headings[name]}`, { accountKey: account });
-  await w.ok("PUT", `${w.base}/profile`, { answers: [
-    { key: "legal_form", value: "sole_trader", effectiveFrom: "2026-01-01" },
-    { key: "gst_registered", value: "true", effectiveFrom: "2026-07-01" },
-    { key: "gst_scheme", value: "invoice", effectiveFrom: "2026-07-01" },
-    { key: "gst_frequency", value: "quarterly", effectiveFrom: "2026-07-01" },
-  ] });
-  return { yearId: year.id, bankAccountId: bank.id, cashAccountId: cash.id, headings };
-}
-
 export type Treatment = "standard" | "zero_rated" | "exempt";
 
 export interface SaleSpec {

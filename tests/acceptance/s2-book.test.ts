@@ -14,10 +14,10 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
 });
 
 import { createWorld, pinDate, type World } from "./harness";
-import { expectRulesSourced, type OpenBooks } from "./books";
+import { expectRulesSourced, openBooks, type OpenBooks } from "./books";
 import {
   allocate, approvePack, approvePurchase, boxOf, buildGstPack, closing, enterPurchase, importStatement, invoiceIdOf, issueCredit, issueSale, markFiled, markPaid,
-  movementId, openItems, openS2Books, processDocument, readPack, reconcilePeriod, reviewPurchase, snapshot, trialBalance, uploadDocument,
+  movementId, openItems, processDocument, readPack, reconcilePeriod, reviewPurchase, snapshot, trialBalance, uploadDocument,
   type ImportedStatement, type PackSummary, type PurchaseSpec, type SaleSpec, type Statement, type StatementLine,
 } from "./s2-flows";
 
@@ -98,6 +98,19 @@ const purchaseTax = (purchase: PurchaseSpec) => purchase.date < REGISTERED_FROM 
 
 const EXPECTED = { q3: expectedBoxes(Q3.from, Q3.to), q4: expectedBoxes(Q4.from, Q4.to) };
 
+/** The self-employment figures of the year, by plain arithmetic on the table: GST is not income or cost, so every figure is net of it. */
+const CLOSING_STOCK = 15_000;
+const YEAR = (() => {
+  const net = (purchase: PurchaseSpec, headings: string[]) => purchase.codings.filter((coding) => headings.includes(coding.heading))
+    .reduce((sum, coding) => sum + coding.grossPence - (purchase.date >= REGISTERED_FROM && coding.treatment === "standard" ? (coding.gstPence ?? inputGst(coding.grossPence)) : 0), 0);
+  const sum = (headings: string[]) => PURCHASES.reduce((total, purchase) => total + net(purchase, headings), 0);
+  const turnover = SALES.reduce((total, sale) => total + sale.lines.reduce((lineTotal, line) => lineTotal + line.netPence, 0) - (sale.credit ? sale.credit.grossPence - inputGst(sale.credit.grossPence) : 0), 0);
+  const purchases = sum(["Stock bought", "Freight in"]);
+  const office = sum(["Phone"]);
+  const premises = sum(["Premises"]);
+  return { turnover, purchases, office, premises, profit: turnover - (purchases - CLOSING_STOCK) - office - premises };
+})();
+
 // ------------------------------------------------------------------ the statements, from the same table
 
 function statementLines(from: string, to: string): StatementLine[] {
@@ -118,7 +131,7 @@ function statementOf(start: string, end: string, openingPence: number): Statemen
   return { start, end, openingPence, lines: statementLines(start, end) };
 }
 const sumOf = (lines: StatementLine[]) => lines.reduce((sum, line) => sum + line.amountPence, 0);
-const STATEMENT_A = statementOf("2026-07-01", "2026-09-30", 0);
+const STATEMENT_A = statementOf("2026-01-01", "2026-09-30", 0);
 const STATEMENT_B = statementOf("2026-10-01", "2026-12-31", sumOf(STATEMENT_A.lines));
 const STATEMENT_C = statementOf("2027-01-01", "2027-01-31", sumOf(STATEMENT_A.lines) + sumOf(STATEMENT_B.lines));
 
@@ -143,6 +156,20 @@ interface Book {
   gstReport: { charged: { pence: number }; reclaimed: { pence: number }; paid: { pence: number }; owed: { pence: number } };
   schemeCheck: Answer<{ allowed: boolean; turnoverPence: number }>;
   replays: Replay[];
+  yearEnd: YearEnd;
+}
+
+/** What the 2026 year-end and the self-employment pack show, read through routes once both returns are filed. */
+interface YearEndCheck { key: string; status: string; detail: string }
+interface YearEnd {
+  /** The screen after both returns were filed, the questions that have a route were answered and both GST periods were locked. */
+  checksBeforeApproval: YearEndCheck[];
+  /** What was still open then, and approved with the owner's note. */
+  openAfterAnswers: string[];
+  screen: { snapshot: { sha256: string; valid: boolean } | null; checks: YearEndCheck[] };
+  answers: Array<{ name: string; status: number }>;
+  pack: { id: string; status: string; figures: Array<{ key: string; value: unknown }>; ruleRows: Array<{ name: string; sourceUrl: string; readOn: string }> };
+  nextYearId: string;
 }
 
 /** Runs an action, looks at the state, runs it again, looks again. `run` answers the status of the call. */
@@ -158,12 +185,12 @@ async function replayOf(w: World, yearIds: string[], action: string, run: () => 
 const serialOf = new Map<string, number>();
 
 /** Imports a statement, settles each line against an open item (or codes the GST payment to the GST account) and returns the movements. */
-async function importAndSettle(w: World, books: OpenBooks, statement: Statement): Promise<{ imported: ImportedStatement; movements: Map<string, string> }> {
+async function importAndSettle(w: World, books: OpenBooks, statement: Statement, yearId = books.yearId): Promise<{ imported: ImportedStatement; movements: Map<string, string> }> {
   const imported = await importStatement(w, books, statement);
   const items = await openItems(w);
   const movements = new Map<string, string>();
   for (const line of statement.lines) {
-    const movement = await movementId(w, books.yearId, line.narrative);
+    const movement = await movementId(w, yearId, line.narrative);
     movements.set(line.narrative, movement);
     if (line.narrative.startsWith("GST return")) {
       await w.ok("PATCH", `${w.base}/statement-imports/tray/${movement}`, { headingId: books.headings["Tax owed"] });
@@ -194,7 +221,7 @@ const must = async <T extends { status: number; text: string }>(label: string, r
 
 async function buildBook(mode: Mode): Promise<Book> {
   const w = await createWorld(mode, "s2");
-  const books = await openS2Books(w);
+  const books = await openBooks(w, "S2");
   const yearIds = [books.yearId];
   const replays: Replay[] = [];
 
@@ -237,8 +264,8 @@ async function buildBook(mode: Mode): Promise<Book> {
     replays.push(await replayOf(w, yearIds, "review of the same figures", async () => (await reviewPurchase(w, books, invoiceId, purchase, tax)).status));
     replays.push(await replayOf(w, yearIds, "approval of a supplier invoice", async () => (await approvePurchase(w, invoiceId)).status));
   }
-  const upToJune = closing(await trialBalance(w, "2026-04-01", "2026-06-30"), "gst_control");
-  const beforePayments = closing(await trialBalance(w, "2026-04-01", "2027-03-31"), "gst_control");
+  const upToJune = closing(await trialBalance(w, "2026-01-01", "2026-06-30"), "gst_control");
+  const beforePayments = closing(await trialBalance(w, "2026-01-01", "2027-03-31"), "gst_control");
 
   // Statement A: customers pay, suppliers are paid.
   const imports: ImportedStatement[] = [];
@@ -254,30 +281,64 @@ async function buildBook(mode: Mode): Promise<Book> {
   const q3View = await gstView(w, Q3.from, Q3.to);
   const schemeCheck = await w.call<{ allowed: boolean; turnoverPence: number }>("GET", `${w.base}/gst/scheme-check?scheme=cash&date=2027-01-01`);
   const q3 = await runQuarter(w, yearIds, replays, Q3, q3View, true);
+  const yearScreen = () => w.ok<{ checks: YearEndCheck[]; snapshot: { sha256: string; valid: boolean } | null }>("GET", `${w.base}/year-end/${books.yearId}`);
 
   // Statement B pays the Q3 return; the Q3 payment is recorded as paid.
   const b = await importAndSettle(w, books, STATEMENT_B);
   imports.push(b.imported);
   await reconcilePeriod(w, b.imported.statementPeriodId);
   q3.paidStatus = (await replayPaid(w, yearIds, replays, q3.built.id, Q3.paidOn, EXPECTED.q3.box8, true)).first;
-  const afterQ3Payment = closing(await trialBalance(w, "2026-04-01", "2027-03-31"), "gst_control");
+  const afterQ3Payment = closing(await trialBalance(w, "2026-01-01", "2027-03-31"), "gst_control");
 
   // The 2026-Q4 return.
   const q4View = await gstView(w, Q4.from, Q4.to);
   const q4 = await runQuarter(w, yearIds, replays, Q4, q4View, false);
 
-  // Statement C pays the Q4 return.
-  const c = await importAndSettle(w, books, STATEMENT_C);
+  // Both returns are filed: the 2026 year closes. The Q4 payment is a January item and belongs to the next year.
+  const yearEnd = await closeYear(w, books, yearScreen);
+  yearIds.push(yearEnd.nextYearId);
+
+  // Statement C pays the Q4 return, in the 2027 year.
+  const c = await importAndSettle(w, books, STATEMENT_C, yearEnd.nextYearId);
   imports.push(c.imported);
   await reconcilePeriod(w, c.imported.statementPeriodId);
   q4.paidStatus = (await replayPaid(w, yearIds, replays, q4.built.id, Q4.paidOn, EXPECTED.q4.box8, false)).first;
 
-  const finalRows = await trialBalance(w, "2026-04-01", "2027-03-31");
+  const finalRows = await trialBalance(w, "2026-01-01", "2027-03-31");
   const gstReport = (await w.ok<{ report: Book["gstReport"] }>("GET", `${w.base}/reports/gst?from=2026-07-01&to=2027-03-31`)).report;
   return {
     w, books, issued, imports, quarters: { q3, q4 }, finalRows, gstReport, schemeCheck, replays,
+    yearEnd,
     gstControl: { upToJune, beforePayments, afterQ3Payment, afterBoth: closing(finalRows, "gst_control") },
   };
+}
+
+/** The questions of the 2026 year that have a route, the owner's approval, the self-employment pack, then the next year opened. */
+async function closeYear(w: World, books: OpenBooks, screen: () => Promise<{ checks: YearEndCheck[]; snapshot: YearEnd["screen"]["snapshot"] }>): Promise<YearEnd> {
+  const yearEnd = (body: Record<string, unknown>) => w.call("POST", `${w.base}/year-end/${books.yearId}`, body);
+  const answers: YearEnd["answers"] = [];
+  const answer = async (name: string, body: Record<string, unknown>) => { answers.push({ name, status: (await must(name, yearEnd(body))).status }); };
+  await answer("year-end stock", { action: "stock", closingPence: CLOSING_STOCK });
+  await answer("year-end confirm unpaid", { action: "confirm_unpaid", note: "Two supplier invoices and two customer invoices are unpaid at the year end." });
+  answers.push({ name: "customers still owing confirmed", status: (await must("customers still owing confirmed", w.call("POST", `${w.base}/sales/unpaid-confirmation`, { from: "2026-01-01", to: "2026-12-31" }))).status });
+  // Recording a return as filed does not lock its period, and a GST period that ends on the year's last day cannot be locked before the
+  // year is approved (approval refuses a locked last day). So `gst_periods_filed` is still open here and is approved with the owner's note;
+  // approving locks the year, after which the check is done. See finding 11 of the evidence.
+  const checksBeforeApproval = (await screen()).checks;
+  // A check no route can answer is approved with the owner's note, as the year-end rules allow; the test reports which.
+  const openAfterAnswers = checksBeforeApproval.filter((check) => check.status === "open").map((check) => check.key);
+  await answer("year approve", { action: "approve", notes: Object.fromEntries(openAfterAnswers.map((key) => [key, "Confirmed by the owner when approving the year."])) });
+  const after = await screen();
+
+  const built = await must("self-employment pack build", w.call<{ pack: { id: string } }>("POST", `${w.base}/filings/packs`, { kind: "self_employment", periodKey: "2026" }));
+  const packId = built.body.pack.id;
+  await must("self-employment pack approve", w.call("POST", `${w.base}/filings/packs/${packId}/approve`, {}));
+  const pack = (await w.ok<{ pack: YearEnd["pack"] }>("GET", `${w.base}/filings/packs/${packId}`)).pack;
+
+  // The 2026 year is closed and the 2027 year opened, so the January items have a year to go in.
+  await w.ok("PATCH", `${w.base}/financial-years/${books.yearId}`, { status: "closed" });
+  const next = await w.ok<{ id: string }>("POST", `${w.base}/financial-years`, { startDate: "2027-01-01", endDate: "2027-12-31" });
+  return { checksBeforeApproval, openAfterAnswers, screen: after, answers, pack, nextYearId: next.id };
 }
 
 async function runQuarter(w: World, yearIds: string[], replays: Replay[], quarter: typeof Q3, view: Answer<GstView>, withReplays: boolean): Promise<Quarter> {
@@ -431,6 +492,38 @@ describe.each(["memory", "postgres"] as const)("S2 book (%s)", (mode) => {
     }
   }, 120_000);
 
+  it("the 2026 year closes once both returns are filed: every check is answered, gst_periods_filed is done, the snapshot is valid", () => {
+    const { yearEnd } = book;
+    expect(yearEnd.answers.map((answer) => answer.name)).toEqual(["year-end stock", "year-end confirm unpaid", "customers still owing confirmed", "year approve"]);
+    expect(yearEnd.answers.filter((answer) => answer.status >= 300)).toEqual([]);
+    // The only check no route can answer before approval is the GST one, approved with the owner's note (finding 11 of the evidence).
+    expect(yearEnd.openAfterAnswers).toEqual(["gst_periods_filed"]);
+    expect(yearEnd.screen.checks.filter((check) => check.status === "open")).toEqual([]);
+    const filed = yearEnd.screen.checks.find((check) => check.key === "gst_periods_filed")!;
+    expect(filed.status).toBe("done");
+    expect(filed.detail).toBe("Every GST return in this range is filed.");
+    expect(yearEnd.screen.snapshot?.valid).toBe(true);
+    expect(yearEnd.pack.status).toBe("approved");
+    expect(yearEnd.pack.figures.find((figure) => figure.key === "year_snapshot")!.value, "the pack rests on the approved year").toBe(yearEnd.screen.snapshot?.sha256);
+  });
+
+  it("the self-employment pack shows the figures worked out from the table of invoices alone", () => {
+    const figure = (key: string) => book.yearEnd.pack.figures.find((candidate) => candidate.key === key)?.value;
+    const boxes: Record<string, number> = {
+      box1: YEAR.turnover, box2: 0, box3: YEAR.purchases, box4: CLOSING_STOCK, box5: YEAR.purchases - CLOSING_STOCK,
+      box15: YEAR.office, box16: YEAR.premises, box23: YEAR.office + YEAR.premises,
+      box24: YEAR.profit, box25: 0, box26: YEAR.profit, box27: 0, box28: YEAR.profit, box29: 0, box30: YEAR.profit,
+    };
+    for (const [key, pence] of Object.entries(boxes)) expect(figure(key), key).toBe(pence);
+    for (const key of ["box6", "box7", "box8", "box9", "box10", "box11", "box12", "box13", "box14", "box17", "box18", "box19", "box20", "box21", "box22"]) expect(figure(key), key).toBe(0);
+    expect(figure("workings_adjustments"), "the year-end bridge reaches the same taxable profit").toBe(0);
+    expect(figure("workings_bridge_taxable")).toBe(YEAR.profit);
+  });
+
+  it("the self-employment pack lists its rule rows, each with a source and the date it was read (NFR-5)", () => {
+    expectRulesSourced(book.yearEnd.pack.ruleRows as never, ["contributions.class2_deductible_share", "tax.capital_allowance_rate"]);
+  });
+
   const REPLAYS = [
     "upload of the same document bytes", "reading (OCR process) of a document", "review of the same figures", "approval of a supplier invoice",
     "statement import of the same file", "allocation of a statement line to an invoice", "reconciliation of a statement period",
@@ -457,7 +550,7 @@ describe.each(["memory", "postgres"] as const)("S2 create routes replayed (%s)",
   beforeAll(async () => {
     restore = pinDate(TODAY);
     w = await createWorld(mode, "s2-create");
-    books = await openS2Books(w);
+    books = await openBooks(w, "S2");
     await w.ok("PUT", `${w.base}/profile`, { identifiers: { gstNumber: GST_NUMBER, tin: TIN } });
   }, 300_000);
   afterAll(async () => { await w?.close(); restore?.(); });
