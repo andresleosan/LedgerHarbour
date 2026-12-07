@@ -1,9 +1,13 @@
 import type { Page } from "@playwright/test";
 
-import { messages } from "../../../src/i18n/config";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { expect, test } from "../fixtures";
 import { expectToast } from "../helpers/ui-gates";
 import { openAllDisclosures, openOwner, seedHome, VIEWPORT, type HomeWorld } from "./home-world";
+
+const profileEn = JSON.parse(readFileSync(join(process.cwd(), "src/i18n/messages/en/profile.json"), "utf8")) as { status: Record<string, string>; page: { fields: Record<string, string>; identifierLabels: Record<string, string> } };
 
 test.describe.configure({ mode: "serial" });
 
@@ -311,7 +315,7 @@ test.describe("calendar", () => {
     await expect(page.locator("#main")).toContainText("Not tax advice.");
     // The status select holds exactly the six statuses.
     await row.getByText("Update status").click();
-    const statuses = Object.values(messages.en.profile.status);
+    const statuses = Object.values(profileEn.status);
     await expect(row.getByLabel("Status").locator("option")).toHaveText(statuses);
     // A refused change is told in words, in the row.
     await page.route(/\/obligations$/, (route) => route.request().method() === "PATCH" ? route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ error: { code: "INVALID_TRANSITION" } }) }) : route.continue());
@@ -355,7 +359,7 @@ test.describe("calendar", () => {
 });
 
 test.describe("profile", () => {
-  const label = (key: string) => (messages.en.profile.page.fields as Record<string, string>)[key];
+  const label = (key: string) => (profileEn.page.fields as Record<string, string>)[key];
   const puts = (page: Page) => { const seen: Array<{ body: any }> = []; page.on("request", (request) => { if (request.method() === "PUT" && /\/profile$/.test(request.url())) seen.push({ body: JSON.parse(request.postData() ?? "{}") }); }); return seen; };
   const save = (page: Page) => page.getByRole("button", { name: "Save answers" });
 
@@ -475,7 +479,7 @@ test.describe("profile", () => {
     await page.getByLabel(label("legal_form"), { exact: true }).selectOption({ label: "Company" });
     await openAllDisclosures(page);
     await expect(page.getByLabel(label("retail_turnover_pence"), { exact: true })).toHaveCount(1);
-    const fields = messages.en.profile.page.fields as Record<string, string>;
+    const fields = profileEn.page.fields as Record<string, string>;
     for (const [key, text] of Object.entries(fields)) {
       if (key === "yearEnd" || key === "takings_methods") continue;
       await expect(page.getByLabel(text, { exact: true }), key).toHaveCount(1);
@@ -483,7 +487,7 @@ test.describe("profile", () => {
     await expect(page.getByRole("group", { name: fields.yearEnd })).toHaveCount(1);
     await expect(page.getByRole("group", { name: fields.takings_methods })).toBeVisible();
     for (const text of ["Bank transfer", "Card machine", "Cash", "Online payments"]) await expect(page.getByRole("checkbox", { name: text })).toBeVisible();
-    for (const text of Object.values(messages.en.profile.page.identifierLabels)) await expect(page.getByLabel(text, { exact: true })).toHaveCount(1);
+    for (const text of Object.values(profileEn.page.identifierLabels)) await expect(page.getByLabel(text, { exact: true })).toHaveCount(1);
     const sent = puts(page);
     await page.getByLabel(label("retail_turnover_pence"), { exact: true }).fill("250000");
     await save(page).click();
