@@ -129,8 +129,8 @@ for (const viewport of VIEWPORTS) {
       await add.getByLabel("Category", { exact: true }).selectOption({ label: "Sales" });
       await add.getByLabel(/^Description/).fill("Card takings F");
       await add.getByRole("button", { name: "Save movement" }).click();
+      await expect(row("Card takings F")).toHaveCount(1, firstCompile);
       await expectToast(page, "Movement saved.");
-      await expect(row("Card takings F")).toHaveCount(1);
       await expect(list.getByRole("listitem").first()).toContainText("Card takings F");
       await expect(list.getByRole("listitem").first()).toContainText("+£120.00 in");
       await expect.poll(async () => pence((await barclays())[1])).toBe(before + 12000);
@@ -141,8 +141,9 @@ for (const viewport of VIEWPORTS) {
       await add.getByLabel("Amount (£)").fill("30");
       await add.getByLabel("Category", { exact: true }).selectOption({ label: "Loans" });
       await add.getByRole("button", { name: "Save transfer" }).click();
+      // The first write to a route waits for the dev server to compile it, so the state is awaited before the toast.
+      await expect(row("Transfer")).toHaveCount(2, firstCompile);
       await expectToast(page, "Transfer saved.");
-      await expect(row("Transfer")).toHaveCount(2);
       await context.close();
     });
 
@@ -158,8 +159,8 @@ for (const viewport of VIEWPORTS) {
       await expect(row.locator("form :focus")).toHaveCount(1);
       await row.getByLabel("Amount (£)").fill("75");
       await row.getByRole("button", { name: "Save changes" }).click();
+      await expect(row).toContainText("+£75.00 in", firstCompile);
       await expectToast(page, "Changes saved.");
-      await expect(row).toContainText("+£75.00 in");
       await expect(row.getByRole("button", { name: /^Edit/ })).toBeFocused();
       // Cancel returns to the same button.
       await row.getByRole("button", { name: /^Edit/ }).click();
@@ -184,8 +185,8 @@ for (const viewport of VIEWPORTS) {
       await expect(row).toHaveCount(1);
       await row.getByRole("button", { name: /^Delete/ }).click();
       await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(row).toHaveCount(0, firstCompile);
       await expectToast(page, "Movement deleted.");
-      await expect(row).toHaveCount(0);
       await context.close();
     });
 
@@ -284,16 +285,16 @@ for (const viewport of VIEWPORTS) {
       const fee = rows.filter({ hasText: "Bank fee" });
       await fee.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
       await fee.getByRole("button", { name: /^Save/ }).click();
+      await expect(rows).toHaveCount(3, firstCompile);
       await expectToast(page, "Category saved.");
-      await expect(rows).toHaveCount(3);
       // The keyboard lands on a category select of the row now at that place, or on the tray heading.
       await expect.poll(() => page.evaluate(() => document.activeElement?.tagName === "SELECT" || document.activeElement?.id === "statement-tray-title")).toBe(true);
 
       // "Coffee Co" is suggested because it was categorised by hand before.
       await expect(rows.filter({ hasText: "Coffee Co" })).toContainText("Suggested");
       await tray.getByRole("button", { name: "Save all suggested" }).click();
+      await expect(rows.filter({ hasText: "Coffee Co" })).toHaveCount(0, firstCompile);
       await expectToast(page, "1 categories saved.");
-      await expect(rows.filter({ hasText: "Coffee Co" })).toHaveCount(0);
 
       const dialog = page.getByRole("dialog");
       await rows.filter({ hasText: "Card takings" }).getByRole("button", { name: /^Delete/ }).click();
@@ -303,8 +304,8 @@ for (const viewport of VIEWPORTS) {
       await expect(rows.filter({ hasText: "Card takings" })).toHaveCount(1);
       await rows.filter({ hasText: "Card takings" }).getByRole("button", { name: /^Delete/ }).click();
       await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+      await expect(rows.filter({ hasText: "Card takings" })).toHaveCount(0, firstCompile);
       await expectToast(page, "Statement line deleted.");
-      await expect(rows.filter({ hasText: "Card takings" })).toHaveCount(0);
       await context.close();
     });
 

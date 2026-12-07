@@ -71,7 +71,9 @@ test("owner records income, drawings, bank charges and transfers without an invo
   const base = `/api/businesses/${businessId}`;
 
   await page.goto(`/business/${businessId}/invoices?locale=en`);
-  await page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Movements", exact: true }).click();
+  // On a phone Movements is in the More sheet.
+  await page.getByRole("button", { name: "More" }).click();
+  await page.locator('[data-nav-key="movements"]:visible').first().click();
   await expect(page).toHaveURL(`/business/${businessId}/movements?locale=en`, firstCompile);
   await expect(page.getByRole("heading", { level: 1, name: "Movements" })).toBeVisible();
   await expect(page.getByText("open a financial year and add at least one bank or cash account")).toBeVisible(firstCompile);
@@ -107,8 +109,8 @@ test("owner records income, drawings, bank charges and transfers without an invo
   expect(await add.getByLabel("Category", { exact: true }).locator("optgroup").evaluateAll((groups) => groups.map((group) => group.getAttribute("label")))).toEqual(["Income", "Cost of sales", "Expenses", "Assets", "Liabilities", "Equity"]);
   await expect(add.getByLabel("Category", { exact: true })).toHaveValue("");
   await addMovement(add, "Money came in", { account: "Barclays", amount: "120", category: "Sales", narrative: "Card takings" });
-  await expectToast(page, "Movement saved.");
   await expect(row("Card takings")).toHaveCount(1, firstCompile);
+  await expectToast(page, "Movement saved.");
   await expect(row("Card takings")).toContainText("+£120.00 in");
   await expect(row("Card takings")).toContainText("Barclays · Sales");
   await expect(row("Card takings")).toContainText("Manual");
@@ -132,9 +134,9 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await expect(add).toContainText("Both sides of a transfer carry the same category");
   await expect(add.getByLabel("Category", { exact: true })).toHaveValue("");
   await addMovement(add, "I moved money between my accounts", { from: "Barclays", to: "Petty cash", amount: "200", category: "Loans" });
-  await expectToast(page, "Transfer saved.");
   const legs = row("Transfer");
-  await expect(legs).toHaveCount(2);
+  await expect(legs).toHaveCount(2, firstCompile);
+  await expectToast(page, "Transfer saved.");
   await expect(legs.filter({ hasText: "-£200.00 out" })).toContainText("Barclays · Loans");
   await expect(legs.filter({ hasText: "+£200.00 in" })).toContainText("Petty cash · Loans");
   await expect.poll(balance(page, "Barclays")).toEqual(["£1,000.00", "£120.00", "£207.50", "£912.50"]);
@@ -157,8 +159,8 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await expect(editing.getByLabel("Amount (£)")).toHaveValue("200.00");
   await editing.getByLabel("Amount (£)").fill("250");
   await editing.getByRole("button", { name: "Save changes" }).click();
+  await expect(legs.filter({ hasText: "-£250.00 out" })).toHaveCount(1, firstCompile);
   await expectToast(page, "Changes saved.");
-  await expect(legs.filter({ hasText: "-£250.00 out" })).toHaveCount(1);
   await expect(legs.filter({ hasText: "+£250.00 in" })).toHaveCount(1);
   await expect(legs.filter({ hasText: "+£250.00 in" }).getByRole("button", { name: "Edit" })).toBeFocused();
   await expect.poll(balance(page, "Petty cash")).toEqual(["£0.00", "£250.00", "£45.00", "£205.00"]);
@@ -173,14 +175,14 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await expect(row("Monthly fee")).toHaveCount(1);
   await row("Monthly fee").getByRole("button", { name: "Delete" }).click();
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(row("Monthly fee")).toHaveCount(0, firstCompile);
   await expectToast(page, "Movement deleted.");
-  await expect(row("Monthly fee")).toHaveCount(0);
   await legs.first().getByRole("button", { name: "Delete" }).click();
   await expect(dialog).toContainText("Delete this transfer?");
   await expect(dialog).toContainText("Both sides are removed.");
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(legs).toHaveCount(0, firstCompile);
   await expectToast(page, "Transfer deleted.");
-  await expect(legs).toHaveCount(0);
 
   await page.reload();
   await expect(row("Card takings")).toContainText("+£120.00 in", firstCompile);
@@ -229,7 +231,7 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await anadir.getByLabel("Importe (£)").fill("5");
   await anadir.getByLabel("Categoría", { exact: true }).selectOption({ label: "Loans" });
   await anadir.getByRole("button", { name: "Guardar traspaso" }).click();
+  await expect(lista.locator("strong", { hasText: /^Traspaso$/ })).toHaveCount(2, firstCompile);
   await expectToast(page, "Traspaso guardado.");
-  await expect(lista.locator("strong", { hasText: /^Traspaso$/ })).toHaveCount(2);
   await expectNoHorizontalOverflow(page);
 });

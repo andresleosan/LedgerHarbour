@@ -96,8 +96,8 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   expect(await coffee.getByLabel("Category", { exact: true }).locator("optgroup").evaluateAll((groups) => groups.length)).toBeGreaterThan(1);
   await coffee.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
   await coffee.getByRole("button", { name: /^Save/ }).click();
-  await expectToast(page, "Category saved.");
   await expect(trayRows).toHaveCount(3, firstCompile);
+  await expectToast(page, "Category saved.");
   await expect(trayRows.filter({ hasText: "Coffee Co" })).toHaveCount(0);
 
   // The same file again imports nothing.
