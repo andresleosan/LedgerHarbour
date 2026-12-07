@@ -81,7 +81,6 @@ export default function PlatformAdminPanel({ summary, locale, section = "all", i
   const router = useRouter();
   const toast = useToast();
   const copy = messages[locale].platform;
-  const onSection = section !== "all";
   const startWith = (allowed: readonly string[]) => (allowed.includes(initialStatus) ? initialStatus : "all");
 
   const [filters, setFilters] = useState({
