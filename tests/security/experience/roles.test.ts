@@ -33,7 +33,8 @@ const identity = (name: string): AuthIdentity => ({ providerUserId: `${name}-${r
 const signedInAs = (who: AuthIdentity | null) => vi.mocked(getCurrentIdentity).mockResolvedValue(who);
 const json = (body: unknown, method = "POST") => new Request("http://localhost/api", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const get = (query = "") => new Request(`http://localhost/api${query}`);
-const params = (businessId: string, extra: Record<string, string> = {}) => ({ params: Promise.resolve({ businessId, ...extra }) });
+/** The route context; the handlers are typed per route, so it is passed as `never`. */
+const params = (businessId: string, extra: Record<string, string> = {}): never => ({ params: Promise.resolve({ businessId, ...extra }) }) as never;
 const status = async (response: Response | Promise<Response>) => (await response).status;
 
 const people: Record<string, AuthIdentity> = {};
