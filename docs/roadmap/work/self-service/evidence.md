@@ -42,12 +42,12 @@ Every book runs in memory and in PostgreSQL (PGlite), through the real route han
 | Commit | Defect |
 | --- | --- |
 | `19728ec` | Product fix decided before: a new business showed two overdue Class 2 contributions on day one. The owner-facing listing leaves out deadlines due before the activation day or before the first financial year, unless something was recorded against them. |
-| `39ab03d` | PostgreSQL: `bank/open-items` dropped the ITIS and contributions items (sources read at once). Now read one after another. |
-| `78758b7` | `year-end` action `own_use` answered 500 (undefined body); in PostgreSQL two OCR jobs in one millisecond shared an id and the second was refused as a conflict. |
-| `4aee169` | `confirmUnpaidSuppliers` had no caller: a year with an unpaid supplier invoice could not close without an owner note. The year-end confirm now answers it, once per range. |
-| `be401bb` | PostgreSQL: every GST route answered 404, because the service read the in-memory tenancy repository. |
-| `fa53fea` | A payment to Revenue Jersey coded to the GST account was counted as input GST in the next return (a refund shown where GST was payable). |
-| `9b51b78` | GST pack warnings were listed twice. |
+| `7db7cb0` | PostgreSQL: `bank/open-items` dropped the ITIS and contributions items (sources read at once). Now read one after another. |
+| `aa3f527` | `year-end` action `own_use` answered 500 (undefined body); in PostgreSQL two OCR jobs in one millisecond shared an id and the second was refused as a conflict. |
+| `064984d` | `confirmUnpaidSuppliers` had no caller: a year with an unpaid supplier invoice could not close without an owner note. The year-end confirm now answers it, once per range. |
+| `84d54ac` | PostgreSQL: every GST route answered 404, because the service read the in-memory tenancy repository. |
+| `2f5dcad` | A payment to Revenue Jersey coded to the GST account was counted as input GST in the next return (a refund shown where GST was payable). |
+| `6082588` | GST pack warnings were listed twice. |
 
 ## Left failing, unproven or open, plainly
 
@@ -57,7 +57,7 @@ Every book runs in memory and in PostgreSQL (PGlite), through the real route han
 4. **Data location (SEC-4) cannot be confirmed.** `.env.example` sets `GOOGLE_CLOUD_LOCATION=us` for the optional Document AI reader, which is outside the allowed area; the shipped reader is local Tesseract. The regions of the database, document storage, hosting, sign-in and backups are not in the code: to confirm by operator. See `data-location.md`.
 5. **Five routes from before this plan still tell a stranger that a business id exists** (403 for a business that is there, 404 or a different code for one that is not): `GET` and `PATCH members/[membershipId]`, `POST ownership/transfer`, `GET` and `POST projects/[projectId]/members`. Never data, always 403 or 404. Named in `EXISTENCE_VISIBLE` in the sweep. Record routes (`documents/[id]`, `invoices/[id]`) answer a foreign id 403 and an unknown id 404, pinned by older tests.
 6. **`POST join-requests` is open by design** to any signed-in person (201 for a real business, 400 for an unknown one). A product decision.
-7. **Test-environment load order.** Under the `vi.mock` of the persistence factory, importing the route modules and the registry lazily in the middle of a PostgreSQL run once gave 404 on a GST route and empty open items; importing them first avoids it. The cause was not found. The GST 404 had a real cause (fixed in `be401bb`); whether the open-items effect has one is unproven.
+7. **Test-environment load order.** Under the `vi.mock` of the persistence factory, importing the route modules and the registry lazily in the middle of a PostgreSQL run once gave 404 on a GST route and empty open items; importing them first avoids it. The cause was not found. The GST 404 had a real cause (fixed in `84d54ac`); whether the open-items effect has one is unproven.
 8. **Year approval does not close the money year**: a following year can only be created after `PATCH financial-years/[yearId]` closes the open one. Treated as design.
 9. **No route for the read-only opening position**; carrying a year forward needs no action because the ledger is continuous.
 10. The self-employment pack in S1 uses no capital assets and no Class 2 input, so no statutory rate is in the test's own arithmetic; capital allowances and Class 2 are covered by the Task 7 and Task 10 tests, not by these books.
