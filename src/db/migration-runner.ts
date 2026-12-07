@@ -55,7 +55,7 @@ const INVOICE_CODINGS_ROLLBACK_FILE = new URL("./migrations/rollback/0011_invoic
 const INVOICE_PAYMENTS_ROLLBACK_FILE = new URL("./migrations/rollback/0012_invoice_payments_down.sql", import.meta.url);
 
 /**
- * A migration after 0012 described as data: the apply, rollback and check functions of 0013 to 0022 share one
+ * A migration after 0012 described as data: the apply, rollback and check functions of 0013 to 0023 share one
  * implementation. `requiredTableCount` of a check is the number of its tables, added columns and enum values found.
  */
 type MigrationStep = {
@@ -194,6 +194,16 @@ const ROLES_STEP: MigrationStep = {
   enumValues: { type: "membership_role", values: ["accountant", "viewer"] },
   noRollback: true,
 };
+const MEMBER_INVITATIONS_STEP: MigrationStep = {
+  version: "0023_member_invitations",
+  label: "member invitations",
+  previousVersion: ROLES_STEP.version,
+  previousLabel: "Roles",
+  file: migrationFile("0023_member_invitations"),
+  rollbackFile: migrationRollbackFile("0023_member_invitations"),
+  tables: ["member_invitations"],
+  columns: [],
+};
 
 function stepObjectTotal(step: MigrationStep): number {
   return step.tables.length + step.columns.length + (step.enumValues?.values.length ?? 0);
@@ -255,6 +265,7 @@ export type MigrationSequence<T> = {
   payroll: T;
   filings: T;
   roles: T;
+  memberInvitations: T;
 };
 
 export function assertRequiredMigrations(
@@ -280,6 +291,7 @@ export function assertRequiredMigrations(
   payroll?: MigrationCheck,
   filings?: MigrationCheck,
   roles?: MigrationCheck,
+  memberInvitations?: MigrationCheck,
 ): void {
   if (
     initial.version !== MIGRATION_VERSION
@@ -340,6 +352,7 @@ export function assertRequiredMigrations(
     [payroll, PAYROLL_STEP],
     [filings, FILINGS_STEP],
     [roles, ROLES_STEP],
+    [memberInvitations, MEMBER_INVITATIONS_STEP],
   ];
   for (const [check, step] of laterChecks) {
     if (check && (!check.applied || check.version !== step.version || check.requiredTableCount !== stepObjectTotal(step))) {
@@ -1417,6 +1430,10 @@ export const applyRolesMigration = (config: MigrationConfig, clientFactory: Migr
 export const rollbackRolesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(ROLES_STEP, config, clientFactory);
 export const checkRolesMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(ROLES_STEP, config, clientFactory);
 
+export const applyMemberInvitationsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(MEMBER_INVITATIONS_STEP, config, clientFactory);
+export const rollbackMemberInvitationsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(MEMBER_INVITATIONS_STEP, config, clientFactory);
+export const checkMemberInvitationsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(MEMBER_INVITATIONS_STEP, config, clientFactory);
+
 export async function applyAllMigrations(
   config: MigrationConfig,
   clientFactory: MigrationClientFactory = connect,
@@ -1443,9 +1460,10 @@ export async function applyAllMigrations(
   const payroll = await applyPayrollMigration(config, clientFactory);
   const filings = await applyFilingsMigration(config, clientFactory);
   const roles = await applyRolesMigration(config, clientFactory);
+  const memberInvitations = await applyMemberInvitationsMigration(config, clientFactory);
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations,
   };
 }
 
@@ -1475,12 +1493,13 @@ export async function checkAllMigrations(
   const payroll = await checkPayrollMigration(config, clientFactory);
   const filings = await checkFilingsMigration(config, clientFactory);
   const roles = await checkRolesMigration(config, clientFactory);
+  const memberInvitations = await checkMemberInvitationsMigration(config, clientFactory);
   assertRequiredMigrations(
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations,
   );
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations,
   };
 }

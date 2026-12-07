@@ -1,0 +1,88 @@
+import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-service";
+import type { HeadingGroup, HeadingRepository } from "../accounting/heading-service";
+import { linesToCode } from "../bank/checks";
+import { movementsInRange, penceOf, type BankData } from "../bank/context";
+import { suggestForMovement } from "../bank/suggestions";
+import type { OpenItem, OpenItemSource } from "../registry/contract";
+import type { BusinessId } from "../tenancy/types";
+
+/** One thing the owner can answer with a tap: a category, or an unpaid item the line pays. */
+export type QuestionAnswer =
+  | { kind: "heading"; label: string; headingId: string }
+  | { kind: "item"; label: string; source: string; itemId: string };
+
+export interface StatementQuestion {
+  movementId: string;
+  date: string;
+  direction: "in" | "out";
+  /** Always positive. */
+  amountPence: number;
+  /** What the bank printed for the line; empty when it printed nothing. */
+  narrative: string;
+  answers: QuestionAnswer[];
+}
+
+export interface QuestionDependencies {
+  data: BankData;
+  headings: HeadingRepository;
+  sources(): Promise<readonly OpenItemSource[]> | readonly OpenItemSource[];
+}
+
+const MAX_ANSWERS = 4;
+const OUT_GROUPS: readonly HeadingGroup[] = ["expenses", "cost_of_sales"];
+const IN_GROUPS: readonly HeadingGroup[] = ["income"];
+const WHOLE_HISTORY = { from: "0000-01-01", to: "9999-12-31" };
+
+/**
+ * EXP-2: the statement lines still waiting for a category, each with the likeliest answers.
+ * The answers come from the bank's own suggestions, then from the categories the owner used most; nothing is applied.
+ */
+export async function statementQuestions(businessId: BusinessId, deps: QuestionDependencies, limit: number): Promise<{ questions: StatementQuestion[]; total: number }> {
+  const waiting = (await linesToCode(deps.data, businessId, WHOLE_HISTORY)).sort((left, right) => right.movementDate.localeCompare(left.movementDate) || left.id.localeCompare(right.id));
+  const headings = new Map((await deps.headings.listByBusinessId(businessId)).map((heading) => [heading.id, heading]));
+  const sources = await deps.sources();
+  const itemsBySource = new Map<string, OpenItem[]>();
+  const itemOf = async (source: string, itemId: string): Promise<OpenItem | undefined> => {
+    if (!itemsBySource.has(source)) itemsBySource.set(source, (await sources.find((candidate) => candidate.source === source)?.list(businessId)) ?? []);
+    return itemsBySource.get(source)!.find((item) => item.id === itemId);
+  };
+
+  const used = new Map<string, number>();
+  for (const movement of await movementsInRange(deps.data, businessId, WHOLE_HISTORY)) {
+    if (movement.headingId !== null) used.set(movement.headingId, (used.get(movement.headingId) ?? 0) + 1);
+  }
+  const mostUsed = [...used].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0])).map(([id]) => headings.get(id)).filter((heading) => heading !== undefined);
+
+  const questions: StatementQuestion[] = [];
+  for (const movement of waiting.slice(0, limit)) {
+    const pence = penceOf(movement);
+    const direction = pence < 0 ? "out" : "in";
+    const answers: QuestionAnswer[] = [];
+    const taken = new Set<string>();
+    const addHeading = (headingId: string) => {
+      const heading = headings.get(headingId);
+      if (!heading || !heading.isActive || heading.blockedReason !== null || taken.has(headingId) || answers.length >= MAX_ANSWERS) return;
+      taken.add(headingId);
+      answers.push({ kind: "heading", label: heading.displayName, headingId });
+    };
+    for (const suggestion of await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, sources: () => sources })) {
+      if (suggestion.type === "match" && suggestion.source && suggestion.itemId && answers.length < MAX_ANSWERS) {
+        const item = await itemOf(suggestion.source, suggestion.itemId);
+        answers.push({ kind: "item", source: suggestion.source, itemId: suggestion.itemId, label: item ? [item.contactName, item.reference].filter(Boolean).join(": ") : suggestion.reason });
+      } else if (suggestion.headingId) addHeading(suggestion.headingId);
+    }
+    const groups = direction === "out" ? OUT_GROUPS : IN_GROUPS;
+    for (const heading of mostUsed) if (groups.includes(heading.group)) addHeading(heading.id);
+    questions.push({
+      movementId: movement.id,
+      date: movement.movementDate,
+      direction,
+      amountPence: Math.abs(pence),
+      narrative: movement.narrative === STATEMENT_DEFAULT_NARRATIVE ? "" : movement.narrative,
+      answers,
+    });
+  }
+  return { questions, total: waiting.length };
+}
+
+export { questionSentence } from "./sentence";

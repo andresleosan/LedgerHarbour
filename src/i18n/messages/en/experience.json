@@ -1,1 +1,283 @@
-{}
+{
+  "nav": {
+    "inbox": "Inbox",
+    "monthly": "Monthly check",
+    "activity": "Activity"
+  },
+  "common": {
+    "loading": "Loading...",
+    "loadError": "This could not be loaded. Try again in a moment.",
+    "forbidden": "You do not have access to this.",
+    "retry": "Try again",
+    "estimate": "Estimate",
+    "source": "Official page",
+    "back": "Back to the overview"
+  },
+  "inbox": {
+    "title": "Inbox",
+    "intro": "Everything that needs you, most urgent first. Each line says what is asked, why, and what happens if you leave it.",
+    "empty": "Nothing needs you right now.",
+    "emptyHint": "New items appear here when a document has been read, a bank line needs a category or a deadline gets close.",
+    "why": "Why we ask",
+    "ifSkipped": "If you leave it",
+    "due": "Due {date}",
+    "open": "Open",
+    "unavailable": "{count} source of items could not be loaded, so some items may be missing. Try again in a moment.",
+    "unavailableMany": "{count} sources of items could not be loaded, so some items may be missing. Try again in a moment.",
+    "urgency": {
+      "3": "Most urgent",
+      "2": "Soon",
+      "1": "When you can"
+    },
+    "questionsTitle": "Questions about your bank lines",
+    "questionsIntro": "Tap the answer that fits. Nothing is saved until you tap.",
+    "more": "{count} more bank lines are waiting.",
+    "seeAll": "See all bank lines",
+    "somethingElse": "Something else",
+    "noSuggestion": "We have no suggestion for this line.",
+    "on": "On {date}",
+    "saved": "Saved. Thank you.",
+    "saveError": "That could not be saved. Try again."
+  },
+  "question": {
+    "out": "What was this {amount} to {who} for?",
+    "in": "What was this {amount} from {who} for?",
+    "outUnnamed": "What was this {amount} payment for?",
+    "inUnnamed": "What was this {amount} you received for?"
+  },
+  "stops": {
+    "title": "Where the app stops",
+    "intro": "Some questions need a person who knows your whole situation. The app does not answer these. It shows the official guidance and lets you pass your books to someone who can.",
+    "topics": {
+      "pay_and_dividends": {
+        "title": "How to split what you take out between pay and dividends",
+        "body": "The choice depends on your whole situation, so the app does not suggest one."
+      },
+      "taxable_item": {
+        "title": "Whether an unusual item is taxable or can be deducted",
+        "body": "The app records the item and asks you; it does not decide the tax treatment."
+      }
+    },
+    "official": "Official guidance",
+    "handoff": "Hand your books to your accountant",
+    "note": "The app explains its own figures and links the official page. It does not recommend what you should do."
+  },
+  "dashboard": {
+    "bank": "In the bank",
+    "bankHint": "What your bank accounts hold today, from your books.",
+    "profit": "Profit this year",
+    "profitRange": "From {from} to {to}",
+    "next": "Next deadlines",
+    "noDeadlines": "Nothing is due in the coming year.",
+    "due": "Due {date}",
+    "attention": "Needs you",
+    "attentionNone": "Nothing needs you right now.",
+    "attentionCount": "{count} in your inbox",
+    "seeInbox": "Open the inbox",
+    "monthly": "Do the monthly check",
+    "setAside": "To set aside",
+    "setAsideIntro": "A rough figure to keep aside for tax, GST and contributions. It is an estimate, not a bill.",
+    "assumptionsTitle": "What this assumes",
+    "includedTitle": "Included",
+    "excludedTitle": "Left out",
+    "nothingToSet": "Nothing to set aside from what your books show.",
+    "parts": {
+      "gst": "GST you owe",
+      "payroll": "Tax and contributions on pay",
+      "class2": "Class 2 contributions",
+      "income_tax": "Income tax",
+      "company_tax": "Company tax"
+    },
+    "assumptions": {
+      "gst": "GST is what your books show as owed to Revenue Jersey now.",
+      "payroll": "Pay tax and contributions are what your books show as not yet paid to the authorities.",
+      "class2": "Class 2 is worked out at {standard}% of profit up to the standard limit and {upper}% of the part up to the upper limit, from this year's profit so far. Social Security bills it on income from two years before.",
+      "income_tax": "Income tax is worked out at the standard rate of {rate}% on the whole profit, ignoring personal allowances and reliefs. Revenue Jersey's assessment is the authority.",
+      "income_tax_not_included": "Income tax is not included: the rate is not in the rules yet.",
+      "company_tax": "Company tax is worked out at the standard rate of {rate}%.",
+      "profit_basis": "Profit is the profit so far this year as your books show it, before any year-end adjustments.",
+      "left_out": "Left out: long-term care contributions, payments on account you have already made and anything the app cannot see in your books."
+    }
+  },
+  "monthly": {
+    "title": "Monthly check",
+    "intro": "A short check once a month: statements in, nothing waiting, nothing unusual. Doing it monthly makes the year end a confirmation.",
+    "month": "Month",
+    "allDone": "This month is in order.",
+    "openSteps": "{count} steps need you.",
+    "openStep": "1 step needs you.",
+    "empty": "There are no checks to run yet.",
+    "statuses": {
+      "done": "Done",
+      "open": "Needs you",
+      "not_applicable": "Not needed"
+    },
+    "steps": {
+      "bank_covered": "Statements in",
+      "tray_empty": "Nothing waiting for a category",
+      "bank_reconciled": "Statements match your records",
+      "loans_split": "Loan repayments split",
+      "suspense_nil": "Nothing parked as unknown",
+      "ledger_in_step": "Books are up to date",
+      "payroll_tied": "Pay and payments match"
+    },
+    "go": "Open the inbox"
+  },
+  "activity": {
+    "title": "Activity",
+    "intro": "Who did what, and when.",
+    "you": "You",
+    "someone": "A member",
+    "empty": "Nothing has happened yet.",
+    "show": "Show",
+    "filters": {
+      "all": "Everything",
+      "posting": "Entries",
+      "approval": "Approvals",
+      "lock": "Closing",
+      "unlock": "Reopening",
+      "rule": "Rules",
+      "profile": "Profile",
+      "export": "Downloads",
+      "other": "Other"
+    },
+    "categories": {
+      "posting": "An entry was added or changed in the books.",
+      "approval": "Something was approved.",
+      "lock": "A period was closed.",
+      "unlock": "A period was reopened.",
+      "rule": "A rule changed.",
+      "profile": "The business profile or an obligation changed.",
+      "export": "Something was downloaded.",
+      "other": "Something else changed."
+    },
+    "types": {
+      "invoice_approved": "An invoice was approved.",
+      "invoice_voided": "An invoice was cancelled.",
+      "invoice_payment_changed": "The payment on an invoice changed.",
+      "invoice_created_manually": "An invoice was typed in.",
+      "sales_invoice_issued": "A sales invoice was issued.",
+      "sales_invoice_voided": "A sales invoice was cancelled.",
+      "sales_credit_note_issued": "A document taking money off a sales invoice was issued.",
+      "sales_invoice_written_off": "A sales invoice was written off.",
+      "takings_recorded": "Takings were recorded.",
+      "takings_voided": "Takings were cancelled.",
+      "settlement_recorded": "A card or app payout was recorded.",
+      "settlement_voided": "A card or app payout was cancelled.",
+      "statement_imported": "A bank statement was imported.",
+      "statement_movement_coded": "A bank line was given a category.",
+      "period_locked": "A period was closed.",
+      "period_unlocked": "A period was reopened.",
+      "financial_year_approved": "A year was approved.",
+      "financial_year_reopened": "A year was reopened.",
+      "profile_changed": "The business profile changed.",
+      "obligation_status_changed": "A deadline was marked as done or changed.",
+      "identifier_changed": "A tax or social security number was changed.",
+      "identifier_read": "A tax or social security number was viewed.",
+      "report_exported": "A report was downloaded.",
+      "workbook_exported": "The workbook was downloaded.",
+      "annex_downloaded": "An annex was downloaded.",
+      "archive_downloaded": "The full archive was downloaded.",
+      "member_invited": "Someone was invited to the business.",
+      "member_invitation_accepted": "An invitation was accepted.",
+      "member_invitation_revoked": "An invitation was withdrawn.",
+      "membership_removed": "A member was removed.",
+      "membership_role_changed": "A member's role changed.",
+      "domain_event_failed": "A background step did not finish."
+    }
+  },
+  "members": {
+    "title": "People with access",
+    "intro": "Invite your accountant or someone who only needs to look. They sign in with the email address you invite and open the link.",
+    "roles": {
+      "owner_admin": "Owner",
+      "general_admin": "Manager",
+      "administrator": "Bookkeeper",
+      "accountant": "Accountant",
+      "viewer": "Viewer"
+    },
+    "roleHelp": {
+      "accountant": "Can read every report and the full list of entries. Cannot approve, close or reopen anything, and cannot see pay numbers.",
+      "viewer": "Can look at the books. Cannot change anything."
+    },
+    "invite": "Invite someone",
+    "email": "Their email address",
+    "role": "They are",
+    "send": "Send the invitation",
+    "sent": "Invitation created. Send this link to {email} if the email does not arrive:",
+    "linkOnce": "The link is shown once.",
+    "pending": "Waiting for an answer",
+    "none": "No invitations yet.",
+    "status": {
+      "open": "Open until {date}",
+      "accepted": "Accepted",
+      "revoked": "Withdrawn",
+      "expired": "Expired"
+    },
+    "withdraw": "Withdraw",
+    "remove": "Remove access",
+    "removed": "Access removed.",
+    "withdrawn": "Invitation withdrawn.",
+    "error": "That could not be done. Check the address and try again.",
+    "ownerOnly": "Only the owner can invite people.",
+    "accept": {
+      "title": "Accept your invitation",
+      "intro": "You were invited to read the books of a business. Sign in with the email address that was invited, then accept.",
+      "button": "Accept",
+      "done": "You now have access.",
+      "open": "Open the business",
+      "errors": {
+        "INVITATION_NOT_FOUND": "This invitation does not exist.",
+        "INVITATION_EXPIRED": "This invitation has expired. Ask the owner for a new one.",
+        "INVITATION_REVOKED": "This invitation was withdrawn.",
+        "INVITATION_USED": "This invitation has already been used.",
+        "INVITATION_EMAIL_MISMATCH": "You are signed in with a different email address than the one invited.",
+        "ALREADY_MEMBER": "You already have access to this business.",
+        "GENERIC": "The invitation could not be accepted."
+      }
+    }
+  },
+  "archive": {
+    "title": "Your archive",
+    "description": "Every document of the business exactly as it was stored, with a list of them, every entry in the books and the activity log. The app keeps your records for ten years.",
+    "download": "Download the archive"
+  },
+  "explain": {
+    "title": "How was this worked out?",
+    "link": "How was this worked out?",
+    "rules": "The rules behind it",
+    "name": "Rule",
+    "value": "Value",
+    "from": "From",
+    "readOn": "Read on",
+    "source": "Official page",
+    "notAdvice": "This explains how the app worked out its own figure. It is not tax advice.",
+    "notFound": "There is nothing to explain for this figure.",
+    "figures": {
+      "gst_box_1": "Box 1 adds up your sales for the period without GST, leaving out sales that are exempt.",
+      "gst_box_2": "Box 2 adds up zero-rated sales and sales made as an international services entity.",
+      "gst_box_3": "Box 3 is box 1 less box 2: the sales that carry GST.",
+      "gst_box_4": "Box 4 adds up what you bought from Jersey suppliers without GST.",
+      "gst_box_5": "Box 5 adds up imports and services bought from outside Jersey.",
+      "gst_box_6": "Box 6 is the GST on your sales, at the standard rate of {rate}.",
+      "gst_box_7": "Box 7 is the GST on your purchases that you can reclaim, at the standard rate of {rate}.",
+      "gst_box_8": "Box 8 is box 6 less box 7: positive means you pay, negative means you get money back.",
+      "gst_settlement": "The result is box 6 less box 7, as the return is worked out for the period.",
+      "yearend_profit": "Your profit is what you earned less what you spent in the year, as your books show it.",
+      "yearend_add_back": "Some costs are not allowed against tax; each one is added back to the profit.",
+      "yearend_allowances": "Capital allowances replace depreciation: {rate} of what is left of the cost each year.",
+      "yearend_losses": "Losses from earlier years you can use are taken off this year's profit.",
+      "yearend_taxable": "Taxable profit is your profit, plus the costs added back, less allowances and losses used.",
+      "yearend_stock_closing": "Closing stock is what you counted on the last day, at what it cost you.",
+      "yearend_cost_of_goods_sold": "Cost of goods sold is opening stock plus what you bought, less closing stock.",
+      "yearend_asset_book_value": "Book value is the cost less the depreciation taken so far.",
+      "yearend_unpaid_owed": "This adds up the supplier bills that were still unpaid on the last day of the year.",
+      "yearend_unpaid_owed_to_you": "This adds up the invoices customers had not paid on the last day of the year.",
+      "payroll_gross": "Pay before deductions is the monthly salary, or the hours worked times the hourly rate.",
+      "payroll_tax": "Income tax is the pay times the rate on the employee's rate notice, or the standard rate when there is none: {rate}.",
+      "payroll_contributions": "The employee's social security is {rate} of pay up to the standard limit for the month.",
+      "payroll_employer": "Your social security is {rate} of the employee's pay up to the standard limit for the month.",
+      "payroll_net": "Pay to staff is the pay before deductions less income tax and the employee's social security."
+    }
+  }
+}

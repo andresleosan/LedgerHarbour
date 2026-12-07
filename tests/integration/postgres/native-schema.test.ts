@@ -4,9 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   applyAllMigrations,
   checkAllMigrations,
-  applyFilingsMigration,
-  checkFilingsMigration,
-  rollbackFilingsMigration,
+  applyMemberInvitationsMigration,
+  checkMemberInvitationsMigration,
+  rollbackMemberInvitationsMigration,
   type MigrationConfig,
 } from "../../../src/db/migration-runner";
 
@@ -83,6 +83,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       "0020_payroll",
       "0021_filings",
       "0022_roles",
+      "0023_member_invitations",
     ]);
     expect(Object.values(applied).every((migration) => migration.applied)).toBe(true);
     expect(checked).toMatchObject({
@@ -108,6 +109,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       payroll: { applied: true, requiredTableCount: 4, ledgerRecordPresent: true },
       filings: { applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
       roles: { applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
+      memberInvitations: { applied: true, requiredTableCount: 1, ledgerRecordPresent: true },
     });
   });
 
@@ -153,6 +155,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       "journal_lines",
       "ledgerharbour_schema_migrations",
       "loans",
+      "member_invitations",
       "memberships",
       "money_account_openings",
       "money_accounts",
@@ -247,20 +250,20 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
   }, 30_000);
 
   it("rolls back and reapplies the latest migration with ledger parity", async () => {
-    // 0022 only adds enum values and has no rollback, so the latest migration that can be rolled back is 0021.
-    await expect(rollbackFilingsMigration(config)).resolves.toEqual({
-      version: "0021_filings",
+    // 0023 is the latest migration and the latest one with a real rollback (0022 only adds enum values).
+    await expect(rollbackMemberInvitationsMigration(config)).resolves.toEqual({
+      version: "0023_member_invitations",
       applied: true,
     });
-    await expect(checkFilingsMigration(config)).resolves.toMatchObject({
+    await expect(checkMemberInvitationsMigration(config)).resolves.toMatchObject({
       applied: false,
       ledgerRecordPresent: false,
     });
-    await expect(applyFilingsMigration(config)).resolves.toEqual({
-      version: "0021_filings",
+    await expect(applyMemberInvitationsMigration(config)).resolves.toEqual({
+      version: "0023_member_invitations",
       applied: true,
     });
-    await expect(checkFilingsMigration(config)).resolves.toMatchObject({
+    await expect(checkMemberInvitationsMigration(config)).resolves.toMatchObject({
       applied: true,
       ledgerRecordPresent: true,
     });

@@ -1,0 +1,80 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+
+import type { Dashboard } from "../../../src/modules/experience/dashboard";
+import { DashboardSections } from "../../../src/modules/experience/ui/DashboardSections";
+import { ExplainLink } from "../../../src/modules/experience/ui/ExplainLink";
+import { InboxItemCard } from "../../../src/modules/experience/ui/InboxItemCard";
+import { QuestionCard } from "../../../src/modules/experience/ui/QuestionCard";
+
+const BANNED = /debit|credit|journal|nominal/i;
+const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+
+describe("a statement-line question (EXP-2)", () => {
+  const question = { movementId: "m1", date: "2026-12-01", direction: "out" as const, amountPence: 24000, narrative: "GARAGE LTD", answers: [{ kind: "heading" as const, label: "Motor costs", headingId: "h1" }, { kind: "item" as const, label: "Acme: INV-7", source: "purchase_invoice", itemId: "i1" }] };
+
+  it("is a sentence with the amount, and the answers are buttons", () => {
+    const markup = renderToStaticMarkup(createElement(QuestionCard, { question, locale: "en", businessId: "b1", busy: false, onAnswer: () => {} }));
+    expect(text(markup)).toContain("What was this £240.00 to GARAGE LTD for?");
+    expect([...markup.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((match) => match[1])).toEqual(["Motor costs", "Acme: INV-7"]);
+    expect(markup).toContain('href="/business/b1/movements?locale=en"');
+    expect(markup).not.toMatch(/<select|<input|<textarea/);
+    expect(text(markup)).not.toMatch(BANNED);
+    expect(text(renderToStaticMarkup(createElement(QuestionCard, { question, locale: "es", businessId: "b1", busy: false, onAnswer: () => {} })))).toContain("¿Para qué fueron estos £240.00 a GARAGE LTD?");
+  });
+
+  it("disables the answers while one is being saved", () => {
+    expect(renderToStaticMarkup(createElement(QuestionCard, { question, locale: "en", businessId: "b1", busy: true, onAnswer: () => {} })).match(/disabled=""/g)).toHaveLength(2);
+  });
+});
+
+describe("an inbox item (EXP-1)", () => {
+  it("shows what is asked, why, what happens if it is skipped, and when it is due", () => {
+    const markup = renderToStaticMarkup(createElement(InboxItemCard, { locale: "en", item: { id: "x", kind: "gst_return", title: "GST return for 2026-10-01 to 2026-12-31", why: "It is due on 2027-01-31.", ifSkipped: "A late GST return can cost a penalty.", href: "/business/b1/gst?from=2026-10-01&to=2026-12-31", urgency: 3, dueDate: "2027-01-31" } }));
+    const plain = text(markup);
+    expect(plain).toContain("GST return for 2026-10-01 to 2026-12-31");
+    expect(plain).toContain("Why we ask It is due on 2027-01-31.");
+    expect(plain).toContain("If you leave it A late GST return can cost a penalty.");
+    expect(plain).toContain("Most urgent");
+    expect(markup).toContain('href="/business/b1/gst?from=2026-10-01&amp;to=2026-12-31&amp;locale=en"');
+  });
+});
+
+describe("the dashboard sections (REP-7)", () => {
+  const dashboard: Dashboard = {
+    today: "2026-12-07",
+    bankBalancePence: 380_000,
+    profit: { from: "2026-01-01", to: "2026-12-07", pence: 388_000 },
+    nextObligations: [{ kind: "gst_return", periodKey: "2026-Q4", dueDate: "2027-01-31", status: "not_started" }, { kind: "personal_return", periodKey: "2026", dueDate: "2027-07-31", status: "not_started" }, { kind: "class2_contribution", periodKey: "2027-01", dueDate: "2027-01-15", status: "not_started" }],
+    setAside: { totalPence: 48_500, parts: [{ key: "class2", pence: 48_500 }], assumptions: [{ key: "class2", excluded: false, params: { standard: "12.5", upper: "2.5" }, sourceUrl: "https://www.gov.je/class2" }, { key: "income_tax_not_included", excluded: true, params: {}, sourceUrl: null }, { key: "left_out", excluded: true, params: {}, sourceUrl: null }] },
+    attention: { total: 4, top: [{ id: "a", kind: "k", title: "Check the invoice from Acme", why: "w", ifSkipped: "s", href: "/x", urgency: 2, dueDate: null }], unavailableSources: 0 },
+  };
+
+  it("shows the bank balance, the profit, the next three obligations, and a set-aside figure labelled estimate with its assumptions", () => {
+    const markup = renderToStaticMarkup(createElement(DashboardSections, { dashboard, businessId: "b1", locale: "en" }));
+    const plain = text(markup);
+    expect(plain).toContain("£3800.00 In the bank");
+    expect(plain).toContain("£3880.00 Profit this year");
+    expect(markup.match(/data-testid="next-obligations"[\s\S]*?<\/section>/)![0].match(/<li /g)).toHaveLength(3);
+    expect(plain).toContain("To set aside Estimate");
+    expect(markup).toContain('data-testid="set-aside-total">£485.00');
+    expect(plain).toContain("Class 2 is worked out at 12.5% of profit up to the standard limit and 2.5%");
+    expect(plain).toContain("Income tax is not included: the rate is not in the rules yet.");
+    expect(markup).toContain('href="https://www.gov.je/class2"');
+    expect(plain).not.toMatch(BANNED);
+  });
+
+  it("reads in Spanish too, with the same figures", () => {
+    const plain = text(renderToStaticMarkup(createElement(DashboardSections, { dashboard, businessId: "b1", locale: "es" })));
+    expect(plain).toContain("£3800.00 En el banco");
+    expect(plain).toContain("Para apartar Estimación");
+  });
+});
+
+describe("the explain link", () => {
+  it("links a known figure and renders nothing for an unknown one", () => {
+    expect(renderToStaticMarkup(createElement(ExplainLink, { businessId: "b1", figureKey: "gst.box.6", locale: "en" }))).toContain('href="/business/b1/explain/gst.box.6?locale=en"');
+    expect(renderToStaticMarkup(createElement(ExplainLink, { businessId: "b1", figureKey: "nope", locale: "en" }))).toBe("");
+  });
+});

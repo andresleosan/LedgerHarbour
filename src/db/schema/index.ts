@@ -29,6 +29,7 @@ export { gstAdjustments } from "./gst";
 export { allowancePools, assets, assetEvents, yearEndAnswers } from "./year-end";
 export { employees, payRuns, payLines, benefitsInKind } from "./payroll";
 export { filingPacks, distributions, FilingPackKind } from "./filings";
+export { memberInvitations } from "./member-invitations";
 export { auditEvents, AuditActorType, auditActorTypeEnum } from "./audit-events";
 export { jobs, JobStatus, jobStatusEnum } from "./jobs";
 export { PlatformRole, platformMembers, platformRoleEnum } from "./platform-members";
@@ -49,6 +50,7 @@ import { gstAdjustments } from "./gst";
 import { allowancePools, assets, assetEvents, yearEndAnswers } from "./year-end";
 import { employees, payRuns, payLines, benefitsInKind } from "./payroll";
 import { filingPacks, distributions } from "./filings";
+import { memberInvitations } from "./member-invitations";
 import { auditEvents } from "./audit-events";
 import { businesses } from "./businesses";
 import { categories } from "./categories";
@@ -118,4 +120,5 @@ export const schema = {
   benefitsInKind,
   filingPacks,
   distributions,
+  memberInvitations,
 };

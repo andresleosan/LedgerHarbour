@@ -46,6 +46,7 @@ describe("PostgreSQL initial migration", () => {
         "journal_entries",
         "journal_lines",
         "loans",
+        "member_invitations",
         "memberships",
         "money_account_openings",
         "money_accounts",
