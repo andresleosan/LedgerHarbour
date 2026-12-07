@@ -55,17 +55,20 @@ import {
   rollbackFilingsMigration,
   applyRolesMigration,
   rollbackRolesMigration,
+  applyMemberInvitationsMigration,
+  rollbackMemberInvitationsMigration,
   type MigrationClientFactory,
   type MigrationConfig,
 } from "../../../src/db/migration-runner";
 
 /**
- * 0013 to 0021 hang off the tables of 0008 to 0012 (headings, money accounts, movements, invoices, codings),
+ * 0013 to 0021 and 0023 hang off the tables of 0008 to 0012 (headings, money accounts, movements, invoices, codings),
  * so a test that rolls back one of those older migrations first rolls the later ones back, newest first.
- * 0022 only adds enum values: its rollback is a no-op and it stays applied.
+ * 0022 only adds enum values: its rollback is a no-op and it stays applied. 0023 needs 0022, so it goes first.
  */
 async function rollbackLaterMigrations(config: MigrationConfig, clientFactory: MigrationClientFactory): Promise<void> {
   for (const rollback of [
+    rollbackMemberInvitationsMigration,
     rollbackFilingsMigration,
     rollbackPayrollMigration,
     rollbackYearEndMigration,
@@ -91,6 +94,7 @@ const LATER_VERSIONS = [
   "0020_payroll",
   "0021_filings",
   "0022_roles",
+  "0023_member_invitations",
 ];
 const EARLY_VERSIONS = [
   "0001_initial",
@@ -600,7 +604,7 @@ describe("PGlite test database migrations", () => {
     }
   }, 30_000);
 
-  it("applies 0013 to 0022 after 0012, rolls back 0021 to 0013 in reverse, and reapplies", async () => {
+  it("applies 0013 to 0023 after 0012, rolls back 0023 and 0021 to 0013 in reverse, and reapplies", async () => {
     const client = new PGlite();
     const clientFactory: MigrationClientFactory = async () => ({
       query: async <Row = Record<string, unknown>>(text: string, values?: readonly unknown[]) => {
@@ -675,6 +679,8 @@ describe("PGlite test database migrations", () => {
       await expect(applyRolesMigration(config, clientFactory)).resolves.toEqual({ version: "0022_roles", applied: true });
       await expect(applyRolesMigration(config, clientFactory)).resolves.toEqual({ version: "0022_roles", applied: false });
       expect(await roleLabels()).toEqual(["owner_admin", "general_admin", "administrator", "accountant", "viewer"]);
+      await expect(applyMemberInvitationsMigration(config, clientFactory)).resolves.toEqual({ version: "0023_member_invitations", applied: true });
+      await expect(applyMemberInvitationsMigration(config, clientFactory)).resolves.toEqual({ version: "0023_member_invitations", applied: false });
 
       const allVersions = await ledger();
       expect(allVersions).toEqual([...EARLY_VERSIONS, ...LATER_VERSIONS]);
@@ -691,8 +697,9 @@ describe("PGlite test database migrations", () => {
         payroll: { version: "0020_payroll", applied: true, requiredTableCount: 4, ledgerRecordPresent: true },
         filings: { version: "0021_filings", applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
         roles: { version: "0022_roles", applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
+        memberInvitations: { version: "0023_member_invitations", applied: true, requiredTableCount: 1, ledgerRecordPresent: true },
       });
-      expect(withAll).toEqual(expect.arrayContaining(["rules", "journal_lines", "journal_lines_one_side_check", "journal_entries_posting_key_unique", "invoices.contact_id", "movements.kind", "filing_packs", "distributions"]));
+      expect(withAll).toEqual(expect.arrayContaining(["rules", "journal_lines", "journal_lines_one_side_check", "journal_entries_posting_key_unique", "invoices.contact_id", "movements.kind", "filing_packs", "distributions", "member_invitations"]));
 
       // Newest first. The rollback of 0022 is a documented no-op: it reports nothing applied and keeps the ledger record.
       await rollbackLaterMigrations(config, clientFactory);
@@ -708,6 +715,7 @@ describe("PGlite test database migrations", () => {
       for (const [version, apply] of steps) {
         await expect(apply(config, clientFactory)).resolves.toEqual({ version, applied: true });
       }
+      await expect(applyMemberInvitationsMigration(config, clientFactory)).resolves.toEqual({ version: "0023_member_invitations", applied: true });
       expect(await ledger()).toEqual(allVersions);
       expect(await schemaObjects()).toEqual(withAll);
       await expect(checkAllMigrations(config, clientFactory)).resolves.toEqual(checkedAll);

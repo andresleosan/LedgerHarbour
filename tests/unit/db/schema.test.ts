@@ -160,6 +160,7 @@ describe("relational domain schema", () => {
       "benefitsInKind",
       "filingPacks",
       "distributions",
+      "memberInvitations",
     ]);
     expect([
       users,
