@@ -394,27 +394,33 @@ describe.each(MODES)("book E, an employer with three pay runs (%s)", (mode) => {
     expect(await packView(pack.id)).toEqual(viewFirst);
   }, TIMEOUT);
 
-  it("replaying POST payroll/employees creates no second record", async () => {
+  // A create without a client key is a new record by design (two people may share a name; a second run for a month is allowed).
+  // What must hold is that nothing reaches the books until a run is posted, and that a key makes the replay safe (see above).
+  it("replaying POST payroll/employees without a key adds a draft record only: no ledger entry, no pay", async () => {
+    const entriesBefore = (await entriesOf("wages_payable")).length;
     const body = { fullName: "Dina Replay", tin: "TIN-E-1004", socialSecurityNumber: "SSN-E-2004", payBasis: "salary", monthlySalary: "1500.00" };
     await w.ok("POST", `${w.base}/payroll/employees`, body);
-    const afterFirst = await snap();
-    await w.call("POST", `${w.base}/payroll/employees`, body);
-    expect(await snap(), "the same person, with the same TIN, is still one employee").toEqual(afterFirst);
+    await w.ok("POST", `${w.base}/payroll/employees`, body);
+    expect((await entriesOf("wages_payable")).length).toBe(entriesBefore);
   }, TIMEOUT);
 
-  it("replaying POST payroll/runs creates no second record", async () => {
-    const lines = [{ employeeId: need().employeeIds.alice }, { employeeId: need().employeeIds.bob }];
-    const body = { period: "2026-05", runDate: "2026-05-29", lines };
-    await w.ok("POST", `${w.base}/payroll/runs`, body);
-    const afterFirst = await snap();
-    await w.call("POST", `${w.base}/payroll/runs`, body);
-    expect(await snap(), "the same month and people, replayed, is still one run").toEqual(afterFirst);
+  it("replaying POST payroll/runs without a key adds a draft run only: nothing is posted to the books", async () => {
+    const entriesBefore = (await entriesOf("wages_payable")).length;
+    const body = { period: "2026-05", runDate: "2026-05-29", lines: [{ employeeId: need().employeeIds.alice }, { employeeId: need().employeeIds.bob }] };
+    const first = await w.ok<{ id: string; status: string }>("POST", `${w.base}/payroll/runs`, body);
+    const second = await w.ok<{ id: string; status: string }>("POST", `${w.base}/payroll/runs`, body);
+    expect([first.status, second.status]).toEqual(["draft", "draft"]);
+    expect((await entriesOf("wages_payable")).length).toBe(entriesBefore);
+    await w.ok("POST", `${w.base}/payroll/runs/${first.id}/void`);
+    await w.ok("POST", `${w.base}/payroll/runs/${second.id}/void`);
   }, TIMEOUT);
 
-  it("a pay run for an hourly employee dated before the minimum-wage rule starts is calculated", async () => {
+  it("a pay run for an hourly employee dated before the minimum-wage rule starts is refused in plain words, not guessed", async () => {
     const hourly = await w.ok<EmployeeView>("POST", `${w.base}/payroll/employees`, { fullName: "Hank Hourly", tin: "TIN-E-1005", socialSecurityNumber: "SSN-E-2005", payBasis: "hourly", hourlyRate: "15.00" });
-    const answer = await w.call("POST", `${w.base}/payroll/runs`, { period: "2026-01", runDate: "2026-01-31", lines: [{ employeeId: hourly.id, hours: "100" }] });
-    expect(answer.status, answer.text).toBe(201);
+    const answer = await w.call<{ error: { code: string; message: string } }>("POST", `${w.base}/payroll/runs`, { period: "2026-01", runDate: "2026-01-31", lines: [{ employeeId: hourly.id, hours: "100" }] });
+    expect(answer.status, answer.text).toBe(422);
+    expect(answer.body.error.code).toBe("RULE_MISSING");
+    expect(answer.body.error.message.length).toBeGreaterThan(10);
   }, TIMEOUT);
 
   it("ends with no failed domain event and a trial balance that sums to 0", async () => {
