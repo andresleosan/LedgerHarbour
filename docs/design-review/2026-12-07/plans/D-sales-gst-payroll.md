@@ -28,7 +28,7 @@ Pages:
 - `P/sales/page.tsx` (becomes a server wrapper), new `P/sales/SalesClient.tsx`
 - `P/sales/InvoicesSection.tsx`, `TakingsSection.tsx`, `PayoutsSection.tsx`, `WrittenOffSection.tsx`
 - `P/sales/sales-api.ts`, `money-format.ts`, `invoice-status.ts`, `sales.module.css`
-- new `P/sales/viewer-access.ts` (server only, section 2.1)
+- new `P/sales/viewer-access.ts` (server only) and new `P/sales/access-rules.ts` (pure), section 2.1
 - `P/sales/invoices/[invoiceId]/page.tsx` (server wrapper), new `InvoiceDetailClient.tsx`, `InvoiceActions.tsx`
 - `P/gst/page.tsx` (server wrapper), new `P/gst/GstClient.tsx`, new `P/gst/gst.module.css`; delete `P/gst/gst.css`
 - `P/payroll/page.tsx` (server wrapper), new `P/payroll/PayrollClient.tsx`, `EmployeesSection.tsx`, `EmployeeForm.tsx`, `employee-form.ts` (pure helpers), `PayRunsSection.tsx`, `EmployerReturnSection.tsx`, `ImportSummarySection.tsx`, `payroll.module.css`
@@ -51,6 +51,7 @@ Nothing else. In particular not `tests/unit/experience/owner-words.test.ts`, not
 - **R2, foundation.** `ButtonLink` has no `target`, `rel` or `aria-label`. The two PDF links need `target="_blank" rel="noopener"`. Until `ButtonLink` passes them through, D renders `<a class="lh-button lh-button-secondary" target="_blank" rel="noopener">` (the documented class names, no new CSS).
 - **R3, payroll module owner.** `EmployeeView` does not carry `registrationCard` and `housingStatus`, and `PATCH /payroll/employees/<id>` replaces the whole record, so any edit from the page sets both to null (section 6.4). Add both fields to `EmployeeView`; the page then sends them back unchanged.
 - **R4, GST and sales module owners.** Blocker `detail`, GST `warnings`, `partialExemption.notSupportedReason` and payout import `reason` are English sentences made on the server; they show in English in the Spanish UI. Return codes instead.
+- **R6, foundation.** Shell nav links should carry only `locale`, not the whole query, so page parameters (`tab`, `from`, `to`) do not leak into other pages.
 - **R5, foundation or operator.** A device check on a real iPhone for the GST correction sign (foundation 11.4).
 
 ## 2. Shared decisions for the four pages
@@ -59,7 +60,7 @@ Nothing else. In particular not `tests/unit/experience/owner-words.test.ts`, not
 
 No client code can learn the viewer's role today, and no API returns it. The fix stays inside D's folders: each `page.tsx` becomes a **server component** that reads the role and passes it to a client component that holds everything the page does today.
 
-`P/sales/viewer-access.ts` (no `"use client"`; imported only by the four `page.tsx` files):
+Two files. `P/sales/access-rules.ts` holds the type, `NO_ACCESS` and the pure `accessForRole`, and imports only `can` from `src/modules/permissions/authorize` (so a unit test can import it without the session and persistence modules). `P/sales/viewer-access.ts` holds `viewerAccess` (no `"use client"`; imported only by the four `page.tsx` files):
 
 ```ts
 export interface ViewerAccess { canEdit: boolean; canManagePayroll: boolean; canReadIdentifiers: boolean }
@@ -175,12 +176,12 @@ Each renewal stays where it is: `setClientKey(crypto.randomUUID())` only after a
 | F14 | `POST` with `clientKey`, busy, mapped errors, success sentence, reset keeping the date, reload, 403 flips to read-only | Same. Success sentence becomes a toast with the same text |
 | F15 | Takings: three loads in parallel, load error | Same; `ErrorState` with retry for the list |
 | F16 | Takings table, 7 columns, service charge line, Cancelled pill, actions hidden when read-only | `DataTable`; Status shows `Badge neutral` "Recorded" or `Badge negative` "Cancelled" (D-sales-P2-6) |
-| F17 | Cancel takings: `window.confirm`, void, message, all buttons disabled while busy | `useConfirm` (title names date and amount), same request; success toast; error `Notice` under the table |
+| F17 | Cancel takings: `window.confirm`, void, message, all buttons disabled while busy | `useConfirm` (title names date and amount), same request; the button keeps its `sr-only` row text (`cancelFor`) in table and card mode; success toast; error `Notice` under the table |
 | F18 | Record takings form with rows, tip hint, service charge radio and text | Same on primitives; the Yes/No radio is `SegmentedChoice` |
 | F19 | Cash account and "File the cash under" selects, auto-select of a single option, links to settings | Same |
 | F20 | Submit with `clientKey`, validation, "Takings recorded.", reload | Same; toast |
 | F21 | Payouts list, 9 columns, empty, load error | `DataTable`; `ErrorState` with retry |
-| F22 | Cancel payout with `window.confirm` | `useConfirm`, same request |
+| F22 | Cancel payout with `window.confirm` | `useConfirm`, same request; the button keeps its `sr-only` `cancelFor` text |
 | F23 | Record a payout form, live "You should receive", validations | Same on primitives |
 | F24 | Import a payout report (provider, `.csv`, result count, rejected lines, file cleared) | Same; result stays inline as `Notice` (success, or warning when lines were rejected) |
 | F25 | Written off table, 7 columns, Open link, intro, empty | `DataTable`; `ButtonLink` "Open" |
@@ -221,7 +222,15 @@ On Takings and Payouts the record forms render whenever `canEdit`, **even if the
 ### 4.4 Tab in the URL (D-sales-P1-3)
 
 - The tab is `searchParams.get("tab")`; values `invoices` (default, parameter omitted), `takings`, `payouts`, `writtenOff`; anything else is `invoices`.
-- Changing the tab calls `router.replace(hrefFor(pathname) + tab)` with `{ scroll: false }`: build the URL from the current `searchParams` so `locale` is kept, set or delete `tab`.
+- Changing the tab runs exactly this (`searchParams` and `locale` from `useUrlLocale()`, `pathname` from `usePathname()`, `withLocale` from `@/i18n/locale`):
+
+```ts
+const params = new URLSearchParams(searchParams.toString());
+if (next === "invoices") params.delete("tab"); else params.set("tab", next);
+router.replace(withLocale(pathname, params, locale), { scroll: false });
+```
+
+- `hrefFor` copies the whole current query, so the "View" and "Open" links to an invoice carry `tab`, and the detail page's back link carries it back: Back to Sales returns to the tab the owner came from. This is intended; keep `hrefFor` for links between the two sales pages. The links from Sales to settings (cash account, workbook) and from the detail page to Bank are built with `withLocale(path, "", locale)` so `tab` does not travel to other groups' pages.
 - Reload, a shared link and Back from an invoice opened from Written off all land on the same tab.
 
 ### 4.5 Primitives that replace what
@@ -277,7 +286,7 @@ P2-1 (Overdue badge; no sort, search or filter is added), P2-2 (basis in the tak
 | F4 | Details list (customer, date, due, reference, notes) | Same `dl` |
 | F5 | "Open the PDF" (new tab, announced) | Anchor of R2 in `PageHeader actions` |
 | F6 | Lines table, credit notes negative | `DataTable`: description `primary`, before GST, GST, total (`align: "end"`) |
-| F7 | Totals list, with taken off, paid so far, still owed for issued invoices | Same `dl`; plus one hint line (5.4) |
+| F7 | Totals list, with taken off, paid so far, still owed for issued invoices | Same `dl`; plus one hint line (5.5) |
 | F8 | Written-off note | `Notice tone="warning"` with the same sentence |
 | F9a to F9d | Credit note, cancel, write off, relief; each shown only when allowed; busy; error; reload after success | Same four forms and the same four conditions (`canCredit`, `canVoid`, `canWriteOff`, `canRelief`), each inside a disclosure (5.3). Cancel and write off go through `useConfirm`; success is a toast |
 | F10 | "There is nothing more to do with this document." | Same text, plain paragraph |
@@ -303,7 +312,11 @@ After success: toast with the existing sentence, data reloads, focus moves to th
 - **390 and 412.** One column. Lines are cards (description, then three label and value rows). Totals `dl` is full width. In the credit form, date and amount stack.
 - **1280.** Details `dl` in an auto-fit grid (as today); lines as a four-column table; totals right-aligned, max 26rem; credit form date and amount side by side.
 
-### 5.4 Copy
+### 5.4 Primitives that replace what
+
+`page-back` + eyebrow + `page-title` → `PageHeader` with `back`; `.pill` → `Badge`; `.tableWrap/.table` → `DataTable`; `.note` → `Notice tone="warning"`; `.actionCard` → `lh-disclosure`; inputs → `Field` + `TextInput`, the credit amount → `AmountInput`; buttons → `Button` (`primary`, `danger`); `window.confirm` → `useConfirm`; `page-feedback` → toast; loading and error paragraphs → `LoadingState`, `ErrorState`, `EmptyState`; the PDF `tertiary-button` anchor → the R2 anchor.
+
+### 5.5 Copy
 
 | Key | en | es |
 |---|---|---|
@@ -479,7 +492,7 @@ Confirm dialogs:
 | Cancel this run (draft) | `danger` | Cancel the {month} pay run? | It was never in your books. It stays in the list as cancelled. | Cancel this run / Keep it |
 | Cancel this run (posted) | `danger` | Cancel the {month} pay run? | The app reverses it in your books. If you already paid your staff, the payments stay in your bank records. | Cancel this run / Keep it |
 
-Success toasts: "The {month} pay run is in your books." / "The {month} pay run is cancelled." / after Calculate: "Pay run worked out. Check it, then add it to your books.".
+Success toasts: "The {month} pay run was added to your books." / "The {month} pay run is cancelled." / after Calculate: "Pay run worked out. Check it, then add it to your books.".
 
 Copy (payroll.json):
 
@@ -487,13 +500,14 @@ Copy (payroll.json):
 |---|---|---|
 | `runs.contributions` | Social security taken from staff pay | Seguridad social descontada al personal |
 | `runs.employer` | Social security you pay as employer | Seguridad social que paga usted como empleador |
+| `import.done` (now a toast) | The summary was added to your books. | El resumen se añadió a sus libros. |
 | `runs.who` | Who is paid this month | A quién se paga este mes |
 | `runs.numbersWarning` (W1) | Numbers missing. You can pay this person, but the monthly return for this month will be blocked until you add them. | Faltan números. Puede pagar a esta persona, pero la declaración mensual de este mes quedará bloqueada hasta que los añada. |
 | `runs.validation.none` / `hours` / `month` | the three sentences above | Marque al menos a una persona. / Escriba las horas trabajadas, por ejemplo 160 o 37.5. / Escriba el mes como año y mes, por ejemplo 2026-12. |
 | `runs.noEmployeesTitle` / `noEmployees` / `noEmployeesAction` | Add an employee first / A pay run needs at least one person. / Add an employee | Añada primero un empleado / Una nómina necesita al menos una persona. / Añadir un empleado |
 | `runs.payslips` | Payslips | Recibos de sueldo |
 | `runs.payToStaffLine` | Pay to staff {amount} | Pago al personal: {amount} |
-| `runs.confirm.*`, `runs.done.*` | the table and toasts above | ¿Añadir la nómina de {month} a sus libros? / Pago al personal: {amount}. La app anota el pago, el impuesto y la seguridad social. No paga a nadie. / Añadir a mis libros / Todavía no / ¿Cancelar la nómina de {month}? / Nunca estuvo en sus libros. Se queda en la lista como cancelada. / La app la revierte en sus libros. Si ya pagó a su personal, los pagos siguen en sus registros del banco. / Cancelar esta nómina / Conservarla / La nómina de {month} está en sus libros. / La nómina de {month} está cancelada. / Nómina calculada. Revísela y después añádala a sus libros. |
+| `runs.confirm.*`, `runs.done.*` | the table and toasts above | ¿Añadir la nómina de {month} a sus libros? / Pago al personal: {amount}. La app anota el pago, el impuesto y la seguridad social. No paga a nadie. / Añadir a mis libros / Todavía no / ¿Cancelar la nómina de {month}? / Nunca estuvo en sus libros. Se queda en la lista como cancelada. / La app la revierte en sus libros. Si ya pagó a su personal, los pagos siguen en sus registros del banco. / Cancelar esta nómina / Conservarla / La nómina de {month} se añadió a sus libros. / La nómina de {month} está cancelada. / Nómina calculada. Revísela y después añádala a sus libros. |
 | `common.working` | Working… | Trabajando… |
 | `common.opensNewTab` | opens in a new tab | se abre en una pestaña nueva |
 
@@ -551,7 +565,11 @@ Removed keys: `brand`, `eyebrow`, `blockedError` (replaced by N1 to N5).
 
 Payroll has no read-only mode to design: both `GET /payroll/employees` and every write need `manage_payroll`, so a viewer or accountant gets the forbidden notice, as today. `access.canManagePayroll === false` shows that notice at once, without waiting for the 403.
 
-### 6.8 P2 polish done here
+### 6.8 Primitives that replace what
+
+`page-back` + eyebrow + `page-title` → `PageHeader`; `page-feedback` status line → per-section `Notice tone="error"` and toasts; `settings-items/settings-item` → plain list of `lh-inset` rows; `<label class="money-field">` wrappers → `Field` + `TextInput`/`Select`/`Textarea`; salary and hourly rate → `AmountInput`; bare checkboxes → `lh-choice`; status text → `Badge`; `primary-button`, `secondary-button`, `tertiary-button` → `Button`; `money-link` payslip anchors → the R2 anchor; `h3` + always-open forms → `lh-disclosure` (add employee, import); one-tap post and cancel → `useConfirm`; empty paragraphs → `EmptyState`; nothing while loading → `LoadingState`; error paragraph → `ErrorState`.
+
+### 6.9 P2 polish done here
 
 P2-1 (one money format), P2-2 (list reset), P2-3 (labels through `Field`), P2-4, P2-5 (row key; names kept on purpose), P2-6, P2-7, P2-8 (the "£" prefix of `AmountInput`, `maxLength`, the hints of 6.4), P2-9 (`noValidate` plus field errors), P2-10 (month pattern). Not done: copy buttons on the return rows (22 fields per person would mean 22 buttons), a downloadable CSV template.
 
@@ -617,11 +635,10 @@ Order, all widths (D-gst-P1-6: the decision before the detail):
 |---|---|---|---|
 | box | Box | 1 to 8 | |
 | what | What it holds | the box label | `primary` |
-| amount | Amount | `formatMoney` | `align: "end"` |
+| amount | Amount | `formatMoney`, and under it the `ExplainLink` for `gst.box.<n>` in `.explain` | `align: "end"` |
 | entries | Behind it | boxes 1, 2, 4, 5, 6, 7: "{count} entries"; box 3: "Box 1 less box 2"; box 8: "Box 6 less box 7" | (D-gst-P1-7) |
-| `actions` | | `ExplainLink` for `gst.box.<n>` in `.explain` | |
 
-At 640 px and wider the columns are in that order, then the explain link; `primary` only decides the card title. Box 8 is emphasised inside its cell renderers (`<strong>` around the label and the amount); `DataTable` has no row class. Under 640 px each box is a card: the label as title, then Box, Amount, Behind it, then the link full width. No cell is clipped (D-gst-P2-1).
+At 640 px and wider the columns are in that order; `primary` only decides the card title. The table has no `actions` column: each explain link is in the Amount cell, with its figure (2.4). Box 8 is emphasised inside its cell renderers (`<strong>` around the label and the amount); `DataTable` has no row class. Under 640 px each box is a card: the label as title, then Box, Amount (with its link under the figure) and Behind it. No cell is clipped (D-gst-P2-1).
 
 **Comparison** `DataTable`: `what` (`primary`, "{n}. {short name}"), This period, Previous period, Change, all `align: "end"`. Short names are new keys (7.6). Change shows a leading "+" for an increase.
 
@@ -644,8 +661,9 @@ Each blocker is a row: text left, link right; under 640 px the link is below, fu
 ### 7.5 Deep link and period in the URL (D-gst-P1-1)
 
 - On load read `from` and `to` from `searchParams`. When both match `^\d{4}-\d{2}-\d{2}$`, the first request is `load({ from, to })`; otherwise `load()` (the current period), as today.
-- Previous and Next call `router.replace` with the new `from` and `to` (keeping `locale`, `{ scroll: false }`), and the load runs from an effect keyed on `businessId`, `from`, `to`. A reload and a shared link keep the period. Back leaves the page in one step.
+- Previous and Next run `const params = new URLSearchParams(searchParams.toString()); params.set("from", next.from); params.set("to", next.to); router.replace(withLocale(pathname, params, locale), { scroll: false });`, and the load runs from an effect keyed on `businessId`, `from`, `to`. A reload and a shared link keep the period. Back leaves the page in one step.
 - Refresh, and the reloads after a save, use the period on screen (`data.period`), as today.
+- Every link from this page to another page (import tray, Bank and cash, Filings) is built with `withLocale(path, "", locale)`, so `from` and `to` do not travel. The explain links already carry only the locale. The shell's own nav links copy the whole query (foundation section 8, row 12), so `from`, `to` and `tab` can still follow the owner through the nav; other pages may read parameters with the same names. That is request R6.
 
 ### 7.6 The correction form (D-gst-P0-1, D-gst-P2-3)
 
@@ -696,7 +714,11 @@ Copy (gst.json, "tú" in Spanish):
 
 The page names in the link texts match `filings.nav.filings` and `bank.nav.bank`. Removed keys: `eyebrow`, `back`, `corrections.form.missing`. `boxes.entries.one/other`, the eight labels, the four blocker keys and the three settlement keys stay (a unit test requires them).
 
-### 7.7 P2 polish done here
+### 7.7 Primitives that replace what
+
+`page-back` + eyebrow + `page-title` → `PageHeader`; `.gst-table` (twice) → `DataTable`; `tertiary-button` period and refresh buttons → `Button`; `.gst-status` verdict → text plus `Badge` in the Period card; `money-link` → `ButtonLink`; the signed text input → `AmountInput signed` (with its `SegmentedChoice`); other inputs → `Field` + `TextInput`/`Select`; `page-error` and `page-feedback` → `Notice` and toast; "Mark as reported" one tap → `useConfirm`; not-registered paragraph → `Notice tone="info"` + `lh-disclosure`; `gst.css` → `gst.module.css` with only `.explain` and layout rules on tokens.
+
+### 7.8 P2 polish done here
 
 P2-1, P2-2, P2-3, P2-4, P2-5, P2-6 (tray named, the limit explained in words; the figure of the limit is not on the client and is not invented), P2-7, P2-8.
 
@@ -717,7 +739,7 @@ Run the unit tests of a page after each step; commands as in foundation 11.3.
 
 ### 9.1 Unit
 
-- `tests/unit/sales/viewer-access.test.ts`: `accessForRole("owner_admin")` is all true; `general_admin` and `administrator`: `canEdit` and `canManagePayroll` true, `canReadIdentifiers` false; `accountant` and `viewer`: all false.
+- `tests/unit/sales/viewer-access.test.ts` (imports `access-rules.ts` only): `accessForRole("owner_admin")` is all true; `general_admin` and `administrator`: `canEdit` and `canManagePayroll` true, `canReadIdentifiers` false; `accountant` and `viewer`: all false.
 - `tests/unit/payroll/employee-form.test.ts`:
   - add, numbers typed: body has `clientKey`, `tin`, `socialSecurityNumber`, and exactly one of `monthlySalary` / `hourlyRate`;
   - add, numbers empty: `"tin" in body` and `"socialSecurityNumber" in body` are both false;
@@ -749,6 +771,9 @@ Also with each disclosure opened once (New invoice; the four invoice actions; Ad
 Spanish: `/sales?locale=es`, `/gst?locale=es`, `/payroll?locale=es` at 390: no overflow, `html lang="es"`, `h1` is "Ventas", "Declaración de GST", "Nóminas".
 
 ### 9.3 Function preservation: Sales and invoice detail
+
+Tests that provoke a failed response on purpose (a routed 500 or 409, a 403) take the `diagnostics` fixture of `tests/e2e/fixtures.ts` and call `diagnostics.allowConsoleError(/Failed to load resource/, n)` first, with `n` the number of failing responses the test causes; the fixture otherwise fails the test on any console error. The gate runs of 9.2 allow none.
+
 
 - The four tabs exist by role and name; ArrowRight from Invoices selects Takings; `?tab=payouts` opens Payouts selected; choosing Written off puts `tab=writtenOff` in the URL and keeps `locale`; after opening an invoice from Written off, `page.goBack()` shows Written off selected.
 - At 390 the seeded invoice INV-0003 shows number, customer, date, due, total, still owed and a status, all inside the viewport, with "View" and "PDF" links; the PDF link has `target="_blank"` and its `href` ends in `/pdf`. One seeded invoice shows "Overdue".
@@ -788,14 +813,15 @@ Spanish: `/sales?locale=es`, `/gst?locale=es`, `/payroll?locale=es` at 390: no o
 - Import: the form has its own Month and Pay date; the request body has exactly `period`, `runDate`, `csv`.
 - Payslip link: name "Payslip (PDF): Alex Example", `target="_blank"`.
 - The masked-numbers note is not shown to the owner.
-- No button whose name starts with "Pay" or "Pagar" (existing assertion).
-- Changes to the existing `tests/e2e/payroll/payroll.spec.ts`, and only these: `signIn` from the shared helper; "£3000.00" → "£3,000.00"; "£2160.00" → "£2,160.00"; after clicking "Add to my books", confirm the dialog (`getByRole("dialog").getByRole("button", { name: "Add to my books" })`).
+- No button whose name starts with "Pay" or "Pagar" (existing assertion; the in-page section links are links, and no new button label may start with either word).
+- No success toast may contain the words "In your books" or "Not yet in your books" in any letter case: the spec finds the status badge with `getByText`, which would then match two elements.
+- Changes to the existing `tests/e2e/payroll/payroll.spec.ts`, and only these: `signIn` from the shared helper; `getByText("No employees yet.")` → `getByText("No employees yet")`; "£3000.00" → "£3,000.00"; "£2160.00" → "£2,160.00"; after clicking "Add to my books", confirm the dialog (`getByRole("dialog").getByRole("button", { name: "Add to my books" })`).
 
 ### 9.6 Static gates (run from the repository root)
 
 ```
 grep -rn "window.confirm\|<style\|<main\|page-eyebrow\|toISOString" "src/app/(app)/business/[businessId]/sales" "src/app/(app)/business/[businessId]/gst" "src/app/(app)/business/[businessId]/payroll"     # no output
-grep -rnE "#[0-9a-fA-F]{3,6}\b" "src/app/(app)/business/[businessId]/sales" "src/app/(app)/business/[businessId]/gst" "src/app/(app)/business/[businessId]/payroll"                                  # no output
+grep -rnE --include="*.css" "#[0-9a-fA-F]{3,6}\b" "src/app/(app)/business/[businessId]/sales" "src/app/(app)/business/[businessId]/gst" "src/app/(app)/business/[businessId]/payroll"                                  # no output
 grep -rn "clientKey" "src/app/(app)/business/[businessId]/sales/InvoicesSection.tsx" "src/app/(app)/business/[businessId]/sales/TakingsSection.tsx" "src/app/(app)/business/[businessId]/gst" "src/app/(app)/business/[businessId]/payroll"   # each still sends one
 grep -rc "ExplainLink" "src/app/(app)/business/[businessId]/gst/GstClient.tsx"    # the import plus two uses (settlement, boxes)
 git diff --stat <foundation>..HEAD -- src/modules src/app/api src/ui            # empty
