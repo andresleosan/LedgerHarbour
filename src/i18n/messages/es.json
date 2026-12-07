@@ -358,12 +358,12 @@
     "uploadError": "No pudimos leer el libro. Inténtalo de nuevo.",
     "loadError": "No pudimos cargar los ajustes del libro.",
     "adviceTitle": "Qué decirle a tu contable",
-    "adviceIntro": "LedgerHarbour ya resuelve por su cuenta los pequeños fallos de el libro. Estos puntos sí pueden cambiar tus cuentas, así que pásaselos a tu contable.",
+    "adviceIntro": "LedgerHarbour ya resuelve por su cuenta los pequeños fallos del libro. Estos puntos sí pueden cambiar tus cuentas, así que pásaselos a tu contable.",
     "adviceNone": "Nada en este libro cambia tus cifras, así que no hay nada que decirle a tu contable.",
     "defects": {
       "brokenReference": {
-        "one": "Tus filas se rellenan igual, pero 1 fórmula de el libro apunta a algo que se borró, así que los estados financieros mostrarán errores hasta que tu contable la repare.",
-        "other": "Tus filas se rellenan igual, pero {count} fórmulas de el libro apuntan a algo que se borró, así que los estados financieros mostrarán errores hasta que tu contable las repare."
+        "one": "Tus filas se rellenan igual, pero 1 fórmula del libro apunta a algo que se borró, así que los estados financieros mostrarán errores hasta que tu contable la repare.",
+        "other": "Tus filas se rellenan igual, pero {count} fórmulas del libro apuntan a algo que se borró, así que los estados financieros mostrarán errores hasta que tu contable las repare."
       },
       "truncatedColumn": "Algunas columnas dejan de calcular a mitad de la hoja, así que solo se pueden usar con seguridad estas filas hasta que tu contable las alargue: {sheets}.",
       "staleClosingBalance": "El saldo final al pie de {sheets} puede salir mal cuando la hoja se alarga, así que pide a tu contable que lo revise.",

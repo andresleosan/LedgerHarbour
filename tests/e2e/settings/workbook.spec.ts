@@ -147,7 +147,9 @@ test("owner uploads the accountant template, sees what to tell the accountant an
   await expect(row("Phone")).toContainText("Its total is added into the accounts twice.");
 
   await page.reload();
-  await expect(row("Shop sales")).toBeVisible(firstCompile);
+  await expect(group("Expenses")).toHaveAttribute("open", "", firstCompile);
+  await group("Income").locator("summary").click();
+  await expect(row("Shop sales")).toBeVisible();
   await expect(row("17").getByRole("button", { name: "Stop using" })).toBeVisible();
   await expect(row("Motor - do not use")).toContainText("Blocked");
 
