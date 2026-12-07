@@ -69,19 +69,19 @@
       "reached": "Tu facturación minorista ha llegado al nivel en que una empresa se considera gran minorista."
     },
     "actions": {
-      "continue": "Seguir con esta app",
+      "continue": "Seguir usando esta app como hasta ahora",
       "export_handoff_pack": "Exportar un paquete para mi contador",
-      "review_registration": "Leer la guía oficial de GST"
+      "review_registration": "Leer la guía oficial de GST en gov.je"
     },
     "current": "Ventas de los últimos 12 meses",
-    "limit": "Límite"
+    "limit": "Límite",
+    "whatYouCanDo": "Qué puedes hacer",
+    "openFilings": "Ir a Declaraciones"
   },
   "calendar": {
-    "eyebrow": "Qué vence",
     "title": "Calendario",
     "intro": "Todo lo que debes presentar o pagar, por fecha. Son las fechas de la propia app; revisa la página oficial antes de fiarte de una.",
-    "empty": "No vence nada en este periodo.",
-    "loading": "Cargando el calendario",
+    "loading": "Cargando el calendario…",
     "loadError": "No se pudo cargar el calendario.",
     "forbidden": "No tienes acceso a este negocio.",
     "due": "Vence",
@@ -97,27 +97,43 @@
     "reference": "Referencia {value}",
     "setStatus": "Estado",
     "save": "Guardar",
-    "saved": "Guardado.",
-    "saveError": "No se pudo cambiar el estado: {reason}",
     "remind": "Enviar los recordatorios de hoy",
     "reminded": "{count} recordatorios enviados.",
     "filedDate": "Presentada el",
     "paidDate": "Pagada el",
     "referenceLabel": "Referencia",
     "profileLink": "Cambiar el perfil del negocio",
-    "official": "No es asesoría fiscal. Consulta la página oficial para ver la norma."
+    "official": "No es asesoría fiscal. Consulta la página oficial para ver la norma.",
+    "groups": {
+      "overdue": "Vencidas ({count})",
+      "soon": "Próximos 30 días ({count})",
+      "later": "Más adelante ({count})",
+      "done": "Presentadas o pagadas ({count})"
+    },
+    "update": "Cambiar el estado",
+    "todayHint": "Está puesta la fecha de hoy. Cámbiala si fue otro día.",
+    "saving": "Guardando…",
+    "savedAs": "Guardado. {title} ahora está «{status}».",
+    "saveErrorTitle": "No se cambió el estado",
+    "remindHint": "Envía un correo al propietario, a los gestores y a quienes llevan las cuentas sobre lo que vence pronto y aún no está presentado ni pagado.",
+    "reminding": "Enviando…",
+    "remindedOne": "1 recordatorio enviado.",
+    "remindedNone": "Hoy no había nada que recordar.",
+    "remindError": "No se enviaron los recordatorios. Inténtalo de nuevo en un momento.",
+    "emptyTitle": "No vence nada en los próximos 12 meses",
+    "emptyBody": "Si no te cuadra, revisa las respuestas del perfil del negocio.",
+    "authorityUnknown": "Otro organismo",
+    "kindUnknown": "Una fecha límite",
+    "statusUnknown": "Estado desconocido"
   },
   "page": {
-    "eyebrow": "Sobre el negocio",
     "title": "Perfil del negocio",
-    "intro": "Tus respuestas deciden qué presentaciones prepara la app y cuándo vencen. Cada respuesta se aplica desde la fecha que indiques.",
-    "loading": "Cargando el perfil",
+    "intro": "Tus respuestas deciden qué presentaciones prepara la app y cuándo vencen.",
+    "loading": "Cargando el perfil del negocio…",
     "loadError": "No se pudo cargar el perfil.",
     "forbidden": "No tienes acceso a este negocio.",
     "save": "Guardar respuestas",
-    "saved": "Guardado.",
-    "saveError": "No se pudieron guardar las respuestas: {reason}",
-    "effectiveFrom": "Se aplica desde",
+    "effectiveFrom": "Estas respuestas se aplican desde",
     "profileCode": "Tu perfil",
     "supported": "La app puede preparar tus presentaciones.",
     "unsupportedTitle": "La app no puede preparar estas presentaciones",
@@ -136,9 +152,9 @@
       "people": "Personas",
       "company": "Empresa",
       "money": "Cómo cobras",
-      "limits": "Lo que la app no admite",
+      "limits": "Cosas que la app no puede llevar",
       "dates": "Fechas de renovación",
-      "identifiers": "Identificadores",
+      "identifiers": "Números fiscales y de registro",
       "reminders": "Recordatorios"
     },
     "fields": {
@@ -157,7 +173,7 @@
       "economic_substance": "Una actividad de sustancia económica relevante",
       "large_shareholders": "Accionistas por encima del umbral de declaración",
       "retail_business": "La empresa es minorista",
-      "retail_turnover_pence": "Facturación minorista en peniques",
+      "retail_turnover_pence": "Facturación minorista del año (£)",
       "takings_methods": "Cómo cobras",
       "stock_held": "Tengo stock",
       "vehicles": "Uso vehículos para el negocio",
@@ -169,10 +185,10 @@
       "stock_costing_other": "Stock valorado de otro modo que por recuento al cierre",
       "outside_jersey": "Opero fuera de Jersey",
       "gst_partial_exemption": "Exención parcial de GST",
-      "reminder_lead_days": "Avísame con tantos días de antelación (por ejemplo 30,7)",
+      "reminder_lead_days": "Avísame con tantos días de antelación",
       "business_name_renewal_date": "Fecha de renovación del nombre comercial",
       "business_licence_renewal_date": "Fecha de renovación de la licencia",
-      "yearEnd": "Cierre del ejercicio (mes y día)"
+      "yearEnd": "Cierre del ejercicio"
     },
     "options": {
       "legal_form": {
@@ -200,6 +216,12 @@
         "true": "Sí",
         "false": "No",
         "unset": "Sin responder"
+      },
+      "takings_methods": {
+        "bank_transfer": "Transferencia bancaria",
+        "card_terminal": "Datáfono",
+        "cash": "Efectivo",
+        "online": "Pagos por internet"
       }
     },
     "identifierLabels": {
@@ -210,9 +232,53 @@
       "businessLicenceReference": "Referencia de licencia del negocio",
       "jfscRegistrationNumber": "Número del registro de empresas"
     },
-    "identifierHelp": "Se guardan cifrados y se muestran ocultos. Solo aparecen completos en la presentación a la que pertenecen. Deja una casilla vacía para conservar lo guardado.",
+    "identifierHelp": "Se guardan cifrados y se muestran con casi todos los caracteres ocultos. Solo aparecen completos en la presentación a la que pertenecen.",
     "identifierClear": "Quitar",
     "month": "Mes",
-    "day": "Día"
+    "day": "Día",
+    "effectiveFromHint": "La fecha en que el cambio empezó a ser cierto. Usa hoy si no lo sabes.",
+    "answeredCount": "{section} · {answered} de {total} respondidas",
+    "reminderHint": "Un número, o varios separados por comas, por ejemplo 30, 7.",
+    "reminderError": "Usa números enteros hasta 999 separados por comas, por ejemplo 30, 7.",
+    "turnoverError": "Escribe un importe en libras, por ejemplo 250000 o 250000.00.",
+    "identifierStored": "Guardado: {masked}. Escribe uno nuevo para sustituirlo.",
+    "identifierNone": "Aún no hay nada guardado.",
+    "identifierKeep": "Conservarlo",
+    "identifierWillRemove": "Este número se quitará cuando guardes.",
+    "removeConfirmTitle": "¿Quitar {labels}?",
+    "removeConfirmBody": "El número guardado se elimina. Una presentación que lo necesite volverá a pedirlo.",
+    "removeConfirm": "Quitar y guardar",
+    "removeCancel": "Conservar los números",
+    "saving": "Guardando…",
+    "savedCount": "Guardado. {count} cambios se aplican desde el {date}.",
+    "savedOne": "Guardado. 1 cambio se aplica desde el {date}.",
+    "savedNotShown": "Guardado para el {date}. Esta página muestra las respuestas que valen hoy, así que los campos siguen mostrando la respuesta de hoy.",
+    "nothingChanged": "No ha cambiado nada, así que no se guardó nada.",
+    "cannotClear": "Una respuesta no se puede quitar una vez guardada. Escribe el nuevo valor o vuelve a poner el anterior.",
+    "cannotClearTakings": "Deja marcada al menos una forma de cobrar.",
+    "notSavedTitle": "No se guardó nada",
+    "saveErrorTitle": "No se guardaron las respuestas",
+    "leaveWarning": "Tienes cambios sin guardar.",
+    "leave": "Salir",
+    "stay": "Quedarme"
+  },
+  "periodLabels": {
+    "manpowerFirst": "primera declaración de {year}",
+    "manpowerSecond": "segunda declaración de {year}",
+    "manpowerNth": "declaración {n} de {year}",
+    "quarter": "{from} a {to} de {year}",
+    "paymentYear": "{year}, {word}"
+  },
+  "errors": {
+    "BUSINESS_ACCESS_DENIED": "No tienes acceso a este negocio.",
+    "INSUFFICIENT_CAPABILITY": "Tu rol puede ver esto, pero no cambiarlo.",
+    "INACTIVE_BUSINESS": "Este negocio está en pausa, así que no se puede cambiar nada.",
+    "INVALID_ANSWER": "Una de las respuestas no es válida. Revisa los campos e inténtalo de nuevo.",
+    "INVALID_REQUEST": "No se pudo leer. Recarga la página e inténtalo de nuevo.",
+    "GST_SCHEME_NOT_ALLOWED": "Ese régimen de GST no puede empezar en esta fecha. Elige otra fecha u otro régimen.",
+    "INVALID_RANGE": "Esas fechas no son válidas.",
+    "INVALID_TRANSITION": "El estado no puede pasar directamente a ese paso. Antes tiene que aprobarse, y solo un propietario o gestor puede devolverlo atrás.",
+    "PERIOD_NOT_FOUND": "Esta fecha límite ya no existe. Recarga el calendario.",
+    "_unknown": "Algo salió mal. Inténtalo de nuevo en un momento."
   }
 }

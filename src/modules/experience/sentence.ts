@@ -1,5 +1,5 @@
 import type { SupportedLocale } from "../../i18n/config";
-import { formatPence } from "../accounting/money";
+import { formatMoney } from "../../ui/format";
 import type { StatementQuestion } from "./questions";
 import { t } from "./text";
 
@@ -8,7 +8,7 @@ import { t } from "./text";
  * so the pages that run in the browser import it without pulling in the bank's services.
  */
 export function questionSentence(question: Pick<StatementQuestion, "direction" | "amountPence" | "narrative">, locale: SupportedLocale): string {
-  const amount = `£${formatPence(question.amountPence)}`;
+  const amount = formatMoney(question.amountPence);
   if (question.narrative === "") return t(locale, question.direction === "out" ? "question.outUnnamed" : "question.inUnnamed", { amount });
   return t(locale, question.direction === "out" ? "question.out" : "question.in", { amount, who: question.narrative });
 }

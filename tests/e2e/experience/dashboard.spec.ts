@@ -13,10 +13,11 @@ for (const viewport of VIEWPORTS) {
 
     await page.goto(`/business/${businessId}?locale=en`);
     await expect(page.getByTestId("bank-balance")).toBeVisible(firstCompile);
-    await expect(page.getByTestId("profit")).toContainText("Profit this year");
+    await expect(page.getByTestId("profit")).toContainText(/Profit this year|Loss this year/);
     await expect(page.getByTestId("next-obligations").getByRole("listitem").first()).toBeVisible();
     const setAside = page.getByTestId("set-aside");
     await expect(setAside).toContainText("Estimate");
+    await setAside.getByText("What this figure assumes").click();
     await expect(setAside.getByTestId("assumptions").getByRole("listitem").first()).toBeVisible();
     await expect(setAside).toContainText("Left out");
     // The old overview is still there.

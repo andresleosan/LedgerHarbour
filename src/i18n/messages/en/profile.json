@@ -69,19 +69,19 @@
       "reached": "Your retail turnover has reached the level at which a company is treated as a large retailer."
     },
     "actions": {
-      "continue": "Continue with this app",
+      "continue": "Keep using this app as you do now",
       "export_handoff_pack": "Export a pack for my accountant",
-      "review_registration": "Read the official GST guidance"
+      "review_registration": "Read the official GST guidance on gov.je"
     },
     "current": "Sales in the last 12 months",
-    "limit": "Limit"
+    "limit": "Limit",
+    "whatYouCanDo": "What you can do",
+    "openFilings": "Go to Filings"
   },
   "calendar": {
-    "eyebrow": "What is due",
     "title": "Calendar",
     "intro": "Everything you have to file or pay, in date order. This shows the app's own dates; check the official page before you rely on one.",
-    "empty": "Nothing falls due in this period.",
-    "loading": "Loading the calendar",
+    "loading": "Loading the calendar…",
     "loadError": "The calendar could not be loaded.",
     "forbidden": "You do not have access to this business.",
     "due": "Due",
@@ -97,27 +97,43 @@
     "reference": "Reference {value}",
     "setStatus": "Status",
     "save": "Save",
-    "saved": "Saved.",
-    "saveError": "The status could not be changed: {reason}",
     "remind": "Send today's reminders",
     "reminded": "{count} reminders sent.",
     "filedDate": "Filed on",
     "paidDate": "Paid on",
     "referenceLabel": "Reference",
     "profileLink": "Change the business profile",
-    "official": "Not tax advice. See the official page for the rule."
+    "official": "Not tax advice. See the official page for the rule.",
+    "groups": {
+      "overdue": "Overdue ({count})",
+      "soon": "Next 30 days ({count})",
+      "later": "Later ({count})",
+      "done": "Filed or paid ({count})"
+    },
+    "update": "Update status",
+    "todayHint": "Today is filled in. Change it if it was another day.",
+    "saving": "Saving…",
+    "savedAs": "Saved. {title} is now \"{status}\".",
+    "saveErrorTitle": "The status was not changed",
+    "remindHint": "Sends an email to the owner, managers and bookkeepers about anything that is due soon and not yet filed or paid.",
+    "reminding": "Sending…",
+    "remindedOne": "1 reminder sent.",
+    "remindedNone": "Nothing was due for a reminder today.",
+    "remindError": "The reminders were not sent. Try again in a moment.",
+    "emptyTitle": "Nothing falls due in the next 12 months",
+    "emptyBody": "If that looks wrong, check the answers in the business profile.",
+    "authorityUnknown": "Another office",
+    "kindUnknown": "A deadline",
+    "statusUnknown": "Unknown status"
   },
   "page": {
-    "eyebrow": "About the business",
     "title": "Business profile",
-    "intro": "Your answers decide which filings the app prepares and when they fall due. Each answer applies from the date you give.",
-    "loading": "Loading the profile",
+    "intro": "Your answers decide which filings the app prepares and when they fall due.",
+    "loading": "Loading the business profile…",
     "loadError": "The profile could not be loaded.",
     "forbidden": "You do not have access to this business.",
     "save": "Save answers",
-    "saved": "Saved.",
-    "saveError": "The answers could not be saved: {reason}",
-    "effectiveFrom": "Applies from",
+    "effectiveFrom": "These answers apply from",
     "profileCode": "Your profile",
     "supported": "The app can prepare your filings.",
     "unsupportedTitle": "The app cannot prepare these filings",
@@ -136,9 +152,9 @@
       "people": "People",
       "company": "Company",
       "money": "How you are paid",
-      "limits": "Things the app does not support",
+      "limits": "Things the app cannot handle",
       "dates": "Renewal dates",
-      "identifiers": "Identifiers",
+      "identifiers": "Tax and registration numbers",
       "reminders": "Reminders"
     },
     "fields": {
@@ -157,7 +173,7 @@
       "economic_substance": "A relevant economic-substance activity",
       "large_shareholders": "Shareholders above the reporting threshold",
       "retail_business": "The company is a retailer",
-      "retail_turnover_pence": "Retail turnover in pence",
+      "retail_turnover_pence": "Retail turnover for the year (£)",
       "takings_methods": "How you take money",
       "stock_held": "I hold stock",
       "vehicles": "I use vehicles for the business",
@@ -169,10 +185,10 @@
       "stock_costing_other": "Stock costed other than by a year-end count",
       "outside_jersey": "Trading outside Jersey",
       "gst_partial_exemption": "GST partial exemption",
-      "reminder_lead_days": "Remind me this many days before (for example 30,7)",
+      "reminder_lead_days": "Remind me this many days before",
       "business_name_renewal_date": "Business name renewal date",
       "business_licence_renewal_date": "Business licence renewal date",
-      "yearEnd": "Financial year end (month and day)"
+      "yearEnd": "Financial year end"
     },
     "options": {
       "legal_form": {
@@ -200,6 +216,12 @@
         "true": "Yes",
         "false": "No",
         "unset": "Not answered"
+      },
+      "takings_methods": {
+        "bank_transfer": "Bank transfer",
+        "card_terminal": "Card machine",
+        "cash": "Cash",
+        "online": "Online payments"
       }
     },
     "identifierLabels": {
@@ -210,9 +232,53 @@
       "businessLicenceReference": "Business licence reference",
       "jfscRegistrationNumber": "Company registry number"
     },
-    "identifierHelp": "Stored encrypted and shown masked. They appear in full only on the filing they belong to. Leave a box empty to keep what is stored.",
+    "identifierHelp": "Stored encrypted and shown with most characters hidden. They appear in full only on the filing they belong to.",
     "identifierClear": "Remove",
     "month": "Month",
-    "day": "Day"
+    "day": "Day",
+    "effectiveFromHint": "The date the change became true. Use today if you are not sure.",
+    "answeredCount": "{section} · {answered} of {total} answered",
+    "reminderHint": "One number, or several with commas between them, for example 30, 7.",
+    "reminderError": "Use whole numbers up to 999 with commas between them, for example 30, 7.",
+    "turnoverError": "Type an amount in pounds, for example 250000 or 250000.00.",
+    "identifierStored": "Saved: {masked}. Type a new one to replace it.",
+    "identifierNone": "Nothing saved yet.",
+    "identifierKeep": "Keep it",
+    "identifierWillRemove": "This number will be removed when you save.",
+    "removeConfirmTitle": "Remove {labels}?",
+    "removeConfirmBody": "The stored number is deleted. A filing that needs it will ask for it again.",
+    "removeConfirm": "Remove and save",
+    "removeCancel": "Keep the numbers",
+    "saving": "Saving…",
+    "savedCount": "Saved. {count} changes apply from {date}.",
+    "savedOne": "Saved. 1 change applies from {date}.",
+    "savedNotShown": "Saved for {date}. This page shows the answers that apply today, so the fields still show today's answer.",
+    "nothingChanged": "Nothing has changed, so nothing was saved.",
+    "cannotClear": "An answer cannot be removed once it is saved. Type the new value, or put the old one back.",
+    "cannotClearTakings": "Keep at least one way of taking money ticked.",
+    "notSavedTitle": "Nothing was saved",
+    "saveErrorTitle": "The answers were not saved",
+    "leaveWarning": "You have changes that are not saved.",
+    "leave": "Leave",
+    "stay": "Stay"
+  },
+  "periodLabels": {
+    "manpowerFirst": "first return of {year}",
+    "manpowerSecond": "second return of {year}",
+    "manpowerNth": "return {n} of {year}",
+    "quarter": "{from} to {to} {year}",
+    "paymentYear": "{year}, {word}"
+  },
+  "errors": {
+    "BUSINESS_ACCESS_DENIED": "You do not have access to this business.",
+    "INSUFFICIENT_CAPABILITY": "Your role can look at this but cannot change it.",
+    "INACTIVE_BUSINESS": "This business is paused, so nothing can be changed.",
+    "INVALID_ANSWER": "One of the answers is not valid. Check the fields and try again.",
+    "INVALID_REQUEST": "That could not be read. Reload the page and try again.",
+    "GST_SCHEME_NOT_ALLOWED": "That GST scheme cannot start on this date. Choose another date or scheme.",
+    "INVALID_RANGE": "Those dates are not valid.",
+    "INVALID_TRANSITION": "The status cannot go straight to that step. It has to be approved first, and only an owner or manager can move it back.",
+    "PERIOD_NOT_FOUND": "This deadline no longer exists. Reload the calendar.",
+    "_unknown": "Something went wrong. Try again in a moment."
   }
 }
