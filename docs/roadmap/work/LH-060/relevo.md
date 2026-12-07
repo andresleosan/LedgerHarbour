@@ -1,6 +1,6 @@
 # LH-060 · Cómo retomar el rediseño móvil
 
-Estado al 2026-12-07 21:20: todo el rediseño está en `main`. Falta verificarlo en el navegador y arreglar lo que falle. La ficha `docs/roadmap/tasks/LH-060.json` dice qué pasa y qué falta.
+Estado al 2026-12-07 21:20: todo el rediseño está en `main`, la única rama del repositorio. Falta verificarlo en el navegador y arreglar lo que falle. La ficha `docs/roadmap/tasks/LH-060.json` dice qué pasa y qué falta.
 
 ## Lo que aprendimos (no repetirlo)
 
@@ -11,7 +11,7 @@ Estado al 2026-12-07 21:20: todo el rediseño está en `main`. Falta verificarlo
 
 ## Cómo montar un carril
 
-1. Crear un worktree desde la copia de avance: `git worktree add /root/LedgerHarbour-lane-<n> -b lane-<n> avanzar`, y después `corepack pnpm install --frozen-lockfile`.
+1. Crear un worktree desde la copia de avance: `git worktree add --detach /root/LedgerHarbour-lane-<n> origin/main` (sin ramas: el repositorio solo tiene `main`), y después `corepack pnpm install --frozen-lockfile`.
 2. Arrancar el servidor con el entorno de `scripts/playwright-server.ts` en el puerto `31<n>` (importar `createPlaywrightServerEnv` y lanzar `corepack pnpm dev --hostname 127.0.0.1 --port 31<n>`).
 3. Crear una config sin versionar `.playwright-lane.config.ts`: `{ ...base, reporter: "line", use: { ...base.use, baseURL: "http://127.0.0.1:31<n>", trace: "off" }, webServer: undefined }`.
 4. Ejecutar: `corepack pnpm exec playwright test --config .playwright-lane.config.ts tests/e2e/<carpeta> > /tmp/lh-lane<n>/run-<carpeta>.log 2>&1`, una carpeta tras otra.
@@ -28,7 +28,7 @@ Estado al 2026-12-07 21:20: todo el rediseño está en `main`. Falta verificarlo
 ## Reglas que siguen vigentes
 
 - Reglas de interfaz: «Category» en vez de «code», etiquetas de navegación congeladas, no perder ninguna función, descargas en línea solo PDF/JPEG/PNG por tipo guardado con nosniff y CSP sandbox.
-- Cerrar: verificación de lote completa, todas las carpetas de e2e en verde, ficha LH-060 a `hecho`, push a `main` y borrar las ramas y worktrees de carril para dejar el repositorio solo con `main`.
+- Cerrar: verificación de lote completa, todas las carpetas de e2e en verde, ficha LH-060 a `hecho`, traer los commits de cada carril a la copia de avance con `git cherry-pick`, push a `main` y borrar los worktrees de carril. El repositorio queda solo con `main`.
 
 ## Pendiente del operador (no lo hace el bucle)
 

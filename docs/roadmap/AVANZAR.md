@@ -10,14 +10,14 @@ El dueño de un negocio fotografía sus facturas con el móvil y la app le devue
 
 ## Copia de avance
 
-- Carpeta `/root/LedgerHarbour-avanzar`, rama `avanzar`, que sigue a `origin/main`.
+- Carpeta `/root/LedgerHarbour-avanzar`, en `HEAD` separado sobre `origin/main`. Desde el 7-dic-2026 el repositorio solo tiene la rama `main` (decisión del operador): no se crean ramas que queden vivas.
 - `/root/LedgerHarbour` sirve la vista previa en vivo: allí no se edita, no se compila y no se corren pruebas.
-- Ponerse al día: `git fetch origin && git merge --ff-only origin/main`. Si hay commits propios y `main` avanzó: `git merge origin/main`.
+- Ponerse al día: `git fetch origin && git merge --ff-only origin/main`. Si hay commits propios sin publicar y `main` avanzó: `git merge origin/main`. Publicar es `git push origin HEAD:main`.
 - Runtime: el Node de `engines` en `package.json` (hoy 26.12.1). En la VPS, cada comando empieza con `export PATH="$HOME/.nvm/versions/node/v26.12.1/bin:$PATH"`.
 
 ## Vista previa
 
-Desde el 20-nov-2026 (LH-030) la vista previa del tailnet (`https://optimyze-vps-de-prod.tail29c816.ts.net:9470`) sirve la rama `avanzar` desde el worktree `/root/LedgerHarbour-preview`, en el contenedor `ledgerharbour-app` con Node 26 y el entorno de pruebas (datos en memoria, lector de facturas falso, acceso con cualquier correo; administrador `admin@ledgerharbour.test`). Su configuración está en `/root/LedgerHarbour/deploy/compose.yaml`, fuera del repositorio. Actualizarla a un commit nuevo o reiniciarla sigue sin estar autorizado al bucle: va a la cola.
+Desde el 20-nov-2026 (LH-030) la vista previa del tailnet (`https://optimyze-vps-de-prod.tail29c816.ts.net:9470`) sirve un commit de `main` desde el worktree `/root/LedgerHarbour-preview`, en el contenedor `ledgerharbour-app` con Node 26 y el entorno de pruebas (datos en memoria, lector de facturas falso, acceso con cualquier correo; administrador `admin@ledgerharbour.test`). Su configuración está en `/root/LedgerHarbour/deploy/compose.yaml`, fuera del repositorio. Actualizarla a un commit nuevo o reiniciarla sigue sin estar autorizado al bucle: va a la cola.
 
 ## Producción
 
@@ -47,14 +47,14 @@ Una tabla o migración nueva obliga a actualizar las pruebas que fijan la lista 
 
 ## Qué cuenta como hecho aquí
 
-Un commit en la rama `avanzar` con la verificación de lote pasada y la evidencia en la ficha. Publicar no forma parte de cada tarea: va junto en [LH-029](tasks/LH-029.json).
+Un commit en la copia de avance con la verificación de lote pasada y la evidencia en la ficha. Publicar no forma parte de cada tarea: va junto en [LH-029](tasks/LH-029.json).
 
 ## Autorizado sin preguntar
 
 | Qué | Desde | Condiciones |
 | --- | --- | --- |
 | Editar, probar y compilar en la copia de avance | 19-nov-2026 | Nunca en `/root/LedgerHarbour`. |
-| Commits locales en la rama `avanzar` | 19-nov-2026, por confirmar | Solo archivos propios, pruebas del lote pasadas, mensajes como los del historial: Conventional Commits en inglés y minúsculas. |
+| Commits locales en la copia de avance | 19-nov-2026, por confirmar | Solo archivos propios, pruebas del lote pasadas, mensajes como los del historial: Conventional Commits en inglés y minúsculas. |
 | Trabajar sin parar entre tareas y lotes | 19-nov-2026, por confirmar | Decidir con este perfil, los specs y la opción más simple y reversible. Fuente anotada en la ficha. |
 | Escribir migraciones y probarlas en PGlite | 19-nov-2026, por confirmar | Solo aditivas. No se aplican en ninguna base real. |
 | Añadir una dependencia | 19-nov-2026, por confirmar | Versión actual, `pnpm audit` limpio y motivo en la ficha. |
