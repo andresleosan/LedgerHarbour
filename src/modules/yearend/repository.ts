@@ -41,6 +41,8 @@ export function createMemoryYearEndRepository(): YearEndRepository {
   const pools = new Map<string, AllowancePool>();
   const answers = new Map<string, YearEndAnswer>();
   const poolKey = (businessId: string, yearId: string, key: string) => JSON.stringify([businessId, yearId, key]);
+  // The repository is shared by every business of a memory-mode server, so an asset is found by business and id together.
+  const assetKey = (businessId: string, assetId: string) => JSON.stringify([businessId, assetId]);
   const answerKey = poolKey;
 
   return {
@@ -48,21 +50,18 @@ export function createMemoryYearEndRepository(): YearEndRepository {
       return [...assets.values()].filter((asset) => asset.businessId === businessId).sort((a, b) => a.acquiredOn.localeCompare(b.acquiredOn) || a.id.localeCompare(b.id)).map(copy);
     },
     async findAsset(businessId, assetId) {
-      const asset = assets.get(assetId);
-      return asset && asset.businessId === businessId ? copy(asset) : null;
+      const asset = assets.get(assetKey(businessId, assetId));
+      return asset ? copy(asset) : null;
     },
     async saveAsset(asset) {
-      const existing = assets.get(asset.id);
-      if (existing && existing.businessId !== asset.businessId) throw new Error("Asset belongs to another business.");
-      assets.set(asset.id, copy(asset));
+      assets.set(assetKey(asset.businessId, asset.id), copy(asset));
       return copy(asset);
     },
     async listAssetEvents(businessId, assetId) {
       return [...events.values()].filter((event) => event.businessId === businessId && (!assetId || event.assetId === assetId)).sort((a, b) => a.eventDate.localeCompare(b.eventDate) || a.id.localeCompare(b.id)).map(copy);
     },
     async saveAssetEvent(event) {
-      const asset = assets.get(event.assetId);
-      if (!asset || asset.businessId !== event.businessId) throw new Error("Unknown asset.");
+      if (!assets.has(assetKey(event.businessId, event.assetId))) throw new Error("Unknown asset.");
       events.set(event.id, copy(event));
       return copy(event);
     },
