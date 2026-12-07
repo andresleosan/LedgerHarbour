@@ -60,6 +60,8 @@ export interface Employee {
   startDate: string | null;
   endDate: string | null;
   isActive: boolean;
+  /** The client key the employee was created with; absent when the request carried none. */
+  clientKey?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -99,6 +101,8 @@ export interface PayRun {
   secondaryPence: number;
   netPence: number;
   postedAt: string | null;
+  /** The client key the run was created with; absent when the request carried none. */
+  clientKey?: string | null;
   createdBy: UserId | null;
   createdAt: string;
   lines: PayLine[];
@@ -112,10 +116,14 @@ export interface PayRunFilter {
 export interface PayrollRepository {
   saveEmployee(employee: Employee): Promise<Employee>;
   getEmployee(businessId: BusinessId, employeeId: string): Promise<Employee | null>;
+  /** The employee a request with this client key created, or null. */
+  findEmployeeByClientKey(businessId: BusinessId, clientKey: string): Promise<Employee | null>;
   listEmployees(businessId: BusinessId): Promise<Employee[]>;
   /** Inserts the run, or replaces a stored run of the same id together with its lines. */
   savePayRun(run: PayRun): Promise<PayRun>;
   getPayRun(businessId: BusinessId, payRunId: string): Promise<PayRun | null>;
+  /** The run a request with this client key created, or null. */
+  findPayRunByClientKey(businessId: BusinessId, clientKey: string): Promise<PayRun | null>;
   listPayRuns(businessId: BusinessId, filter?: PayRunFilter): Promise<PayRun[]>;
   findImportedRun(businessId: BusinessId, importChecksum: string): Promise<PayRun | null>;
 }
@@ -132,11 +140,16 @@ export function createMemoryPayrollRepository(): PayrollRepository {
   const copyRun = (run: PayRun): PayRun => ({ ...run, lines: run.lines.map((line) => ({ ...line, warnings: [...line.warnings] })) });
   return {
     async saveEmployee(employee) {
+      if (employee.clientKey && [...employeeRows.values()].some((other) => other.businessId === employee.businessId && other.clientKey === employee.clientKey && other.id !== employee.id)) throw new PayrollError(PAYROLL_ERROR_CODES.PAYROLL_REPOSITORY_CONFLICT);
       employeeRows.set(key(employee.businessId, employee.id), { ...employee });
       return { ...employee };
     },
     async getEmployee(businessId, employeeId) {
       const found = employeeRows.get(key(businessId, employeeId));
+      return found ? { ...found } : null;
+    },
+    async findEmployeeByClientKey(businessId, clientKey) {
+      const found = [...employeeRows.values()].find((employee) => employee.businessId === businessId && employee.clientKey === clientKey);
       return found ? { ...found } : null;
     },
     async listEmployees(businessId) {
@@ -147,6 +160,7 @@ export function createMemoryPayrollRepository(): PayrollRepository {
         const clash = [...runRows.values()].find((other) => other.businessId === run.businessId && other.importChecksum === run.importChecksum && other.id !== run.id);
         if (clash) throw new PayrollError(PAYROLL_ERROR_CODES.PAYROLL_REPOSITORY_CONFLICT);
       }
+      if (run.clientKey && [...runRows.values()].some((other) => other.businessId === run.businessId && other.clientKey === run.clientKey && other.id !== run.id)) throw new PayrollError(PAYROLL_ERROR_CODES.PAYROLL_REPOSITORY_CONFLICT);
       for (const line of run.lines) {
         if (!employeeRows.has(key(run.businessId, line.employeeId))) throw new PayrollError(PAYROLL_ERROR_CODES.EMPLOYEE_NOT_FOUND);
       }
@@ -156,6 +170,10 @@ export function createMemoryPayrollRepository(): PayrollRepository {
     },
     async getPayRun(businessId, payRunId) {
       const found = runRows.get(key(businessId, payRunId));
+      return found ? copyRun(found) : null;
+    },
+    async findPayRunByClientKey(businessId, clientKey) {
+      const found = [...runRows.values()].find((run) => run.businessId === businessId && run.clientKey === clientKey);
       return found ? copyRun(found) : null;
     },
     async listPayRuns(businessId, filter = {}) {
@@ -201,6 +219,7 @@ function mapEmployee(row: typeof employees.$inferSelect): Employee {
     startDate: row.startDate,
     endDate: row.endDate,
     isActive: row.isActive,
+    ...(row.clientKey ? { clientKey: row.clientKey } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -266,6 +285,7 @@ function mapRun(row: typeof payRuns.$inferSelect, lines: Array<typeof payLines.$
     secondaryPence: parsePounds(row.secondaryTotal),
     netPence: parsePounds(row.netTotal),
     postedAt: row.postedAt?.toISOString() ?? null,
+    ...(row.clientKey ? { clientKey: row.clientKey } : {}),
     createdBy: row.createdBy as UserId | null,
     createdAt: row.createdAt.toISOString(),
     lines: lines.map(mapLine),
@@ -311,13 +331,17 @@ export function createPostgresPayrollRepository(database: Database): PayrollRepo
   }
   return {
     saveEmployee: guarded(database, async (db, employee: Employee) => {
-      const [row] = await db.insert(employees).values({ id: employee.id, businessId: employee.businessId, createdAt: new Date(employee.createdAt), ...employeeColumns(employee) })
+      const [row] = await db.insert(employees).values({ id: employee.id, businessId: employee.businessId, clientKey: employee.clientKey ?? null, createdAt: new Date(employee.createdAt), ...employeeColumns(employee) })
         .onConflictDoUpdate({ target: employees.id, set: employeeColumns(employee), setWhere: eq(employees.businessId, employee.businessId) }).returning();
       if (!row) throw new PayrollError(PAYROLL_ERROR_CODES.PAYROLL_REPOSITORY_CONFLICT);
       return mapEmployee(row);
     }),
     getEmployee: guarded(database, async (db, businessId: BusinessId, employeeId: string) => {
       const [row] = await db.select().from(employees).where(and(eq(employees.businessId, businessId), eq(employees.id, employeeId)));
+      return row ? mapEmployee(row) : null;
+    }),
+    findEmployeeByClientKey: guarded(database, async (db, businessId: BusinessId, clientKey: string) => {
+      const [row] = await db.select().from(employees).where(and(eq(employees.businessId, businessId), eq(employees.clientKey, clientKey)));
       return row ? mapEmployee(row) : null;
     }),
     listEmployees: guarded(database, async (db, businessId: BusinessId) =>
@@ -327,7 +351,7 @@ export function createPostgresPayrollRepository(database: Database): PayrollRepo
       if (existing && existing.businessId !== run.businessId) throw new PayrollError(PAYROLL_ERROR_CODES.PAYROLL_REPOSITORY_CONFLICT);
       const write = async (tx: Database) => {
         if (existing) await tx.update(payRuns).set(runColumns(run)).where(and(eq(payRuns.businessId, run.businessId), eq(payRuns.id, run.id)));
-        else await tx.insert(payRuns).values({ id: run.id, businessId: run.businessId, createdBy: run.createdBy, createdAt: new Date(run.createdAt), ...runColumns(run) });
+        else await tx.insert(payRuns).values({ id: run.id, businessId: run.businessId, clientKey: run.clientKey ?? null, createdBy: run.createdBy, createdAt: new Date(run.createdAt), ...runColumns(run) });
         await tx.delete(payLines).where(and(eq(payLines.businessId, run.businessId), eq(payLines.payRunId, run.id)));
         for (const line of run.lines) {
           await tx.insert(payLines).values({
@@ -354,6 +378,10 @@ export function createPostgresPayrollRepository(database: Database): PayrollRepo
     }),
     getPayRun: guarded(database, async (db, businessId: BusinessId, payRunId: string) => {
       const [row] = await db.select().from(payRuns).where(and(eq(payRuns.businessId, businessId), eq(payRuns.id, payRunId)));
+      return row ? (await loadRuns(db, [row]))[0] : null;
+    }),
+    findPayRunByClientKey: guarded(database, async (db, businessId: BusinessId, clientKey: string) => {
+      const [row] = await db.select().from(payRuns).where(and(eq(payRuns.businessId, businessId), eq(payRuns.clientKey, clientKey)));
       return row ? (await loadRuns(db, [row]))[0] : null;
     }),
     listPayRuns: guarded(database, async (db, businessId: BusinessId, filter: PayRunFilter = {}) => {

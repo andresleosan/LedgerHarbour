@@ -8,6 +8,7 @@ const schema = z.object({
   date: z.string(),
   cashAccountId: z.string().optional(),
   headingId: z.string().optional(),
+  clientKey: z.string().optional(),
   rows: z.array(z.object({
     method: z.enum(["cash", "card", "transfer", "other"]),
     kind: z.enum(["sales", "service_charge", "tip", "deposit"]).optional(),

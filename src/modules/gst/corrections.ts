@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import type { AccountKey } from "../ledger/contract";
 import { CONTROL } from "../ledger/standard-chart";
 import { penceRuleAt } from "../rules/rules";
+import { createOnce, idFromClientKey } from "../shared/client-key";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { resolveGstDependencies, type GstDependencies } from "./deps";
 import { gstPeriodContaining, type GstPeriod } from "./periods";
@@ -21,6 +22,8 @@ export interface CorrectionInput {
   date: string;
   /** Where the other side of the correction goes. Defaults to the suspense account so the owner must place it. */
   counterAccount?: AccountKey;
+  /** Makes the request safe to repeat: the same key again returns the correction already recorded, with no second ledger entry. */
+  clientKey?: string;
 }
 
 export class GstCorrectionError extends Error {
@@ -42,6 +45,16 @@ export async function recordCorrection(
   overrides: Partial<GstDependencies> = {},
 ): Promise<GstAdjustment> {
   const deps = await resolveGstDependencies(overrides, ["ledger", "profiles", "allocations", "repository", "tenancy"]);
+  const { clientKey } = input;
+  const findByKey = () => deps.repository.findByClientKey(businessId, clientKey!);
+  if (clientKey) {
+    const repeated = await findByKey();
+    if (repeated) return repeated;
+  }
+  return clientKey ? createOnce(findByKey, () => record(businessId, input, actorId, deps)) : record(businessId, input, actorId, deps);
+}
+
+async function record(businessId: BusinessId, input: CorrectionInput, actorId: UserId, deps: Awaited<ReturnType<typeof resolveGstDependencies>>): Promise<GstAdjustment> {
   const { originalPeriod, gstEffectPence, box, date } = input;
   const description = input.description.trim();
   const valid = Number.isSafeInteger(gstEffectPence) && gstEffectPence !== 0 && (box === 6 || box === 7)
@@ -51,7 +64,8 @@ export async function recordCorrection(
   const profile = await deps.profiles.profileAt(businessId, date);
   const limit = await penceRuleAt(profile.gst.frequency === "monthly" ? "gst.error_limit_monthly" : "gst.error_limit_quarterly", date);
   const carried = Math.abs(gstEffectPence) <= limit;
-  const id = randomUUID();
+  // With a client key the id comes from the key, so a request that lost a race posts the same ledger entry (a repeat of a posting is a no-op).
+  const id = input.clientKey ? idFromClientKey(businessId, input.clientKey) : randomUUID();
   let adjustment: GstAdjustment;
 
   if (carried) {
@@ -69,14 +83,14 @@ export async function recordCorrection(
     })).slice(-1);
     adjustment = await deps.repository.add({
       id, businessId, originalPeriodFrom: originalPeriod.from, originalPeriodTo: originalPeriod.to, description, gstEffectPence, box,
-      route: "current_return", carriedPeriodFrom: current.from, carriedPeriodTo: current.to, disclosure: {}, journalEntryId: entry!.id, createdBy: actorId,
+      route: "current_return", carriedPeriodFrom: current.from, carriedPeriodTo: current.to, disclosure: {}, journalEntryId: entry!.id, clientKey: input.clientKey ?? null, createdBy: actorId,
     });
   } else {
     const original = await scanGst(businessId, originalPeriod, deps);
     const filedBoxPence = original.boxes[box - 1]!;
     adjustment = await deps.repository.add({
       id, businessId, originalPeriodFrom: originalPeriod.from, originalPeriodTo: originalPeriod.to, description, gstEffectPence, box,
-      route: "revenue_jersey", carriedPeriodFrom: null, carriedPeriodTo: null, journalEntryId: null, createdBy: actorId,
+      route: "revenue_jersey", carriedPeriodFrom: null, carriedPeriodTo: null, journalEntryId: null, clientKey: input.clientKey ?? null, createdBy: actorId,
       disclosure: {
         status: "awaiting_revenue_jersey",
         originalPeriod,

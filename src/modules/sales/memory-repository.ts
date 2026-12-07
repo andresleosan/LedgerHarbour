@@ -1,3 +1,4 @@
+import { belongsToKey, DuplicateClientKeyError } from "../shared/client-key";
 import type { BusinessId } from "../tenancy/types";
 import type { NewSalesInvoice, SalesRepository } from "./repository";
 import type { Settlement, SalesInvoice, Taking } from "./types";
@@ -36,6 +37,7 @@ export function createMemorySalesRepository(): SalesRepository {
     },
 
     async createInvoice(invoice: NewSalesInvoice) {
+      if (invoice.clientKey && own(state.invoices, invoice.businessId).some((row) => row.clientKey === invoice.clientKey)) throw new DuplicateClientKeyError();
       const serialNumber = Math.max(0, ...own(state.invoices, invoice.businessId).map((row) => row.serialNumber)) + 1;
       const stored: SalesInvoice = copy({ ...invoice, serialNumber });
       state.invoices.set(stored.id, stored);
@@ -44,6 +46,10 @@ export function createMemorySalesRepository(): SalesRepository {
     async findInvoice(businessId, id) {
       const row = state.invoices.get(id);
       return row && row.businessId === businessId ? copy(row) : null;
+    },
+    async findInvoiceByClientKey(businessId, clientKey) {
+      const row = own(state.invoices, businessId).find((candidate) => candidate.clientKey === clientKey);
+      return row ? copy(row) : null;
     },
     async listInvoices(businessId) {
       return own(state.invoices, businessId).sort((left, right) => left.serialNumber - right.serialNumber).map(copy);
@@ -58,12 +64,17 @@ export function createMemorySalesRepository(): SalesRepository {
     },
 
     async createTaking(taking) {
+      if (taking.clientKey && own(state.takings, taking.businessId).some((row) => row.clientKey === taking.clientKey)) throw new DuplicateClientKeyError();
       state.takings.set(taking.id, copy(taking));
       return copy(taking);
     },
     async findTaking(businessId, id) {
       const row = state.takings.get(id);
       return row && row.businessId === businessId ? copy(row) : null;
+    },
+    async findTakingsByClientKey(businessId, clientKey) {
+      const stored = own(state.takings, businessId).filter((row) => belongsToKey(row.clientKey, clientKey));
+      return stored.sort((left, right) => Number(left.clientKey!.slice(clientKey.length + 1)) - Number(right.clientKey!.slice(clientKey.length + 1))).map(copy);
     },
     async listTakings(businessId) {
       return own(state.takings, businessId).sort((left, right) => left.takingDate.localeCompare(right.takingDate) || left.createdAt.localeCompare(right.createdAt)).map(copy);

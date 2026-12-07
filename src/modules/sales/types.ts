@@ -21,6 +21,8 @@ export interface SalesInvoice {
   id: string;
   businessId: BusinessId;
   serialNumber: number;
+  /** The client key the invoice was created with (see `shared/client-key`); absent when the request carried none. */
+  clientKey?: string | null;
   kind: SalesInvoiceKind;
   creditForId: string | null;
   contactId: string | null;
@@ -58,6 +60,8 @@ export type TakingKind = (typeof TAKING_KINDS)[number];
 export interface Taking {
   id: string;
   businessId: BusinessId;
+  /** "<key>/<row number>" of the request that made the row; absent when the request carried no key. */
+  clientKey?: string | null;
   takingDate: string;
   method: TakingMethod;
   kind: TakingKind;

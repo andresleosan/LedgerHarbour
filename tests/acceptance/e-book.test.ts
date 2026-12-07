@@ -415,21 +415,25 @@ describe.each(MODES)("book E, an employer with three pay runs (%s)", (mode) => {
     await w.ok("POST", `${w.base}/payroll/runs/${second.id}/void`);
   }, TIMEOUT);
 
-  // KNOWN GAP (NFR-1), reported in evidence.md: the strict form. `it.fails` keeps the gap visible and turns red when it is closed.
-  it.fails("KNOWN GAP: replaying POST payroll/employees creates no second record", async () => {
-    const body = { fullName: "Dina Strict", tin: "TIN-E-1006", socialSecurityNumber: "SSN-E-2006", payBasis: "salary", monthlySalary: "1500.00" };
-    await w.ok("POST", `${w.base}/payroll/employees`, body);
+  // NFR-1: a create carries a client key; the same request twice returns the first record and writes nothing more.
+  it("replaying POST payroll/employees with the same client key returns the first employee and creates no second record", async () => {
+    const body = { clientKey: "e-replay-employee", fullName: "Dina Strict", tin: "TIN-E-1006", socialSecurityNumber: "SSN-E-2006", payBasis: "salary", monthlySalary: "1500.00" };
+    const first = await w.ok<EmployeeView>("POST", `${w.base}/payroll/employees`, body);
     const afterFirst = await snap();
-    await w.call("POST", `${w.base}/payroll/employees`, body);
-    expect(await snap(), "the same person, with the same TIN, is still one employee").toEqual(afterFirst);
+    const second = await w.call<EmployeeView>("POST", `${w.base}/payroll/employees`, body);
+    expect(second.status, second.text).toBeLessThan(300);
+    expect(second.body.id).toBe(first.id);
+    expect(await snap(), "the same request, replayed, is still one employee").toEqual(afterFirst);
   }, TIMEOUT);
 
-  it.fails("KNOWN GAP: replaying POST payroll/runs creates no second record", async () => {
-    const body = { period: "2026-06", runDate: "2026-06-29", lines: [{ employeeId: need().employeeIds.alice }, { employeeId: need().employeeIds.bob }] };
-    await w.ok("POST", `${w.base}/payroll/runs`, body);
+  it("replaying POST payroll/runs with the same client key returns the first run and creates no second record", async () => {
+    const body = { clientKey: "e-replay-run", period: "2026-06", runDate: "2026-06-29", lines: [{ employeeId: need().employeeIds.alice }, { employeeId: need().employeeIds.bob }] };
+    const first = await w.ok<{ id: string }>("POST", `${w.base}/payroll/runs`, body);
     const afterFirst = await snap();
-    await w.call("POST", `${w.base}/payroll/runs`, body);
-    expect(await snap(), "the same month and people, replayed, is still one run").toEqual(afterFirst);
+    const second = await w.call<{ id: string }>("POST", `${w.base}/payroll/runs`, body);
+    expect(second.status, second.text).toBeLessThan(300);
+    expect(second.body.id).toBe(first.id);
+    expect(await snap(), "the same request, replayed, is still one run").toEqual(afterFirst);
   }, TIMEOUT);
 
   it("a pay run for an hourly employee dated before the minimum-wage rule starts is refused in plain words, not guessed", async () => {

@@ -12,6 +12,7 @@ const schema = z.object({
   dueDate: z.string().nullable().optional(),
   reference: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
+  clientKey: z.string().optional(),
   lines: z.array(z.object({
     description: z.string(),
     quantity: z.string().optional(),

@@ -10,6 +10,7 @@ import type { ProfileReader } from "../profile/contract";
 import type { AllocationReader, AllocationWriter } from "../registry/contract";
 import type { PersistenceContext } from "../persistence/repository-factory";
 import { contactIdForCustomer } from "../purchases/customer-contact";
+import { isClientKey } from "../shared/client-key";
 import { decryptIdentifier } from "../security/identifier-crypto";
 import type { SalesRepository } from "./repository";
 import { SalesError } from "./types";
@@ -114,6 +115,13 @@ export function isoDate(value: unknown): string {
   const parsed = new Date(Date.UTC(year, month - 1, day));
   if (parsed.getUTCFullYear() !== year || parsed.getUTCMonth() !== month - 1 || parsed.getUTCDate() !== day) throw new SalesError("INVALID_SALES_REQUEST", "date");
   return value as string;
+}
+
+/** The optional client key of a create: null when the request carried none. */
+export function optionalClientKey(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  if (!isClientKey(value)) throw new SalesError("INVALID_SALES_REQUEST", "clientKey");
+  return value;
 }
 
 export function positivePence(value: unknown, field: string, options: { allowZero?: boolean } = {}): number {

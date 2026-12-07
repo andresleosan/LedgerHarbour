@@ -7,7 +7,8 @@ import { SYSTEM } from "../ledger/standard-chart";
 import type { GstTreatment } from "../gst/contract";
 import { rateRuleAt } from "../rules";
 import { distribute, roundDiv } from "./arithmetic";
-import { audit, authorize, boundedText, isoDate, positivePence, todayOf, type SalesDependencies } from "./context";
+import { createOnce } from "../shared/client-key";
+import { audit, authorize, boundedText, isoDate, optionalClientKey, positivePence, todayOf, type SalesDependencies } from "./context";
 import { creditNoteLines, invoiceLines } from "./posting";
 import { SalesError, paymentStatusOf, type PaymentStatus, type SalesInvoice, type SalesInvoiceLine } from "./types";
 
@@ -33,6 +34,8 @@ export interface IssueInvoiceInput {
   reference?: string | null;
   notes?: string | null;
   lines: InvoiceLineInput[];
+  /** Makes the request safe to repeat: the same key again returns the invoice already made, with no second invoice or ledger entry. */
+  clientKey?: string;
 }
 
 export interface InvoiceView extends SalesInvoice {
@@ -71,6 +74,12 @@ async function save(deps: SalesDependencies, invoice: Omit<SalesInvoice, "serial
 
 export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvoiceInput, actor: OnboardingActor, deps: SalesDependencies): Promise<SalesInvoice> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
+  const clientKey = optionalClientKey(input?.clientKey);
+  const findByKey = () => deps.sales.findInvoiceByClientKey(businessId, clientKey!);
+  if (clientKey) {
+    const repeated = await findByKey();
+    if (repeated) return repeated;
+  }
   const customerName = boundedText(input?.customerName, "customerName", 200)!;
   const issueDate = isoDate(input?.issueDate);
   const taxPointDate = input.taxPointDate ? isoDate(input.taxPointDate) : null;
@@ -108,16 +117,16 @@ export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvo
 
   const now = new Date().toISOString();
   const draft: Omit<SalesInvoice, "serialNumber"> = {
-    id: randomUUID(), businessId, kind: "invoice", creditForId: null, contactId: input.contactId ?? (await deps.customerContactId?.(businessId, customerName)) ?? null, customerName, issueDate, taxPointDate, dueDate,
+    id: randomUUID(), businessId, clientKey, kind: "invoice", creditForId: null, contactId: input.contactId ?? (await deps.customerContactId?.(businessId, customerName)) ?? null, customerName, issueDate, taxPointDate, dueDate,
     reference: boundedText(input.reference, "reference", 100, { optional: true }), notes: boundedText(input.notes, "notes", 1000, { optional: true }),
     netPence, gstPence, grossPence: netPence + gstPence, paidPence: 0, paidOn: null, status: "issued", issuedAt: now, voidedAt: null,
     writtenOffOn: null, badDebtNetPence: 0, badDebtGstPence: 0, reliefAcceptedOn: null, createdBy: context.actorId, createdAt: now, updatedAt: now, lines,
   };
-  const saved = await save(deps, draft, async (stored) => {
+  const make = () => save(deps, draft, async (stored) => {
     await deps.ledger.post({ businessId, sourceKind: "sales_invoice", sourceId: stored.id, date: issueDate, narrative: `${formatSerial(stored)} ${customerName}`, lines: invoiceLines(stored) });
     await audit(deps, context, { type: "sales_invoice_issued", entityId: stored.id, metadata: { serialNumber: stored.serialNumber, grossPence: stored.grossPence } });
   });
-  return saved;
+  return clientKey ? createOnce(findByKey, make) : make();
 }
 
 export interface CreditNoteInput {

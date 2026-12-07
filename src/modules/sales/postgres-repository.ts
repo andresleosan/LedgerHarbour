@@ -6,6 +6,7 @@ import type { Database } from "../../db/client";
 import { salesInvoiceLines, salesInvoices, settlements, takings } from "../../db/schema";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
 import { formatPence, parsePounds } from "../accounting/money";
+import { belongsToKey } from "../shared/client-key";
 import type { GstTreatment } from "../gst/contract";
 import type { BusinessId, UserId } from "../tenancy/types";
 import type { NewSalesInvoice, SalesRepository } from "./repository";
@@ -36,6 +37,7 @@ function toInvoice(row: InvoiceRow, lines: LineRow[]): SalesInvoice {
     id: row.id,
     businessId: row.businessId as BusinessId,
     serialNumber: row.serialNumber,
+    ...(row.clientKey ? { clientKey: row.clientKey } : {}),
     kind: row.kind as SalesInvoice["kind"],
     creditForId: row.creditForId,
     contactId: row.contactId,
@@ -97,6 +99,7 @@ function toTaking(row: TakingRow): Taking {
   return {
     id: row.id,
     businessId: row.businessId as BusinessId,
+    ...(row.clientKey ? { clientKey: row.clientKey } : {}),
     takingDate: row.takingDate,
     method: row.method as TakingMethod,
     kind: row.kind as TakingKind,
@@ -183,7 +186,7 @@ export function createPostgresSalesRepository(database: Database): SalesReposito
         await db().execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`sales_serial:${invoice.businessId}`}))`);
         const [last] = await db().select({ top: sql<number>`coalesce(max(${salesInvoices.serialNumber}), 0)` }).from(salesInvoices).where(eq(salesInvoices.businessId, invoice.businessId));
         const serialNumber = Number(last?.top ?? 0) + 1;
-        await db().insert(salesInvoices).values({ id: invoice.id, businessId: invoice.businessId, serialNumber, ...invoiceValues({ ...invoice, serialNumber }), createdAt: new Date(invoice.createdAt), updatedAt: new Date(invoice.updatedAt) });
+        await db().insert(salesInvoices).values({ id: invoice.id, businessId: invoice.businessId, serialNumber, clientKey: invoice.clientKey ?? null, ...invoiceValues({ ...invoice, serialNumber }), createdAt: new Date(invoice.createdAt), updatedAt: new Date(invoice.updatedAt) });
         if (invoice.lines.length > 0) {
           await db().insert(salesInvoiceLines).values(invoice.lines.map((line) => ({
             id: randomUUID(),
@@ -204,6 +207,10 @@ export function createPostgresSalesRepository(database: Database): SalesReposito
     async findInvoice(businessId, id) {
       return (await loadInvoices(businessId, id))[0] ?? null;
     },
+    async findInvoiceByClientKey(businessId, clientKey) {
+      const [row] = await db().select({ id: salesInvoices.id }).from(salesInvoices).where(and(eq(salesInvoices.businessId, businessId), eq(salesInvoices.clientKey, clientKey)));
+      return row ? (await loadInvoices(businessId, row.id))[0] ?? null : null;
+    },
     listInvoices: (businessId) => loadInvoices(businessId),
     async saveInvoice(invoice) {
       const updated = await db().update(salesInvoices).set({ ...invoiceValues(invoice), updatedAt: new Date() })
@@ -213,12 +220,16 @@ export function createPostgresSalesRepository(database: Database): SalesReposito
     },
 
     async createTaking(taking) {
-      const [row] = await db().insert(takings).values({ id: taking.id, businessId: taking.businessId, ...takingValues(taking), createdAt: new Date(taking.createdAt), updatedAt: new Date(taking.updatedAt) }).returning();
+      const [row] = await db().insert(takings).values({ id: taking.id, businessId: taking.businessId, clientKey: taking.clientKey ?? null, ...takingValues(taking), createdAt: new Date(taking.createdAt), updatedAt: new Date(taking.updatedAt) }).returning();
       return toTaking(row);
     },
     async findTaking(businessId, id) {
       const [row] = await db().select().from(takings).where(and(eq(takings.businessId, businessId), eq(takings.id, id)));
       return row ? toTaking(row) : null;
+    },
+    async findTakingsByClientKey(businessId, clientKey) {
+      const rows = await db().select().from(takings).where(and(eq(takings.businessId, businessId), sql`starts_with(${takings.clientKey}, ${`${clientKey}/`})`));
+      return rows.filter((row) => belongsToKey(row.clientKey, clientKey)).sort((left, right) => Number(left.clientKey!.slice(clientKey.length + 1)) - Number(right.clientKey!.slice(clientKey.length + 1))).map(toTaking);
     },
     async listTakings(businessId) {
       const rows = await db().select().from(takings).where(eq(takings.businessId, businessId)).orderBy(asc(takings.takingDate), asc(takings.createdAt), asc(takings.id));

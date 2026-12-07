@@ -12,12 +12,16 @@ export interface SalesRepository {
   /** Stores the invoice with the business's next serial number; the number is only used if the transaction commits. */
   createInvoice(invoice: NewSalesInvoice): Promise<SalesInvoice>;
   findInvoice(businessId: BusinessId, id: string): Promise<SalesInvoice | null>;
+  /** The invoice a request with this client key made, or null. */
+  findInvoiceByClientKey(businessId: BusinessId, clientKey: string): Promise<SalesInvoice | null>;
   /** Invoices and credit notes, by serial number. */
   listInvoices(businessId: BusinessId): Promise<SalesInvoice[]>;
   /** Saves the header fields; lines never change after issue. */
   saveInvoice(invoice: SalesInvoice): Promise<SalesInvoice>;
   createTaking(taking: Taking): Promise<Taking>;
   findTaking(businessId: BusinessId, id: string): Promise<Taking | null>;
+  /** The rows a request with this client key made, in the order they were sent; empty when there are none. */
+  findTakingsByClientKey(businessId: BusinessId, clientKey: string): Promise<Taking[]>;
   /** By date, then creation. */
   listTakings(businessId: BusinessId): Promise<Taking[]>;
   saveTaking(taking: Taking): Promise<Taking>;

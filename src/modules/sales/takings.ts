@@ -8,7 +8,8 @@ import type { GstTreatment } from "../gst/contract";
 import { splitGst } from "../gst/contract";
 import { assertPeriodOpen } from "../ledger/contract";
 import { emit } from "../registry/contract";
-import { audit, authorize, boundedText, isoDate, positivePence, todayOf, type SalesDependencies } from "./context";
+import { isDuplicateKey, takingKey } from "../shared/client-key";
+import { audit, authorize, boundedText, isoDate, optionalClientKey, positivePence, todayOf, type SalesDependencies } from "./context";
 import { takingsPosting } from "./posting";
 import { SALES_SOURCES } from "./open-items";
 import { SalesError, TAKING_KINDS, TAKING_METHODS, type Taking, type TakingKind, type TakingMethod } from "./types";
@@ -32,6 +33,8 @@ export interface RecordTakingsInput {
   /** The workbook heading the cash movement is filed under, normally the sales heading. */
   headingId?: string;
   rows: TakingRowInput[];
+  /** Makes the request safe to repeat: the same key again returns the rows already made, with no second row, movement or ledger entry. */
+  clientKey?: string;
 }
 
 function validateRow(row: TakingRowInput, index: number) {
@@ -52,6 +55,11 @@ function validateRow(row: TakingRowInput, index: number) {
 /** One day's (or week's) takings: a row per method and kind. Cash also lands in the cash account, once. */
 export async function recordTakings(businessId: BusinessId, input: RecordTakingsInput, actor: OnboardingActor, deps: SalesDependencies): Promise<Taking[]> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
+  const clientKey = optionalClientKey(input?.clientKey);
+  if (clientKey) {
+    const repeated = await deps.sales.findTakingsByClientKey(businessId, clientKey);
+    if (repeated.length > 0) return repeated;
+  }
   const date = isoDate(input?.date);
   if (!Array.isArray(input.rows) || input.rows.length === 0 || input.rows.length > 50) throw new SalesError("INVALID_SALES_REQUEST", "rows");
   const rows = input.rows.map(validateRow);
@@ -62,9 +70,9 @@ export async function recordTakings(businessId: BusinessId, input: RecordTakings
   const profile = await deps.profile.profileAt(businessId, date);
 
   const saved: Taking[] = [];
-  await deps.money.transaction(() => deps.sales.transaction(async () => {
+  const store = () => deps.money.transaction(() => deps.sales.transaction(async () => {
     const write = { businessId, actorId: context.actorId, tenancy: deps.tenancy, money: deps.money, headings: deps.headings, ledger: deps.ledger };
-    for (const row of rows) {
+    for (const [index, row] of rows.entries()) {
       const treatment: GstTreatment = row.kind === "tip" ? "outside_scope" : row.treatment ?? "standard";
       const split = await splitGst({ profile, date, treatment, grossPence: row.grossPence });
       const now = new Date().toISOString();
@@ -78,7 +86,7 @@ export async function recordTakings(businessId: BusinessId, input: RecordTakings
         movementId = movement.id;
       }
       const taking = await deps.sales.createTaking({
-        id, businessId, takingDate: date, method: row.method, kind: row.kind, grossPence: row.grossPence, gstPence: split.gstPence, gstTreatment: treatment, movementId,
+        id, businessId, clientKey: clientKey ? takingKey(clientKey, index) : null, takingDate: date, method: row.method, kind: row.kind, grossPence: row.grossPence, gstPence: split.gstPence, gstTreatment: treatment, movementId,
         serviceChargeCompulsory: row.compulsory, serviceChargePassedToStaff: row.passedToStaff, notes: row.notes, voidedAt: null, createdBy: context.actorId, createdAt: now, updatedAt: now,
       });
       await deps.ledger.post({ businessId, sourceKind: "takings", sourceId: id, date, narrative: `Takings ${row.method} ${row.kind.replace("_", " ")}`, lines: takingsPosting(taking) });
@@ -86,6 +94,16 @@ export async function recordTakings(businessId: BusinessId, input: RecordTakings
       saved.push(taking);
     }
   }));
+  try {
+    await store();
+  } catch (error) {
+    // Lost a race to another request with the same key: that request's rows are the answer.
+    if (clientKey && isDuplicateKey(error)) {
+      const repeated = await deps.sales.findTakingsByClientKey(businessId, clientKey);
+      if (repeated.length > 0) return repeated;
+    }
+    throw error;
+  }
 
   // After the save, outside the transactions: the cash movement is announced, then matched to its takings so it is not counted twice.
   for (const taking of saved) {

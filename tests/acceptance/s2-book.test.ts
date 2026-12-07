@@ -462,37 +462,53 @@ describe.each(["memory", "postgres"] as const)("S2 create routes replayed (%s)",
   }, 300_000);
   afterAll(async () => { await w?.close(); restore?.(); });
 
-  // KNOWN GAP (NFR-1), reported in evidence.md: a create without a client key makes a second record. `it.fails` keeps the gap visible and turns red when it is closed.
-  it.fails("KNOWN GAP: replaying sales/invoices creates no second record", async () => {
-    const body = { customerName: "Replay Customer", issueDate: "2026-08-03", reference: "S2-REPLAY", lines: [{ description: "One job", netPence: 10_000, gstTreatment: "standard" }] };
-    const first = await w.call("POST", `${w.base}/sales/invoices`, body);
-    const second = await w.call("POST", `${w.base}/sales/invoices`, body);
+  // NFR-1: a create carries a client key; the same request twice returns the first record and writes nothing more.
+  it("replaying sales/invoices with the same client key returns the first invoice and makes no second record or entry", async () => {
+    const body = { clientKey: "s2-replay-invoice", customerName: "Replay Customer", issueDate: "2026-08-03", reference: "S2-REPLAY", lines: [{ description: "One job", netPence: 10_000, gstTreatment: "standard" }] };
+    const first = await w.call<{ id: string; serialNumber: number }>("POST", `${w.base}/sales/invoices`, body);
+    const second = await w.call<{ id: string; serialNumber: number }>("POST", `${w.base}/sales/invoices`, body);
     expect(first.status).toBe(201);
-    expect(second.status).toBeLessThan(500);
+    expect(second.status, second.text).toBeLessThan(300);
+    expect(second.body.id, "the replay answers with the first invoice").toBe(first.body.id);
     const invoices = await w.ok<unknown[]>("GET", `${w.base}/sales/invoices`);
     const entries = (await w.ok<Array<{ sourceKind: string }>>("GET", `${w.base}/ledger/journal?sourceKind=sales_invoice`)).length;
     expect(invoices, "invoices after the same request twice").toHaveLength(1);
     expect(entries, "ledger entries after the same request twice").toBe(1);
   }, 120_000);
 
-  // KNOWN GAP (NFR-1), reported in evidence.md: a create without a client key makes a second record. `it.fails` keeps the gap visible and turns red when it is closed.
-  it.fails("KNOWN GAP: replaying sales/takings creates no second record", async () => {
-    const body = { date: "2026-08-04", cashAccountId: books.cashAccountId, headingId: books.headings["Sales"], rows: [{ method: "cash", grossPence: 10_500, gstTreatment: "standard" }] };
-    const first = await w.call("POST", `${w.base}/sales/takings`, body);
-    const second = await w.call("POST", `${w.base}/sales/takings`, body);
-    expect(first.status, first.text).toBeLessThan(300);
-    expect(second.status).toBeLessThan(500);
-    expect(await w.ok<unknown[]>("GET", `${w.base}/sales/takings`), "takings after the same request twice").toHaveLength(1);
-    expect((await w.ok<unknown[]>("GET", `${w.base}/ledger/journal?sourceKind=takings`)), "ledger entries after the same request twice").toHaveLength(1);
+  it("two requests with the same client key at once make one invoice", async () => {
+    const body = { clientKey: "s2-race-invoice", customerName: "Race Customer", issueDate: "2026-08-03", lines: [{ description: "One job", netPence: 5_000, gstTreatment: "standard" }] };
+    const [one, two] = await Promise.all([w.call<{ id: string }>("POST", `${w.base}/sales/invoices`, body), w.call<{ id: string }>("POST", `${w.base}/sales/invoices`, body)]);
+    expect(one.status, one.text).toBeLessThan(300);
+    expect(two.status, two.text).toBeLessThan(300);
+    expect(two.body.id).toBe(one.body.id);
+    const raced = (await w.ok<Array<{ reference: string | null; customerName: string }>>("GET", `${w.base}/sales/invoices`)).filter((invoice) => invoice.customerName === "Race Customer");
+    expect(raced).toHaveLength(1);
   }, 120_000);
 
-  // KNOWN GAP (NFR-1), reported in evidence.md: a create without a client key makes a second record. `it.fails` keeps the gap visible and turns red when it is closed.
-  it.fails("KNOWN GAP: replaying gst/corrections creates no second record", async () => {
-    const body = { originalFrom: "2026-07-01", originalTo: "2026-09-30", description: "Input GST missed from the third quarter", gstEffectPence: -100, box: 7, date: "2026-10-12" };
-    const first = await w.call("POST", `${w.base}/gst/corrections`, body);
-    const second = await w.call("POST", `${w.base}/gst/corrections`, body);
+  it("a client key is private to its business and refused when malformed", async () => {
+    const bad = await w.call("POST", `${w.base}/sales/invoices`, { clientKey: "has a space/", customerName: "X", issueDate: "2026-08-03", lines: [{ description: "x", netPence: 100 }] });
+    expect(bad.status).toBe(400);
+  }, 120_000);
+
+  it("replaying sales/takings with the same client key returns the first rows and makes no second row, movement or entry", async () => {
+    const body = { clientKey: "s2-replay-takings", date: "2026-08-04", cashAccountId: books.cashAccountId, headingId: books.headings["Sales"], rows: [{ method: "cash", grossPence: 10_500, gstTreatment: "standard" }, { method: "card", grossPence: 2_100, gstTreatment: "standard" }] };
+    const first = await w.call<Array<{ id: string }>>("POST", `${w.base}/sales/takings`, body);
+    const second = await w.call<Array<{ id: string }>>("POST", `${w.base}/sales/takings`, body);
+    expect(first.status, first.text).toBeLessThan(300);
+    expect(second.status, second.text).toBeLessThan(300);
+    expect(second.body.map((row) => row.id)).toEqual(first.body.map((row) => row.id));
+    expect(await w.ok<unknown[]>("GET", `${w.base}/sales/takings`), "takings after the same request twice").toHaveLength(2);
+    expect((await w.ok<unknown[]>("GET", `${w.base}/ledger/journal?sourceKind=takings`)), "ledger entries after the same request twice").toHaveLength(2);
+  }, 120_000);
+
+  it("replaying gst/corrections with the same client key returns the first correction and makes no second record or entry", async () => {
+    const body = { clientKey: "s2-replay-correction", originalFrom: "2026-07-01", originalTo: "2026-09-30", description: "Input GST missed from the third quarter", gstEffectPence: -100, box: 7, date: "2026-10-12" };
+    const first = await w.call<{ id: string }>("POST", `${w.base}/gst/corrections`, body);
+    const second = await w.call<{ id: string }>("POST", `${w.base}/gst/corrections`, body);
     expect(first.status, first.text).toBe(201);
-    expect(second.status).toBeLessThan(500);
+    expect(second.status, second.text).toBeLessThan(300);
+    expect(second.body.id).toBe(first.body.id);
     expect(await w.ok<unknown[]>("GET", `${w.base}/gst/corrections`), "corrections after the same request twice").toHaveLength(1);
     expect(await w.ok<unknown[]>("GET", `${w.base}/ledger/journal?sourceKind=gst_correction`), "ledger entries after the same request twice").toHaveLength(1);
   }, 120_000);

@@ -3,6 +3,7 @@ import { AuthorizationError, requireCapability } from "../permissions/authorize"
 import type { Capability } from "../permissions/capabilities";
 import type { GstScheme } from "../profile/contract";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { isClientKey } from "../shared/client-key";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId } from "../tenancy/types";
@@ -123,12 +124,13 @@ export async function listGstCorrections(businessId: BusinessId, actor: Onboardi
 export async function addGstCorrection(
   businessId: BusinessId,
   actor: OnboardingActor,
-  input: { originalFrom?: unknown; originalTo?: unknown; description?: unknown; gstEffectPence?: unknown; box?: unknown; date?: unknown; counterAccount?: unknown },
+  input: { originalFrom?: unknown; originalTo?: unknown; description?: unknown; gstEffectPence?: unknown; box?: unknown; date?: unknown; counterAccount?: unknown; clientKey?: unknown },
   overrides: ServiceDependencies = {},
 ): Promise<GstAdjustment> {
   const context = await authorize(businessId, actor, "edit_finance", overrides);
   if (typeof input.description !== "string" || typeof input.gstEffectPence !== "number" || (input.box !== 6 && input.box !== 7)) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
   if (input.counterAccount !== undefined && typeof input.counterAccount !== "string") throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
+  if (input.clientKey !== undefined && !isClientKey(input.clientKey)) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
   const correction: CorrectionInput = {
     originalPeriod: isoPeriod(input.originalFrom, input.originalTo),
     description: input.description,
@@ -136,6 +138,7 @@ export async function addGstCorrection(
     box: input.box,
     date: isoDate(input.date),
     counterAccount: input.counterAccount,
+    clientKey: input.clientKey,
   };
   try {
     return await recordCorrection(context.businessId, correction, context.actorId, { ...overrides, tenancy: context.tenancy });

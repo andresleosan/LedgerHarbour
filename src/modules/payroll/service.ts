@@ -8,6 +8,7 @@ import type { Capability } from "../permissions/capabilities";
 import { AuthorizationError, can, requireCapability } from "../permissions/authorize";
 import { renderPdf, type PdfBlock } from "../pdf/render";
 import { decryptIdentifier, encryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
+import { CLIENT_KEY_PATTERN } from "../shared/client-key";
 import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import { createTenantContext } from "../tenancy/tenant-context";
@@ -89,9 +90,26 @@ async function audit(context: Context, type: string, entityId: string, metadata:
 
 const invalid = () => new PayrollError(PAYROLL_ERROR_CODES.INVALID_PAYROLL_REQUEST);
 
+/**
+ * Runs `create`. With a client key, a request that lost a race to an earlier one with the same key (the repository refuses the
+ * second row) gets the record that request stored, and `created` is false so the caller adds nothing more.
+ */
+async function keyedCreate<T>(key: string | null, find: () => Promise<T | null>, create: () => Promise<T>): Promise<{ record: T; created: boolean }> {
+  try {
+    return { record: await create(), created: true };
+  } catch (error) {
+    if (key && error instanceof PayrollError && error.code === PAYROLL_ERROR_CODES.PAYROLL_REPOSITORY_CONFLICT) {
+      const stored = await find();
+      if (stored) return { record: stored, created: false };
+    }
+    throw error;
+  }
+}
+
 // ---------------------------------------------------------------- employees
 
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value));
+const clientKeyText = z.string().regex(CLIENT_KEY_PATTERN);
 const poundsText = z.string().regex(/^\d{1,9}(\.\d{1,2})?$/);
 
 export const employeeInputSchema = z.object({
@@ -118,6 +136,8 @@ export const employeeInputSchema = z.object({
   startDate: isoDate.nullable().optional(),
   endDate: isoDate.nullable().optional(),
   isActive: z.boolean().default(true),
+  /** Makes a create safe to repeat: the same key again returns the employee already made. Ignored when an employee is updated. */
+  clientKey: clientKeyText.optional(),
 }).strict();
 export type EmployeeInput = z.input<typeof employeeInputSchema>;
 
@@ -207,8 +227,11 @@ export async function saveEmployee(businessId: BusinessId, employeeId: string | 
   if ((data.itisRatePercent == null) !== (data.itisNoticeDate == null)) throw invalid();
   const existing = employeeId ? await context.payroll.getEmployee(context.businessId, employeeId) : null;
   if (employeeId && !existing) throw new PayrollError(PAYROLL_ERROR_CODES.EMPLOYEE_NOT_FOUND);
+  const clientKey = existing ? null : data.clientKey ?? null;
+  const repeated = clientKey ? await context.payroll.findEmployeeByClientKey(context.businessId, clientKey) : null;
+  if (repeated) return toEmployeeView(repeated);
   const now = new Date().toISOString();
-  const saved = await context.payroll.saveEmployee({
+  const { record: saved, created } = await keyedCreate(clientKey, () => context.payroll.findEmployeeByClientKey(context.businessId, clientKey!), () => context.payroll.saveEmployee({
     id: existing?.id ?? context.newId(),
     businessId: context.businessId,
     fullName: data.fullName,
@@ -232,9 +255,11 @@ export async function saveEmployee(businessId: BusinessId, employeeId: string | 
     startDate: data.startDate ?? null,
     endDate: data.endDate ?? null,
     isActive: data.isActive,
+    clientKey: existing?.clientKey ?? clientKey,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
-  });
+  }));
+  if (!created) return toEmployeeView(saved);
   await audit(context, existing ? "payroll_employee_updated" : "payroll_employee_created", saved.id);
   return toEmployeeView(saved);
 }
@@ -263,6 +288,8 @@ export interface PayRunLineInput {
 
 const payRunInputSchema = z.object({
   payRunId: z.string().min(1).max(100).optional(),
+  /** Makes a create safe to repeat: the same key again returns the run already made. Not needed with a `payRunId`. */
+  clientKey: clientKeyText.optional(),
   period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/),
   runDate: isoDate,
   lines: z.array(z.object({
@@ -330,6 +357,9 @@ export async function createPayRun(businessId: BusinessId, input: unknown, actor
   const parsed = payRunInputSchema.safeParse(input);
   if (!parsed.success) throw invalid();
   const data = parsed.data;
+  const clientKey = data.clientKey ?? null;
+  const repeated = clientKey ? await context.payroll.findPayRunByClientKey(context.businessId, clientKey) : null;
+  if (repeated) return repeated;
   const runId = data.payRunId ?? context.newId();
   const existing = await context.payroll.getPayRun(context.businessId, runId);
   if (existing && existing.status !== "draft") return existing;
@@ -359,7 +389,7 @@ export async function createPayRun(businessId: BusinessId, input: unknown, actor
       warnings: result.warnings.map((warning) => warning.code),
     });
   }
-  const run = await context.payroll.savePayRun({
+  const { record: run, created } = await keyedCreate(clientKey, () => context.payroll.findPayRunByClientKey(context.businessId, clientKey!), () => context.payroll.savePayRun({
     id: runId,
     businessId: context.businessId,
     period: data.period,
@@ -369,10 +399,12 @@ export async function createPayRun(businessId: BusinessId, input: unknown, actor
     status: "draft",
     ...totalsOf(lines),
     postedAt: null,
+    clientKey: existing?.clientKey ?? clientKey,
     createdBy: context.actorId,
     createdAt,
     lines,
-  });
+  }));
+  if (!created) return run;
   await audit(context, "payroll_run_created", run.id, { period: run.period, lineCount: run.lines.length });
   return run;
 }
