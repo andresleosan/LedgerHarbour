@@ -2,6 +2,7 @@ import type { ChartReader, LedgerStore } from "../ledger/contract";
 import type { EmailSender } from "../email/sender";
 import { resolveEmailSender } from "../email/sender";
 import { getPersistenceContext } from "../persistence/repository-factory";
+import type { MoneyRepository } from "../accounting/money-repository";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import { PROFILE_ERROR_CODES, ProfileError } from "./errors";
 import type { ProfileRepository } from "./repository";
@@ -17,6 +18,8 @@ export interface ProfileDependencies {
   ledger: LedgerStore;
   chart: ChartReader;
   email: EmailSender;
+  /** The financial years, when known: a business's first year start keeps earlier deadlines from showing as overdue. */
+  money?: Pick<MoneyRepository, "listYears">;
   /** Today as an ISO date; the clock when absent. */
   today?: () => string;
 }
@@ -24,7 +27,7 @@ export interface ProfileDependencies {
 /** The dependencies of the running persistence context. */
 export function profileDependencies(): ProfileDependencies {
   const persistence = getPersistenceContext();
-  return { repository: persistence.profileRepository, tenancy: persistence.tenancyRepository, ledger: persistence.ledgerStore, chart: persistence.chartReader, email: resolveEmailSender() };
+  return { repository: persistence.profileRepository, tenancy: persistence.tenancyRepository, ledger: persistence.ledgerStore, chart: persistence.chartReader, email: resolveEmailSender(), money: persistence.moneyRepository };
 }
 
 export function todayOf(deps: Pick<ProfileDependencies, "today">): string {

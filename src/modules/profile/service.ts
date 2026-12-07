@@ -261,8 +261,25 @@ export async function changeObligationStatus(businessId: BusinessId, obligationK
   return setObligationStatus(businessId, obligationKind, periodKey, status, meta, deps);
 }
 
+/**
+ * The first day a deadline can apply to the business: the later of the day it was activated and the start of its first
+ * financial year. Null when neither is known.
+ */
+async function firstApplicableDay(businessId: BusinessId, deps: Pick<ProfileDependencies, "tenancy" | "money">): Promise<string | null> {
+  const activated = (await deps.tenancy.findBusiness(businessId))?.activatedAt?.slice(0, 10) ?? null;
+  const starts = deps.money ? (await deps.money.listYears(businessId)).map((year) => year.startDate).sort() : [];
+  const days = [activated, starts[0] ?? null].filter((day): day is string => day !== null);
+  return days.length === 0 ? null : days.sort().at(-1)!;
+}
+
+/**
+ * What the owner sees: a deadline that fell due before the business existed, or before its first financial year began, was
+ * never theirs, so it is not listed unless something has already been recorded against it.
+ */
 export async function listObligationPeriodsFor(businessId: BusinessId, actorId: UserId, range: { from: string; to: string }, deps: ProfileDependencies = profileDependencies()): Promise<ObligationPeriodView[]> {
   await requireProfileCapability(businessId, actorId, deps.tenancy, "read_finance");
-  return listObligationPeriods(businessId, range, deps);
+  const periods = await listObligationPeriods(businessId, range, deps);
+  const first = await firstApplicableDay(businessId, deps);
+  return first === null ? periods : periods.filter((period) => period.dueDate >= first || period.status !== "not_started");
 }
 
