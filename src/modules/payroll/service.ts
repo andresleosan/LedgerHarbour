@@ -156,6 +156,8 @@ export interface EmployeeView {
   employmentType: Employee["employmentType"];
   contractType: Employee["contractType"];
   weeklyHours: string | null;
+  registrationCard: string | null;
+  housingStatus: string | null;
   usesLicensedPermission: boolean;
   isDirector: boolean;
   shareholdingPercent: string;
@@ -195,6 +197,8 @@ export function toEmployeeView(employee: Employee): EmployeeView {
     employmentType: employee.employmentType,
     contractType: employee.contractType,
     weeklyHours: employee.weeklyHours,
+    registrationCard: employee.registrationCard,
+    housingStatus: employee.housingStatus,
     usesLicensedPermission: employee.usesLicensedPermission,
     isDirector: employee.isDirector,
     shareholdingPercent: employee.shareholdingPercent,

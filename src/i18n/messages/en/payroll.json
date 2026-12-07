@@ -2,27 +2,48 @@
   "nav": {
     "payroll": "Staff pay"
   },
-  "brand": "LedgerHarbour",
-  "eyebrow": "Staff pay",
   "title": "Staff pay",
   "description": "Work out each person's pay, tax and social security, keep the records and prepare the monthly return. This page never pays anyone: you pay your staff and the authorities yourself, then match the payments to your bank lines.",
-  "loadError": "Staff pay could not be loaded. Try again.",
-  "forbidden": "You do not have access to staff pay.",
+  "loading": "Loading staff pay…",
+  "loadError": "Staff pay could not be loaded.",
+  "loadErrorBody": "Nothing was lost. Check your connection and try again.",
+  "retry": "Try again",
+  "forbidden": "You do not have access to staff pay. Ask the business owner.",
   "saveError": "That could not be saved. Check the details and try again.",
   "lockedError": "That month is closed. Open it again before posting a pay run.",
-  "blockedError": "Some employees have no tax or social security number.",
+  "common": {
+    "working": "Working…",
+    "opensNewTab": "opens in a new tab"
+  },
+  "sections": {
+    "label": "On this page",
+    "runs": "Pay runs",
+    "employees": "Employees",
+    "return": "Monthly return"
+  },
+  "errors": {
+    "importRow": "Line {row} of the summary could not be read, or its employee does not match exactly one of your employees.",
+    "import": "The summary could not be read. Check the columns and that each employee appears once.",
+    "ruleMissing": "The rates for that date are not in the app yet. Choose another pay date.",
+    "network": "We could not reach the server. Check your connection and try again."
+  },
   "employees": {
     "title": "Employees",
-    "empty": "No employees yet.",
+    "emptyTitle": "No employees yet",
+    "empty": "Add each person you pay. You need at least one to work out a pay run.",
     "add": "Add an employee",
     "save": "Save employee",
+    "saveChanges": "Save changes",
+    "edit": "Edit",
+    "editFor": "Edit {name}",
+    "addNumbers": "Add the numbers",
+    "cancel": "Cancel",
     "name": "Full name",
     "tin": "Tax identification number (TIN)",
     "ssn": "Social security number",
     "basis": "Paid by",
     "salary": "Monthly salary",
     "hourly": "Hourly rate",
-    "amount": "Amount (pounds)",
     "rate": "Income tax rate (%) on the rate notice",
     "noticeDate": "Rate notice date",
     "director": "Owner-director",
@@ -32,7 +53,27 @@
     "identifiersMissing": "Numbers missing",
     "identifiersOk": "Numbers on file",
     "noNotice": "No rate notice: the standard rate is used",
-    "keepStored": "Leave empty to keep the number on file"
+    "numbersHint": "Needed for the monthly employer return. You can save without it and add it later.",
+    "keepStored": "Leave empty to keep the number on file",
+    "onFile": "On file: {value}",
+    "stillPaid": "Still paid by this business",
+    "stillPaidHint": "Untick when the person has left. They stay in past pay runs and are no longer offered for new ones.",
+    "inactive": "No longer paid",
+    "reveal": "Show the full numbers",
+    "revealHint": "Each time you show them, it is written in the activity list.",
+    "revealForbidden": "Only the owner can see the full numbers.",
+    "revealFailed": "The numbers could not be shown. Try again.",
+    "saved": "{name} saved.",
+    "savedNoNumbers": "{name} saved. The tax and social security numbers are still missing.",
+    "salaryLine": "Salary {amount} a month",
+    "hourlyLine": "Hourly {amount} an hour",
+    "validation": {
+      "name": "Enter the person's full name.",
+      "amount": "Enter the amount in pounds, for example 2400 or 14.50.",
+      "ratePair": "Enter the rate and the date of the rate notice together, or leave both empty.",
+      "rate": "Enter a rate from 0 to 100, for example 22.",
+      "share": "Enter a share from 0 to 100."
+    }
   },
   "basis": {
     "salary": "Salary",
@@ -56,21 +97,47 @@
     "payDate": "Pay date",
     "hours": "Hours",
     "create": "Calculate",
+    "who": "Who is paid this month",
+    "include": "Include",
+    "numbersWarning": "Numbers missing. You can pay this person, but the monthly return for this month will be blocked until you add them.",
+    "noEmployeesTitle": "Add an employee first",
+    "noEmployees": "A pay run needs at least one person.",
+    "noEmployeesAction": "Add an employee",
     "gross": "Pay before deductions",
     "tax": "Income tax",
-    "contributions": "Your staff's social security",
-    "employer": "Your social security",
+    "contributions": "Social security taken from staff pay",
+    "employer": "Social security you pay as employer",
     "net": "Pay to staff",
-    "status": "Status",
+    "payToStaffLine": "Pay to staff {amount}",
     "post": "Add to my books",
     "void": "Cancel this run",
+    "payslips": "Payslips",
     "payslip": "Payslip (PDF)",
     "imported": "Imported",
     "calculated": "Calculated",
     "draft": "Not yet in your books",
     "posted": "In your books",
     "voidStatus": "Cancelled",
-    "include": "Include"
+    "validation": {
+      "none": "Tick at least one person.",
+      "hours": "Enter the hours worked, for example 160 or 37.5.",
+      "month": "Type the month as year and month, for example 2026-12.",
+      "date": "Choose the pay date."
+    },
+    "confirm": {
+      "postTitle": "Add the {month} pay run to your books?",
+      "postBody": "Pay to staff: {amount}. The app records the pay, the tax and the social security. It does not pay anyone.",
+      "postNo": "Not yet",
+      "voidTitle": "Cancel the {month} pay run?",
+      "voidDraftBody": "It was never in your books. It stays in the list as cancelled.",
+      "voidPostedBody": "The app reverses it in your books. If you already paid your staff, the payments stay in your bank records.",
+      "voidKeep": "Keep it"
+    },
+    "done": {
+      "calculated": "Pay run worked out. Check it, then add it to your books.",
+      "posted": "The {month} pay run was added to your books.",
+      "voided": "The {month} pay run is cancelled."
+    }
   },
   "warnings": {
     "no_rate_notice": "No rate notice: the standard rate was used.",
@@ -81,18 +148,31 @@
   },
   "import": {
     "title": "Already run payroll somewhere else?",
-    "description": "Paste the monthly summary with the columns employee, gross, itis, primary, secondary and net, in pounds. The app adds it to your books as it is and calculates nothing.",
+    "description": "Paste the monthly summary from your other payroll, one line per employee, in pounds. The first line must name the columns exactly: employee, gross, itis, primary, secondary, net. That is: the employee's name, pay before deductions, income tax, social security taken from staff pay, social security you pay as employer, and pay to staff. The app adds it to your books as it is and works nothing out.",
+    "month": "Month",
+    "payDate": "Pay date",
     "csv": "Monthly summary (CSV)",
     "submit": "Add the summary",
-    "done": "The summary is in your books."
+    "done": "The summary was added to your books.",
+    "validation": {
+      "csv": "Paste the monthly summary first."
+    }
   },
   "return": {
     "title": "Monthly employer return",
     "description": "The details to type into the online return, one row per employee, due 15 days after the end of the month. The XML upload will follow once Revenue Jersey has accepted a real file.",
     "month": "Month",
     "show": "Show the rows",
+    "emptyTitle": "No rows for this month",
     "empty": "No pay was posted for that month.",
-    "maskedNote": "Numbers are hidden for your role. The owner sees them in full."
+    "maskedNote": "Numbers are hidden for your role. The owner sees them in full.",
+    "blockedTitle": "Add these numbers before you prepare the {month} return",
+    "missingBoth": "{name}: tax identification number and social security number missing",
+    "missingTin": "{name}: tax identification number missing",
+    "missingSsn": "{name}: social security number missing",
+    "unknownEmployee": "An employee who is no longer in your list",
+    "fieldNames": "The names on the left are the ones the online return uses, in the same order.",
+    "fieldNamesEs": ""
   },
   "payments": {
     "note": "Pay your staff and the two monthly payments from your own bank. This page never moves money."

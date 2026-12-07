@@ -1,23 +1,28 @@
 {
-  "nav": { "gst": "GST" },
-  "eyebrow": "GST",
+  "nav": {
+    "gst": "GST"
+  },
   "title": "Declaración de GST",
   "description": "Las cifras de GST de un periodo, calculadas a partir de tus libros. La declaración la presentas tú en la web de Revenue Jersey; aquí no se envía nada por ti.",
-  "back": "Volver a las facturas",
   "forbidden": "No tienes acceso a las cifras de GST de este negocio.",
   "notFound": "No hemos encontrado este negocio.",
   "loadError": "No hemos podido cargar la declaración de GST. Inténtalo de nuevo en un momento.",
   "loading": "Cargando la declaración...",
   "loadedAt": "Actualizado a las {time}.",
   "refresh": "Actualizar",
-  "notRegistered": "Este negocio no está registrado en el GST en este periodo. Las cifras de abajo solo muestran lo que hay en los libros.",
   "period": {
     "title": "Periodo",
-    "range": "Del {start} al {end}",
     "previous": "Periodo anterior",
     "next": "Periodo siguiente",
     "due": "La declaración vence el {date}.",
-    "noDue": "Este periodo no tiene fecha de vencimiento."
+    "noDue": "Este periodo no tiene fecha de vencimiento.",
+    "nextNotEnded": "El periodo siguiente todavía no ha terminado.",
+    "notReady": {
+      "one": "No está lista: {count} cosa por arreglar",
+      "other": "No está lista: {count} cosas por arreglar"
+    },
+    "seeWhy": "Ver por qué",
+    "seeChecks": "Ver las comprobaciones"
   },
   "settlement": {
     "payable": "En este periodo debes {amount} de GST.",
@@ -26,10 +31,18 @@
   },
   "boxes": {
     "title": "Las ocho casillas",
-    "intro": "Son las cifras de los libros para las casillas del formulario de Revenue Jersey, en libras. La última columna cuenta los apuntes que hay detrás de cada casilla.",
+    "intro": "Las cifras de tus libros para cada casilla del formulario de Revenue Jersey, en libras.",
     "caption": "Casillas de la declaración de GST",
-    "columns": { "box": "Casilla", "what": "Qué recoge", "amount": "Importe", "entries": "Apuntes" },
-    "entries": { "one": "{count} apunte", "other": "{count} apuntes" },
+    "columns": {
+      "box": "Casilla",
+      "what": "Qué recoge",
+      "amount": "Importe",
+      "entries": "Qué hay detrás"
+    },
+    "entries": {
+      "one": "{count} apunte",
+      "other": "{count} apuntes"
+    },
     "labels": {
       "1": "Ventas totales sin GST y sin ventas exentas",
       "2": "Ventas a tipo cero y ventas de entidades de servicios internacionales",
@@ -39,6 +52,18 @@
       "6": "GST de tus ventas",
       "7": "GST que puedes recuperar",
       "8": "GST a pagar o a recuperar"
+    },
+    "derived3": "Casilla 1 menos casilla 2",
+    "derived8": "Casilla 6 menos casilla 7",
+    "short": {
+      "1": "Ventas",
+      "2": "Ventas a tipo cero",
+      "3": "Ventas gravadas",
+      "4": "Compras en Jersey",
+      "5": "Importaciones",
+      "6": "GST de ventas",
+      "7": "GST a recuperar",
+      "8": "GST a pagar o recuperar"
     }
   },
   "review": {
@@ -50,16 +75,22 @@
     "blockers": {
       "uncoded_lines": "Hay dinero de este periodo que todavía no tiene categoría.",
       "bank_not_reconciled": "Una cuenta bancaria no está cuadrada con su extracto hasta el final del periodo.",
-      "tray_not_empty": "Hay elementos esperando en la bandeja que aún no se han clasificado.",
+      "tray_not_empty": "Hay líneas del extracto esperando en la bandeja de importación sin clasificar.",
       "not_supported": "Este negocio queda fuera de lo que la app puede preparar para el GST."
     },
-    "fixTray": "Abrir la bandeja",
-    "warningsTitle": "Cosas que conviene revisar"
+    "fixTray": "Abrir la bandeja de importación",
+    "warningsTitle": "Cosas que conviene revisar",
+    "fixBank": "Abrir Banco y efectivo"
   },
   "compare": {
     "title": "Comparación con el periodo anterior",
     "caption": "Este periodo frente al anterior",
-    "columns": { "box": "Casilla", "current": "Este periodo", "previous": "Periodo anterior", "change": "Diferencia" }
+    "columns": {
+      "box": "Casilla",
+      "current": "Este periodo",
+      "previous": "Periodo anterior",
+      "change": "Diferencia"
+    }
   },
   "scheme": {
     "annualTitle": "Contabilidad anual",
@@ -67,11 +98,12 @@
     "returnDue": "La declaración anual vence el {date}.",
     "interimDue": "El pago a cuenta vence el {date}.",
     "notSupportedTitle": "Fuera de lo que la app puede preparar",
-    "handoff": "Puedes descargar el paquete de traspaso y dárselo a tu contable. Recoge las cifras de los libros de este periodo."
+    "handoff": "Tu contable necesita el paquete de traspaso, que recoge las cifras de tus libros. Se descarga en la página de Declaraciones.",
+    "handoffLink": "Ir a Declaraciones"
   },
   "corrections": {
     "title": "Correcciones de declaraciones anteriores",
-    "hint": "Una corrección hasta el límite de error pequeño entra en la declaración actual. Una mayor se prepara para Revenue Jersey y queda esperando a que la comuniques.",
+    "hint": "Una corrección pequeña entra en tu declaración actual. Una mayor no se añade a ninguna declaración: la comunicas tú a Revenue Jersey y después la marcas aquí. La app decide cuál es, con el límite de Revenue Jersey para errores pequeños.",
     "empty": "Todavía no hay correcciones.",
     "period": "Periodo corregido: del {start} al {end}",
     "more": "{amount} más de GST del declarado",
@@ -91,18 +123,40 @@
       "originalTo": "Fin del periodo",
       "description": "Qué estaba mal",
       "descriptionHint": "Una frase corta, por ejemplo: venta anotada dos veces.",
-      "amount": "Diferencia de GST en libras",
-      "amountHint": "Pon un signo menos si correspondía menos GST del que declaraste, por ejemplo -250.00. Escribe 12.50 si correspondía más.",
+      "amount": "Diferencia de GST",
+      "amountHint": "Escribe la diferencia sin signo, por ejemplo 250.00.",
       "box": "Casilla que estaba mal",
       "box6": "Casilla 6, GST de tus ventas",
       "box7": "Casilla 7, GST que puedes recuperar",
       "submit": "Añadir corrección",
       "saving": "Guardando...",
-      "invalidAmount": "Escribe el importe en libras con dos decimales como máximo, como 12.50 o -250.00. No puede ser cero.",
-      "missing": "Rellena el periodo, una descripción corta y el importe.",
+      "invalidAmount": "Escribe el importe en libras con dos decimales como máximo, como 12.50. No puede ser cero.",
       "saveError": "No hemos podido guardar la corrección. Comprueba que el periodo ya haya terminado y que el importe sea correcto.",
       "savedCarried": "Guardada. La corrección se lleva a esta declaración.",
-      "savedWaiting": "Guardada. La corrección supera el límite de error pequeño, así que espera a que la comuniques a Revenue Jersey."
-    }
-  }
+      "savedWaiting": "Guardada. La corrección supera el límite de error pequeño, así que espera a que la comuniques a Revenue Jersey.",
+      "signLegend": "Comparado con lo que declaraste",
+      "signMore": "Debía más GST",
+      "signLess": "Debía menos GST",
+      "periodHint": "El periodo de la declaración que estaba mal. Tiene que haber terminado ya.",
+      "validation": {
+        "from": "Elige el inicio del periodo.",
+        "to": "Elige el fin del periodo.",
+        "order": "El fin no puede ser anterior al inicio.",
+        "notOver": "Ese periodo todavía no ha terminado.",
+        "description": "Di en pocas palabras qué estaba mal."
+      }
+    },
+    "confirmReportedTitle": "¿Registrar esta corrección como comunicada a Revenue Jersey hoy, {date}?",
+    "confirmReported": "Hazlo después de haber avisado a Revenue Jersey. Aquí no se puede deshacer.",
+    "notYet": "Todavía no"
+  },
+  "loadErrorBody": "No se ha perdido nada. Revisa tu conexión e inténtalo de nuevo.",
+  "retry": "Intentar de nuevo",
+  "common": {
+    "working": "Trabajando…"
+  },
+  "readOnly": "Puedes ver las cifras de GST, pero no añadir correcciones. Pide al propietario del negocio permiso para editar.",
+  "notRegisteredTitle": "No registrado en el GST en este periodo",
+  "notRegisteredBody": "No hay nada que presentar.",
+  "showFigures": "Ver lo que recogen los libros en este periodo"
 }

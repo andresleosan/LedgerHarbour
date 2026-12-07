@@ -14,7 +14,7 @@ test("adds an employee, calculates a pay run and puts it in the books, in Englis
 
   await owner.goto(`/business/${businessId}/payroll?locale=en`);
   await expect(owner.getByRole("heading", { name: "Staff pay", level: 1 })).toBeVisible();
-  await expect(owner.getByText("No employees yet.")).toBeVisible();
+  await expect(owner.getByText("No employees yet")).toBeVisible();
 
   await owner.getByLabel("Full name").fill("Alex Example");
   await owner.getByLabel("Tax identification number (TIN)").fill("JY123456C");
@@ -31,10 +31,11 @@ test("adds an employee, calculates a pay run and puts it in the books, in Englis
   await owner.getByLabel("Include: Alex Example").check();
   await owner.getByRole("button", { name: "Calculate" }).click();
   await expect(owner.getByText("Not yet in your books")).toBeVisible();
-  await expect(owner.getByText("£3000.00").first()).toBeVisible();
-  await expect(owner.getByText("£2160.00")).toBeVisible();
+  await expect(owner.getByText("£3,000.00").first()).toBeVisible();
+  await expect(owner.getByText("£2,160.00")).toBeVisible();
 
   await owner.getByRole("button", { name: "Add to my books" }).click();
+  await owner.getByRole("dialog").getByRole("button", { name: "Add to my books" }).click();
   await expect(owner.getByText("In your books")).toBeVisible();
   await expect(owner.getByRole("link", { name: /Payslip \(PDF\): Alex Example/ })).toBeVisible();
 

@@ -2,21 +2,27 @@
 
 import { useEffect, useRef, useState } from "react";
 
+import { AmountInput, Badge, Button, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, TextInput, useConfirm, useToast } from "@/ui/primitives";
+
 import { dateText, fill, poundsText, todayIso, typedPence, typedPounds } from "./money-format";
-import { callApi, errorText, writer, type Settlement, type SectionProps } from "./sales-api";
+import { callApi, errorText, focusInvalidSoon, useMounted, writer, type Settlement, type SectionProps } from "./sales-api";
 import styles from "./sales.module.css";
 
 type Errors = Record<string, string>;
 type Rejected = { line: number; reason: string };
 type ImportResult = { recorded: unknown[] | number; rejected: Rejected[] };
 
-export function PayoutsSection({ copy, locale, businessId, readOnly, onForbidden }: SectionProps) {
+export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden }: SectionProps) {
   const text = copy.payouts;
   const api = `/api/businesses/${businessId}/sales`;
+  const toast = useToast();
+  const confirm = useConfirm();
   const fileInput = useRef<HTMLInputElement>(null);
+  const recordForm = useRef<HTMLFormElement>(null);
+  const importForm = useRef<HTMLFormElement>(null);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [loaded, setLoaded] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const [loadFailed, setLoadFailed] = useState(false);
   const [date, setDate] = useState(todayIso());
   const [provider, setProvider] = useState("");
   const [reference, setReference] = useState("");
@@ -27,16 +33,15 @@ export function PayoutsSection({ copy, locale, businessId, readOnly, onForbidden
   const [errors, setErrors] = useState<Errors>({});
   const [importErrors, setImportErrors] = useState<Errors>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const [status, setStatus] = useState("");
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
-  const [listMessage, setListMessage] = useState<{ text: string; error: boolean }>({ text: "", error: false });
+  const [listError, setListError] = useState("");
+  const mounted = useMounted();
   const write = writer(onForbidden);
 
   const load = async () => {
     const result = await callApi<Settlement[]>(`${api}/settlements`);
-    if (!result.ok) { setLoadError(copy.loadError); return; }
-    setSettlements(result.data);
-    setLoadError("");
+    if (result.ok) setSettlements(result.data);
+    setLoadFailed(!result.ok);
     setLoaded(true);
   };
 
@@ -56,9 +61,9 @@ export function PayoutsSection({ copy, locale, businessId, readOnly, onForbidden
     if (refundsPence === null) found.refunds = text.validation.optionalAmount;
     if (payoutPence !== null && payoutPence < 0) found.gross = text.validation.tooMuch;
     setErrors(found);
-    setStatus("");
-    if (Object.keys(found).length > 0) return;
+    if (Object.keys(found).length > 0) { focusInvalidSoon(recordForm.current); return; }
     setBusy("save");
+    // No idempotency key: the server has none for payouts and the body is validated. The busy state is the only guard.
     const result = await write<Settlement>(`${api}/settlements`, {
       date,
       provider: provider.trim(),
@@ -71,8 +76,8 @@ export function PayoutsSection({ copy, locale, businessId, readOnly, onForbidden
       setErrors({ form: errorText(result.code, copy) });
     } else {
       setGross(""); setFees(""); setRefunds(""); setReference("");
-      setStatus(text.saved);
-      setListMessage({ text: "", error: false });
+      toast.show({ message: text.saved });
+      setListError("");
       await load();
     }
     setBusy(null);
@@ -85,7 +90,7 @@ export function PayoutsSection({ copy, locale, businessId, readOnly, onForbidden
     if (!file) found.file = text.validation.file;
     setImportErrors(found);
     setImportResult(null);
-    if (Object.keys(found).length > 0 || !file) return;
+    if (Object.keys(found).length > 0 || !file) { focusInvalidSoon(importForm.current); return; }
     setBusy("import");
     const csv = await file.text().catch(() => null);
     const result = csv === null ? null : await write<ImportResult>(`${api}/settlements/import`, { provider: importProvider.trim(), csv });
@@ -100,166 +105,145 @@ export function PayoutsSection({ copy, locale, businessId, readOnly, onForbidden
   };
 
   const cancelPayout = async (settlement: Settlement) => {
-    if (!window.confirm(text.confirmCancel)) return;
+    const agreed = await confirm({
+      title: fill(text.confirmCancelTitle, { provider: settlement.provider, date: dateText(settlement.settlementDate, locale), amount: poundsText(settlement.payoutPence) }),
+      body: text.confirmCancel,
+      confirmLabel: text.cancel,
+      cancelLabel: copy.common.keep,
+      tone: "danger",
+    });
+    if (!agreed) return;
     setBusy(settlement.id);
-    setListMessage({ text: "", error: false });
+    setListError("");
     const result = await write(`${api}/settlements/${settlement.id}/void`, {});
     if (result.ok) {
-      setListMessage({ text: text.cancelDone, error: false });
+      toast.show({ message: text.cancelDone });
       await load();
     } else {
-      setListMessage({ text: errorText(result.code, copy), error: true });
+      setListError(errorText(result.code, copy));
     }
     setBusy(null);
   };
 
   const reasonText = (reason: string) => (reason === "date or amount could not be read" ? text.reasons.unreadable : reason === "amounts do not add up" ? text.reasons.mismatch : reason);
   const recordedCount = importResult ? (Array.isArray(importResult.recorded) ? importResult.recorded.length : importResult.recorded) : 0;
-  const fieldError = (errorsOf: Errors, prefix: string, name: string) => (errorsOf[name] ? <p className="page-error" id={`${prefix}-${name}-error`} role="alert">{errorsOf[name]}</p> : null);
-  const invalid = (errorsOf: Errors, prefix: string, name: string) => ({ "aria-invalid": errorsOf[name] ? true : undefined, "aria-describedby": errorsOf[name] ? `${prefix}-${name}-error` : undefined });
   const sorted = [...settlements].sort((a, b) => b.settlementDate.localeCompare(a.settlementDate) || b.createdAt.localeCompare(a.createdAt));
   const idle = busy === null;
+  const fieldError = (errorsOf: Errors, name: string) => ({ error: errorsOf[name] ?? null });
+
+  let list;
+  if (!loaded) list = <LoadingState label={copy.loading} />;
+  else if (loadFailed) list = <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: () => void load() }} />;
+  else {
+    list = (
+      <>
+        <div className={styles.tableBox}>
+          <DataTable
+            caption={text.tableCaption}
+            captionHidden
+            actionsHeader={text.columns.actions}
+            rows={sorted}
+            rowKey={(settlement) => settlement.id}
+            empty={<EmptyState title={text.emptyTitle} body={text.empty} />}
+            columns={[
+              { key: "date", header: text.columns.date, primary: true, cell: (settlement) => dateText(settlement.settlementDate, locale) },
+              { key: "provider", header: text.columns.provider, cell: (settlement) => settlement.provider },
+              { key: "reference", header: text.columns.reference, cell: (settlement) => settlement.reference ?? copy.common.none },
+              { key: "gross", header: text.columns.gross, align: "end", cell: (settlement) => poundsText(settlement.grossPence) },
+              { key: "fees", header: text.columns.fees, align: "end", cell: (settlement) => poundsText(settlement.feesPence) },
+              { key: "refunds", header: text.columns.refunds, align: "end", cell: (settlement) => poundsText(settlement.refundsPence) },
+              { key: "payout", header: text.columns.payout, align: "end", cell: (settlement) => poundsText(settlement.payoutPence) },
+              { key: "status", header: text.columns.status, cell: (settlement) => (settlement.voidedAt ? <Badge tone="negative">{text.cancelled}</Badge> : <Badge tone="neutral">{text.recorded}</Badge>) },
+            ]}
+            actions={canEdit ? (settlement) => {
+              if (settlement.voidedAt) return null;
+              return (
+                <div className="lh-row-actions">
+                  <Button variant="quiet" disabled={!idle} onClick={() => void cancelPayout(settlement)}>
+                    {text.cancel}<span className="sr-only"> {fill(text.cancelFor, { provider: settlement.provider, date: dateText(settlement.settlementDate, locale), amount: poundsText(settlement.payoutPence) })}</span>
+                  </Button>
+                </div>
+              );
+            } : undefined}
+          />
+        </div>
+        {listError && <Notice tone="error">{listError}</Notice>}
+      </>
+    );
+  }
 
   return (
-    <section className="page-card" aria-labelledby="payouts-title">
-      <h2 id="payouts-title">{text.title}</h2>
-      <p className="money-hint">{text.intro}</p>
-      {loadError && <p className="page-error" role="alert">{loadError}</p>}
-      {loaded && (sorted.length === 0 ? (
-        <p className="page-empty">{text.empty}</p>
-      ) : (
-        <div className={styles.tableWrap} role="region" aria-label={text.tableCaption} tabIndex={0}>
-          <table className={styles.table}>
-            <caption>{text.tableCaption}</caption>
-            <thead>
-              <tr>
-                <th scope="col">{text.columns.date}</th>
-                <th scope="col">{text.columns.provider}</th>
-                <th scope="col">{text.columns.reference}</th>
-                <th scope="col" className={styles.numeric}>{text.columns.gross}</th>
-                <th scope="col" className={styles.numeric}>{text.columns.fees}</th>
-                <th scope="col" className={styles.numeric}>{text.columns.refunds}</th>
-                <th scope="col" className={styles.numeric}>{text.columns.payout}</th>
-                <th scope="col">{text.columns.status}</th>
-                {!readOnly && <th scope="col">{text.columns.actions}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {sorted.map((settlement) => (
-                <tr key={settlement.id}>
-                  <td className={styles.nowrap}>{dateText(settlement.settlementDate, locale)}</td>
-                  <td>{settlement.provider}</td>
-                  <td>{settlement.reference ?? copy.common.none}</td>
-                  <td className={styles.numeric}>{poundsText(settlement.grossPence)}</td>
-                  <td className={styles.numeric}>{poundsText(settlement.feesPence)}</td>
-                  <td className={styles.numeric}>{poundsText(settlement.refundsPence)}</td>
-                  <td className={styles.numeric}>{poundsText(settlement.payoutPence)}</td>
-                  <td>{settlement.voidedAt ? <span className={`${styles.pill} ${styles.pillGone}`}>{text.cancelled}</span> : null}</td>
-                  {!readOnly && (
-                    <td>
-                      {!settlement.voidedAt && (
-                        <div className={styles.rowActions}>
-                          <button type="button" disabled={!idle} onClick={() => void cancelPayout(settlement)}>
-                            {text.cancel}<span className="sr-only"> {fill(text.cancelFor, { provider: settlement.provider, date: dateText(settlement.settlementDate, locale), amount: poundsText(settlement.payoutPence) })}</span>
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ))}
-      {listMessage.text && (listMessage.error ? <p className="page-error" role="alert">{listMessage.text}</p> : <p className="page-feedback" role="status" aria-live="polite">{listMessage.text}</p>)}
+    <section className={`lh-card ${styles.card}`} aria-labelledby="payouts-title">
+      <h2 className={styles.title} id="payouts-title">{text.title}</h2>
+      <p className={styles.intro}>{text.intro}</p>
+      {list}
 
-      {!readOnly && loaded && (
+      {canEdit && mounted && (
         <>
-          <div className={styles.divider}>
-            <h3>{text.formTitle}</h3>
-            <form className="money-form" noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-              <div className="money-dates">
-                <div className="money-field">
-                  <label htmlFor="pay-date">{text.date}</label>
-                  <input className="page-input" id="pay-date" type="date" value={date} disabled={!idle} {...invalid(errors, "pay", "date")} onChange={(event) => setDate(event.target.value)} />
-                  {fieldError(errors, "pay", "date")}
-                </div>
-                <div className="money-field">
-                  <label htmlFor="pay-provider">{text.provider}</label>
-                  <input className="page-input" id="pay-provider" value={provider} maxLength={100} autoComplete="off" disabled={!idle} {...invalid(errors, "pay", "provider")} onChange={(event) => setProvider(event.target.value)} />
-                  {fieldError(errors, "pay", "provider")}
-                </div>
-                <div className="money-field">
-                  <label htmlFor="pay-reference">{text.reference}</label>
-                  <input className="page-input" id="pay-reference" value={reference} maxLength={100} autoComplete="off" disabled={!idle} onChange={(event) => setReference(event.target.value)} />
-                </div>
+          <details className="lh-disclosure" open>
+            <summary>{text.formTitle}</summary>
+            <form className={styles.form} ref={recordForm} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+              <div className={styles.twoColumns}>
+                <Field label={text.date} {...fieldError(errors, "date")}>
+                  {(control) => <TextInput {...control} type="date" value={date} disabled={!idle} onChange={(event) => setDate(event.target.value)} />}
+                </Field>
+                <Field label={text.provider} {...fieldError(errors, "provider")}>
+                  {(control) => <TextInput {...control} value={provider} maxLength={100} autoComplete="off" disabled={!idle} onChange={(event) => setProvider(event.target.value)} />}
+                </Field>
               </div>
-              <div className="money-dates">
-                <div className="money-field">
-                  <label htmlFor="pay-gross">{text.gross}</label>
-                  <input className="page-input" id="pay-gross" value={gross} inputMode="decimal" autoComplete="off" disabled={!idle} {...invalid(errors, "pay", "gross")} onChange={(event) => setGross(event.target.value)} />
-                  {fieldError(errors, "pay", "gross")}
-                </div>
-                <div className="money-field">
-                  <label htmlFor="pay-fees">{text.fees}</label>
-                  <input className="page-input" id="pay-fees" value={fees} inputMode="decimal" autoComplete="off" disabled={!idle} {...invalid(errors, "pay", "fees")} onChange={(event) => setFees(event.target.value)} />
-                  <p className="money-hint">{text.feeHint}</p>
-                  {fieldError(errors, "pay", "fees")}
-                </div>
-                <div className="money-field">
-                  <label htmlFor="pay-refunds">{text.refunds}</label>
-                  <input className="page-input" id="pay-refunds" value={refunds} inputMode="decimal" autoComplete="off" disabled={!idle} {...invalid(errors, "pay", "refunds")} onChange={(event) => setRefunds(event.target.value)} />
-                  <p className="money-hint">{text.feeHint}</p>
-                  {fieldError(errors, "pay", "refunds")}
-                </div>
+              <Field label={text.reference}>
+                {(control) => <TextInput {...control} value={reference} maxLength={100} autoComplete="off" disabled={!idle} onChange={(event) => setReference(event.target.value)} />}
+              </Field>
+              <div className={styles.threeColumns}>
+                <Field label={text.gross} {...fieldError(errors, "gross")}>
+                  {(control) => <AmountInput {...control} value={gross} disabled={!idle} onValueChange={setGross} />}
+                </Field>
+                <Field label={text.fees} hint={text.feeHint} {...fieldError(errors, "fees")}>
+                  {(control) => <AmountInput {...control} value={fees} disabled={!idle} onValueChange={setFees} />}
+                </Field>
+                <Field label={text.refunds} hint={text.feeHint} {...fieldError(errors, "refunds")}>
+                  {(control) => <AmountInput {...control} value={refunds} disabled={!idle} onValueChange={setRefunds} />}
+                </Field>
               </div>
               {payoutPence !== null && payoutPence >= 0 && <p className={styles.previewLine}>{fill(text.payoutPreview, { amount: poundsText(payoutPence) })}</p>}
-              <div className="page-actions">
-                <button className="primary-button" type="submit" disabled={!idle}>{busy === "save" ? copy.common.working : text.save}</button>
+              {errors.form && <Notice tone="error">{errors.form}</Notice>}
+              <div className="lh-actions">
+                <Button variant="primary" type="submit" busy={busy === "save"} busyLabel={copy.common.working} disabled={!idle}>{text.save}</Button>
               </div>
-              {fieldError(errors, "pay", "form")}
             </form>
-            <p className="page-feedback" role="status" aria-live="polite">{status}</p>
-          </div>
+          </details>
 
-          <div className={styles.divider}>
-            <h3>{text.importTitle}</h3>
-            <p className="money-hint">{text.importHint}</p>
-            <form className="money-form" noValidate onSubmit={(event) => { event.preventDefault(); void submitImport(); }}>
-              <div className="money-dates">
-                <div className="money-field">
-                  <label htmlFor="imp-provider">{text.importProvider}</label>
-                  <input className="page-input" id="imp-provider" value={importProvider} maxLength={100} autoComplete="off" disabled={!idle} {...invalid(importErrors, "imp", "provider")} onChange={(event) => setImportProvider(event.target.value)} />
-                  {fieldError(importErrors, "imp", "provider")}
-                </div>
-                <div className="money-field">
-                  <label htmlFor="imp-file">{text.importFile}</label>
-                  <input className="page-input" id="imp-file" ref={fileInput} type="file" accept=".csv,text/csv" disabled={!idle} {...invalid(importErrors, "imp", "file")} />
-                  {fieldError(importErrors, "imp", "file")}
-                </div>
+          <details className="lh-disclosure">
+            <summary>{text.importTitle}</summary>
+            <form className={styles.form} ref={importForm} noValidate onSubmit={(event) => { event.preventDefault(); void submitImport(); }}>
+              <p className="lh-field-hint">{text.importHint}</p>
+              <div className={styles.twoColumns}>
+                <Field label={text.importProvider} {...fieldError(importErrors, "provider")}>
+                  {(control) => <TextInput {...control} value={importProvider} maxLength={100} autoComplete="off" disabled={!idle} onChange={(event) => setImportProvider(event.target.value)} />}
+                </Field>
+                <Field label={text.importFile} {...fieldError(importErrors, "file")}>
+                  {(control) => <TextInput {...control} ref={fileInput} type="file" accept=".csv,text/csv" disabled={!idle} />}
+                </Field>
               </div>
-              <div className="page-actions">
-                <button className="secondary-button" type="submit" disabled={!idle}>{busy === "import" ? copy.common.working : text.importButton}</button>
+              {importErrors.form && <Notice tone="error">{importErrors.form}</Notice>}
+              <div className="lh-actions">
+                <Button variant="secondary" type="submit" busy={busy === "import"} busyLabel={copy.common.working} disabled={!idle}>{text.importButton}</Button>
               </div>
-              {fieldError(importErrors, "imp", "form")}
-            </form>
-            <div role="status" aria-live="polite">
               {importResult && (
-                <>
-                  <p className="page-feedback">{recordedCount > 0 ? fill(text.importResult, { count: recordedCount }) : text.importResultNone}</p>
+                <Notice tone={importResult.rejected.length > 0 ? "warning" : "success"}>
+                  <p className={styles.noticeText}>{recordedCount > 0 ? fill(text.importResult, { count: recordedCount }) : text.importResultNone}</p>
                   {importResult.rejected.length > 0 && (
                     <>
-                      <p className="page-error">{text.rejectedTitle}</p>
+                      <p className={styles.noticeText}>{text.rejectedTitle}</p>
                       <ul className={styles.importResult}>
                         {importResult.rejected.map((item) => <li key={item.line}>{fill(text.rejectedLine, { line: item.line, reason: reasonText(item.reason) })}</li>)}
                       </ul>
                     </>
                   )}
-                </>
+                </Notice>
               )}
-            </div>
-          </div>
+            </form>
+          </details>
         </>
       )}
     </section>

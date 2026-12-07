@@ -2,27 +2,48 @@
   "nav": {
     "payroll": "Nóminas"
   },
-  "brand": "LedgerHarbour",
-  "eyebrow": "Nóminas",
   "title": "Nóminas",
   "description": "Calcule el pago, el impuesto y la seguridad social de cada persona, guarde los registros y prepare la declaración mensual. Esta página nunca paga a nadie: usted paga a su personal y a las autoridades, y luego empareja los pagos con las líneas del banco.",
-  "loadError": "No se pudieron cargar las nóminas. Inténtelo de nuevo.",
-  "forbidden": "No tiene acceso a las nóminas.",
+  "loading": "Cargando las nóminas…",
+  "loadError": "No se pudieron cargar las nóminas.",
+  "loadErrorBody": "No se ha perdido nada. Revise su conexión e inténtelo de nuevo.",
+  "retry": "Intentar de nuevo",
+  "forbidden": "No tiene acceso a las nóminas. Pídalo al propietario del negocio.",
   "saveError": "No se pudo guardar. Revise los datos e inténtelo de nuevo.",
   "lockedError": "Ese mes está cerrado. Ábralo de nuevo antes de registrar una nómina.",
-  "blockedError": "Hay empleados sin número fiscal o de seguridad social.",
+  "common": {
+    "working": "Trabajando…",
+    "opensNewTab": "se abre en una pestaña nueva"
+  },
+  "sections": {
+    "label": "En esta página",
+    "runs": "Nóminas del mes",
+    "employees": "Empleados",
+    "return": "Declaración mensual"
+  },
+  "errors": {
+    "importRow": "La línea {row} del resumen no se pudo leer, o su empleado no coincide exactamente con uno de sus empleados.",
+    "import": "No se pudo leer el resumen. Revise las columnas y que cada empleado aparezca una sola vez.",
+    "ruleMissing": "Los tipos de esa fecha todavía no están en la app. Elija otra fecha de pago.",
+    "network": "No pudimos conectar con el servidor. Revise su conexión e inténtelo de nuevo."
+  },
   "employees": {
     "title": "Empleados",
-    "empty": "Todavía no hay empleados.",
+    "emptyTitle": "Todavía no hay empleados",
+    "empty": "Añada a cada persona a la que paga. Necesita al menos una para calcular una nómina.",
     "add": "Añadir un empleado",
     "save": "Guardar empleado",
+    "saveChanges": "Guardar cambios",
+    "edit": "Editar",
+    "editFor": "Editar a {name}",
+    "addNumbers": "Añadir los números",
+    "cancel": "Cancelar",
     "name": "Nombre completo",
     "tin": "Número de identificación fiscal (TIN)",
     "ssn": "Número de seguridad social",
     "basis": "Se paga por",
     "salary": "Sueldo mensual",
     "hourly": "Tarifa por hora",
-    "amount": "Importe (libras)",
     "rate": "Tipo de impuesto (%) de la notificación",
     "noticeDate": "Fecha de la notificación",
     "director": "Administrador y propietario",
@@ -32,7 +53,27 @@
     "identifiersMissing": "Faltan números",
     "identifiersOk": "Números guardados",
     "noNotice": "Sin notificación de tipo: se usa el tipo estándar",
-    "keepStored": "Déjelo vacío para conservar el número guardado"
+    "numbersHint": "Hace falta para la declaración mensual del empleador. Puede guardar sin él y añadirlo después.",
+    "keepStored": "Déjelo vacío para conservar el número guardado",
+    "onFile": "Guardado: {value}",
+    "stillPaid": "Sigue cobrando de este negocio",
+    "stillPaidHint": "Desmárquelo cuando la persona se haya ido. Sigue en las nóminas pasadas y deja de ofrecerse en las nuevas.",
+    "inactive": "Ya no cobra",
+    "reveal": "Mostrar los números completos",
+    "revealHint": "Cada vez que los muestre, queda anotado en la lista de actividad.",
+    "revealForbidden": "Solo el propietario puede ver los números completos.",
+    "revealFailed": "No se pudieron mostrar los números. Inténtelo de nuevo.",
+    "saved": "{name}: guardado.",
+    "savedNoNumbers": "{name}: guardado. Todavía faltan el número fiscal y el de seguridad social.",
+    "salaryLine": "Sueldo de {amount} al mes",
+    "hourlyLine": "{amount} por hora",
+    "validation": {
+      "name": "Escriba el nombre completo de la persona.",
+      "amount": "Escriba el importe en libras, por ejemplo 2400 o 14.50.",
+      "ratePair": "Escriba juntos el tipo y la fecha de la notificación, o deje los dos vacíos.",
+      "rate": "Escriba un tipo de 0 a 100, por ejemplo 22.",
+      "share": "Escriba una participación de 0 a 100."
+    }
   },
   "basis": {
     "salary": "Sueldo",
@@ -56,21 +97,47 @@
     "payDate": "Fecha de pago",
     "hours": "Horas",
     "create": "Calcular",
+    "who": "A quién se paga este mes",
+    "include": "Incluir",
+    "numbersWarning": "Faltan números. Puede pagar a esta persona, pero la declaración mensual de este mes quedará bloqueada hasta que los añada.",
+    "noEmployeesTitle": "Añada primero un empleado",
+    "noEmployees": "Una nómina necesita al menos una persona.",
+    "noEmployeesAction": "Añadir un empleado",
     "gross": "Pago antes de descuentos",
     "tax": "Impuesto sobre la renta",
-    "contributions": "Seguridad social del empleado",
-    "employer": "Su seguridad social",
+    "contributions": "Seguridad social descontada al personal",
+    "employer": "Seguridad social que paga usted como empleador",
     "net": "Pago al personal",
-    "status": "Estado",
+    "payToStaffLine": "Pago al personal: {amount}",
     "post": "Añadir a mis libros",
     "void": "Cancelar esta nómina",
+    "payslips": "Recibos de sueldo",
     "payslip": "Recibo de sueldo (PDF)",
     "imported": "Importada",
     "calculated": "Calculada",
     "draft": "Aún no está en sus libros",
     "posted": "En sus libros",
     "voidStatus": "Cancelada",
-    "include": "Incluir"
+    "validation": {
+      "none": "Marque al menos a una persona.",
+      "hours": "Escriba las horas trabajadas, por ejemplo 160 o 37.5.",
+      "month": "Escriba el mes como año y mes, por ejemplo 2026-12.",
+      "date": "Elija la fecha de pago."
+    },
+    "confirm": {
+      "postTitle": "¿Añadir la nómina de {month} a sus libros?",
+      "postBody": "Pago al personal: {amount}. La app anota el pago, el impuesto y la seguridad social. No paga a nadie.",
+      "postNo": "Todavía no",
+      "voidTitle": "¿Cancelar la nómina de {month}?",
+      "voidDraftBody": "Nunca estuvo en sus libros. Se queda en la lista como cancelada.",
+      "voidPostedBody": "La app la revierte en sus libros. Si ya pagó a su personal, los pagos siguen en sus registros del banco.",
+      "voidKeep": "Conservarla"
+    },
+    "done": {
+      "calculated": "Nómina calculada. Revísela y después añádala a sus libros.",
+      "posted": "La nómina de {month} se añadió a sus libros.",
+      "voided": "La nómina de {month} está cancelada."
+    }
   },
   "warnings": {
     "no_rate_notice": "Sin notificación de tipo: se usó el tipo estándar.",
@@ -81,18 +148,31 @@
   },
   "import": {
     "title": "¿Ya hace la nómina en otro sitio?",
-    "description": "Pegue el resumen mensual con las columnas employee, gross, itis, primary, secondary y net, en libras. La aplicación lo añade a sus libros tal cual y no calcula nada.",
+    "description": "Pegue el resumen mensual de su otra nómina, una línea por empleado, en libras. La primera línea debe nombrar las columnas exactamente: employee, gross, itis, primary, secondary, net. Es decir: nombre del empleado, pago antes de descuentos, impuesto sobre la renta, seguridad social descontada al personal, seguridad social que paga usted como empleador y pago al personal. La app lo añade a sus libros tal cual y no calcula nada.",
+    "month": "Mes",
+    "payDate": "Fecha de pago",
     "csv": "Resumen mensual (CSV)",
     "submit": "Añadir el resumen",
-    "done": "El resumen está en sus libros."
+    "done": "El resumen se añadió a sus libros.",
+    "validation": {
+      "csv": "Pegue primero el resumen mensual."
+    }
   },
   "return": {
     "title": "Declaración mensual del empleador",
     "description": "Los datos para escribir en la declaración en línea, una fila por empleado, con vencimiento 15 días después del fin de mes. La subida en XML llegará cuando Revenue Jersey haya aceptado un archivo real.",
     "month": "Mes",
     "show": "Mostrar las filas",
+    "emptyTitle": "Sin filas este mes",
     "empty": "No se registró ninguna nómina ese mes.",
-    "maskedNote": "Los números están ocultos para su rol. El propietario los ve completos."
+    "maskedNote": "Los números están ocultos para su rol. El propietario los ve completos.",
+    "blockedTitle": "Añada estos números antes de preparar la declaración de {month}",
+    "missingBoth": "{name}: faltan el número fiscal y el de seguridad social",
+    "missingTin": "{name}: falta el número de identificación fiscal",
+    "missingSsn": "{name}: falta el número de seguridad social",
+    "unknownEmployee": "Un empleado que ya no está en su lista",
+    "fieldNames": "Los nombres de la izquierda son los que usa la declaración en línea, en el mismo orden.",
+    "fieldNamesEs": "La declaración en línea está en inglés, por eso los nombres se muestran en inglés."
   },
   "payments": {
     "note": "Pague a su personal y los dos pagos mensuales desde su propio banco. Esta página nunca mueve dinero."
