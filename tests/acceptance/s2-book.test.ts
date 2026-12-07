@@ -421,11 +421,14 @@ describe.each(["memory", "postgres"] as const)("S2 book (%s)", (mode) => {
     expect(await w.domainEventFailures()).toBe(0);
   }, 120_000);
 
-  it("a GST pack lists each warning once", async () => {
-    const read = (await readPack(book.w, book.quarters.q3.built.id)).pack;
-    const notes = String(read.figures.find((figure) => figure.key === "warnings")?.value ?? "");
-    const sentences = notes.split(/(?<=\.) /).filter(Boolean);
-    expect(sentences, `notes: ${notes}`).toEqual([...new Set(sentences)]);
+  it("a GST pack lists each warning once, and a settlement payment makes no warning of its own", async () => {
+    for (const quarter of [book.quarters.q3, book.quarters.q4]) {
+      const read = (await readPack(book.w, quarter.built.id)).pack;
+      const notes = String(read.figures.find((figure) => figure.key === "warnings")?.value ?? "");
+      const sentences = notes.split(/(?<=\.) /).filter(Boolean);
+      expect(sentences, `notes: ${notes}`).toEqual([...new Set(sentences)]);
+      expect(notes, "the Q3 payment is not an unmarked GST line in Q4").not.toMatch(/not marked as on a sale or a purchase/);
+    }
   }, 120_000);
 
   const REPLAYS = [

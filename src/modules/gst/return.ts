@@ -75,6 +75,8 @@ function componentsOf(entry: JournalEntry, context: Context): Component[] {
     const pence = sum(gstLines.map((line) => lineValue(line, "purchase")));
     return pence === 0 ? [] : [{ box: 7, pence }];
   }
+  // A payment to or from Revenue Jersey (a bank line against the GST account, nothing else) settles a return; it is in no box.
+  if (gstLines.length > 0 && entry.lines.every((line) => line.account === CONTROL.gst || line.account.startsWith("bank:"))) return [];
   const netLines = entry.lines.filter((line) => line.account !== CONTROL.gst && line.gstSide !== undefined && !WAGE_ACCOUNTS.has(line.account));
   const sides = new Set(netLines.map((line) => line.gstSide));
   const entrySide: Side | undefined = sides.size === 1 ? [...sides][0] : undefined;
