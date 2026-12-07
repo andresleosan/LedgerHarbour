@@ -30,6 +30,8 @@ describe("set-aside estimate (REP-7)", () => {
   afterEach(() => setRuleSource(null));
 
   it("adds the GST owed and Class 2 on the profit so far, and says income tax is not included while the rule register has no personal rate", async () => {
+    // Pinned: the register will get a personal rate row later, and this case is the register without it.
+    setRuleSource({ rows: (name) => RULES_SEED.filter((rule) => rule.name === name && rule.name !== "tax.personal_standard_rate") });
     const ledger = await ledgerWith([{ account: "gst_control", credit: 31_000 }]);
     const result = await estimateSetAside({ businessId: business, today, profile: profile({ gst: { registered: true, scheme: "invoice", frequency: "quarterly", customsApproved: false } }), profitPence: 3_000_000, ledger });
     // 30000.00 is under the standard limit (6062.00 a month, twelve months): 12.5% of it.

@@ -28,7 +28,7 @@ function AcceptInvitation() {
   };
 
   return (
-    <main className={styles.page} aria-labelledby="accept-title">
+    <section className={styles.page} aria-labelledby="accept-title">
       <header><h1 id="accept-title">{t(locale, "members.accept.title")}</h1></header>
       <section className={styles.card}>
         {result ? <>
@@ -40,7 +40,7 @@ function AcceptInvitation() {
           <div><button className={`${styles.button} ${styles.buttonPrimary}`} type="button" disabled={busy || token === ""} onClick={() => void accept()}>{t(locale, "members.accept.button")}</button></div>
         </>}
       </section>
-    </main>
+    </section>
   );
 }
 

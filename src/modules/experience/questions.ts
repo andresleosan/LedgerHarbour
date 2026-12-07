@@ -1,13 +1,10 @@
-import { formatPence } from "../accounting/money";
 import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-service";
 import type { HeadingGroup, HeadingRepository } from "../accounting/heading-service";
 import { linesToCode } from "../bank/checks";
 import { movementsInRange, penceOf, type BankData } from "../bank/context";
 import { suggestForMovement } from "../bank/suggestions";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
-import type { SupportedLocale } from "../../i18n/config";
 import type { BusinessId } from "../tenancy/types";
-import { t } from "./text";
 
 /** One thing the owner can answer with a tap: a category, or an unpaid item the line pays. */
 export type QuestionAnswer =
@@ -88,9 +85,4 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
   return { questions, total: waiting.length };
 }
 
-/** "What was this £240.00 to GARAGE LTD for?": a sentence, never a form field. */
-export function questionSentence(question: Pick<StatementQuestion, "direction" | "amountPence" | "narrative">, locale: SupportedLocale): string {
-  const amount = `£${formatPence(question.amountPence)}`;
-  if (question.narrative === "") return t(locale, question.direction === "out" ? "question.outUnnamed" : "question.inUnnamed", { amount });
-  return t(locale, question.direction === "out" ? "question.out" : "question.in", { amount, who: question.narrative });
-}
+export { questionSentence } from "./sentence";

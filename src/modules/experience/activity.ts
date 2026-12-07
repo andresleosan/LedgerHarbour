@@ -6,8 +6,9 @@ import type { BusinessId, UserId } from "../tenancy/types";
 import { requireAccess } from "./access";
 import { t } from "./text";
 
-export const ACTIVITY_CATEGORIES = ["posting", "approval", "lock", "unlock", "rule", "profile", "export", "other"] as const;
-export type ActivityCategory = (typeof ACTIVITY_CATEGORIES)[number];
+import { ACTIVITY_CATEGORIES, type ActivityCategory } from "./activity-categories";
+
+export { ACTIVITY_CATEGORIES, type ActivityCategory };
 
 /** Lock and unlock first: `period_unlocked` also ends in "locked". The first matching row wins. */
 const CATEGORY_PATTERNS: ReadonlyArray<[ActivityCategory, RegExp]> = [

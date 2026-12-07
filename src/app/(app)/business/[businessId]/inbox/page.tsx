@@ -47,7 +47,7 @@ export default function InboxPage({ params }: { params: Promise<{ businessId: st
   };
 
   return (
-    <main className={styles.page} aria-labelledby="inbox-title">
+    <section className={styles.page} aria-labelledby="inbox-title">
       <header><h1 id="inbox-title">{t(locale, "inbox.title")}</h1><p className={styles.intro}>{t(locale, "inbox.intro")}</p></header>
       {state === "loading" && <p role="status">{t(locale, "common.loading")}</p>}
       {state === "forbidden" && <p className={styles.problem} role="alert">{t(locale, "common.forbidden")}</p>}
@@ -70,6 +70,6 @@ export default function InboxPage({ params }: { params: Promise<{ businessId: st
           <p className={styles.muted}>{t(locale, "stops.note")}</p>
         </section>
       </>}
-    </main>
+    </section>
   );
 }

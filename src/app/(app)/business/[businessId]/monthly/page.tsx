@@ -29,7 +29,7 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
 
   const open = view?.steps.filter((step) => step.status === "open").length ?? 0;
   return (
-    <main className={styles.page} aria-labelledby="monthly-title">
+    <section className={styles.page} aria-labelledby="monthly-title">
       <header><h1 id="monthly-title">{t(locale, "monthly.title")}</h1><p className={styles.intro}>{t(locale, "monthly.intro")}</p></header>
       {state === "loading" && <p role="status">{t(locale, "common.loading")}</p>}
       {state === "forbidden" && <p className={styles.problem} role="alert">{t(locale, "common.forbidden")}</p>}
@@ -46,6 +46,6 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
           {!view.allDone && <div><a className={`${styles.button} ${styles.buttonPrimary}`} href={localeHref(`/business/${businessId}/inbox`, locale)}>{t(locale, "monthly.go")}</a></div>}
         </>}
       </>}
-    </main>
+    </section>
   );
 }

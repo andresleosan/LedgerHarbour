@@ -1,17 +1,23 @@
 import { randomUUID } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 import { loadDashboard } from "../../../src/modules/experience/dashboard";
 import { loadMonthly, MONTHLY_CHECK_KEYS, previousMonth } from "../../../src/modules/experience/monthly";
+import { RULES_SEED, setRuleSource, type Rule } from "../../../src/modules/rules";
 import { bankAccountKey } from "../../../src/modules/ledger/standard-chart";
 import type { CloseCheck, InboxItem } from "../../../src/modules/registry/contract";
 import { createExperienceWorld, type ExperienceMode } from "../../helpers/experience/world";
+
+const seedWithout = (name: string) => ({ rows: (rule: string) => RULES_SEED.filter((row) => row.name === rule && row.name !== name) });
+const personalRate: Rule = { name: "tax.personal_standard_rate", value: "20/100", validFrom: "2026-01-01", startVerified: true, sourceUrl: "https://example.test/personal-rate", readOn: "2026-12-07" };
 
 const inboxItem = (id: string, urgency: 1 | 2 | 3): InboxItem => ({ id, kind: "test", title: id, why: "why", ifSkipped: "skipped", href: "/x", urgency, dueDate: null });
 
 function describeDashboard(mode: ExperienceMode) {
   describe(`dashboard and monthly check: ${mode}`, () => {
+    afterEach(() => setRuleSource(null));
+
     it("renders every section for a business with no year, no account and no entry", async () => {
       const world = await createExperienceWorld(mode);
       try {
@@ -29,7 +35,8 @@ function describeDashboard(mode: ExperienceMode) {
       }
     });
 
-    it("shows the bank balance, the profit so far this year, the next three obligations and the set-aside estimate", async () => {
+    for (const withPersonalRate of [false, true]) it(`shows the bank balance, the profit so far this year, the next three obligations and the set-aside estimate ${withPersonalRate ? "with" : "without"} a personal rate in the register`, async () => {
+      setRuleSource(withPersonalRate ? { rows: (name) => [...RULES_SEED.filter((row) => row.name === name), ...(name === personalRate.name ? [personalRate] : [])] } : seedWithout(personalRate.name));
       const world = await createExperienceWorld(mode, "2026-12-07", { inbox: [{ list: async () => [inboxItem("a", 3), inboxItem("b", 2), inboxItem("c", 1), inboxItem("d", 1)] }] });
       try {
         const now = new Date().toISOString();
@@ -46,12 +53,32 @@ function describeDashboard(mode: ExperienceMode) {
         const dashboard = await loadDashboard(world.businessId, world.ownerId, world.deps);
         expect(dashboard.bankBalancePence).toBe(380_000);
         expect(dashboard.profit).toEqual({ from: "2026-01-01", to: "2026-12-07", pence: 388_000 });
-        expect(dashboard.nextObligations.length).toBeLessThanOrEqual(3);
+        // The default profile (a sole trader) has deadlines in the coming year: exactly three, soonest first.
+        expect(dashboard.nextObligations).toHaveLength(3);
         expect(dashboard.nextObligations.map((entry) => entry.dueDate)).toEqual([...dashboard.nextObligations.map((entry) => entry.dueDate)].sort());
-        // Class 2 at 12.5% of 3880.00.
-        expect(dashboard.setAside.parts).toEqual([{ key: "class2", pence: 48_500 }]);
+        expect(dashboard.nextObligations.every((entry) => entry.dueDate >= "2026-12-07")).toBe(true);
+        // Class 2 at 12.5% of 3880.00, and income tax at the register's rate only when the register has one.
+        expect(dashboard.setAside.parts).toEqual(withPersonalRate ? [{ key: "class2", pence: 48_500 }, { key: "income_tax", pence: 77_600 }] : [{ key: "class2", pence: 48_500 }]);
+        expect(dashboard.setAside.assumptions.some((assumption) => assumption.key === "income_tax_not_included")).toBe(!withPersonalRate);
         expect(dashboard.attention).toMatchObject({ total: 4 });
         expect(dashboard.attention.top.map((item) => item.id)).toEqual(["a", "b", "c"]);
+      } finally {
+        await world.close();
+      }
+    });
+
+    it("drops a deadline once it is filed", async () => {
+      const world = await createExperienceWorld(mode);
+      try {
+        const before = await loadDashboard(world.businessId, world.ownerId, world.deps);
+        const first = before.nextObligations[0];
+        const { changeObligationStatus } = await import("../../../src/modules/profile/service");
+        await changeObligationStatus(world.businessId, first.kind, first.periodKey, "ready_to_review", { actorId: world.ownerId }, world.deps.profileDependencies);
+        await changeObligationStatus(world.businessId, first.kind, first.periodKey, "approved", { actorId: world.ownerId }, world.deps.profileDependencies);
+        await changeObligationStatus(world.businessId, first.kind, first.periodKey, "filed", { actorId: world.ownerId, filedOn: "2026-12-07" }, world.deps.profileDependencies);
+        const after = await loadDashboard(world.businessId, world.ownerId, world.deps);
+        expect(after.nextObligations.map((entry) => `${entry.kind}:${entry.periodKey}`)).not.toContain(`${first.kind}:${first.periodKey}`);
+        expect(after.nextObligations).toHaveLength(3);
       } finally {
         await world.close();
       }

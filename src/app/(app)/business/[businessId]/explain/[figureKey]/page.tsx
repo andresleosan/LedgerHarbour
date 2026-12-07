@@ -28,7 +28,7 @@ export default function ExplainPage({ params }: { params: Promise<{ businessId: 
   }, [businessId, figureKey, locale]);
 
   return (
-    <main className={styles.page} aria-labelledby="explain-title">
+    <section className={styles.page} aria-labelledby="explain-title">
       <header><h1 id="explain-title">{t(locale, "explain.title")}</h1></header>
       {state === "loading" && <p role="status">{t(locale, "common.loading")}</p>}
       {state === "missing" && <p className={styles.problem} role="alert">{t(locale, "explain.notFound")}</p>}
@@ -53,6 +53,6 @@ export default function ExplainPage({ params }: { params: Promise<{ businessId: 
         </section>
         <p className={styles.muted}>{t(locale, "explain.notAdvice")}</p>
       </>}
-    </main>
+    </section>
   );
 }

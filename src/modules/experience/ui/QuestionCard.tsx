@@ -1,5 +1,6 @@
 import type { SupportedLocale } from "../../../i18n/config";
-import { questionSentence, type QuestionAnswer, type StatementQuestion } from "../questions";
+import type { QuestionAnswer, StatementQuestion } from "../questions";
+import { questionSentence } from "../sentence";
 import { longDate, localeHref } from "./format";
 import { t } from "../text";
 import styles from "./experience.module.css";
