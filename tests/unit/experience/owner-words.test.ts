@@ -11,6 +11,8 @@ import { messages } from "../../../src/i18n/config";
  * walks the Stage 1 inbox and close-check sentences too. A hit outside the list below fails.
  */
 const BANNED = /debit|credit|journal|nominal/i;
+/** "In credit" is the sign word of a bank balance that is above zero, next to "Overdrawn". Plans A to F chose it for the signed amount field. */
+const BANK_SIGN = /^In credit$/;
 
 /**
  * Text this task does not own that uses the word for a document an invoice can have (a credit note). Each is excused by
@@ -67,7 +69,7 @@ describe("owner screens use no accountant words", () => {
       const namespaces = new Set(files.flatMap((file) => [...readFileSync(file, "utf8").matchAll(/messages\[[^\]]+\]\.(\w+)/g)].map((match) => match[1])));
       for (const namespace of namespaces) {
         if (namespace in KNOWN_NAMESPACES) continue;
-        for (const locale of ["en", "es"] as const) for (const text of values((messages[locale] as Record<string, unknown>)[namespace]).filter((candidate) => BANNED.test(candidate))) hits.push(`${relative(process.cwd(), page)} reads ${locale}.${namespace}: ${text.slice(0, 100)}`);
+        for (const locale of ["en", "es"] as const) for (const text of values((messages[locale] as Record<string, unknown>)[namespace]).filter((candidate) => BANNED.test(candidate) && !BANK_SIGN.test(candidate))) hits.push(`${relative(process.cwd(), page)} reads ${locale}.${namespace}: ${text.slice(0, 100)}`);
       }
     }
     expect(hits).toEqual([]);

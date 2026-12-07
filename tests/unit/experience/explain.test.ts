@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -63,7 +63,11 @@ describe("explain(figureKey) (EXP-3)", () => {
 });
 
 describe("the explain links on the three screens", () => {
-  const pageSource = (screen: string) => readFileSync(join(process.cwd(), "src/app/(app)/business/[businessId]", screen, "page.tsx"), "utf8");
+  // A screen's page may hand over to a client file beside it, so the source is every file in the screen's folder.
+  const pageSource = (screen: string) => {
+    const directory = join(process.cwd(), "src/app/(app)/business/[businessId]", screen);
+    return readdirSync(directory).filter((name) => /\.tsx$/.test(name)).map((name) => readFileSync(join(directory, name), "utf8")).join("\n");
+  };
 
   it("sit beside every figure the screens show", () => {
     const wired = new Set<string>();
