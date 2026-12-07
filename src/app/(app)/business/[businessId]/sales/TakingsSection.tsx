@@ -33,6 +33,8 @@ export function TakingsSection({ copy, locale, businessId, readOnly, onForbidden
   const [headingId, setHeadingId] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState<string | null>(null);
+  // One key per set of takings the person is recording: a double click or a retry sends the same key, so the server records them once.
+  const [clientKey, setClientKey] = useState(() => crypto.randomUUID());
   const [status, setStatus] = useState("");
   const [listMessage, setListMessage] = useState<{ text: string; error: boolean }>({ text: "", error: false });
   const write = writer(onForbidden);
@@ -85,6 +87,7 @@ export function TakingsSection({ copy, locale, businessId, readOnly, onForbidden
     if (Object.keys(found).length > 0) return;
     setBusy("save");
     const result = await write<Taking[]>(`${api}/sales/takings`, {
+      clientKey,
       date,
       ...(hasCash ? { cashAccountId, headingId } : {}),
       rows: rows.map((row) => ({
@@ -98,6 +101,7 @@ export function TakingsSection({ copy, locale, businessId, readOnly, onForbidden
     if (!result.ok) {
       setErrors({ form: errorText(result.code, copy) });
     } else {
+      setClientKey(crypto.randomUUID());
       setRows([newRow()]);
       setStatus(text.saved);
       setListMessage({ text: "", error: false });

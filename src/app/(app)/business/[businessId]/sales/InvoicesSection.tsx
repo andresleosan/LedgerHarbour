@@ -30,6 +30,8 @@ export function InvoicesSection({ copy, locale, businessId, readOnly, onForbidde
   const [lines, setLines] = useState<Line[]>(() => [{ key: 0, description: "", amount: "" }]);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
+  // One key per invoice the person is making: a double click or a retry sends the same key, so the server makes the invoice once.
+  const [clientKey, setClientKey] = useState(() => crypto.randomUUID());
   const [status, setStatus] = useState("");
   const write = writer(onForbidden);
 
@@ -58,6 +60,7 @@ export function InvoicesSection({ copy, locale, businessId, readOnly, onForbidde
     if (Object.keys(found).length > 0) return;
     setBusy(true);
     const result = await write<InvoiceView>(`${api}/invoices`, {
+      clientKey,
       customerName: customer.trim(),
       issueDate,
       ...(dueDate ? { dueDate } : {}),
@@ -68,6 +71,7 @@ export function InvoicesSection({ copy, locale, businessId, readOnly, onForbidde
     } else {
       const created = result.data;
       setStatus(fill(text.created, { number: invoiceNumber(created), customer: created.customerName, net: poundsText(created.netPence), gst: poundsText(created.gstPence), total: poundsText(created.grossPence) }));
+      setClientKey(crypto.randomUUID());
       setCustomer("");
       setDueDate("");
       setLines([emptyLine()]);

@@ -27,6 +27,8 @@ export default function PayrollPage({ params }: { params: Promise<{ businessId: 
   const [runForm, setRunForm] = useState({ period: new Date().toISOString().slice(0, 7), runDate: new Date().toISOString().slice(0, 10), included: {} as Record<string, boolean>, hours: {} as Record<string, string> });
   // One id per submission: sending it again recalculates the same draft instead of adding a run.
   const [runId, setRunId] = useState(() => crypto.randomUUID());
+  // One key per employee the person is adding, kept across a retry and renewed after a save.
+  const [employeeKey, setEmployeeKey] = useState(() => crypto.randomUUID());
   const [csv, setCsv] = useState("");
   const [returnMonth, setReturnMonth] = useState(new Date().toISOString().slice(0, 7));
   const [returnRows, setReturnRows] = useState<Array<Record<string, string>> | null>(null);
@@ -63,6 +65,7 @@ export default function PayrollPage({ params }: { params: Promise<{ businessId: 
     event.preventDefault();
     const { amount, ...rest } = employeeForm;
     const saved = await send("/employees", {
+      clientKey: employeeKey,
       fullName: rest.fullName,
       tin: rest.tin || undefined,
       socialSecurityNumber: rest.socialSecurityNumber || undefined,
@@ -75,7 +78,7 @@ export default function PayrollPage({ params }: { params: Promise<{ businessId: 
       paymentMethod: rest.paymentMethod,
       contractType: rest.contractType,
     });
-    if (saved) setEmployeeForm(emptyEmployee);
+    if (saved) { setEmployeeForm(emptyEmployee); setEmployeeKey(crypto.randomUUID()); }
   };
 
   const createRun = async (event: FormEvent) => {

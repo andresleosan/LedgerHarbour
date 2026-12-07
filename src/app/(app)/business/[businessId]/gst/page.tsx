@@ -49,6 +49,8 @@ export default function GstPage({ params }: { params: Promise<{ businessId: stri
   const [amount, setAmount] = useState("");
   const [box, setBox] = useState<"6" | "7">("6");
   const [saving, setSaving] = useState(false);
+  // One key per correction the person is entering: a double click or a retry sends the same key, so the server records it once.
+  const [clientKey, setClientKey] = useState(() => crypto.randomUUID());
   const [formError, setFormError] = useState("");
   const [notice, setNotice] = useState("");
   const [markingId, setMarkingId] = useState("");
@@ -96,12 +98,13 @@ export default function GstPage({ params }: { params: Promise<{ businessId: stri
       const response = await fetch(`${api}/corrections`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ originalFrom, originalTo, description: description.trim(), gstEffectPence, box: Number(box), date: today() }),
+        body: JSON.stringify({ clientKey, originalFrom, originalTo, description: description.trim(), gstEffectPence, box: Number(box), date: today() }),
       });
       if (response.status === 403) { setForbidden(true); return; }
       if (!response.ok) { setFormError(copy.corrections.form.saveError); return; }
       const saved = await response.json() as GstAdjustment;
       setNotice(saved.route === "current_return" ? copy.corrections.form.savedCarried : copy.corrections.form.savedWaiting);
+      setClientKey(crypto.randomUUID());
       setOriginalFrom("");
       setOriginalTo("");
       setDescription("");
