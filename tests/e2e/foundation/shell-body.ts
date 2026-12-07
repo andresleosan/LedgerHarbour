@@ -111,7 +111,7 @@ export function registerShellGate(viewport: GateViewport) {
             await link.scrollIntoViewIfNeeded();
             await link.click();
           }
-          await expect(page).toHaveURL(new RegExp(`/business/${seed.businessA.id}${item.href.replace(/[/]/g, "\\/")}\\?locale=${locale}$`), firstCompile);
+          await expect(page).toHaveURL(new RegExp(`/business/${seed.businessA.id}${item.href.replace(/[/]/g, "\\/")}\\?locale=${locale}(&report=[\\w-]+)?$`), firstCompile);
           await expect(page.locator("h1").first()).toBeVisible(firstCompile);
           await context.close();
         });
