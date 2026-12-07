@@ -17,6 +17,7 @@ export interface DataTableProps<Row> {
   actions?: (row: Row) => ReactNode;      // Buttons or ButtonLinks, last column / card footer
   empty: ReactNode;                       // an EmptyState, rendered instead of the table when rows is empty
   footer?: ReactNode;                     // optional totals row content
+  rowTestId?: (row: Row) => string;       // data-testid of the row, for tests that look a row up by name
   actionsHeader?: string;                 // accessible name of the actions column (hidden); default ""
 }
 
@@ -24,7 +25,7 @@ export interface DataTableProps<Row> {
  * One DOM for both layouts: a real table whose roles are explicit so the semantics survive the display change.
  * At 640 px and wider it is a table inside a box that scrolls on its own; under 640 px every row is a card.
  */
-export function DataTable<Row>({ caption, captionHidden, columns, rows, rowKey, actions, empty, footer, actionsHeader = "" }: DataTableProps<Row>) {
+export function DataTable<Row>({ caption, captionHidden, columns, rows, rowKey, actions, empty, footer, actionsHeader = "", rowTestId }: DataTableProps<Row>) {
   if (rows.length === 0) return <>{empty}</>;
   const span = columns.length + (actions ? 1 : 0);
   return (
@@ -39,7 +40,7 @@ export function DataTable<Row>({ caption, captionHidden, columns, rows, rowKey, 
         </thead>
         <tbody role="rowgroup">
           {rows.map((row) => (
-            <tr key={rowKey(row)} role="row">
+            <tr key={rowKey(row)} role="row" data-testid={rowTestId?.(row)}>
               {columns.map((column) => (
                 <td key={column.key} role="cell" className={[column.align === "end" ? "lh-align-end" : "", column.primary ? "lh-table-primary" : "", column.hideLabelInCard ? "lh-table-nolabel" : ""].filter(Boolean).join(" ") || undefined}>
                   <span className="lh-table-label" aria-hidden="true">{column.header}</span>

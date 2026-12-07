@@ -9,7 +9,13 @@ export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
   iconOnly?: boolean;      // square 44 px; requires aria-label
   fullWidth?: boolean;
 }
-export interface ButtonLinkProps { href: string; variant?: ButtonProps["variant"]; children: ReactNode; fullWidth?: boolean; }
+export interface ButtonLinkProps {
+  href: string; variant?: ButtonProps["variant"]; children: ReactNode; fullWidth?: boolean;
+  /** A file download: renders a plain <a>, never next/link. */
+  download?: boolean | string;
+  target?: string;
+  rel?: string;
+}
 
 function classes(variant: NonNullable<ButtonProps["variant"]>, fullWidth: boolean | undefined, iconOnly?: boolean): string {
   return ["lh-button", `lh-button-${variant}`, fullWidth ? "lh-button-full" : "", iconOnly ? "lh-button-icon-only" : ""].filter(Boolean).join(" ");
@@ -27,6 +33,16 @@ export function Button({ variant = "secondary", busy = false, busyLabel, icon, i
   );
 }
 
-export function ButtonLink({ href, variant = "secondary", children, fullWidth }: ButtonLinkProps) {
-  return <Link href={href} className={classes(variant, fullWidth)}>{children}</Link>;
+/** A plain <a> is used for downloads, /api/ routes and external addresses: next/link would try to navigate to them as pages. */
+function isPlainLink(href: string, download: ButtonLinkProps["download"]): boolean {
+  return download !== undefined && download !== false || href.startsWith("/api/") || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//");
+}
+
+export function ButtonLink({ href, variant = "secondary", children, fullWidth, download, target, rel }: ButtonLinkProps) {
+  const className = classes(variant, fullWidth);
+  if (isPlainLink(href, download)) {
+    const safeRel = rel ?? (target === "_blank" ? "noopener noreferrer" : undefined);
+    return <a className={className} href={href} download={download} target={target} rel={safeRel}>{children}</a>;
+  }
+  return <Link href={href} className={className} target={target} rel={rel}>{children}</Link>;
 }
