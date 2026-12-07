@@ -10,6 +10,7 @@ import type { TaxBridge } from "@/modules/yearend/tax-bridge";
 import type { StockPosition } from "@/modules/yearend/stock";
 import type { YearEndUnpaid } from "@/modules/yearend/unpaid";
 import type { Apportionment, CoverageSuggestion } from "@/modules/yearend/prepayments";
+import { ExplainLink } from "@/modules/experience/ui/ExplainLink";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "./year-end.module.css";
@@ -51,6 +52,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
 
   const pounds = (pence: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "GBP", currencyDisplay: "narrowSymbol" }).format(formatPence(pence) as `${number}`);
   const date = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+  const explain = (figureKey: string) => <ExplainLink businessId={businessId} figureKey={figureKey} locale={locale} />;
   const penceOf = (text: string): number | null => { try { return parsePounds(text.trim()); } catch { return null; } };
 
   const loadYear = useCallback(async (id: string) => {
@@ -145,7 +147,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                 {side.items.map((item) => <tr key={`${item.source}:${item.id}`}><td>{item.contactName ?? ""}</td><td>{item.reference ?? ""}</td><td>{date(item.date)}</td><td className={styles.amount}>{pounds(item.owedPence)}</td></tr>)}
               </tbody></table>
             )}
-            <p>{fill(copy.unpaid.total, { amount: pounds(side.totalPence) })}</p>
+            <p>{fill(copy.unpaid.total, { amount: pounds(side.totalPence) })} {explain(key === "owed" ? "yearend.unpaid_owed" : "yearend.unpaid_owed_to_you")}</p>
             {!side.ties ? <p className={styles.warning}>{fill(copy.unpaid.mismatch, { listed: pounds(side.totalPence), books: pounds(side.ledgerPence) })}</p> : null}
           </div>
         ))}
@@ -155,7 +157,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
       <section className={styles.section}>
         <h2>{copy.stock.title}</h2>
         <p className={styles.why}>{copy.stock.why}</p>
-        <p>{fill(copy.stock.opening, { amount: pounds(data.stock.openingPence) })} · {fill(copy.stock.purchases, { amount: pounds(data.stock.purchasesPence) })} · {fill(copy.stock.closing, { amount: pounds(data.stock.closingPence) })} · <strong>{fill(copy.stock.sold, { amount: pounds(data.stock.costOfGoodsSoldPence) })}</strong></p>
+        <p>{fill(copy.stock.opening, { amount: pounds(data.stock.openingPence) })} · {fill(copy.stock.purchases, { amount: pounds(data.stock.purchasesPence) })} · {fill(copy.stock.closing, { amount: pounds(data.stock.closingPence) })} · <strong>{fill(copy.stock.sold, { amount: pounds(data.stock.costOfGoodsSoldPence) })}</strong> · {explain("yearend.stock_closing")} {explain("yearend.cost_of_goods_sold")}</p>
         <div className={styles.row}>
           <label className={styles.field}>{copy.stock.label}<input inputMode="decimal" value={stockText} onChange={(event) => setStockText(event.target.value)} /></label>
           <button className={styles.button} disabled={approved || stockPence(stockText) === null} onClick={() => void act({ action: "stock", closingPence: stockPence(stockText) })}>{copy.stock.save}</button>
@@ -171,6 +173,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
             <tbody>{data.assets.map((row) => <tr key={row.asset.id}><td>{row.asset.description}</td><td>{date(row.asset.acquiredOn)}</td><td className={styles.amount}>{pounds(row.asset.costPence)}</td><td className={styles.amount}>{pounds(row.bookValuePence)}</td></tr>)}</tbody>
           </table>
         )}
+        {data.assets.length > 0 ? <p>{explain("yearend.asset_book_value")}</p> : null}
         <div className={styles.row}>
           <label className={styles.field}>{copy.assets.description}<input value={asset.description} onChange={(event) => setAsset({ ...asset, description: event.target.value })} /></label>
           <label className={styles.field}>{copy.assets.date}<input type="date" value={asset.acquiredOn} onChange={(event) => setAsset({ ...asset, acquiredOn: event.target.value })} /></label>
@@ -230,11 +233,11 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
         <h2>{copy.bridge.title}</h2>
         <p className={styles.why}>{copy.bridge.why}</p>
         <table className={styles.table}><tbody>
-          <tr><td>{copy.bridge.profit}</td><td /><td className={styles.amount}>{pounds(bridge.accountingProfitPence)}</td></tr>
-          {bridge.addBacks.map((line) => <tr key={line.label}><td>{copy.bridge.addBack}: {line.label}</td><td><a href={line.guidanceUrl} target="_blank" rel="noreferrer">{copy.bridge.guidance}</a></td><td className={styles.amount}>{pounds(line.pence)}</td></tr>)}
-          <tr><td>{copy.bridge.allowances}</td><td /><td className={styles.amount}>-{pounds(bridge.capitalAllowancesPence)}</td></tr>
-          <tr><td>{copy.bridge.losses}</td><td /><td className={styles.amount}>-{pounds(bridge.lossesBroughtForwardPence)}</td></tr>
-          <tr><th>{copy.bridge.taxable}</th><td /><th className={styles.amount}>{pounds(bridge.taxableProfitPence)}</th></tr>
+          <tr><td>{copy.bridge.profit}</td><td>{explain("yearend.profit")}</td><td className={styles.amount}>{pounds(bridge.accountingProfitPence)}</td></tr>
+          {bridge.addBacks.map((line) => <tr key={line.label}><td>{copy.bridge.addBack}: {line.label}</td><td><a href={line.guidanceUrl} target="_blank" rel="noreferrer">{copy.bridge.guidance}</a> {explain("yearend.add_back")}</td><td className={styles.amount}>{pounds(line.pence)}</td></tr>)}
+          <tr><td>{copy.bridge.allowances}</td><td>{explain("yearend.allowances")}</td><td className={styles.amount}>-{pounds(bridge.capitalAllowancesPence)}</td></tr>
+          <tr><td>{copy.bridge.losses}</td><td>{explain("yearend.losses")}</td><td className={styles.amount}>-{pounds(bridge.lossesBroughtForwardPence)}</td></tr>
+          <tr><th>{copy.bridge.taxable}</th><td>{explain("yearend.taxable")}</td><th className={styles.amount}>{pounds(bridge.taxableProfitPence)}</th></tr>
         </tbody></table>
         {bridge.questions.map((question) => (
           <div key={question.key} className={styles.row}>

@@ -7,6 +7,7 @@ import { messages } from "@/i18n/config";
 import { formatPence } from "@/modules/accounting/money";
 import type { PayRun } from "@/modules/payroll/repository";
 import type { EmployeeView } from "@/modules/payroll/service";
+import { ExplainLink } from "@/modules/experience/ui/ExplainLink";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 const emptyEmployee = { fullName: "", tin: "", socialSecurityNumber: "", payBasis: "salary", amount: "", itisRatePercent: "", itisNoticeDate: "", isDirector: false, shareholdingPercent: "0", paymentMethod: "bank_transfer", contractType: "full_time" };
@@ -167,11 +168,11 @@ export default function PayrollPage({ params }: { params: Promise<{ businessId: 
                     <li className="settings-item" key={run.id}>
                       <strong>{run.period}</strong> · {run.source === "imported" ? copy.runs.imported : copy.runs.calculated} · {statusText(run)}
                       <dl>
-                        <div><dt>{copy.runs.gross}</dt><dd>{pounds(run.grossPence)}</dd></div>
-                        <div><dt>{copy.runs.tax}</dt><dd>{pounds(run.itisPence)}</dd></div>
-                        <div><dt>{copy.runs.contributions}</dt><dd>{pounds(run.primaryPence)}</dd></div>
-                        <div><dt>{copy.runs.employer}</dt><dd>{pounds(run.secondaryPence)}</dd></div>
-                        <div><dt>{copy.runs.net}</dt><dd>{pounds(run.netPence)}</dd></div>
+                        <div><dt>{copy.runs.gross}</dt><dd>{pounds(run.grossPence)} <ExplainLink businessId={businessId} figureKey="payroll.gross" locale={locale} /></dd></div>
+                        <div><dt>{copy.runs.tax}</dt><dd>{pounds(run.itisPence)} <ExplainLink businessId={businessId} figureKey="payroll.tax" locale={locale} /></dd></div>
+                        <div><dt>{copy.runs.contributions}</dt><dd>{pounds(run.primaryPence)} <ExplainLink businessId={businessId} figureKey="payroll.contributions" locale={locale} /></dd></div>
+                        <div><dt>{copy.runs.employer}</dt><dd>{pounds(run.secondaryPence)} <ExplainLink businessId={businessId} figureKey="payroll.employer" locale={locale} /></dd></div>
+                        <div><dt>{copy.runs.net}</dt><dd>{pounds(run.netPence)} <ExplainLink businessId={businessId} figureKey="payroll.net" locale={locale} /></dd></div>
                       </dl>
                       <ul>{run.lines.flatMap((line) => line.warnings.map((code) => <li className="money-hint" key={`${line.id}-${code}`}>{nameOf(line.employeeId)}: {copy.warnings[code]}</li>))}</ul>
                       <div className="page-actions">

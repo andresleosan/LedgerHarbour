@@ -7,6 +7,7 @@ import { messages } from "@/i18n/config";
 import { formatPence, parsePounds } from "@/modules/accounting/money";
 import type { GstReturnView } from "@/modules/gst/gst-service";
 import type { GstAdjustment } from "@/modules/gst/repository";
+import { ExplainLink } from "@/modules/experience/ui/ExplainLink";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import "./gst.css";
@@ -147,7 +148,7 @@ export default function GstPage({ params }: { params: Promise<{ businessId: stri
         {!current.registered && <p className="page-empty">{copy.notRegistered}</p>}
         {current.dueDate !== null && <p>{fill(copy.period.due, { date: date(current.dueDate) })}</p>}
         {current.dueDate === null && current.annualDates === null && <p className="page-empty">{copy.period.noDue}</p>}
-        <p className="gst-amount">{fill(copy.settlement[settlement.kind], { amount: pounds(settlement.amountPence) })}</p>
+        <p className="gst-amount">{fill(copy.settlement[settlement.kind], { amount: pounds(settlement.amountPence) })} <ExplainLink businessId={businessId} figureKey="gst.settlement" locale={locale} /></p>
       </section>
     );
   };
@@ -173,7 +174,7 @@ export default function GstPage({ params }: { params: Promise<{ businessId: stri
               return (
                 <tr key={number} className={number === 8 ? "gst-total" : undefined}>
                   <th scope="row">{number}</th>
-                  <td>{copy.boxes.labels[String(number) as keyof typeof copy.boxes.labels]}</td>
+                  <td>{copy.boxes.labels[String(number) as keyof typeof copy.boxes.labels]} <ExplainLink businessId={businessId} figureKey={`gst.box.${number}`} locale={locale} /></td>
                   <td className="gst-number">{pounds(current.return.boxes[number - 1])}</td>
                   <td className="gst-number">{fill(plural(copy.boxes.entries, count), { count })}</td>
                 </tr>

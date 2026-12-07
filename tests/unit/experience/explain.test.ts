@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { afterEach, describe, expect, it } from "vitest";
 
 import { messages } from "../../../src/i18n/config";
@@ -56,5 +59,25 @@ describe("explain(figureKey) (EXP-3)", () => {
 
   it("refuses a figure it does not know", async () => {
     await expect(explain("gst.box.9", "2026-12-07", "en")).rejects.toBeInstanceOf(ExperienceError);
+  });
+});
+
+describe("the explain links on the three screens", () => {
+  const pageSource = (screen: string) => readFileSync(join(process.cwd(), "src/app/(app)/business/[businessId]", screen, "page.tsx"), "utf8");
+
+  it("sit beside every figure the screens show", () => {
+    const wired = new Set<string>();
+    for (const [screen, area] of [["gst", "gst"], ["year-end", "yearend"], ["payroll", "payroll"]] as const) {
+      const source = pageSource(screen);
+      expect(source, screen).toContain("ExplainLink");
+      for (const figure of FIGURES.filter((candidate) => candidate.area === area)) {
+        const literal = source.includes(`"${figure.key}"`);
+        // The GST table builds its box keys from the box number.
+        const built = figure.key.startsWith("gst.box.") && source.includes("figureKey={`gst.box.${number}`}");
+        expect(literal || built, figure.key).toBe(true);
+        wired.add(figure.key);
+      }
+    }
+    expect([...wired].sort()).toEqual([...FIGURE_KEYS].sort());
   });
 });
