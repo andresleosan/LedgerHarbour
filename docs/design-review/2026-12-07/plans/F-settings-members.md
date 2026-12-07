@@ -106,6 +106,8 @@ View file names: `settings/accounts/AccountsView.tsx`, `settings/categories/Cate
 
 Every view: root `<div className={s.page}>` (not `<main>`), first child `PageHeader`, no eyebrow, **no back link** (all nine are reached from the nav or the settings tabs; plan 00 section 5.12), one `h1`, no `<style>` element, no hex colour, no legacy class (`page-*`, `settings-*`, `money-*`, `workbook-*`, `danger-*`, `primary-button`, `secondary-button`, `tertiary-button`, and `experience.module.css`).
 
+Every in-app link in an F view (`Link`, `ButtonLink`, the Join requests row) builds its `href` with `hrefFor` from `useUrlLocale`, so `?locale=` is never dropped. The archive download is an API URL and is used as is.
+
 ### 4.3 Layout module and the row list
 
 New file `B/settings/_lib/settings.module.css`. Layout only, tokens only:
@@ -156,7 +158,7 @@ New file `B/settings/_lib/RowMore.tsx`: `{ label: string; title: string; actions
 - **Errors**: a field's own error through `Field`; a failed action as `Notice tone="error"` directly above the button that failed, inside the same row or form. Never a toast.
 - **Loading**: `LoadingState` until the first load ends. **Load failure**: `ErrorState` with a retry button that calls the page's load function again, and nothing else below the header. **Empty**: `EmptyState` only when loaded without error (F-categories-P1-3, F-currencies-P1-2, F-members-P1-5, F-projects-P1-3).
 - **Busy**: only the control being saved is disabled, with `Button busy` (F-chart-P2-1, F-members-P1-3).
-- **Read-only**: when `access` is not null and `access.canEdit` is false, the page shows `Notice tone="info"` under the header and renders no create form, no edit, no stop/use, no upload control. Lists stay visible. Text key `readOnly` of the page's section, with `{role}` from `humanLabel("role", access.role, locale)`. A 403 on a save still sets the same state (kept from today) for the `access === null` case.
+- **Read-only**: when `access` is not null and `access.canEdit` is false, the page shows `Notice tone="info"` under the header and renders no create form, no edit, no stop/use, no upload control. Lists stay visible. Text key `readOnly` of the page's section, with `{role}` from `humanLabel("role", access.role, locale)`. A 403 on a save still sets the same state (kept from today) for the `access === null` case. No function is lost by hiding the controls: every write route these pages call (`money-accounts`, `financial-years`, `template`, `headings/<id>`, `categories`, `currencies`, `ledger/accounts`, `ledger/headings`, `projects`) starts with `refuseReadOnlyMember`, which refuses exactly the roles without `edit_finance` (checked route by route; the accountant's extra `raw_journal` capability only reads).
 - **Confirmations**: `useConfirm` for every remove, reject, stop-using, close-year and replace; the controlled `ConfirmDialog` with `confirmPhrase` for the ownership transfer. `tone="danger"` only when the action cannot be undone from the app. No `window.confirm`, no `window.prompt`.
 - **Dates and money**: `formatDate`, `formatDateRange` and `formatMoney` from `@/ui/format`. Local `Intl` formatters and `longDate` from `experience/ui/format` are dropped in F files.
 - **Words for state**: "In use" / "Not in use" (`Badge tone="positive"` / `"neutral"`), with the actions "Stop using" / "Use again". This replaces Active, Inactive, Activate and Deactivate on accounts, categories, currencies and workbook headings. Spanish: "En uso" / "Sin uso", "Dejar de usar" / "Volver a usar".
@@ -577,7 +579,9 @@ Mutation routes keep using `member.membershipId`, never `userId` (pinned by `tes
 
 ### 10.3 The ownership dialog
 
-Controlled `ConfirmDialog`: `tone="danger"`, `title` `transfer.title` with the person, `body` `transfer.body`, `confirmPhrase={access.businessName}`, `confirmLabel` `transfer.confirm`, `error` from the request. A line above the phrase field (passed as `children`) shows `transfer.typeName` with the business name in `<strong>`. On confirm it sends exactly today's body: `{ targetMembershipId, confirmationName: access.businessName, reauthenticatedAt: new Date().toISOString() }`. On success: close, toast, reload the list. When `access` is null the Transfer action is not rendered (only an owner has it, and an owner always has `access`).
+Controlled `ConfirmDialog`: `tone="danger"`, `title` `transfer.title` with the person, `body` `transfer.body`, `confirmPhrase={access.businessName}`, `confirmLabel` `transfer.confirm`, `error` from the request. The `body` is two paragraphs: `transfer.body`, then `transfer.typeName` followed by the business name in `<strong>` (plan 00 does not say where `children` sit relative to the phrase field, so nothing is passed as `children`). On confirm it sends exactly today's body: `{ targetMembershipId, confirmationName: access.businessName, reauthenticatedAt: new Date().toISOString() }`. When `access` is null the Transfer action is not rendered (only an owner has it, and an owner always has `access`).
+
+On success: close the dialog, show the toast, then call `router.refresh()` (`useRouter` from `next/navigation`) and do **not** reload the list in the browser. The caller has just become a bookkeeper, `access` is a server snapshot, and the list request would now answer 403. After the refresh the page renders with the new role and shows the `people.notAllowed` notice. The spec finds the phrase field with `getByRole("dialog").getByRole("textbox")`.
 
 ### 10.4 Layout
 
@@ -818,7 +822,7 @@ Status badges: `pending` → warning "Pending approval"; `active` → positive "
 
 Hooks kept so that `tests/e2e/platform/project-approval.spec.ts` (group A's folder) stays green without an edit: each row is `<li className={`${s.row} project-row`}>`, the name is an `<h2>`, and the badge sits in `<span className="project-status">`. The label "Project name", the button "Submit request" and the text "Pending approval" are unchanged. The two class names carry no CSS.
 
-A read-only caller sees the notice and the list, not the form (the `POST` refuses them first, `projects/route.ts:46`).
+A read-only caller sees the notice and the list, not the form (the `POST` refuses them first, `projects/route.ts:45`).
 
 ### 13.2 Layout
 
@@ -985,14 +989,14 @@ Each row is one assertion; "existing" means the named spec already covers it and
 | Archive download link | same | owner: link with `href` ending `/archive` on Members and on Danger zone; manager: neither |
 | Make manager; remove access for a manager, a bookkeeper and an accountant, **each with a confirmation** | `tenancy/membership-administration.spec.ts` (existing lines) and `people.spec.ts` | for each: click, dialog names the email, Cancel changes nothing and sends no request (`page.on("request")` sees no `PATCH` or `DELETE`), then Confirm removes the row |
 | Manager sees only "Remove access" on bookkeepers | existing lines 137-140 | new names |
-| Ownership transfer | existing lines 169-182 | the dialog shows the business name; Confirm is disabled until it is typed exactly; then the toast "is now the owner"; the stale-timestamp API check (lines 119-128) is unchanged |
+| Ownership transfer | existing lines 169-182 | the dialog shows the business name; Confirm is disabled until it is typed exactly; then the toast "is now the owner", and the page then shows the "only the owner and managers" notice with no request to `/members/list`; the Spanish heading check that follows becomes "Miembros"; the stale-timestamp API check (lines 119-128) is unchanged |
 | Join requests: approve, reject with confirmation, no double submit, empty state, no-permission notice | `tenancy/onboarding.spec.ts` (listed lines) and `people.spec.ts` | rows show the requester's email; a double click on Approve sends one `PATCH`; Reject → dialog → toast |
 | Join requests row with a count on Members | `people.spec.ts` | "1 waiting", link goes to `/members` |
 | Invoice categories: add, duplicate error, rename inline, stop with confirmation, use again | `invoices/review.spec.ts` (listed lines) | the duplicate message is in the field's error |
 | Currencies: add with four labelled fields, stop with a confirmation that names it | same | |
 | Book categories: connect a heading (toast, badge gone), disconnect, rename, add own, per-control busy | `group-f/chart.spec.ts` (new) | while one select saves (route delayed 500 ms) another select is enabled |
 | Projects: request, list with formatted date, empty-name error | `platform/project-approval.spec.ts` (unedited) and `group-f/projects.spec.ts` (new) | no text matching `/\d{4}-\d{2}-\d{2}T/` |
-| **Danger zone makes no lifecycle request** | `group-f/danger-zone.spec.ts` (new) | load the page at 390 and 1280 as owner; `page.on("request")` records no URL containing `/lifecycle`; no `textbox`, no button named Deactivate or Reactivate; the text "Only the LedgerHarbour team" is visible; after a platform admin suspends the business through `/api/platform/businesses/<id>/suspend`, a reload shows "Paused" |
+| **Danger zone makes no lifecycle request** | `group-f/danger-zone.spec.ts` (new) | load the page at 390 and 1280 as owner; `page.on("request")` records no URL containing `/lifecycle`; no `textbox`, no button named Deactivate or Reactivate; the text "Only the LedgerHarbour team" is visible; after a platform admin suspends the business through `/api/platform/businesses/<id>/suspend`, a reload shows "Paused" (from the code the page stays reachable: there is no layout redirect for a paused business and the suspension changes only the business record, `platform-service.ts:468-475`; if the run shows otherwise, report it and drop this last step rather than change a module) |
 
 ### 16.5 Device checks the operator still has to do (not automatable here)
 
