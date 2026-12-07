@@ -189,9 +189,9 @@ export function registerEntryGates(viewport: GateViewport) {
     await expect(invitee.page.getByText(new RegExp(`${seed.active.name} invites you as Accountant`))).toBeVisible(firstCompile);
     await invitee.page.getByRole("button", { name: /Accept/ }).click();
     const openLink = invitee.page.getByRole("link", { name: `Open ${seed.active.name}` });
-    await expect(openLink).toBeVisible();
+    await expect(openLink).toBeVisible(firstCompile);
     await openLink.click();
-    await expect(invitee.page).toHaveURL(new RegExp(`/business/${seed.active.id}`));
+    await expect(invitee.page).toHaveURL(new RegExp(`/business/${seed.active.id}`), firstCompile);
     await invitee.context.close();
 
     // /auth/continue with a valid next goes to the invitation page with its token.
