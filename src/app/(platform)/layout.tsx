@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -8,6 +9,7 @@ import { PlatformError } from "@/modules/platform/platform-service";
 import { requirePlatformMember } from "@/modules/platform/platform-service";
 import { getPersistenceContext } from "@/modules/persistence/repository-factory";
 import PlatformShell from "@/ui/platform/PlatformShell";
+import { loginRedirectTarget } from "@/ui/shell/safe-next";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +17,7 @@ export default async function PlatformLayout({ children }: { children: ReactNode
   const identity = await getCurrentIdentity();
   if (!identity) {
     console.info("platform layout", "no session");
-    redirect("/login");
+    redirect(loginRedirectTarget((await headers()).get("x-lh-path")));
   }
 
   const persistence = getPersistenceContext();

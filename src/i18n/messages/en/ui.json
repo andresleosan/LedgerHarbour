@@ -12,7 +12,8 @@
     "more": "More",
     "retry": "Try again",
     "back": "Back",
-    "sample": "Sample data"
+    "sample": "Sample data",
+    "newTab": "(opens in a new tab)"
   },
   "shell": {
     "skipToContent": "Skip to content",

@@ -37,10 +37,17 @@ export async function collectGates(page: Page, width: number, scope?: string): P
   return page.evaluate(({ width: viewportWidth, scope: root, rawSource }) => {
     const rootElement: ParentNode = (root ? document.querySelector(root) : null) ?? document.body;
     const visible = (el: Element) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
+    // A hidden input, or a file input drawn invisible (opacity 0, 1 px, clipped) behind a styled button, is not a target.
+    const visuallyHidden = (el: Element) => {
+      if (el.hasAttribute("hidden") && el.tagName === "INPUT") return true;
+      if (el.tagName !== "INPUT" || (el as HTMLInputElement).type !== "file") return false;
+      const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
+      return Number(s.opacity) === 0 || r.width <= 2 || r.height <= 2 || (s.clip !== "auto" && s.clip !== "") || s.clipPath !== "none";
+    };
     const describe = (el: Element) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${typeof (el as HTMLElement).className === "string" && (el as HTMLElement).className ? `.${(el as HTMLElement).className.trim().split(/\s+/).slice(0, 2).join(".")}` : ""}`;
     const textOf = (el: Element) => ((el as HTMLElement).innerText || el.getAttribute("aria-label") || (el as HTMLInputElement).value || "").replace(/\s+/g, " ").trim().slice(0, 60);
 
-    const interactive = [...rootElement.querySelectorAll("a[href], button, select, textarea, input:not([type=hidden]), [role=button], [role=tab], [role=link], summary")].filter(visible);
+    const interactive = [...rootElement.querySelectorAll("a[href], button, select, textarea, input:not([type=hidden]), [role=button], [role=tab], [role=link], summary")].filter((el) => visible(el) && !visuallyHidden(el));
     const small = interactive.filter((el) => {
       const r = el.getBoundingClientRect();
       if (r.width >= 43.5 && r.height >= 43.5) return false;
@@ -51,7 +58,7 @@ export async function collectGates(page: Page, width: number, scope?: string): P
       if (label) { const lr = label.getBoundingClientRect(); if (lr.width >= 43.5 && lr.height >= 43.5) return false; }
       return true;
     });
-    const textInputs = [...rootElement.querySelectorAll("input, select, textarea")].filter((el) => visible(el) && !["checkbox", "radio", "file", "hidden", "submit", "button", "range", "color"].includes((el as HTMLInputElement).type));
+    const textInputs = [...rootElement.querySelectorAll("input, select, textarea")].filter((el) => visible(el) && !visuallyHidden(el) && !["checkbox", "radio", "file", "hidden", "submit", "button", "range", "color"].includes((el as HTMLInputElement).type));
     const smallInputs = textInputs.filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16);
 
     const smallText: Array<{ text: string; px: number }> = [];
@@ -64,7 +71,10 @@ export async function collectGates(page: Page, width: number, scope?: string): P
       if (!text || !parent || !visible(parent) || ["SCRIPT", "STYLE", "NOSCRIPT"].includes(parent.tagName)) continue;
       const px = parseFloat(getComputedStyle(parent).fontSize);
       if (px < 12) smallText.push({ text: text.slice(0, 40), px: Math.round(px * 10) / 10 });
-      if (raw.test(text)) rawText.push(text.slice(0, 80));
+    }
+    // Raw keys are judged on what is shown: innerText leaves out hidden elements.
+    for (const line of ((rootElement as HTMLElement).innerText ?? "").split("\n")) {
+      if (raw.test(line)) rawText.push(line.trim().slice(0, 80));
     }
     return {
       overflow: { scrollWidth: document.documentElement.scrollWidth, width: viewportWidth },
@@ -92,6 +102,10 @@ export async function runUiGates(page: Page, width: number, options: GateOptions
   expect(report.overflow.scrollWidth, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(width);
   expect(report.lang, "html lang").toBe(locale);
   if (width < 900) expect(report.smallTargets, "interactive elements under 44 by 44 px").toEqual([]);
+  // On a wide screen the page's own content keeps the 44 px target too; only the sidebar rows may be 40 px.
+  else if (!scope && await page.locator("#main").count() > 0) {
+    expect((await collectGates(page, width, "#main")).smallTargets, "interactive elements under 44 by 44 px inside #main").toEqual([]);
+  }
   expect(report.smallInputs, "text inputs under 16 px").toEqual([]);
   expect(report.smallText, "text under 12 px").toEqual([]);
   if (wholePage) {

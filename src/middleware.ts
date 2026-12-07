@@ -12,6 +12,8 @@ export function middleware(request: NextRequest) {
     // The root layout reads the language from this header; whatever the client sent is overwritten.
     const headers = new Headers(request.headers);
     headers.set("x-lh-locale", resolveLocale(request.nextUrl.searchParams.get("locale")));
+    // Path and query of this request (same origin by construction), so a signed-out visitor can come back to it after login.
+    headers.set("x-lh-path", `${request.nextUrl.pathname}${request.nextUrl.search}`);
     return NextResponse.next({ request: { headers } });
   } catch (error) {
     if (!(error instanceof ProductionConfigurationError)) throw error;

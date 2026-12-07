@@ -1,7 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { Button, ButtonLink } from "@/ui/primitives/Button";
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
+
+const { Button, ButtonLink } = await import("@/ui/primitives/Button");
 
 const render = renderToStaticMarkup;
 
@@ -61,6 +63,14 @@ describe("ButtonLink", () => {
   it("passes aria-label through on both kinds of link", () => {
     expect(render(<ButtonLink href="/portfolio" aria-label="Open Seaview Hotel">Open</ButtonLink>)).toContain('aria-label="Open Seaview Hotel"');
     expect(render(<ButtonLink href="/api/x/pack" aria-label="Download the pack">Download</ButtonLink>)).toContain('aria-label="Download the pack"');
+  });
+
+  it("marks an external link: new tab, noopener, and a hint for screen readers", () => {
+    const html = render(<ButtonLink href="https://www.gov.je/" external>Revenue Jersey</ButtonLink>);
+    expect(html).toContain('target="_blank"');
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('<span class="sr-only"> (opens in a new tab)</span>');
+    expect(html).toContain("<a ");
   });
 
   it("keeps a named download file name", () => {

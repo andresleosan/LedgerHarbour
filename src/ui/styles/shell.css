@@ -95,3 +95,4 @@
   .shell-sidebar-nav { display: block; }
   .shell-content { width: 100%; max-width: var(--lh-content-max); padding: var(--lh-space-6) var(--lh-space-8) var(--lh-space-16); }
 }
+.business-option a[aria-current="page"] .lh-badge { background: var(--lh-surface); }

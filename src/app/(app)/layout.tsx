@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -9,6 +10,7 @@ import { getPersistenceContext } from "@/modules/persistence/repository-factory"
 import { signOutAction } from "@/app/onboarding/actions";
 import { shellNavForBusinesses } from "@/modules/registry/shell-nav";
 import AppShell from "@/ui/AppShell";
+import { loginRedirectTarget } from "@/ui/shell/safe-next";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +18,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   const identity = await getCurrentIdentity();
   if (!identity) {
     console.info("app layout", "no session");
-    redirect("/login");
+    redirect(loginRedirectTarget((await headers()).get("x-lh-path")));
   }
 
   const persistence = getPersistenceContext();

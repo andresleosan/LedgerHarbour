@@ -1,6 +1,8 @@
 import Link from "next/link";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
+import { NewTabHint } from "./NewTabHint";
+
 export interface ButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> {
   variant?: "primary" | "secondary" | "danger" | "quiet"; // default "secondary"
   busy?: boolean;          // sets aria-busy and disabled; the label stays visible
@@ -16,6 +18,8 @@ export interface ButtonLinkProps {
   target?: string;
   rel?: string;
   "aria-label"?: string;
+  /** An address outside the app: opens in a new tab, safely, and says so to screen readers. */
+  external?: boolean;
 }
 
 function classes(variant: NonNullable<ButtonProps["variant"]>, fullWidth: boolean | undefined, iconOnly?: boolean): string {
@@ -39,8 +43,11 @@ function isPlainLink(href: string, download: ButtonLinkProps["download"]): boole
   return download !== undefined && download !== false || href.startsWith("/api/") || /^[a-z][a-z0-9+.-]*:/i.test(href) || href.startsWith("//");
 }
 
-export function ButtonLink({ href, variant = "secondary", children, fullWidth, download, target, rel, "aria-label": ariaLabel }: ButtonLinkProps) {
+export function ButtonLink({ href, variant = "secondary", children, fullWidth, download, target, rel, "aria-label": ariaLabel, external }: ButtonLinkProps) {
   const className = classes(variant, fullWidth);
+  if (external) {
+    return <a className={className} href={href} target="_blank" rel="noopener noreferrer" aria-label={ariaLabel}>{children}<NewTabHint /></a>;
+  }
   if (isPlainLink(href, download)) {
     const safeRel = rel ?? (target === "_blank" ? "noopener noreferrer" : undefined);
     return <a className={className} href={href} download={download} target={target} rel={safeRel} aria-label={ariaLabel}>{children}</a>;

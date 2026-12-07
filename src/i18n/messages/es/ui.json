@@ -12,7 +12,8 @@
     "more": "Más",
     "retry": "Reintentar",
     "back": "Volver",
-    "sample": "Datos de ejemplo"
+    "sample": "Datos de ejemplo",
+    "newTab": "(se abre en una pestaña nueva)"
   },
   "shell": {
     "skipToContent": "Saltar al contenido",
