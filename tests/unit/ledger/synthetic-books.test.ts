@@ -21,9 +21,4 @@ describe("synthetic books", () => {
       expect(persistence[slot], slot).toBeDefined();
     }
   });
-
-  it("throws NotBuiltYet from a repository slot nobody has filled", () => {
-    const persistence = createPersistenceContext({ mode: "memory" });
-    expect(() => (persistence.salesRepository as unknown as { anything: () => void }).anything()).toThrow("not built yet");
-  });
 });

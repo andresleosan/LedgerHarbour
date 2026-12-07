@@ -168,7 +168,14 @@ export function createPostgresLedgerStore(database: Database): LedgerStore {
         // A reversal comes before the next version of the same source; ids settle any remaining tie.
         .orderBy(asc(journalEntries.entryDate), asc(journalEntries.createdAt), asc(journalEntries.version), sql`(${journalEntries.reversesEntryId} IS NULL)`, asc(journalEntries.id));
       const lines = await linesOf(db, businessId, rows.map((row) => row.id));
-      return rows.map((row) => toEntry(row, lines));
+      // Grouped once: filtering every line for every entry is quadratic on a year of postings.
+      const byEntry = new Map<string, LineRow[]>();
+      for (const line of lines) {
+        const group = byEntry.get(line.entryId);
+        if (group) group.push(line);
+        else byEntry.set(line.entryId, [line]);
+      }
+      return rows.map((row) => toEntry(row, byEntry.get(row.id) ?? []));
     }),
 
     balances: (businessId, range) => run(async (db) => {

@@ -9,6 +9,7 @@ import { createPostgresMoneyRepository } from "../../../src/modules/accounting/p
 import { createPostgresTemplateRepository } from "../../../src/modules/accounting/postgres-template-repository";
 import { STATEMENT_IMPORT_ERROR_CODES, codeStatementMovement, importStatement, listUncodedStatementMovements, previewStatement } from "../../../src/modules/accounting/statement-import-service";
 import type { AccountSheet } from "../../../src/modules/workbook/template-profile";
+import { createPostgresBankRepository } from "../../../src/modules/bank/repository";
 import { createPostgresOnboardingRepository } from "../../../src/modules/tenancy/postgres-tenancy-repository";
 import { createApprovedBusiness } from "../../helpers/business-fixtures";
 
@@ -23,7 +24,7 @@ describe("statement import on PostgreSQL", () => {
       const tenancy = createPostgresOnboardingRepository(database.db);
       const headings = createPostgresHeadingRepository(database.db);
       const templates = createPostgresTemplateRepository(database.db);
-      const dependencies = { tenancyRepository: tenancy, headings, templates, money: createPostgresMoneyRepository(database.db) };
+      const dependencies = { tenancyRepository: tenancy, headings, templates, money: createPostgresMoneyRepository(database.db), bank: createPostgresBankRepository(database.db) };
       const business = await createApprovedBusiness(tenancy, "Statement PG Books", owner);
       const ownerId = await tenancy.upsertUser(owner);
       await importHeadings(business.id, headingInputs, owner, { tenancyRepository: tenancy, headings });

@@ -51,7 +51,8 @@ export async function agedBalances(
   const sign: 1 | -1 = side === "suppliers" ? -1 : 1;
   const index = await loadIndex(businessId, deps, { to: at });
 
-  const refs = [...index.linesOf(account)].sort((a, b) => a.entry.date.localeCompare(b.entry.date) || a.entry.createdAt.localeCompare(b.entry.createdAt) || a.entry.id.localeCompare(b.entry.id));
+  // A reversal written in the same millisecond as its original still comes after it.
+  const refs = [...index.linesOf(account)].sort((a, b) => a.entry.date.localeCompare(b.entry.date) || a.entry.createdAt.localeCompare(b.entry.createdAt) || Number(a.entry.reversesEntryId !== null) - Number(b.entry.reversesEntryId !== null) || a.entry.id.localeCompare(b.entry.id));
   const byContact = new Map<string | null, { items: Item[]; credit: number; creditEntries: Set<string> }>();
   const state = (contactId: string | null) => {
     let found = byContact.get(contactId);

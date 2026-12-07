@@ -2,10 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { createTestDatabase } from "../../src/db/test-database";
 import type { PostingInput } from "../../src/modules/ledger/contract";
-import { createMemoryLedgerStore } from "../../src/modules/ledger/memory-ledger-store";
 import { standardChart } from "../../src/modules/ledger/standard-chart";
 import { createPersistenceContext } from "../../src/modules/persistence/repository-factory";
-import { NotBuiltYet } from "../../src/modules/shared/not-built-yet";
 import { agedBalances } from "../../src/modules/reports/aged-balances";
 import { balanceSheet } from "../../src/modules/reports/balance-sheet";
 import { cashByMonth } from "../../src/modules/reports/cash-by-month";
@@ -62,19 +60,13 @@ describe("report performance", () => {
       await database.execute(accountRows.map((account, index) => `INSERT INTO accounts (id, business_id, key, name, type, report_line, default_gst_treatment, tax_treatment, parent_key, sort_order) VALUES (${sqlText(`perf-account-${index}`)}, ${sqlText(books.businessId)}, ${sqlText(account.key)}, ${sqlText(account.name.slice(0, 100))}, ${sqlText(account.type)}, ${sqlText(account.reportLine)}, ${sqlText(account.defaultGstTreatment)}, ${sqlText(account.taxTreatment)}, ${account.parentKey ? sqlText(account.parentKey) : "NULL"}, ${index}) ON CONFLICT DO NOTHING;`).join("\n"));
       await database.execute(`INSERT INTO documents (id, business_id, uploader_id, private_object_key, original_file_name, original_mime_type, original_size_bytes, status) SELECT 'perf-doc-' || g, ${sqlText(books.businessId)}, ${sqlText(books.ownerId)}, 'perf/' || g, 'perf-' || g || '.pdf', 'application/pdf', 1000, 'uploaded' FROM generate_series(0, ${DOCUMENTS - 1}) AS g;`);
 
-      // The PostgreSQL ledger store is built by Task 2; until it is merged the same figures run against the memory store.
-      let ledger = persistence.ledgerStore;
-      let storeName = "postgres";
-      const entries = postings(books.businessId, bank);
-      try {
-        await ledger.post(entries[0]);
-      } catch (error) {
-        if (!(error instanceof NotBuiltYet)) throw error;
-        ledger = createMemoryLedgerStore();
-        storeName = "memory (PostgreSQL ledger store not merged yet)";
-        await ledger.post(entries[0]);
-      }
-      for (const entry of entries.slice(1)) await ledger.post(entry);
+      // The journal lines point at contacts, so the 60 suppliers exist first.
+      await database.execute(`INSERT INTO contacts (id, business_id, name, normalized_name, kind) SELECT 'supplier-' || g, ${sqlText(books.businessId)}, 'Supplier ' || g, 'supplier ' || g, 'supplier' FROM generate_series(0, 59) AS g;`);
+
+      // The real PostgreSQL ledger store.
+      const ledger = persistence.ledgerStore;
+      const storeName = "postgres";
+      for (const entry of postings(books.businessId, bank)) await ledger.post(entry);
 
       const deps: ReportDeps = {
         ledger,
