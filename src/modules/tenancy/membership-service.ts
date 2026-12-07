@@ -116,14 +116,17 @@ async function requireActiveBusiness(repository: OnboardingRepository, businessI
 }
 
 /**
- * A person who is not an active member of the business is told "not found", the same as for a business that does not exist,
+ * A person with no membership in the business is told "not found", the same as for a business that does not exist,
  * so the answer does not reveal that the business is there. Only a member who lacks the capability is told "no permission".
  */
 async function requireMember(repository: OnboardingRepository, businessId: BusinessId, actorId: UserId): Promise<Membership> {
+  const tenant = createTenantContext(repository);
   try {
-    return await createTenantContext(repository).requireBusinessAccess(actorId, businessId);
+    return await tenant.requireBusinessAccess(actorId, businessId);
   } catch {
-    throw new MembershipAdministrationError(MEMBERSHIP_ERROR_CODES.MEMBER_NOT_FOUND);
+    // Someone with a membership whose access just ended (a suspended business or member) is refused, not told "not found".
+    const held = await tenant.getMembership(actorId, businessId).catch(() => null);
+    throw new MembershipAdministrationError(held ? MEMBERSHIP_ERROR_CODES.INSUFFICIENT_CAPABILITY : MEMBERSHIP_ERROR_CODES.MEMBER_NOT_FOUND);
   }
 }
 
