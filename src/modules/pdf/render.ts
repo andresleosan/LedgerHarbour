@@ -5,7 +5,9 @@ export type PdfBlock =
   | { type: "paragraph"; text: string }
   | { type: "keyValues"; rows: Array<[string, string]> }
   | { type: "table"; columns: string[]; rows: string[][]; alignRight?: number[] }
-  | { type: "signature"; label: string };
+  | { type: "signature"; label: string }
+  /** Starts a new page; at the top of a page it adds nothing. */
+  | { type: "pageBreak" };
 
 const MARGIN = 50;
 const BODY_SIZE = 10;
@@ -87,6 +89,10 @@ export async function renderPdf(document: { title: string; blocks: PdfBlock[] })
         pdf.moveTo(MARGIN, rule).lineTo(MARGIN + width, rule).lineWidth(0.5).strokeColor("#444444").stroke();
         for (const row of block.rows) draw(Array.from({ length: columns }, (_, index) => row[index] ?? ""), false);
         pdf.moveDown(0.6);
+        break;
+      }
+      case "pageBreak": {
+        if (pdf.y > MARGIN + 1) pdf.addPage();
         break;
       }
       case "signature": {

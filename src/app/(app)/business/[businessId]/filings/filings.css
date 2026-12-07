@@ -1,0 +1,16 @@
+.filings-table-wrap { overflow-x: auto; }
+.filings-table { width: 100%; border-collapse: collapse; font-size: .94rem; }
+.filings-table caption { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.filings-table th, .filings-table td { padding: 10px 8px; border-bottom: 1px solid var(--lh-border); text-align: left; vertical-align: top; }
+.filings-table th { color: var(--lh-muted); font-size: .8rem; font-weight: 800; }
+.filings-table .filings-number { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.filings-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--lh-border); color: var(--lh-navy); font-size: .8rem; font-weight: 800; }
+.filings-badge-invalid { background: #f6d6d6; }
+.filings-badge-approved { background: #d6efdc; }
+.filings-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.filings-form { display: grid; gap: 12px; max-width: 640px; }
+.filings-field { display: grid; gap: 4px; }
+.filings-subrow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; align-items: end; padding: 8px 0; border-bottom: 1px solid var(--lh-border); }
+.filings-list { margin: 0; padding-left: 1.2rem; }
+.filings-change { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--lh-border); }
+@media (max-width: 640px) { .filings-change { grid-template-columns: 1fr; } }
