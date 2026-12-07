@@ -1,0 +1,208 @@
+{
+  "meta": {
+    "title": "LedgerHarbour",
+    "description": "Review invoices, keep your books and manage several businesses from one workspace."
+  },
+  "common": {
+    "close": "Close",
+    "cancel": "Cancel",
+    "optional": "optional",
+    "dismiss": "Dismiss",
+    "loading": "Loading…",
+    "more": "More",
+    "retry": "Try again",
+    "back": "Back",
+    "sample": "Sample data"
+  },
+  "shell": {
+    "skipToContent": "Skip to content",
+    "workspace": "Workspace",
+    "menu": "Menu",
+    "more": "More",
+    "close": "Close",
+    "chooseBusiness": "Choose a business",
+    "chooseBusinessHint": "Choose a business to see its pages",
+    "switchBusiness": "Switch business",
+    "businesses": "Businesses",
+    "active": "Active",
+    "inactive": "Inactive",
+    "signedInAs": "Signed in as",
+    "language": "Language",
+    "signOut": "Sign out",
+    "settings": "Settings",
+    "groups": {
+      "day": "Day to day",
+      "money": "Money in and out",
+      "tax": "Tax and year",
+      "books": "Books and reports",
+      "business": "Your business",
+      "other": "Other",
+      "account": "Account"
+    },
+    "nav": {
+      "home": "Home",
+      "upload": "Upload",
+      "invoices": "Supplier invoices",
+      "documents": "Documents",
+      "movements": "Movements",
+      "year": "Year",
+      "settings": "Settings",
+      "requests": "Join requests",
+      "projects": "Projects",
+      "portfolio": "Portfolio",
+      "admin": "Administration"
+    },
+    "settingsNav": {
+      "members": "Members",
+      "accounts": "Accounts and year",
+      "workbook": "Workbook",
+      "categories": "Invoice categories",
+      "chart": "Book categories",
+      "currencies": "Currencies",
+      "dangerZone": "Danger zone"
+    }
+  },
+  "platform": {
+    "tabs": "Platform workspace"
+  },
+  "states": {
+    "loadingDefault": "Loading…",
+    "errorTitle": "This page could not load",
+    "errorBody": "Nothing you already saved is lost. Try again; if it keeps failing, reload the page.",
+    "retry": "Try again"
+  },
+  "field": {
+    "optional": "(optional)"
+  },
+  "kit": {
+    "sampleNote": "Everything on this page is sample data, shown only so the building blocks can be checked."
+  },
+  "labels": {
+    "documentStatus": {
+      "_unknown": "Unknown status",
+      "uploaded": "Uploaded",
+      "processing": "Reading the document",
+      "needs_review": "Needs review",
+      "approved": "Approved",
+      "failed": "Could not be read"
+    },
+    "invoiceStatus": {
+      "_unknown": "Unknown status",
+      "paid": "Paid",
+      "unpaid": "Unpaid",
+      "paid_privately": "Paid privately",
+      "void": "Voided"
+    },
+    "salesInvoiceStatus": {
+      "_unknown": "Unknown status",
+      "draft": "Draft",
+      "issued": "Issued",
+      "void": "Voided"
+    },
+    "jobStatus": {
+      "_unknown": "Unknown status",
+      "queued": "Waiting",
+      "processing": "In progress",
+      "completed": "Done",
+      "failed": "Failed"
+    },
+    "role": {
+      "_unknown": "Unknown role",
+      "owner_admin": "Owner",
+      "general_admin": "Manager",
+      "administrator": "Bookkeeper",
+      "accountant": "Accountant",
+      "viewer": "Viewer",
+      "platform_admin": "Platform administrator"
+    },
+    "businessStatus": {
+      "_unknown": "Unknown status",
+      "pending": "Pending",
+      "active": "Active",
+      "suspended": "Suspended",
+      "rejected": "Rejected",
+      "revoked": "Revoked",
+      "inactive": "Inactive"
+    },
+    "requestStatus": {
+      "_unknown": "Unknown status",
+      "pending": "Waiting for a decision",
+      "approved": "Approved",
+      "rejected": "Declined"
+    },
+    "closeCheck": {
+      "_unknown": "Another check",
+      "suspense_nil": "Every line has a category",
+      "ledger_in_step": "The books agree with the bank and sales records",
+      "unpaid_suppliers_confirmed": "Unpaid supplier bills confirmed",
+      "bank_reconciled": "Bank accounts checked against statements",
+      "bank_covered": "Bank statements cover the whole year",
+      "tray_empty": "No invoices waiting for review",
+      "loans_split": "Loan repayments split into capital and interest",
+      "unpaid_customers_confirmed": "Unpaid customer invoices confirmed",
+      "gst_periods_filed": "GST returns filed",
+      "stock_entered": "Closing stock entered",
+      "assets_reviewed": "Fixed assets reviewed",
+      "unpaid_lists_confirmed": "Lists of unpaid bills confirmed",
+      "payroll_tied": "Payroll agrees with the books"
+    },
+    "lockKind": {
+      "_unknown": "Locked period",
+      "month": "Month",
+      "gst_period": "GST period",
+      "year": "Financial year"
+    },
+    "accountKey": {
+      "_unknown": "An account",
+      "_bank": "A bank or cash account",
+      "trade_creditors": "Money owed to suppliers",
+      "trade_debtors": "Money owed by customers",
+      "gst_control": "GST owed to or by Revenue Jersey",
+      "card_clearing": "Card payments awaiting payout",
+      "wages_payable": "Wages owed",
+      "itis_payable": "Income tax deducted from pay, not yet paid",
+      "social_security_payable": "Contributions not yet paid",
+      "owner_capital": "Owner's capital",
+      "owner_drawings": "Owner's drawings",
+      "share_capital": "Share capital",
+      "reserves": "Reserves",
+      "director_loan": "Director's loan",
+      "fixed_assets": "Fixed assets at cost",
+      "accumulated_depreciation": "Accumulated depreciation",
+      "accruals": "Costs owed but not yet invoiced",
+      "deposits_held": "Customer deposits held",
+      "prepayments": "Paid in advance",
+      "stock": "Stock",
+      "loans": "Loans",
+      "suspense": "Not yet sorted",
+      "income.sales": "Sales",
+      "income.refunds": "Refunds and discounts given",
+      "income.other": "Other income",
+      "income.own_use_goods": "Goods taken for own use",
+      "cos.opening_stock": "Opening stock",
+      "cos.purchases": "Purchases of goods for resale",
+      "cos.closing_stock": "Closing stock",
+      "expense.motor_fuel": "Motor: fuel",
+      "expense.motor_maintenance": "Motor: maintenance",
+      "expense.motor_insurance": "Motor: vehicle insurance",
+      "expense.travel": "Travel",
+      "expense.wages": "Wages, salaries and subcontractors",
+      "expense.employer_contributions": "Employer social security contributions",
+      "expense.professional_fees": "Accountancy, legal and professional fees",
+      "expense.leases": "Lease payments",
+      "expense.bank_charges": "Bank and financial charges",
+      "expense.office": "Telephone, stationery, postage, cleaning and office costs",
+      "expense.premises": "Rent, rates, light, heat, power and business insurance",
+      "expense.repairs": "Repairs and maintenance",
+      "expense.plant_loan_interest": "Loan interest for plant and machinery",
+      "expense.other": "Other allowable expenses",
+      "expense.payment_fees": "Card and payment fees",
+      "expense.loan_interest": "Loan interest",
+      "expense.bad_debts": "Bad debts",
+      "expense.depreciation": "Depreciation"
+    },
+    "actor": {
+      "_unknown": "A team member"
+    }
+  }
+}

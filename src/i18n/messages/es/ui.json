@@ -1,0 +1,208 @@
+{
+  "meta": {
+    "title": "LedgerHarbour",
+    "description": "Revisa facturas, lleva tus libros y gestiona varios negocios desde un mismo espacio de trabajo."
+  },
+  "common": {
+    "close": "Cerrar",
+    "cancel": "Cancelar",
+    "optional": "opcional",
+    "dismiss": "Cerrar aviso",
+    "loading": "Cargando…",
+    "more": "Más",
+    "retry": "Reintentar",
+    "back": "Volver",
+    "sample": "Datos de ejemplo"
+  },
+  "shell": {
+    "skipToContent": "Saltar al contenido",
+    "workspace": "Espacio de trabajo",
+    "menu": "Menú",
+    "more": "Más",
+    "close": "Cerrar",
+    "chooseBusiness": "Elige un negocio",
+    "chooseBusinessHint": "Elige un negocio para ver sus páginas",
+    "switchBusiness": "Cambiar de negocio",
+    "businesses": "Negocios",
+    "active": "Activo",
+    "inactive": "Inactivo",
+    "signedInAs": "Sesión iniciada como",
+    "language": "Idioma",
+    "signOut": "Cerrar sesión",
+    "settings": "Configuración",
+    "groups": {
+      "day": "Día a día",
+      "money": "Entradas y salidas",
+      "tax": "Impuestos y ejercicio",
+      "books": "Libros e informes",
+      "business": "Tu negocio",
+      "other": "Otros",
+      "account": "Cuenta"
+    },
+    "nav": {
+      "home": "Inicio",
+      "upload": "Cargar",
+      "invoices": "Facturas de proveedores",
+      "documents": "Documentos",
+      "movements": "Movimientos",
+      "year": "Ejercicio",
+      "settings": "Configuración",
+      "requests": "Solicitudes de acceso",
+      "projects": "Proyectos",
+      "portfolio": "Portfolio",
+      "admin": "Administración"
+    },
+    "settingsNav": {
+      "members": "Miembros",
+      "accounts": "Cuentas y ejercicio",
+      "workbook": "Libro",
+      "categories": "Categorías de facturas",
+      "chart": "Categorías de los libros",
+      "currencies": "Monedas",
+      "dangerZone": "Zona de peligro"
+    }
+  },
+  "platform": {
+    "tabs": "Espacio de la plataforma"
+  },
+  "states": {
+    "loadingDefault": "Cargando…",
+    "errorTitle": "No se pudo cargar esta página",
+    "errorBody": "No se ha perdido nada de lo que ya guardaste. Vuelve a intentarlo; si sigue fallando, recarga la página.",
+    "retry": "Reintentar"
+  },
+  "field": {
+    "optional": "(opcional)"
+  },
+  "kit": {
+    "sampleNote": "Todo lo que hay en esta página son datos de ejemplo, solo para comprobar las piezas de la interfaz."
+  },
+  "labels": {
+    "documentStatus": {
+      "_unknown": "Estado desconocido",
+      "uploaded": "Subido",
+      "processing": "Leyendo el documento",
+      "needs_review": "Pendiente de revisión",
+      "approved": "Aprobado",
+      "failed": "No se pudo leer"
+    },
+    "invoiceStatus": {
+      "_unknown": "Estado desconocido",
+      "paid": "Pagada",
+      "unpaid": "Sin pagar",
+      "paid_privately": "Pagada por el propietario",
+      "void": "Anulada"
+    },
+    "salesInvoiceStatus": {
+      "_unknown": "Estado desconocido",
+      "draft": "Borrador",
+      "issued": "Emitida",
+      "void": "Anulada"
+    },
+    "jobStatus": {
+      "_unknown": "Estado desconocido",
+      "queued": "En espera",
+      "processing": "En curso",
+      "completed": "Terminado",
+      "failed": "Fallido"
+    },
+    "role": {
+      "_unknown": "Rol desconocido",
+      "owner_admin": "Propietario",
+      "general_admin": "Gestor",
+      "administrator": "Administrativo",
+      "accountant": "Contable",
+      "viewer": "Solo lectura",
+      "platform_admin": "Administrador de la plataforma"
+    },
+    "businessStatus": {
+      "_unknown": "Estado desconocido",
+      "pending": "Pendiente",
+      "active": "Activo",
+      "suspended": "Suspendido",
+      "rejected": "Rechazado",
+      "revoked": "Revocado",
+      "inactive": "Inactivo"
+    },
+    "requestStatus": {
+      "_unknown": "Estado desconocido",
+      "pending": "A la espera de decisión",
+      "approved": "Aprobada",
+      "rejected": "Rechazada"
+    },
+    "closeCheck": {
+      "_unknown": "Otra comprobación",
+      "suspense_nil": "Todas las líneas tienen categoría",
+      "ledger_in_step": "Los libros coinciden con los registros de banco y ventas",
+      "unpaid_suppliers_confirmed": "Facturas de proveedores sin pagar confirmadas",
+      "bank_reconciled": "Cuentas bancarias comprobadas con los extractos",
+      "bank_covered": "Los extractos cubren todo el ejercicio",
+      "tray_empty": "No quedan facturas por revisar",
+      "loans_split": "Cuotas de préstamos separadas en capital e intereses",
+      "unpaid_customers_confirmed": "Facturas de clientes sin cobrar confirmadas",
+      "gst_periods_filed": "Declaraciones de GST presentadas",
+      "stock_entered": "Existencias finales introducidas",
+      "assets_reviewed": "Activos fijos revisados",
+      "unpaid_lists_confirmed": "Listas de pendientes de pago confirmadas",
+      "payroll_tied": "Las nóminas coinciden con los libros"
+    },
+    "lockKind": {
+      "_unknown": "Periodo bloqueado",
+      "month": "Mes",
+      "gst_period": "Periodo de GST",
+      "year": "Ejercicio"
+    },
+    "accountKey": {
+      "_unknown": "Una cuenta",
+      "_bank": "Una cuenta de banco o efectivo",
+      "trade_creditors": "Dinero que se debe a proveedores",
+      "trade_debtors": "Dinero que deben los clientes",
+      "gst_control": "GST que se debe a Revenue Jersey o que este debe",
+      "card_clearing": "Cobros con tarjeta pendientes de liquidar",
+      "wages_payable": "Sueldos pendientes de pago",
+      "itis_payable": "Impuesto retenido en nómina, aún sin pagar",
+      "social_security_payable": "Cotizaciones aún sin pagar",
+      "owner_capital": "Capital del propietario",
+      "owner_drawings": "Retiradas del propietario",
+      "share_capital": "Capital social",
+      "reserves": "Reservas",
+      "director_loan": "Préstamo del administrador",
+      "fixed_assets": "Activos fijos al coste",
+      "accumulated_depreciation": "Amortización acumulada",
+      "accruals": "Gastos pendientes de facturar",
+      "deposits_held": "Depósitos de clientes retenidos",
+      "prepayments": "Pagado por adelantado",
+      "stock": "Existencias",
+      "loans": "Préstamos",
+      "suspense": "Aún sin clasificar",
+      "income.sales": "Ventas",
+      "income.refunds": "Devoluciones y descuentos concedidos",
+      "income.other": "Otros ingresos",
+      "income.own_use_goods": "Mercancía tomada para uso propio",
+      "cos.opening_stock": "Existencias iniciales",
+      "cos.purchases": "Compras de mercancía para reventa",
+      "cos.closing_stock": "Existencias finales",
+      "expense.motor_fuel": "Vehículo: combustible",
+      "expense.motor_maintenance": "Vehículo: mantenimiento",
+      "expense.motor_insurance": "Vehículo: seguro",
+      "expense.travel": "Viajes",
+      "expense.wages": "Sueldos, salarios y subcontratistas",
+      "expense.employer_contributions": "Cotizaciones de la empresa a la seguridad social",
+      "expense.professional_fees": "Honorarios de contabilidad, legales y profesionales",
+      "expense.leases": "Pagos de arrendamiento",
+      "expense.bank_charges": "Comisiones bancarias y financieras",
+      "expense.office": "Teléfono, papelería, correo, limpieza y gastos de oficina",
+      "expense.premises": "Alquiler, tasas, luz, calefacción, energía y seguro del negocio",
+      "expense.repairs": "Reparaciones y mantenimiento",
+      "expense.plant_loan_interest": "Intereses de préstamos para maquinaria",
+      "expense.other": "Otros gastos deducibles",
+      "expense.payment_fees": "Comisiones de tarjeta y pagos",
+      "expense.loan_interest": "Intereses de préstamos",
+      "expense.bad_debts": "Deudas incobrables",
+      "expense.depreciation": "Amortización"
+    },
+    "actor": {
+      "_unknown": "Alguien del equipo"
+    }
+  }
+}

@@ -11,6 +11,8 @@ import enReports from "./messages/en/reports.json";
 import enPayroll from "./messages/en/payroll.json";
 import enFilings from "./messages/en/filings.json";
 import enExperience from "./messages/en/experience.json";
+import enUi from "./messages/en/ui.json";
+import esUi from "./messages/es/ui.json";
 import esProfile from "./messages/es/profile.json";
 import esLedger from "./messages/es/ledger.json";
 import esPurchases from "./messages/es/purchases.json";
@@ -43,6 +45,7 @@ export const messages = {
     payroll: enPayroll,
     filings: enFilings,
     experience: enExperience,
+    ui: enUi,
   },
   es: {
     ...esMessages,
@@ -57,6 +60,7 @@ export const messages = {
     payroll: esPayroll,
     filings: esFilings,
     experience: esExperience,
+    ui: esUi,
   },
 } as const;
 

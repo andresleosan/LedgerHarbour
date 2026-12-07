@@ -13,7 +13,7 @@ describe("message files", () => {
   });
 
   it("has one namespace per workstream in both locales", () => {
-    const namespaces = ["profile", "ledger", "purchases", "bank", "sales", "gst", "yearend", "reports", "payroll", "filings", "experience"];
+    const namespaces = ["profile", "ledger", "purchases", "bank", "sales", "gst", "yearend", "reports", "payroll", "filings", "experience", "ui"];
     for (const locale of ["en", "es"] as const) {
       for (const namespace of namespaces) expect(messages[locale]).toHaveProperty(namespace);
     }
