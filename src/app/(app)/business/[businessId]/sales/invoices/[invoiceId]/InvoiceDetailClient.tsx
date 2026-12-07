@@ -124,19 +124,21 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
 
       <section className={`lh-card ${styles.card}`} aria-labelledby="detail-lines-title">
         <h2 className={styles.title} id="detail-lines-title">{text.linesTitle}</h2>
-        <DataTable
-          caption={text.linesCaption}
-          captionHidden
-          rows={invoice.lines}
-          rowKey={(line) => String(line.lineNo)}
-          empty={null}
-          columns={[
-            { key: "description", header: text.columns.description, primary: true, cell: (line) => line.description },
-            { key: "net", header: text.columns.net, align: "end", cell: (line) => poundsText(sign * line.netPence) },
-            { key: "gst", header: text.columns.gst, align: "end", cell: (line) => poundsText(sign * line.gstPence) },
-            { key: "total", header: text.columns.total, align: "end", cell: (line) => poundsText(sign * (line.netPence + line.gstPence)) },
-          ]}
-        />
+        <div className={styles.tableBox}>
+          <DataTable
+            caption={text.linesCaption}
+            captionHidden
+            rows={invoice.lines}
+            rowKey={(line) => String(line.lineNo)}
+            empty={null}
+            columns={[
+              { key: "description", header: text.columns.description, primary: true, cell: (line) => line.description },
+              { key: "net", header: text.columns.net, align: "end", cell: (line) => poundsText(sign * line.netPence) },
+              { key: "gst", header: text.columns.gst, align: "end", cell: (line) => poundsText(sign * line.gstPence) },
+              { key: "total", header: text.columns.total, align: "end", cell: (line) => poundsText(sign * (line.netPence + line.gstPence)) },
+            ]}
+          />
+        </div>
         <h3 className={styles.subtitle}>{text.totalsTitle}</h3>
         <dl className={styles.totals}>
           <div><dt>{text.net}</dt><dd>{poundsText(sign * invoice.netPence)}</dd></div>

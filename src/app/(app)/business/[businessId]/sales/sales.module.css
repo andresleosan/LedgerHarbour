@@ -37,3 +37,6 @@
   .totals { max-width: 26rem; margin-left: auto; width: 100%; }
 }
 .subtitle { margin: 0; font-size: var(--lh-text-md); }
+/* DataTable hides its caption with .sr-only, which is position: absolute; under 640 px the table rule gives it width: 100%.
+   Without a positioned parent that width is the screen's, and the page scrolls sideways. */
+.tableBox { position: relative; min-width: 0; }

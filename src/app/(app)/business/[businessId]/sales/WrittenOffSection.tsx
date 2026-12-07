@@ -27,27 +27,29 @@ export function WrittenOffSection({ copy, locale, businessId, invoices, loaded, 
   else if (!loaded) list = <LoadingState label={copy.loading} />;
   else {
     list = (
-      <DataTable
-        caption={text.tableCaption}
-        captionHidden
-        actionsHeader={text.columns.actions}
-        rows={written}
-        rowKey={(invoice) => invoice.id}
-        empty={<EmptyState title={text.emptyTitle} body={text.empty} />}
-        columns={[
-          { key: "number", header: text.columns.number, primary: true, cell: (invoice) => invoiceNumber(invoice) },
-          { key: "customer", header: text.columns.customer, cell: (invoice) => invoice.customerName },
-          { key: "writtenOffOn", header: text.columns.writtenOffOn, cell: (invoice) => dateText(invoice.writtenOffOn!, locale) },
-          { key: "lost", header: text.columns.lost, align: "end", cell: (invoice) => poundsText(invoice.badDebtNetPence) },
-          { key: "gst", header: text.columns.gst, align: "end", cell: (invoice) => poundsText(invoice.reliefAcceptedOn ? 0 : invoice.badDebtGstPence) },
-          { key: "relief", header: text.columns.relief, cell: relief },
-        ]}
-        actions={(invoice) => (
-          <div className="lh-row-actions">
-            <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/sales/invoices/${invoice.id}`)}>{text.open}<span className="sr-only"> {invoiceNumber(invoice)}</span></ButtonLink>
-          </div>
-        )}
-      />
+      <div className={styles.tableBox}>
+        <DataTable
+          caption={text.tableCaption}
+          captionHidden
+          actionsHeader={text.columns.actions}
+          rows={written}
+          rowKey={(invoice) => invoice.id}
+          empty={<EmptyState title={text.emptyTitle} body={text.empty} />}
+          columns={[
+            { key: "number", header: text.columns.number, primary: true, cell: (invoice) => invoiceNumber(invoice) },
+            { key: "customer", header: text.columns.customer, cell: (invoice) => invoice.customerName },
+            { key: "writtenOffOn", header: text.columns.writtenOffOn, cell: (invoice) => dateText(invoice.writtenOffOn!, locale) },
+            { key: "lost", header: text.columns.lost, align: "end", cell: (invoice) => poundsText(invoice.badDebtNetPence) },
+            { key: "gst", header: text.columns.gst, align: "end", cell: (invoice) => poundsText(invoice.reliefAcceptedOn ? 0 : invoice.badDebtGstPence) },
+            { key: "relief", header: text.columns.relief, cell: relief },
+          ]}
+          actions={(invoice) => (
+            <div className="lh-row-actions">
+              <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/sales/invoices/${invoice.id}`)}>{text.open}<span className="sr-only"> {invoiceNumber(invoice)}</span></ButtonLink>
+            </div>
+          )}
+        />
+      </div>
     );
   }
 

@@ -110,38 +110,40 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
       <>
         {loadFailed && <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: onRetry }} />}
         {invoices.length > 0 && <p className={styles.summary}>{fill(text.owedTotal, { amount: poundsText(owed) })}</p>}
-        <DataTable
-          caption={text.tableCaption}
-          captionHidden
-          actionsHeader={text.columns.actions}
-          rows={sorted}
-          rowKey={(invoice) => invoice.id}
-          empty={empty}
-          columns={[
-            {
-              key: "number", header: text.columns.number, primary: true,
-              cell: (invoice) => <>{invoiceNumber(invoice)}{invoice.kind === "credit_note" && <span className={styles.subtle}>{text.creditNote}</span>}</>,
-            },
-            { key: "customer", header: text.columns.customer, cell: (invoice) => invoice.customerName },
-            { key: "date", header: text.columns.date, cell: (invoice) => dateText(invoice.issueDate, locale) },
-            { key: "due", header: text.columns.due, cell: (invoice) => (invoice.dueDate ? dateText(invoice.dueDate, locale) : copy.common.none) },
-            { key: "total", header: text.columns.total, align: "end", cell: (invoice) => poundsText(invoice.kind === "credit_note" ? -invoice.grossPence : invoice.grossPence) },
-            { key: "owed", header: text.columns.owed, align: "end", cell: (invoice) => poundsText(invoice.outstandingPence) },
-            {
-              key: "status", header: text.columns.status,
-              cell: (invoice) => { const state = statusOf(invoice, copy, today); return <Badge tone={state.tone}>{state.label}</Badge>; },
-            },
-          ]}
-          actions={(invoice) => {
-            const number = invoiceNumber(invoice);
-            return (
-              <div className="lh-row-actions">
-                <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/sales/invoices/${invoice.id}`)}>{copy.common.view}<span className="sr-only"> {number}</span></ButtonLink>
-                <ButtonLink variant="secondary" href={`${api}/invoices/${invoice.id}/pdf`} target="_blank" rel="noopener">{copy.common.pdf}<span className="sr-only"> {number}, {copy.common.opensNewTab}</span></ButtonLink>
-              </div>
-            );
-          }}
-        />
+        <div className={styles.tableBox}>
+          <DataTable
+            caption={text.tableCaption}
+            captionHidden
+            actionsHeader={text.columns.actions}
+            rows={sorted}
+            rowKey={(invoice) => invoice.id}
+            empty={empty}
+            columns={[
+              {
+                key: "number", header: text.columns.number, primary: true,
+                cell: (invoice) => <>{invoiceNumber(invoice)}{invoice.kind === "credit_note" && <span className={styles.subtle}>{text.creditNote}</span>}</>,
+              },
+              { key: "customer", header: text.columns.customer, cell: (invoice) => invoice.customerName },
+              { key: "date", header: text.columns.date, cell: (invoice) => dateText(invoice.issueDate, locale) },
+              { key: "due", header: text.columns.due, cell: (invoice) => (invoice.dueDate ? dateText(invoice.dueDate, locale) : copy.common.none) },
+              { key: "total", header: text.columns.total, align: "end", cell: (invoice) => poundsText(invoice.kind === "credit_note" ? -invoice.grossPence : invoice.grossPence) },
+              { key: "owed", header: text.columns.owed, align: "end", cell: (invoice) => poundsText(invoice.outstandingPence) },
+              {
+                key: "status", header: text.columns.status,
+                cell: (invoice) => { const state = statusOf(invoice, copy, today); return <Badge tone={state.tone}>{state.label}</Badge>; },
+              },
+            ]}
+            actions={(invoice) => {
+              const number = invoiceNumber(invoice);
+              return (
+                <div className="lh-row-actions">
+                  <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/sales/invoices/${invoice.id}`)}>{copy.common.view}<span className="sr-only"> {number}</span></ButtonLink>
+                  <ButtonLink variant="secondary" href={`${api}/invoices/${invoice.id}/pdf`} target="_blank" rel="noopener">{copy.common.pdf}<span className="sr-only"> {number}, {copy.common.opensNewTab}</span></ButtonLink>
+                </div>
+              );
+            }}
+          />
+        </div>
       </>
     );
   }

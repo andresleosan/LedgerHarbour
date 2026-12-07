@@ -144,41 +144,43 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
   else {
     list = (
       <>
-        <DataTable
-          caption={text.tableCaption}
-          captionHidden
-          actionsHeader={text.columns.actions}
-          rows={sorted}
-          rowKey={(taking) => taking.id}
-          empty={<EmptyState title={text.emptyTitle} body={text.empty} />}
-          columns={[
-            { key: "date", header: text.columns.date, primary: true, cell: (taking) => dateText(taking.takingDate, locale) },
-            { key: "method", header: text.columns.method, cell: (taking) => text.methods[taking.method] },
-            {
-              key: "kind", header: text.columns.kind,
-              cell: (taking) => (
-                <>
-                  {text.kinds[taking.kind]}
-                  {taking.kind === "service_charge" && taking.serviceChargeCompulsory !== null && (
-                    <span className={styles.subtle}>{fill(text.serviceChargeLine, { compulsory: taking.serviceChargeCompulsory ? text.compulsory : text.optional, how: taking.serviceChargePassedToStaff ?? "" })}</span>
-                  )}
-                </>
-              ),
-            },
-            { key: "amount", header: text.columns.amount, align: "end", cell: (taking) => poundsText(taking.grossPence) },
-            { key: "gst", header: text.columns.gst, align: "end", cell: (taking) => poundsText(taking.gstPence) },
-            { key: "status", header: text.columns.status, cell: (taking) => (taking.voidedAt ? <Badge tone="negative">{text.cancelled}</Badge> : <Badge tone="neutral">{text.recorded}</Badge>) },
-          ]}
-          actions={canEdit ? (taking) => {
-            if (taking.voidedAt) return null;
-            const label = fill(text.cancelFor, { method: text.methods[taking.method], kind: text.kinds[taking.kind], date: dateText(taking.takingDate, locale), amount: poundsText(taking.grossPence) });
-            return (
-              <div className="lh-row-actions">
-                <Button variant="quiet" disabled={busy !== null} onClick={() => void cancelTaking(taking)}>{text.cancel}<span className="sr-only"> {label}</span></Button>
-              </div>
-            );
-          } : undefined}
-        />
+        <div className={styles.tableBox}>
+          <DataTable
+            caption={text.tableCaption}
+            captionHidden
+            actionsHeader={text.columns.actions}
+            rows={sorted}
+            rowKey={(taking) => taking.id}
+            empty={<EmptyState title={text.emptyTitle} body={text.empty} />}
+            columns={[
+              { key: "date", header: text.columns.date, primary: true, cell: (taking) => dateText(taking.takingDate, locale) },
+              { key: "method", header: text.columns.method, cell: (taking) => text.methods[taking.method] },
+              {
+                key: "kind", header: text.columns.kind,
+                cell: (taking) => (
+                  <>
+                    {text.kinds[taking.kind]}
+                    {taking.kind === "service_charge" && taking.serviceChargeCompulsory !== null && (
+                      <span className={styles.subtle}>{fill(text.serviceChargeLine, { compulsory: taking.serviceChargeCompulsory ? text.compulsory : text.optional, how: taking.serviceChargePassedToStaff ?? "" })}</span>
+                    )}
+                  </>
+                ),
+              },
+              { key: "amount", header: text.columns.amount, align: "end", cell: (taking) => poundsText(taking.grossPence) },
+              { key: "gst", header: text.columns.gst, align: "end", cell: (taking) => poundsText(taking.gstPence) },
+              { key: "status", header: text.columns.status, cell: (taking) => (taking.voidedAt ? <Badge tone="negative">{text.cancelled}</Badge> : <Badge tone="neutral">{text.recorded}</Badge>) },
+            ]}
+            actions={canEdit ? (taking) => {
+              if (taking.voidedAt) return null;
+              const label = fill(text.cancelFor, { method: text.methods[taking.method], kind: text.kinds[taking.kind], date: dateText(taking.takingDate, locale), amount: poundsText(taking.grossPence) });
+              return (
+                <div className="lh-row-actions">
+                  <Button variant="quiet" disabled={busy !== null} onClick={() => void cancelTaking(taking)}>{text.cancel}<span className="sr-only"> {label}</span></Button>
+                </div>
+              );
+            } : undefined}
+          />
+        </div>
         {listError && <Notice tone="error">{listError}</Notice>}
       </>
     );
