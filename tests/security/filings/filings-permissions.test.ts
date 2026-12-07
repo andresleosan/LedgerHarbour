@@ -20,6 +20,7 @@ vi.mock("../../../src/modules/permissions/authorize", async (importOriginal) => 
 vi.mock("../../../src/modules/auth/session", () => ({ getCurrentIdentity: vi.fn() }));
 
 import { GET as listRoute } from "../../../src/app/api/businesses/[businessId]/filings/route";
+import { GET as distributionsGet, POST as distributionsPost } from "../../../src/app/api/businesses/[businessId]/filings/distributions/route";
 import { GET as handoffRoute } from "../../../src/app/api/businesses/[businessId]/filings/handoff/route";
 import { GET as inputsGet, PUT as inputsPut } from "../../../src/app/api/businesses/[businessId]/filings/inputs/route";
 import { GET as packsGet, POST as packsPost } from "../../../src/app/api/businesses/[businessId]/filings/packs/route";
@@ -66,6 +67,8 @@ describe("filing routes: authorisation", () => {
     inputsGet(get("?yearId=any"), params(target)),
     inputsPut(send({ yearId: "any", key: "assessment", value: {} }, "PUT"), params(target)),
     handoffRoute(get("?yearId=any"), params(target)),
+    distributionsGet(get(), params(target)),
+    distributionsPost(send({ date: "2026-06-01", shareholderName: "A Holder", amountPence: 100 }), params(target)),
   ];
 
   it("gives a member of A asking for B the same refusal on every route and leaks nothing", async () => {
@@ -102,6 +105,13 @@ describe("filing routes: authorisation", () => {
       expect(response.status).toBe(403);
     }
     denied.clear();
+    denied.add("edit_finance");
+    expect((await distributionsPost(send({ date: "2026-06-01", shareholderName: "A Holder", amountPence: 100 }), params(a))).status).toBe(403);
+    denied.clear();
+    const recorded = await distributionsPost(send({ date: "2026-06-01", shareholderName: "A Holder", amountPence: 100 }), params(a));
+    expect(recorded.status).toBe(201);
+    expect((await recorded.json() as { notice: string }).notice).toContain("voucher");
+    expect((await distributionsPost(send({ date: "bad", shareholderName: "A Holder", amountPence: 100 }), params(a))).status).toBe(400);
     denied.add("approve_filing");
     expect((await approvePost(send({}), params({ ...a, packId: "x" }))).status).toBe(403);
     denied.clear();
