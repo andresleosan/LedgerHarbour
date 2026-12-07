@@ -1,1 +1,210 @@
-{}
+{
+  "nav": {
+    "filings": "Declaraciones"
+  },
+  "eyebrow": "Declaraciones",
+  "title": "Declaraciones y pagos",
+  "description": "Cada declaración se prepara desde tus libros como una hoja para revisar, imprimir y escribir en el servicio oficial. La presentas tú; aquí no se envía nada por ti.",
+  "back": "Volver a las facturas",
+  "forbidden": "No tienes acceso a las declaraciones de este negocio.",
+  "notFound": "No pudimos encontrar este negocio.",
+  "loadError": "No pudimos cargar las declaraciones. Inténtalo de nuevo en un momento.",
+  "loading": "Cargando...",
+  "refresh": "Actualizar",
+  "rows": {
+    "title": "Qué vence",
+    "caption": "Declaraciones y pagos que vencen",
+    "empty": "No vence nada que necesite una hoja en este periodo.",
+    "columns": {
+      "what": "Declaración",
+      "period": "Periodo",
+      "due": "Vence",
+      "status": "Estado",
+      "action": "Acción"
+    },
+    "prepare": "Preparar",
+    "open": "Abrir",
+    "notPrepared": "Aún sin preparar"
+  },
+  "kinds": {
+    "gst_return": "Declaración de GST",
+    "self_employment": "Sección de trabajo por cuenta propia",
+    "sole_trader_payments": "Pagos de impuestos",
+    "company_accounts": "Cuentas de la empresa",
+    "corporate_return": "Hoja de la declaración de impuestos de la empresa",
+    "employer_return": "Declaración del empleador",
+    "benefits_in_kind": "Beneficios en especie",
+    "manpower_return": "Declaración de personal",
+    "annual_confirmation": "Confirmación anual",
+    "distributions": "Distribuciones",
+    "partnership": "Reparto de beneficios de la sociedad"
+  },
+  "status": {
+    "draft": "Por revisar",
+    "approved": "Aprobada",
+    "invalid": "Desactualizada"
+  },
+  "obligation": {
+    "not_started": "Sin empezar",
+    "books_incomplete": "Libros incompletos",
+    "ready_to_review": "Lista para revisar",
+    "approved": "Aprobada",
+    "filed": "Presentada",
+    "paid": "Pagada"
+  },
+  "pack": {
+    "title": "{kind} de {period}",
+    "version": "Versión {version}",
+    "invalidNote": "El año con el que se preparó esta hoja ha cambiado, así que estas cifras están desactualizadas. Prepárala de nuevo.",
+    "figures": "Cifras, en el orden del formulario",
+    "blockers": "Esto debe corregirse antes de poder aprobarla",
+    "warnings": "Conviene saber",
+    "changes": "Qué cambió respecto a la versión anterior",
+    "changeRow": "{label}: {before} pasó a {after}",
+    "versions": "Versiones",
+    "versionRow": "Versión {version}, {status}",
+    "rebuild": "Preparar de nuevo desde los libros",
+    "building": "Preparando...",
+    "approve": "Aprobar y congelar esta versión",
+    "approving": "Aprobando...",
+    "approvedNote": "Aprobada. Los archivos de abajo quedan congelados tal como se generaron.",
+    "downloadPdf": "Descargar la hoja (PDF)",
+    "downloadCsv": "Descargar las cifras (CSV)",
+    "official": "Abrir la página oficial",
+    "payTitle": "Qué pagar",
+    "pay": "Paga {amount} antes del {date}.",
+    "identifiersMasked": "Los identificadores de esta hoja están ocultos porque la preparó alguien que no puede leerlos. El propietario del negocio la prepara de nuevo para mostrarlos completos.",
+    "identifiersShown": "Esta hoja muestra los identificadores completos. Mantén los archivos en privado."
+  },
+  "record": {
+    "title": "Anota lo que hiciste",
+    "filedTitle": "Presentada",
+    "paidTitle": "Pagada",
+    "date": "Fecha",
+    "reference": "Referencia",
+    "amount": "Importe pagado",
+    "filedSubmit": "Anotar que la presenté",
+    "paidSubmit": "Anotar que la pagué",
+    "saving": "Guardando...",
+    "filedOn": "Presentada el {date}{reference}.",
+    "paidOn": "Pagada el {date}{reference}.",
+    "referenceSuffix": ", referencia {reference}",
+    "saved": "Guardado."
+  },
+  "distributions": {
+    "title": "Distribuciones a los accionistas",
+    "notice": "Hace falta un comprobante por cada distribución. Esta aplicación registra las distribuciones y no calcula ningún impuesto sobre ellas.",
+    "empty": "Aún no hay ninguna distribución registrada.",
+    "date": "Fecha",
+    "shareholder": "Accionista",
+    "amount": "Importe",
+    "notes": "Notas",
+    "add": "Registrar una distribución",
+    "saving": "Guardando...",
+    "total": "Total"
+  },
+  "inputs": {
+    "title": "Lo que piden las hojas",
+    "intro": "Algunas cifras no pueden salir de tus libros, como las cotizaciones que pagaste o el director que firma. Escríbelas aquí una vez para el año.",
+    "year": "Año financiero",
+    "form": "Qué escribir",
+    "save": "Guardar",
+    "saving": "Guardando...",
+    "saved": "Guardado.",
+    "addRow": "Añadir una línea",
+    "removeRow": "Quitar",
+    "invalid": "Revisa el campo \"{field}\".",
+    "forms": {
+      "class2_contributions": {
+        "title": "Tus cotizaciones de clase 2",
+        "hint": "Lo que pagaste en el año, según tus estados de cotizaciones de clase 2."
+      },
+      "trading_details": {
+        "title": "Datos de la actividad",
+        "hint": "Los datos que van antes de las casillas numeradas."
+      },
+      "assessment": {
+        "title": "Tu liquidación de impuestos",
+        "hint": "Los importes que te dio Revenue Jersey. La aplicación no los estima."
+      },
+      "partners": {
+        "title": "Socios y sus participaciones",
+        "hint": "Las participaciones deben sumar 100.",
+        "rows": "Socios"
+      },
+      "company_accounts": {
+        "title": "Cuentas de la empresa",
+        "hint": "Quién firma, cuándo, y los principios contables que siguen las cuentas."
+      },
+      "corporate_return": {
+        "title": "Declaración de la empresa",
+        "hint": "El código de actividad que pide la declaración en línea."
+      },
+      "benefits_in_kind": {
+        "title": "Beneficios en especie",
+        "hint": "Deja la lista vacía para confirmar que no se dieron beneficios.",
+        "rows": "Beneficios"
+      },
+      "manpower_owners": {
+        "title": "Propietarios para la declaración de personal",
+        "hint": "Los números de la Seguridad Social se guardan cifrados y se muestran ocultos.",
+        "rows": "Propietarios"
+      },
+      "annual_confirmation": {
+        "title": "Datos de la confirmación anual",
+        "hint": "Un nombre o elemento por línea."
+      }
+    },
+    "fields": {
+      "standardPence": "Pagado sobre ingresos hasta el límite estándar",
+      "additionalPence": "Pagado en el tramo adicional",
+      "natureOfBusiness": "Naturaleza del negocio",
+      "tradingAddress": "Dirección de la actividad",
+      "firstPaymentPence": "Primer pago",
+      "secondPaymentPence": "Segundo pago",
+      "balancePence": "Saldo",
+      "name": "Nombre",
+      "shareBasisPoints": "Participación en el beneficio (%)",
+      "signingDirector": "Director que firma",
+      "approvalDate": "Fecha de aprobación",
+      "accountingPrinciples": "Principios contables que se siguen",
+      "sicCode": "Código de actividad (SIC)",
+      "employeeId": "Referencia del empleado",
+      "kind": "Tipo",
+      "description": "Descripción",
+      "valuePence": "Valor",
+      "socialSecurityNumber": "Número de la Seguridad Social",
+      "residentialStatus": "Situación de residencia",
+      "over25Hours": "Trabaja más de 25 horas a la semana",
+      "registeredOffice": "Domicilio social",
+      "directors": "Directores",
+      "secretary": "Secretario",
+      "beneficialOwners": "Titulares reales y controladores",
+      "members": "Socios o miembros",
+      "lastReviewedOn": "Última revisión"
+    },
+    "benefitKinds": {
+      "company_car": "Coche de empresa",
+      "private_medical": "Seguro médico privado",
+      "accommodation": "Alojamiento",
+      "loan": "Préstamo",
+      "other": "Otro"
+    }
+  },
+  "handoff": {
+    "title": "Todo para tu contable",
+    "intro": "Un archivo del año: el balance de comprobación, la lista completa de asientos, los estados, el registro de activos, las listas de pendientes, el cálculo del GST, todos los documentos y el libro de tu contable cuando haya uno cargado.",
+    "year": "Año financiero",
+    "download": "Descargar el archivo"
+  },
+  "errors": {
+    "INSUFFICIENT_CAPABILITY": "No tienes permiso para hacer eso.",
+    "INVALID_STATE": "Eso no es posible en esta etapa de la hoja.",
+    "NOT_READY": "Antes hay que corregir algunas cosas.",
+    "IDENTIFIERS_MASKED": "Pide al propietario del negocio que prepare esta hoja de nuevo, para que los identificadores se vean completos.",
+    "NO_OBLIGATION": "Este tipo de hoja no tiene fecha de presentación que anotar.",
+    "INVALID_REQUEST": "Revisa lo que escribiste e inténtalo de nuevo.",
+    "KIND_NOT_BUILT": "Esta hoja aún no está disponible.",
+    "default": "No se pudo hacer. Inténtalo de nuevo en un momento."
+  }
+}

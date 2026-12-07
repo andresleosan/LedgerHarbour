@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { approvePack, buildPack, downloadPack, getPack, listPacks, recordFiled, recordPaid, withEffectiveStatus } from "../../../src/modules/filings/pack";
-import { handoffArchive } from "../../../src/modules/filings/handoff";
+import { exportHandoff, handoffArchive } from "../../../src/modules/filings/handoff";
 import { readZip } from "../../../src/modules/filings/zip";
 import { FilingError, type BuiltPack } from "../../../src/modules/filings/types";
 import { SYSTEM } from "../../../src/modules/ledger/standard-chart";
@@ -169,5 +169,28 @@ for (const [name, create] of MODES) {
         await mode.close();
       }
     }, T);
+  });
+
+  describe(`filing pack kinds and the handoff export: ${name}`, () => {
+    it("has a builder for every pack kind", async () => {
+      const { builderFor } = await import("../../../src/modules/filings/kinds");
+      const { PACK_KINDS } = await import("../../../src/modules/filings/types");
+      for (const kind of PACK_KINDS) expect(builderFor(kind).build).toBeTypeOf("function");
+    });
+
+    it("exports the archive for a person with read access, audits it, and refuses a person without a membership", async () => {
+      const mode = await create();
+      try {
+        const h = await filingHarness("S1", mode);
+        const viewer = await h.addMember("viewer");
+        const files = await readZip(await exportHandoff(h.businessId, h.yearId, viewer, h.deps));
+        expect(files.has("trial-balance.csv")).toBe(true);
+        expect(files.has("accountants-workbook.xlsx")).toBe(false);
+        expect((await h.persistence.tenancyRepository.listAuditEvents(h.businessId)).some((event) => event.type === "handoff_exported")).toBe(true);
+        await expect(exportHandoff(h.businessId, h.yearId, "nobody" as never, h.deps)).rejects.toMatchObject({ code: "BUSINESS_ACCESS_DENIED" });
+      } finally {
+        await mode.close();
+      }
+    }, 90_000);
   });
 }

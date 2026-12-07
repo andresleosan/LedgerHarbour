@@ -1,1 +1,210 @@
-{}
+{
+  "nav": {
+    "filings": "Filings"
+  },
+  "eyebrow": "Filings",
+  "title": "Returns and payments",
+  "description": "Each return is prepared from your books as a sheet to check, print and type into the official service. You file it yourself; nothing here is sent for you.",
+  "back": "Back to invoices",
+  "forbidden": "You do not have access to the filings of this business.",
+  "notFound": "We could not find this business.",
+  "loadError": "We could not load the filings. Try again in a moment.",
+  "loading": "Loading...",
+  "refresh": "Refresh",
+  "rows": {
+    "title": "What is due",
+    "caption": "Returns and payments due",
+    "empty": "Nothing that needs a sheet is due in this period.",
+    "columns": {
+      "what": "Return",
+      "period": "Period",
+      "due": "Due",
+      "status": "Status",
+      "action": "Action"
+    },
+    "prepare": "Prepare",
+    "open": "Open",
+    "notPrepared": "Not prepared yet"
+  },
+  "kinds": {
+    "gst_return": "GST return",
+    "self_employment": "Self-employment section",
+    "sole_trader_payments": "Tax payments",
+    "company_accounts": "Company accounts",
+    "corporate_return": "Company tax return worksheet",
+    "employer_return": "Employer return",
+    "benefits_in_kind": "Benefits in kind",
+    "manpower_return": "Manpower return",
+    "annual_confirmation": "Annual confirmation",
+    "distributions": "Distributions",
+    "partnership": "Partnership profit shares"
+  },
+  "status": {
+    "draft": "To check",
+    "approved": "Approved",
+    "invalid": "Out of date"
+  },
+  "obligation": {
+    "not_started": "Not started",
+    "books_incomplete": "Books incomplete",
+    "ready_to_review": "Ready to review",
+    "approved": "Approved",
+    "filed": "Filed",
+    "paid": "Paid"
+  },
+  "pack": {
+    "title": "{kind} for {period}",
+    "version": "Version {version}",
+    "invalidNote": "The year this sheet was prepared from has changed, so these figures are out of date. Prepare it again.",
+    "figures": "Figures, in the order of the form",
+    "blockers": "These must be put right before you can approve it",
+    "warnings": "Worth knowing",
+    "changes": "What changed since the version before",
+    "changeRow": "{label}: {before} became {after}",
+    "versions": "Versions",
+    "versionRow": "Version {version}, {status}",
+    "rebuild": "Prepare again from the books",
+    "building": "Preparing...",
+    "approve": "Approve and freeze this version",
+    "approving": "Approving...",
+    "approvedNote": "Approved. The files below are frozen as they were generated.",
+    "downloadPdf": "Download the sheet (PDF)",
+    "downloadCsv": "Download the figures (CSV)",
+    "official": "Open the official page",
+    "payTitle": "What to pay",
+    "pay": "Pay {amount} by {date}.",
+    "identifiersMasked": "The identifiers on this sheet are hidden because it was prepared by someone who may not read them. The business owner prepares it again to show them in full.",
+    "identifiersShown": "This sheet shows identifiers in full. Keep the files private."
+  },
+  "record": {
+    "title": "Record what you did",
+    "filedTitle": "Filed",
+    "paidTitle": "Paid",
+    "date": "Date",
+    "reference": "Reference",
+    "amount": "Amount paid",
+    "filedSubmit": "Record that I filed it",
+    "paidSubmit": "Record that I paid",
+    "saving": "Saving...",
+    "filedOn": "Filed on {date}{reference}.",
+    "paidOn": "Paid on {date}{reference}.",
+    "referenceSuffix": ", reference {reference}",
+    "saved": "Saved."
+  },
+  "distributions": {
+    "title": "Distributions to shareholders",
+    "notice": "A voucher is required for each distribution. This app records distributions and does not work out any tax on them.",
+    "empty": "No distribution is recorded yet.",
+    "date": "Date",
+    "shareholder": "Shareholder",
+    "amount": "Amount",
+    "notes": "Notes",
+    "add": "Record a distribution",
+    "saving": "Saving...",
+    "total": "Total"
+  },
+  "inputs": {
+    "title": "What the sheets ask you for",
+    "intro": "Some figures cannot come from your books, such as the contributions you paid or the director who signs. Enter them here once for the year.",
+    "year": "Financial year",
+    "form": "What to enter",
+    "save": "Save",
+    "saving": "Saving...",
+    "saved": "Saved.",
+    "addRow": "Add a line",
+    "removeRow": "Remove",
+    "invalid": "Check the field \"{field}\".",
+    "forms": {
+      "class2_contributions": {
+        "title": "Your Class 2 contributions",
+        "hint": "What you paid in the year, from your Class 2 statements."
+      },
+      "trading_details": {
+        "title": "Trading details",
+        "hint": "The details that come before the numbered boxes."
+      },
+      "assessment": {
+        "title": "Your tax assessment",
+        "hint": "The amounts Revenue Jersey gave you. The app does not estimate them."
+      },
+      "partners": {
+        "title": "Partners and their shares",
+        "hint": "The shares must add up to 100.",
+        "rows": "Partners"
+      },
+      "company_accounts": {
+        "title": "Company accounts",
+        "hint": "Who signs, when, and the accounting principles the accounts follow."
+      },
+      "corporate_return": {
+        "title": "Company return",
+        "hint": "The industry code the online return asks for."
+      },
+      "benefits_in_kind": {
+        "title": "Benefits in kind",
+        "hint": "Leave the list empty to confirm that no benefits were provided.",
+        "rows": "Benefits"
+      },
+      "manpower_owners": {
+        "title": "Owners for the manpower return",
+        "hint": "Social Security numbers are stored encrypted and shown hidden.",
+        "rows": "Owners"
+      },
+      "annual_confirmation": {
+        "title": "Annual confirmation details",
+        "hint": "One name or item per line."
+      }
+    },
+    "fields": {
+      "standardPence": "Paid on earnings up to the standard limit",
+      "additionalPence": "Paid in the additional band",
+      "natureOfBusiness": "Nature of business",
+      "tradingAddress": "Trading address",
+      "firstPaymentPence": "First payment",
+      "secondPaymentPence": "Second payment",
+      "balancePence": "Balance",
+      "name": "Name",
+      "shareBasisPoints": "Share of profit (%)",
+      "signingDirector": "Signing director",
+      "approvalDate": "Date approved",
+      "accountingPrinciples": "Accounting principles followed",
+      "sicCode": "Industry (SIC) code",
+      "employeeId": "Employee reference",
+      "kind": "Kind",
+      "description": "Description",
+      "valuePence": "Value",
+      "socialSecurityNumber": "Social Security number",
+      "residentialStatus": "Residential status",
+      "over25Hours": "Works over 25 hours a week",
+      "registeredOffice": "Registered office",
+      "directors": "Directors",
+      "secretary": "Secretary",
+      "beneficialOwners": "Beneficial owners and controllers",
+      "members": "Members",
+      "lastReviewedOn": "Last reviewed on"
+    },
+    "benefitKinds": {
+      "company_car": "Company car",
+      "private_medical": "Private medical cover",
+      "accommodation": "Accommodation",
+      "loan": "Loan",
+      "other": "Other"
+    }
+  },
+  "handoff": {
+    "title": "Everything for your accountant",
+    "intro": "One archive of the year: the trial balance, the full list of entries, the statements, the asset register, the unpaid lists, the GST workings, every document, and your accountant's workbook when one is loaded.",
+    "year": "Financial year",
+    "download": "Download the archive"
+  },
+  "errors": {
+    "INSUFFICIENT_CAPABILITY": "You do not have permission to do that.",
+    "INVALID_STATE": "That is not possible at this stage of the sheet.",
+    "NOT_READY": "Some things must be put right first.",
+    "IDENTIFIERS_MASKED": "Ask the business owner to prepare this sheet again, so the identifiers show in full.",
+    "NO_OBLIGATION": "This kind of sheet has no filing date to record.",
+    "INVALID_REQUEST": "Check what you entered and try again.",
+    "KIND_NOT_BUILT": "This sheet is not available yet.",
+    "default": "That could not be done. Try again in a moment."
+  }
+}

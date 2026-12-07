@@ -9,7 +9,6 @@ import { authorizeFiling } from "./pack";
 import { FILING_ERROR_CODES, FilingError } from "./types";
 
 const PREFIX = "filing:";
-const KEY = /^[a-z][a-z0-9_]{0,60}$/;
 
 /**
  * What a pack needs from the owner and the books do not hold (a signing director, an industry code, benefits in kind) is
