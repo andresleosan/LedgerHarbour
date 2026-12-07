@@ -242,8 +242,6 @@ const NON_ID_PARAMS = new Set(["figureKey", "report", "key"]);
 const NON_ID_KEYS = new Set(["figureKey", "report", "key"]);
 const GHOST = () => randomUUID();
 
-interface Actor { identity: AuthIdentity | null; seeded: Seeded; businessId: string }
-
 function requestOf(c: Case, seeded: Seeded): Req {
   const make = REQUESTS[c.key];
   const ctx: Ctx = { ids: seeded.ids, drill: seeded.drill, businessName: seeded.businessName, label: seeded.label };

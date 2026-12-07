@@ -1,4 +1,3 @@
-/// <reference types="vite/client" />
 /**
  * The acceptance harness (Task 12). It drives the REAL route handlers of `src/app/api` against either persistence mode:
  * the in-memory context or a PostgreSQL context on PGlite. It does not swap the ledger, the registry or the close checks.
@@ -44,7 +43,11 @@ class MemoryStorage implements StorageAdapter {
 
 // ---------------------------------------------------------------- the route table, generated from the files
 
-const LOADERS = import.meta.glob("../../src/app/api/**/route.ts") as Record<string, () => Promise<Record<string, unknown>>>;
+declare global {
+  interface ImportMeta { glob(pattern: string): Record<string, () => Promise<Record<string, unknown>>> }
+}
+
+const LOADERS = import.meta.glob("../../src/app/api/**/route.ts");
 const PREFIX = "../../src/app/api/";
 export type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
 export const METHODS: HttpMethod[] = ["GET", "POST", "PUT", "PATCH", "DELETE"];
