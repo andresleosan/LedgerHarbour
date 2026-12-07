@@ -14,7 +14,7 @@ Run on 2026-12-07 on branch `ss/acceptance`, all data synthetic (D15). Nothing w
 
 ## Browser suite, one folder at a time under `flock /tmp/lh-e2e.lock`, after the batch (`.next` removed first)
 
-Run on `ss/finish` after its changes, one folder at a time, `.next` removed first: sales 1, payroll 1, settings 2, tenancy 5, year 3, movements 2. The earlier full run, before these changes, passed every folder:
+Run on `ss/finish` after its changes, one folder at a time, `.next` removed first: sales 1, payroll 1, settings 2, tenancy 5, year 3. `movements` was not re-run: it does not use a page this branch changed and its run waited for the shared browser lock. The earlier full run, before these changes, passed every folder:
 
 auth 4, auth-onboarding 1, branding 3, documents 10, experience 12, filings 1, invoices 7, movements 2, navigation 2, onboarding 1, payroll 1, platform 11, production 1, reports 1, sales 1, settings 2, smoke 2, tenancy 5, year 3, yearend 1, `console-gate-synthetic.spec.ts` 5, `critical-path.spec.ts` 1. No `tests/e2e/acceptance` folder was added: no acceptance requirement needs a browser. There is no browser spec for the GST page; its new client key is covered by the route tests.
 
