@@ -17,7 +17,7 @@ const firstCompile = { timeout: 90_000 };
 // The eight pages of group C: path after /business/{id}, and the h1 of each language.
 const PAGES: Array<{ key: string; path: (ids: Ids) => string; en: string; es: string; populatedOnly?: boolean }> = [
   { key: "movements", path: () => "/movements", en: "Movements", es: "Movimientos" },
-  { key: "import", path: () => "/movements/import", en: "Import a bank statement", es: "Importar un extracto bancario" },
+  { key: "import", path: () => "/movements/import", en: "Import bank statement", es: "Importar extracto bancario" },
   { key: "bank", path: () => "/bank", en: "Bank and cash", es: "Banco y efectivo" },
   { key: "upload", path: () => "/upload", en: "Upload a paper", es: "Cargar un documento" },
   { key: "documents", path: () => "/documents", en: "Documents", es: "Documentos" },
