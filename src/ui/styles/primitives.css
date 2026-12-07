@@ -111,6 +111,8 @@ body:has(dialog[open]) { overflow: hidden; }
   .lh-table, .lh-table tbody, .lh-table tfoot, .lh-table tr, .lh-table td, .lh-table caption { display: block; width: 100%; }
   .lh-table thead { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
   .lh-table caption { padding: 0 0 var(--lh-space-3); }
+  /* A hidden caption stays one pixel: the block rule above is more specific than .sr-only and would stretch it past the page. */
+  .lh-table caption.sr-only { width: 1px; padding: 0; }
   .lh-table tbody { display: grid; gap: var(--lh-space-3); }
   .lh-table tbody tr { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
   .lh-table td { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--lh-space-3); align-items: baseline; padding: 0; border: 0; text-align: end; }
