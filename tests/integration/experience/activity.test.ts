@@ -55,7 +55,7 @@ function describeActivity(mode: "memory" | "postgres") {
     }
 
     it("lists posting, approval, lock, unlock, rule, profile and export events with actor, time and a sentence, never the stored type", async () => {
-      const { tenancy, owner, ownerId, businessId } = await world();
+      const { tenancy, ownerId, businessId } = await world();
       const types = ["sales_invoice_issued", "invoice_approved", "period_locked", "period_unlocked", "rule_register_changed", "profile_changed", "report_exported", "member_invited"];
       for (const type of types) await tenancy.appendAuditEvent({ businessId, actorId: ownerId, type, entityId: `entity-${type}` });
       const entries = await loadActivity(businessId, ownerId, tenancy, "en");
