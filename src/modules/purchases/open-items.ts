@@ -124,7 +124,10 @@ const CONFIRMED_ACTION = "unpaid_suppliers_confirmed";
 
 /** The owner confirms that the unpaid supplier invoices up to the end of the range are the full list. */
 export async function confirmUnpaidSuppliers(tenancy: OnboardingRepository, businessId: BusinessId, range: { from: string; to: string }, actorId: Parameters<OnboardingRepository["appendAuditEvent"]>[0]["actorId"]): Promise<void> {
-  await tenancy.appendAuditEvent({ businessId, actorId, type: CONFIRMED_ACTION, entityId: `${range.from}..${range.to}`, metadata: range });
+  const entityId = `${range.from}..${range.to}`;
+  // Confirming again changes nothing: one event per range.
+  if ((await tenancy.listAuditEvents(businessId)).some((event) => event.type === CONFIRMED_ACTION && event.entityId === entityId)) return;
+  await tenancy.appendAuditEvent({ businessId, actorId, type: CONFIRMED_ACTION, entityId, metadata: range });
 }
 
 /** Done when no approved invoice is unpaid at the end of the range, or when the owner confirmed the list for this range. */

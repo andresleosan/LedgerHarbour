@@ -3,6 +3,7 @@ import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/busines
 import type { Capability } from "../permissions/capabilities";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { assetRegister, createAsset, disposeAsset, postDepreciation, type NewAsset } from "./assets";
+import { confirmUnpaidSuppliers } from "../purchases/open-items";
 import { approveYear, openingPositionFor, reopenYear, yearSnapshot } from "./close";
 import { confirmAssetsReviewed } from "./close-checks";
 import type { YearEndDeps } from "./deps";
@@ -51,7 +52,13 @@ export function createYearEndService(deps: YearEndDeps) {
     postDepreciation: edit((businessId, _actorId, yearId: string) => postDepreciation(deps, businessId, yearId)),
     runCapitalAllowances: edit((businessId, _actorId, yearId: string) => runCapitalAllowances(deps, businessId, yearId)),
     confirmAssetsReviewed: edit((businessId, actorId, yearId: string, note?: string) => confirmAssetsReviewed(deps, businessId, yearId, actorId, note)),
-    confirmUnpaidLists: edit((businessId, actorId, yearId: string, note?: string) => confirmUnpaidLists(deps, businessId, yearId, actorId, note)),
+    // The owner's one confirmation of what is owed and owed to them also closes the purchases check of the same year.
+    confirmUnpaidLists: edit(async (businessId, actorId, yearId: string, note?: string) => {
+      const confirmed = await confirmUnpaidLists(deps, businessId, yearId, actorId, note);
+      const year = await deps.money.findYear(yearId, businessId);
+      if (year) await confirmUnpaidSuppliers(deps.tenancy, businessId, { from: year.startDate, to: year.endDate }, actorId);
+      return confirmed;
+    }),
     applyPrivateUse: edit((businessId, actorId, yearId: string, input: Parameters<typeof applyPrivateUse>[3]) => applyPrivateUse(deps, businessId, yearId, input, actorId)),
     setCoverage: edit((businessId, actorId, yearId: string, input: Parameters<typeof setCoverage>[3]) => setCoverage(deps, businessId, yearId, input, actorId)),
     confirmApportionment: edit((businessId, actorId, yearId: string, key: string) => confirmApportionment(deps, businessId, yearId, key, actorId)),
