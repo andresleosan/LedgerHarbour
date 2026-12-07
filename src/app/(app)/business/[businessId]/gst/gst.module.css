@@ -4,6 +4,7 @@
 .card h2 { margin: 0; font-size: var(--lh-text-lg); }
 .card h3 { margin: 0; font-size: var(--lh-text-md); }
 .card p { margin: 0; }
+.card :global(.lh-table caption.sr-only) { width: 1px; }
 .muted { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 
 .explain a { display: inline-flex; align-items: center; min-height: var(--lh-target); min-width: var(--lh-target); margin-left: 0; }
