@@ -1,26 +1,35 @@
 "use client";
 
-import Link from "next/link";
-import { use, useEffect, useRef, useState, type FormEvent } from "react";
+import { use, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
-import { formatPence, parsePounds } from "@/modules/accounting/money";
+import { parsePounds } from "@/modules/accounting/money";
+import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
+import { humanLabel } from "@/ui/labels/human-label";
+import {
+  AmountInput, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader,
+  SegmentedChoice, Select, Textarea, TextInput, focusFirstInvalid, useConfirm, useToast,
+} from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import { kindProblem, lastFullMonth } from "./periods";
 import styles from "./ledger.module.css";
 
 type AccountType = "income" | "cost_of_sales" | "expense" | "asset" | "liability" | "equity";
 type Category = { key: string; name: string; type: AccountType; isActive: boolean; sortOrder: number };
 type BalanceRow = { account: { key: string; name: string; type: AccountType }; openingPence: number; movementPence: number; closingPence: number };
 type Balances = { rows: BalanceRow[]; unmappedHeadings: Array<{ id: string; name: string; group: string }> };
-type Message = { kind: "ok" | "error"; text: string } | null;
+type FinancialYear = { id: string; startDate: string; endDate: string; status: string };
+type MoneyAccount = { id: string; name: string };
+type Errors = Record<string, string | undefined>;
+type LockKind = "month" | "gst_period" | "year";
 type Copy = typeof messages.en.ledger;
 
 const TYPES: AccountType[] = ["income", "cost_of_sales", "expense", "asset", "liability", "equity"];
 // Earnings read as positive numbers, so the sides that hold them are shown the other way round.
 const NEGATED: ReadonlySet<AccountType> = new Set(["income", "liability", "equity"]);
 
-const fill = (text: string, values: Record<string, string>) => text.replace(/\{(\w+)\}/g, (match, key: string) => key in values ? values[key] : match);
+const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);
 const isoDay = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const thisYear = () => ({ from: `${new Date().getFullYear()}-01-01`, to: `${new Date().getFullYear()}-12-31` });
 
@@ -41,23 +50,19 @@ function errorText(status: number, code: string | undefined, copy: Copy["errors"
   }
 }
 
-/** Pounds typed by the person ("45.50" or "45,50") to whole pence, or null when it is not a positive amount. */
+/** The amount typed (the box already holds digits and one point) to whole pence, or null when it is not above zero. */
 function toPence(text: string): number | null {
   try {
-    const pence = parsePounds(text.trim().replace(/^(\d+),(\d{1,2})$/, "$1.$2"));
+    const pence = parsePounds(text.trim());
     return pence > 0 && Number.isSafeInteger(pence) ? pence : null;
   } catch {
     return null;
   }
 }
 
-function MessageLine({ message }: { message: Message }) {
-  return (
-    <>
-      <p className="page-feedback" role="status" aria-live="polite">{message?.kind === "ok" ? message.text : ""}</p>
-      {message?.kind === "error" && <p className="page-error" role="alert">{message.text}</p>}
-    </>
-  );
+/** Moves focus to the first field a failed check marked, once React has drawn the errors. */
+function focusAfterRender(form: HTMLFormElement) {
+  window.setTimeout(() => focusFirstInvalid(form), 0);
 }
 
 function CategoryOptions({ categories, groups }: { categories: Category[]; groups: Copy["groups"] }) {
@@ -71,293 +76,457 @@ function CategoryOptions({ categories, groups }: { categories: Category[]; group
   );
 }
 
+/** A closed form that opens itself when it holds an error, so a message is never hidden. */
+function Disclosure({ title, forceOpen, children }: { title: string; forceOpen: boolean; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => { if (forceOpen) setOpen(true); }, [forceOpen]);
+  return (
+    <details className="lh-disclosure" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>{title}</summary>
+      {children}
+    </details>
+  );
+}
+
 export default function LedgerPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = use(params);
   const { locale, hrefFor } = useUrlLocale();
   const copy = messages[locale].ledger;
   const books = copy.books;
   const api = `/api/businesses/${businessId}/ledger`;
+  const toast = useToast();
+  const confirm = useConfirm();
 
+  const [today] = useState(() => isoDay(new Date()));
+  const [lastMonth] = useState(() => lastFullMonth(today));
+
+  const [years, setYears] = useState<FinancialYear[]>([]);
+  const [yearId, setYearId] = useState("");
+  const [moneyAccounts, setMoneyAccounts] = useState<MoneyAccount[]>([]);
   const [range, setRange] = useState(thisYear);
+  const [rangeErrors, setRangeErrors] = useState<Errors>({});
+  const [shown, setShown] = useState<{ from: string; to: string } | null>(null);
   const [balances, setBalances] = useState<Balances | null>(null);
   const [balancesState, setBalancesState] = useState<"loading" | "ready" | "error">("loading");
-  const [balancesMessage, setBalancesMessage] = useState<Message>(null);
+  const [balancesError, setBalancesError] = useState("");
   const [categories, setCategories] = useState<Category[]>([]);
   const [categoriesError, setCategoriesError] = useState<string | null>(null);
   const latest = useRef(0);
 
-  const [move, setMove] = useState({ from: "", to: "", amount: "", date: isoDay(new Date()), explanation: "" });
-  const [moveMessage, setMoveMessage] = useState<Message>(null);
-  const [offBank, setOffBank] = useState({ account: "", direction: "cost" as "cost" | "income", amount: "", date: isoDay(new Date()), explanation: "" });
-  const [offBankMessage, setOffBankMessage] = useState<Message>(null);
-  const [lock, setLock] = useState({ ...thisYear(), kind: "month" as "month" | "gst_period" | "year", reason: "" });
-  const [lockMessage, setLockMessage] = useState<Message>(null);
-  const [unlock, setUnlock] = useState({ ...thisYear(), reason: "" });
-  const [unlockMessage, setUnlockMessage] = useState<Message>(null);
+  const [move, setMove] = useState({ from: "", to: "", amount: "", date: today, explanation: "" });
+  const [moveErrors, setMoveErrors] = useState<Errors>({});
+  const [offBank, setOffBank] = useState({ account: "", direction: "cost" as "cost" | "income", amount: "", date: today, explanation: "" });
+  const [offBankErrors, setOffBankErrors] = useState<Errors>({});
+  const [lock, setLock] = useState({ ...lastMonth, kind: "month" as LockKind, reason: "" });
+  const [lockErrors, setLockErrors] = useState<Errors>({});
+  const [unlock, setUnlock] = useState({ ...lastMonth, reason: "" });
+  const [unlockErrors, setUnlockErrors] = useState<Errors>({});
   const [busy, setBusy] = useState<string | null>(null);
 
-  const loadBalances = async (from: string, to: string) => {
+  const loadBalances = useCallback(async (from: string, to: string) => {
     const ticket = ++latest.current;
     setBalancesState("loading");
-    setBalancesMessage(null);
     try {
       const response = await fetch(`${api}/trial-balance?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`);
       const payload = await response.json() as Balances & { error?: { code?: string } };
       if (ticket !== latest.current) return;
-      if (!response.ok) { setBalancesState("error"); setBalancesMessage({ kind: "error", text: errorText(response.status, payload.error?.code, copy.errors) }); return; }
+      if (!response.ok) {
+        setBalances(null);
+        setBalancesError(errorText(response.status, payload.error?.code, copy.errors));
+        setBalancesState("error");
+        return;
+      }
       setBalances({ rows: payload.rows ?? [], unmappedHeadings: payload.unmappedHeadings ?? [] });
+      setShown({ from, to });
       setBalancesState("ready");
-      setBalancesMessage({ kind: "ok", text: books.balances.loaded });
     } catch {
       if (ticket !== latest.current) return;
+      setBalances(null);
+      setBalancesError(books.balances.loadError);
       setBalancesState("error");
-      setBalancesMessage({ kind: "error", text: books.balances.loadError });
     }
-  };
+  }, [api]);
+
+  const loadCategories = useCallback(async () => {
+    try {
+      const response = await fetch(`${api}/accounts`);
+      const payload = await response.json() as { accounts?: Category[]; error?: { code?: string } };
+      if (!response.ok || !payload.accounts) { setCategoriesError(errorText(response.status, payload.error?.code, copy.errors)); return; }
+      setCategories(payload.accounts.filter((account) => account.isActive && !account.key.startsWith("bank:")).sort((a, b) => a.sortOrder - b.sortOrder));
+      setCategoriesError(null);
+    } catch {
+      setCategoriesError(copy.errors.generic);
+    }
+  }, [api]);
 
   useEffect(() => {
-    void loadBalances(range.from, range.to);
+    void loadCategories();
     void (async () => {
-      try {
-        const response = await fetch(`${api}/accounts`);
-        const payload = await response.json() as { accounts?: Category[]; error?: { code?: string } };
-        if (!response.ok || !payload.accounts) { setCategoriesError(errorText(response.status, payload.error?.code, copy.errors)); return; }
-        setCategories(payload.accounts.filter((account) => account.isActive && !account.key.startsWith("bank:")).sort((a, b) => a.sortOrder - b.sortOrder));
-        setCategoriesError(null);
-      } catch {
-        setCategoriesError(copy.errors.generic);
-      }
+      // The year and the bank and cash names only improve the page: when either call fails it still works.
+      const [yearsList, accountsList] = await Promise.all([
+        fetch(`/api/businesses/${businessId}/financial-years`).then((response) => response.ok ? response.json() as Promise<FinancialYear[]> : []).catch(() => []),
+        fetch(`/api/businesses/${businessId}/money-accounts`).then((response) => response.ok ? response.json() as Promise<MoneyAccount[]> : []).catch(() => []),
+      ]);
+      const sorted = (Array.isArray(yearsList) ? [...yearsList] : []).sort((a, b) => (a.status === "open" ? 0 : 1) - (b.status === "open" ? 0 : 1) || b.startDate.localeCompare(a.startDate));
+      const first = sorted[0];
+      const initial = first ? { from: first.startDate, to: first.endDate } : thisYear();
+      setYears(sorted);
+      setYearId(first?.id ?? "");
+      setMoneyAccounts(Array.isArray(accountsList) ? accountsList : []);
+      setRange(initial);
+      void loadBalances(initial.from, initial.to);
     })();
-  }, [businessId]);
+  }, [businessId, loadBalances, loadCategories]);
 
-  const pounds = (pence: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "GBP", currencyDisplay: "narrowSymbol" }).format(formatPence(pence) as `${number}`);
-  const shown = (pence: number, type: AccountType) => pounds(NEGATED.has(type) && pence !== 0 ? -pence : pence);
-  const day = (iso: string) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${iso}T00:00:00Z`));
+  const shownAmount = (pence: number, type: AccountType) => formatMoney(NEGATED.has(type) && pence !== 0 ? -pence : pence);
+  const categoryName = (row: BalanceRow) => row.account.key.startsWith("bank:") || row.account.name === row.account.key
+    ? humanLabel("accountKey", row.account.key, locale, { accounts: moneyAccounts })
+    : row.account.name;
+  const yearDates = () => {
+    const year = years.find((candidate) => candidate.id === yearId) ?? years[0];
+    return year ? { from: year.startDate, to: year.endDate } : thisYear();
+  };
 
-  const send = async (name: string, path: string, body: unknown, setMessage: (message: Message) => void, success: string, forbidden?: string): Promise<boolean> => {
+  const send = async (name: string, path: string, body: unknown, setErrors: (errors: Errors) => void, success: string, forbidden?: string): Promise<boolean> => {
     setBusy(name);
-    setMessage(null);
+    setErrors({});
     try {
       const response = await fetch(`${api}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (!response.ok) {
         const payload = await response.json().catch(() => ({})) as { error?: { code?: string } };
-        setMessage({ kind: "error", text: forbidden && response.status === 403 && payload.error?.code === "INSUFFICIENT_CAPABILITY" ? forbidden : errorText(response.status, payload.error?.code, copy.errors) });
+        setErrors({ server: forbidden && response.status === 403 && payload.error?.code === "INSUFFICIENT_CAPABILITY" ? forbidden : errorText(response.status, payload.error?.code, copy.errors) });
         return false;
       }
-      setMessage({ kind: "ok", text: success });
+      toast.show({ message: success });
       return true;
     } catch {
-      setMessage({ kind: "error", text: copy.errors.generic });
+      setErrors({ server: copy.errors.generic });
       return false;
     } finally {
       setBusy(null);
     }
   };
 
-  const submitRange = (event: FormEvent) => {
+  const editRange = (patch: Partial<typeof range>) => {
+    setRange({ ...range, ...patch });
+    setYearId("");
+    setRangeErrors({});
+  };
+
+  const chooseYear = (id: string) => {
+    setYearId(id);
+    setRangeErrors({});
+    const year = years.find((candidate) => candidate.id === id);
+    if (!year) return;
+    setRange({ from: year.startDate, to: year.endDate });
+    void loadBalances(year.startDate, year.endDate);
+  };
+
+  const submitRange = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!range.from || !range.to || range.from > range.to) { setBalancesMessage({ kind: "error", text: books.dates.invalidRange }); return; }
+    if (busy) return;
+    if (!range.from || !range.to || range.from > range.to) {
+      setRangeErrors({ to: books.dates.invalidRange });
+      focusAfterRender(event.currentTarget);
+      return;
+    }
     void loadBalances(range.from, range.to);
   };
 
-  const checkCommon = (values: { amount: string; date: string; explanation: string }, setMessage: (message: Message) => void): number | null => {
+  const checkCommon = (values: { amount: string; date: string; explanation: string }, errors: Errors): number | null => {
     const pence = toPence(values.amount);
-    const problem = pence === null ? books.common.amountInvalid : !values.date ? books.common.dateInvalid : !values.explanation.trim() ? books.common.explanationRequired : null;
-    if (problem) { setMessage({ kind: "error", text: problem }); return null; }
+    if (pence === null) errors.amount = books.common.amountInvalid;
+    if (!values.date) errors.date = books.common.dateInvalid;
+    if (!values.explanation.trim()) errors.explanation = books.common.explanationRequired;
     return pence;
   };
 
-  const submitMove = async (event: FormEvent) => {
+  const submitMove = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!move.from || !move.to) { setMoveMessage({ kind: "error", text: books.common.choose }); return; }
-    if (move.from === move.to) { setMoveMessage({ kind: "error", text: books.move.sameCategory }); return; }
-    const amountPence = checkCommon(move, setMoveMessage);
-    if (amountPence === null) return;
-    if (await send("move", "adjustments", { kind: "move", date: move.date, fromAccount: move.from, toAccount: move.to, amountPence, explanation: move.explanation.trim() }, setMoveMessage, books.move.success)) {
+    if (busy) return;
+    const form = event.currentTarget;
+    const errors: Errors = {};
+    if (!move.from) errors.from = books.common.choose;
+    if (!move.to) errors.to = books.common.choose;
+    else if (move.from === move.to) errors.to = books.move.sameCategory;
+    const amountPence = checkCommon(move, errors);
+    if (Object.values(errors).some(Boolean) || amountPence === null) { setMoveErrors(errors); focusAfterRender(form); return; }
+    if (await send("move", "adjustments", { kind: "move", date: move.date, fromAccount: move.from, toAccount: move.to, amountPence, explanation: move.explanation.trim() }, setMoveErrors, books.move.success)) {
       setMove({ ...move, amount: "", explanation: "" });
       void loadBalances(range.from, range.to);
     }
   };
 
-  const submitOffBank = async (event: FormEvent) => {
+  const submitOffBank = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!offBank.account) { setOffBankMessage({ kind: "error", text: books.common.choose }); return; }
-    const amountPence = checkCommon(offBank, setOffBankMessage);
-    if (amountPence === null) return;
-    if (await send("offBank", "adjustments", { kind: "off_bank", date: offBank.date, account: offBank.account, direction: offBank.direction, amountPence, explanation: offBank.explanation.trim() }, setOffBankMessage, books.offBank.success)) {
+    if (busy) return;
+    const form = event.currentTarget;
+    const errors: Errors = {};
+    if (!offBank.account) errors.account = books.common.choose;
+    const amountPence = checkCommon(offBank, errors);
+    if (Object.values(errors).some(Boolean) || amountPence === null) { setOffBankErrors(errors); focusAfterRender(form); return; }
+    if (await send("offBank", "adjustments", { kind: "off_bank", date: offBank.date, account: offBank.account, direction: offBank.direction, amountPence, explanation: offBank.explanation.trim() }, setOffBankErrors, books.offBank.success)) {
       setOffBank({ ...offBank, amount: "", explanation: "" });
       void loadBalances(range.from, range.to);
     }
   };
 
-  const checkPeriod = (values: { from: string; to: string; reason: string }, setMessage: (message: Message) => void): boolean => {
-    const problem = !values.from || !values.to || values.from > values.to ? books.dates.invalidRange : !values.reason.trim() ? books.lock.reasonRequired : null;
-    if (problem) setMessage({ kind: "error", text: problem });
-    return problem === null;
+  const checkPeriod = (values: { from: string; to: string; reason: string }, errors: Errors) => {
+    if (!values.from) errors.from = books.common.dateInvalid;
+    if (!values.to) errors.to = books.common.dateInvalid;
+    else if (values.from && values.from > values.to) errors.to = books.dates.invalidRange;
+    if (!values.reason.trim()) errors.reason = books.lock.reasonRequired;
   };
 
-  const submitLock = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!checkPeriod(lock, setLockMessage)) return;
-    if (await send("lock", "locks", { from: lock.from, to: lock.to, kind: lock.kind, reason: lock.reason.trim() }, setLockMessage, books.lock.success)) setLock({ ...lock, reason: "" });
+  const chooseKind = (kind: LockKind) => {
+    const dates = kind === "year" ? yearDates() : kind === "month" ? lastMonth : { from: lock.from, to: lock.to };
+    setLock({ ...lock, ...dates, kind });
+    setLockErrors({});
   };
 
-  const submitUnlock = async (event: FormEvent) => {
+  const submitLock = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!checkPeriod(unlock, setUnlockMessage)) return;
-    if (!window.confirm(books.unlock.confirm)) return;
-    if (await send("unlock", "locks/unlock", { from: unlock.from, to: unlock.to, reason: unlock.reason.trim() }, setUnlockMessage, books.unlock.success, books.unlock.forbidden)) setUnlock({ ...unlock, reason: "" });
+    if (busy) return;
+    const form = event.currentTarget;
+    const errors: Errors = {};
+    checkPeriod(lock, errors);
+    if (!errors.from && !errors.to) {
+      const problem = kindProblem(lock.kind, lock.from, lock.to);
+      if (problem) errors.kind = books.lock[problem];
+    }
+    if (Object.values(errors).some(Boolean)) { setLockErrors(errors); focusAfterRender(form); return; }
+    setLockErrors({});
+    const agreed = await confirm({
+      title: fill(books.lock.confirmTitle, { from: formatDate(lock.from, locale), to: formatDate(lock.to, locale) }),
+      body: books.lock.confirmBody,
+      confirmLabel: books.lock.submit,
+      cancelLabel: books.lock.cancel,
+      tone: "default",
+    });
+    if (!agreed) return;
+    if (await send("lock", "locks", { from: lock.from, to: lock.to, kind: lock.kind, reason: lock.reason.trim() }, setLockErrors, books.lock.success)) setLock({ ...lock, reason: "" });
+  };
+
+  const submitUnlock = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+    const form = event.currentTarget;
+    const errors: Errors = {};
+    checkPeriod(unlock, errors);
+    if (Object.values(errors).some(Boolean)) { setUnlockErrors(errors); focusAfterRender(form); return; }
+    setUnlockErrors({});
+    const agreed = await confirm({
+      title: fill(books.unlock.confirmTitle, { from: formatDate(unlock.from, locale), to: formatDate(unlock.to, locale) }),
+      body: books.unlock.confirm,
+      confirmLabel: books.unlock.submit,
+      cancelLabel: books.lock.cancel,
+      tone: "default",
+    });
+    if (!agreed) return;
+    if (await send("unlock", "locks/unlock", { from: unlock.from, to: unlock.to, reason: unlock.reason.trim() }, setUnlockErrors, books.unlock.success, books.unlock.forbidden)) setUnlock({ ...unlock, reason: "" });
   };
 
   const groupsWithRows = TYPES.map((type) => ({ type, rows: (balances?.rows ?? []).filter((row) => row.account.type === type && (row.openingPence !== 0 || row.movementPence !== 0 || row.closingPence !== 0)) })).filter((group) => group.rows.length > 0);
   const unmapped = balances?.unmappedHeadings ?? [];
-  const working = busy !== null;
+  const needsSorting = (row: BalanceRow) => row.account.key === "suspense" && row.closingPence !== 0;
 
-  const categorySelect = (id: string, value: string, onChange: (value: string) => void) => (
-    <select className="page-input" id={id} value={value} onChange={(event) => onChange(event.target.value)} disabled={working}>
+  const categorySelect = (value: string, onChange: (value: string) => void) => (control: { id: string; "aria-describedby"?: string; "aria-invalid"?: true }) => (
+    <Select {...control} value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">{books.common.choose}</option>
       <CategoryOptions categories={categories} groups={copy.groups} />
-    </select>
+    </Select>
   );
 
-  const commonFields = (prefix: string, values: { amount: string; date: string; explanation: string }, set: (patch: Partial<{ amount: string; date: string; explanation: string }>) => void) => (
+  const commonFields = (values: { amount: string; date: string; explanation: string }, errors: Errors, set: (patch: Partial<{ amount: string; date: string; explanation: string }>) => void, clear: (key: string) => void) => (
     <>
-      <div className="money-dates">
-        <div className="money-field">
-          <label htmlFor={`${prefix}-amount`}>{books.common.amount}</label>
-          <input className="page-input" id={`${prefix}-amount`} inputMode="decimal" autoComplete="off" value={values.amount} aria-describedby={`${prefix}-amount-hint`} onChange={(event) => set({ amount: event.target.value })} disabled={working} />
-          <span className="money-hint" id={`${prefix}-amount-hint`}>{books.common.amountHint}</span>
-        </div>
-        <div className="money-field">
-          <label htmlFor={`${prefix}-date`}>{books.common.date}</label>
-          <input className="page-input" id={`${prefix}-date`} type="date" value={values.date} onChange={(event) => set({ date: event.target.value })} disabled={working} />
-        </div>
+      <div className={styles.fields}>
+        <Field label={books.common.amount} hint={books.common.amountHint} error={errors.amount}>
+          {(control) => <AmountInput {...control} value={values.amount} onValueChange={(amount) => { set({ amount }); clear("amount"); }} />}
+        </Field>
+        <Field label={books.common.date} error={errors.date}>
+          {(control) => <TextInput {...control} type="date" value={values.date} onChange={(event) => { set({ date: event.target.value }); clear("date"); }} />}
+        </Field>
       </div>
-      <div className="money-field">
-        <label htmlFor={`${prefix}-explanation`}>{books.common.explanation}</label>
-        <textarea className="page-textarea" id={`${prefix}-explanation`} rows={3} value={values.explanation} aria-describedby={`${prefix}-explanation-hint`} onChange={(event) => set({ explanation: event.target.value })} disabled={working} />
-        <span className="money-hint" id={`${prefix}-explanation-hint`}>{books.common.explanationHint}</span>
-      </div>
+      <Field label={books.common.explanation} hint={books.common.explanationHint} error={errors.explanation}>
+        {(control) => <Textarea {...control} rows={3} value={values.explanation} onChange={(event) => { set({ explanation: event.target.value }); clear("explanation"); }} />}
+      </Field>
     </>
   );
 
-  return (
-    <main className="operational-page settings-page">
-      <div className="page-shell settings-shell money-shell">
-        <Link className="page-back" href={hrefFor(`/business/${businessId}/invoices`)}>{books.brand} / {books.title}</Link>
+  const unlinked = unmapped.length;
+  const fixOpen = (errors: Errors) => Object.values(errors).some(Boolean);
 
-        <section className="page-card" aria-labelledby="books-title">
-          <p className="page-eyebrow">{books.eyebrow}</p>
-          <h1 className="page-title" id="books-title">{books.title}</h1>
-          <p className="page-description">{books.description}</p>
-          {unmapped.length > 0 && (
-            <div className={styles.notice} role="region" aria-labelledby="unmapped-title">
-              <h2 id="unmapped-title">{books.unmapped.title}</h2>
-              <ul>{unmapped.map((heading) => <li key={heading.id}>{heading.name}</li>)}</ul>
-              <p>{books.unmapped.hint}</p>
-              <Link className="money-link" href={hrefFor(`/business/${businessId}/settings/chart`)}>{books.unmapped.link}</Link>
+  return (
+    <div className={styles.page}>
+      <PageHeader title={books.title} description={books.description} />
+
+      {unlinked > 0 && (
+        <Notice
+          tone="warning"
+          title={fill(books.unmapped.title, { count: unlinked })}
+          action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/chart`)}>{books.unmapped.link}</ButtonLink>}
+        >
+          <div className={styles.stack}>
+            <p>{books.unmapped.hint}</p>
+            <details className="lh-disclosure">
+              <summary>{fill(books.unmapped.show, { count: unlinked })}</summary>
+              <ul className={styles.headings}>{unmapped.map((heading) => <li key={heading.id}>{heading.name}</li>)}</ul>
+            </details>
+          </div>
+        </Notice>
+      )}
+
+      <section className="lh-card" id="balances" aria-labelledby="balances-title">
+        <div className={styles.stack}>
+          <h2 id="balances-title">{books.balances.title}</h2>
+          <form onSubmit={submitRange} noValidate>
+            <div className={`${styles.fields} ${styles.rangeFields}`}>
+              {years.length > 0 && (
+                <Field label={books.dates.year}>
+                  {(control) => (
+                    <Select {...control} value={yearId} onChange={(event) => chooseYear(event.target.value)}>
+                      {years.map((year) => <option key={year.id} value={year.id}>{formatDateRange(year.startDate, year.endDate, locale)}</option>)}
+                      <option value="">{books.dates.other}</option>
+                    </Select>
+                  )}
+                </Field>
+              )}
+              <Field label={books.dates.from} error={rangeErrors.from}>
+                {(control) => <TextInput {...control} type="date" value={range.from} onChange={(event) => editRange({ from: event.target.value })} />}
+              </Field>
+              <Field label={books.dates.to} error={rangeErrors.to}>
+                {(control) => <TextInput {...control} type="date" value={range.to} onChange={(event) => editRange({ to: event.target.value })} />}
+              </Field>
+              <Button type="submit" variant="secondary" busy={balancesState === "loading"}>{books.dates.show}</Button>
+            </div>
+          </form>
+
+          {shown && balancesState === "ready" && <p className="lh-field-hint">{fill(books.balances.range, { from: formatDate(shown.from, locale), to: formatDate(shown.to, locale) })}</p>}
+          {balancesState === "ready" && <p className="sr-only" role="status">{books.balances.loaded}</p>}
+
+          {balancesState === "loading" && !balances && <LoadingState label={books.balances.loading} />}
+          {balancesState === "error" && (
+            <ErrorState title={books.balances.loadErrorTitle} body={balancesError} retry={{ label: books.fix.retry, onClick: () => void loadBalances(range.from, range.to) }} />
+          )}
+          {balances && (
+            <div className={`${styles.groups} ${balancesState === "loading" ? styles.busy : ""}`} aria-busy={balancesState === "loading" ? true : undefined}>
+              {balancesState === "loading" && <LoadingState label={books.balances.loading} rows={0} />}
+              {groupsWithRows.length === 0 && balancesState !== "loading" && <EmptyState title={books.balances.emptyTitle} body={books.balances.empty} />}
+              {groupsWithRows.map(({ type, rows }) => (
+                <DataTable<BalanceRow>
+                  key={type}
+                  caption={copy.groups[type]}
+                  rows={rows}
+                  rowKey={(row) => row.account.key}
+                  empty={null}
+                  actionsHeader={books.balances.sort}
+                  columns={[
+                    { key: "category", header: books.balances.category, primary: true, cell: categoryName },
+                    { key: "start", header: books.balances.start, align: "end", cell: (row) => shownAmount(row.openingPence, type) },
+                    { key: "moved", header: books.balances.moved, align: "end", cell: (row) => shownAmount(row.movementPence, type) },
+                    { key: "end", header: books.balances.end, align: "end", cell: (row) => <span className={styles.end}>{shownAmount(row.closingPence, type)}</span> },
+                  ]}
+                  actions={rows.some(needsSorting) ? (row) => needsSorting(row) ? <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/movements/import`)}>{books.balances.sort}</ButtonLink> : null : undefined}
+                />
+              ))}
             </div>
           )}
-        </section>
+        </div>
+      </section>
 
-        <section className="page-card" aria-labelledby="balances-title">
-          <h2 id="balances-title">{books.balances.title}</h2>
-          <form className="money-form" onSubmit={submitRange} noValidate>
-            <fieldset className="money-field">
-              <legend className="sr-only">{books.dates.legend}</legend>
-              <div className="money-dates">
-                <div className="money-field">
-                  <label htmlFor="balances-from">{books.dates.from}</label>
-                  <input className="page-input" id="balances-from" type="date" value={range.from} onChange={(event) => setRange({ ...range, from: event.target.value })} />
-                </div>
-                <div className="money-field">
-                  <label htmlFor="balances-to">{books.dates.to}</label>
-                  <input className="page-input" id="balances-to" type="date" value={range.to} onChange={(event) => setRange({ ...range, to: event.target.value })} />
-                </div>
+      <section className="lh-card" id="fix" aria-labelledby="fix-title">
+        <div className={styles.stack}>
+          <h2 id="fix-title">{books.fix.title}</h2>
+          {categoriesError && (
+            <Notice tone="error" action={<Button variant="secondary" onClick={() => { setCategoriesError(null); void loadCategories(); }}>{books.fix.retry}</Button>}>{categoriesError}</Notice>
+          )}
+
+          <Disclosure title={books.move.title} forceOpen={fixOpen(moveErrors)}>
+            <form className={styles.form} onSubmit={(event) => void submitMove(event)} noValidate>
+              <p className="lh-field-hint">{books.move.description}</p>
+              <Field label={books.move.from} error={moveErrors.from}>
+                {categorySelect(move.from, (from) => { setMove({ ...move, from }); setMoveErrors({ ...moveErrors, from: undefined }); })}
+              </Field>
+              <Field label={books.move.to} error={moveErrors.to}>
+                {categorySelect(move.to, (to) => { setMove({ ...move, to }); setMoveErrors({ ...moveErrors, to: undefined }); })}
+              </Field>
+              {commonFields(move, moveErrors, (patch) => setMove((current) => ({ ...current, ...patch })), (key) => setMoveErrors((current) => ({ ...current, [key]: undefined })))}
+              {moveErrors.server && <Notice tone="error">{moveErrors.server}</Notice>}
+              <div className="lh-actions"><Button type="submit" variant="primary" busy={busy === "move"} busyLabel={books.move.saving}>{books.move.submit}</Button></div>
+            </form>
+          </Disclosure>
+
+          <Disclosure title={books.offBank.title} forceOpen={fixOpen(offBankErrors)}>
+            <form className={styles.form} onSubmit={(event) => void submitOffBank(event)} noValidate>
+              <p className="lh-field-hint">{books.offBank.description}</p>
+              <Field label={books.offBank.category} error={offBankErrors.account}>
+                {categorySelect(offBank.account, (account) => { setOffBank({ ...offBank, account }); setOffBankErrors({ ...offBankErrors, account: undefined }); })}
+              </Field>
+              <SegmentedChoice
+                legend={books.offBank.kind}
+                name="offbank-direction"
+                value={offBank.direction}
+                options={[{ value: "cost", label: books.offBank.cost }, { value: "income", label: books.offBank.income }]}
+                onChange={(direction) => setOffBank({ ...offBank, direction: direction as "cost" | "income" })}
+              />
+              {commonFields(offBank, offBankErrors, (patch) => setOffBank((current) => ({ ...current, ...patch })), (key) => setOffBankErrors((current) => ({ ...current, [key]: undefined })))}
+              {offBankErrors.server && <Notice tone="error">{offBankErrors.server}</Notice>}
+              <div className="lh-actions"><Button type="submit" variant="primary" busy={busy === "offBank"} busyLabel={books.offBank.saving}>{books.offBank.submit}</Button></div>
+            </form>
+          </Disclosure>
+        </div>
+      </section>
+
+      <section className="lh-card" id="periods" aria-labelledby="periods-title">
+        <div className={styles.stack}>
+          <h2 id="periods-title">{books.periods.title}</h2>
+
+          <Disclosure title={books.lock.title} forceOpen={fixOpen(lockErrors)}>
+            <form className={styles.form} onSubmit={(event) => void submitLock(event)} noValidate>
+              <p className="lh-field-hint">{books.lock.description}</p>
+              <div className={styles.fields}>
+                <Field label={books.lock.from} error={lockErrors.from}>
+                  {(control) => <TextInput {...control} type="date" value={lock.from} onChange={(event) => { setLock({ ...lock, from: event.target.value }); setLockErrors({ ...lockErrors, from: undefined, kind: undefined }); }} />}
+                </Field>
+                <Field label={books.lock.to} error={lockErrors.to}>
+                  {(control) => <TextInput {...control} type="date" value={lock.to} onChange={(event) => { setLock({ ...lock, to: event.target.value }); setLockErrors({ ...lockErrors, to: undefined, kind: undefined }); }} />}
+                </Field>
               </div>
-            </fieldset>
-            <div className="page-actions"><button className="primary-button" type="submit" disabled={balancesState === "loading"}>{books.dates.show}</button></div>
-          </form>
-          <p className="page-feedback" role="status" aria-live="polite">{balancesState === "loading" ? books.balances.loading : balancesMessage?.kind === "ok" ? balancesMessage.text : ""}</p>
-          {balancesMessage?.kind === "error" && <p className="page-error" role="alert">{balancesMessage.text}</p>}
-          {balancesState === "ready" && groupsWithRows.length === 0 && <p className="page-empty">{books.balances.empty}</p>}
-          {balancesState === "ready" && groupsWithRows.map(({ type, rows }) => (
-            <div className={styles.tableWrap} key={type}>
-              <table className={styles.table}>
-                <caption>{fill(books.balances.caption, { from: day(range.from), to: day(range.to) })} — {copy.groups[type]}</caption>
-                <thead><tr><th scope="col">{books.balances.category}</th><th scope="col">{books.balances.start}</th><th scope="col">{books.balances.moved}</th><th scope="col">{books.balances.end}</th></tr></thead>
-                <tbody>{rows.map((row) => <tr key={row.account.key}><th scope="row">{row.account.name}</th><td>{shown(row.openingPence, type)}</td><td>{shown(row.movementPence, type)}</td><td>{shown(row.closingPence, type)}</td></tr>)}</tbody>
-              </table>
-            </div>
-          ))}
-        </section>
+              <Field label={books.lock.kind} error={lockErrors.kind}>
+                {(control) => (
+                  <Select {...control} value={lock.kind} onChange={(event) => chooseKind(event.target.value as LockKind)}>
+                    {(["month", "gst_period", "year"] as const).map((kind) => <option key={kind} value={kind}>{books.lock.kinds[kind]}</option>)}
+                  </Select>
+                )}
+              </Field>
+              <Field label={books.lock.reason} error={lockErrors.reason}>
+                {(control) => <TextInput {...control} value={lock.reason} onChange={(event) => { setLock({ ...lock, reason: event.target.value }); setLockErrors({ ...lockErrors, reason: undefined }); }} />}
+              </Field>
+              {lockErrors.server && <Notice tone="error">{lockErrors.server}</Notice>}
+              <div className="lh-actions"><Button type="submit" variant="primary" busy={busy === "lock"} busyLabel={books.lock.saving}>{books.lock.submit}</Button></div>
+            </form>
+          </Disclosure>
 
-        {categoriesError && <p className="page-error" role="alert">{categoriesError}</p>}
-
-        <section className="page-card" aria-labelledby="move-title">
-          <h2 id="move-title">{books.move.title}</h2>
-          <p className="money-hint">{books.move.description}</p>
-          <form className={`money-form ${styles.form}`} onSubmit={(event) => void submitMove(event)} noValidate>
-            <div className="money-field"><label htmlFor="move-from">{books.move.from}</label>{categorySelect("move-from", move.from, (value) => setMove({ ...move, from: value }))}</div>
-            <div className="money-field"><label htmlFor="move-to">{books.move.to}</label>{categorySelect("move-to", move.to, (value) => setMove({ ...move, to: value }))}</div>
-            {commonFields("move", move, (patch) => setMove({ ...move, ...patch }))}
-            <div className="page-actions"><button className="primary-button" type="submit" disabled={working}>{busy === "move" ? books.move.saving : books.move.submit}</button></div>
-            <MessageLine message={moveMessage} />
-          </form>
-        </section>
-
-        <section className="page-card" aria-labelledby="offbank-title">
-          <h2 id="offbank-title">{books.offBank.title}</h2>
-          <p className="money-hint">{books.offBank.description}</p>
-          <form className={`money-form ${styles.form}`} onSubmit={(event) => void submitOffBank(event)} noValidate>
-            <div className="money-field"><label htmlFor="offbank-account">{books.offBank.category}</label>{categorySelect("offbank-account", offBank.account, (value) => setOffBank({ ...offBank, account: value }))}</div>
-            <fieldset className="money-kind movement-kinds">
-              <legend>{books.offBank.kind}</legend>
-              <div>
-                <label><input type="radio" name="offbank-direction" value="cost" checked={offBank.direction === "cost"} onChange={() => setOffBank({ ...offBank, direction: "cost" })} disabled={working} />{books.offBank.cost}</label>
-                <label><input type="radio" name="offbank-direction" value="income" checked={offBank.direction === "income"} onChange={() => setOffBank({ ...offBank, direction: "income" })} disabled={working} />{books.offBank.income}</label>
+          <Disclosure title={books.unlock.title} forceOpen={fixOpen(unlockErrors)}>
+            <form className={styles.form} onSubmit={(event) => void submitUnlock(event)} noValidate>
+              <p className="lh-field-hint">{books.unlock.description}</p>
+              <div className={styles.fields}>
+                <Field label={books.lock.from} error={unlockErrors.from}>
+                  {(control) => <TextInput {...control} type="date" value={unlock.from} onChange={(event) => { setUnlock({ ...unlock, from: event.target.value }); setUnlockErrors({ ...unlockErrors, from: undefined }); }} />}
+                </Field>
+                <Field label={books.lock.to} error={unlockErrors.to}>
+                  {(control) => <TextInput {...control} type="date" value={unlock.to} onChange={(event) => { setUnlock({ ...unlock, to: event.target.value }); setUnlockErrors({ ...unlockErrors, to: undefined }); }} />}
+                </Field>
               </div>
-            </fieldset>
-            {commonFields("offbank", offBank, (patch) => setOffBank({ ...offBank, ...patch }))}
-            <div className="page-actions"><button className="primary-button" type="submit" disabled={working}>{busy === "offBank" ? books.offBank.saving : books.offBank.submit}</button></div>
-            <MessageLine message={offBankMessage} />
-          </form>
-        </section>
-
-        <section className="page-card" aria-labelledby="lock-title">
-          <h2 id="lock-title">{books.lock.title}</h2>
-          <p className="money-hint">{books.lock.description}</p>
-          <form className={`money-form ${styles.form}`} onSubmit={(event) => void submitLock(event)} noValidate>
-            <div className="money-dates">
-              <div className="money-field"><label htmlFor="lock-from">{books.lock.from}</label><input className="page-input" id="lock-from" type="date" value={lock.from} onChange={(event) => setLock({ ...lock, from: event.target.value })} disabled={working} /></div>
-              <div className="money-field"><label htmlFor="lock-to">{books.lock.to}</label><input className="page-input" id="lock-to" type="date" value={lock.to} onChange={(event) => setLock({ ...lock, to: event.target.value })} disabled={working} /></div>
-            </div>
-            <div className="money-field">
-              <label htmlFor="lock-kind">{books.lock.kind}</label>
-              <select className="page-input" id="lock-kind" value={lock.kind} onChange={(event) => setLock({ ...lock, kind: event.target.value as typeof lock.kind })} disabled={working}>
-                {(["month", "gst_period", "year"] as const).map((kind) => <option key={kind} value={kind}>{books.lock.kinds[kind]}</option>)}
-              </select>
-            </div>
-            <div className="money-field"><label htmlFor="lock-reason">{books.lock.reason}</label><input className="page-input" id="lock-reason" value={lock.reason} onChange={(event) => setLock({ ...lock, reason: event.target.value })} disabled={working} /></div>
-            <div className="page-actions"><button className="primary-button" type="submit" disabled={working}>{busy === "lock" ? books.lock.saving : books.lock.submit}</button></div>
-            <MessageLine message={lockMessage} />
-          </form>
-        </section>
-
-        <section className="page-card" aria-labelledby="unlock-title">
-          <h2 id="unlock-title">{books.unlock.title}</h2>
-          <p className="money-hint">{books.unlock.description}</p>
-          <form className={`money-form ${styles.form}`} onSubmit={(event) => void submitUnlock(event)} noValidate>
-            <div className="money-dates">
-              <div className="money-field"><label htmlFor="unlock-from">{books.lock.from}</label><input className="page-input" id="unlock-from" type="date" value={unlock.from} onChange={(event) => setUnlock({ ...unlock, from: event.target.value })} disabled={working} /></div>
-              <div className="money-field"><label htmlFor="unlock-to">{books.lock.to}</label><input className="page-input" id="unlock-to" type="date" value={unlock.to} onChange={(event) => setUnlock({ ...unlock, to: event.target.value })} disabled={working} /></div>
-            </div>
-            <div className="money-field"><label htmlFor="unlock-reason">{books.lock.reason}</label><input className="page-input" id="unlock-reason" value={unlock.reason} onChange={(event) => setUnlock({ ...unlock, reason: event.target.value })} disabled={working} /></div>
-            <div className="page-actions"><button className="secondary-button" type="submit" disabled={working}>{busy === "unlock" ? books.unlock.saving : books.unlock.submit}</button></div>
-            <MessageLine message={unlockMessage} />
-          </form>
-        </section>
-      </div>
-    </main>
+              <Field label={books.lock.reason} error={unlockErrors.reason}>
+                {(control) => <TextInput {...control} value={unlock.reason} onChange={(event) => { setUnlock({ ...unlock, reason: event.target.value }); setUnlockErrors({ ...unlockErrors, reason: undefined }); }} />}
+              </Field>
+              {unlockErrors.server && <Notice tone="error">{unlockErrors.server}</Notice>}
+              <div className="lh-actions"><Button type="submit" variant="secondary" busy={busy === "unlock"} busyLabel={books.unlock.saving}>{books.unlock.submit}</Button></div>
+            </form>
+          </Disclosure>
+        </div>
+      </section>
+    </div>
   );
 }

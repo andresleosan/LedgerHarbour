@@ -21,12 +21,11 @@
     "generic": "Algo salió mal. Inténtalo de nuevo."
   },
   "books": {
-    "brand": "LedgerHarbour",
-    "eyebrow": "Libros",
     "title": "Tus libros",
     "description": "Mira el saldo de cada categoría en las fechas que elijas y corrige los libros a mano cuando haga falta.",
     "dates": {
-      "legend": "Fechas mostradas",
+      "year": "Ejercicio",
+      "other": "Otras fechas",
       "from": "Desde",
       "to": "Hasta",
       "show": "Mostrar saldos",
@@ -34,18 +33,22 @@
     },
     "balances": {
       "title": "Saldos por categoría",
-      "caption": "Saldos por categoría del {from} al {to}",
+      "range": "Del {from} al {to}",
       "loading": "Cargando saldos...",
       "loaded": "Saldos actualizados.",
-      "empty": "Todavía no se ha registrado nada en estas fechas.",
+      "emptyTitle": "No hay nada registrado en estas fechas",
+      "empty": "Elige otras fechas o añade antes movimientos.",
+      "loadErrorTitle": "No se pudieron cargar los saldos",
+      "loadError": "No pudimos cargar los saldos.",
+      "sort": "Clasificarlos",
       "category": "Categoría",
       "start": "Al inicio",
       "moved": "Dinero movido",
-      "end": "Al final",
-      "loadError": "No pudimos cargar los saldos."
+      "end": "Al final"
     },
     "unmapped": {
-      "title": "Estos encabezados de tu plantilla de cuentas todavía no están enlazados a una categoría",
+      "title": "{count} encabezados del libro de tu contable todavía no están enlazados a una categoría",
+      "show": "Ver los {count} encabezados",
       "hint": "Enlaza cada encabezado a una categoría para que tus cifras queden en el sitio correcto.",
       "link": "Enlazar encabezados a categorías"
     },
@@ -59,6 +62,10 @@
       "amountInvalid": "Escribe un importe en libras mayor que cero, con como máximo dos decimales.",
       "dateInvalid": "Elige una fecha.",
       "explanationRequired": "Escribe una explicación breve."
+    },
+    "fix": {
+      "title": "Corregir los libros a mano",
+      "retry": "Reintentar"
     },
     "move": {
       "title": "Mover un importe de una categoría a otra",
@@ -81,6 +88,9 @@
       "saving": "Guardando...",
       "success": "Listo. Quedó anotado."
     },
+    "periods": {
+      "title": "Cerrar y reabrir periodos"
+    },
     "lock": {
       "title": "Cerrar un periodo",
       "description": "Cuando un periodo está cerrado, no se puede añadir nada en él.",
@@ -92,8 +102,13 @@
         "gst_period": "Periodo de GST",
         "year": "Año"
       },
+      "tooLongForMonth": "Estas fechas abarcan más de un mes. Acórtalas o elige otro tipo de periodo.",
+      "tooLongForYear": "Estas fechas abarcan más de un año. Acórtalas.",
       "reason": "Motivo",
       "reasonRequired": "Escribe un motivo breve.",
+      "confirmTitle": "¿Cerrar del {from} al {to}?",
+      "confirmBody": "Una vez cerrado el periodo no se puede añadir ni cambiar nada entre estas fechas. Solo el propietario del negocio puede reabrirlo.",
+      "cancel": "Cancelar",
       "submit": "Cerrar periodo",
       "saving": "Guardando...",
       "success": "Listo. Ese periodo está cerrado."
@@ -101,6 +116,7 @@
     "unlock": {
       "title": "Reabrir un periodo cerrado",
       "description": "Solo el propietario del negocio puede hacerlo. El motivo se guarda.",
+      "confirmTitle": "¿Reabrir del {from} al {to}?",
       "submit": "Reabrir periodo",
       "confirm": "¿Reabrir este periodo? Se podrán volver a anotar cosas en él.",
       "saving": "Guardando...",
