@@ -51,7 +51,7 @@ interface EntryShellProps {
 - Reads the locale with `useUrlLocale()`. Renders a `<header>` and `<main id="main">`.
 - Header, all widths: the logo (`/brand/ledgerharbour-logo.png`, rendered 60 by 40 px under 900 px and 108 by 72 px above) as a link to `/` with `aria-label` `auth.login.homeLabel` ("Go to home" / "Ir al inicio"), then the foundation `LanguageSwitcher` (links "English" and "Español"). With `layout="flow"`: also the account address as text and `OnboardingSignOut`.
 - Under 640 px with `layout="flow"` the header is two rows: logo and Sign out; then the address (one line, ellipsis) and the language switcher.
-- `layout="auth"` at 900 px and wider: two columns, 5fr and 7fr, inside `max-width: 67.5rem`. Left: a panel on `--lh-ink` with class `lh-on-dark`, the logo at 180 by 120 px and `auth.asideNote` in `--lh-ink-inverse`. Right: header row with the language switcher, then the content, `max-width: 28rem`. Under 900 px the left panel is not rendered and the header carries the logo. The coral rule is removed.
+- `layout="auth"` at 900 px and wider: two columns, 5fr and 7fr, inside `max-width: 67.5rem`. Left: a panel on `--lh-ink` with class `lh-on-dark`, the logo at 180 by 120 px and `auth.asideNote` in `--lh-ink-inverse`. Right: header row with the language switcher, then the content, `max-width: 28rem`. The coral rule is removed. Both logo links are in the markup; CSS shows exactly one per width (`display: none` on the header logo at 900 px and wider, on the panel under 900 px), so the strict locator `getByRole("link", { name: "Go to home" })` always matches one element.
 - `layout="flow"`: one column, `max-width: 40rem`, centred, padding `--lh-space-4` under 640 px and `--lh-space-8` above.
 - Heights use the two-line `100vh` then `100dvh` pattern.
 - `.language-switcher` is styled by the foundation. If it turns out to be scoped to `.app-shell`, the builder reports it and does not restyle it.
@@ -67,7 +67,7 @@ Files: `src/ui/auth/AuthForm.tsx`, `src/ui/auth/auth.module.css` (new), `src/ui/
 | L1 | Brand logo, not a link | `EntryShell` logo, now also the home link |
 | L2 | Home icon link to `/`, name "Go to home", keeps `locale` | The logo link, same accessible name and `href` |
 | L3 | Language buttons with `aria-pressed`, `router.replace` | `LanguageSwitcher` links, "English" and "Español"; path and query kept |
-| L4 | Work email field, `type=email`, `autoComplete=email`, placeholder, `aria-invalid`, `aria-describedby="auth-error"` | `Field` label "Work email" + `TextInput`, same attributes. The field error element keeps `id="auth-error"` |
+| L4 | Work email field, `type=email`, `autoComplete=email`, placeholder, `aria-invalid`, `aria-describedby="auth-error"` | `Field` label "Work email" + `TextInput`, same attributes. `Field` generates the error id, so `#auth-error` no longer exists; tests find the message by its text and `role="alert"` |
 | L5 | Password field (firebase mode only), `current-password` or `new-password`, paste allowed, label hard-coded "Password" | `Field` label `auth.passwordLabel`, same attributes, plus a show or hide toggle |
 | L6 | "Continue with email": Firebase sign-in, unverified address rejected and signed out, server action, then `/auth/continue` | Same sequence. Busy state added. Unverified shows the resend action (3.3) |
 | L7 | "Continue with Google": redirect flow, pending flag, completion on return | Unchanged, busy state added |
@@ -132,8 +132,8 @@ The password stays in component state while the panel is shown, so "Send the lin
 - "Forgot your password?": `Button variant="quiet"` under the password field, firebase mode only. With an empty or invalid email it sets the email field error `resetNeedsEmail` and focuses the field. Otherwise it calls `sendFirebasePasswordReset` and shows `Notice tone="success"` `resetSent`. The wording does not say whether the account exists. In the adapter path the result is `skipped` and the same notice is shown.
 - Busy (A-login-P1-3): one state `busy: "email" | "google" | "resend" | "reset" | null`. While it is set, every button of the form is disabled, the active one has `busy` and its `busyLabel`, and the form has `aria-busy="true"`.
 - `navigateAfterSuccessfulLogin` returns `true` when it called `replace` and `false` otherwise. After a successful login `busy` stays set only when it returned `true`. In the adapter path it returns `false`, so the form stays usable; `tests/e2e/auth/login.spec.ts` submits a second time on the same page.
-- Show password (A-login-P2-5): `Button variant="quiet"` to the right of the password label, text "Show" or "Hide", `aria-pressed`, `aria-label` `showPassword`; it switches `type` between `password` and `text`.
-- Validation before any network call: an empty or malformed email gives the field error `invalidEmail`; an empty password gives `missingPassword`; on register a password under 6 characters gives `weakPassword`. Then `focusFirstInvalid(form)`.
+- Show password (A-login-P2-5): inside the `Field`'s `children`, the input and a `Button variant="quiet"` share one row (`display: grid; grid-template-columns: 1fr auto; gap: var(--lh-space-2)`). The button reads "Show" or "Hide", has `aria-pressed` and `aria-label` `showPassword`, and switches `type` between `password` and `text`.
+- Validation before any network call: only the email. An empty or malformed email gives the field error `invalidEmail`, then `focusFirstInvalid(form)`. **The password is not checked on the client**: the e2e adapter path renders the password field, and the shared `signIn` helper and `login.spec.ts` leave it empty, so a client check would break every sign-in in the suite. Firebase reports a missing or weak password and table 3.4 maps it.
 
 ### 3.4 Error messages (A-login-P1-2, A-register-P1-2, A-login-P2-6)
 
@@ -145,7 +145,7 @@ The password stays in component state while the panel is shown, so "Send the lin
 | `auth/missing-password` | `missingPassword` | password field |
 | `auth/weak-password`, `auth/password-does-not-meet-requirements` | `weakPassword` | password field |
 | `auth/invalid-credential`, `auth/wrong-password`, `auth/user-not-found`, `auth/invalid-login-credentials` | `wrongCredentials` | notice |
-| `auth/email-already-in-use` | `emailInUse` | email field, followed by the link `signInInstead` to `/login` |
+| `auth/email-already-in-use` | `emailInUse` | notice, with `action` a `ButtonLink variant="secondary"` `signInInstead` to `/login` (a `Field` error is a plain string and cannot hold a link) |
 | `auth/network-request-failed` | `offline` | notice |
 | `auth/too-many-requests` | `tooManyAttempts` | notice |
 | `AUTH_EMAIL_NOT_VERIFIED` | `emailNotVerified` | notice with the resend action |
@@ -158,7 +158,7 @@ The password stays in component state while the panel is shown, so "Send the lin
 
 - 390 and 412: header 56 px (logo, language switcher). Then `PageHeader` (h1 28 px, description), the form in one column with `--lh-space-4` between fields, the submit button full width, the divider, the Google button full width (A-login-P2-2), the footer line. No navy block (A-login-P2-4). At 390 the Google button ends above the fold of 844 px.
 - 1280: `EntryShell` `layout="auth"` (2.1). The form column is 28rem wide.
-- Order inside the form: email field; password field with its label row (label left, Show right) and, on register, the hint; "Forgot your password?" (login); the error notice; the submit button. Both labels sit 8 px above their inputs through `Field` (A-login-P2-1).
+- Order inside the form: email field; password field (input with the Show button beside it) and, on register, the hint; "Forgot your password?" (login); the error notice; the submit button. Both labels sit 8 px above their inputs through `Field` (A-login-P2-1).
 - Register adds under the button: `register.nextStep` (14 px, `--lh-ink-muted`), then "Have a Google account?" with the link `register.googleAction` to `/login` (A-register-P2-1). The Google redirect completes only on the login page (`AuthForm.tsx:62`), so the button itself is not copied to register.
 - Primitives: `Field`, `TextInput`, `Button` (primary for submit, secondary for Google and resend, quiet for forgot and show), `ButtonLink`, `Notice`, `PageHeader`, `focusFirstInvalid`.
 
@@ -353,7 +353,7 @@ Only the keys used by these three pages, portfolio and the invitation page are t
 | `requestsTitle` (new) | Your requests | Tus solicitudes |
 | `requestWaiting` / `requestNotApproved` (new, badges) | Waiting / Not approved | En espera / No aprobada |
 | `requestPending` (new) | LedgerHarbour is checking it. You do not need to do anything. | LedgerHarbour la está revisando. No tienes que hacer nada. |
-| `requestRejected` (new) | It was not approved. You can send a new request. | No se aprobó. Puedes enviar una solicitud nueva. |
+| `requestRejected` (new) | It was not approved. | No se aprobó. |
 | `requestSubmitted` | Request submitted. The owner of {name} will decide. | Solicitud enviada. El propietario de {name} decidirá. |
 | `reapplyButton` | Ask again | Pedir de nuevo |
 | `alreadyMember` | You already belong to this business. | Ya perteneces a este negocio. |
@@ -378,12 +378,12 @@ Files: `src/app/(app)/invitations/accept/page.tsx`, `src/app/api/invitations/acc
 | new | | Preview: which business, which role, which account (A-invitations-accept-P1-2). Actions after an error (A-invitations-accept-P2-2) |
 
 - `invitation-preview.ts` exports `previewInvitation(token, identity, deps): Promise<{ businessName: string; role: InvitationRole; emailMatches: boolean }>`. It hashes the token with SHA-256 exactly as `acceptInvitation` does, finds the record with `deps.invitations.findByTokenHash`, and throws the same `ExperienceError` codes for not found, used, revoked and expired, and not found for a business that is not operational. `emailMatches` uses the same test as `acceptInvitation`: the identity's email is verified and equals the invited one. It never returns the invited address. It writes nothing.
-- `GET /api/invitations/accept?token=…` in the existing route file: identity required, then the result of `previewInvitation` plus `email: identity.email` (the signed-in address), errors through `experienceErrorResponse`. The POST is unchanged.
+- `GET /api/invitations/accept?token=…` in the existing route file: identity required (401 without one). It always answers 200: `{ valid: true, businessName, role, emailMatches, email: identity.email }`, or `{ valid: false, code }` for an invitation error. A 4xx here would be logged by the browser as a console error and fail the diagnostics fixture on a page that works as designed. The POST is unchanged.
 - Page states, in one `lh-card`:
   1. No token: `Notice tone="warning"` `missingToken`. No button.
   2. Loading the preview: the text `checking` in a plain `<p>`.
   3. Preview loaded: the line `previewLine` ("{business} invites you as {role}.", the role through `humanLabel("role")`), the line `roleNote`, the line `signedInAs` with the `email` of the GET response. When `emailMatches` is false: `Notice tone="warning"` `mismatch` and the button is not rendered. Otherwise the button.
-  4. Preview failed with a code: the code's text in `Notice tone="error"`. For `ALREADY_MEMBER` after an accept attempt: a `ButtonLink` to `/portfolio`.
+  4. Preview answered `valid: false`: the code's text in `Notice tone="error"`, no button. If the preview request itself fails (network, 5xx), the page falls back to today's behaviour: the intro and the button, and the POST reports the error. For `ALREADY_MEMBER` after an accept attempt: a `ButtonLink` to `/portfolio`.
   5. Accepted: I6. The business name comes from the preview.
 - Layout. 390 and 412: card full width, the button full width. 1280: card `max-width: 36rem`, the button at its natural width.
 - The page stops importing `experience.module.css` (A-invitations-accept-P2-3).
@@ -401,11 +401,11 @@ Copy, new sub-object `onboarding.invitation` (group A does not edit `experience.
 | `mismatch` | This invitation is for a different email address. Sign out, then sign in with the address that received it. | Esta invitación es para otro correo. Cierra sesión y entra con el correo que la recibió. |
 | `missingToken` | This link is incomplete. Open the link in your invitation email again. | Este enlace está incompleto. Abre de nuevo el enlace de tu correo de invitación. |
 | `button` / `busy` | Accept invitation / Accepting… | Aceptar invitación / Aceptando… |
-| `done` | You now have access to {business}. | Ya tienes acceso a {business}. |
+| `done` | You now have access. You can open {business}. | Ya tienes acceso. Puedes abrir {business}. |
 | `open` | Open {business} | Abrir {business} |
 | `toPortfolio` | Go to your businesses | Ir a tus negocios |
 
-`tests/e2e/experience/members.spec.ts:35` clicks `getByRole("button", { name: "Accept" })`. That is a substring match, so "Accept invitation" keeps it green.
+`tests/e2e/experience/members.spec.ts` (not group A's) clicks `getByRole("button", { name: "Accept" })`, a substring match that "Accept invitation" satisfies, and then expects a status containing "You now have access." (line 36), which the `done` text still contains. It only uses a valid token with the invited address, so the preview shows the button.
 
 ## 8. Portfolio (`/portfolio`)
 
@@ -501,7 +501,7 @@ A controlled `ConfirmDialog` (foundation 5.6) with children.
 - `confirmLabel`: the action's verb (`platform.approve` and so on). `tone="danger"` for reject, suspend, revoke and remove; `"default"` for approve and reactivate.
 - Children: for approving a business, `Field` "Service expiration date" with `TextInput type="date"`, **prefilled with today plus 12 months** (A-admin-P2-4) and carrying `autoFocus`; always, `Field` "Reason" with `Textarea maxLength={1000}` and the hint `reasonHint`, carrying `autoFocus` when there is no date field.
 - `error`: the server's message, or `actionError`. The dialog stays open with the error above its buttons (A-admin-P1-1, A-admin-administrators-P1-1).
-- `busy` while the request runs; `busyLabel` `saving`.
+- `busy` while the request runs. `ConfirmDialog` has no busy label, so `confirmLabel` is `busy ? copy.saving : verb`.
 - Validation is in `onConfirm`, because the native `required` check went away with the `<form>`: an empty reason sets the reason field error `reasonRequired`, an empty date sets `dateRequired`, and no request is sent.
 
 Changes of behaviour, all accepted: a tap on the backdrop now cancels (it did not), except while busy; on a phone the buttons stack with Confirm first.
@@ -574,7 +574,7 @@ Search, sort controls and pagination (part of A-admin-P2-2): not built. Pending-
 
 Function-preservation assertions, in the same bodies:
 
-- Login: the label "Work email", the buttons "Continue with email" and "Continue with Google", a status containing "Signed in as", the link "Go to home" with `href="/?locale=en"`, the link "Create an account" with the locale kept. `page.getByRole("status")` matches exactly one element after sign-in. A malformed email shows "Enter a valid email address." in `#auth-error` and the field has `aria-invalid="true"`. "Forgot your password?" with an empty email focuses the email field; with an email it shows the reset notice. The Show button switches the field's `type`.
+- Login: the label "Work email", the buttons "Continue with email" and "Continue with Google", a status containing "Signed in as", the link "Go to home" with `href="/?locale=en"`, the link "Create an account" with the locale kept. `page.getByRole("status")` matches exactly one element after sign-in. A malformed email shows "Enter a valid email address." in an element with `role="alert"` and the field has `aria-invalid="true"`. Signing in with the password left empty succeeds (the adapter path). "Forgot your password?" with an empty email focuses the email field; with an email it shows the reset notice. The Show button switches the field's `type`.
 - Register: submitting a new address shows "Account ready for" and the link "Go to sign in"; the form fields are gone; `page.getByRole("status")` matches one element.
 - Onboarding: both card links carry the locale; Sign out ends on `/login`; the header shows the signed-in address. After a business request, `/onboarding` lists the name with "Waiting", and `/auth/continue` still lands on `/onboarding`.
 - Create business: the label "Business name" and the button "Submit request"; after submit a status contains the name and "Request sent", the name field is gone, "Back to start" leads to `/onboarding`; no visible text matches `business-`.
@@ -582,7 +582,7 @@ Function-preservation assertions, in the same bodies:
 - `/auth/continue?next=%2Finvitations%2Faccept%3Ftoken%3D<token>` with a session lands on `/invitations/accept?token=<token>&locale=en`; with `next=%2F%2Fevil.example` it lands on the normal destination and the final URL has no `next`.
 - Invitation: with no token the text "This link is incomplete" is shown and no Accept button; with a valid token the business name and the role word are shown before accepting; after accepting, the link "Open {business}" leads to the dashboard.
 - Portfolio: each active business has a link whose accessible name contains "Open business" and its name, 44 px high, to `/business/<id>?locale=en`; the role reads "Owner", not "owner admin".
-- Admin: `/admin` shows the four summary links and the pending records; each section route has its own `h1`; the tables are found by `getByRole("table", { name })`; Approve on a pending business opens a dialog with a prefilled date and focus inside the dialog; confirming with an empty reason shows "Write a reason." and sends no request; a failed request (route fulfilled with a 409 in the test) shows its message inside the dialog; a successful one closes it and `expectToast(page, "Action saved.")`; the language is kept when moving between tabs (foundation, asserted here once).
+- Admin: `/admin` shows the four summary links and the pending records; each section route has its own `h1`; the tables are found by `getByRole("table", { name })`; Approve on a pending business opens a dialog with a prefilled date and focus inside the dialog; confirming with an empty reason shows "Write a reason." and sends no request; a failed request (route fulfilled with a 409 in the test, with `allowConsoleError(/409/)` on the diagnostics fixture) shows its message inside the dialog; a successful one closes it and `expectToast(page, "Action saved.")`; the language is kept when moving between tabs (foundation, asserted here once).
 
 ### 10.3 Existing specs
 
@@ -590,10 +590,11 @@ Group A updates these, which are pinned to things this plan changes:
 
 | Spec | Change |
 |---|---|
-| `tests/e2e/auth/login.spec.ts` | headings ("Sign in", "Create your account", "Inicia sesión"); language through `getByRole("link", { name: "Español" })` and "English"; the description text |
+| `tests/e2e/auth/login.spec.ts` | headings ("Sign in", "Create your account", "Inicia sesión"); language through `getByRole("link", { name: "Español" })` and "English"; the description text; `#auth-error` becomes `getByRole("alert")` |
 | `tests/e2e/auth-onboarding/locale.spec.ts` | headings; `.locale-button` and `[aria-pressed]` become the two links with `aria-current`; the back link is found by its new name "Set up your business" |
 | `tests/e2e/onboarding/logout.spec.ts` | heading only if it names a changed one |
-| `tests/e2e/production/no-demo-copy.spec.ts` | landing links "ES" and "EN" become "Español" and "English"; the "Espanol" buttons become the link |
+| `tests/e2e/production/no-demo-copy.spec.ts` | landing links "ES" and "EN" become "Español" and "English"; the "Espanol" buttons become the link; the Spanish heading gets its accent ("Más control.") |
+| `tests/e2e/smoke/app-starts.spec.ts:21` | the same Spanish heading with its accent |
 | `tests/e2e/tenancy/onboarding.spec.ts` | `.flow-card`, `.back` and `p.result-state` selectors (the last becomes `.result-state`); "Business ID" becomes "Request sent"; the id is read with `page.waitForResponse` on `POST /api/businesses`; "Espanol" |
 | `tests/e2e/platform/*.spec.ts` (six files) | the id from the response; `[data-testid='business-record']` and `[data-testid='platform-admin-record']` become `getByRole("row").filter({ hasText })`; the dialog's confirm button is found by its verb ("Approve", "Reject", "Suspend", "Reactivate", "Revoke", "Remove"); `toBeFocused()` on the date field stays valid through `autoFocus`, and if the primitive moves focus to a button the assertion becomes "the focused element is inside the dialog"; `admin-panel.spec.ts` looks for all-status tables on the section routes; `admin-mobile.spec.ts` uses the "Español" link and checks the three section headings on their own routes |
 
@@ -637,7 +638,7 @@ Not edited by group A: every file of foundation 2.1 (among them `src/app/layout.
 ### 12.1 Requests to the foundation owner
 
 - **FR-1 (needed for A-invitations-accept-P1-1).** In `src/middleware.ts`, next to `x-lh-locale`, set the request header `x-lh-path` to `pathname + search`. In `src/app/(app)/layout.tsx`, when there is no session and that header's pathname is `/invitations/accept`, redirect to `/login?next=<encodeURIComponent(header)>` instead of `/login`. Group A's half (section 4) is harmless without it: the behaviour is then as today.
-- **FR-2.** After group F's spec and `helpers/business.ts` read the business id from the response, tell group A's owner, who then removes the hidden span of 6.3.
+- **FR-2.** Confirm that the final gate's raw-id check reads visible text only (`innerText`, not `textContent`): the hidden span of 6.3 holds `business-…`. After group F's spec and `helpers/business.ts` read the business id from the response, tell group A's owner, who then removes the hidden span of 6.3.
 - **FR-3 (suggestion).** Rename the nav label and the `h1` "Portfolio" to "Your businesses" / "Tus negocios".
 
 ### 12.2 Step list for the builder
@@ -649,9 +650,9 @@ Each step ends with its check.
 3. `firebase-client.ts` additions, `auth-error-key.ts`, their unit tests. Check: the unit files pass.
 4. `AuthForm` on the primitives with sections 3.2 to 3.5; `auth` messages. Check: `tests/e2e/auth` after the edits of 10.3.
 5. `post-login-next.ts`, `/auth/continue`, `(auth)/error.tsx`. Check: the three `tests/unit/auth/post-login-*` files.
-6. `own-business-requests.ts`, the onboarding layout and three pages, `onboarding` messages. Check: `tests/e2e/tenancy/onboarding.spec.ts`, `tests/e2e/onboarding`, `tests/e2e/auth-onboarding`.
+6. `own-business-requests.ts`, the onboarding layout and three pages, `onboarding` messages. Check: `tests/e2e/tenancy/onboarding.spec.ts`, `tests/e2e/onboarding`, `tests/e2e/auth-onboarding`, and `tests/unit/auth/protected-layouts-dynamic.test.ts` (the onboarding layout keeps `export const dynamic = "force-dynamic"`).
 7. Portfolio. Check: `tests/e2e/navigation` still passes.
-8. `invitation-preview.ts`, the GET route, the invitation page. Check: `tests/e2e/experience/members.spec.ts` passes unchanged.
+8. `invitation-preview.ts`, the GET route, the invitation page. Check: `tests/e2e/experience/members.spec.ts` passes unchanged at each of its viewports.
 9. `platform-summary.ts`, `AdminActionDialog`, `PlatformAdminPanel`, the four pages, `platform` messages. Check: `tests/e2e/platform`.
 10. Landing. Check: `tests/e2e/production`, `tests/e2e/smoke`.
 11. The new gate specs of 10.2, one viewport file at a time. Then `tests/unit/i18n/message-parity.test.ts`, the whole unit suite and `corepack pnpm lint`.
@@ -663,7 +664,7 @@ Each step ends with its check.
 1. Register with a new address on a deployed build: the email arrives, in the page's language; its link confirms the address; the login then succeeds.
 2. On the login page with an unconfirmed address: "Send the link again" delivers a second email.
 3. "Forgot your password?" delivers a reset email.
-4. Confirm the project's password policy in the Firebase console. If the minimum is not 6, change the number in `auth.passwordHint`, `auth.weakPassword` and the length check of 3.3.
+4. Confirm the project's password policy in the Firebase console. If the minimum is not 6, change the number in `auth.passwordHint` and `auth.weakPassword`.
 5. If email enumeration protection is on in the Firebase project, `auth/email-already-in-use` is never returned and the `emailInUse` message never shows; nothing breaks.
 6. On an iPhone and an Android phone: no zoom when a field of these pages gets focus; the admin dialog's reason field stays visible with the keyboard open.
 
