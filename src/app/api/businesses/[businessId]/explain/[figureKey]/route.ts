@@ -1,0 +1,20 @@
+import { NextResponse } from "next/server";
+
+import { requireAccess } from "../../../../../../modules/experience/access";
+import { explain } from "../../../../../../modules/experience/explain";
+import { currentActorId, experienceErrorResponse, identityRequired, localeOf } from "../../../../../../modules/experience/route-support";
+import { getPersistenceContext } from "../../../../../../modules/persistence/repository-factory";
+import type { BusinessId } from "../../../../../../modules/tenancy/types";
+
+type RouteContext = { params: Promise<{ businessId: string; figureKey: string }> };
+
+/** EXP-3: the sentence and the rule rows behind one figure, as the register stands today. */
+export async function GET(request: Request, context: RouteContext) {
+  try {
+    const actor = await currentActorId();
+    if (!actor) return identityRequired();
+    const { businessId, figureKey } = await context.params;
+    await requireAccess(businessId as BusinessId, actor, getPersistenceContext().tenancyRepository, "read_finance");
+    return NextResponse.json(await explain(decodeURIComponent(figureKey), new Date().toISOString().slice(0, 10), localeOf(request)));
+  } catch (error) { return experienceErrorResponse(error); }
+}
