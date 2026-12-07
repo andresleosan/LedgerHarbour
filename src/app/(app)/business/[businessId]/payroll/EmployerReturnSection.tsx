@@ -1,0 +1,110 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+
+import type { SupportedLocale } from "@/i18n/config";
+import type { PayRun } from "@/modules/payroll/repository";
+import type { EmployeeView } from "@/modules/payroll/service";
+import { formatMonth } from "@/ui/format";
+import { Button, EmptyState, Field, Notice, TextInput } from "@/ui/primitives";
+
+import { fill, todayIso } from "../sales/money-format";
+import { blockedEmployees, errorCopyOf, isMonth, missingNumbers, payrollErrorText, type PayrollCopy, type Send } from "./employee-form";
+import styles from "./payroll.module.css";
+
+export interface EmployerReturnSectionProps {
+  locale: SupportedLocale;
+  copy: PayrollCopy;
+  employees: EmployeeView[];
+  runs: PayRun[];
+  canReadIdentifiers: boolean;
+  send: Send;
+  onAddNumbers(employeeId: string): void;
+}
+
+export function EmployerReturnSection({ locale, copy, employees, runs, canReadIdentifiers, send, onAddNumbers }: EmployerReturnSectionProps) {
+  const text = copy.return;
+  const [month, setMonth] = useState(() => todayIso().slice(0, 7));
+  const [rows, setRows] = useState<Array<Record<string, string>> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The ids the server named when it refused the return: the safety net for a list this page had out of date.
+  const [serverIds, setServerIds] = useState<string[] | null>(null);
+
+  useEffect(() => { setServerIds(null); }, [employees]);
+
+  const blocked = blockedEmployees(employees, runs, month);
+  const listed: Array<{ key: string; employee: EmployeeView | null }> = blocked.length > 0
+    ? blocked.map((employee) => ({ key: employee.id, employee }))
+    : (serverIds ?? []).map((id) => ({ key: id, employee: employees.find((employee) => employee.id === id) ?? null }));
+  const monthName = isMonth(month) ? formatMonth(month, locale) : month;
+
+  const show = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (blocked.length > 0) return;
+    setBusy(true);
+    setError(null);
+    setServerIds(null);
+    const result = await send("GET", `/employer-return?month=${encodeURIComponent(month)}`);
+    setBusy(false);
+    if (!result.ok) {
+      setRows(null);
+      if (result.code === "IDENTIFIERS_MISSING") setServerIds(result.employeeIds ?? []);
+      else setError(payrollErrorText(result.code, result, errorCopyOf(copy)));
+      return;
+    }
+    setRows((result.json as { rows: Array<Record<string, string>> }).rows);
+  };
+
+  const line = (employee: EmployeeView | null): string => {
+    if (!employee) return text.unknownEmployee;
+    const missing = missingNumbers(employee);
+    return missing === "both" ? fill(text.missingBoth, { name: employee.fullName }) : missing === "tin" ? fill(text.missingTin, { name: employee.fullName }) : missing === "ssn" ? fill(text.missingSsn, { name: employee.fullName }) : employee.fullName;
+  };
+
+  return (
+    <section className="lh-card" aria-labelledby="return-title">
+      <div className={styles.stack}>
+        <h2 className={styles.cardTitle} id="return-title">{text.title}</h2>
+        <p className={styles.muted}>{text.description}</p>
+        <form noValidate onSubmit={(event) => void show(event)} className={styles.stack} aria-labelledby="return-title">
+          <Field label={text.month}>
+            {(control) => <TextInput {...control} type="month" value={month} onChange={(event) => { setMonth(event.target.value); setRows(null); setServerIds(null); setError(null); }} />}
+          </Field>
+          {listed.length > 0 ? (
+            <div id="return-blocked">
+              <Notice tone="warning" title={fill(text.blockedTitle, { month: monthName })}>
+                <ul className={styles.blockedList}>
+                  {listed.map(({ key, employee }) => (
+                    <li className={styles.blockedRow} key={key}>
+                      <span>{line(employee)}</span>
+                      {employee ? <Button variant="secondary" onClick={() => onAddNumbers(employee.id)}>{copy.employees.addNumbers}<span className="sr-only"> {employee.fullName}</span></Button> : null}
+                    </li>
+                  ))}
+                </ul>
+              </Notice>
+            </div>
+          ) : null}
+          {error ? <Notice tone="error">{error}</Notice> : null}
+          <div className="lh-actions">
+            <Button variant="secondary" type="submit" disabled={blocked.length > 0} aria-describedby={blocked.length > 0 ? "return-blocked" : undefined} busy={busy} busyLabel={copy.common.working}>{text.show}</Button>
+          </div>
+        </form>
+
+        {rows ? (rows.length === 0 ? <EmptyState title={text.emptyTitle} body={text.empty} /> : (
+          <div className={styles.stack}>
+            <p className={styles.muted}>{text.fieldNames}{text.fieldNamesEs ? ` ${text.fieldNamesEs}` : ""}</p>
+            {canReadIdentifiers ? null : <p className={styles.muted}>{text.maskedNote}</p>}
+            {rows.map((row, index) => (
+              <dl className={`lh-inset ${styles.returnRow}`} key={index}>
+                {Object.entries(row).filter(([, value]) => value !== "").map(([field, value]) => (
+                  <div className={styles.pair} key={field}><dt>{field}</dt><dd>{value}</dd></div>
+                ))}
+              </dl>
+            ))}
+          </div>
+        )) : null}
+      </div>
+    </section>
+  );
+}
