@@ -13,7 +13,7 @@ const profileEn = JSON.parse(readFileSync(join(process.cwd(), "src/i18n/messages
 let world: HomeWorld;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(1_800_000);
-  world = await seedHome(browser, "hf");
+  world = await seedHome(browser, "home");
 });
 
 const first = { timeout: 120_000 };

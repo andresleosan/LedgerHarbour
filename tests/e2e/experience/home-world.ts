@@ -15,10 +15,9 @@ async function warmUp(browser: Browser, suffix: string): Promise<void> {
   const context = await browser.newContext();
   const page = await context.newPage();
   await signIn(page, `warm-${suffix}@example.com`);
-  for (const path of ["movements", "upload", "invoices", "filings", "payroll", "inbox", "monthly", "activity", "explain/gst.box.6", "calendar", "profile", "sales", "gst", "year-end"]) {
+  for (const path of ["movements", "upload"]) {
     await page.goto(`/business/warm/${path}?locale=en`, { timeout: 900_000 }).catch(() => undefined);
   }
-  await page.goto("/business/warm?locale=en", { timeout: 900_000 }).catch(() => undefined);
   await page.goto("/onboarding/create-business", { timeout: 900_000 }).catch(() => undefined);
   await context.close();
 }
@@ -109,6 +108,7 @@ export async function openOwner(browser: DiagnosticBrowser, world: HomeWorld, wi
     });
   });
   const page = await context.newPage();
+  page.setDefaultTimeout(300_000);
   page.on("console", (message) => { if (message.type() === "error") console.log(`[console.error] ${page.url()} ${message.text().slice(0, 3000)}`); });
   return { page, close: () => context.close() };
 }

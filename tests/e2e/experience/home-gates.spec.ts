@@ -7,7 +7,7 @@ import { homePages, openAllDisclosures, openOwner, seedHome, VIEWPORT, type Home
 let world: HomeWorld;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(1_800_000);
-  world = await seedHome(browser, "hg");
+  world = await seedHome(browser, "home");
 });
 
 const PERIOD_KEY = /\b\d{4}-(Q[1-4]|\d{2})\b(?!-)/;
