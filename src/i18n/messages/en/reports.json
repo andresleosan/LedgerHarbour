@@ -1,12 +1,28 @@
 {
   "nav": "Reports",
   "title": "Reports",
-  "eyebrow": "Your figures",
   "description": "Every figure here is added up from your own records. Select a figure to see the entries behind it.",
   "forbidden": "You do not have access to the reports of this business.",
   "loadError": "The report could not be loaded. Try again.",
-  "loading": "Loading…",
-  "empty": "There is nothing to show for this period yet.",
+  "loading": "Loading the report…",
+  "loadErrorTitle": "The report could not be loaded",
+  "yearsError": "Your financial years could not be loaded.",
+  "emptyTitle": "Nothing for these dates yet",
+  "empty": "Figures appear here once movements, invoices or pay runs fall inside the dates.",
+  "forbiddenTitle": "You cannot see these reports",
+  "noYearTitle": "There is no financial year yet",
+  "noYearBody": "Create the year and add your bank and cash accounts first.",
+  "noYearLink": "Accounts and year",
+  "backHome": "Back to home",
+  "retry": "Try again",
+  "chooser": {
+    "title": "Choose a report",
+    "label": "Report"
+  },
+  "figure": {
+    "one": "Show the entries for {row}: {amount}",
+    "many": "Show the entries for {row}, {column}: {amount}"
+  },
   "tabs": {
     "profitAndLoss": "Profit and loss",
     "balanceSheet": "What you own and owe",
@@ -28,6 +44,8 @@
     "to": "To",
     "at": "At",
     "year": "Financial year",
+    "otherDates": "Choose other dates",
+    "rangeInvalid": "The end date is before the start date.",
     "comparative": "Show last year alongside",
     "monthly": "Show each month",
     "show": "Show report",
@@ -120,7 +138,9 @@
     "owedNote": "A negative figure means Revenue Jersey owes you."
   },
   "drill": {
-    "title": "Entries behind this figure",
+    "title": "Entries: {row}",
+    "loading": "Loading the entries…",
+    "retry": "Try again",
     "close": "Close",
     "date": "Date",
     "description": "What it was",

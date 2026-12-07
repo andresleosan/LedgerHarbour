@@ -14,7 +14,7 @@ describe("splitSections", () => {
     await post(ledger, "2026-02-10", [debit(BANK, 5_000_000), credit("income.sales", 5_000_000)], { sourceKind: "takings" });
     await post(ledger, "2026-03-05", [debit("cos.purchases", 2_000_000), credit(BANK, 2_000_000)], { sourceKind: "movement" });
     await post(ledger, "2026-03-20", [debit("expense.motor_fuel", 100_000), credit(BANK, 100_000)], { sourceKind: "movement" });
-    const report = await profitAndLoss(BUSINESS, { from: "2026-01-01", to: "2026-12-31" }, {}, reportDeps(ledger));
+    const report = await profitAndLoss(BUSINESS, { from: "2026-01-01", to: "2026-12-31" }, { comparative: false, monthly: false }, reportDeps(ledger));
     const view = buildReportView({ kind: "profitAndLoss", report }, "en");
 
     const sections = splitSections(view.rows);
