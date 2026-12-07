@@ -46,10 +46,11 @@ describe.each(["memory", "postgres"] as const)("a new business's deadlines (%s m
     const books = { businessId: business.id, ownerId: await resolveOnboardingActor(persistence.tenancyRepository, identity) };
     const deps = withMoney();
     const activated = (await persistence.tenancyRepository.findBusiness(books.businessId))!.activatedAt!.slice(0, 10);
-    const yearStart = addDays(activated, 20);
+    // More than 31 days, so a monthly deadline always falls between activation and the year start.
+    const yearStart = addDays(activated, 35);
     const created = await persistence.moneyRepository.createYear({ id: randomUUID(), businessId: books.businessId, startDate: yearStart, endDate: addDays(yearStart, 364), status: "open", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() });
     expect(created.startDate).toBe(yearStart);
-    const range = { from: activated, to: addDays(activated, 90) };
+    const range = { from: activated, to: addDays(activated, 120) };
     const all = await listObligationPeriods(books.businessId, range, deps);
     const early = all.find((period) => period.dueDate < yearStart);
     expect(early, "an obligation falls between activation and the year start").toBeDefined();
