@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { AuthorizationError } from "@/modules/permissions/authorize";
 import { messages, type SupportedLocale } from "@/i18n/config";
@@ -7,8 +5,11 @@ import { listContacts } from "@/modules/purchases/purchases-service";
 import { PurchasesError, type Contact } from "@/modules/purchases/repository";
 import { purchasesDependencies } from "@/modules/purchases/route-support";
 import type { BusinessId } from "@/modules/tenancy/types";
+import { ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
 
+import styles from "../_money/money.module.css";
 import ContactMerge from "./ContactMerge";
+import SuppliersTable from "./SuppliersTable";
 
 export default async function ContactsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
   const { businessId } = await params;
@@ -26,31 +27,30 @@ export default async function ContactsPage({ params, searchParams }: { params: P
       loadError = true;
     }
   }
-  const fill = (text: string, value: string) => text.replace("{value}", value);
 
   return (
-    <div className="operational-page contacts-page">
-      <style>{`.contact-row{flex-wrap:wrap}.contact-row>div:first-child{flex:1 1 220px}.contact-merge{margin-top:16px}.contact-merge .review-field{margin-bottom:12px}`}</style>
-      <div className="page-shell invoice-shell">
-        <Link className="page-back" href={`/business/${businessId}?${query}`}>LedgerHarbour / {copy.contacts.back}</Link>
-        <section className="invoice-hero" aria-labelledby="contacts-title">
-          <div><p className="page-eyebrow">{copy.contacts.eyebrow}</p><h1 className="page-title" id="contacts-title">{copy.contacts.title}</h1><p className="page-description">{copy.contacts.description}</p></div>
-        </section>
-        {loadError ? <section className="page-card page-empty" role="alert"><strong>{copy.contacts.loadError}</strong></section>
-          : suppliers.length === 0 ? <section className="page-card page-empty" aria-live="polite"><p><strong>{copy.contacts.empty}</strong></p></section>
-          : <>
-            <section className="invoice-list" aria-labelledby="contacts-title">{suppliers.map((contact) => (
-              <article className="invoice-row contact-row" key={contact.id}>
-                <div>
-                  <strong>{contact.name}</strong>
-                  <p>{contact.gstNumber ? fill(copy.contacts.gstNumber, contact.gstNumber) : copy.contacts.noGstNumber}</p>
-                  <p>{contact.defaultGstTreatment ? fill(copy.contacts.defaultTreatment, copy.gst.treatments[contact.defaultGstTreatment]) : copy.contacts.noDefaultTreatment}</p>
-                </div>
-              </article>
-            ))}</section>
-            {suppliers.length > 1 && <ContactMerge businessId={businessId} contacts={suppliers.map((contact) => ({ id: contact.id, name: contact.name }))} copy={copy.contacts} />}
-          </>}
-      </div>
+    <div className={styles.page}>
+      <PageHeader title={copy.contacts.title} description={copy.contacts.description} />
+      {loadError ? (
+        <Notice tone="error" action={<ButtonLink variant="secondary" href={`/business/${businessId}/contacts?${query}`}>{copy.contacts.tryAgain}</ButtonLink>}>{copy.contacts.loadError}</Notice>
+      ) : suppliers.length === 0 ? (
+        <EmptyState title={copy.contacts.emptyTitle} body={copy.contacts.emptyBody} action={<ButtonLink variant="primary" href={`/business/${businessId}/upload?${query}`}>{copy.contacts.upload}</ButtonLink>} />
+      ) : (
+        <>
+          <section className="lh-card" aria-label={copy.contacts.title}>
+            <SuppliersTable
+              rows={suppliers.map((contact) => ({
+                id: contact.id,
+                name: contact.name,
+                gstNumber: contact.gstNumber ?? copy.contacts.notKnown,
+                treatment: contact.defaultGstTreatment ? copy.gst.treatments[contact.defaultGstTreatment] : copy.contacts.notKnown,
+              }))}
+              copy={{ caption: copy.contacts.title, colName: copy.contacts.colName, colGst: copy.contacts.colGst, colTreatment: copy.contacts.colTreatment }}
+            />
+          </section>
+          {suppliers.length > 1 && <ContactMerge businessId={businessId} contacts={suppliers.map((contact) => ({ id: contact.id, name: contact.name }))} copy={copy.contacts} />}
+        </>
+      )}
     </div>
   );
 }

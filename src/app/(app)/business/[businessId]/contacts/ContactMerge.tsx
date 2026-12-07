@@ -1,9 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import type { messages } from "@/i18n/config";
+import { Button, Field, Notice, Select, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
+
+import styles from "../_money/money.module.css";
 
 type Copy = typeof messages.en.purchases.contacts;
 
@@ -16,15 +19,27 @@ function messageFor(code: string | undefined, copy: Copy): string {
 
 export default function ContactMerge({ businessId, contacts, copy }: { businessId: string; contacts: { id: string; name: string }[]; copy: Copy }) {
   const router = useRouter();
+  const toast = useToast();
+  const confirm = useConfirm();
+  const formRef = useRef<HTMLFormElement>(null);
   const [fromId, setFromId] = useState("");
   const [intoId, setIntoId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<string | null>(null);
 
   const merge = async () => {
-    setError(null); setStatus(null);
-    if (!fromId || !intoId || fromId === intoId) { setError(copy.mergeNeedTwo); return; }
+    setError(null); setFieldError(null);
+    if (!fromId || !intoId || fromId === intoId) {
+      setFieldError(copy.mergeNeedTwo);
+      requestAnimationFrame(() => { if (formRef.current) focusFirstInvalid(formRef.current); });
+      return;
+    }
+    const from = contacts.find((contact) => contact.id === fromId)?.name ?? "";
+    const into = contacts.find((contact) => contact.id === intoId)?.name ?? "";
+    const names = (text: string) => text.replaceAll("{from}", from).replaceAll("{into}", into);
+    const agreed = await confirm({ title: names(copy.mergeConfirmTitle), body: names(copy.mergeConfirmBody), confirmLabel: copy.mergeConfirm, cancelLabel: copy.mergeCancel, tone: "danger" });
+    if (!agreed) return;
     setBusy(true);
     try {
       const response = await fetch(`/api/businesses/${businessId}/contacts/merge`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fromId, intoId }) });
@@ -34,30 +49,39 @@ export default function ContactMerge({ businessId, contacts, copy }: { businessI
         return;
       }
       setFromId(""); setIntoId("");
-      setStatus(copy.merged);
+      toast.show({ message: names(copy.mergedToast) });
       router.refresh();
     } catch { setError(messageFor("NETWORK_ERROR", copy)); } finally { setBusy(false); }
   };
 
-  const select = (id: string, label: string, value: string, change: (next: string) => void) => (
-    <div className="review-field">
-      <label htmlFor={id}>{label}</label>
-      <select id={id} className="page-input" value={value} onChange={(event) => change(event.target.value)} disabled={busy}>
-        <option value="">{copy.mergeChoose}</option>
-        {contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}
-      </select>
-    </div>
-  );
-
   return (
-    <section className="page-card contact-merge" aria-labelledby="contact-merge-title">
-      <h2 className="page-title" id="contact-merge-title">{copy.mergeTitle}</h2>
-      <p className="page-description">{copy.mergeHelp}</p>
-      {select("merge-from", copy.mergeFrom, fromId, setFromId)}
-      {select("merge-into", copy.mergeInto, intoId, setIntoId)}
-      {error && <p className="page-error" role="alert">{error}</p>}
-      {status && <p className="page-feedback" role="status" aria-live="polite">{status}</p>}
-      <div className="review-actions"><button className="primary-button" type="button" disabled={busy} onClick={() => void merge()}>{busy ? copy.merging : copy.mergeButton}</button></div>
+    <section className="lh-card" aria-labelledby="contact-merge-title">
+      <form ref={formRef} noValidate className={`${styles.stack} ${styles.narrow}`} onSubmit={(event) => { event.preventDefault(); void merge(); }}>
+        <div className={styles.stackTight}>
+          <h2 className={styles.sectionTitle} id="contact-merge-title">{copy.mergeTitle}</h2>
+          <p className={styles.muted}>{copy.mergeHelp}</p>
+        </div>
+        <div className={styles.grid2}>
+          <Field label={copy.mergeFrom}>
+            {(control) => (
+              <Select {...control} value={fromId} onChange={(event) => setFromId(event.target.value)} disabled={busy}>
+                <option value="">{copy.mergeChoose}</option>
+                {contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}
+              </Select>
+            )}
+          </Field>
+          <Field label={copy.mergeInto} error={fieldError}>
+            {(control) => (
+              <Select {...control} value={intoId} onChange={(event) => setIntoId(event.target.value)} disabled={busy}>
+                <option value="">{copy.mergeChoose}</option>
+                {contacts.map((contact) => <option key={contact.id} value={contact.id}>{contact.name}</option>)}
+              </Select>
+            )}
+          </Field>
+        </div>
+        {error && <Notice tone="error">{error}</Notice>}
+        <div className="lh-actions"><Button variant="primary" type="submit" busy={busy} busyLabel={copy.merging}>{copy.mergeButton}</Button></div>
+      </form>
     </section>
   );
 }
