@@ -1,4 +1,6 @@
 import { expect, test } from "../fixtures";
+import { browserApiRequest } from "../helpers/browser-api";
+import { withPlatformAdmin } from "../helpers/business";
 import { seedF, type FSeed } from "./seed";
 
 test.describe.configure({ mode: "serial" });
@@ -26,10 +28,8 @@ test("the danger zone makes no lifecycle request, offers no way to pause, and sh
   expect(lifecycle).toEqual([]);
 
   // A platform administrator pauses the business; the page then says so.
-  const admin = await browser.newContext({ storageState: JSON.parse(seed.states.admin) });
-  const suspended = await admin.request.post(`/api/platform/businesses/${seed.businessId}/suspend`, { data: { reason: "E2E danger zone status" } });
-  expect(suspended.status()).toBe(200);
-  await admin.close();
+  const suspended = await withPlatformAdmin(browser, (admin) => browserApiRequest(admin, `/api/platform/businesses/${seed.businessId}/suspend`, { method: "POST", data: { reason: "E2E danger zone status" } }));
+  expect(suspended.status).toBe(200);
   await page.goto(`/business/${seed.businessId}/settings/danger-zone?locale=en`, { timeout: 180_000 });
   await expect(page.locator("#main").getByText("Paused", { exact: true })).toBeVisible({ timeout: 120_000 });
   await context.close();
