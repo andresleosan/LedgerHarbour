@@ -85,6 +85,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   const [accounts, setAccounts] = useState<MoneyAccount[]>([]);
   const [view, setView] = useState<"loading" | "ready" | "forbidden" | "failed">("loading");
   const [yearLoading, setYearLoading] = useState(false);
+  const [yearError, setYearError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const busyRef = useRef<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
@@ -110,6 +111,13 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     setStockText(""); setOpening(EMPTY_OPENING); setSavedOpening(null); setAnswers({});
   };
 
+  const errorText = (payload: unknown): string => {
+    const error = (payload as { error?: { code?: string; open?: Array<{ key: string }> } } | null)?.error;
+    const base = labelFrom(copy.errors as Record<string, string>, error?.code ?? "", copy.errors.default);
+    if (error?.code === "CHECKS_OPEN" && Array.isArray(error.open) && error.open.length > 0) return `${base} ${error.open.map((item) => checkName(item.key, locale)).join(", ")}`;
+    return base;
+  };
+
   /** One year's overview and its accounts. Only the newest request may write its answer. */
   const loadYear = useCallback(async (id: string): Promise<boolean> => {
     const ticket = ++latest.current;
@@ -119,12 +127,20 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     ]);
     if (ticket !== latest.current) return false;
     if (overview.status === 403 || overview.status === 404) { setView("forbidden"); return false; }
-    if (!overview.ok) { setView("failed"); return false; }
+    if (!overview.ok) {
+      // One year that cannot be shown (for example its official rates are missing) must not take the year picker away.
+      setYearError(errorText(await overview.json().catch(() => null)));
+      setData(null);
+      setAccounts([]);
+      setView("ready");
+      return false;
+    }
     const loaded = await overview.json() as Overview;
     const loadedAccounts = moneyAccounts.ok ? await moneyAccounts.json() as MoneyAccount[] : [];
     if (ticket !== latest.current) return false;
     setData(loaded);
     setAccounts(loadedAccounts);
+    setYearError(null);
     setView("ready");
     return true;
   }, [api]);
@@ -147,16 +163,10 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
 
   const changeYear = async (id: string) => {
     setYearId(id);
+    setYearError(null);
     resetForms();
     setYearLoading(true);
     try { await loadYear(id); } catch { setView("failed"); } finally { setYearLoading(false); }
-  };
-
-  const errorText = (payload: unknown): string => {
-    const error = (payload as { error?: { code?: string; open?: Array<{ key: string }> } } | null)?.error;
-    const base = labelFrom(copy.errors as Record<string, string>, error?.code ?? "", copy.errors.default);
-    if (error?.code === "CHECKS_OPEN" && Array.isArray(error.open) && error.open.length > 0) return `${base} ${error.open.map((item) => checkName(item.key, locale)).join(", ")}`;
-    return base;
   };
 
   const act = async (section: string, body: Record<string, unknown>, options: ActOptions = {}): Promise<ActResult> => {
@@ -210,11 +220,34 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   if (view === "failed") {
     return <div className={styles.page}>{pageHeader}<ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: copy.retry, onClick: () => void init() }} /></div>;
   }
-  if (!data) {
+  if (years.length === 0) {
     return (
       <div className={styles.page}>
         {pageHeader}
         <EmptyState title={copy.noYearTitle} body={copy.noYearBody} action={<ButtonLink variant="primary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.noYearLink}</ButtonLink>} />
+      </div>
+    );
+  }
+
+  const picker = (
+    <div className={styles.picker}>
+      <Field label={copy.year}>
+        {(control) => (
+          <Select {...control} value={yearId} onChange={(event) => void changeYear(event.target.value)}>
+            {years.map((year) => <option key={year.id} value={year.id}>{formatDateRange(year.startDate, year.endDate, locale)}</option>)}
+          </Select>
+        )}
+      </Field>
+    </div>
+  );
+  if (!data) {
+    return (
+      <div className={styles.page}>
+        {pageHeader}
+        <div className={`lh-card ${styles.card}`}>{picker}</div>
+        {yearError
+          ? <ErrorState title={copy.loadErrorTitle} body={yearError} retry={{ label: copy.retry, onClick: () => void changeYear(yearId) }} />
+          : <LoadingState label={copy.loading} />}
       </div>
     );
   }
@@ -366,15 +399,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
       {pageHeader}
 
       <div className={`lh-card ${styles.card}`}>
-        <div className={styles.picker}>
-          <Field label={copy.year}>
-            {(control) => (
-              <Select {...control} value={yearId} onChange={(event) => void changeYear(event.target.value)}>
-                {years.map((year) => <option key={year.id} value={year.id}>{formatDateRange(year.startDate, year.endDate, locale)}</option>)}
-              </Select>
-            )}
-          </Field>
-        </div>
+        {picker}
         {yearLoading ? <LoadingState label={copy.loading} rows={1} /> : null}
         <div className={styles.checkHead}>
           <Badge tone={approved ? "positive" : data.snapshot ? "warning" : "neutral"}>{approved ? copy.status.badgeApproved : data.snapshot ? copy.status.badgeReopened : copy.status.badgeNot}</Badge>

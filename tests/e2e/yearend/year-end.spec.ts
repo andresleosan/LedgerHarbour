@@ -46,7 +46,7 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   }
   // The ten "how was this worked out" links: the figures that always exist are all there.
   for (const key of ["profit", "allowances", "losses", "taxable", "unpaid_owed", "unpaid_owed_to_you", "stock_closing", "cost_of_goods_sold"]) {
-    await expect(page.locator(`a[href*="/explain/yearend.${key}"]`), key).toHaveCount(1);
+    await expect(page.locator(`a[href*="/explain/yearend.${key}?"]`), key).toHaveCount(1);
   }
 
   // A mistyped amount is a message at the field, and the button was never disabled to say so.
@@ -97,7 +97,9 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   }
 });
 
-test("changing the year keeps the page in place; an approved year is locked until it is reopened with a reason", async ({ browser, page }) => {
+test("changing the year keeps the page in place; an approved year is locked until it is reopened with a reason", async ({ browser, page, diagnostics }) => {
+  // The earlier year has no official rates in the app, so the server answers its overview with a 409 on purpose.
+  diagnostics.allowConsoleError(/status of 409/, 3);
   test.setTimeout(600_000);
   const suffix = Date.now().toString(36);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -119,6 +121,9 @@ test("changing the year keeps the page in place; an approved year is locked unti
   await expect(page.getByRole("heading", { level: 1, name: "Year end" })).toBeVisible();
   await expect(picker).toBeVisible();
   await expect(picker).toHaveValue(earlier.id);
+  // A year that cannot be shown says so, and the picker stays so the owner can go back.
+  await expect(page.getByRole("alert").filter({ hasText: "official rates" })).toBeVisible();
+  await expect(picker).toBeVisible();
   await picker.selectOption(current.id);
   await expect(picker).toHaveValue(current.id);
 
