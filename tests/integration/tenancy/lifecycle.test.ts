@@ -155,7 +155,7 @@ describe("membership administration routes and business lifecycle", () => {
     const lifecycle = createBusinessLifecycleService(defaultOnboardingRepository);
     const membership = createMembershipService(defaultOnboardingRepository);
 
-    await expect(membership.removeAdministrator({ businessId: created.id, membershipId: "owner" }, user("administrator")))
+    await expect(membership.removeAdministrator({ businessId: created.id, membershipId: "owner" }, identity("administrator")))
       .rejects.toMatchObject({ code: MEMBERSHIP_ERROR_CODES.INSUFFICIENT_CAPABILITY });
     await expect(lifecycle.deactivateBusiness(created.id, user("administrator"), "Administrator Boundary"))
       .rejects.toMatchObject({ code: LIFECYCLE_ERROR_CODES.PLATFORM_ADMIN_REQUIRED });
