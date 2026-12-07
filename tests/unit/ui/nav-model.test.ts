@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { registry } from "@/modules/registry";
+import { EXPECTED_NAV, EXPECTED_TAB_KEYS } from "../../e2e/foundation/expected-nav";
 import type { ShellNavItem } from "@/modules/registry/shell-nav";
 import { ACCOUNT_NAV_ITEMS, buildNavModel, isCurrent, navHref, NAV_GROUP_BY_KEY, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
 
@@ -31,6 +32,11 @@ describe("buildNavModel", () => {
     for (const item of [...SHELL_NAV_ITEMS, ...gstAndEmployer]) expect(keys).toContain(item.key);
     expect(keys).toHaveLength(SHELL_NAV_ITEMS.length + gstAndEmployer.length);
     expect(keys).toEqual(expect.arrayContaining(["gst", "payroll", "activity", "projects", "requests", "reports", "ledger", "contacts"]));
+  });
+
+  it("matches the list the browser gate walks through", () => {
+    expect(model.tabs.map((item) => item.key)).toEqual([...EXPECTED_TAB_KEYS]);
+    expect(model.all.map((item) => ({ key: item.key, href: item.href })).sort((a, b) => a.key.localeCompare(b.key))).toEqual([...EXPECTED_NAV].sort((a, b) => a.key.localeCompare(b.key)));
   });
 
   it("breaks ties between equal orders by key", () => {

@@ -41,7 +41,7 @@ export default function Sidebar({ state }: { state: ShellState }) {
         </div>
       ) : null}
       {state.businesses.length > 1 || !activeBusiness ? (
-        <details className="shell-switch" open={!activeBusiness}>
+        <details className="shell-switch">
           <summary>{copy.switchBusiness}</summary>
           <BusinessSwitcher businesses={state.businesses} locale={state.locale} activeBusinessId={activeBusiness?.id} label={copy.businesses} />
         </details>

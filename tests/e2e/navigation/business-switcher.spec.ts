@@ -1,16 +1,14 @@
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness, withPlatformAdmin } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
+import { signIn } from "../helpers/session";
 
-async function signIn(page: import("@playwright/test").Page, email = "portfolio-shell@example.com") {
-  await page.goto("/login");
-  await page.getByLabel("Work email").fill(email);
-  await page.getByRole("button", { name: "Continue with email" }).click();
-  await expect(page.getByRole("status")).toContainText("Signed in as");
+async function openSwitcher(page: import("@playwright/test").Page) {
+  await page.locator(".shell-switch summary:visible").click();
 }
 
 test("authenticates, switches authorized businesses, preserves locale, and keeps inactive businesses non-selectable", async ({ page, browserWithDiagnostics: browser }) => {
-  await signIn(page);
+  await signIn(page, "portfolio-shell@example.com");
   const firstName = `Portfolio Books ${Date.now()}`;
   const secondName = `Portfolio Studio ${Date.now()}`;
   const inactiveName = `Portfolio Closed ${"LongBusinessName".repeat(12)} ${Date.now()}`;
@@ -32,24 +30,29 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   const inactiveCard = page.getByRole("article", { name: new RegExp(inactiveName) });
   await expect(inactiveCard).toContainText("Inactive");
   await expect(inactiveCard.getByRole("link")).toHaveCount(0);
+  // No business is open on the portfolio, so no business page is offered and none is picked for the user.
+  await expect(page.locator('.shell-sidebar-nav [data-nav-key="upload"]')).toHaveCount(0);
 
   await page.getByRole("link", { name: new RegExp(firstName) }).click();
   await expect(page).toHaveURL(`/business/${firstId}?locale=en`);
   await expect(page.getByRole("heading", { name: firstName })).toBeVisible();
-  await expect(page.getByRole("main").getByText("Documents")).toBeVisible();
+  await expect(page.locator("#main").getByText("Documents")).toBeVisible();
   await expect(page.getByText("0").first()).toBeVisible();
 
-  await page.getByRole("link", { name: secondName }).click();
+  await openSwitcher(page);
+  await page.locator(".shell-aside").getByRole("link", { name: secondName }).click();
   await expect(page).toHaveURL(`/business/${secondId}?locale=en`);
   await expect(page.getByRole("heading", { name: secondName })).toBeVisible();
 
-  const switcher = page.locator(".business-switcher");
+  await openSwitcher(page);
+  const switcher = page.locator(".shell-aside .business-switcher");
   await expect(switcher.getByText(inactiveName)).toBeVisible();
-  await expect(switcher.getByText(inactiveName).locator(".." ).getByRole("link")).toHaveCount(0);
-  await expect(page.locator(".shell-nav a").filter({ hasText: "Upload" })).toHaveAttribute("href", `/business/${secondId}/upload?locale=en`);
-  await expect(page.locator(".shell-nav a").filter({ hasText: "Invoices / review" })).toHaveAttribute("href", `/business/${secondId}/invoices?locale=en`);
-  await expect(page.locator(".shell-nav a").filter({ hasText: "Settings" })).toHaveAttribute("href", `/business/${secondId}/settings/members?locale=en`);
-  const metadataContrast = await page.locator(".business-option-meta").first().evaluate((element) => {
+  await expect(switcher.getByText(inactiveName).locator("xpath=ancestor::li[1]").getByRole("link")).toHaveCount(0);
+  const nav = page.locator(".shell-sidebar-nav");
+  await expect(nav.locator('[data-nav-key="upload"]')).toHaveAttribute("href", `/business/${secondId}/upload?locale=en`);
+  await expect(nav.locator('[data-nav-key="invoices"]')).toHaveAttribute("href", `/business/${secondId}/invoices?locale=en`);
+  await expect(nav.locator('[data-nav-key="settings"]')).toHaveAttribute("href", `/business/${secondId}/settings/members?locale=en`);
+  const metadataContrast = await page.locator(".shell-aside .business-option-meta").first().evaluate((element) => {
     const channels = getComputedStyle(element).color.match(/\d+(?:\.\d+)?/g)?.slice(0, 3).map(Number) ?? [0, 0, 0];
     const luminance = (rgb: number[]) => rgb.map((channel) => channel / 255).map((channel) => channel <= .03928 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
     const foreground = luminance(channels);
@@ -58,17 +61,17 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   });
   expect(metadataContrast).toBeGreaterThanOrEqual(4.5);
 
-  await page.getByRole("link", { name: "Español" }).click();
+  await page.locator(".language-switcher:visible").getByRole("link", { name: "Español" }).click();
   await expect(page).toHaveURL(`/business/${secondId}?locale=es`);
   await expect(page.getByRole("heading", { name: secondName })).toBeVisible();
-  await expect(page.getByRole("main").getByText("Documentos")).toBeVisible();
-  await expect(page.locator(".shell-nav a").filter({ hasText: "Cargar" })).toHaveAttribute("href", `/business/${secondId}/upload?locale=es`);
-  await page.getByRole("link", { name: "Cargar" }).click();
+  await expect(page.locator("#main").getByText("Documentos")).toBeVisible();
+  await expect(page.locator(".shell-sidebar-nav").locator('[data-nav-key="upload"]')).toHaveAttribute("href", `/business/${secondId}/upload?locale=es`);
+  await page.locator(".shell-sidebar-nav").getByRole("link", { name: "Cargar" }).click();
   await expect(page).toHaveURL(`/business/${secondId}/upload?locale=es`);
   await expect(page.getByRole("heading", { name: "Sube un documento de factura" })).toBeVisible();
-  await expect(page.locator(".language-switcher")).toHaveCount(1);
+  await expect(page.locator(".language-switcher:visible")).toHaveCount(1);
   await expect(page.locator(".toolbar")).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Español" })).toHaveAttribute("href", /locale=es/);
+  await expect(page.locator(".language-switcher:visible").getByRole("link", { name: "Español" })).toHaveAttribute("href", /locale=es/);
 
   await page.route(`**/api/businesses/${secondId}/documents`, async (route) => {
     await route.fulfill({ json: { id: "fix-round-1-document", originalFileName: "invoice.pdf", status: "uploaded" } });
@@ -95,12 +98,15 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   expect(darkSurfaceFocusContrast).toBeGreaterThanOrEqual(4.5);
 
   await page.goto(`/business/${secondId}/upload?locale=es`);
-  await expect(page.locator(".business-option-name").filter({ hasText: inactiveName })).toHaveCSS("overflow-wrap", "anywhere");
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole("button", { name: "Más" }).click();
+  await expect(page.locator(".shell-more .business-option-name").filter({ hasText: inactiveName })).toHaveCSS("overflow-wrap", "anywhere");
+  await page.keyboard.press("Escape");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.keyboard.press("Tab");
   await expect(page.locator(":focus")).toBeVisible();
-  await expect(page.locator(".language-switcher")).toHaveCSS("transition-duration", "1e-05s");
+  await page.getByRole("button", { name: "Más" }).click();
+  await expect(page.locator(".language-switcher:visible")).toHaveCSS("transition-duration", "1e-05s");
   await expect(page.locator("html")).toHaveJSProperty(
     "scrollWidth",
     await page.evaluate(() => document.documentElement.clientWidth),
