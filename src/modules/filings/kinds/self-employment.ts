@@ -146,6 +146,7 @@ export const selfEmploymentBuilder: PackBuilder = {
     if (!tradingName) warnings.push("No trade name is recorded in your business details.");
     for (const question of bridge.questions) if (!question.answered) blockers.push(`Year-end question not answered: ${question.label}`);
     if (!class2Entered) warnings.push("Your Class 2 contributions are not entered, so boxes 20 to 22 are empty. Enter what you paid, from your Class 2 statements, to work out the deductible share.");
+    if (adjustments !== 0) warnings.push(`Box 28 includes an adjustment of ${moneyText(adjustments)} to match the year-end tax bridge (items you cannot deduct, accounts with no box, or a balancing charge), so boxes 26 and 27 alone do not add up to it. See "How box 28 was reached".`);
     if (!(await deps.yearEnd.repository.getAnswer(businessId, year.id, "year_snapshot"))) warnings.push("The year has not been approved yet; the figures may still change.");
 
     const printedHeader = header.map((figure) => (figure.key === "tin" ? { ...figure, value: ids.printed("tin") } : figure));

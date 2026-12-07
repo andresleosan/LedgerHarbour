@@ -39,6 +39,9 @@ for (const [name, create] of MODES) {
         await saveFilingInput(h.businessId, h.yearId, "manpower_owners", owner("*******321"), h.ownerId, h.deps);
         const again = await listFilingInputs(h.businessId, h.yearId, h.ownerId, h.deps);
         expect((again.manpower_owners as Array<{ socialSecurityNumber: string }>)[0].socialSecurityNumber).toBe(SSN);
+        // Two owners shown with the same mask cannot be told apart, so a masked save for them is refused rather than guessed.
+        await saveFilingInput(h.businessId, h.yearId, "manpower_owners", [...owner(SSN), { ...owner("SS-0000321")[0], name: "Owner Two" }], h.ownerId, h.deps);
+        await expect(saveFilingInput(h.businessId, h.yearId, "manpower_owners", [...owner("*******321"), { ...owner("*******321")[0], name: "Owner Two" }], h.ownerId, h.deps)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
         await expect(saveFilingInput(h.businessId, h.yearId, "manpower_owners", owner("*******999").concat(owner("*******888")), h.ownerId, h.deps)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
       } finally {
         await mode.close();

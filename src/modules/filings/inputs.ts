@@ -79,14 +79,18 @@ function isCiphertext(value: string): boolean {
  */
 function protectInput(key: string, value: unknown, stored: unknown): unknown {
   if (key !== "manpower_owners" || !Array.isArray(value)) return value;
-  const before = Array.isArray(stored) ? (stored as OwnerRow[]) : [];
-  return (value as OwnerRow[]).map((row, index) => {
+  const before = Array.isArray(stored) ? (stored as OwnerRow[]).filter((row) => typeof row.socialSecurityNumber === "string" && isCiphertext(row.socialSecurityNumber)) : [];
+  const maskedOf = (row: OwnerRow) => maskIdentifier(decryptIdentifier(row.socialSecurityNumber as string));
+  const used = new Set<number>();
+  return (value as OwnerRow[]).map((row) => {
     const typed = typeof row.socialSecurityNumber === "string" ? row.socialSecurityNumber.trim() : "";
     if (typed === "" || isCiphertext(typed)) return { ...row, socialSecurityNumber: typed };
     if (typed.includes("*")) {
-      const kept = before[index]?.socialSecurityNumber;
-      if (typeof kept !== "string" || !isCiphertext(kept)) throw new FilingError(FILING_ERROR_CODES.INVALID_REQUEST);
-      return { ...row, socialSecurityNumber: kept };
+      // A masked number is matched to the stored owner it was shown for, by the mask itself; a mask that fits none, or more than one, is refused.
+      const candidates = before.map((owner, index) => ({ owner, index })).filter(({ owner, index }) => !used.has(index) && maskedOf(owner) === typed);
+      if (candidates.length !== 1) throw new FilingError(FILING_ERROR_CODES.INVALID_REQUEST);
+      used.add(candidates[0].index);
+      return { ...row, socialSecurityNumber: candidates[0].owner.socialSecurityNumber };
     }
     return { ...row, socialSecurityNumber: encryptIdentifier(typed) };
   });

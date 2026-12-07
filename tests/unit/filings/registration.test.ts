@@ -17,7 +17,7 @@ describe("filings registration", () => {
   });
 
   it("walks no owner text with the accountant's words", () => {
-    const words = /\b(debit|credit|journal|nominal)\b/i;
+    const words = /debit|credit|journal|nominal/i;
     for (const locale of ["en", "es"] as const) expect(JSON.stringify(messages[locale].filings)).not.toMatch(words);
   });
 
@@ -30,5 +30,13 @@ describe("filings registration", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ kind: "filing_draft", urgency: 2 });
     expect(items[0].title).toContain("2026-Q4");
+  });
+
+  it("loads through the registry first and reads its inbox from the runtime context", async () => {
+    const { registry } = await import("../../../src/modules/registry");
+    expect(registry.navItems.some((item) => item.key === "filings")).toBe(true);
+    await import("../../../src/app/api/businesses/[businessId]/filings/route");
+    const { registration: loaded } = await import("../../../src/modules/filings/registration");
+    await expect(loaded.inboxSources[0].list("no-such-business" as never, "nobody" as never)).resolves.toEqual([]);
   });
 });

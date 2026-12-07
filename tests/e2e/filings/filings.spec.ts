@@ -52,7 +52,7 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   await expect(pack.getByRole("link", { name: "Download the sheet (PDF)" })).toBeVisible();
   await expect(pack.getByRole("link", { name: "Open the official page" })).toBeVisible();
   await pack.getByRole("button", { name: "Approve and freeze this version" }).click();
-  await expect(owner.getByRole("alert")).toContainText("Some things must be put right first.");
+  await expect(owner.locator(".page-error[role=alert]")).toContainText("Some things must be put right first.");
   await expectNoHorizontalOverflow(owner);
 
   // Distributions: the voucher notice is on the screen, a record is listed once however many times it is sent.

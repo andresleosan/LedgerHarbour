@@ -5,6 +5,10 @@ import { exportHandoff, handoffArchive } from "../../../src/modules/filings/hand
 import { readZip } from "../../../src/modules/filings/zip";
 import { FilingError, type BuiltPack } from "../../../src/modules/filings/types";
 import { SYSTEM } from "../../../src/modules/ledger/standard-chart";
+import { createHash, randomUUID } from "node:crypto";
+import { importTemplate } from "../../../src/modules/accounting/template-service";
+import { createDocument } from "../../../src/modules/documents/document-service";
+import { buildSyntheticTemplate, SYNTHETIC_SHEETS } from "../../fixtures/workbook/synthetic-template";
 import { approveYear, reopenYear } from "../../../src/modules/yearend/close";
 import { fakeBuilt, filingHarness, MODES, type FilingHarness } from "../../helpers/synthetic/filings";
 import type { FilingDeps } from "../../../src/modules/filings/deps";
@@ -188,6 +192,64 @@ for (const [name, create] of MODES) {
         expect(files.has("accountants-workbook.xlsx")).toBe(false);
         expect((await h.persistence.tenancyRepository.listAuditEvents(h.businessId)).some((event) => event.type === "handoff_exported")).toBe(true);
         await expect(exportHandoff(h.businessId, h.yearId, "nobody" as never, h.deps)).rejects.toMatchObject({ code: "BUSINESS_ACCESS_DENIED" });
+      } finally {
+        await mode.close();
+      }
+    }, 90_000);
+  });
+
+  describe(`filing pack edge cases: ${name}`, () => {
+    it("puts the filled workbook and every stored document into the archive when a template is loaded", async () => {
+      const mode = await create();
+      try {
+        const h = await filingHarness("S1", mode);
+        const { persistence } = h;
+        const now = new Date().toISOString();
+        // A sheet name cannot be changed on an account: retire the two accounts and add two that sit on the template's sheets.
+        for (const account of await persistence.moneyRepository.listAccounts(h.businessId)) await persistence.moneyRepository.updateAccount({ ...account, isActive: false, updatedAt: now }, h.businessId);
+        await persistence.moneyRepository.createAccount({ id: randomUUID(), businessId: h.businessId, name: "Current", kind: "bank", sheetName: SYNTHETIC_SHEETS.main, isActive: true, createdAt: now, updatedAt: now });
+        await persistence.moneyRepository.createAccount({ id: randomUUID(), businessId: h.businessId, name: "Float", kind: "cash", sheetName: SYNTHETIC_SHEETS.cash, isActive: true, createdAt: now, updatedAt: now });
+        await importTemplate(h.businessId, { name: "accounts.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", data: await buildSyntheticTemplate() }, h.ownerId, h.deps.workbook);
+        const data = new TextEncoder().encode("synthetic receipt, not a real document");
+        const document = await createDocument({ businessId: h.businessId, upload: { originalFileName: "receipt.pdf", originalMimeType: "application/pdf", originalSizeBytes: data.length, checksum: createHash("sha256").update(data).digest("hex"), format: "pdf", data } }, h.ownerId, { tenancyRepository: persistence.tenancyRepository, documentRepository: persistence.documentRepository, storage: persistence.storage });
+
+        const files = await readZip(await exportHandoff(h.businessId, h.yearId, h.ownerId, h.deps));
+        const workbook = files.get("accountants-workbook.xlsx");
+        expect(workbook && workbook.length > 1000).toBe(true);
+        expect(String.fromCharCode(...workbook!.slice(0, 2))).toBe("PK");
+        expect(text(files.get(`documents/${document.id}-receipt.pdf`)!)).toBe("synthetic receipt, not a real document");
+        expect(text(files.get("documents.csv")!)).toContain(document.id);
+      } finally {
+        await mode.close();
+      }
+    }, 90_000);
+
+    it("does not leave a pack approved when it has no obligation to move", async () => {
+      const mode = await create();
+      try {
+        const h = await filingHarness("S1", mode);
+        const deps = { ...h.deps, builders: { benefits_in_kind: { build: async () => fakeBuilt([["total", 0]]) } } };
+        const pack = await buildPack(h.businessId, "benefits_in_kind", "2026", h.ownerId, deps);
+        await expect(approvePack(h.businessId, pack.id, h.ownerId, deps)).rejects.toMatchObject({ code: "NO_OBLIGATION" });
+        expect((await getPack(h.businessId, pack.id, h.ownerId, deps)).pack.status).toBe("draft");
+        expect((await h.persistence.tenancyRepository.listAuditEvents(h.businessId)).some((event) => event.type === "filing_pack_approved")).toBe(false);
+      } finally {
+        await mode.close();
+      }
+    }, 90_000);
+
+    it("shows a pack built before its year was approved as invalid once that year is approved and then reopened", async () => {
+      const mode = await create();
+      try {
+        const h = await filingHarness("S1", mode);
+        await h.ledger.post({ businessId: h.businessId, sourceKind: "adjustment", sourceId: "s1", date: "2026-05-01", narrative: "Sale", lines: [{ account: `bank:${h.bankAccountId}`, debitPence: 5_000, creditPence: 0 }, { account: SYSTEM.sales, debitPence: 0, creditPence: 5_000 }] });
+        const deps = withBuilder(h, "self_employment", () => fakeBuilt([["turnover", 5_000]], { financialYearId: h.yearId }));
+        const pack = await buildPack(h.businessId, "self_employment", "2026", h.ownerId, deps);
+        expect(pack.figures.find((figure) => figure.key === "year_snapshot")?.value).toBe("not approved");
+        await approveYear(h.deps.yearEnd, h.businessId, h.yearId, h.ownerId);
+        expect((await getPack(h.businessId, pack.id, h.ownerId, deps)).pack.status).toBe("draft");
+        await reopenYear(h.deps.yearEnd, h.businessId, h.yearId, "Found a missing sale", h.ownerId);
+        expect((await getPack(h.businessId, pack.id, h.ownerId, deps)).pack.status).toBe("invalid");
       } finally {
         await mode.close();
       }

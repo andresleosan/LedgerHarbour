@@ -87,14 +87,15 @@ export const printsIdentifiersInFull = (pack: Pick<StoredPack, "figures">): bool
 export async function withEffectiveStatus(deps: FilingDeps, pack: StoredPack): Promise<StoredPack> {
   if (pack.status === "invalid" || !pack.financialYearId) return pack;
   const basis = figureValue(pack, YEAR_BASIS_FIGURE);
-  if (typeof basis !== "string" || basis === NOT_APPROVED) return pack;
+  if (typeof basis !== "string") return pack;
   let current: Awaited<ReturnType<typeof yearSnapshot>> = null;
   try {
     current = await yearSnapshot(deps.yearEnd, pack.businessId as BusinessId, pack.financialYearId);
   } catch (error) {
     if (!(error instanceof YearEndError)) throw error;
   }
-  if (current && current.valid && current.sha256 === basis) return pack;
+  // Built before the year was approved: it stands unless the year was approved and then reopened, as PostgreSQL stamps it.
+  if (basis === NOT_APPROVED ? !current || current.valid : current !== null && current.valid && current.sha256 === basis) return pack;
   const reason = "Year reopened: the figures this pack rests on have changed.";
   const at = new Date().toISOString();
   await deps.repository.markInvalid(pack.businessId as BusinessId, pack.id, reason, at);
@@ -206,9 +207,12 @@ export async function approvePack(businessId: BusinessId, packId: string, actor:
   const blockers = figureValue(pack, BLOCKERS_FIGURE);
   if (typeof blockers === "string") throw new FilingError(FILING_ERROR_CODES.NOT_READY, { blockers });
   if (figureValue(pack, IDENTIFIERS_FIGURE) === "masked") throw new FilingError(FILING_ERROR_CODES.IDENTIFIERS_MASKED);
+  // The obligation is looked up first: a pack that has none to move must not be left approved with no record.
+  const obligationKind = obligationKindFor(pack.kind);
+  if (obligationKind && !(await findObligationPeriod(deps, businessId, obligationKind, pack.periodKey))) throw new FilingError(FILING_ERROR_CODES.NO_OBLIGATION);
   const approved = await deps.repository.approve(businessId, pack.id, actorId, new Date().toISOString());
   if (!approved) throw new FilingError(FILING_ERROR_CODES.INVALID_STATE);
-  if (obligationKindFor(pack.kind)) await moveObligation(deps, approved, "approved", { actorId });
+  if (obligationKind) await moveObligation(deps, approved, "approved", { actorId });
   await deps.tenancy.appendAuditEvent({ businessId, actorId, type: "filing_pack_approved", entityId: approved.id, metadata: { kind: approved.kind, periodKey: approved.periodKey, version: approved.version, sha256: approved.sha256 } });
   return approved;
 }

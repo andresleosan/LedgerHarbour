@@ -1,14 +1,17 @@
 import { emptyRegistration, type InboxItem, type InboxSource, type Registration } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
-import { obligationKindFor } from "./obligations";
-import { withEffectiveStatus } from "./pack";
-import { runtimeFilingDeps, type FilingDeps } from "./deps";
+import type { FilingDeps } from "./deps";
 
-/** Packs waiting for the owner: a draft to check and approve, and an approved pack not yet recorded as filed. */
-export function createFilingInboxSource(resolve: () => FilingDeps = runtimeFilingDeps, today: () => string = () => new Date().toISOString().slice(0, 10)): InboxSource {
+/**
+ * Packs waiting for the owner: a draft to check and approve, and an approved pack not yet recorded as filed. The pack and
+ * persistence modules load when the source is first read, not when this file is imported: the registry imports it.
+ */
+export function createFilingInboxSource(resolve: () => Promise<FilingDeps> | FilingDeps = async () => (await import("./deps")).runtimeFilingDeps(), today: () => string = () => new Date().toISOString().slice(0, 10)): InboxSource {
   return {
     async list(businessId: BusinessId) {
-      const deps = resolve();
+      const deps = await resolve();
+      const { withEffectiveStatus } = await import("./pack");
+      const { obligationKindFor } = await import("./obligations");
       const items: InboxItem[] = [];
       const latest = new Map<string, Awaited<ReturnType<FilingDeps["repository"]["listPacks"]>>[number]>();
       for (const pack of await deps.repository.listPacks(businessId)) {
