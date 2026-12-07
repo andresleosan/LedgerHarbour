@@ -126,6 +126,7 @@
   "activity": {
     "title": "Actividad",
     "intro": "Quién hizo qué, y cuándo.",
+    "you": "Tú",
     "someone": "Un miembro",
     "empty": "Todavía no ha pasado nada.",
     "show": "Mostrar",

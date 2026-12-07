@@ -126,6 +126,7 @@
   "activity": {
     "title": "Activity",
     "intro": "Who did what, and when.",
+    "you": "You",
     "someone": "A member",
     "empty": "Nothing has happened yet.",
     "show": "Show",

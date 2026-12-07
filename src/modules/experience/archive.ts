@@ -24,7 +24,7 @@ async function readAll(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> 
 
 /** A file name safe inside an archive: no folders, no control characters, never empty. */
 function safeName(name: string): string {
-  const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/^\.+/, "_").trim().slice(0, 120);
+  const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").replace(/\.{2,}/g, "_").replace(/^\./, "_").trim().slice(0, 120);
   return cleaned || "file";
 }
 

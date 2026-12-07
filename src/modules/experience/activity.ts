@@ -1,4 +1,6 @@
 import type { SupportedLocale } from "../../i18n/config";
+import { can } from "../permissions/authorize";
+import type { Capability } from "../permissions/capabilities";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { requireAccess } from "./access";
@@ -24,10 +26,20 @@ export function activityCategory(type: string): ActivityCategory {
   return "other";
 }
 
+/**
+ * What a reader needs to see an event: pay and identifier events name people's pay and tax numbers,
+ * so they are for those who may manage pay or read the numbers. Everything else needs only `read_finance`.
+ */
+export function capabilityForEvent(type: string): Capability | null {
+  if (type.startsWith("identifier_") || type === "payroll_identifiers_revealed") return "read_payroll_identifiers";
+  if (type.startsWith("payroll_")) return "manage_payroll";
+  return null;
+}
+
 export interface ActivityEntry {
   id: string;
   at: string;
-  /** The person's email, or a plain word when the repository cannot name them. */
+  /** The email, for someone who manages members; otherwise "You" or the person's role. */
   actor: string;
   category: ActivityCategory;
   /** A sentence for the owner; the stored type is never shown. */
@@ -48,15 +60,24 @@ export async function loadActivity(
   locale: SupportedLocale,
   filter: ActivityFilter = {},
 ): Promise<ActivityEntry[]> {
-  await requireAccess(businessId, actorId, tenancy, "read_finance");
+  const reader = await requireAccess(businessId, actorId, tenancy, "read_finance");
   const events = (await tenancy.listAuditEvents(businessId)).slice().sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
+  const showEmails = can(reader.role, "manage_general_admin");
+  const roles = new Map((await tenancy.listMemberships(businessId)).map((membership) => [membership.userId as string, membership.role]));
   const names = new Map<string, string>();
   const nameOf = async (id: UserId): Promise<string> => {
-    if (!names.has(id)) names.set(id, (await tenancy.findUserById?.(id))?.email ?? t(locale, "activity.someone"));
+    if (id === actorId) return t(locale, "activity.you");
+    if (!names.has(id)) {
+      const email = showEmails ? (await tenancy.findUserById?.(id))?.email : undefined;
+      const role = roles.get(id);
+      names.set(id, email ?? (role ? t(locale, `members.roles.${role}`) : t(locale, "activity.someone")));
+    }
     return names.get(id)!;
   };
   const entries: ActivityEntry[] = [];
   for (const event of events) {
+    const needed = capabilityForEvent(event.type);
+    if (needed && !can(reader.role, needed)) continue;
     const category = activityCategory(event.type);
     if (filter.category && filter.category !== category) continue;
     const specific = t(locale, `activity.types.${event.type}`);
