@@ -58,15 +58,6 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await expect(stock).toContainText("Done");
   await expect(page.getByText("Closing stock £600.00")).toBeVisible();
 
-  // N2: "These lists are right" closes the customers check as well as the suppliers and lists checks.
-  const customers = page.locator("#checks").getByRole("listitem").filter({ hasText: "Unpaid customer invoices confirmed" });
-  await expect(customers).toContainText("Needs you");
-  await page.getByRole("button", { name: "These lists are right" }).click();
-  await expectToast(page, "Unpaid lists confirmed.");
-  for (const name of ["Unpaid supplier bills confirmed", "Unpaid customer invoices confirmed", "Unpaid lists confirmed"]) {
-    await expect(page.locator("#checks").getByRole("listitem").filter({ hasText: name }), name).toContainText("Done");
-  }
-
   // Other questions are still open, so approval is asked for, then refused, and the year stays unlocked. The real refusal is read through the API;
   // the page answers its own click with the same 409 inside the page, so the expected refusal is not a browser network error.
   const refused = await browserApiRequest(page, `${base}/year-end/${current.id}`, { method: "POST", data: { action: "approve" } });
@@ -89,6 +80,15 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await dialog.getByRole("button", { name: "Not yet" }).click();
   await expect(page.locator("#problem-approve").getByRole("alert")).toContainText("Some checks are still open");
   await expect(page.getByText("Not approved yet.")).toBeVisible();
+
+  // N2: "These lists are right" closes the customers check as well as the suppliers and lists checks.
+  const customers = page.locator("#checks").getByRole("listitem").filter({ hasText: "Unpaid customer invoices confirmed" });
+  await expect(customers).toContainText("Needs you");
+  await page.getByRole("button", { name: "These lists are right" }).click();
+  await expectToast(page, "Unpaid lists confirmed.");
+  for (const name of ["Unpaid supplier bills confirmed", "Unpaid customer invoices confirmed", "Unpaid lists confirmed"]) {
+    await expect(page.locator("#checks").getByRole("listitem").filter({ hasText: name }), name).toContainText("Done");
+  }
 
   await runUiGates(page, 390, { wholePage: true });
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
