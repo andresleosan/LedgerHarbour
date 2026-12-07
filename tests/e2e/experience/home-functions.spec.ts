@@ -9,12 +9,11 @@ import { openAllDisclosures, openOwner, seedHome, VIEWPORT, type HomeWorld } fro
 
 const profileEn = JSON.parse(readFileSync(join(process.cwd(), "src/i18n/messages/en/profile.json"), "utf8")) as { status: Record<string, string>; page: { fields: Record<string, string>; identifierLabels: Record<string, string> } };
 
-test.describe.configure({ mode: "serial" });
 
 let world: HomeWorld;
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(1_800_000);
-  world = await seedHome(browser, `hf${Date.now().toString(36).slice(-5)}`);
+  world = await seedHome(browser, "hf");
 });
 
 const first = { timeout: 120_000 };
