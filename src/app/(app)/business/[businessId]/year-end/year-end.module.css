@@ -20,3 +20,4 @@
 .summaryTitle { margin: 0; font-size: var(--lh-text-xl); }
 .openingDisclosure { border-top: 0; }
 .busy { opacity: 0.6; }
+.page caption:global(.sr-only) { width: 1px; }
