@@ -7,7 +7,7 @@ import { useCallback, useEffect, useState } from "react";
 import type { SupportedLocale } from "@/i18n/config";
 import { t } from "@/modules/experience/text";
 import { humanLabel } from "@/ui/labels/human-label";
-import { Badge, Button, ConfirmDialog, EmptyState, ErrorState, LoadingState, Notice, PageHeader, useConfirm, useToast } from "@/ui/primitives";
+import { Badge, Button, ConfirmDialog, ErrorState, LoadingState, Notice, PageHeader, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import type { PageAccess } from "../_lib/page-access";
