@@ -4,6 +4,7 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
+import { runUiGates } from "../helpers/ui-gates";
 
 test.describe.configure({ mode: "serial" });
 
@@ -14,6 +15,16 @@ async function expectNoHorizontalOverflow(page: Page) {
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth);
     expect(fits, `no horizontal overflow at ${viewport.width}px`).toBe(true);
   }
+}
+
+/** "Later" and "Done" are closed groups: open the one that holds this row, then hand back the row. */
+async function showRow(page: Page, testId: string, name: RegExp) {
+  await expect(page.getByTestId(testId)).toHaveCount(1);
+  const closed = page.locator("details.lh-disclosure:not([open])", { has: page.getByTestId(testId) });
+  if (await closed.count() > 0) await closed.first().locator("summary").click();
+  const row = page.getByRole("row", { name });
+  await expect(row).toBeVisible();
+  return row;
 }
 
 test("prepares a sheet, keeps it from being approved while it is not ready, and records distributions with the voucher notice, in English and Spanish", async ({ browserWithDiagnostics: browser, diagnostics }) => {
@@ -33,24 +44,61 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   await owner.goto(`/business/${businessId}/filings?locale=en`);
   await expect(owner.getByRole("heading", { name: "Returns and payments", level: 1 })).toBeVisible();
   await expect(owner.getByText("You file it yourself")).toBeVisible();
-  const row = owner.getByTestId(`filing-row-self_employment-${year}`);
-  await expect(row).toBeVisible();
+  await expect(owner.getByRole("navigation", { name: "On this page" }).getByRole("link")).toHaveCount(4);
+  const row = await showRow(owner, `filing-row-self_employment-${year}`, /Self-employment section/);
   await expect(row).toContainText("Not prepared yet");
+  await expect(row.getByRole("button", { name: /Prepare/ })).toBeInViewport({ ratio: 1 });
+  await expect(owner.locator("main")).not.toContainText(/\b\d{4}-(Q\d|\d{2})\b/);
+  await runUiGates(owner, 390);
   await expectNoHorizontalOverflow(owner);
 
   // Prepare the sheet: its 30 boxes appear in form order, and it cannot be approved until the missing details are in.
-  await row.getByRole("button", { name: "Prepare" }).click();
+  await row.getByRole("button", { name: /Prepare/ }).click();
   const pack = owner.getByTestId("filing-pack");
   await expect(pack.getByRole("heading", { level: 2 })).toContainText(`Self-employment section for ${year}`);
+  // The sheet opens above the table, the address remembers it, and its heading is in view with focus.
+  await expect(owner).toHaveURL(/[?&]pack=/);
+  await expect(pack.getByRole("heading", { level: 2 })).toBeInViewport();
+  await expect(pack.getByRole("heading", { level: 2 })).toBeFocused();
+  const packId = new URL(owner.url()).searchParams.get("pack") as string;
   await expect(pack).toContainText("Box 1: Business income");
   await expect(pack).toContainText("Box 30: Taxable profits");
   await expect(pack.getByRole("link", { name: "Download the sheet (PDF)" })).toBeVisible();
+  await expect(pack.getByRole("link", { name: "Download the sheet (PDF)" })).toHaveAttribute("href", /format=pdf/);
+  await expect(pack.getByRole("link", { name: "Download the figures (CSV)" })).toHaveAttribute("href", /format=csv/);
   await expect(pack.getByRole("link", { name: "Open the official page" })).toBeVisible();
   // Approving a sheet that is not ready is refused with 409; the browser logs that refusal, which is the point of the step.
   diagnostics.allowConsoleError(/status of 409/);
+  const refusal = owner.getByRole("alert").filter({ hasText: "Some things must be put right first." });
   await pack.getByRole("button", { name: "Approve and freeze this version" }).click();
-  await expect(owner.locator(".page-error[role=alert]")).toContainText("Some things must be put right first.");
+  const dialog = owner.getByRole("dialog");
+  await expect(dialog).toContainText(`Approve version 1 of Self-employment section for ${year}?`);
+  await dialog.getByRole("button", { name: "Approve and freeze", exact: true }).click();
+  await expect(refusal).toBeVisible();
+  // Cancel keeps the refusal above the button.
+  await dialog.getByRole("button", { name: "Not yet" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(refusal).toBeVisible();
   await expectNoHorizontalOverflow(owner);
+
+  // An approved sheet offers "Record that I filed it" and "Record that I paid"; the seeded sheet cannot be approved, so the server's answer is replaced.
+  await owner.route(new RegExp(`/filings/packs/${packId}$`), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    const body = await response.json() as { pack: { status: string }; obligation: unknown };
+    body.pack.status = "approved";
+    body.obligation = { status: "approved", dueDate: `${year + 1}-10-31`, filedOn: null, filedReference: null, filedDocumentId: null, paidOn: null, paidReference: null, paidDocumentId: null };
+    return route.fulfill({ response, json: body });
+  });
+  await owner.route(new RegExp(`/filings/packs/${packId}/filed$`), (route) => route.fulfill({ json: { ok: true } }));
+  const reopened = await showRow(owner, `filing-row-self_employment-${year}`, /Self-employment section/);
+  await reopened.getByRole("button", { name: /Open/ }).click();
+  await expect(owner.getByRole("button", { name: "Record that I paid" })).toBeVisible();
+  await owner.getByLabel("Date", { exact: true }).first().fill(`${year}-03-31`);
+  const filedRequest = owner.waitForRequest((request) => request.method() === "POST" && request.url().endsWith(`/filings/packs/${packId}/filed`));
+  await owner.getByRole("button", { name: "Record that I filed it" }).click();
+  await filedRequest;
+  await owner.unroute(new RegExp(`/filings/packs/${packId}$`));
 
   // Distributions: the voucher notice is on the screen, a record is listed once however many times it is sent.
   await expect(owner.getByTestId("voucher-notice")).toContainText("A voucher is required for each distribution");
