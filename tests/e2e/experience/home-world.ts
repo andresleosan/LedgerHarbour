@@ -1,5 +1,3 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-
 import type { Browser, Page } from "@playwright/test";
 
 import type { DiagnosticBrowser } from "../fixtures";
@@ -22,17 +20,9 @@ async function warmUp(browser: Browser, suffix: string): Promise<void> {
   await context.close();
 }
 
-/**
- * The dev server keeps its data in memory for as long as it lives, and Playwright restarts the worker after a failed
- * test, so the seed is written to a file and reused until the run script deletes it with the server.
- */
+/** Seeds the world on the running server. Every worker that needs it seeds it again: nothing is kept between runs. */
 export async function seedHome(browser: Browser, suffix: string): Promise<HomeWorld> {
-  const cache = `/tmp/lh-b/world-${suffix.replace(/\d+$/, "").replace(/[^a-z]/gi, "")}.json`;
-  if (existsSync(cache)) return JSON.parse(readFileSync(cache, "utf8")) as HomeWorld;
-  const world = await seedFresh(browser, suffix);
-  mkdirSync("/tmp/lh-b", { recursive: true });
-  writeFileSync(cache, JSON.stringify(world));
-  return world;
+  return seedFresh(browser, suffix);
 }
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
