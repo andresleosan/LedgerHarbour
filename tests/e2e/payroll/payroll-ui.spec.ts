@@ -103,8 +103,20 @@ async function addMember(browser: { newContext(options?: BrowserContextOptions):
   return state;
 }
 
+/** The first requests of a run wait for the dev server to compile the sign-in and the onboarding routes: retry until they answer. */
+async function warmUp(browser: { newContext(options?: BrowserContextOptions): Promise<BrowserContext> }) {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try { await signIn(page, `payroll-warm-${Date.now().toString(36)}@example.com`); break; } catch { /* compiling */ }
+  }
+  await page.goto("/onboarding/create-business", { timeout: 240_000 });
+  await context.close();
+}
+
 test.beforeAll(async ({ browser }) => {
   test.setTimeout(900_000);
+  await warmUp(browser);
   ids = await seed(browser, states, `pay${Date.now().toString(36).slice(-5)}`);
   const owner = await open(browser, states.owner, VIEWPORTS["1280"]);
   await owner.page.goto(`/business/${ids.A}/payroll?locale=en`, { timeout: 180_000 });
