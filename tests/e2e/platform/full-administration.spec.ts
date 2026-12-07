@@ -1,6 +1,7 @@
 import { expect, test } from "../fixtures";
 import type { Page } from "@playwright/test";
 import { browserApiRequest } from "../helpers/browser-api";
+import { createBusiness } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
 
 type ApiResult = { status: number; body: unknown };
@@ -29,15 +30,8 @@ test("runs the complete platform administration lifecycle with test-only provide
 
   try {
     await signIn(owner, "task8-owner@example.com");
-    await owner.goto("/onboarding/create-business");
-    await owner.getByLabel("Business name").fill("Task 8 Full Administration Harbour");
-    await owner.getByRole("button", { name: "Submit request" }).click();
-
-    const requestStatus = owner.getByRole("status");
-    await expect(requestStatus).toContainText("awaiting platform approval");
-    const businessId = (await requestStatus.textContent())?.match(/business-[\w-]+/)?.[0];
+    const businessId = await createBusiness(owner, "Task 8 Full Administration Harbour");
     expect(businessId).toBeTruthy();
-    if (!businessId) throw new Error("Business request did not return a business ID");
 
     const pendingProjects = await api(owner, `/api/businesses/${businessId}/projects`);
     expect(pendingProjects.status).toBe(403);

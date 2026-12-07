@@ -8,10 +8,12 @@ test("logs out from onboarding, clears the session, and redirects to login", asy
 
   await page.goto("/onboarding");
   await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  // The header shows which account is signed in.
+  await expect(page.getByText("logout-onboarding@example.com")).toBeVisible();
   await page.getByRole("button", { name: "Sign out" }).click();
 
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
-  await expect(page.getByRole("heading", { name: "Bring clarity to every ledger." })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect.poll(async () =>
     (await context.cookies()).some(({ name }) => name === "ledgerharbour_firebase_session"),
   ).toBe(false);

@@ -1,0 +1,155 @@
+.stack {
+  display: grid;
+  gap: var(--lh-space-6);
+}
+
+.stack > * {
+  min-width: 0;
+}
+
+.sectionTitle {
+  margin: 0 0 var(--lh-space-3);
+  font-size: var(--lh-text-lg);
+}
+
+.choices {
+  display: grid;
+  gap: var(--lh-space-3);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lh-space-4);
+  min-height: 5.5rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.choice:active {
+  border-color: var(--lh-brand);
+}
+
+.choiceText {
+  display: grid;
+  gap: var(--lh-space-1);
+  min-width: 0;
+}
+
+.choiceTitle {
+  margin: 0;
+  font-size: var(--lh-text-lg);
+}
+
+.choiceBody {
+  margin: 0;
+  color: var(--lh-ink-muted);
+  font-size: var(--lh-text-sm);
+}
+
+.chevron {
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  color: var(--lh-brand);
+}
+
+@media (min-width: 900px) {
+  .choices {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .choice {
+    align-items: flex-start;
+  }
+}
+
+/* Create and join business */
+.submit {
+  display: grid;
+}
+
+.submit :global(.lh-button) {
+  width: 100%;
+}
+
+.form {
+  display: grid;
+  gap: var(--lh-space-4);
+}
+
+.result {
+  display: grid;
+  gap: var(--lh-space-4);
+}
+
+.searchRow {
+  display: grid;
+  gap: var(--lh-space-4);
+}
+
+.results {
+  display: grid;
+  gap: var(--lh-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.count {
+  margin: 0;
+  color: var(--lh-ink-muted);
+  font-size: var(--lh-text-sm);
+}
+
+.resultCard {
+  display: grid;
+  gap: var(--lh-space-3);
+}
+
+.resultName {
+  margin: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--lh-text-md);
+  font-weight: 700;
+}
+
+.resultState {
+  margin: var(--lh-space-1) 0 0;
+  color: var(--lh-ink-muted);
+  font-size: var(--lh-text-sm);
+}
+
+.resultButton :global(.lh-button) {
+  width: 100%;
+}
+
+.role {
+  margin: 0;
+  color: var(--lh-ink-muted);
+}
+
+@media (min-width: 640px) {
+  .submit :global(.lh-button) {
+    width: auto;
+  }
+
+  .searchRow {
+    grid-template-columns: 1fr auto;
+    align-items: start;
+  }
+
+  .searchRow .submit {
+    margin-top: calc(var(--lh-text-md) * 1.5 + var(--lh-space-2));
+  }
+
+  .resultCard {
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+
+  .resultButton :global(.lh-button) {
+    width: auto;
+  }
+}

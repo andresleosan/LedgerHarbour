@@ -5,6 +5,8 @@ import {
   getAuth,
   getRedirectResult,
   GoogleAuthProvider,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   signInWithRedirect,
@@ -14,6 +16,7 @@ import {
 import type { AuthIdentity, GoogleSignInInput } from "./auth-provider";
 import type { FirebaseClientConfig } from "./firebase-config";
 import { AUTH_ERROR_CODES, AuthError } from "./auth-errors";
+import type { SupportedLocale } from "../../i18n/config";
 
 export type { FirebaseClientConfig } from "./firebase-config";
 
@@ -122,4 +125,50 @@ export async function signOutFirebaseUser(config?: FirebaseClientConfig): Promis
   const app = getApps()[0] ?? (config ? firebaseApp(config) : null);
   if (!app) return;
   await signOut(getAuth(app));
+}
+
+export type FirebaseMailResult = "sent" | "skipped" | "already-verified";
+
+/** Call while the freshly created user is still signed in on the client. */
+export async function sendFirebaseVerificationEmail(
+  config: FirebaseClientConfig,
+  credential: UserCredential,
+  locale: SupportedLocale,
+): Promise<FirebaseMailResult> {
+  if (isTestEnvironment()) return "skipped";
+  getAuth(firebaseApp(config)).languageCode = locale;
+  await sendEmailVerification(credential.user);
+  return "sent";
+}
+
+/** Signs in, sends unless already verified, always signs out again. */
+export async function resendFirebaseVerificationEmail(
+  config: FirebaseClientConfig,
+  email: string,
+  password: string,
+  locale: SupportedLocale,
+): Promise<FirebaseMailResult> {
+  if (isTestEnvironment()) return "skipped";
+  const auth = getAuth(firebaseApp(config));
+  auth.languageCode = locale;
+  try {
+    const { user } = await signInWithEmailAndPassword(auth, email, password);
+    if (user.emailVerified) return "already-verified";
+    await sendEmailVerification(user);
+    return "sent";
+  } finally {
+    await signOut(auth);
+  }
+}
+
+export async function sendFirebasePasswordReset(
+  config: FirebaseClientConfig,
+  email: string,
+  locale: SupportedLocale,
+): Promise<FirebaseMailResult> {
+  if (isTestEnvironment()) return "skipped";
+  const auth = getAuth(firebaseApp(config));
+  auth.languageCode = locale;
+  await sendPasswordResetEmail(auth, email);
+  return "sent";
 }

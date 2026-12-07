@@ -12,14 +12,14 @@ const copy = {
   en: {
     language: "Language",
     english: "English",
-    spanish: "Espanol",
+    spanish: "Español",
     emailLabel: "Work email",
     emailAction: "Continue with email",
     homeLabel: "Go to home",
     registerAction: "Create an account",
     loginAction: "Sign in",
-    loginTitle: "Bring clarity to every ledger.",
-    registerTitle: "Start with a clear workspace.",
+    loginTitle: "Sign in",
+    registerTitle: "Create your account",
     onboardingTitle: "Set up your business",
     createTitle: "Create your business",
     joinTitle: "Join an existing business",
@@ -30,14 +30,14 @@ const copy = {
   es: {
     language: "Idioma",
     english: "English",
-    spanish: "Espanol",
+    spanish: "Español",
     emailLabel: "Correo de trabajo",
     emailAction: "Continuar con correo",
     homeLabel: "Ir al inicio",
     registerAction: "Crear una cuenta",
     loginAction: "Iniciar sesión",
-    loginTitle: "Claridad para cada libro contable.",
-    registerTitle: "Empieza con un espacio claro.",
+    loginTitle: "Inicia sesión",
+    registerTitle: "Crea tu cuenta",
     onboardingTitle: "Configura tu negocio",
     createTitle: "Crea tu negocio",
     joinTitle: "Únete a un negocio existente",
@@ -53,20 +53,20 @@ function localeUrl(path: string, locale: Locale): string {
   return `${path}?locale=${locale}&${query}`;
 }
 
-async function expectSingleSelector(page: import("@playwright/test").Page, selectorClass: "auth-toolbar" | "toolbar", locale: Locale) {
-  const selector = page.locator(`.${selectorClass}`);
+// /auth/continue never copies `next` onto its destination (only the invitation page may be a `next`), so the pages after it carry just the rest.
+function continuedUrl(path: string, locale: Locale): string {
+  return `${path}?locale=${locale}&status=pending`;
+}
+
+async function expectSingleSelector(page: import("@playwright/test").Page, _selectorClass: "auth-toolbar" | "toolbar", locale: Locale) {
+  const selector = page.locator(".language-switcher");
   await expect(selector).toHaveCount(1);
   await expect(selector).toBeVisible();
-  await expect(selector).toHaveAttribute("aria-label", copy[locale].language);
-  const buttons = selector.locator(".locale-button");
-  await expect(buttons).toHaveCount(2);
-  await expect(buttons.nth(0)).toBeVisible();
-  await expect(buttons.nth(1)).toBeVisible();
-  await expect(selector.locator("[aria-pressed]")).toHaveCount(2);
-  await expect(selector.getByRole("button", { name: copy[locale].english, exact: true }))
-    .toHaveAttribute("aria-pressed", String(locale === "en"));
-  await expect(selector.getByRole("button", { name: copy[locale].spanish, exact: true }))
-    .toHaveAttribute("aria-pressed", String(locale === "es"));
+  await expect(selector.getByRole("link")).toHaveCount(2);
+  const current = selector.getByRole("link", { name: copy[locale][locale === "en" ? "english" : "spanish"], exact: true });
+  const other = selector.getByRole("link", { name: copy[locale][locale === "en" ? "spanish" : "english"], exact: true });
+  await expect(current).toHaveAttribute("aria-current", "page");
+  await expect(other).not.toHaveAttribute("aria-current", "page");
 }
 
 async function expectNoOverflowAndClientStateIsLocaleFree(
@@ -105,7 +105,7 @@ async function expectAccessibleLocaleControl(page: import("@playwright/test").Pa
   });
   expect(reducedMotionDurations).toBeLessThanOrEqual(10);
 
-  const english = page.getByRole("button", { name: copy[locale].english, exact: true });
+  const english = page.getByRole("link", { name: copy[locale].english, exact: true });
   for (let attempt = 0; attempt < 30; attempt += 1) {
     await page.keyboard.press("Tab");
     if (await english.evaluate((element) => element === document.activeElement)) break;
@@ -127,7 +127,7 @@ async function expectAuthLocaleFlow(
   await expectNoOverflowAndClientStateIsLocaleFree(page, context);
   await expectAccessibleLocaleControl(page, locale);
 
-  const localeButton = page.getByRole("button", { name: locale === "en" ? text.spanish : text.english, exact: true });
+  const localeButton = page.getByRole("link", { name: locale === "en" ? text.spanish : text.english, exact: true });
   await localeButton.click();
   const switchedLocale = locale === "en" ? "es" : "en";
   await expect(page).toHaveURL(localeUrl("/login", switchedLocale));
@@ -146,7 +146,7 @@ async function expectAuthLocaleFlow(
   await expectNoOverflowAndClientStateIsLocaleFree(page, context);
   await expectAccessibleLocaleControl(page, locale);
 
-  const registerLocaleButton = page.getByRole("button", { name: locale === "en" ? text.spanish : text.english, exact: true });
+  const registerLocaleButton = page.getByRole("link", { name: locale === "en" ? text.spanish : text.english, exact: true });
   await registerLocaleButton.click();
   await expect(page).toHaveURL(localeUrl("/register", switchedLocale));
   await expect(page.getByRole("heading", { name: copy[switchedLocale].registerTitle })).toBeVisible();
@@ -167,18 +167,18 @@ async function expectOnboardingLocaleFlow(
 ) {
   const text = copy[locale];
   await page.goto(localeUrl("/auth/continue", locale));
-  await expect(page).toHaveURL(localeUrl("/onboarding", locale));
+  await expect(page).toHaveURL(continuedUrl("/onboarding", locale));
   await expect(page.getByRole("heading", { name: text.onboardingTitle })).toBeVisible();
   await expectSingleSelector(page, "toolbar", locale);
-  await expect(page.getByRole("link", { name: text.createAction })).toHaveAttribute("href", localeUrl("/onboarding/create-business", locale));
-  await expect(page.getByRole("link", { name: text.joinAction })).toHaveAttribute("href", localeUrl("/onboarding/join-business", locale));
+  await expect(page.getByRole("link", { name: text.createAction })).toHaveAttribute("href", continuedUrl("/onboarding/create-business", locale));
+  await expect(page.getByRole("link", { name: text.joinAction })).toHaveAttribute("href", continuedUrl("/onboarding/join-business", locale));
   await expectNoOverflowAndClientStateIsLocaleFree(page, context);
   await expectAccessibleLocaleControl(page, locale);
 
-  const localeButton = page.getByRole("button", { name: locale === "en" ? text.spanish : text.english, exact: true });
+  const localeButton = page.getByRole("link", { name: locale === "en" ? text.spanish : text.english, exact: true });
   await localeButton.click();
   const switchedLocale = locale === "en" ? "es" : "en";
-  await expect(page).toHaveURL(localeUrl("/onboarding", switchedLocale));
+  await expect(page).toHaveURL(continuedUrl("/onboarding", switchedLocale));
   await expect(page.getByRole("heading", { name: copy[switchedLocale].onboardingTitle })).toBeVisible();
 
   await page.goto(localeUrl("/onboarding/create-business", locale));
@@ -220,7 +220,7 @@ async function expectAdminContinuation(page: import("@playwright/test").Page, lo
   await page.getByRole("button", { name: text.emailAction }).click();
   await expect(page.getByRole("status")).toContainText("platform-admin@example.com");
   await page.goto(localeUrl("/auth/continue", locale));
-  await expect(page).toHaveURL(localeUrl("/admin", locale));
+  await expect(page).toHaveURL(continuedUrl("/admin", locale));
 }
 
 test("keeps auth and onboarding locale navigation consistent on desktop and mobile", async ({ browserWithDiagnostics: browser }) => {

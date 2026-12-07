@@ -1,11 +1,14 @@
 import { getCurrentIdentity } from "@/modules/auth/session";
 import PlatformAdminPanel from "@/ui/platform/PlatformAdminPanel";
+import { parseInitialStatus } from "@/ui/platform/admin-sections";
 import { loadPlatformSummary } from "../admin-data";
 
-export default async function PlatformBusinessesPage({ searchParams }: { searchParams?: Promise<{ locale?: string }> }) {
+export default async function PlatformBusinessesPage({ searchParams }: { searchParams?: Promise<{ locale?: string; status?: string }> }) {
   const identity = await getCurrentIdentity();
   if (!identity) return null;
   const summary = await loadPlatformSummary(identity);
-  const locale = (await searchParams)?.locale === "es" ? "es" : "en";
-  return <PlatformAdminPanel summary={summary} locale={locale} section="businesses" />;
+  const query = await searchParams;
+  const locale = query?.locale === "es" ? "es" : "en";
+  const initialStatus = parseInitialStatus("businesses", query?.status);
+  return <PlatformAdminPanel key={`${locale}-${initialStatus}`} summary={summary} locale={locale} section="businesses" initialStatus={initialStatus} />;
 }

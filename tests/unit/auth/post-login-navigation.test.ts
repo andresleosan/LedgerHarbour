@@ -57,8 +57,22 @@ describe("post-login navigation", () => {
   ])("does not navigate automatically for %s", (_name, input) => {
     const replace = vi.fn();
 
-    navigateAfterSuccessfulLogin({ ...input, locale: "es" }, replace);
+    const navigated = navigateAfterSuccessfulLogin({ ...input, locale: "es" }, replace);
 
     expect(replace).not.toHaveBeenCalled();
+    expect(navigated).toBe(false);
+  });
+
+  it("returns true when it navigated", () => {
+    const navigated = navigateAfterSuccessfulLogin({
+      flow: "email",
+      mode: "login",
+      authMode: "firebase",
+      isDeterministicFirebaseTest: false,
+      locale: "en",
+      currentSearchParams: "",
+    }, vi.fn());
+
+    expect(navigated).toBe(true);
   });
 });

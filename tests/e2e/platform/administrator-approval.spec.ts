@@ -1,5 +1,6 @@
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
+import { createBusiness } from "../helpers/design-seed";
 
 async function signIn(page: import("@playwright/test").Page, email: string) {
   await page.goto("/login");
@@ -11,12 +12,7 @@ async function signIn(page: import("@playwright/test").Page, email: string) {
 test("platform approval and suspension gates business administrator access", async ({ browserWithDiagnostics: browser }) => {
   const owner = await browser.newPage();
   await signIn(owner, "task4-owner@example.com");
-  await owner.goto("/onboarding/create-business");
-  await owner.getByLabel("Business name").fill("E2E Administrator Harbour");
-  await owner.getByRole("button", { name: "Submit request" }).click();
-  const status = owner.getByRole("status");
-  await expect(status).toContainText("awaiting platform approval");
-  const businessId = (await status.textContent())?.match(/business-[\w-]+/)?.[0];
+  const businessId = await createBusiness(owner, "E2E Administrator Harbour");
   expect(businessId).toBeTruthy();
 
   const platformAdmin = await browser.newPage();
@@ -69,13 +65,14 @@ test("platform approval and suspension gates business administrator access", asy
   await targetRow.getByRole("button", { name: /Revoke/ }).click();
   const revokeDialog = platformAdmin.getByRole("dialog");
   await revokeDialog.getByLabel("Reason").fill("E2E access review");
-  await revokeDialog.getByRole("button", { name: "Confirm" }).click();
+  await revokeDialog.getByRole("button", { name: "Revoke", exact: true }).click();
   await expect(targetRow).toContainText("Revoked");
   const audit = await platformAdmin.evaluate(async () => (await fetch("/api/platform/audit-events")).json()) as { events: Array<{ action: string; targetId: string; reason: string | null }> };
   expect(audit.events).toContainEqual(expect.objectContaining({ action: "administrator_revoked", targetId: target?.membershipId, reason: "E2E access review" }));
 
   const denied = await browserApiRequest(member, `/api/businesses/${businessId}/members/${target?.membershipId}`);
-  expect(denied.status).toBe(403);
+  // A member whose access was revoked is told the membership is not found (only an active member is refused with 403).
+  expect(denied.status).toBe(404);
 
   await owner.close();
   await member.close();
