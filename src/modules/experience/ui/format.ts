@@ -1,15 +1,16 @@
 import type { SupportedLocale } from "../../../i18n/config";
-import { formatPence } from "../../accounting/money";
+import { formatDate, formatDateTime, formatMoney } from "../../../ui/format";
 
-/** `£240.00` in both languages: amounts keep the decimal point the rest of the app prints. */
-export const pounds = (pence: number): string => `£${formatPence(pence)}`;
+/** `£240.00` and `£1,250.00` in both languages, with the minus before the pound sign. */
+export const pounds = (pence: number): string => formatMoney(pence);
 
 export function longDate(isoDate: string, locale: SupportedLocale): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(`${isoDate.slice(0, 10)}T00:00:00Z`));
+  return formatDate(isoDate.slice(0, 10), locale);
 }
 
+/** A timestamp in Jersey time (Europe/London). */
 export function dateTime(iso: string, locale: SupportedLocale): string {
-  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(iso));
+  return formatDateTime(iso, locale);
 }
 
 /** Adds `locale` to an in-app address that may already carry a query. */
