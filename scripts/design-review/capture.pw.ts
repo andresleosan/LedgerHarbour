@@ -265,13 +265,14 @@ interface Measure {
 }
 
 async function measure(page: Page, viewport: Viewport) {
+  // A mobile page that overflows is shrunk to fit by Chromium, so window.innerWidth grows with it; the configured width is the reference.
   return page.evaluate((vp) => {
     const describe = (el: Element) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${typeof (el as HTMLElement).className === "string" && (el as HTMLElement).className ? `.${(el as HTMLElement).className.trim().split(/\s+/).slice(0, 2).join(".")}` : ""}`;
     const visible = (el: Element) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none"; };
     const textOf = (el: Element) => ((el as HTMLElement).innerText || el.getAttribute("aria-label") || el.getAttribute("title") || (el as HTMLInputElement).value || "").replace(/\s+/g, " ").trim().slice(0, 60);
     const main = document.querySelector("main") ?? document.body;
 
-    const overflowing = [...document.querySelectorAll("body *")].filter((el) => { const r = el.getBoundingClientRect(); return visible(el) && r.right > window.innerWidth + 1 && getComputedStyle(el).position !== "fixed"; });
+    const overflowing = [...document.querySelectorAll("body *")].filter((el) => { const r = el.getBoundingClientRect(); return visible(el) && r.right > vp.width + 1 && getComputedStyle(el).position !== "fixed"; });
     const offenders = overflowing.slice(0, 6).map((el) => ({ el: describe(el), right: Math.round(el.getBoundingClientRect().right) }));
 
     const interactive = [...document.querySelectorAll("a[href], button, select, textarea, input:not([type=hidden]), [role=button], [role=tab], [role=link], summary")].filter(visible);
@@ -322,15 +323,15 @@ async function measure(page: Page, viewport: Viewport) {
       title: document.title, h1: h1 ? (h1 as HTMLElement).innerText.trim().slice(0, 100) : null, headings: document.querySelectorAll("h1,h2,h3").length,
       alerts, mainTextSample: mainText.slice(0, 220), blank: mainText.length < 20,
       notFound: /\b(404|not found|page could not be found)\b/i.test(mainText.slice(0, 400)),
-      horizontalOverflow: { overflows: document.documentElement.scrollWidth > window.innerWidth, scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, offenders },
+      horizontalOverflow: { overflows: document.documentElement.scrollWidth > vp.width, scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth, expectedWidth: vp.width, offenders },
       smallTouchTargets: { total: small.length, checked: interactive.length, samples: small.slice(0, 15).map((el) => { const r = el.getBoundingClientRect(); return { el: describe(el), text: textOf(el), w: Math.round(r.width), h: Math.round(r.height) }; }) },
       smallInputFonts: { total: smallInputs.length, samples: smallInputs.slice(0, 8).map((el) => ({ el: describe(el), font: parseFloat(getComputedStyle(el).fontSize) })) },
       smallText: { nodes: smallNodes, minPx, samples: smallTextSamples },
       fixedBottomNav: { present: Boolean(nav), height: nav ? Math.round(nav.getBoundingClientRect().height) : null, items: nav ? nav.querySelectorAll("a, button").length : null },
       hiddenBehindNav: { contentOverlapPx: overlap, coveredControls: covered.slice(0, 8) },
-      documentHeight: document.documentElement.scrollHeight, vp,
+      documentHeight: document.documentElement.scrollHeight,
     };
-  }, viewport.name);
+  }, { name: viewport.name, width: viewport.width });
 }
 
 // LH_DR_VIEWPORTS=iphone-390 captures only those viewports and keeps the rest of an existing measurements file:
@@ -367,7 +368,7 @@ async function capturePage(ctx: BrowserContext, def: PageDef, viewport: Viewport
     const finalUrl = page.url();
     const expectedPath = new URL(path, finalUrl).pathname;
     const state = m.notFound ? "not-found" : m.blank ? "blank" : new URL(finalUrl).pathname !== expectedPath ? "redirected" : m.alerts.length ? "error-shown" : "ok";
-    const { notFound: _nf, blank: _b, vp: _vp, ...rest } = m;
+    const { notFound: _nf, blank: _b, ...rest } = m;
     results[key] = { requested: path, finalUrl, status: response?.status() ?? null, state, ...rest, consoleErrors, failedRequests, pageErrors, shots, axe: "not run: @axe-core/playwright is not installed and may not be added" };
     console.log(`[capture] ${key} -> ${state} h1=${m.h1 ?? "-"} overflow=${m.horizontalOverflow.overflows} small=${m.smallTouchTargets.total}`);
   } catch (error) {
