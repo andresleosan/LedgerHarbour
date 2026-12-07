@@ -1,0 +1,68 @@
+/* Layout only. Colours, type and controls come from the foundation tokens and primitives. */
+.page {
+  display: grid;
+  gap: var(--lh-space-4);
+  max-width: 48rem;
+}
+@media (min-width: 640px) {
+  .page { gap: var(--lh-space-6); }
+}
+
+.section { display: grid; gap: var(--lh-space-4); align-content: start; }
+.section > h2, .sectionTitle { margin: 0; font-size: var(--lh-text-xl); line-height: 1.25; }
+.hint { margin: 0; font-size: var(--lh-text-sm); color: var(--lh-ink-muted); }
+.line { margin: 0; font-size: var(--lh-text-md); }
+.stack { display: grid; gap: var(--lh-space-3); }
+
+.rows { list-style: none; margin: 0; padding: 0; }
+.row {
+  display: grid;
+  gap: var(--lh-space-3);
+  padding-block: var(--lh-space-3);
+  border-top: 1px solid var(--lh-border);
+}
+.row:first-child { border-top: 0; }
+.rowMain { display: grid; gap: var(--lh-space-1); min-width: 0; justify-items: start; }
+.rowTitle { margin: 0; font-size: var(--lh-text-md); font-weight: 600; overflow-wrap: anywhere; }
+.rowMeta { margin: 0; font-size: var(--lh-text-sm); color: var(--lh-ink-muted); overflow-wrap: anywhere; }
+.rowForm { display: grid; gap: var(--lh-space-3); }
+@media (min-width: 640px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--lh-space-4);
+  }
+  .rowForm { grid-column: 1 / -1; }
+}
+
+.grid2 { display: grid; gap: var(--lh-space-4); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) {
+  .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.inlineAdd { display: grid; gap: var(--lh-space-4); }
+@media (min-width: 640px) {
+  .inlineAdd { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+}
+
+.linkRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lh-space-3);
+  min-height: var(--lh-target);
+  padding: var(--lh-space-2) var(--lh-space-4);
+  border: 1px solid var(--lh-border);
+  border-radius: var(--lh-radius-md);
+  color: var(--lh-ink);
+  font-weight: 600;
+  text-decoration: none;
+}
+.linkRow:hover { background: var(--lh-surface-sunken); }
+
+.linkBox { overflow-wrap: anywhere; font-size: var(--lh-text-sm); user-select: all; }
+
+.disclosureBody { display: grid; gap: var(--lh-space-3); padding-block: var(--lh-space-2) var(--lh-space-4); }
+.moreList { display: grid; gap: var(--lh-space-2); }
+.errorSlot { display: grid; gap: var(--lh-space-2); }

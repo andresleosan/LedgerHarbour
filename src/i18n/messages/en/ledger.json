@@ -127,21 +127,25 @@
   "chart": {
     "brand": "LedgerHarbour",
     "eyebrow": "Settings",
-    "title": "Your categories",
-    "description": "The categories your books use, and how the headings of your accounts template connect to them.",
+    "title": "Book categories",
+    "description": "Your books add everything up into categories such as Sales or Motor costs. Connect each heading of your accountant's workbook to one, rename them, or add your own.",
     "back": "Your books",
-    "loading": "Loading categories...",
+    "loading": "Loading your categories…",
     "loadError": "We could not load your categories.",
     "headings": {
-      "title": "Template headings",
-      "description": "Choose the category each heading of your accounts template belongs to.",
-      "empty": "There are no headings to link yet.",
+      "title": "Connect your workbook headings",
+      "description": "Choose the category each heading adds up into. Your choice is saved as soon as you make it.",
+      "empty": "They appear here once your accountant's workbook is uploaded.",
       "label": "Category for {heading}",
-      "notLinked": "Not linked yet",
+      "notLinked": "Not connected",
       "linked": "Linked",
-      "none": "Not linked",
-      "saved": "Saved: {heading} is now linked.",
-      "cleared": "Saved: {heading} is no longer linked."
+      "none": "Not connected",
+      "saved": "{heading} now adds up into {category}.",
+      "cleared": "{heading} is no longer connected.",
+      "summary": "{count} of {total} headings are not connected yet.",
+      "allConnected": "Every heading is connected.",
+      "emptyTitle": "No headings to connect yet",
+      "emptyLink": "Your accountant's workbook"
     },
     "list": {
       "title": "Categories",
@@ -152,20 +156,25 @@
       "renameLabel": "New name for {name}",
       "save": "Save",
       "cancel": "Cancel",
-      "renamed": "Saved: renamed to {name}."
+      "renamed": "Renamed to {name}.",
+      "groupCount": "{group} ({count})",
+      "renameFor": "Rename {name}"
     },
     "add": {
       "title": "Add your own category",
-      "description": "It goes under an existing category and takes that category's type and place in your accounts.",
+      "description": "It goes under an existing category and is added up with it in your accounts.",
       "name": "Name",
       "parent": "Goes under",
       "submit": "Add category",
       "saving": "Saving...",
       "added": "Added: {name}.",
-      "nameRequired": "Write a name for the category."
+      "nameRequired": "Write a name for the category.",
+      "parentRequired": "Choose the category it goes under."
     },
     "errors": {
       "nameTaken": "Another category already has that name. Choose a different one."
-    }
+    },
+    "readOnly": "You can look at the categories, but your role ({role}) cannot change them.",
+    "retry": "Try again"
   }
 }

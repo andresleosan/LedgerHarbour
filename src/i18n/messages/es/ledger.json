@@ -127,21 +127,25 @@
   "chart": {
     "brand": "LedgerHarbour",
     "eyebrow": "Ajustes",
-    "title": "Tus categorías",
-    "description": "Las categorías que usan tus libros y cómo se conectan con ellas los encabezados de tu plantilla de cuentas.",
+    "title": "Categorías de los libros",
+    "description": "Tus libros lo suman todo en categorías como Ventas o Gastos de vehículo. Conecta cada partida del libro de tu contable con una, cámbiales el nombre o añade las tuyas.",
     "back": "Tus libros",
-    "loading": "Cargando categorías...",
+    "loading": "Cargando tus categorías…",
     "loadError": "No pudimos cargar tus categorías.",
     "headings": {
-      "title": "Encabezados de la plantilla",
-      "description": "Elige a qué categoría pertenece cada encabezado de tu plantilla de cuentas.",
-      "empty": "Todavía no hay encabezados que enlazar.",
+      "title": "Conecta las partidas de tu libro",
+      "description": "Elige la categoría en la que suma cada partida. Tu elección se guarda en cuanto la haces.",
+      "empty": "Aparecen aquí cuando se sube el libro de tu contable.",
       "label": "Categoría para {heading}",
-      "notLinked": "Sin enlazar todavía",
+      "notLinked": "Sin conectar",
       "linked": "Enlazado",
-      "none": "Sin enlazar",
-      "saved": "Guardado: {heading} ya está enlazado.",
-      "cleared": "Guardado: {heading} ya no está enlazado."
+      "none": "Sin conectar",
+      "saved": "{heading} suma ahora en {category}.",
+      "cleared": "{heading} ya no está conectada.",
+      "summary": "{count} de {total} partidas están sin conectar.",
+      "allConnected": "Todas las partidas están conectadas.",
+      "emptyTitle": "Aún no hay partidas que conectar",
+      "emptyLink": "El libro de tu contable"
     },
     "list": {
       "title": "Categorías",
@@ -152,20 +156,25 @@
       "renameLabel": "Nuevo nombre para {name}",
       "save": "Guardar",
       "cancel": "Cancelar",
-      "renamed": "Guardado: ahora se llama {name}."
+      "renamed": "Ahora se llama {name}.",
+      "groupCount": "{group} ({count})",
+      "renameFor": "Renombrar {name}"
     },
     "add": {
       "title": "Añadir tu propia categoría",
-      "description": "Va dentro de una categoría existente y toma su tipo y su lugar en tus cuentas.",
+      "description": "Va dentro de una categoría existente y se suma con ella en tus cuentas.",
       "name": "Nombre",
       "parent": "Va dentro de",
       "submit": "Añadir categoría",
       "saving": "Guardando...",
       "added": "Añadida: {name}.",
-      "nameRequired": "Escribe un nombre para la categoría."
+      "nameRequired": "Escribe un nombre para la categoría.",
+      "parentRequired": "Elige la categoría dentro de la que va."
     },
     "errors": {
       "nameTaken": "Otra categoría ya tiene ese nombre. Elige uno distinto."
-    }
+    },
+    "readOnly": "Puedes ver las categorías, pero tu rol ({role}) no puede cambiarlas.",
+    "retry": "Reintentar"
   }
 }

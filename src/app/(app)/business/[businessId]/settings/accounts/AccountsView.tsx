@@ -1,0 +1,405 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { KeyboardEvent } from "react";
+
+import { messages } from "@/i18n/config";
+import { formatPence, parsePounds } from "@/modules/accounting/money";
+import type { FinancialYear, MoneyAccount, MoneyAccountKind } from "@/modules/accounting/money-repository";
+import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
+import type { AccountSheet } from "@/modules/workbook/template-profile";
+import { formatDateRange, formatMoney } from "@/ui/format";
+import { humanLabel } from "@/ui/labels/human-label";
+import { AmountInput, Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, SegmentedChoice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { useUrlLocale } from "@/ui/useUrlLocale";
+
+import { InlineRename } from "../_lib/InlineRename";
+import type { PageAccess } from "../_lib/page-access";
+import { RowMore } from "../_lib/RowMore";
+import s from "../_lib/settings.module.css";
+
+type Copy = typeof messages.en.moneySettings;
+type Dates = { startDate: string; endDate: string };
+type ErrorPayload = { error?: { code?: string } };
+type Result<T> = { ok: true; data: T } | { ok: false; message: string };
+type RowErrorPlace = "rename" | "opening" | "action";
+
+const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);
+const errorFor = (code: string | undefined, copy: Copy) => code && code in copy.errors ? copy.errors[code as keyof Copy["errors"]] : copy.saveError;
+const isoDay = (date: Date) => date.toISOString().slice(0, 10);
+const calendarYear = (): Dates => ({ startDate: `${new Date().getFullYear()}-01-01`, endDate: `${new Date().getFullYear()}-12-31` });
+const focusLater = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
+
+// The day after the last year ends, one year long.
+function nextYearDates(previous: FinancialYear): Dates {
+  const start = new Date(`${previous.endDate}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() + 1);
+  return { startDate: isoDay(start), endDate: isoDay(new Date(Date.UTC(start.getUTCFullYear() + 1, start.getUTCMonth(), start.getUTCDate() - 1))) };
+}
+
+export default function AccountsView({ businessId, access }: { businessId: string; access: PageAccess | null }) {
+  const { locale, hrefFor } = useUrlLocale();
+  const copy = messages[locale].moneySettings;
+  const states = messages[locale].ui.states;
+  const confirm = useConfirm();
+  const toast = useToast();
+  const api = `/api/businesses/${businessId}`;
+  const [loaded, setLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [readOnly, setReadOnly] = useState(access !== null && !access.canEdit);
+  const [years, setYears] = useState<FinancialYear[]>([]);
+  const [sheets, setSheets] = useState<AccountSheet[] | null>(null);
+  const [accounts, setAccounts] = useState<MoneyAccountWithOpening[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [yearForm, setYearForm] = useState<Dates>(calendarYear);
+  const [editingYear, setEditingYear] = useState<(Dates & { id: string }) | null>(null);
+  const [yearError, setYearError] = useState<{ key: string; message: string } | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [opening, setOpening] = useState<{ id: string; amount: string } | null>(null);
+  const [rowErrors, setRowErrors] = useState<Record<string, { place: RowErrorPlace; message: string }>>({});
+  const [newAccount, setNewAccount] = useState<{ name: string; kind: MoneyAccountKind; sheetName: string }>({ name: "", kind: "bank", sheetName: "" });
+  const [addError, setAddError] = useState<{ place: "name" | "action"; message: string } | null>(null);
+
+  const roleName = access ? humanLabel("role", access.role, locale) : null;
+  const readOnlyText = roleName ? fill(copy.readOnly, { role: roleName }) : copy.readOnly.replace(/\s*\(\{role\}\)/, "");
+  const busyOn = (scope: string, action: string) => busy === `${scope}:${action}`;
+  const scopeBusy = (scope: string) => busy?.startsWith(`${scope}:`) ?? false;
+
+  const load = async () => {
+    try {
+      const [yearsResponse, templateResponse] = await Promise.all([fetch(`${api}/financial-years`), fetch(`${api}/template`)]);
+      if (!yearsResponse.ok || !templateResponse.ok) throw new Error();
+      const loadedYears = await yearsResponse.json() as FinancialYear[];
+      const open = loadedYears.find((year) => year.status === "open");
+      const accountsResponse = await fetch(`${api}/money-accounts${open ? `?yearId=${encodeURIComponent(open.id)}` : ""}`);
+      if (!accountsResponse.ok) throw new Error();
+      const template = await templateResponse.json() as { sheets: AccountSheet[] } | null;
+      setYears(loadedYears);
+      setSheets(template?.sheets ?? null);
+      setAccounts(await accountsResponse.json() as MoneyAccountWithOpening[]);
+      const latest = loadedYears[loadedYears.length - 1];
+      setYearForm(latest ? nextYearDates(latest) : calendarYear());
+      setLoadError(null);
+      setLoaded(true);
+    } catch {
+      setLoadError(copy.loadError);
+    }
+  };
+
+  useEffect(() => { void load(); }, [businessId]);
+
+  const send = async <T,>(url: string, method: "POST" | "PATCH", body: unknown): Promise<Result<T>> => {
+    try {
+      const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const payload = await response.json().catch(() => ({})) as T & ErrorPayload;
+      if (!response.ok) {
+        if (response.status === 403) setReadOnly(true);
+        return { ok: false, message: errorFor(payload.error?.code, copy) };
+      }
+      return { ok: true, data: payload };
+    } catch {
+      return { ok: false, message: copy.saveError };
+    }
+  };
+
+  const openYear = years.find((year) => year.status === "open");
+  const recentFirst = [...years].reverse();
+  const currentYear = openYear ?? recentFirst[0];
+  const pastYears = recentFirst.filter((year) => year !== currentYear);
+  const pounds = (amount: string) => {
+    try { return formatMoney(parsePounds(amount)); } catch { return amount; }
+  };
+
+  // Every year change reloads everything: the open year decides which opening balances are shown.
+  const changeYear = async (scope: string, action: string, request: Promise<Result<FinancialYear>>, done: string) => {
+    setBusy(`${scope}:${action}`); setYearError(null);
+    const result = await request;
+    if (result.ok) {
+      setEditingYear(null);
+      await load();
+      toast.show({ message: done });
+      if (action === "dates" && scope !== "new") focusLater(`year-${scope}-change`);
+    } else {
+      setYearError({ key: scope, message: result.message });
+    }
+    setBusy(null);
+  };
+
+  const submitDates = (key: string, dates: Dates, yearId?: string) => {
+    if (!dates.startDate || !dates.endDate || dates.endDate <= dates.startDate) { setYearError({ key, message: copy.errors.INVALID_FINANCIAL_YEAR }); return; }
+    const body = { startDate: dates.startDate, endDate: dates.endDate };
+    void changeYear(key, "dates", yearId ? send<FinancialYear>(`${api}/financial-years/${yearId}`, "PATCH", body) : send<FinancialYear>(`${api}/financial-years`, "POST", body), yearId ? copy.datesSaved : copy.yearCreated);
+  };
+
+  const setStatus = async (year: FinancialYear, status: "open" | "closed") => {
+    if (status === "closed" && !(await confirm({ title: copy.confirmCloseTitle, body: copy.confirmClose, confirmLabel: copy.closeYear, cancelLabel: copy.cancel, tone: "default" }))) return;
+    void changeYear(year.id, status === "closed" ? "close" : "reopen", send<FinancialYear>(`${api}/financial-years/${year.id}`, "PATCH", { status }), status === "closed" ? copy.yearClosed : copy.yearReopened);
+  };
+
+  const renderDates = (key: string, dates: Dates, onChange: (dates: Dates) => void, onCancel?: () => void) => {
+    const failed = yearError?.key === key;
+    const submitting = busyOn(key, "dates");
+    const onKeyDown = (event: KeyboardEvent<HTMLFormElement>) => {
+      if (event.key === "Escape" && onCancel) { event.preventDefault(); onCancel(); }
+    };
+    return (
+      <form className={s.rowForm} noValidate onKeyDown={onKeyDown} onSubmit={(event) => { event.preventDefault(); submitDates(key, dates, onCancel ? key : undefined); }}>
+        <div className={s.grid2}>
+          <Field label={copy.startDate}>
+            {(control) => <TextInput {...control} type="date" required value={dates.startDate} disabled={submitting} onChange={(event) => onChange({ ...dates, startDate: event.target.value })} />}
+          </Field>
+          <Field label={copy.endDate} error={failed ? yearError?.message : null}>
+            {(control) => <TextInput {...control} type="date" required value={dates.endDate} disabled={submitting} onChange={(event) => onChange({ ...dates, endDate: event.target.value })} />}
+          </Field>
+        </div>
+        <div className="lh-actions">
+          <Button variant="primary" type="submit" busy={submitting}>{onCancel ? copy.saveDates : years.length === 0 ? copy.createYear : copy.startNextYear}</Button>
+          {onCancel ? <Button onClick={onCancel} disabled={submitting}>{copy.cancel}</Button> : null}
+        </div>
+      </form>
+    );
+  };
+
+  const renderYear = (year: FinancialYear) => {
+    const editing = editingYear?.id === year.id;
+    const failed = yearError?.key === year.id;
+    const rowBusy = scopeBusy(year.id);
+    const changeId = `year-${year.id}-change`;
+    const cancel = () => { setEditingYear(null); setYearError(null); focusLater(changeId); };
+    return (
+      <li className={s.row} key={year.id}>
+        <div className={s.rowMain}>
+          <p className={s.rowTitle}>{formatDateRange(year.startDate, year.endDate, locale)}</p>
+          <Badge tone={year.status === "open" ? "positive" : "neutral"}>{year.status === "open" ? copy.open : copy.closed}</Badge>
+        </div>
+        {!readOnly && !editing ? (
+          <div className="lh-row-actions">
+            <Button id={changeId} disabled={rowBusy} onClick={() => { setEditingYear({ id: year.id, startDate: year.startDate, endDate: year.endDate }); setYearError(null); }}>{copy.changeDates}</Button>
+            {year.status === "open" ? <Button busy={busyOn(year.id, "close")} disabled={rowBusy} onClick={() => void setStatus(year, "closed")}>{copy.closeYear}</Button> : null}
+            {year.status === "closed" && !openYear ? <Button busy={busyOn(year.id, "reopen")} disabled={rowBusy} onClick={() => void setStatus(year, "open")}>{copy.reopenYear}</Button> : null}
+          </div>
+        ) : null}
+        {editing ? renderDates(year.id, editingYear, (dates) => setEditingYear({ ...dates, id: year.id }), cancel) : null}
+        {failed && !editing ? <div className={s.rowForm}><Notice tone="error">{yearError?.message}</Notice></div> : null}
+      </li>
+    );
+  };
+
+  const setRowError = (id: string, place: RowErrorPlace, message: string) => setRowErrors((current) => ({ ...current, [id]: { place, message } }));
+  const clearRowError = (id: string) => setRowErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== id)));
+
+  const saveAccount = async (account: MoneyAccountWithOpening, change: Record<string, unknown>, action: string, place: RowErrorPlace, done: string) => {
+    setBusy(`${account.id}:${action}`); clearRowError(account.id);
+    const result = await send<MoneyAccount & { openingBalance?: string }>(`${api}/money-accounts/${account.id}`, "PATCH", change);
+    setBusy(null);
+    if (!result.ok) { setRowError(account.id, place, result.message); return false; }
+    setAccounts((current) => current.map((item) => item.id === result.data.id ? { ...item, ...result.data } : item));
+    toast.show({ message: done });
+    return true;
+  };
+
+  const rename = async (account: MoneyAccountWithOpening, name: string) => {
+    const trimmed = name.trim();
+    if (!trimmed || trimmed.length > 100) { setRowError(account.id, "rename", copy.errors.INVALID_MONEY_ACCOUNT); return; }
+    if (trimmed === account.name) { setRenamingId(null); clearRowError(account.id); return; }
+    if (await saveAccount(account, { name: trimmed }, "rename", "rename", copy.accountRenamed)) setRenamingId(null);
+  };
+
+  const saveOpening = async (account: MoneyAccountWithOpening, amount: string) => {
+    if (!openYear) return;
+    let pence: number;
+    try { pence = parsePounds(amount.trim()); } catch { setRowError(account.id, "opening", copy.errors.INVALID_AMOUNT); return; }
+    if (await saveAccount(account, { openingBalance: { yearId: openYear.id, amount: formatPence(pence) } }, "opening", "opening", copy.openingSaved)) {
+      setOpening(null);
+      focusLater(`account-${account.id}-opening-trigger`);
+    }
+  };
+
+  const stopUsing = async (account: MoneyAccountWithOpening) => {
+    const agreed = await confirm({ title: fill(copy.confirmStopTitle, { name: account.name }), body: fill(copy.confirmStopBody, { name: account.name }), confirmLabel: copy.deactivate, cancelLabel: copy.cancel, tone: "default" });
+    if (agreed) await saveAccount(account, { isActive: false }, "active", "action", fill(copy.accountDeactivated, { name: account.name }));
+  };
+
+  const useAgain = (account: MoneyAccountWithOpening) => saveAccount(account, { isActive: true }, "active", "action", fill(copy.accountActivated, { name: account.name }));
+
+  const usedSheets = new Set(accounts.filter((account) => account.isActive).map((account) => account.sheetName));
+  const freeSheets = (sheets ?? []).filter((sheet) => !usedSheets.has(sheet.name)).map((sheet) => sheet.name);
+  const chosenSheet = freeSheets.includes(newAccount.sheetName) ? newAccount.sheetName : freeSheets[0] ?? "";
+
+  const addAccount = async () => {
+    const name = newAccount.name.trim();
+    if (!name || name.length > 100) { setAddError({ place: "name", message: copy.errors.INVALID_MONEY_ACCOUNT }); return; }
+    setBusy("new-account:add"); setAddError(null);
+    const result = await send<MoneyAccount>(`${api}/money-accounts`, "POST", { name, kind: newAccount.kind, sheetName: chosenSheet });
+    if (result.ok) {
+      setNewAccount({ name: "", kind: newAccount.kind, sheetName: "" });
+      await load();
+      toast.show({ message: copy.accountAdded });
+    } else {
+      setAddError({ place: "action", message: result.message });
+    }
+    setBusy(null);
+  };
+
+  const renderAccount = (account: MoneyAccountWithOpening) => {
+    const rowError = rowErrors[account.id];
+    const rowBusy = scopeBusy(account.id);
+    const renaming = renamingId === account.id;
+    const openingOpen = opening?.id === account.id;
+    const renameId = `account-${account.id}-rename-trigger`;
+    const openingId = `account-${account.id}-opening-trigger`;
+    const canSetOpening = openYear !== undefined && account.openingBalance !== null;
+    const closeEditors = () => { setRenamingId(null); setOpening(null); clearRowError(account.id); };
+    const cancelOpening = () => { setOpening(null); clearRowError(account.id); focusLater(openingId); };
+    return (
+      <li className={s.row} key={account.id}>
+        <div className={s.rowMain}>
+          <p className={s.rowTitle}>{account.name}</p>
+          <p className={s.rowMeta}>{fill(copy.accountLine, { kind: copy.kinds[account.kind], sheet: account.sheetName })}</p>
+          {openYear && account.openingBalance !== null ? <p className={s.rowMeta}>{fill(copy.openingLine, { amount: pounds(account.openingBalance) })}</p> : null}
+          <Badge tone={account.isActive ? "positive" : "neutral"}>{account.isActive ? copy.active : copy.inactive}</Badge>
+        </div>
+        {!readOnly && !renaming && !openingOpen ? (
+          <div className="lh-row-actions">
+            <Button id={renameId} aria-label={fill(copy.renameFor, { name: account.name })} disabled={rowBusy} onClick={() => { closeEditors(); setRenamingId(account.id); }}>{copy.rename}</Button>
+            {canSetOpening ? <Button id={openingId} aria-label={fill(copy.setOpeningFor, { name: account.name })} disabled={rowBusy} onClick={() => { closeEditors(); setOpening({ id: account.id, amount: account.openingBalance === "0.00" ? "" : account.openingBalance ?? "" }); }}>{copy.setOpening}</Button> : null}
+            <RowMore
+              label={fill(copy.moreFor, { name: account.name })}
+              title={account.name}
+              more={copy.more}
+              actions={[account.isActive ? { label: copy.deactivate, onSelect: () => void stopUsing(account) } : { label: copy.activate, onSelect: () => void useAgain(account) }]}
+            />
+          </div>
+        ) : null}
+        {renaming ? (
+          <div className={s.rowForm}>
+            <InlineRename
+              label={fill(copy.newName, { name: account.name })}
+              initial={account.name}
+              maxLength={100}
+              busy={busyOn(account.id, "rename")}
+              error={rowError?.place === "rename" ? rowError.message : null}
+              saveLabel={copy.save}
+              cancelLabel={copy.cancel}
+              triggerId={renameId}
+              onSave={(name) => void rename(account, name)}
+              onCancel={() => { setRenamingId(null); clearRowError(account.id); }}
+            />
+          </div>
+        ) : null}
+        {openingOpen ? (
+          <form
+            className={s.rowForm}
+            noValidate
+            onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); cancelOpening(); } }}
+            onSubmit={(event) => { event.preventDefault(); void saveOpening(account, opening.amount); }}
+          >
+            <Field label={fill(copy.openingFor, { name: account.name })} hint={copy.openingHint} error={rowError?.place === "opening" ? rowError.message : null}>
+              {(control) => (
+                <AmountInput
+                  {...control}
+                  signed
+                  signLabels={{ positive: copy.openingSign.positive, negative: copy.openingSign.negative }}
+                  value={opening.amount}
+                  disabled={busyOn(account.id, "opening")}
+                  onValueChange={(amount) => setOpening({ id: account.id, amount })}
+                />
+              )}
+            </Field>
+            <div className="lh-actions">
+              <Button variant="primary" type="submit" busy={busyOn(account.id, "opening")}>{copy.save}</Button>
+              <Button onClick={cancelOpening} disabled={busyOn(account.id, "opening")}>{copy.cancel}</Button>
+            </div>
+          </form>
+        ) : null}
+        {rowError?.place === "action" ? <div className={s.rowForm}><Notice tone="error">{rowError.message}</Notice></div> : null}
+      </li>
+    );
+  };
+
+  const retry = { label: copy.retry, onClick: () => { setLoadError(null); setLoaded(false); void load(); } };
+
+  return (
+    <div className={s.page}>
+      <PageHeader title={copy.title} description={copy.description} />
+      {readOnly ? <Notice tone="info">{readOnlyText}</Notice> : null}
+      {loadError !== null ? <ErrorState title={loadError} body={states.errorBody} retry={retry} /> : null}
+      {loadError === null && !loaded ? <LoadingState label={messages[locale].ui.common.loading} /> : null}
+      {loadError === null && loaded ? (
+        <>
+          <section className="lh-card" aria-labelledby="year-title">
+            <div className={s.section}>
+              <h2 id="year-title">{copy.yearTitle}</h2>
+              <p className={s.hint}>{copy.yearHint}</p>
+              {currentYear ? <ul className={s.rows}>{renderYear(currentYear)}</ul> : <p className={s.line}>{copy.yearEmpty}</p>}
+              {openYear && !readOnly ? <p className={s.hint}>{copy.oneOpenYear}</p> : null}
+              {!openYear && !readOnly && !editingYear ? (
+                <>
+                  {years.length > 0 ? <p className={s.hint}>{copy.nextYearHint}</p> : null}
+                  {renderDates("new", yearForm, setYearForm)}
+                </>
+              ) : null}
+              {pastYears.length > 0 ? (
+                <details className="lh-disclosure">
+                  <summary>{fill(copy.pastYearsCount, { count: pastYears.length })}</summary>
+                  <div className={s.disclosureBody}>
+                    <ul className={s.rows}>{pastYears.map(renderYear)}</ul>
+                  </div>
+                </details>
+              ) : null}
+            </div>
+          </section>
+
+          <section className="lh-card" aria-labelledby="accounts-title">
+            <div className={s.section}>
+              <h2 id="accounts-title">{copy.accountsTitle}</h2>
+              <p className={s.hint}>{copy.accountsHint}</p>
+              {sheets === null ? (
+                <EmptyState
+                  title={messages[locale].workbookSettings.templateEmptyTitle}
+                  body={copy.noTemplate}
+                  action={<ButtonLink href={hrefFor(`/business/${businessId}/settings/workbook`)}>{copy.templateLink}</ButtonLink>}
+                />
+              ) : null}
+              {sheets !== null && !openYear ? <Notice tone="info">{copy.noOpenYear}</Notice> : null}
+              {accounts.length > 0 ? <ul className={s.rows}>{accounts.map(renderAccount)}</ul> : sheets !== null ? <p className={s.line}>{copy.accountsEmpty}</p> : null}
+              {sheets !== null && !readOnly ? (
+                <form className={s.stack} noValidate onSubmit={(event) => { event.preventDefault(); void addAccount(); }}>
+                  <h3 className={s.sectionTitle}>{copy.addTitle}</h3>
+                  {freeSheets.length === 0 ? <Notice tone="info">{copy.noFreeSheet}</Notice> : null}
+                  <div className={s.grid2}>
+                    <Field label={copy.accountName} error={addError?.place === "name" ? addError.message : null}>
+                      {(control) => <TextInput {...control} value={newAccount.name} maxLength={100} autoComplete="off" disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, name: event.target.value })} />}
+                    </Field>
+                    {freeSheets.length > 0 ? (
+                      <Field label={copy.sheetLabel} hint={copy.sheetHint}>
+                        {(control) => (
+                          <Select {...control} value={chosenSheet} disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, sheetName: event.target.value })}>
+                            {freeSheets.map((name) => <option key={name} value={name}>{name}</option>)}
+                          </Select>
+                        )}
+                      </Field>
+                    ) : null}
+                  </div>
+                  <SegmentedChoice
+                    legend={copy.kindLabel}
+                    name="account-new-kind"
+                    value={newAccount.kind}
+                    options={[{ value: "bank", label: copy.kinds.bank }, { value: "cash", label: copy.kinds.cash }]}
+                    onChange={(kind) => setNewAccount({ ...newAccount, kind: kind as MoneyAccountKind })}
+                  />
+                  {addError?.place === "action" ? <Notice tone="error">{addError.message}</Notice> : null}
+                  {freeSheets.length > 0 ? (
+                    <div className="lh-actions">
+                      <Button variant="primary" type="submit" busy={busyOn("new-account", "add")}>{copy.addAccount}</Button>
+                    </div>
+                  ) : null}
+                </form>
+              ) : null}
+            </div>
+          </section>
+        </>
+      ) : null}
+    </div>
+  );
+}

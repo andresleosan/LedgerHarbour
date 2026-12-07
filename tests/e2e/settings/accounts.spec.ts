@@ -5,6 +5,7 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
+import { expectToast } from "../helpers/ui-gates";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the settings page and the money routes on first use.
@@ -48,12 +49,12 @@ test("owner sets up the financial year and the money accounts that fill the acco
   await expect(page.getByRole("heading", { level: 1, name: "Money accounts and year" })).toBeVisible();
 
   const yearSection = page.getByRole("region", { name: "Financial year", exact: true });
-  const accountsSection = page.getByRole("region", { name: "Money accounts", exact: true });
+  const accountsSection = page.getByRole("region", { name: "Bank and cash accounts", exact: true });
   await expect(yearSection).toContainText("No financial year yet.", firstCompile);
   await expect(yearSection.getByLabel("Start date")).toHaveValue(`${year}-01-01`);
   await expect(yearSection.getByLabel("End date")).toHaveValue(`${year}-12-31`);
-  await expect(accountsSection).toContainText("Upload your accountant's template first");
-  await expect(accountsSection.getByRole("link", { name: "Accounts template" })).toHaveAttribute("href", `/business/${businessId}/settings/workbook?locale=en`);
+  await expect(accountsSection).toContainText("Add your accountant's workbook first");
+  await expect(accountsSection.getByRole("link", { name: "Your accountant's workbook" })).toHaveAttribute("href", `/business/${businessId}/settings/workbook?locale=en`);
   await expect(accountsSection.getByLabel("Account name")).toHaveCount(0);
 
   const upload = await browserApiRequest(page, `/api/businesses/${businessId}/template`, {
@@ -64,66 +65,112 @@ test("owner sets up the financial year and the money accounts that fill the acco
   await page.reload();
 
   await yearSection.getByRole("button", { name: "Create year" }).click();
-  await expect(yearSection.getByRole("status")).toContainText("Year created.", firstCompile);
-  const currentYear = yearSection.getByRole("article", { name: `Jan 1, ${year} – Dec 31, ${year}` });
-  await expect(currentYear).toContainText("Open");
+  await expectToast(page, "Year created.");
+  const currentYear = yearSection.getByRole("listitem").filter({ hasText: `1 Jan ${year} – 31 Dec ${year}` });
+  await expect(currentYear).toContainText("Open", firstCompile);
   await expect(yearSection).toContainText("Only one year can be open at a time");
 
   await currentYear.getByRole("button", { name: "Change dates" }).click();
   await yearSection.getByLabel("Start date").fill(`${year}-04-06`);
   await yearSection.getByLabel("End date").fill(`${year + 1}-04-05`);
   await yearSection.getByRole("button", { name: "Save dates" }).click();
-  await expect(yearSection.getByRole("status")).toContainText("Dates saved.");
-  const taxYear = yearSection.getByRole("article", { name: `Apr 6, ${year} – Apr 5, ${year + 1}` });
+  await expectToast(page, "Dates saved.");
+  const taxYear = yearSection.getByRole("listitem").filter({ hasText: `6 Apr ${year} – 5 Apr ${year + 1}` });
   await expect(taxYear).toContainText("Open");
+  await expect(taxYear.getByRole("button", { name: "Change dates" })).toBeFocused();
 
-  const sheet = accountsSection.getByLabel("Template sheet");
+  const sheet = accountsSection.getByLabel("Sheet in the workbook");
   await expect(accountsSection).toContainText("Each account fills one sheet of your accountant's workbook");
   await expect(sheet.locator("option")).toHaveText(["Current Account", "Deposit Account", "Cash Float"]);
   await accountsSection.getByLabel("Account name").fill("Barclays Current");
   await expect(accountsSection.getByRole("radio", { name: "Bank" })).toBeChecked();
   await sheet.selectOption("Current Account");
   await accountsSection.getByRole("button", { name: "Add account" }).click();
-  await expect(accountsSection.getByRole("status")).toContainText("Account added.", firstCompile);
+  await expectToast(page, "Account added.");
 
   await accountsSection.getByLabel("Account name").fill("Petty cash");
   await accountsSection.getByRole("radio", { name: "Cash" }).check();
   await sheet.selectOption("Cash Float");
   await accountsSection.getByRole("button", { name: "Add account" }).click();
-  await expect(accountsSection.getByRole("article", { name: "Petty cash" })).toBeVisible();
+  const row = (name: string) => accountsSection.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+  await expect(row("Petty cash")).toBeVisible();
   await expect(sheet.locator("option")).toHaveText(["Deposit Account"]);
 
-  const row = (name: string) => accountsSection.getByRole("article", { name, exact: true });
-  await expect(row("Barclays Current")).toContainText("Bank · Current Account");
+  await expect(row("Barclays Current")).toContainText("Bank · sheet Current Account");
   await expect(row("Barclays Current")).toContainText("Opening balance: £0.00");
-  await expect(row("Barclays Current")).toContainText("Active");
-  await expect(row("Petty cash")).toContainText("Cash · Cash Float");
+  await expect(row("Barclays Current")).toContainText("In use");
+  await expect(row("Petty cash")).toContainText("Cash · sheet Cash Float");
 
   await row("Barclays Current").getByRole("button", { name: "Rename" }).click();
   await accountsSection.getByLabel("New name for Barclays Current").fill("Barclays");
   await accountsSection.getByLabel("New name for Barclays Current").press("Enter");
+  await expectToast(page, "Account renamed.");
   await expect(row("Barclays")).toBeVisible();
+  await expect(row("Barclays").getByRole("button", { name: "Rename" })).toBeFocused();
   await row("Barclays").getByRole("button", { name: "Rename" }).click();
   await accountsSection.getByLabel("New name for Barclays").fill("Discarded");
   await accountsSection.getByLabel("New name for Barclays").press("Escape");
   await expect(row("Barclays")).toBeVisible();
   await expect(row("Discarded")).toHaveCount(0);
+  await expect(row("Barclays").getByRole("button", { name: "Rename" })).toBeFocused();
 
+  // Opening balance: invalid text, then a plain amount.
   await row("Barclays").getByRole("button", { name: "Set opening balance" }).click();
-  await expect(row("Barclays")).toContainText("the balance on the first day of the year");
-  await accountsSection.getByLabel("Opening balance for Barclays").fill("12.345");
+  await expect(row("Barclays")).toContainText("The balance on the first day of the year");
+  await accountsSection.getByLabel("Opening balance for Barclays").fill("abc");
   await accountsSection.getByLabel("Opening balance for Barclays").press("Enter");
   await expect(row("Barclays").getByRole("alert")).toContainText("Enter an amount in pounds with up to two decimals");
   await accountsSection.getByLabel("Opening balance for Barclays").fill("1250.5");
   await accountsSection.getByLabel("Opening balance for Barclays").press("Enter");
+  await expectToast(page, "Opening balance saved.");
   await expect(row("Barclays")).toContainText("Opening balance: £1,250.50");
+
+  // A typed minus selects Overdrawn.
   await row("Petty cash").getByRole("button", { name: "Set opening balance" }).click();
   await accountsSection.getByLabel("Opening balance for Petty cash").fill("-80.25");
+  await expect(row("Petty cash").getByRole("radio", { name: "Overdrawn" })).toBeChecked();
   await row("Petty cash").getByRole("button", { name: "Save" }).click();
   await expect(row("Petty cash")).toContainText("Opening balance: -£80.25");
 
-  await row("Petty cash").getByRole("button", { name: "Deactivate" }).click();
-  await expect(row("Petty cash")).toContainText("Inactive");
+  // In credit, then Overdrawn chosen with the plain amount, give the same figures as the typed minus.
+  await row("Petty cash").getByRole("button", { name: "Set opening balance" }).click();
+  await expect(row("Petty cash").getByRole("radio", { name: "Overdrawn" })).toBeChecked();
+  await row("Petty cash").getByRole("radio", { name: "In credit" }).check();
+  await row("Petty cash").getByRole("button", { name: "Save" }).click();
+  await expect(row("Petty cash")).toContainText("Opening balance: £80.25");
+  await row("Petty cash").getByRole("button", { name: "Set opening balance" }).click();
+  await row("Petty cash").getByRole("radio", { name: "Overdrawn" }).check();
+  await accountsSection.getByLabel("Opening balance for Petty cash").fill("80.25");
+  await row("Petty cash").getByRole("button", { name: "Save" }).click();
+  await expect(row("Petty cash")).toContainText("Opening balance: -£80.25");
+
+  // Stop using is behind More and a confirmation; Cancel changes nothing.
+  await row("Petty cash").getByRole("button", { name: "More" }).click();
+  await page.getByRole("dialog", { name: "Petty cash" }).getByRole("button", { name: "Stop using" }).click();
+  const stopDialog = page.getByRole("dialog", { name: "Stop using Petty cash?" });
+  await expect(stopDialog).toContainText("Its sheet in the workbook becomes free");
+  await stopDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(stopDialog).toBeHidden();
+  await expect(row("Petty cash")).toContainText("In use");
+  await expect(sheet.locator("option")).toHaveText(["Deposit Account"]);
+
+  await row("Petty cash").getByRole("button", { name: "More" }).click();
+  await page.getByRole("dialog", { name: "Petty cash" }).getByRole("button", { name: "Stop using" }).click();
+  await stopDialog.getByRole("button", { name: "Stop using" }).click();
+  await expectToast(page, "Petty cash is no longer in use.");
+  await expect(row("Petty cash")).toContainText("Not in use");
+  await expect(sheet.locator("option")).toHaveText(["Deposit Account", "Cash Float"]);
+
+  await row("Petty cash").getByRole("button", { name: "More" }).click();
+  await page.getByRole("dialog", { name: "Petty cash" }).getByRole("button", { name: "Use again" }).click();
+  await expectToast(page, "Petty cash is in use again.");
+  await expect(row("Petty cash")).toContainText("In use");
+  await expect(sheet.locator("option")).toHaveText(["Deposit Account"]);
+
+  await row("Petty cash").getByRole("button", { name: "More" }).click();
+  await page.getByRole("dialog", { name: "Petty cash" }).getByRole("button", { name: "Stop using" }).click();
+  await stopDialog.getByRole("button", { name: "Stop using" }).click();
+  await expect(row("Petty cash")).toContainText("Not in use");
   await expect(sheet.locator("option")).toHaveText(["Deposit Account", "Cash Float"]);
 
   // One expected refusal: the name is already used by an active account.
@@ -137,12 +184,16 @@ test("owner sets up the financial year and the money accounts that fill the acco
   await expect(accountsSection.getByRole("alert")).toContainText("Another active account already has this name.");
   await accountsSection.getByLabel("Account name").fill("");
 
-  page.once("dialog", (dialog) => {
-    expect(dialog.message()).toContain("read-only");
-    void dialog.accept();
-  });
+  // Close year goes through the app dialog; Cancel first, then Confirm.
   await taxYear.getByRole("button", { name: "Close year" }).click();
-  await expect(yearSection.getByRole("status")).toContainText("Year closed.");
+  const closeDialog = page.getByRole("dialog", { name: "Close this financial year?" });
+  await expect(closeDialog).toContainText("until you reopen it");
+  await closeDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(closeDialog).toBeHidden();
+  await expect(taxYear).toContainText("Open");
+  await taxYear.getByRole("button", { name: "Close year" }).click();
+  await closeDialog.getByRole("button", { name: "Close year" }).click();
+  await expectToast(page, "Year closed.");
   await expect(taxYear).toContainText("Closed");
   await expect(yearSection.getByRole("button", { name: "Start next year" })).toBeVisible();
   await expect(yearSection.getByLabel("Start date")).toHaveValue(`${year + 1}-04-06`);
@@ -151,7 +202,7 @@ test("owner sets up the financial year and the money accounts that fill the acco
   await expect(accountsSection.getByRole("button", { name: "Set opening balance" })).toHaveCount(0);
 
   await taxYear.getByRole("button", { name: "Reopen year" }).click();
-  await expect(yearSection.getByRole("status")).toContainText("Year reopened.");
+  await expectToast(page, "Year reopened.");
   await expect(taxYear).toContainText("Open");
   await expect(row("Barclays").getByRole("button", { name: "Set opening balance" })).toBeVisible();
 
@@ -159,7 +210,7 @@ test("owner sets up the financial year and the money accounts that fill the acco
   await expect(taxYear).toContainText("Open", firstCompile);
   await expect(row("Barclays")).toContainText("Opening balance: £1,250.50");
   await expect(row("Petty cash")).toContainText("Opening balance: -£80.25");
-  await expect(row("Petty cash")).toContainText("Inactive");
+  await expect(row("Petty cash")).toContainText("Not in use");
   await expectNoHorizontalOverflow(page);
 
   await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
@@ -167,8 +218,8 @@ test("owner sets up the financial year and the money accounts that fill the acco
   const ejercicio = page.getByRole("region", { name: "Ejercicio contable" });
   await expect(ejercicio).toContainText("Abierto", firstCompile);
   await expect(ejercicio.getByRole("button", { name: "Cerrar ejercicio" })).toBeVisible();
-  const cuentas = page.getByRole("region", { name: "Cuentas de dinero", exact: true });
-  await expect(cuentas.getByRole("article", { name: "Barclays" })).toContainText("Banco · Current Account");
+  const cuentas = page.getByRole("region", { name: "Cuentas de banco y efectivo", exact: true });
+  await expect(cuentas.getByRole("listitem").filter({ hasText: "Barclays" })).toContainText("Banco · hoja Current Account");
   await expect(cuentas.getByRole("button", { name: "Añadir cuenta" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 });

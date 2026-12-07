@@ -1,0 +1,67 @@
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+let locale: string | null = null;
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(locale ? { locale } : {}),
+  usePathname: () => "/business/b1/settings/danger-zone",
+  useRouter: () => ({ replace: () => {}, push: () => {}, refresh: () => {} }),
+}));
+
+const viewPath = "src/app/(app)/business/[businessId]/settings/danger-zone/DangerZoneView.tsx";
+const { default: DangerZoneView } = await import("../../../src/app/(app)/business/[businessId]/settings/danger-zone/DangerZoneView");
+
+const access = (patch: Record<string, unknown> = {}) => ({
+  businessName: "Harbour Books", businessOpen: true, role: "owner_admin" as const,
+  canEdit: true, canManagePeople: true, isOwner: true, ...patch,
+});
+const render = (props: Record<string, unknown>) => renderToStaticMarkup(createElement(DangerZoneView, { businessId: "b1", access: access(), ...props }));
+
+describe("danger zone view", () => {
+  it("says only the LedgerHarbour team can pause, with no form, input or button", () => {
+    locale = null;
+    const html = render({});
+    expect(html).toContain("Only the LedgerHarbour team can pause or reactivate a business");
+    expect(html).toContain(">Active<");
+    expect(html).toContain("Harbour Books");
+    expect(html).not.toContain("<input");
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain("<button");
+  });
+
+  it("shows Paused for a paused business", () => {
+    locale = null;
+    expect(render({ access: access({ businessOpen: false }) })).toContain(">Paused<");
+  });
+
+  it("offers the archive only to the owner", () => {
+    locale = null;
+    expect(render({})).toContain('href="/api/businesses/b1/archive"');
+    expect(render({ access: access({ isOwner: false, role: "general_admin" }) })).not.toContain("/archive");
+    expect(render({ access: null })).not.toContain("/archive");
+  });
+
+  it("hides the status block when the role is unknown", () => {
+    locale = null;
+    const html = render({ access: null });
+    expect(html).not.toContain("badge");
+    expect(html).toContain("Only the LedgerHarbour team");
+  });
+
+  it("is written in Spanish too", () => {
+    locale = "es";
+    const html = render({});
+    expect(html).toContain("Solo el equipo de LedgerHarbour puede pausar o reactivar un negocio");
+    expect(html).toContain(">Activo<");
+    expect(html).not.toContain("<button");
+    locale = null;
+  });
+
+  it("makes no request of its own", () => {
+    const source = readFileSync(viewPath, "utf8");
+    expect(source).not.toContain("fetch(");
+    expect(source).not.toContain("lifecycle");
+  });
+});

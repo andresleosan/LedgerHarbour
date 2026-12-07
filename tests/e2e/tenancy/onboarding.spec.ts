@@ -129,9 +129,10 @@ test("searches, requests access, approves, rejects, and reapplies", async ({ bro
   await expect(member.getByRole("button", { name: "Request to join" })).toHaveCount(0);
 
   await owner.goto(`/business/${businessId}/members`);
-  await expect(owner.getByText(/Request from user-/)).toBeVisible();
+  await expect(owner.getByText("member-workflow@example.com")).toBeVisible();
   await owner.getByRole("button", { name: "Reject request" }).click();
-  await expect(owner.getByRole("status")).toContainText("Request rejected");
+  await owner.getByRole("dialog").getByRole("button", { name: "Reject", exact: true }).click();
+  await expect(owner.locator(".lh-toast-region .lh-toast").filter({ hasText: "Request from member-workflow@example.com rejected." })).toBeVisible();
 
   await member.goto("/onboarding/join-business");
   await member.getByLabel("Search by business name").fill("request harbour");
@@ -142,7 +143,7 @@ test("searches, requests access, approves, rejects, and reapplies", async ({ bro
 
   await owner.goto(`/business/${businessId}/members`);
   await owner.getByRole("button", { name: "Approve request" }).click();
-  await expect(owner.getByRole("status")).toContainText("Request approved");
+  await expect(owner.locator(".lh-toast-region .lh-toast").filter({ hasText: "can now open the business as a bookkeeper" })).toBeVisible();
 
   const memberAccess = await browserApiRequest(member, `/api/businesses/${businessId}/join-requests`);
   expect(memberAccess.status).toBe(403);
@@ -234,7 +235,7 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
 
   await page.goto(`/business/${businessId}/members`);
    await page.getByRole("link", { name: "Español" }).click();
-   await expect(page.getByRole("heading", { name: "Solicitudes de membresía" })).toBeVisible();
+   await expect(page.getByRole("heading", { level: 1, name: "Solicitudes de acceso" })).toBeVisible();
    const approve = page.getByRole("button", { name: "Aprobar solicitud" });
    await expect(approve).toBeVisible();
      await page.getByRole("button", { name: "Aprobar solicitud" }).focus();
@@ -247,14 +248,14 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
   const reducedDuration = await approve.evaluate((element) => parseFloat(getComputedStyle(element).transitionDuration));
   expect(reducedDuration).toBeLessThan(0.1);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status")).toContainText("Solicitud aprobada.");
+  await expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: "ya puede abrir el negocio como administrativo" })).toBeVisible();
   await expect(page.locator("html")).toHaveJSProperty(
     "scrollWidth",
     await page.evaluate(() => document.documentElement.clientWidth),
   );
     await stubFetchFailure(page, `/api/businesses/${businessId}/join-requests`);
    await page.reload();
-   await expect(page.getByText("No pudimos conectar con LedgerHarbour. Comprueba tu conexión e inténtalo de nuevo.")).toBeVisible();
+   await expect(page.getByText("No pudimos conectar con LedgerHarbour. Revisa tu conexión e inténtalo de nuevo.")).toBeVisible();
    await page.getByRole("link", { name: "English" }).click();
    await expect(page.getByText("We could not reach LedgerHarbour. Check your connection and try again.")).toBeVisible();
 });
