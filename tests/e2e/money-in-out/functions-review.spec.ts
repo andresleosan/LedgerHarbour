@@ -98,8 +98,6 @@ function registerInvoiceReview(viewport: GateViewport) {
   const wide = width >= 900;
   let seed: Seed;
 
-  test.describe.configure({ mode: "serial" });
-
   test.beforeAll(async ({ browser }) => {
     test.setTimeout(600_000);
     seed = await seedBusiness(browser, `${width}${Date.now().toString(36).slice(-4)}`);

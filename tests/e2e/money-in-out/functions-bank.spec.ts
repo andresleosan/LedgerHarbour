@@ -47,7 +47,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       await signIn(page, `bank-fn-${suffix}@example.com`);
       businessId = await createApprovedBusiness(browser as unknown as DiagnosticBrowser, page, `Bank Functions ${suffix}`);
       const base = `/api/businesses/${businessId}`;
-      await page.goto(`/business/${businessId}/movements?locale=en`, { timeout: 180_000 });
       const template = await browserApiRequest(page, `${base}/template`, { method: "POST", multipart: { file: { name: "accounts.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate() } } });
       expect(template.status, template.body).toBe(200);
       const openYear = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: day("01", "01"), endDate: day("12", "31") });
@@ -78,12 +77,16 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       });
       await hideDevIndicator(context);
       const page = await context.newPage();
+      const pending = new Set<string>();
+      page.on("request", (request) => pending.add(request.url()));
+      page.on("requestfinished", (request) => pending.delete(request.url()));
+      page.on("requestfailed", (request) => pending.delete(request.url()));
       // The first load compiles the page and a dozen routes: say which request is missing instead of timing out on skeletons.
       const accounts = page.waitForResponse((response) => response.url().includes("/money-accounts") && response.request().method() === "GET", { timeout: 240_000 });
       await page.goto(`/business/${businessId}/bank?locale=en${hash}`, { timeout: 180_000 });
       expect((await accounts).status()).toBe(200);
       await expect(page.getByRole("heading", { level: 1, name: "Bank and cash" })).toBeVisible(firstCompile);
-      await expect(page.locator(".lh-skeleton")).toHaveCount(0, { timeout: 240_000 });
+      await expect(page.locator(".lh-skeleton"), `requests still waiting: ${[...pending].join(", ")}`).toHaveCount(0, { timeout: 240_000 });
       return { context, page };
     }
 

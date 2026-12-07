@@ -334,7 +334,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     />
   );
 
-  const title = invoice?.supplier ? fill(copy.reviewTitleKnown, { supplier: invoice.supplier }) : invoice ? copy.reviewTitleUnknown : copy.title;
+  const title = invoice?.supplier ? fill(copy.reviewTitleKnown, { supplier: invoice.supplier }) : copy.reviewTitleUnknown;
   const stateBadge = voided ? <Badge tone="neutral">{copy.badgeVoided}</Badge> : approved ? <Badge tone="positive">{copy.badgeApproved}</Badge> : <Badge tone="warning">{copy.badgeNeedsReview}</Badge>;
   const anyBusy = busy !== null;
 
