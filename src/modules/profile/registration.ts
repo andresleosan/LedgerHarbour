@@ -44,7 +44,7 @@ export const profileInbox: InboxSource = {
             why: remaining < 0 ? `This was due ${-remaining} day${remaining === -1 ? "" : "s"} ago and is not marked as done.` : `This is due in ${remaining} day${remaining === 1 ? "" : "s"}.`,
             ifSkipped: "It will stay overdue and the authority may charge a late fee.",
             href: `/business/${businessId}/calendar`,
-            urgency: remaining <= 7 ? 1 : remaining <= 14 ? 2 : 3,
+            urgency: remaining <= 7 ? 3 : remaining <= 14 ? 2 : 1,
             dueDate: period.dueDate,
           } satisfies InboxItem;
         });
@@ -57,7 +57,7 @@ export const profileInbox: InboxSource = {
           why: "The app compares the last 12 months of sales with the official limit.",
           ifSkipped: "You may miss a registration or a change in what you have to file.",
           href: `/business/${businessId}/calendar`,
-          urgency: warning.level === "reached" ? 1 : 2,
+          urgency: warning.level === "reached" ? 3 : 2,
           dueDate: null,
         });
       }
