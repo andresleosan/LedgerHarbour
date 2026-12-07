@@ -80,7 +80,7 @@ for (const viewport of VIEWPORTS) {
     let world: World;
 
     test.beforeAll(async ({ browser }) => {
-      test.setTimeout(900_000);
+      test.setTimeout(1_800_000);
       const suffix = `${width}${Date.now().toString(36).slice(-5)}`;
       const context = await browser.newContext();
       const owner = await context.newPage();

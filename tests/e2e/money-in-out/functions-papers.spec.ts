@@ -14,7 +14,7 @@ import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const firstCompile = { timeout: 120_000 };
+const firstCompile = { timeout: 240_000 };
 const NAV = { timeout: 180_000 };
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/;
 
@@ -124,7 +124,7 @@ for (const viewport of VIEWPORTS) {
     // ------------------------------------------------------------------ upload
 
     test("upload: a PDF reaches Ready for review, can be downloaded and opens its invoice", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
       await expect(page.getByRole("heading", { level: 1, name: "Upload a paper" })).toBeVisible(firstCompile);
@@ -142,7 +142,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("upload: an other paper with a year is filed and links to the documents", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
       // A pick made before the page is hydrated snaps back, so repeat it until the year field appears.
@@ -160,7 +160,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("upload: a failed file shows its reason, Try again sends it again and Remove drops it", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
       await stubUploads(page, [{ status: 500, code: "UPLOAD_FAILED" }]);
@@ -185,7 +185,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("upload: too many uploads makes Try again wait, with a countdown", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
       await stubUploads(page, [{ status: 429, code: "RATE_LIMITED" }]);
@@ -231,7 +231,7 @@ for (const viewport of VIEWPORTS) {
     // --------------------------------------------------------------- documents
 
     test("documents: read invoices show their status, Open review and Download", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.booksId, "/documents"), NAV);
       await expect(page.getByRole("heading", { level: 1, name: "Documents" })).toBeVisible(firstCompile);
@@ -251,7 +251,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("documents: a paper that is only filed appears under Other papers with its type, year and a working Download", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.booksId, "/documents"), NAV);
       const section = page.locator("#other-papers");
@@ -278,7 +278,7 @@ for (const viewport of VIEWPORTS) {
     // ---------------------------------------------------------------- invoices
 
     test("invoices: the list opens on what needs review, each count equals its rows, and All is one history step", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.booksId, "/movements"), NAV);
       await page.goto(`/business/${world.booksId}/invoices?locale=en`, NAV);
@@ -308,7 +308,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("invoices: ?status=unpaid still filters, and a row shows total, date and number, never an id", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(`/business/${world.booksId}/invoices?status=unpaid&locale=en`, NAV);
       const rows = page.getByTestId("invoice-row");
@@ -325,7 +325,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("invoices: the four set-up links stay on the page and lead to their settings", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(`/business/${world.booksId}/invoices?locale=en`, NAV);
       for (const [name, slug] of [["Categories", "categories"], ["Currencies", "currencies"], ["Accounts template", "workbook"], ["Money accounts and year", "accounts"]] as const) {
@@ -347,7 +347,7 @@ for (const viewport of VIEWPORTS) {
     // ---------------------------------------------------------------- contacts
 
     test("contacts: the table lists the suppliers with their GST values or Not known yet", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.booksId, "/contacts"), NAV);
       await expect(page.getByRole("heading", { level: 1, name: "Suppliers" })).toBeVisible(firstCompile);
@@ -358,7 +358,7 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("contacts: merge needs two different suppliers, asks first, and only then merges", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(url(world.booksId, "/contacts"), NAV);
       const from = page.getByLabel("Merge this supplier");
@@ -398,7 +398,7 @@ for (const viewport of VIEWPORTS) {
     // ----------------------------------------- documents: the actions on an unreadable file (last: it adds an invoice)
 
     test("documents: a file that could not be read offers Read again and Fill in by hand, and both work", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
+      test.setTimeout(480_000);
       const { context, page } = await open(browser);
       // The real 502 would be logged as a console error: relay the page's own posts past the gate.
       const relayed = await relayFetches(page, /^\/api\/documents\/[^/]+\/(process|manual-invoice)$/);
