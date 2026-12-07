@@ -25,7 +25,10 @@ export async function listOpenItems(businessId: BusinessId, actor: OnboardingAct
   const context = await authorizeBank(businessId, actor, dependencies, "read_finance");
   return guarded(async () => {
     const sources = await (context.sources ? context.sources() : import("../registry").then((module) => module.registry.openItemSources));
-    return (await Promise.all(sources.map((source) => source.list(context.businessId)))).flat();
+    // One source after another: several readers of one connection, or one transaction, can see each other's half-read rows.
+    const items: OpenItem[] = [];
+    for (const source of sources) items.push(...(await source.list(context.businessId)));
+    return items;
   });
 }
 
