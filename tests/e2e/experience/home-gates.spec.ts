@@ -6,7 +6,7 @@ import { homePages, openAllDisclosures, openOwner, seedHome, VIEWPORT, type Home
 
 let world: HomeWorld;
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_800_000);
   world = await seedHome(browser, `hg${Date.now().toString(36).slice(-5)}`);
 });
 

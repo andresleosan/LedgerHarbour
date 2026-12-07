@@ -2,11 +2,26 @@ import type { Browser, Page } from "@playwright/test";
 
 import type { DiagnosticBrowser } from "../fixtures";
 import { seed, type Actor, type Ids } from "../helpers/design-seed";
+import { signIn } from "../helpers/session";
 
 /** The populated business, a fresh approved one and a pending one, seeded once per spec file. */
 export interface HomeWorld { ids: Ids; states: Record<Actor, string> }
 
+/** A loaded machine can take minutes to compile a route for the first time; the seed gives each page 180 s, so compile them first. */
+async function warmUp(browser: Browser, suffix: string): Promise<void> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await signIn(page, `warm-${suffix}@example.com`);
+  for (const path of ["movements", "upload", "invoices", "filings", "payroll", "inbox", "monthly", "activity", "explain/gst.box.6", "calendar", "profile", "sales", "gst", "year-end"]) {
+    await page.goto(`/business/warm/${path}?locale=en`, { timeout: 900_000 }).catch(() => undefined);
+  }
+  await page.goto("/business/warm?locale=en", { timeout: 900_000 }).catch(() => undefined);
+  await page.goto("/onboarding/create-business", { timeout: 900_000 }).catch(() => undefined);
+  await context.close();
+}
+
 export async function seedHome(browser: Browser, suffix: string): Promise<HomeWorld> {
+  await warmUp(browser, suffix);
   const states = { anon: "", owner: "", fresh: "", invitee: "", admin: "" } as Record<Actor, string>;
   const ids = await seed(browser, states, suffix);
   return { ids, states };

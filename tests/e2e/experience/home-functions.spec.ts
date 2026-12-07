@@ -13,7 +13,7 @@ test.describe.configure({ mode: "serial" });
 
 let world: HomeWorld;
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(1_800_000);
   world = await seedHome(browser, `hf${Date.now().toString(36).slice(-5)}`);
 });
 
