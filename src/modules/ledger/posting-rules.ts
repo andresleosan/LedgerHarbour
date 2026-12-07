@@ -59,7 +59,8 @@ async function categoryLines(input: {
   if (!account) return [line(CONTROL.suspense, grossPence, side)];
   const treatment = input.treatmentOverride ?? account.defaultGstTreatment;
   const split = await splitGst({ profile, date, treatment, grossPence, documentGstPence: input.documentGstPence });
-  const registered = profile.gst.registered;
+  // A payment to or from Revenue Jersey coded to the GST account is a settlement, not input or output GST: no side, no box.
+  const registered = profile.gst.registered && account.key !== CONTROL.gst;
   const lines: JournalLineInput[] = [];
   if (split.netPence > 0) {
     lines.push(line(account.key, split.netPence, side, registered ? { gstTreatment: treatment, gstSide: gstSideOf(account) } : {}));
