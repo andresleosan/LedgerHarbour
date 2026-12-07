@@ -5,6 +5,7 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
+import { expectToast } from "../helpers/ui-gates";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the template route and its reader on first use.
@@ -27,16 +28,15 @@ async function stubNextTemplateUpload(page: Page, status: number, code: string) 
   }, { status, code });
 }
 
-async function pickTemplate(page: Page, file: { name: string; mimeType: string; buffer: Buffer }, replacing: boolean) {
-  if (replacing) {
-    page.once("dialog", (dialog) => {
-      expect(dialog.message()).toContain("Codes you have already used are kept");
-      void dialog.accept();
-    });
-  }
+// The button opens the file picker directly; when a workbook already exists the confirmation comes after the file is chosen.
+async function pickTemplate(page: Page, file: { name: string; mimeType: string; buffer: Buffer }, replacing: boolean, confirmReplace = true) {
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: replacing ? "Replace template" : "Upload template" }).click();
+  await page.getByRole("button", { name: replacing ? "Replace workbook" : "Upload workbook" }).click();
   await (await chooser).setFiles(file);
+  if (!replacing) return;
+  const dialog = page.getByRole("dialog", { name: `Replace the workbook with ${file.name}?` });
+  await expect(dialog).toContainText("Codes you have already used are kept");
+  await dialog.getByRole("button", { name: confirmReplace ? "Replace workbook" : "Cancel" }).click();
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -65,80 +65,113 @@ test("owner uploads the accountant template, sees what to tell the accountant an
   };
 
   await page.goto(`/business/${businessId}/invoices?locale=en`);
-  await page.getByRole("link", { name: "Accounts template" }).click();
+  await page.getByRole("link", { name: "Your accountant's workbook" }).click();
   await expect(page).toHaveURL(`/business/${businessId}/settings/workbook?locale=en`);
-  await expect(page.getByRole("heading", { level: 1, name: "Accounts template" })).toBeVisible();
-  const templateSection = page.getByRole("region", { name: "Your accountant's template" });
-  await expect(templateSection).toContainText("No template yet.", firstCompile);
+  await expect(page.getByRole("heading", { level: 1, name: "Your accountant's workbook" })).toBeVisible();
+  const templateSection = page.getByRole("region", { name: "The file", exact: true });
+  await expect(templateSection).toContainText("No workbook yet", firstCompile);
 
   await pickTemplate(page, template, false);
-  await expect(templateSection.getByRole("status")).toContainText("Template read.", firstCompile);
+  await expectToast(page, "Workbook read.");
   await expect(templateSection).toContainText("accounts-2026.xlsx");
   await expect(templateSection).toContainText("3 account sheets read");
-  await expect(templateSection).toContainText("Current Account: room for 30 rows");
-  await expect(templateSection).toContainText("Deposit Account: room for 14 rows");
-  await expect(templateSection).toContainText("Cash Float: room for 14 rows");
-  await expect(templateSection).toContainText("Headings: 16 added, 0 updated, 0 no longer in the template.");
+  await expect(templateSection).toContainText("Current Account: 30 lines you can fill");
+  await expect(templateSection).toContainText("Deposit Account: 14 lines you can fill");
+  await expect(templateSection).toContainText("Cash Float: 14 lines you can fill");
+  await expect(templateSection).toContainText("Headings: 16 added, 0 updated, 0 no longer in the workbook.");
 
   const advice = page.getByRole("region", { name: "What to tell your accountant" });
-  await expect(advice).toContainText("3 formulas in the template point at something that was deleted");
+  await expect(advice).toContainText("3 formulas in the workbook point at something that was deleted");
   await expect(advice).toContainText("Deposit Account (14 rows) and Cash Float (14 rows)");
   await expect(advice).toContainText("The closing balance at the bottom of Current Account can be wrong once the sheet gets long");
   await expect(advice).toContainText("Cash Float is not added into the accounts");
   await expect(advice).toContainText("The app will not let you use Phone and Tax owed");
-  await expect(advice).toContainText("The template has a heading with no name");
+  await expect(advice).toContainText("The workbook has a heading with no name");
   await expect(advice).not.toContainText("space");
   await expect(advice.getByRole("listitem")).toHaveCount(6);
 
-  const chart = page.getByRole("region", { name: "Chart of accounts" });
-  await expect(chart).toContainText("Numbered headings are spare lines your accountant has not named yet");
-  const row = (name: string) => chart.getByRole("article", { name, exact: true });
+  const chart = page.getByRole("region", { name: "Headings", exact: true });
+  await expect(chart).toContainText("A line that shows only a number is spare");
+  const row = (name: string) => chart.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+  const group = (name: string) => chart.locator("details").filter({ has: page.locator("summary", { hasText: name }) });
 
-  await expect(row("Sundry income")).toContainText("In the template: Sundry income·");
-  await expect(row("Sundry income")).toContainText("ends with a space");
+  // The group with the most headings is open by default; the others open on a tap.
+  await expect(group("Expenses")).toHaveAttribute("open", "");
+  await expect(group("Income")).not.toHaveAttribute("open", "");
+  await group("Income").locator("summary").click();
+  await expect(group("Income")).toHaveAttribute("open", "");
+  await group("Income").locator("summary").click();
+  await expect(group("Income")).not.toHaveAttribute("open", "");
+  await group("Income").locator("summary").click();
+
+  await expect(row("Sundry income")).toContainText("In the workbook: Sundry income");
+  await expect(row("Sundry income")).toContainText("(ends with a space)");
 
   await row("Sales").getByRole("button", { name: "Rename" }).click();
   await chart.getByLabel("New name for Sales").fill("Shop sales");
   await chart.getByLabel("New name for Sales").press("Enter");
-  await expect(row("Shop sales")).toContainText("In the template: Sales");
+  await expectToast(page, "Renamed to Shop sales.");
+  await expect(row("Shop sales")).toContainText("In the workbook: Sales");
+  await expect(row("Shop sales").getByRole("button", { name: "Rename" })).toBeFocused();
   await row("Shop sales").getByRole("button", { name: "Rename" }).click();
   await chart.getByLabel("New name for Shop sales").fill("Discarded");
   await chart.getByLabel("New name for Shop sales").press("Escape");
   await expect(row("Shop sales")).toBeVisible();
   await expect(row("Discarded")).toHaveCount(0);
+  await expect(row("Shop sales").getByRole("button", { name: "Rename" })).toBeFocused();
 
-  await chart.locator("summary").filter({ hasText: "Expenses" }).click();
-  await expect(row("17")).toContainText("Inactive");
-  await row("17").getByRole("button", { name: "Activate" }).click();
-  await expect(row("17").getByRole("button", { name: "Deactivate" })).toBeVisible();
+  await expect(row("17")).toContainText("Not in use");
+  await row("17").getByRole("button", { name: "Use again" }).click();
+  await expectToast(page, "17 is in use again.");
+  await expect(row("17").getByRole("button", { name: "Stop using" })).toBeVisible();
 
-  await expect(row("Motor - do not use")).toContainText("Blocked: the template marks it as not to be used.");
-  await expect(row("Motor - do not use").getByRole("button", { name: "Activate" })).toHaveCount(0);
-  await expect(row("Phone")).toContainText("Blocked: its total is added into the accounts twice.");
+  // Stop using goes through the app dialog; Cancel keeps the heading in use.
+  await row("17").getByRole("button", { name: "Stop using" }).click();
+  const stopDialog = page.getByRole("dialog", { name: "Stop using 17?" });
+  await expect(stopDialog).toContainText("You can use it again at any time from this page.");
+  await stopDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(stopDialog).toBeHidden();
+  await expect(row("17")).toContainText("In use");
+  await row("17").getByRole("button", { name: "Stop using" }).click();
+  await stopDialog.getByRole("button", { name: "Stop using" }).click();
+  await expectToast(page, "17 is no longer in use.");
+  await expect(row("17")).toContainText("Not in use");
+  await row("17").getByRole("button", { name: "Use again" }).click();
+  await expect(row("17").getByRole("button", { name: "Stop using" })).toBeVisible();
+
+  await expect(row("Motor - do not use")).toContainText("Blocked");
+  await expect(row("Motor - do not use")).toContainText("The workbook marks it as not to be used.");
+  await expect(row("Motor - do not use").getByRole("button", { name: "Use again" })).toHaveCount(0);
+  await expect(row("Motor - do not use").getByRole("button", { name: "Stop using" })).toHaveCount(0);
+  await expect(row("Phone")).toContainText("Blocked");
+  await expect(row("Phone")).toContainText("Its total is added into the accounts twice.");
 
   await page.reload();
-  await chart.locator("summary").filter({ hasText: "Expenses" }).click();
-  await expect(row("Shop sales")).toBeVisible();
-  await expect(row("17").getByRole("button", { name: "Deactivate" })).toBeVisible();
+  await expect(row("Shop sales")).toBeVisible(firstCompile);
+  await expect(row("17").getByRole("button", { name: "Stop using" })).toBeVisible();
   await expect(row("Motor - do not use")).toContainText("Blocked");
 
+  // Replace: the picker opens first, then a dialog names the file; Cancel discards it.
+  await pickTemplate(page, template, true, false);
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(templateSection).not.toContainText("Headings: 0 added");
   await pickTemplate(page, template, true);
-  await expect(templateSection.getByRole("status")).toContainText("Template read.");
-  await expect(templateSection).toContainText("Headings: 0 added, 0 updated, 16 unchanged, 0 no longer in the template.");
+  await expectToast(page, "Workbook read.");
+  await expect(templateSection).toContainText("Headings: 0 added, 0 updated, 16 unchanged, 0 no longer in the workbook.");
   await expect(row("Shop sales")).toBeVisible();
 
   await expectNoHorizontalOverflow(page);
 
   await page.goto(`/business/${businessId}/settings/workbook?locale=es`);
-  await expect(page.getByRole("heading", { level: 1, name: "Plantilla de cuentas" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "El libro de tu contable" })).toBeVisible();
   const consejo = page.getByRole("region", { name: "Qué decirle a tu contable" });
-  await expect(consejo).toContainText("3 fórmulas de la plantilla apuntan a algo que se borró");
+  await expect(consejo).toContainText(/3 fórmulas de(l| el) libro apuntan a algo que se borró/);
   await expect(consejo).toContainText("Cash Float no se suma a las cuentas");
-  const plan = page.getByRole("region", { name: "Plan de cuentas" });
+  const plan = page.getByRole("region", { name: "Partidas", exact: true });
   await expect(plan.locator("summary").filter({ hasText: "Ingresos" })).toBeVisible();
-  await plan.locator("summary").filter({ hasText: "Gastos" }).click();
-  await expect(plan.getByRole("article", { name: "Motor - do not use" })).toContainText("Bloqueada: la plantilla indica que no se use.");
-  await expect(page.getByRole("button", { name: "Reemplazar plantilla" })).toBeVisible();
+  await expect(plan.getByRole("listitem").filter({ has: page.getByText("Motor - do not use", { exact: true }) })).toContainText("El libro indica que no se use.");
+  await expect(plan.getByRole("listitem").filter({ has: page.getByText("Motor - do not use", { exact: true }) })).toContainText("Bloqueada");
+  await expect(page.getByRole("button", { name: "Reemplazar libro" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
   await page.goto(`/business/${businessId}/settings/workbook?locale=en`);
