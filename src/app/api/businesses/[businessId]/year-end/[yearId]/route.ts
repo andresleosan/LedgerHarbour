@@ -53,7 +53,7 @@ export async function POST(request: Request, context: RouteContext) {
     const id = businessId as BusinessId;
     switch (body.action) {
       case "stock": return yearEndJson(await service.enterClosingStock(id, actor, yearId, body.closingPence as number));
-      case "own_use": return yearEndJson(await service.recordOwnUseOfGoods(id, actor, yearId, body.marketValuePence as number));
+      case "own_use": await service.recordOwnUseOfGoods(id, actor, yearId, body.marketValuePence as number); return yearEndJson({ ok: true });
       case "create_asset": return yearEndJson(await service.createAsset(id, actor, body.asset as never), 201);
       case "dispose_asset": return yearEndJson(await service.disposeAsset(id, actor, text(body.assetId) ?? "", { date: text(body.date) ?? "", proceedsPence: body.proceedsPence as number }));
       case "depreciation": return yearEndJson({ totalPence: await service.postDepreciation(id, actor, yearId) });

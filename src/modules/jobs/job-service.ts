@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { requireCapability } from "../permissions/authorize";
@@ -222,7 +224,7 @@ export interface JobService {
 
 function idFor(repository: JobRepository): string {
   const candidate = repository as JobRepository & { nextJobId?: () => string };
-  return candidate.nextJobId?.() ?? `ocr-job-${Date.now()}`;
+  return candidate.nextJobId?.() ?? `ocr-job-${randomUUID()}`;
 }
 
 export function createJobService(input: JobServiceDependencies = {}): JobService {
