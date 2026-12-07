@@ -1,5 +1,7 @@
 import { Pool } from "pg";
 
+import { sharedMemory } from "../shared/shared-memory";
+
 import { createDbClient, type Database } from "../../db/client";
 import { resolveDefaultCurrencyRepository } from "../accounting/currency-service";
 import { createPostgresCurrencyRepository } from "../accounting/postgres-currency-repository";
@@ -43,26 +45,10 @@ import { createMemoryBankRepository, createPostgresBankRepository, type BankRepo
 import { createMemorySalesRepository, createPostgresSalesRepository, type SalesRepository } from "../sales/repository";
 import { createMemoryGstRepository, createPostgresGstRepository, type GstRepository } from "../gst/repository";
 import { createMemoryYearEndRepository, createPostgresYearEndRepository, type YearEndRepository } from "../yearend/repository";
-import { createPostgresPayrollRepository, resolveSharedMemoryPayrollRepository, type PayrollRepository } from "../payroll/repository";
+import { createMemoryPayrollRepository, createPostgresPayrollRepository, type PayrollRepository } from "../payroll/repository";
 import { createMemoryFilingRepository, createPostgresFilingRepository, type FilingRepository } from "../filings/repository";
 
 export type PersistenceMode = "memory" | "postgres";
-
-type GlobalState = typeof globalThis & { [key: symbol]: unknown };
-
-/**
- * One memory repository per process, kept on `globalThis` like the money and bank ones: the development server
- * bundles each route on its own, and a repository made per bundle would not see what another route saved.
- */
-function sharedMemory<T>(name: string, create: () => T): T {
-  const key = Symbol.for(`ledgerharbour.ss.memoryRepository.${name}`);
-  const state = globalThis as GlobalState;
-  const existing = state[key] as T | undefined;
-  if (existing) return existing;
-  const created = create();
-  Object.defineProperty(state, key, { configurable: false, enumerable: false, writable: false, value: created });
-  return created;
-}
 
 export type PersistenceContext = {
   mode: PersistenceMode;
@@ -165,7 +151,7 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
       salesRepository: sharedMemory("sales", createMemorySalesRepository),
       gstRepository: sharedMemory("gst", createMemoryGstRepository),
       yearEndRepository: sharedMemory("yearEnd", createMemoryYearEndRepository),
-      payrollRepository: resolveSharedMemoryPayrollRepository(),
+      payrollRepository: sharedMemory("payroll", createMemoryPayrollRepository),
       filingRepository: sharedMemory("filing", createMemoryFilingRepository),
       storage,
       close: async () => {},

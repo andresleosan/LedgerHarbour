@@ -125,22 +125,6 @@ export interface PayrollRepository {
 const byCreation = (left: { createdAt: string; id: string }, right: { createdAt: string; id: string }) =>
   left.createdAt === right.createdAt ? left.id.localeCompare(right.id) : left.createdAt.localeCompare(right.createdAt);
 
-type GlobalState = typeof globalThis & { [key: symbol]: unknown };
-const SHARED_KEY = Symbol.for("ledgerharbour.payroll.memoryRepository");
-
-/**
- * The one in-memory repository a memory-mode server shares between its route bundles
- * (like the money repository); tests build their own with `createMemoryPayrollRepository()`.
- */
-export function resolveSharedMemoryPayrollRepository(): PayrollRepository {
-  const state = globalThis as GlobalState;
-  const existing = state[SHARED_KEY] as PayrollRepository | undefined;
-  if (existing) return existing;
-  const repository = createMemoryPayrollRepository();
-  Object.defineProperty(state, SHARED_KEY, { configurable: false, enumerable: false, writable: false, value: repository });
-  return repository;
-}
-
 export function createMemoryPayrollRepository(): PayrollRepository {
   const employeeRows = new Map<string, Employee>();
   const runRows = new Map<string, PayRun>();

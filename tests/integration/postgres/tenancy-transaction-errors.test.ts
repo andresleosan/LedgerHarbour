@@ -3,6 +3,8 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase } from "../../../src/db/test-database";
 import { LedgerError } from "../../../src/modules/ledger/contract";
 import { OnboardingError, ONBOARDING_ERROR_CODES } from "../../../src/modules/tenancy/business-service";
+import { createPostgresInvoiceRepository } from "../../../src/modules/invoices/postgres-invoice-repository";
+import { createPostgresMoneyRepository } from "../../../src/modules/accounting/postgres-money-repository";
 import { createPostgresOnboardingRepository } from "../../../src/modules/tenancy/postgres-tenancy-repository";
 
 let database: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -15,6 +17,21 @@ describe("errors thrown inside a PostgreSQL tenancy transaction", () => {
     const refusal = await tenancy.transaction(async () => { throw new LedgerError("PERIOD_LOCKED"); }).catch((error) => error);
     expect(refusal).toBeInstanceOf(LedgerError);
     expect(refusal).toMatchObject({ code: "PERIOD_LOCKED" });
+  });
+
+  it("keeps a ledger refusal through the invoice and money transactions too, whatever its code", async () => {
+    for (const code of ["PERIOD_LOCKED", "UNBALANCED"] as const) {
+      const transactions = [
+        createPostgresInvoiceRepository(database.db).transaction,
+        createPostgresMoneyRepository(database.db).transaction,
+        createPostgresOnboardingRepository(database.db).transaction,
+      ];
+      for (const transaction of transactions) {
+        const refusal = await transaction(async () => { throw new LedgerError(code); }).catch((error: unknown) => error);
+        expect(refusal).toBeInstanceOf(LedgerError);
+        expect(refusal).toMatchObject({ code });
+      }
+    }
   });
 
   it("still turns a database error into a repository conflict", async () => {

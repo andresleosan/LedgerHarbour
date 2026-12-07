@@ -1,3 +1,4 @@
+import { isApplicationError } from "../accounting/application-error";
 import { randomUUID } from "node:crypto";
 
 import { and, asc, desc, eq, like, sql } from "drizzle-orm";
@@ -36,18 +37,14 @@ function normalizedEmail(email: string): string {
   return email.trim().toLocaleLowerCase("en-US");
 }
 
-const SQLSTATE = /^[0-9A-Z]{5}$/;
-
 /**
- * An error the services throw on purpose, to be rethrown as it is. The named ones come from the original modules;
- * any other module error (`LedgerError`, `MoneyError`, `BankError` and so on) is recognised by a `*Error` name and a
- * `code` that is not a five-character PostgreSQL SQLSTATE. Driver errors are the ones that are mapped.
+ * An error the services throw on purpose, to be rethrown as it is: the named ones of the original modules, and any other
+ * module error (`LedgerError`, `MoneyError`, `BankError` and so on) by the shared shape check.
  */
 function isDomainError(error: unknown): error is Error & { code: string } {
   if (!error || typeof error !== "object") return false;
   const candidate = error as { name?: unknown; code?: unknown };
-  if (typeof candidate.name !== "string" || typeof candidate.code !== "string") return false;
-  if ([
+  return typeof candidate.code === "string" && (isApplicationError(error) || [
     "OnboardingError",
     "MembershipAdministrationError",
     "BusinessLifecycleError",
@@ -56,8 +53,7 @@ function isDomainError(error: unknown): error is Error & { code: string } {
     "InvoiceError",
     "PlatformError",
     "ProjectError",
-  ].includes(candidate.name)) return true;
-  return candidate.name.endsWith("Error") && candidate.name !== "Error" && candidate.name !== "DatabaseError" && !SQLSTATE.test(candidate.code);
+  ].includes(candidate.name as string));
 }
 
 function driverCode(error: unknown): string | null {

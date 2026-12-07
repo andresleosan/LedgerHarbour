@@ -1,3 +1,4 @@
+import { isApplicationError } from "../accounting/application-error";
 import { and, eq, or } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
@@ -46,7 +47,7 @@ function mapDatabaseError(error: unknown): InvoiceError | null {
 }
 
 function preserveOrMap(error: unknown): never {
-  if (error instanceof InvoiceError) throw error;
+  if (error instanceof InvoiceError || isApplicationError(error)) throw error;
   const mapped = mapDatabaseError(error);
   if (mapped) throw mapped;
   throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);

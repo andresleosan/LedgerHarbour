@@ -7,6 +7,7 @@ import type { ProfileAt } from "../profile/contract";
 import type { Allocation } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
 import { LedgerError, type Account, type JournalLineInput, type PostingInput } from "./contract";
+import { standardAccount } from "./account-seed";
 import { CONTROL, bankAccountKey } from "./standard-chart";
 
 /** How the rules find the account of a template heading; `null` is a heading nobody has mapped yet. */
@@ -90,7 +91,9 @@ export async function invoiceEntry(input: {
     const linePence = parsePounds(part.amount);
     grossPence += linePence;
     const documentGstPence = part.gstAmount !== undefined ? parsePounds(part.gstAmount) : coding.length === 1 && documentTax !== null ? documentTax : undefined;
-    lines.push(...(await categoryLines({ profile, date, account: accountOf(part.headingId), grossPence: linePence, side, treatmentOverride: part.gstTreatment, documentGstPence })));
+    // A line the owner marked as an asset is capitalised, whatever heading it was coded to; the year-end register depreciates it.
+    const account = part.isAsset ? standardAccount(CONTROL.fixedAssets) ?? null : accountOf(part.headingId);
+    lines.push(...(await categoryLines({ profile, date, account, grossPence: linePence, side, treatmentOverride: part.gstTreatment, documentGstPence })));
   }
   lines.push(line(CONTROL.tradeCreditors, grossPence, opposite(side), withContact(contactOf(invoice))));
   return {
