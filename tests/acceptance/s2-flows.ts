@@ -5,8 +5,7 @@
  */
 import { vi } from "vitest";
 
-import { buildSyntheticTemplate } from "../fixtures/workbook/synthetic-template";
-import { HEADING_ACCOUNTS, XLSX, type OpenBooks } from "./books";
+import type { OpenBooks } from "./books";
 import type { World } from "./harness";
 
 export type Treatment = "standard" | "zero_rated" | "exempt";
