@@ -15,3 +15,4 @@ Repasada el 2026-11-25: Node 20 en CI pasó a LH-042, el año de 2 cifras a LH-0
 - [LH-060] La cartera cuenta como «por revisar» solo las facturas de lectura dudosa, no las ya leídas que esperan aprobación · la lista de facturas ya cuenta las dos; el número de la cartera se queda corto · 2026-12-08
 - [LH-060] Las pruebas de navegador conservan techos de espera de hasta 30 minutos pensados para la máquina saturada · cada fallo tarda minutos en verse; con un servidor por carpeta ya no hacen falta · 2026-12-08
 - [LH-060] El formulario del parte mensual de nóminas y la sección que lo contiene llevan el mismo nombre accesible · un lector de pantalla lo anuncia dos veces · 2026-12-08
+- [LH-060] home-functions.spec.ts permite cualquier error 40x o 50x de consola hasta 20, 5 y 6 veces en tres pruebas que provocan fallos · estrechar cada permiso al estado que provoca su prueba · 2026-12-08
