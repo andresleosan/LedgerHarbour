@@ -279,7 +279,7 @@ test.describe("activity", () => {
 });
 
 test.describe("explain", () => {
-  test("a figure names itself, goes back to its page and opens official pages in a new tab", async ({ browserWithDiagnostics: browser }) => {
+  test("a figure names itself, goes back to its page and opens official pages in a new tab", async ({ browserWithDiagnostics: browser, diagnostics }) => {
     test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
@@ -292,6 +292,8 @@ test.describe("explain", () => {
     await expect(rules.first()).toHaveText("GST standard rate");
     await expect(page.locator("#main dl").first()).toContainText("5%");
     await expect(page.locator('#main a[target="_blank"]')).toHaveCount(3);
+    // The unknown figure is the one 404 this test provokes.
+    diagnostics.allowConsoleError(/status of 404/);
     await page.goto(`/business/${id}/explain/nope?locale=en`);
     await expect(page.locator("#main")).toContainText("Nothing to explain here", first);
     await expect(page.locator("#main").getByRole("link").first()).toBeVisible();

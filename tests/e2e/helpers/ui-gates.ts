@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /**
  * The single definition of the UI gate. Every group runs `runUiGates` on its own pages before it reports done,
@@ -122,4 +122,13 @@ export async function runUiGates(page: Page, width: number, options: GateOptions
 /** A toast is announced in the live region, which has no role (an unscoped getByRole("status") must stay unambiguous). */
 export async function expectToast(page: Page, text: string | RegExp): Promise<void> {
   await expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: text }).first()).toBeVisible();
+}
+
+/** Waits until React has hydrated the element: a click or a key press that lands before that does nothing. */
+export async function hydrated(locator: Locator): Promise<Locator> {
+  await locator.evaluate((element) => new Promise<void>((resolve) => {
+    const check = () => (Object.keys(element).some((key) => key.startsWith("__reactProps")) ? resolve() : setTimeout(check, 50));
+    check();
+  }));
+  return locator;
 }

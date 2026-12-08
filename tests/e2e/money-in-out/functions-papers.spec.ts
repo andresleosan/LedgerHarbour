@@ -95,9 +95,10 @@ for (const viewport of VIEWPORTS) {
       await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
       const headings = await api<Array<{ id: string; displayName: string }>>(page, `${base}/headings`, "GET");
       const premises = headings.find((heading) => heading.displayName === "Premises")!.id;
-      await addInvoice(page, booksId, premises, `alpha-${tag}.pdf`, "Alpha Supplies", "INV-A", true);
-      await addInvoice(page, booksId, premises, `beta-${tag}.pdf`, "Beta Supplies", "INV-B", true);
-      await addInvoice(page, booksId, premises, `gamma-${tag}.pdf`, "Gamma Supplies", "INV-C", false);
+      // The test reader takes the supplier from a file name that starts with "supplier-": three suppliers, three contacts.
+      await addInvoice(page, booksId, premises, `supplier-Alpha_Supplies-${tag}.pdf`, "Alpha Supplies", "INV-A", true);
+      await addInvoice(page, booksId, premises, `supplier-Beta_Supplies-${tag}.pdf`, "Beta Supplies", "INV-B", true);
+      await addInvoice(page, booksId, premises, `supplier-Gamma_Supplies-${tag}.pdf`, "Gamma Supplies", "INV-C", false);
       const failedDocumentName = `fail-reading-${tag}.pdf`;
       const failed = await browserApiRequest(page, `${base}/documents`, { method: "POST", multipart: { file: pdf(failedDocumentName) } });
       expect(failed.status, failed.body).toBe(201);
@@ -236,12 +237,12 @@ for (const viewport of VIEWPORTS) {
       await page.goto(url(world.booksId, "/documents"), NAV);
       await expect(page.getByRole("heading", { level: 1, name: "Documents" })).toBeVisible(firstCompile);
       const rows = page.locator("article");
-      const approved = rows.filter({ hasText: "alpha-" });
+      const approved = rows.filter({ hasText: "supplier-Alpha_Supplies-" });
       await expect(approved.getByText("Approved", { exact: true })).toBeVisible();
       await expect(approved.getByRole("link", { name: "Open review" })).toHaveAttribute("href", new RegExp(`^/business/${world.booksId}/invoices/[^/?]+\\?locale=en$`));
-      const toReview = rows.filter({ hasText: "gamma-" });
+      const toReview = rows.filter({ hasText: "supplier-Gamma_Supplies-" });
       await expect(toReview.getByText("Needs review", { exact: true })).toBeVisible();
-      const download = toReview.getByRole("link", { name: /^Download gamma-/ });
+      const download = toReview.getByRole("link", { name: /^Download supplier-Gamma_Supplies-/ });
       const downloaded = await browserApiRequest(page, (await download.getAttribute("href")) as string);
       expect(downloaded.status).toBe(200);
       await expect(toReview.getByText(/^Uploaded /)).toBeVisible();
@@ -328,10 +329,11 @@ for (const viewport of VIEWPORTS) {
       test.setTimeout(480_000);
       const { context, page } = await open(browser);
       await page.goto(`/business/${world.booksId}/invoices?locale=en`, NAV);
-      for (const [name, slug] of [["Categories", "categories"], ["Currencies", "currencies"], ["Accounts template", "workbook"], ["Money accounts and year", "accounts"]] as const) {
+      // Each link carries the title of the settings page it opens.
+      for (const [name, slug] of [["Invoice categories", "categories"], ["Currencies", "currencies"], ["Your accountant's workbook", "workbook"], ["Money accounts and year", "accounts"]] as const) {
         await expect(main(page).getByRole("link", { name, exact: true })).toHaveAttribute("href", `/business/${world.booksId}/settings/${slug}?locale=en`, firstCompile);
       }
-      await main(page).getByRole("link", { name: "Accounts template", exact: true }).click();
+      await main(page).getByRole("link", { name: "Your accountant's workbook", exact: true }).click();
       await expect(page).toHaveURL(`/business/${world.booksId}/settings/workbook?locale=en`, firstCompile);
       await context.close();
     });

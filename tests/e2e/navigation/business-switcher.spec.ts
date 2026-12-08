@@ -12,7 +12,8 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   await signIn(page, "portfolio-shell@example.com");
   const firstName = `Portfolio Books ${Date.now()}`;
   const secondName = `Portfolio Studio ${Date.now()}`;
-  const inactiveName = `Portfolio Closed ${"LongBusinessName".repeat(12)} ${Date.now()}`;
+  // The request form takes 120 characters: the stamp goes first so the name stays unique.
+  const inactiveName = `Portfolio Closed ${Date.now()} ${"LongBusinessName".repeat(12)}`.slice(0, 120);
   const platformAdminEmail = "platform-admin-switcher@example.com";
   const firstId = await createApprovedBusiness(browser, page, firstName, platformAdminEmail);
   const secondId = await createApprovedBusiness(browser, page, secondName, platformAdminEmail);
@@ -69,7 +70,7 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   await expect(page.locator(".shell-sidebar-nav").locator('[data-nav-key="upload"]')).toHaveAttribute("href", `/business/${secondId}/upload?locale=es`);
   await page.locator(".shell-sidebar-nav").getByRole("link", { name: "Cargar" }).click();
   await expect(page).toHaveURL(`/business/${secondId}/upload?locale=es`);
-  await expect(page.getByRole("heading", { name: "Sube un documento de factura" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Cargar un documento" })).toBeVisible();
   await expect(page.locator(".language-switcher:visible")).toHaveCount(1);
   await expect(page.locator(".toolbar")).toHaveCount(0);
   await expect(page.locator(".language-switcher:visible").getByRole("link", { name: "Español" })).toHaveAttribute("href", /locale=es/);
@@ -85,18 +86,14 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   await expect(page.getByRole("status")).toContainText("Lista para revisar");
   await page.getByRole("link", { name: "Revisar facturas" }).click();
   await expect(page).toHaveURL(`/business/${secondId}/invoices?locale=es&source=review`);
-  await expect(page.getByRole("navigation", { name: "Configuración financiera" })).toBeVisible();
-  await page.locator(".page-back").focus();
+  // The dark hero and its links gave way to the set-up card: its four links show the keyboard focus ring.
+  const setup = page.getByRole("region", { name: "Configuración inicial" });
+  await expect(setup.getByRole("link")).toHaveCount(4);
+  await setup.getByRole("link").first().focus();
   await page.keyboard.press("Tab");
-  await expect(page.locator(".invoice-settings a").first()).toBeFocused();
-  const darkSurfaceFocusContrast = await page.locator(".invoice-settings a").first().evaluate((element) => {
-    const parseRgb = (value: string) => value.match(/\d+(?:\.\d+)?/g)?.slice(0, 3).map(Number) ?? [0, 0, 0];
-    const luminance = (rgb: number[]) => rgb.map((channel) => channel / 255).map((channel) => channel <= .03928 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
-    const foreground = luminance(parseRgb(getComputedStyle(element).outlineColor));
-    const background = luminance(parseRgb(getComputedStyle(element.closest(".invoice-hero") as Element).backgroundColor));
-    return (Math.max(foreground, background) + .05) / (Math.min(foreground, background) + .05);
-  });
-  expect(darkSurfaceFocusContrast).toBeGreaterThanOrEqual(4.5);
+  await page.keyboard.press("Shift+Tab");
+  await expect(setup.getByRole("link").first()).toBeFocused();
+  await expect(setup.getByRole("link").first()).toHaveCSS("outline-style", "solid");
 
   await page.goto(`/business/${secondId}/upload?locale=es`);
   await page.setViewportSize({ width: 390, height: 844 });

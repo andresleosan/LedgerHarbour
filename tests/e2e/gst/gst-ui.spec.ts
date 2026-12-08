@@ -135,11 +135,7 @@ test.beforeAll(async ({ browser }) => {
     try { await signIn(warm, `gst-warm-${attempt}@example.com`); break; } catch (error) { if (attempt === 2) throw error; }
   }
   await warm.close();
-  // A starved machine can crash a page during the seed ("Page crashed"): start the seed over, with new names.
-  let seeded: Awaited<ReturnType<typeof seedGst>> | undefined;
-  for (let attempt = 0; !seeded; attempt += 1) {
-    try { seeded = await seedGst(browser, `gst${attempt}${Date.now().toString(36).slice(-5)}`); } catch (error) { if (attempt >= 2) throw error; }
-  }
+  const seeded = await seedGst(browser, `gst${Date.now().toString(36).slice(-5)}`);
   // A viewer of the seeded business, who accepts the invitation.
   const owner = { page: seeded, context: seeded.context() };
   const email = `gst-viewer-${Date.now().toString(36)}@example.com`;
@@ -266,9 +262,11 @@ test("figures: nine explain links, the decision before the boxes, derived boxes,
   await expect(page.getByText(formatDateRange(before.from, before.to, "en"))).toBeVisible(firstCompile);
   expect(new URL(page.url()).searchParams.get("locale")).toBe("en");
 
-  // The links to other pages leave the period behind.
-  const href = await page.getByRole("link", { name: /Open (the import tray|Bank and cash)/ }).first().getAttribute("href");
-  if (href) expect(href).not.toMatch(/from=|to=/);
+  // The links to other pages leave the period behind: checked on the current period opened by its dates, where the seed leaves lines to fix.
+  await page.goto(gstUrl(ids.A, `&from=${current.period.from}&to=${current.period.to}`), { timeout: 180_000 });
+  const outward = page.getByRole("link", { name: /Open (the import tray|Bank and cash)/ });
+  await expect(outward.first()).toBeVisible(firstCompile);
+  for (const href of await outward.evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""))) expect(href).not.toMatch(/from=|to=/);
   await context.close();
 });
 
@@ -310,6 +308,8 @@ test("corrections: the sign comes from the choice, the key is renewed after a sa
   await page.getByLabel("I owed less GST").check();
   await page.getByRole("button", { name: "Add correction" }).click();
   await expectToast(page, /Saved\./);
+  // On a phone the toast sits over this button and waits while the pointer rests on it: close it, as a person would.
+  await page.getByRole("button", { name: "Dismiss" }).click();
   expect(posts).toHaveLength(1);
   expect(posts[0]).toMatchObject({ gstEffectPence: -25000, box: 6, date: localToday(), originalFrom: earlier.from, originalTo: earlier.to });
   expect(typeof posts[0].clientKey).toBe("string");

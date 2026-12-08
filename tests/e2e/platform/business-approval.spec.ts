@@ -22,6 +22,8 @@ test("submits a business request and requires platform approval before operation
   const requestStatus = requester.getByRole("status");
   await expect(requestStatus).toContainText(businessName);
 
+  // The form gives way to the result panel; "Send another request" brings it back.
+  await requester.getByRole("button", { name: "Send another request" }).click();
   await requester.getByLabel("Business name").fill(` e2e  approval harbour ${attemptId} `);
   await requester.getByRole("button", { name: "Submit request" }).click();
   await expect.poll(submissionStatuses, { timeout: 15_000, message: "Original and duplicate registration response statuses" })

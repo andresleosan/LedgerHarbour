@@ -75,7 +75,7 @@ function targets(locale: "en" | "es" = "en"): Target[] {
     { name: "takings", url: tabUrl(ids.A, "takings", locale), ready: (page) => expect(page.locator("summary", { hasText: es ? "Anotar cobros" : "Record takings" })).toBeVisible(firstCompile) },
     { name: "payouts", url: tabUrl(ids.A, "payouts", locale), ready: (page) => expect(page.locator("summary", { hasText: es ? "Anotar un pago" : "Record a payout" })).toBeVisible(firstCompile) },
     { name: "written off", url: tabUrl(ids.A, "writtenOff", locale), ready: (page) => expect(page.getByRole("heading", { name: es ? "Nada dado de baja" : "Nothing written off" })).toBeVisible(firstCompile) },
-    { name: "invoice detail", url: `/business/${ids.A}/sales/invoices/${ids.salesInvoiceId}?locale=${locale}`, ready: (page) => expect(page.getByRole("heading", { name: "What you can do" })).toBeVisible(firstCompile) },
+    { name: "invoice detail", url: `/business/${ids.A}/sales/invoices/${ids.salesInvoiceId}?locale=${locale}`, ready: (page) => expect(page.getByRole("heading", { name: es ? "Qué puedes hacer" : "What you can do" })).toBeVisible(firstCompile) },
     { name: "empty business", url: `/business/${ids.empty}/sales?locale=${locale}`, ready: (page) => expect(page.getByRole("heading", { name: es ? "Todavía no hay facturas" : "No invoices yet" })).toBeVisible(firstCompile) },
   ];
 }
@@ -116,7 +116,7 @@ for (const width of [390, 1280] as const) {
     await page.locator("summary", { hasText: "New invoice" }).click({ timeout: 90_000 });
     await expect(page.getByLabel("Customer name")).toBeVisible();
     await page.getByRole("button", { name: "Add another line" }).click();
-    await expect(page.getByText("Line 2")).toBeVisible();
+    await expect(page.getByText("Line 2", { exact: true })).toBeVisible();
     await gate(page, width);
 
     await page.goto(tabUrl(ids.A, "takings"), { timeout: NAV_TIMEOUT });
@@ -416,7 +416,8 @@ test("invoice detail: three closed disclosures that close each other, a write-of
   await page.locator("summary", { hasText: "The customer is owed a refund or a discount" }).click();
   await expect(page.locator('details[name="invoice-action"][open]')).toHaveCount(1);
   await page.getByRole("button", { name: "Issue credit note" }).click();
-  await expectToast(page, "Credit note CN-0001 issued.");
+  // Credit notes take the business's next number, after the invoices issued so far.
+  await expectToast(page, /Credit note CN-\d{4} issued\./);
   await expect(page.getByText("Taken off by credit notes")).toBeVisible(firstCompile);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   expect(writes).toHaveLength(1);
@@ -439,7 +440,8 @@ test("a viewer sees the read-only notice on first paint, no write controls, and 
   const bare = await browser.newContext({ storageState: JSON.parse(accepted), javaScriptEnabled: false });
   const server = await bare.newPage();
   await server.goto(tabUrl(ids.A, null), { timeout: NAV_TIMEOUT });
-  await expect(server.getByText("You can look at sales, but you cannot change them.")).toBeVisible();
+  // The page streams in: without scripts the notice is in the HTML but is not moved into place, so it is counted, not seen.
+  await expect(server.getByText("You can look at sales, but you cannot change them.")).toHaveCount(1);
   await expect(server.locator("summary", { hasText: "New invoice" })).toHaveCount(0);
   await bare.close();
 

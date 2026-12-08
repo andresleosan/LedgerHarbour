@@ -20,9 +20,9 @@ async function warmUp(browser: Browser, suffix: string): Promise<void> {
   await context.close();
 }
 
-/** Seeds the world on the running server. Every worker that needs it seeds it again: nothing is kept between runs. */
+/** Seeds the world on the running server. Every worker that needs it seeds it again under new names, as the server refuses a second request with the same business name. */
 export async function seedHome(browser: Browser, suffix: string): Promise<HomeWorld> {
-  return seedFresh(browser, suffix);
+  return seedFresh(browser, `${suffix}${Date.now().toString(36).slice(-5)}`);
 }
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -105,6 +105,8 @@ export async function openOwner(browser: DiagnosticBrowser, world: HomeWorld, wi
 
 /** Opens every disclosure inside the main area, so a gate measures what a person could reach. */
 export async function openAllDisclosures(page: Page): Promise<void> {
+  // The dashboard arrives as server HTML: opening a disclosure before React has hydrated it is reported as a hydration mismatch.
+  await page.waitForFunction(() => [...document.querySelectorAll("#main details")].every((details) => Object.keys(details).some((key) => key.startsWith("__reactFiber"))));
   await page.evaluate(() => document.querySelectorAll("#main details").forEach((details) => { (details as HTMLDetailsElement).open = true; }));
 }
 

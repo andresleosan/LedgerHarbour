@@ -1,5 +1,6 @@
 import { buildSyntheticTemplate } from "../fixtures/workbook/synthetic-template";
 import { expect, test } from "./fixtures";
+import { hydrated } from "./helpers/ui-gates";
 import { createApprovedBusiness } from "./helpers/business";
 import { browserApiRequest } from "./helpers/browser-api";
 import { signIn } from "./helpers/session";
@@ -106,13 +107,19 @@ test("verifies the local MVP critical path and cross-tenant access block", async
 
   await owner.goto(`/business/${businessId}/invoices?locale=es`);
   await expect(owner.getByRole("heading", { name: /Facturas/ })).toBeVisible();
+  // On a phone the language switcher is in the More sheet.
+  await (await hydrated(owner.getByRole("button", { name: "Más", exact: true }))).click();
   await expect(owner.getByRole("link", { name: "Español" })).toBeVisible();
 
   await owner.goto(`/business/${businessId}/upload?locale=es`);
   await expect(owner.getByRole("heading", { name: "Cargar un documento" })).toBeVisible();
+  // The language switcher is in the More sheet on a phone, opened here from the keyboard so the focus ring shows.
+  await (await hydrated(owner.getByRole("button", { name: "Más", exact: true }))).focus();
+  await owner.keyboard.press("Enter");
   await owner.getByRole("link", { name: "English" }).focus();
   await expect(owner.getByRole("link", { name: "English" })).toBeFocused();
   await expect(owner.getByRole("link", { name: "English" })).toHaveCSS("outline-style", "solid");
+  await owner.keyboard.press("Escape");
   await owner.emulateMedia({ reducedMotion: "reduce" });
   expect(await owner.evaluate(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
   expect(await owner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
@@ -124,7 +131,7 @@ test("verifies the local MVP critical path and cross-tenant access block", async
   await signIn(other, "task11-other@example.com");
   const otherBusinessId = await createApprovedBusiness(browser, other, "Task Eleven Other Harbour");
   await other.goto(`/business/${businessId}`);
-  await expect(other).toHaveURL(/\/portfolio$/);
+  await expect(other).toHaveURL(/\/portfolio(\?locale=en)?$/);
   const crossTenantReview = await browserApiRequest(other, `/api/invoices/${invoiceId}/review`);
   expect(crossTenantReview.status).toBe(403);
   const crossTenant = await browserApiRequest(other, downloadHref as string);

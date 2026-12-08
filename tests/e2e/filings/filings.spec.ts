@@ -28,7 +28,7 @@ async function showRow(page: Page, testId: string, name: RegExp) {
 }
 
 test("prepares a sheet, keeps it from being approved while it is not ready, and records distributions with the voucher notice, in English and Spanish", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-  test.setTimeout(540_000);
+  test.setTimeout(240_000);
   const year = new Date().getFullYear();
   const suffix = Date.now().toString(36);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -44,17 +44,7 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   await owner.goto(`/business/${businessId}/filings?locale=en`);
   await expect(owner.getByRole("heading", { name: "Returns and payments", level: 1 })).toBeVisible();
   await expect(owner.getByText("You file it yourself")).toBeVisible();
-  // The first request after a cold start can fail while the dev server compiles the route; the page then offers a retry, so load it again.
-  await expect(async () => {
-    try {
-      await expect(owner.getByRole("navigation", { name: "On this page" }).getByRole("link")).toHaveCount(4, { timeout: 20_000 });
-    } catch (problem) {
-      console.log("filings page not ready:", (await owner.locator("main").innerText()).replace(/\s+/g, " ").slice(0, 300));
-      diagnostics.allowConsoleError(/status of 5\d\d/);
-      await owner.reload();
-      throw problem;
-    }
-  }).toPass({ timeout: 200_000, intervals: [1_000] });
+  await expect(owner.getByRole("navigation", { name: "On this page" }).getByRole("link")).toHaveCount(4, { timeout: 90_000 });
   const row = await showRow(owner, `filing-row-self_employment-${year}`, /Self-employment section/);
   await expect(row).toContainText("Not prepared yet");
   // The action is never pushed off the right edge of a phone.

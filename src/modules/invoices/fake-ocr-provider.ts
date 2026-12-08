@@ -6,6 +6,8 @@ import { OcrProviderError, type OcrInput, type OcrProvider, type OcrResult } fro
  */
 export const FAKE_OCR_FAIL_ONCE_PREFIX = "fail-reading-once-";
 export const FAKE_OCR_FAIL_ALWAYS_PREFIX = "fail-reading-";
+/** "supplier-Alpha_Supplies-1.pdf" is read as a document from "Alpha Supplies", so a browser test can have several suppliers. */
+export const FAKE_OCR_SUPPLIER_PREFIX = "supplier-";
 
 // Documents whose first reading already failed. Kept on globalThis so the dev server's per-route
 // module copies share it, as the in-memory repositories do.
@@ -50,7 +52,9 @@ export class FakeOcrProvider implements OcrProvider {
       ...(reading?.lines ? { lines: reading.lines } : {}),
       ...(reading?.supplierGstNumber ? { supplierGstNumber: reading.supplierGstNumber } : {}),
       fields: {
-        supplier: "LedgerHarbour Demo Supplier",
+        supplier: input.fileName.startsWith(FAKE_OCR_SUPPLIER_PREFIX)
+          ? input.fileName.slice(FAKE_OCR_SUPPLIER_PREFIX.length).split("-")[0].replace(/_/g, " ")
+          : "LedgerHarbour Demo Supplier",
         invoiceNumber: `FAKE-${input.documentId}`,
         invoiceDate: "2026-08-01",
         dueDate: null,

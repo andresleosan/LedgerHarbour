@@ -72,7 +72,8 @@ function recordCalls(page: Page): Array<{ method: string; path: string; body: Re
   const calls: Array<{ method: string; path: string; body: Record<string, unknown> | null }> = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
-    if (!path.includes("/payroll/")) return;
+    // Calls to the server's API only: the page's own script and style files have "payroll" in their paths too.
+    if (!path.startsWith("/api/") || !path.includes("/payroll/")) return;
     let body: Record<string, unknown> | null = null;
     try { body = request.postDataJSON() as Record<string, unknown> | null; } catch { body = null; }
     calls.push({ method: request.method(), path, body });
@@ -115,22 +116,14 @@ async function warmUp(browser: { newContext(options?: BrowserContextOptions): Pr
 }
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(1_800_000);
+  test.setTimeout(900_000);
   await warmUp(browser);
-  // A loaded machine can make one sign-in or one click miss its 15 s: the seed is made again under a new name, up to three times.
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      ids = await seed(browser, states, `pay${Date.now().toString(36).slice(-5)}`);
-      const owner = await open(browser, states.owner, VIEWPORTS["1280"]);
-      await owner.page.goto(`/business/${ids.A}/payroll?locale=en`, { timeout: 180_000 });
-      administratorState = await addMember(browser, owner.page, "administrator");
-      viewerState = await addMember(browser, owner.page, "viewer");
-      await owner.context.close();
-      return;
-    } catch (error) {
-      if (attempt >= 3) throw error;
-    }
-  }
+  ids = await seed(browser, states, `pay${Date.now().toString(36).slice(-5)}`);
+  const owner = await open(browser, states.owner, VIEWPORTS["1280"]);
+  await owner.page.goto(`/business/${ids.A}/payroll?locale=en`, { timeout: 180_000 });
+  administratorState = await addMember(browser, owner.page, "administrator");
+  viewerState = await addMember(browser, owner.page, "viewer");
+  await owner.context.close();
 });
 
 for (const [name, viewport] of Object.entries(VIEWPORTS)) {
@@ -220,7 +213,7 @@ test("pay runs: five explain links, a dialog before adding to the books, a diffe
   // Two calculations send two different ids. May and April are older than the seeded months: they stay below the newest run.
   const bodies: Array<Record<string, unknown>> = [];
   for (const month of ["2026-05", "2026-04"]) {
-    await runForm(page).getByLabel("Month").fill(month);
+    await runForm(page).getByLabel("Month", { exact: true }).fill(month);
     await runForm(page).getByLabel("Pay date").fill(`${month}-28`);
     await runForm(page).getByLabel("Include: Alex Example").check();
     const [request] = await Promise.all([
@@ -363,7 +356,7 @@ test("edit: a change of name sends no number and keeps them; the owner can show 
   await expect(editForm(admin.page, "Alex Example").getByRole("button", { name: "Show the full numbers" })).toHaveCount(0);
   // The return is masked for the administrator and the note says so; the owner never sees that note.
   const adminReturn = card(admin.page, "return-title");
-  await adminReturn.getByLabel("Month").fill("2026-10");
+  await adminReturn.getByLabel("Month", { exact: true }).fill("2026-10");
   await adminReturn.getByRole("button", { name: "Show the rows" }).click();
   await expect(adminReturn.getByText("Numbers are hidden for your role.")).toBeVisible();
   await expect(adminReturn.locator("dl").first()).not.toContainText("JY123456C");
@@ -372,7 +365,7 @@ test("edit: a change of name sends no number and keeps them; the owner can show 
   const owner = await open(browser, states.owner, VIEWPORTS["390"]);
   await openPayroll(owner.page, ids.A);
   const ownerReturn = card(owner.page, "return-title");
-  await ownerReturn.getByLabel("Month").fill("2026-10");
+  await ownerReturn.getByLabel("Month", { exact: true }).fill("2026-10");
   await ownerReturn.getByRole("button", { name: "Show the rows" }).click();
   await expect(ownerReturn.locator("dl").first()).toContainText("JY123456C");
   await expect(ownerReturn.getByText("Numbers are hidden for your role.")).toHaveCount(0);
@@ -410,7 +403,7 @@ test("server safety net: when the page's list is out of date, the 409 names the 
   });
   await openPayroll(page, ids.A);
   const section = card(page, "return-title");
-  await section.getByLabel("Month").fill("2026-06");
+  await section.getByLabel("Month", { exact: true }).fill("2026-06");
   const show = section.getByRole("button", { name: "Show the rows" });
   await expect(show).toBeEnabled();
   await show.click();
@@ -447,7 +440,7 @@ for (const name of ["390", "1280"] as const) {
     await expect(employeeRow(page, person).getByText("Numbers missing", { exact: true })).toBeVisible();
 
     // 2. Include them, work the run out for December and add it to the books through the dialog.
-    await runForm(page).getByLabel("Month").fill("2026-12");
+    await runForm(page).getByLabel("Month", { exact: true }).fill("2026-12");
     await runForm(page).getByLabel("Pay date").fill("2026-12-28");
     // The form says the numbers are missing, and offers the shortcut.
     await expect(runForm(page).getByRole("button", { name: `Add the numbers ${person}` })).toBeVisible();
@@ -465,7 +458,7 @@ for (const name of ["390", "1280"] as const) {
 
     // 3. The return for that month names the person and cannot be shown yet.
     const returnCard = card(page, "return-title");
-    await returnCard.getByLabel("Month").fill("2026-12");
+    await returnCard.getByLabel("Month", { exact: true }).fill("2026-12");
     const warning = returnCard.getByRole("status").filter({ hasText: person });
     await expect(warning).toContainText("Add these numbers before you prepare the December 2026 return");
     await expect(warning).toContainText(`${person}: tax identification number and social security number missing`);

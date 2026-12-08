@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "../fixtures";
 import { seedShell, type ShellSeed } from "../helpers/design-seed";
-import { collectGates, expectToast, runUiGates } from "../helpers/ui-gates";
+import { collectGates, expectToast, hydrated, runUiGates } from "../helpers/ui-gates";
 import { EXPECTED_NAV, EXPECTED_TAB_KEYS } from "./expected-nav";
 
 export interface GateViewport { name: string; width: number; height: number; mobile: boolean; userAgent?: string }
@@ -103,7 +103,9 @@ export function registerShellGate(viewport: GateViewport) {
           const { context, page } = await open(browser);
           await page.goto(biz(item.key === "home" ? "/movements" : "", locale), { timeout: 180_000 });
           if (mobile) {
-            if (!tabKeys.has(item.key)) await page.getByRole("button", { name: es ? "Más" : "More" }).click();
+            if (!tabKeys.has(item.key)) {
+              await (await hydrated(page.getByRole("button", { name: es ? "Más" : "More" }))).click();
+            }
             const link = page.locator(`[data-nav-key="${item.key}"]:visible`).first();
             await link.click();
           } else {

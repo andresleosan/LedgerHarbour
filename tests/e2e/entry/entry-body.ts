@@ -43,7 +43,7 @@ export function registerEntryGates(viewport: GateViewport) {
   const locales: Array<"en" | "es"> = width === 390 ? ["en", "es"] : ["en"];
   for (const locale of locales) {
     test(`${viewport.name} ${locale}: every entry page passes the UI gates`, async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(480_000);
+      test.setTimeout(300_000);
       const publicPages = ["/", "/login", "/register"];
       const signedInPages = ["/onboarding", "/onboarding/create-business", "/onboarding/join-business", "/portfolio", "/invitations/accept"];
       const anonymous = await open(browser);
@@ -67,7 +67,7 @@ export function registerEntryGates(viewport: GateViewport) {
   }
 
   test(`${viewport.name}: login and register keep every function`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(480_000);
+    test.setTimeout(240_000);
     const { context, page } = await open(browser);
     await page.goto("/login?locale=en", { timeout: 180_000 });
     await expect(page.getByLabel("Work email")).toBeVisible(firstCompile);
@@ -110,7 +110,7 @@ export function registerEntryGates(viewport: GateViewport) {
   });
 
   test(`${viewport.name}: onboarding, create and join keep every function`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(480_000);
+    test.setTimeout(300_000);
     const { context, page } = await open(browser);
     const email = `gate-onboarding-${width}${Date.now().toString(36).slice(-4)}@example.com`;
     await signIn(page, email);
@@ -158,7 +158,7 @@ export function registerEntryGates(viewport: GateViewport) {
   });
 
   test(`${viewport.name}: portfolio, invitation and continuation keep every function`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(480_000);
+    test.setTimeout(300_000);
     const owner = await open(browser, seed.ownerState);
     await owner.page.goto("/portfolio?locale=en", { timeout: 180_000 });
     const open_ = owner.page.getByRole("link", { name: new RegExp(`Open business\\s*:?\\s*${seed.active.name}`) });
@@ -189,9 +189,9 @@ export function registerEntryGates(viewport: GateViewport) {
     await expect(invitee.page.getByText(new RegExp(`${seed.active.name} invites you as Accountant`))).toBeVisible(firstCompile);
     await invitee.page.getByRole("button", { name: /Accept/ }).click();
     const openLink = invitee.page.getByRole("link", { name: `Open ${seed.active.name}` });
-    await expect(openLink).toBeVisible(firstCompile);
+    await expect(openLink).toBeVisible();
     await openLink.click();
-    await expect(invitee.page).toHaveURL(new RegExp(`/business/${seed.active.id}`), firstCompile);
+    await expect(invitee.page).toHaveURL(new RegExp(`/business/${seed.active.id}`));
     await invitee.context.close();
 
     // /auth/continue with a valid next goes to the invitation page with its token.

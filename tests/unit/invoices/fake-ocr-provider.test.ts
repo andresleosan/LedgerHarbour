@@ -27,6 +27,14 @@ describe("fake OCR provider", () => {
     });
   });
 
+  it("reads the supplier from a file name that starts with supplier-, so a browser test can have several suppliers", async () => {
+    const provider = new FakeOcrProvider();
+    const named = { ...input, fileName: "supplier-Alpha_Supplies-x1.pdf" };
+
+    await expect(provider.extract(named)).resolves.toMatchObject({ fields: { supplier: "Alpha Supplies" } });
+    await expect(provider.extract({ ...input, fileName: "my-supplier-list.pdf" })).resolves.toMatchObject({ fields: { supplier: "LedgerHarbour Demo Supplier" } });
+  });
+
   it("fails deterministically when the document is configured to fail", async () => {
     const provider = new FakeOcrProvider({ failureDocumentIds: [input.documentId] });
 

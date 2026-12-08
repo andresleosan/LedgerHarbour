@@ -117,7 +117,7 @@ test("owner says how each approved invoice was paid and its movement follows eve
   await page.getByLabel("Amount taken (£)").fill("119.5");
   await page.getByRole("button", { name: "Save payment" }).click();
   await expectToast(page, "Payment saved.");
-  await expect(page.getByTestId("payment-summary")).toHaveText("Paid from Cash float on 15 Sep 2026: £119.50");
+  await expect(page.getByTestId("payment-summary")).toHaveText(/^Paid from Cash float on 15 Sept? 2026: £119\.50$/);
   expect(await invoiceMovements(page, businessId, year.id, firstId)).toEqual([expect.objectContaining({ moneyAccountId: cash.id, movementDate: "2026-09-15", amount: "-119.50" })]);
 
   // 3. Not paid yet: no movement, listed under "Not paid", and marked as paid later.

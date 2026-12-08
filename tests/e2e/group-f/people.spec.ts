@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { expect, test } from "../fixtures";
+import { browserApiRequest } from "../helpers/browser-api";
 import { expectToast } from "../helpers/ui-gates";
 import { seedF, type FSeed } from "./seed";
 
@@ -96,7 +97,8 @@ test("Members shows how many people wait, and Join requests approves once and re
   const owner = await open(browser, "owner");
   const page = owner.page;
   await page.goto(url("/settings/members"), { timeout: 180_000 });
-  const row = page.getByRole("link", { name: /Join requests/ });
+  // The sidebar has a link of the same name: this is the row on the page.
+  const row = page.locator("#main").getByRole("link", { name: /Join requests/ });
   await expect(row).toContainText("1 waiting", firstCompile);
   await row.click();
   await expect(page).toHaveURL(new RegExp(`/business/${seed.businessId}/members\\?locale=en`));
@@ -115,8 +117,10 @@ test("Members shows how many people wait, and Join requests approves once and re
 
   // The applicant asks again; a double click on Approve sends one request.
   const applicant = await open(browser, "applicant");
-  const asked = await applicant.page.request.post(`/api/businesses/${seed.businessId}/join-requests`, { data: { requestedRole: "administrator" } });
-  expect(asked.status()).toBe(201);
+  // The session cookie is Secure: the helper sends it to the http test server, which a bare page.request does not.
+  await applicant.page.goto("/onboarding?locale=en", { timeout: 180_000 });
+  const asked = await browserApiRequest(applicant.page, `/api/businesses/${seed.businessId}/join-requests`, { method: "POST", data: { requestedRole: "administrator" } });
+  expect(asked.status, asked.body).toBe(201);
   await applicant.context.close();
   await page.reload();
   const again = listed(page).filter({ hasText: seed.emails.applicant });
@@ -150,7 +154,8 @@ test("each way to remove access asks first: Cancel sends nothing, Confirm remove
 
   // Remove a manager, a bookkeeper and an accountant.
   for (const email of [seed.emails.manager, seed.emails.bookkeeper2, seed.emails.accountant]) {
-    const person = listed(page).filter({ hasText: email });
+    // The row of the member, not the row of the invitation that person accepted.
+    const person = listed(page).filter({ hasText: email }).filter({ has: page.getByRole("button", { name: /^Remove access/ }) });
     await expect(person).toBeVisible();
     writes.length = 0;
     await person.getByRole("button", { name: new RegExp(`^Remove access for ${email}`) }).click();
@@ -161,7 +166,7 @@ test("each way to remove access asks first: Cancel sends nothing, Confirm remove
     await person.getByRole("button", { name: new RegExp(`^Remove access for ${email}`) }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Remove access" }).click();
     await expectToast(page, `Access removed for ${email}.`);
-    await expect(listed(page).filter({ hasText: email })).toHaveCount(0);
+    await expect(person).toHaveCount(0);
     expect(writes.length, `Confirm for ${email}`).toBeGreaterThan(0);
   }
   await owner.context.close();

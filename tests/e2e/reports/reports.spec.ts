@@ -16,7 +16,6 @@ async function api<T>(page: Page, url: string, method: string, data: unknown): P
 }
 
 test("an owner opens the reports, switches report and language, and the page does not overflow", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(300_000);
   const suffix = `${Date.now()}`;
   await signIn(page, `reports-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Reports Books ${suffix}`);

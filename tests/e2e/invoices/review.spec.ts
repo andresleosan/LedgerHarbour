@@ -69,7 +69,7 @@ test.describe("invoice review workspace", () => {
     await page.goto("/business/demo-business/settings/categories");
     await expect(page.getByRole("heading", { name: /categories|categorías/i })).toBeVisible();
     await expect(page.getByLabel(/category name|nombre de categoría/i)).toBeVisible();
-    await expect(page.getByRole("button", { name: /create|crear/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add category" })).toBeVisible();
 
     await page.goto("/business/demo-business/settings/currencies");
     await expect(page.getByRole("heading", { name: /currencies|monedas/i })).toBeVisible();
@@ -77,7 +77,7 @@ test.describe("invoice review workspace", () => {
     await expect(page.getByLabel(/symbol|símbolo/i)).toBeVisible();
     await expect(page.getByLabel(/decimal places|decimales/i)).toBeVisible();
     await expect(page.getByLabel(/iso code|código ISO/i)).toBeVisible();
-    await expect(page.getByRole("button", { name: /create|crear/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add currency" })).toBeVisible();
   });
 
   test("settings pages support real category and currency mutations with localized conflicts", async ({ page, browserWithDiagnostics: browser }) => {

@@ -23,7 +23,7 @@ test("workspace navigation is a sidebar on desktop and a bottom tab bar with a M
   const main = await page.locator("#main").boundingBox();
   expect(sidebar && main && sidebar.x + sidebar.width <= main.x).toBe(true);
   await expect(workspace.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByText("Nothing here yet.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Needs you" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Add invoice photos" })).toHaveAttribute("href", `/business/${businessId}/upload?locale=en`);
   await expectNoHorizontalOverflow(page);
 

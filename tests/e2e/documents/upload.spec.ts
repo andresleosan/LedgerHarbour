@@ -1,4 +1,5 @@
 import { expect, test } from "../fixtures";
+import { hydrated } from "../helpers/ui-gates";
 import { createApprovedBusiness } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
 import { relayFetches } from "./relay-fetch";
@@ -197,10 +198,14 @@ test("keeps upload usable on mobile with keyboard focus and reduced motion", asy
   );
   const cameraButton = page.getByRole("button", { name: "Take photo" });
   const filesButton = page.getByRole("button", { name: "Choose files" });
+  // On a phone the language switcher lives in the More sheet, opened here from the keyboard so the focus ring shows.
+  await (await hydrated(page.getByRole("button", { name: "More", exact: true }))).focus();
+  await page.keyboard.press("Enter");
   const shellEnglish = page.getByRole("link", { name: "English" });
   await shellEnglish.focus();
   await expect(shellEnglish).toBeFocused();
   await expect(shellEnglish).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Escape");
   await cameraButton.focus();
   await expect(cameraButton).toBeFocused();
   await expect(cameraButton).toHaveCSS("outline-style", "solid");

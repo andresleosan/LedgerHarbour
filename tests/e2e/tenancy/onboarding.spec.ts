@@ -1,4 +1,5 @@
 import { expect, test } from "../fixtures";
+import { hydrated } from "../helpers/ui-gates";
 import type { Locator } from "@playwright/test";
 import { withPlatformAdmin } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
@@ -234,6 +235,8 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
   await memberContext.close();
 
   await page.goto(`/business/${businessId}/members`);
+   // On a phone the language switcher is in the More sheet.
+   await (await hydrated(page.getByRole("button", { name: "More", exact: true }))).click();
    await page.getByRole("link", { name: "Español" }).click();
    await expect(page.getByRole("heading", { level: 1, name: "Solicitudes de acceso" })).toBeVisible();
    const approve = page.getByRole("button", { name: "Aprobar solicitud" });
@@ -256,6 +259,7 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
     await stubFetchFailure(page, `/api/businesses/${businessId}/join-requests`);
    await page.reload();
    await expect(page.getByText("No pudimos conectar con LedgerHarbour. Revisa tu conexión e inténtalo de nuevo.")).toBeVisible();
+   await (await hydrated(page.getByRole("button", { name: "Más", exact: true }))).click();
    await page.getByRole("link", { name: "English" }).click();
    await expect(page.getByText("We could not reach LedgerHarbour. Check your connection and try again.")).toBeVisible();
 });

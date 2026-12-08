@@ -85,12 +85,16 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
   await owner.setViewportSize({ width: 375, height: 812 });
   await owner.emulateMedia({ reducedMotion: "reduce" });
   expect(await owner.evaluate(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches)).toBe(true);
+  // On a phone the language switcher is in the More sheet, opened here from the keyboard.
+  await owner.getByRole("button", { name: "More", exact: true }).focus();
+  await owner.keyboard.press("Enter");
   await owner.getByRole("link", { name: "English" }).focus();
   await owner.keyboard.press("Tab");
   expect(await owner.evaluate(() => {
     const element = document.activeElement;
     return element ? getComputedStyle(element).outlineStyle : "none";
   })).toBe("solid");
+  await owner.keyboard.press("Escape");
   expect(await owner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
     await owner.evaluate(() => document.documentElement.clientWidth),
   );
