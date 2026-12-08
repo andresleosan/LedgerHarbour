@@ -1,7 +1,7 @@
 {
   "id": "LH-060",
   "titulo": "Terminar y verificar el rediseño móvil de todas las páginas (fase D)",
-  "estado": "parcial",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "Las 46 páginas cumplen los planes de docs/design-review/2026-12-07/plans/ a 390, 412 y 1280 px: sin desbordamiento horizontal, objetivos táctiles de 44 px, un solo #main y el idioma correcto.",
@@ -17,14 +17,23 @@
     "src/i18n/messages",
     "tests/e2e"
   ],
-  "hecho": "Crítica (docs/design-review/2026-12-07/critique), 7 planes y la construcción de todas las páginas (base común + grupos A–F) unidos en main. Verificación de lote pasada tras la unión (lint, tsc, vitest, build). Pasan en navegador: smoke, auth, auth-onboarding, branding, entry, foundation (390/412/1280) y filings.",
-  "falta": "platform: 8 fallos, entre ellos /admin a 405 px en 390. documents: 3 fallos (failed-reading y otros). Error de hidratación del panel de inicio a 390. Sin terminar o sin correr: experience, money-in-out, group-f, settings, navigation, onboarding, tenancy, year, yearend, production, movements, ledger, reports, year-reports, invoices, sales, gst, payroll, critical-path, console-gate-synthetic. Revisar las pruebas aflojadas por carga en las últimas horas (commits test(e2e) con esperas largas o allowConsoleError) y revertir las que no hagan falta.",
+  "hecho": "Rediseño móvil de todas las páginas verificado en navegador a 390, 412 y 1280 px: 505 pruebas pasadas, ninguna fallida, omitida ni inestable. Arreglos en la app: la lista de facturas de proveedor ya no muestra «Unknown status» en una factura leída sin aprobar y la cuenta en «Needs review»; los avisos con botón ya no aplastan el texto en el móvil (libro en español a 390 px); la página de proveedores tiene una sola región «Suppliers»; la elección del saldo inicial se llama «The account was». /admin no se desborda a 390 px y el panel de inicio no da error de hidratación.",
+  "falta": "",
   "bloqueo": "",
-  "siguiente": "Seguir docs/roadmap/work/LH-060/relevo.md: un servidor dev por carril, una ejecución de Playwright por carril, arreglar por carpetas.",
+  "siguiente": "Publicar en main cuando el operador lo autorice: los commits 4e2ec12 y d7825db están solo en la copia de avance.",
   "evidencia": [
     "2026-12-07 · Unión de ss/ui-a..f y carriles en d8bcf28. Lint, tsc, vitest y build correctos tras arreglar 2 pruebas unitarias de la unión (21fa72d).",
     "2026-12-07 · foundation 131 pruebas pasadas en dos tandas (68+45 y la repetición tras 32568c4); entry 13, auth 4, branding 3, smoke 2, auth-onboarding 1, filings pasan tras 86e670d.",
-    "2026-12-07 · platform 10 pasadas y 8 fallidas; documents 3 fallidas. El operador paró la sesión a las 21:20 antes de terminar."
+    "2026-12-07 · platform 10 pasadas y 8 fallidas; documents 3 fallidas. El operador paró la sesión a las 21:20 antes de terminar.",
+    "2026-12-08 · Causa de los fallos de ayer: la sesión tiene 6 CPU y 24 GB (cgroup), no 16 núcleos. Con 4 servidores dev el sistema mataba páginas de Chromium (oom_kill de 157 a 172). Con 2 carriles y un servidor nuevo por carpeta no hubo más (172 al empezar y al acabar la pasada final).",
+    "2026-12-08 · Pasada final sobre d7825db, los dos carriles en ese commit y sin cambios locales: playwright test --list da 505 pruebas en 62 archivos; 23 ejecuciones, 505 pasadas, 0 fallidas, 0 omitidas, 0 inestables. La prueba más lenta tarda 80 s; ninguna pasa de 120 s.",
+    "2026-12-08 · Verificación de lote en la copia de avance, Node 26.12.1: lint y tsc --noEmit correctos; vitest run --no-file-parallelism 2623 pasadas y 7 omitidas en 274 archivos; pnpm build correcto.",
+    "2026-12-08 · /admin a 390 px y la hidratación del inicio no eran defectos de la app: /admin ya pasaba con 261cd83, y el aviso de hidratación lo provocaba la prueba al abrir los desplegables antes de que React hidratara la página. Las pruebas esperan ahora a la hidratación (ayudante hydrated).",
+    "2026-12-08 · Quitado lo que podía tapar fallos: reintentos de siembra (nóminas, GST), de inicio de sesión (year-reports) y la recarga con permiso de 5xx (filings). Esperas devueltas a su valor anterior en filings, payroll, entry, year, yearend y reports; la pasada final pasó con ellas. Los techos largos con los que nacieron las pruebas nuevas siguen: van a MEJORAS.",
+    "2026-12-08 · Permisos de error de consola añadidos, cada uno para un error que la propia prueba provoca: el 404 de la cifra desconocida en explain (42470fb lo había quitado y la prueba fallaba sin él) y el 400 del archivo vacío en la puerta de subida.",
+    "2026-12-08 · Comprobaciones cambiadas en pruebas: el aviso de solo lectura de ventas sin scripts se cuenta en el HTML en vez de verse (la página llega por streaming); el número de la nota de abono es un patrón CN-0000 (toma el siguiente número del negocio); la fecha admite «Sep» o «Sept»; la comprobación de enlaces de GST se hace en el periodo actual, donde existen.",
+    "2026-12-08 · Pruebas antiguas puestas al día con el rediseño, función conservada en cada una: el cambio de idioma está en «Más» en el móvil; botones «Add category» y «Add currency»; enlaces de configuración con el título de su página; nombre de negocio limitado a 120 caracteres en el formulario; el panel de un negocio nuevo ya no está vacío; la redirección a la cartera lleva el idioma.",
+    "2026-12-08 · Decisión: el enlace de la factura al proveedor corregido se sacó del lote tras una revisión independiente y pasó a LH-061. El lector falso de pruebas toma el proveedor del nombre del archivo (prefijo supplier-) para que la siembra tenga tres proveedores. Fuente: perfil, sección 3 de la skill."
   ],
-  "actualizado": "2026-12-07"
+  "actualizado": "2026-12-08"
 }

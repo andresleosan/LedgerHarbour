@@ -1,0 +1,30 @@
+{
+  "id": "LH-061",
+  "titulo": "La factura cuyo proveedor se corrige pasa a ese proveedor, sin arrastrar un número de GST prestado",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Al corregir el nombre del proveedor en la revisión, la factura queda enlazada al contacto de ese nombre (se crea si no existe) y la aprobación enseña sus valores a ese contacto, no al mal leído.",
+    "Cada factura guarda si su número de GST se leyó del documento o se tomó del contacto. Solo el leído del documento acompaña a la factura al cambiar de proveedor; el tomado se sustituye por el del proveedor nuevo, o queda vacío.",
+    "Vaciar el proveedor y volver a escribirlo no pierde un número leído del documento, y una factura sin número lo toma del proveedor conocido igual que una lectura nueva.",
+    "El contacto nuevo y el guardado de la factura van en una sola transacción: si el guardado falla no queda un contacto suelto.",
+    "Pruebas en memoria y en PostgreSQL para cada caso, incluidos contactos fusionados y facturas antiguas sin contacto."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/invoices/invoice-service.ts",
+    "src/modules/invoices/postgres-invoice-repository.ts",
+    "src/db/schema",
+    "tests/integration/purchases"
+  ],
+  "hecho": "",
+  "falta": "Todo. Hoy la factura corregida sigue enlazada al contacto del nombre mal leído: el nombre corregido no aparece en Proveedores, no se puede fusionar y la aprobación enseña al contacto equivocado.",
+  "bloqueo": "",
+  "siguiente": "Añadir a la factura una marca de procedencia del número de GST (migración aditiva) y escribir primero las pruebas de los casos del criterio.",
+  "evidencia": [
+    "2026-12-08 · Hallado al verificar LH-060: la lista de proveedores de la prueba de navegador solo mostraba el nombre que dio el lector, no los corregidos.",
+    "2026-12-08 · Un primer arreglo sin marca de procedencia se retiró tras una revisión independiente: adivinar si el número era prestado lo perdía cuando estaba impreso (el dueño no puede volver a escribirlo: la revisión no edita ese campo) o lo llevaba al proveedor equivocado. Por eso el criterio pide guardar la procedencia."
+  ],
+  "actualizado": "2026-12-08"
+}

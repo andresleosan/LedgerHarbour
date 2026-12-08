@@ -2,6 +2,7 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-08 · LH-060 · El rediseño móvil queda comprobado en todas las páginas a 390, 412 y 1280 px. La lista de facturas ya no muestra «Unknown status» en las facturas leídas sin aprobar y las cuenta como pendientes de revisión; los avisos con botón se leen bien en el móvil. Nueva tarea LH-061 (proveedor corregido) · 35 de 36 → 36 de 37.
 - 2026-12-07 · LH-060 parcial · Rediseño móvil de todas las páginas (crítica, planes y construcción) unido en main; falta terminar la verificación en navegador y arreglar platform, documents y la hidratación del inicio · 35 de 35 → 35 de 36.
 - 2026-11-25 · LH-046 · Los PDF con texto seleccionable recuperan el número de factura si el OCR lo deja vacío · 34 de 34 → 35 de 35.
 - 2026-11-25 · LH-045 · El alta conserva el aviso de duplicado cuando el servidor carga el repositorio y la ruta por separado · 34 de 34.

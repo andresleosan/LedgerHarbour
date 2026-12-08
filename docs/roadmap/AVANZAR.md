@@ -37,9 +37,16 @@ Todos desde la copia de avance.
 
 Las pruebas van de un archivo en uno: en paralelo, las de PostgreSQL en memoria agotan su tiempo cuando la VPS está cargada y fallan sin que haya un error real.
 
-Las pruebas de navegador arrancan `next dev` en el puerto 3100 y no arrancan si `.next` contiene un build de producción: córrelas antes de `pnpm build`, o borra `.next` antes (es salida generada). Solo cabe una ejecución a la vez en la máquina: con subagentes, `flock /tmp/lh-e2e.lock corepack pnpm test:e2e <spec>`.
+Las pruebas de navegador arrancan `next dev` en el puerto 3100 y no arrancan si `.next` contiene un build de producción: córrelas antes de `pnpm build`, o borra `.next` antes (es salida generada). En el puerto 3100 solo cabe una ejecución a la vez: con subagentes, `flock /tmp/lh-e2e.lock corepack pnpm test:e2e <spec>`.
 
-Con la máquina cargada, la suite de navegador entera pierde pruebas por tiempo y por caídas de Chromium: córrela por carpetas y repite sola la que falle antes de culpar al cambio. Si `next dev` no arranca por falta de vigilantes de archivos (ENOSPC), el servidor de pruebas necesita `WATCHPACK_POLLING=true`.
+La suite de navegador se corre por carpetas, nunca entera contra un solo servidor (medido el 8-dic-2026):
+
+- La sesión en la VPS tiene 6 CPU y 24 GB (`/sys/fs/cgroup/cpu.max` y `memory.max`), no lo que dicen `nproc` y `free`. Cada `next dev` crece unos 4 GB cada 10 minutos de pruebas y pasa de 10 GB en media hora. Cuando el límite se llena, el sistema mata páginas de Chromium y Playwright lo cuenta como «Page crashed» o `ERR_ABORTED`: antes de culpar al cambio, mira si subió `oom_kill` en `/sys/fs/cgroup/memory.events`.
+- Un servidor nuevo por carpeta, que es lo que hace `corepack pnpm test:e2e <carpeta>`; `foundation` y `money-in-out`, de archivo en archivo. Como mucho dos ejecuciones a la vez; la segunda necesita otro puerto y una config sin `webServer`.
+- Repetir una carpeta contra el mismo servidor falla con 409: los nombres fijos de negocio ya existen y el servidor rechaza duplicados.
+- Los argumentos son expresiones: `tests/e2e/year` también corre `yearend` y `year-reports`; escribe `tests/e2e/year/`.
+
+Si `next dev` no arranca por falta de vigilantes de archivos (ENOSPC), el servidor de pruebas necesita `WATCHPACK_POLLING=true`.
 
 Línea de partida del 19-nov-2026, sobre `0311fc8` con Node 26.12.1: lint, tipos y build correctos; 73 archivos de prueba pasados y 2 omitidos; 602 pruebas pasadas y 7 omitidas. Las pruebas de navegador no se han corrido aún en esta copia.
 
