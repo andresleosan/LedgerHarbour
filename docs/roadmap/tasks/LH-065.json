@@ -1,7 +1,7 @@
 {
   "id": "LH-065",
   "titulo": "Las pruebas de navegador fallan en minutos, no en media hora",
-  "estado": "pendiente",
+  "estado": "parcial",
   "responsable": "desarrollo",
   "criterio": [
     "Ningún techo de espera de tests/e2e supera el doble de lo que tardó su prueba en la CI de GitHub.",
@@ -14,12 +14,14 @@
   "recursos": [
     "tests/e2e"
   ],
-  "hecho": "",
-  "falta": "Bajar los techos de espera (hoy hay más de cien entre 4 y 30 minutos, pensados para una máquina saturada) con las duraciones reales de cada grupo en la CI.",
+  "hecho": "Techos nuevos (commit de LH-065): límite por prueba 120 → 90 s; unos 140 setTimeout borrados; el resto en escalones s120–s360 de tests/e2e/helpers/ceilings.ts (1,4 × lo más lento medido aquí); 106 esperas de más de 90 s bajadas a 90 s. En CI el informe pasa a list + html, así que el registro muestra la duración de cada prueba. Tres clics que llegaban antes de que React hidratara la página (movements «More», hoja «More» de shell-body, categoría de year-chain) esperan ahora a hydrated().",
+  "falta": "Criterio 1 solo aproximado: los techos son unas 2,8 veces el tiempo de CI, no 2, porque la CI no daba tiempos por prueba. Criterio 2 sin comprobar en GitHub: el commit sigue en local hasta que producción despliegue be87f01 (LH-062), para no mover el tip de main mientras el publicador espera.",
   "bloqueo": "",
-  "siguiente": "Con la primera ejecución en verde de LH-062: gh run view --log da la duración de cada prueba; fijar cada techo al doble y volver a pasar la CI.",
+  "siguiente": "Tras desplegar be87f01: git push origin HEAD:main, ver la CI en verde y, con los tiempos del informe list, ajustar cada techo al doble del tiempo real.",
   "evidencia": [
-    "2026-12-08 · Sale del repaso de MEJORAS.md. Espera a LH-062 porque las máquinas de GitHub son más lentas que esta y los tiempos medidos aquí (la prueba más lenta, 80 s) no sirven para fijar los techos de allí."
+    "2026-12-08 · Sale del repaso de MEJORAS.md. Espera a LH-062 porque las máquinas de GitHub son más lentas que esta y los tiempos medidos aquí (la prueba más lenta, 80 s) no sirven para fijar los techos de allí.",
+    "2026-12-08 · Medido en la VPS con los 13 grupos (--retries=0, informe JSON): la VPS es 1,5–2,3 veces más lenta que GitHub; prueba más lenta 96 s, gancho más lento 222 s.",
+    "2026-12-08 · Tras el cambio, --retries=0, uno a uno en el puerto 3100: grupos 13, 8, 10, 3 y 11 pasan (754, 521, 476, 515 y 481 s). Los grupos 1, 2, 4–7, 9 y 12 pasaron antes del cambio y no se repitieron. lint y tsc correctos en la copia de avance."
   ],
   "actualizado": "2026-12-08"
 }

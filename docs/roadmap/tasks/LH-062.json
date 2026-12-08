@@ -15,16 +15,19 @@
     "pnpm-workspace.yaml",
     "pnpm-lock.yaml"
   ],
-  "hecho": "Fijadas a versiones corregidas las tres dependencias indirectas que hacían fallar la auditoría (cross-spawn 7.1.2, websocket-driver 0.8.3, unzipper 0.12.5). La CI corre las pruebas de navegador en 13 grupos en paralelo, cada uno con su servidor y 30 minutos de tope, y falla si un archivo de pruebas no está en ningún grupo.",
-  "falta": "Comprobarlo en GitHub: no se puede sin publicar. La CI de main falla desde el 7-dic-2026 en el paso de auditoría, así que el rediseño unido ese día no se ha desplegado. Antes del cambio, además, el trabajo entero tenía 20 minutos y la suite de navegador tarda más de una hora contra un solo servidor.",
-  "bloqueo": "Autoriza publicar: en /root/LedgerHarbour-avanzar, git push origin HEAD:main. Ningún commit pendiente necesita migración. Después mira que la CI quede en verde; si un grupo de navegador falla en GitHub, vuelve a desarrollo con el nombre del grupo.",
-  "siguiente": "Tras el push: gh run list --branch main --limit 1 y, con CI verde, comprobar que producción sirve el commit.",
+  "hecho": "Fijadas a versiones corregidas las tres dependencias indirectas que hacían fallar la auditoría (cross-spawn 7.1.2, websocket-driver 0.8.3, unzipper 0.12.5). La CI corre las pruebas de navegador en 13 grupos en paralelo, cada uno con su servidor y 30 minutos de tope, y falla si un archivo de pruebas no está en ningún grupo. Publicado en main el 8-dic (43d7a93 → be87f01). Dos fallos de la primera CI arreglados: la cabecera de la portada en español desbordaba a 390 px con la letra de GitHub y critical-path no aguantaba un reintento. La CI de be87f01 termina en verde (14 de 14 trabajos).",
+  "falta": "El publicador no despliega be87f01: «Hay migraciones pendientes de verificar en PostgreSQL». Producción sigue en 5a701c3. Faltan aplicar y verificar 0013–0024 en el PostgreSQL de producción y registrar la huella en verified-migrations.",
+  "bloqueo": "Operador: con backup verificado, aplica las migraciones 0013–0024 en el PostgreSQL de producción según docs/production-activation.md (Migraciones y rollback) y escribe en verified-migrations del directorio de publicación la salida de git rev-parse be87f01:src/db/migrations.",
+  "siguiente": "Cuando la huella esté registrada: docker logs ledgerharbour-publisher debe decir «publicado y verificado» y la imagen de ledgerharbour-production-app-1 debe ser la del tip de main.",
   "evidencia": [
     "2026-12-08 · gh run list --branch main: las tres últimas ejecuciones (7-dic) fallan a los 27 s en «Audit dependencies»; la última en verde es del 25-nov (12 min).",
     "2026-12-08 · Tras fijar las versiones: pnpm audit --audit-level high termina con código 0 (quedan 3 bajas y 10 moderadas). exceljs, que trae unzipper, solo lo usan las pruebas.",
     "2026-12-08 · Con las versiones nuevas, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2623 pasadas y 7 omitidas; pnpm build correcto; pnpm test:e2e de smoke, auth y critical-path con la configuración por defecto, 6 pasadas.",
     "2026-12-08 · El flujo ci.yml se lee como YAML válido con dos trabajos; los 13 grupos suman 505 pruebas con playwright test --list, las mismas que la suite entera; la comprobación de que cada archivo está en un grupo pasa en local. Duraciones medidas en la pasada final de LH-060: el grupo más lento, 8 minutos.",
-    "2026-12-08 · Decisión: grupos en paralelo en vez de subir el tope de un trabajo único. Fuente: medidas de LH-060 (un servidor dev pasa de 10 GB en media hora) y scripts/deploy/production.sh, que solo despliega si la ejecución entera termina en success."
+    "2026-12-08 · Decisión: grupos en paralelo en vez de subir el tope de un trabajo único. Fuente: medidas de LH-060 (un servidor dev pasa de 10 GB en media hora) y scripts/deploy/production.sh, que solo despliega si la ejecución entera termina en success.",
+    "2026-12-08 · gh run 48057407281 (e74ebc3): 12 de 14 en verde; fallan entry-body iphone-390 es (scrollWidth 415) y critical-path (ECONNRESET y luego 409 en los reintentos). Arreglos f4c884f y aa30ff2, publicados como be87f01.",
+    "2026-12-08 · gh run 48064170949 (be87f01): 14 de 14 en verde, grupo más lento 10 min 46 s.",
+    "2026-12-08 · docker logs ledgerharbour-publisher: desde 13:07 UTC «Hay migraciones pendientes de verificar en PostgreSQL. Se conserva la versión actual.» El bucle no toca la base real (no autorizado en AVANZAR.md)."
   ],
   "actualizado": "2026-12-08"
 }

@@ -3,4 +3,4 @@
 
 | Tarea | Quién | Qué hace falta | Desbloquea |
 | --- | --- | --- | --- |
-| LH-062 · La CI de main vuelve a pasar y lo verificado de LH-060 se publica | operador | Autoriza publicar: en /root/LedgerHarbour-avanzar, git push origin HEAD:main. Ningún commit pendiente necesita migración. Después mira que la CI quede en verde; si un grupo de navegador falla en GitHub, vuelve a desarrollo con el nombre del grupo. | 1 |
+| LH-062 · La CI de main vuelve a pasar y lo verificado de LH-060 se publica | operador | Operador: con backup verificado, aplica las migraciones 0013–0024 en el PostgreSQL de producción según docs/production-activation.md (Migraciones y rollback) y escribe en verified-migrations del directorio de publicación la salida de git rev-parse be87f01:src/db/migrations. | 1 |
