@@ -6,7 +6,6 @@ import { getPersistenceContext } from "@/modules/persistence/repository-factory"
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES } from "@/modules/tenancy/business-lifecycle-service";
 import { AUTHORIZATION_ERROR_CODES, AuthorizationError } from "@/modules/permissions/authorize";
 import { formatDate, formatMoney } from "@/ui/format";
-import { humanLabel } from "@/ui/labels/human-label";
 import { Badge, ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
@@ -53,7 +52,8 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
     }
   }
   const unpaid = (invoice: InvoiceListItem) => invoice.reviewState === "approved" && !invoice.voidedAt && invoice.paymentStatus === "unpaid";
-  const matches = (invoice: InvoiceListItem, filter: Filter) => filter === "all" || filter === invoice.reviewState || (filter === "failed" && invoice.documentStatus === "failed") || (filter === "unpaid" && unpaid(invoice));
+  // An invoice that was read and saved but not approved yet ("draft") still waits for the owner: it counts as needing review, as on its own page.
+  const matches = (invoice: InvoiceListItem, filter: Filter) => filter === "all" || (filter === "approved" && invoice.reviewState === "approved") || (filter === "needs_review" && invoice.reviewState !== "approved") || (filter === "failed" && invoice.documentStatus === "failed") || (filter === "unpaid" && unpaid(invoice));
   // With no status in the address the list opens on what needs the owner's attention, if anything does.
   const filter: Filter = requested ?? (invoices.some((invoice) => matches(invoice, "needs_review")) ? "needs_review" : "all");
   const visible = invoices.filter((invoice) => matches(invoice, filter));
@@ -69,7 +69,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   const payment = (invoice: InvoiceListItem): { tone: "warning" | "positive" | "neutral"; text: string } | null => invoice.reviewState !== "approved" ? null : invoice.voidedAt ? { tone: "neutral", text: copy.stateVoided }
     : invoice.paymentStatus === "paid" ? { tone: "positive", text: copy.statePaid } : invoice.paymentStatus === "unpaid" ? { tone: "warning", text: copy.stateUnpaid } : invoice.paymentStatus === "paid_privately" ? { tone: "neutral", text: copy.statePaidPrivately } : null;
   const status = (invoice: InvoiceListItem): { tone: "warning" | "positive" | "negative" | "neutral"; text: string } => invoice.documentStatus === "failed" ? { tone: "negative", text: copy.failed }
-    : invoice.reviewState === "needs_review" ? { tone: "warning", text: copy.needsReview } : invoice.reviewState === "approved" ? { tone: "positive", text: copy.approvedFilter } : { tone: "neutral", text: humanLabel("invoiceStatus", invoice.reviewState, locale) };
+    : invoice.reviewState === "approved" ? { tone: "positive", text: copy.approvedFilter } : { tone: "warning", text: copy.needsReview };
   const rowTitle = (invoice: InvoiceListItem) => invoice.supplier ?? (invoice.invoiceNumber ? copy.rowTitleNumber.replace("{number}", invoice.invoiceNumber) : copy.rowTitleUnknown);
   const rowMeta = (invoice: InvoiceListItem) => [totalText(invoice), invoice.invoiceDate ? formatDate(invoice.invoiceDate, locale) : null, invoice.supplier ? invoice.invoiceNumber : null].filter(Boolean).join(" · ");
   const settingsQuery = `locale=${locale}`;

@@ -10,7 +10,7 @@ export interface AmountInputProps {
   value: string;                       // the same text parsePounds accepts: "", "12.50", "-250.00"
   onValueChange: (text: string) => void;
   signed?: boolean;                    // default false
-  signLabels?: { positive: string; negative: string }; // required when signed
+  signLabels?: { positive: string; negative: string; legend?: string }; // required when signed; legend names the choice for a screen reader
   id?: string; disabled?: boolean; "aria-describedby"?: string; "aria-invalid"?: true;
 }
 
@@ -38,7 +38,7 @@ export function AmountInput({ value, onValueChange, signed = false, signLabels, 
     <div className="lh-amount">
       {signed && signLabels ? (
         <SegmentedChoice
-          legend={ui.amount.sign}
+          legend={signLabels.legend ?? ui.amount.sign}
           legendHidden
           name={`${inputId}-sign`}
           value={negative ? "negative" : "positive"}

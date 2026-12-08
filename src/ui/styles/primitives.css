@@ -54,9 +54,10 @@ select.lh-input { appearance: none; padding-right: 2.5rem; background-image: url
 .lh-amount .lh-amount-input[aria-invalid="true"] { padding-left: 27px; }
 
 /* Notice */
-.lh-notice { display: flex; align-items: flex-start; gap: var(--lh-space-3); padding: var(--lh-space-3) var(--lh-space-4); border: 1px solid; border-radius: var(--lh-radius-md); }
+.lh-notice { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--lh-space-3); padding: var(--lh-space-3) var(--lh-space-4); border: 1px solid; border-radius: var(--lh-radius-md); }
 .lh-notice-icon { flex: none; width: 20px; height: 20px; margin-top: 0.1em; }
-.lh-notice-body { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* The text keeps a readable width: on a phone a long action goes to the next line instead of squeezing it. */
+.lh-notice-body { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .lh-notice-title { display: block; font-weight: 700; }
 .lh-notice-action { flex: none; }
 .lh-notice-error { border-color: var(--lh-danger); background: var(--lh-danger-soft); color: var(--lh-danger-strong); }

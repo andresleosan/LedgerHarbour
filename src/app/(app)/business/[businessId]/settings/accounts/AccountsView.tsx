@@ -299,7 +299,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
                 <AmountInput
                   {...control}
                   signed
-                  signLabels={{ positive: copy.openingSign.positive, negative: copy.openingSign.negative }}
+                  signLabels={{ positive: copy.openingSign.positive, negative: copy.openingSign.negative, legend: copy.openingSign.legend }}
                   value={opening.amount}
                   disabled={busyOn(account.id, "opening")}
                   onValueChange={(amount) => setOpening({ id: account.id, amount })}

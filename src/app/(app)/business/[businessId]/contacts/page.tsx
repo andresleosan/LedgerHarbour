@@ -37,7 +37,8 @@ export default async function ContactsPage({ params, searchParams }: { params: P
         <EmptyState title={copy.contacts.emptyTitle} body={copy.contacts.emptyBody} action={<ButtonLink variant="primary" href={`/business/${businessId}/upload?${query}`}>{copy.contacts.upload}</ButtonLink>} />
       ) : (
         <>
-          <section className="lh-card" aria-label={copy.contacts.title}>
+          {/* The table inside is the region named "Suppliers"; a second one with the same name around it would be read twice. */}
+          <section className="lh-card">
             <SuppliersTable
               rows={suppliers.map((contact) => ({
                 id: contact.id,
