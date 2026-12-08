@@ -1,0 +1,30 @@
+{
+  "id": "LH-063",
+  "titulo": "El inicio del negocio cuenta todas las facturas sin aprobar, y dos retoques del repaso de mejoras",
+  "estado": "hecho",
+  "responsable": "desarrollo",
+  "criterio": [
+    "El contador «Facturas por revisar» del inicio del negocio cuenta toda factura sin aprobar, igual que el filtro de la lista de facturas.",
+    "En Nóminas ninguna sección y su formulario comparten el mismo nombre accesible.",
+    "Cada prueba de home-functions.spec.ts que provoca un fallo solo permite el error de consola del estado que provoca."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/tenancy/portfolio-service.ts",
+    "src/app/(app)/business/[businessId]/payroll",
+    "tests/e2e/experience/home-functions.spec.ts"
+  ],
+  "hecho": "El contador «Facturas por revisar» del inicio del negocio cuenta toda factura sin aprobar, como el filtro de la lista. En Nóminas, el parte mensual y el resumen importado ya no repiten el nombre de su sección en el formulario. Las tres pruebas de home-functions.spec.ts que provocan fallos solo permiten el estado que provocan (403, 500, y 409 o 500).",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "",
+  "evidencia": [
+    "2026-12-08 · Sale del repaso de MEJORAS.md (tres notas de LH-060).",
+    "2026-12-08 · Prueba primero: portfolio.test.ts con una factura leída sin aprobar esperaba 2 y daba 1; tras el cambio pasa. tenant-isolation.spec.ts pasa a esperar 1 (la factura sin aprobar del propio negocio; el otro negocio tiene otra y no se cuenta).",
+    "2026-12-08 · El inicio y la lista leen las mismas facturas (listByBusinessId) y las dos cuentan las de estado distinto de aprobada.",
+    "2026-12-08 · pnpm test:e2e con un servidor nuevo por ejecución: tests/e2e/experience/ 43 pasadas; tests/e2e/payroll/ 14 pasadas; tests/e2e/foundation/ 131 pasadas.",
+    "2026-12-08 · Verificación de lote sobre e961684, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2631 pasadas y 7 omitidas; pnpm build correcto."
+  ],
+  "actualizado": "2026-12-08"
+}

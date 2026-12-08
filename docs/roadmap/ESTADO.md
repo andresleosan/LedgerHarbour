@@ -2,6 +2,8 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-08 · LH-064 · Una factura aprobada guarda el número de GST del proveedor en el que se apoyó; cambiar luego el número del proveedor no la altera · 38 de 41 → 39
+- 2026-12-08 · LH-063 · El inicio del negocio cuenta como «por revisar» todas las facturas sin aprobar, igual que la lista. En Nóminas un lector de pantalla ya no anuncia dos veces el parte mensual ni el resumen importado · 37 de 41 → 38
 - 2026-12-08 · LH-061 · Al corregir el nombre de un proveedor en una factura, la factura pasa a ese proveedor y este aparece en Proveedores. Añadir el número de GST en la página de Proveedores ya desbloquea las facturas que lo esperaban · 36 de 38 → 37 de 38.
 - 2026-12-08 · LH-062 parcial · Nada cambia aún para quien usa la app: la CI de main llevaba en rojo desde el 7-dic (auditoría de dependencias y tope de 20 minutos) y por eso el rediseño no se ha desplegado. Arreglado en local; espera el permiso para publicar · 36 de 37 → 36 de 38.
 - 2026-12-08 · LH-060 · El rediseño móvil queda comprobado en todas las páginas a 390, 412 y 1280 px. La lista de facturas ya no muestra «Unknown status» en las facturas leídas sin aprobar y las cuenta como pendientes de revisión; los avisos con botón se leen bien en el móvil. Nueva tarea LH-061 (proveedor corregido) · 35 de 36 → 36 de 37.

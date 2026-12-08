@@ -1,0 +1,25 @@
+{
+  "id": "LH-065",
+  "titulo": "Las pruebas de navegador fallan en minutos, no en media hora",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Ningún techo de espera de tests/e2e supera el doble de lo que tardó su prueba en la CI de GitHub.",
+    "La suite entera pasa en la CI con los techos nuevos."
+  ],
+  "depende": [
+    "LH-062"
+  ],
+  "comprueba": [],
+  "recursos": [
+    "tests/e2e"
+  ],
+  "hecho": "",
+  "falta": "Bajar los techos de espera (hoy hay más de cien entre 4 y 30 minutos, pensados para una máquina saturada) con las duraciones reales de cada grupo en la CI.",
+  "bloqueo": "",
+  "siguiente": "Con la primera ejecución en verde de LH-062: gh run view --log da la duración de cada prueba; fijar cada techo al doble y volver a pasar la CI.",
+  "evidencia": [
+    "2026-12-08 · Sale del repaso de MEJORAS.md. Espera a LH-062 porque las máquinas de GitHub son más lentas que esta y los tiempos medidos aquí (la prueba más lenta, 80 s) no sirven para fijar los techos de allí."
+  ],
+  "actualizado": "2026-12-08"
+}

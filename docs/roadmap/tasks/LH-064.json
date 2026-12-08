@@ -1,0 +1,31 @@
+{
+  "id": "LH-064",
+  "titulo": "La factura aprobada guarda el número de GST del proveedor en el que se apoyó",
+  "estado": "hecho",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Al aprobar una factura sin número impreso, queda escrito en ella el número de GST del proveedor que la cubría.",
+    "Cambiar o borrar después el número del proveedor no cambia el de las facturas ya aprobadas.",
+    "Un número impreso en el documento es el que se queda, y solo un número impreso se copia al proveedor."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/invoices/invoice-service.ts",
+    "tests/integration/purchases"
+  ],
+  "hecho": "Al aprobar una factura sin número impreso queda escrito en ella el número de GST del proveedor que la cubría; cambiar después el número del proveedor no cambia las facturas aprobadas. Un número impreso en el documento se queda tal cual, y solo un número impreso se copia al proveedor.",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "Las facturas aprobadas antes de este cambio no se rellenan: siguen mostrando solo el número impreso, si lo tenían.",
+  "evidencia": [
+    "2026-12-08 · Sale del repaso de MEJORAS.md (nota de LH-061).",
+    "2026-12-08 · Prueba primero en acceptance.test.ts, en memoria y en PostgreSQL: la aprobación devolvía la factura sin número; tras el cambio lo guarda, lo conserva al cambiar el del proveedor, y un número impreso distinto no se toca ni pisa el del proveedor. 32 pasadas.",
+    "2026-12-08 · Una factura aprobada no vuelve a ser editable: solo cambian su pago o su anulación, y las dos conservan el estado. Ninguna página, informe ni exportación lee este campo.",
+    "2026-12-08 · Revisión independiente del diff: sin defectos que bloqueen. Señaló que la aprobación podía devolver al proveedor un número que el dueño acabara de borrar; corregido pasando al aprendizaje solo el número impreso.",
+    "2026-12-08 · Decisión: el número se escribe siempre que el proveedor lo tenga, aunque la regla GST-2 no lo exigiera en esa factura. Fuente: la opción más simple; el campo no se muestra en ningún sitio.",
+    "2026-12-08 · pnpm test:e2e tests/e2e/gst/ tests/e2e/invoices/ tests/e2e/critical-path.spec.ts sobre el código final: 16 pasadas.",
+    "2026-12-08 · Verificación de lote sobre e961684, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2631 pasadas y 7 omitidas; pnpm build correcto."
+  ],
+  "actualizado": "2026-12-08"
+}
