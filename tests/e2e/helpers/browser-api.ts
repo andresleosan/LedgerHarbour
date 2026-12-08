@@ -44,11 +44,14 @@ export async function browserApiRequest(
   const cookies = await page.context().cookies(cookieUrl);
   const cookieHeader = cookies.map(({ name, value }) => `${name}=${value}`).join("; ");
   const method = options.method ?? "GET";
+  // A kept-alive socket the dev server has just closed resets on reuse; Playwright re-sends only on ECONNRESET.
+  const maxRetries = 3;
   const headers = cookieHeader ? { Cookie: cookieHeader } : undefined;
   const response = options.multipart
-    ? await page.request.fetch(requestUrl, { method, headers, multipart: options.multipart })
+    ? await page.request.fetch(requestUrl, { method, headers, multipart: options.multipart, maxRetries })
     : await page.request.fetch(requestUrl, {
       method,
+      maxRetries,
       headers: options.data === undefined
         ? headers
         : { ...(headers ?? {}), "Content-Type": "application/json" },

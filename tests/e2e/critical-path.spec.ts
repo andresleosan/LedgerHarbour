@@ -8,10 +8,14 @@ import { signIn } from "./helpers/session";
 test.describe.configure({ mode: "serial" });
 
 
-test("verifies the local MVP critical path and cross-tenant access block", async ({ browserWithDiagnostics: browser }) => {
+test("verifies the local MVP critical path and cross-tenant access block", async ({ browserWithDiagnostics: browser }, testInfo) => {
+  // The walk opens a dozen routes the dev server has not compiled yet; on a busy runner that alone can pass the 120 s default.
+  test.setTimeout(300_000);
+  // The server keeps its memory between attempts, so each repeat and retry signs in as its own owners.
+  const run = `${testInfo.repeatEachIndex}-${testInfo.retry}`;
   const ownerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const owner = await ownerContext.newPage();
-  await signIn(owner, "task11-owner@example.com");
+  await signIn(owner, `task11-owner-${run}@example.com`);
   const businessId = await createApprovedBusiness(browser, owner, "Task Eleven Harbour");
 
   await owner.goto(`/business/${businessId}?locale=en`);
@@ -128,7 +132,7 @@ test("verifies the local MVP critical path and cross-tenant access block", async
 
   const otherContext = await browser.newContext();
   const other = await otherContext.newPage();
-  await signIn(other, "task11-other@example.com");
+  await signIn(other, `task11-other-${run}@example.com`);
   const otherBusinessId = await createApprovedBusiness(browser, other, "Task Eleven Other Harbour");
   await other.goto(`/business/${businessId}`);
   await expect(other).toHaveURL(/\/portfolio(\?locale=en)?$/);
