@@ -5,7 +5,7 @@ import { listDocuments } from "../../../src/modules/documents/document-list-serv
 import { validateUpload } from "../../../src/modules/documents/file-validation";
 import { changeInvoicePayment } from "../../../src/modules/invoices/invoice-payment-service";
 import { updateInvoiceDraft } from "../../../src/modules/invoices/invoice-review-service";
-import { approveInvoice, type Invoice } from "../../../src/modules/invoices/invoice-service";
+import { approveInvoice, getInvoice, type Invoice } from "../../../src/modules/invoices/invoice-service";
 import { createMovement } from "../../../src/modules/accounting/money-service";
 import { createPurchaseOpenItemSource, createUnpaidSuppliersCheck, confirmUnpaidSuppliers } from "../../../src/modules/purchases/open-items";
 import { getPurchaseDetail, listContactInvoices, listContacts, listOtherDocuments, mergeContacts, saveInvoiceLines, updateContact } from "../../../src/modules/purchases/purchases-service";
@@ -275,6 +275,24 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     expect(contacts.find((contact) => contact.name === "Alpha Marine")).toMatchObject({ gstNumber: "JE11111" });
     expect(contacts.find((contact) => contact.name === "Beta Chandlery")).toMatchObject({ gstNumber: null });
     expect(contacts.find((contact) => contact.name === "Quay Motors")).toMatchObject({ gstNumber: "JE22222" });
+  });
+
+  it("writes on an approved invoice the supplier GST number that covered it, so a later change to the supplier leaves the books as approved", async () => {
+    const f = await open();
+    f.setRegistered(true);
+    const supplier = await addSupplier(f, "Gamma Rigging");
+    await updateContact(f.businessId, supplier.id, { gstNumber: "JE11111" }, f.ownerId, f.deps);
+    const invoice = await f.read({ confidence: SOLID, fields: { supplier: "Gamma Rigging", total: "400.00", subtotal: "400.00", taxAmount: "0.00" } });
+    expect(invoice.supplierGstNumber ?? null).toBeNull();
+
+    await expect(approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" })).resolves.toMatchObject({ supplierGstNumber: "JE11111" });
+    await updateContact(f.businessId, supplier.id, { gstNumber: "JE99999" }, f.ownerId, f.deps);
+    expect((await getInvoice(invoice.id, f.ownerId, f.deps)).supplierGstNumber).toBe("JE11111");
+
+    // A number printed on the document is the one that stays, whatever the supplier's says.
+    const printed = await f.read({ confidence: SOLID, fields: { supplier: "Gamma Rigging", total: "400.00", subtotal: "400.00", taxAmount: "0.00" }, supplierGstNumber: { value: "JE33333", confidence: 0.9 } });
+    await expect(approveInvoice(printed.id, f.ownerId, f.deps, { status: "unpaid" })).resolves.toMatchObject({ supplierGstNumber: "JE33333" });
+    expect((await listContacts(f.businessId, f.ownerId, f.deps)).find((contact) => contact.name === "Gamma Rigging")).toMatchObject({ gstNumber: "JE99999" });
   });
 
   it("looks up the supplier's GST number through a merge, and an invoice with no contact gets one on its next save", async () => {

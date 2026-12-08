@@ -150,7 +150,7 @@ export interface Invoice extends InvoiceDraft {
   voidedAt?: string | null;
   /** The supplier as a contact (CON-1); read through `survivingContact` because contacts can be merged. */
   contactId?: string | null;
-  /** The supplier's own GST number as printed on the document (AUT-1). */
+  /** The supplier's own GST number as printed on the document (AUT-1); once approved, the number the approval relied on. */
   supplierGstNumber?: string | null;
 }
 
@@ -498,7 +498,7 @@ export async function createInvoiceFromOcr(
 
     // Contact, lines and supplier memory (AUT-1, AUT-2, CON-1). The owner still approves everything.
     const contact = await contactForSupplier(purchases, businessId, draft.supplier, result.supplierGstNumber?.value ?? null, now);
-    // The invoice keeps only the number printed on its document; the supplier's own number covers it when it is checked.
+    // Until it is approved the invoice keeps only the number printed on its document; the supplier's own number covers it when it is checked.
     const supplierGstNumber = result.supplierGstNumber?.value?.trim() || null;
     const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total });
     const lines: PurchaseLine[] = check.status === "no_lines" ? [] : check.lines;
@@ -789,9 +789,11 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   const answer = normalizePayment(payment);
   const { purchases, profileReader } = await resolvePurchases(input);
   const approvedCoding = await resolved.codings.list(current.businessId, current.id);
+  // The supplier's number that covers the invoice is written on it at approval: a later change to the supplier leaves the books as approved.
+  const gstEvidence = purchases ? await supplierGstEvidence(current, purchases) : current.supplierGstNumber ?? null;
   if (purchases) {
     const profile = await profileReader.profileAt(current.businessId, current.invoiceDate ?? new Date().toISOString().slice(0, 10));
-    const reasons = await reviewReasons({ invoice: { ...current, supplierGstNumber: await supplierGstEvidence(current, purchases) }, lines: await purchases.listInvoiceLines(current.businessId, current.id), codings: approvedCoding, profile });
+    const reasons = await reviewReasons({ invoice: { ...current, supplierGstNumber: gstEvidence }, lines: await purchases.listInvoiceLines(current.businessId, current.id), codings: approvedCoding, profile });
     const refusal = reasons.map((reason) => reasonErrors[reason])[0];
     if (refusal) throw new InvoiceError(refusal);
   }
@@ -803,7 +805,7 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
       const document = await resolved.documentRepository.findById(current.documentId);
       if (!document || document.businessId !== current.businessId) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
       const previousDocumentStatus = await resolved.documentRepository.getStatus(current.documentId);
-      const approved: Invoice = { ...current, reviewState: "approved", kind: current.kind ?? "invoice", ...paymentFields(answer), voidedAt: current.voidedAt ?? null, updatedAt: new Date().toISOString() };
+      const approved: Invoice = { ...current, ...(gstEvidence ? { supplierGstNumber: gstEvidence } : {}), reviewState: "approved", kind: current.kind ?? "invoice", ...paymentFields(answer), voidedAt: current.voidedAt ?? null, updatedAt: new Date().toISOString() };
       try {
         // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
         if (answer.status === "paid") await writeInvoiceMovements(resolved, transactionTenancy, actorId, approved, answer);
@@ -848,7 +850,8 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
     throw refusal ?? error;
   }
   // Supplier memory is a convenience: the invoice is already approved, so a failure here must not undo it.
-  if (purchases) await learnSupplier(purchases, approved, approvedCoding, answer).catch(() => undefined);
+  // Only a printed number teaches the supplier: the one written at approval may be the supplier's own, and the owner may have cleared it since.
+  if (purchases) await learnSupplier(purchases, { ...approved, supplierGstNumber: current.supplierGstNumber ?? null }, approvedCoding, answer).catch(() => undefined);
   await emit({ kind: "invoice_approved", businessId: approved.businessId, invoiceId: approved.id }, actorId, { tenancy: resolved.tenancyRepository });
   return approved;
 }
