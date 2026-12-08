@@ -17,7 +17,7 @@
   ],
   "hecho": "Fijadas a versiones corregidas las tres dependencias indirectas que hacían fallar la auditoría (cross-spawn 7.1.2, websocket-driver 0.8.3, unzipper 0.12.5). La CI corre las pruebas de navegador en 13 grupos en paralelo, cada uno con su servidor y 30 minutos de tope, y falla si un archivo de pruebas no está en ningún grupo.",
   "falta": "Comprobarlo en GitHub: no se puede sin publicar. La CI de main falla desde el 7-dic-2026 en el paso de auditoría, así que el rediseño unido ese día no se ha desplegado. Antes del cambio, además, el trabajo entero tenía 20 minutos y la suite de navegador tarda más de una hora contra un solo servidor.",
-  "bloqueo": "Autoriza publicar: en /root/LedgerHarbour-avanzar, git push origin 1b433ad:main (o HEAD:main si solo hay commits de documentos encima). Después mira que la CI quede en verde; si un grupo de navegador falla en GitHub, vuelve a desarrollo con el nombre del grupo.",
+  "bloqueo": "Autoriza publicar: en /root/LedgerHarbour-avanzar, git push origin HEAD:main. Ningún commit pendiente necesita migración. Después mira que la CI quede en verde; si un grupo de navegador falla en GitHub, vuelve a desarrollo con el nombre del grupo.",
   "siguiente": "Tras el push: gh run list --branch main --limit 1 y, con CI verde, comprobar que producción sirve el commit.",
   "evidencia": [
     "2026-12-08 · gh run list --branch main: las tres últimas ejecuciones (7-dic) fallan a los 27 s en «Audit dependencies»; la última en verde es del 25-nov (12 min).",

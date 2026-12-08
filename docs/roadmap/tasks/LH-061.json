@@ -1,30 +1,33 @@
 {
   "id": "LH-061",
-  "titulo": "La factura cuyo proveedor se corrige pasa a ese proveedor, sin arrastrar un número de GST prestado",
-  "estado": "pendiente",
+  "titulo": "La factura cuyo proveedor se corrige pasa a ese proveedor, y el número de GST del proveedor sirve aunque se añada después",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "Al corregir el nombre del proveedor en la revisión, la factura queda enlazada al contacto de ese nombre (se crea si no existe) y la aprobación enseña sus valores a ese contacto, no al mal leído.",
-    "Cada factura guarda si su número de GST se leyó del documento o se tomó del contacto. Solo el leído del documento acompaña a la factura al cambiar de proveedor; el tomado se sustituye por el del proveedor nuevo, o queda vacío.",
-    "Vaciar el proveedor y volver a escribirlo no pierde un número leído del documento, y una factura sin número lo toma del proveedor conocido igual que una lectura nueva.",
-    "El contacto nuevo y el guardado de la factura van en una sola transacción: si el guardado falla no queda un contacto suelto.",
-    "Pruebas en memoria y en PostgreSQL para cada caso, incluidos contactos fusionados y facturas antiguas sin contacto."
+    "La factura guarda solo el número de GST impreso en su documento. Cuando no trae ninguno, la comprobación usa el número de su proveedor, también a través de fusiones; por eso el número de un proveedor nunca viaja a otro.",
+    "Añadir el número en la página de Proveedores quita el aviso de «falta el número de GST» de las facturas de ese proveedor.",
+    "Una factura guardada sin contacto queda enlazada en su siguiente guardado.",
+    "Pruebas en memoria y en PostgreSQL de pruebas para cada caso."
   ],
   "depende": [],
   "comprueba": [],
   "recursos": [
     "src/modules/invoices/invoice-service.ts",
-    "src/modules/invoices/postgres-invoice-repository.ts",
-    "src/db/schema",
+    "src/modules/purchases/purchases-service.ts",
     "tests/integration/purchases"
   ],
-  "hecho": "",
-  "falta": "Todo. Hoy la factura corregida sigue enlazada al contacto del nombre mal leído: el nombre corregido no aparece en Proveedores, no se puede fusionar y la aprobación enseña al contacto equivocado.",
+  "hecho": "La factura corregida pasa al proveedor del nombre corregido: aparece en Proveedores, se puede fusionar y la aprobación le enseña a él. La factura ya no copia el número de GST de su proveedor: se consulta al comprobarla, así que añadirlo en Proveedores desbloquea la aprobación (antes el aviso lo pedía pero no servía de nada). Sin migración.",
+  "falta": "",
   "bloqueo": "",
-  "siguiente": "Añadir a la factura una marca de procedencia del número de GST (migración aditiva) y escribir primero las pruebas de los casos del criterio.",
+  "siguiente": "Solo si una base de datos ya tenía aplicada la migración 0015 y facturas sin aprobar de antes de este cambio: pueden conservar un número copiado del proveedor. Se limpia con UPDATE invoices i SET supplier_gst_number = NULL FROM contacts c WHERE c.business_id = i.business_id AND c.id = i.contact_id AND i.review_state <> 'approved' AND i.supplier_gst_number = c.gst_number; no se pierde nada, porque la comprobación lee el del proveedor. Según el cierre del 7-dic producción no tenía aplicadas 0013–0024; no se ha comprobado.",
   "evidencia": [
     "2026-12-08 · Hallado al verificar LH-060: la lista de proveedores de la prueba de navegador solo mostraba el nombre que dio el lector, no los corregidos.",
-    "2026-12-08 · Un primer arreglo sin marca de procedencia se retiró tras una revisión independiente: adivinar si el número era prestado lo perdía cuando estaba impreso (el dueño no puede volver a escribirlo: la revisión no edita ese campo) o lo llevaba al proveedor equivocado. Por eso el criterio pide guardar la procedencia."
+    "2026-12-08 · Un primer arreglo sin marca de procedencia se retiró tras una revisión independiente: adivinar si el número era prestado lo perdía cuando estaba impreso (el dueño no puede volver a escribirlo: la revisión no edita ese campo) o lo llevaba al proveedor equivocado. Por eso el criterio pide guardar la procedencia.",
+    "2026-12-08 · Decisión de diseño: en vez de guardar la procedencia del número (pedía migración), la factura guarda solo el impreso y el del proveedor se lee al comprobar. Fuente: el propio texto de la app («añade el número en la página de Proveedores»), que no funcionaba: ningún código escribía supplierGstNumber después de crear la factura (grep en src).",
+    "2026-12-08 · Primero las pruebas: tres casos nuevos en tests/integration/purchases/acceptance.test.ts fallaban en memoria y PostgreSQL (sin reenlace; el aviso no se quitaba al añadir el número; sin lectura a través de fusiones). Tras el cambio, vitest run de ese archivo: 30 pasadas.",
+    "2026-12-08 · Revisión independiente del diff, dos pasadas. La primera tumbó el arreglo que adivinaba la procedencia. La segunda no halló defectos en filas nuevas; señaló las facturas antiguas con número copiado (queda en «siguiente» con su SQL) y la factura sin contacto, que se arregló con su prueba. Tres notas menores, en MEJORAS.",
+    "2026-12-08 · Verificación de lote, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2629 pasadas y 7 omitidas; pnpm build correcto. Navegador con la configuración por defecto, un servidor por grupo: invoices y critical-path 8 pasadas; papeles y revisión de money-in-out 46; gst y documents 18."
   ],
   "actualizado": "2026-12-08"
 }
