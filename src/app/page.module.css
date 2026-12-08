@@ -80,7 +80,10 @@
 
 .tools {
   display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--lh-space-1);
   white-space: nowrap;
 }
