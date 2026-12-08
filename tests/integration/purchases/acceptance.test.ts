@@ -225,6 +225,79 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     expect(audit.filter((event) => event.type === "contact_merged")).toEqual([expect.objectContaining({ entityId: b.contactId })]);
   });
 
+  it("moves an invoice to the supplier its name is corrected to, and approval teaches that supplier, not the misread one", async () => {
+    const f = await open();
+    const misread = await f.read({ fields: { supplier: "Harbour Fue1s", total: "120.00", subtotal: "100.00", taxAmount: "20.00" } });
+    const corrected = await updateInvoiceDraft({ invoiceId: misread.id, fields: { supplier: "Harbour Fuels", invoiceNumber: "HF-1" }, coding: [{ headingId: f.headings.fuel, amount: "120.00", gstTreatment: "standard" }] }, f.ownerId, f.deps);
+    expect(corrected.contactId).toBeTruthy();
+    expect(corrected.contactId).not.toBe(misread.contactId);
+    // The same supplier written another way is still the same contact.
+    const respelled = await updateInvoiceDraft({ invoiceId: misread.id, fields: { supplier: "harbour  fuels" } }, f.ownerId, f.deps);
+    expect(respelled.contactId).toBe(corrected.contactId);
+
+    await approveInvoice(misread.id, f.ownerId, f.deps, { status: "unpaid" });
+    const contacts = await listContacts(f.businessId, f.ownerId, f.deps);
+    expect(contacts.find((contact) => contact.name === "Harbour Fuels")).toMatchObject({ id: corrected.contactId, defaultHeadingId: f.headings.fuel });
+    expect(contacts.find((contact) => contact.name === "Harbour Fue1s")).toMatchObject({ defaultHeadingId: null });
+    expect((await listContactInvoices(f.businessId, corrected.contactId!, f.ownerId, f.deps)).map((invoice) => invoice.id)).toEqual([misread.id]);
+  });
+
+  it("keeps on an invoice only the GST number printed on its document; the supplier's own number is looked up when the invoice is checked", async () => {
+    const f = await open();
+    f.setRegistered(true);
+    const supplier = await addSupplier(f, "Alpha Marine");
+    const unnumbered = () => f.read({ confidence: SOLID, fields: { supplier: "Alpha Marine", total: "400.00", subtotal: "400.00", taxAmount: "0.00" } });
+
+    // No number on the document or on the supplier: the invoice waits, and the Suppliers page is the way out.
+    const waiting = await unnumbered();
+    expect((await getPurchaseDetail(waiting.id, f.ownerId, f.deps)).reasons).toEqual(["supplier_gst_number_missing"]);
+    await updateContact(f.businessId, supplier.id, { gstNumber: "JE11111" }, f.ownerId, f.deps);
+    expect((await getPurchaseDetail(waiting.id, f.ownerId, f.deps)).reasons).toEqual([]);
+    await expect(approveInvoice(waiting.id, f.ownerId, f.deps, { status: "unpaid" })).resolves.toMatchObject({ reviewState: "approved" });
+
+    // A later document without a number is covered by the supplier's, and does not copy it.
+    const covered = await unnumbered();
+    expect(covered.supplierGstNumber ?? null).toBeNull();
+    expect((await getPurchaseDetail(covered.id, f.ownerId, f.deps)).reasons).toEqual([]);
+
+    // Corrected to another supplier, it is not covered by the first supplier's number any more.
+    const corrected = await updateInvoiceDraft({ invoiceId: covered.id, fields: { supplier: "Beta Chandlery", invoiceNumber: "BC-1" }, coding: [{ headingId: f.headings.fuel, amount: "400.00", gstTreatment: "standard" }] }, f.ownerId, f.deps);
+    expect(corrected.supplierGstNumber ?? null).toBeNull();
+    expect((await getPurchaseDetail(covered.id, f.ownerId, f.deps)).reasons).toEqual(["supplier_gst_number_missing"]);
+    await expect(approveInvoice(covered.id, f.ownerId, f.deps, { status: "unpaid" })).rejects.toMatchObject({ code: "INPUT_GST_EVIDENCE_MISSING" });
+
+    // A number printed on the document goes with the invoice to the corrected supplier.
+    const printed = await f.read({ confidence: SOLID, fields: { supplier: "Quay Mot0rs", total: "400.00", subtotal: "400.00", taxAmount: "0.00" }, supplierGstNumber: { value: "JE22222", confidence: 0.9 } });
+    const moved = await updateInvoiceDraft({ invoiceId: printed.id, fields: { supplier: "Quay Motors" } }, f.ownerId, f.deps);
+    expect(moved.supplierGstNumber).toBe("JE22222");
+
+    const contacts = await listContacts(f.businessId, f.ownerId, f.deps);
+    expect(contacts.find((contact) => contact.name === "Alpha Marine")).toMatchObject({ gstNumber: "JE11111" });
+    expect(contacts.find((contact) => contact.name === "Beta Chandlery")).toMatchObject({ gstNumber: null });
+    expect(contacts.find((contact) => contact.name === "Quay Motors")).toMatchObject({ gstNumber: "JE22222" });
+  });
+
+  it("looks up the supplier's GST number through a merge, and an invoice with no contact gets one on its next save", async () => {
+    const f = await open();
+    f.setRegistered(true);
+    const old = await addSupplier(f, "Gamma Gas");
+    const kept = await addSupplier(f, "Gamma Gas Ltd");
+    await updateContact(f.businessId, kept.id, { gstNumber: "JE33333" }, f.ownerId, f.deps);
+    const invoice = await f.read({ confidence: SOLID, fields: { supplier: "Gamma Gas", total: "400.00", subtotal: "400.00", taxAmount: "0.00" } });
+    expect((await getPurchaseDetail(invoice.id, f.ownerId, f.deps)).reasons).toEqual(["supplier_gst_number_missing"]);
+    await mergeContacts(f.businessId, old.id, kept.id, f.ownerId, f.deps);
+    expect((await getPurchaseDetail(invoice.id, f.ownerId, f.deps)).reasons).toEqual([]);
+
+    // An invoice stored before contacts existed: no contact, so nothing covers it until a save links it by its supplier name.
+    const stored = (await f.context.invoiceRepository.findById(invoice.id))!;
+    const unlinked = await f.context.invoiceRepository.updateIfUnchanged({ ...stored, contactId: null, updatedAt: new Date().toISOString() }, stored.reviewState, stored.updatedAt);
+    expect(unlinked.contactId ?? null).toBeNull();
+    expect((await getPurchaseDetail(invoice.id, f.ownerId, f.deps)).reasons).toEqual(["supplier_gst_number_missing"]);
+    const saved = await updateInvoiceDraft({ invoiceId: invoice.id, fields: { notes: "Checked" } }, f.ownerId, f.deps);
+    expect(saved.contactId).toBe(kept.id);
+    expect((await getPurchaseDetail(invoice.id, f.ownerId, f.deps)).reasons).toEqual([]);
+  });
+
   it("stores a loan agreement with a type and a year under the business's other documents, never read as an invoice", async () => {
     const f = await open();
     const data = new TextEncoder().encode("%PDF-1.7\n% loan agreement\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n");

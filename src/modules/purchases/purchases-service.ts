@@ -1,5 +1,5 @@
 import { requireCapability } from "../permissions/authorize";
-import { getInvoice, resolvePurchases, type Invoice, type InvoiceDependencies } from "../invoices/invoice-service";
+import { getInvoice, resolvePurchases, supplierGstEvidence, type Invoice, type InvoiceDependencies } from "../invoices/invoice-service";
 import { resolveDefaultInvoiceRepository } from "../invoices/invoice-service";
 import { settleLines, type ReadLine } from "./lines";
 import { reviewReasons, type ReviewReason } from "./purchase-gst";
@@ -151,7 +151,7 @@ export async function getPurchaseDetail(invoiceId: string, actor: OnboardingActo
   const profile = await profileReader.profileAt(invoice.businessId, invoice.invoiceDate ?? new Date().toISOString().slice(0, 10));
   return {
     lines,
-    reasons: invoice.reviewState === "approved" ? [] : await reviewReasons({ invoice, lines, codings, profile }),
+    reasons: invoice.reviewState === "approved" ? [] : await reviewReasons({ invoice: { ...invoice, supplierGstNumber: await supplierGstEvidence(invoice, purchases) }, lines, codings, profile }),
     contact: invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null,
   };
 }

@@ -498,7 +498,8 @@ export async function createInvoiceFromOcr(
 
     // Contact, lines and supplier memory (AUT-1, AUT-2, CON-1). The owner still approves everything.
     const contact = await contactForSupplier(purchases, businessId, draft.supplier, result.supplierGstNumber?.value ?? null, now);
-    const supplierGstNumber = result.supplierGstNumber?.value?.trim() || contact?.gstNumber || null;
+    // The invoice keeps only the number printed on its document; the supplier's own number covers it when it is checked.
+    const supplierGstNumber = result.supplierGstNumber?.value?.trim() || null;
     const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total });
     const lines: PurchaseLine[] = check.status === "no_lines" ? [] : check.lines;
     let coding: InvoiceCodingLine[] = [];
@@ -511,7 +512,7 @@ export async function createInvoiceFromOcr(
       if (!codingCoversTotal(coding, draft.total)) coding = [];
     }
     const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
-    const reasons = await reviewReasons({ invoice: { total: draft.total, invoiceDate: draft.invoiceDate, supplierGstNumber }, lines, codings: coding, profile });
+    const reasons = await reviewReasons({ invoice: { total: draft.total, invoiceDate: draft.invoiceDate, supplierGstNumber: supplierGstNumber || contact?.gstNumber || null }, lines, codings: coding, profile });
     // Lines that do not add up to the document stop approval; a missing GST number or treatment only when GST is claimed.
     const stop = check.status === "mismatch" || reasons.includes("supplier_gst_number_missing");
     const invoice: Invoice = {
@@ -538,6 +539,14 @@ export async function createInvoiceFromOcr(
     }
     throw error;
   }
+}
+
+/** The number that proves input GST on an invoice (GST-2): the one printed on its document, else its supplier's own, read through merges. */
+export async function supplierGstEvidence(invoice: Pick<Invoice, "businessId" | "contactId" | "supplierGstNumber">, purchases: PurchasesRepository): Promise<string | null> {
+  const printed = invoice.supplierGstNumber?.trim();
+  if (printed) return printed;
+  const contact = invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null;
+  return contact?.gstNumber?.trim() || null;
 }
 
 /** The contact for a supplier name, created on its first document (CON-1); a merged spelling finds the survivor. */
@@ -625,6 +634,12 @@ export async function updateInvoice(
   const updated = { ...current, ...draft, ...(kind === undefined ? {} : { kind }), updatedAt: new Date().toISOString() };
   await requireInvoiceDocument(current, resolved.documentRepository);
   const lines = await codingForSave(current, updated, coding, resolved, input);
+  // A corrected supplier name moves the invoice to that supplier's contact (CON-1); the misread one stays for the owner to merge.
+  // An invoice from before contacts existed gets its contact on its next save.
+  if (!current.contactId || normalizeContactName(updated.supplier ?? "") !== normalizeContactName(current.supplier ?? "")) {
+    const { purchases } = await resolvePurchases(input);
+    if (purchases) updated.contactId = (await contactForSupplier(purchases, current.businessId, updated.supplier, current.supplierGstNumber ?? null, updated.updatedAt))?.id ?? null;
+  }
   if (lines === null) return resolved.invoices.updateIfUnchanged(updated, current.reviewState, current.updatedAt);
   return resolved.invoices.transaction(() => resolved.codings.transaction(async () => {
     const saved = await resolved.invoices.updateIfUnchanged(updated, current.reviewState, current.updatedAt);
@@ -776,7 +791,7 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   const approvedCoding = await resolved.codings.list(current.businessId, current.id);
   if (purchases) {
     const profile = await profileReader.profileAt(current.businessId, current.invoiceDate ?? new Date().toISOString().slice(0, 10));
-    const reasons = await reviewReasons({ invoice: current, lines: await purchases.listInvoiceLines(current.businessId, current.id), codings: approvedCoding, profile });
+    const reasons = await reviewReasons({ invoice: { ...current, supplierGstNumber: await supplierGstEvidence(current, purchases) }, lines: await purchases.listInvoiceLines(current.businessId, current.id), codings: approvedCoding, profile });
     const refusal = reasons.map((reason) => reasonErrors[reason])[0];
     if (refusal) throw new InvoiceError(refusal);
   }
