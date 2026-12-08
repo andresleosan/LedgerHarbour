@@ -67,7 +67,7 @@ export function EmployerReturnSection({ locale, copy, employees, runs, canReadId
       <div className={styles.stack}>
         <h2 className={styles.cardTitle} id="return-title">{text.title}</h2>
         <p className={styles.muted}>{text.description}</p>
-        <form noValidate onSubmit={(event) => void show(event)} className={styles.stack} aria-labelledby="return-title">
+        <form noValidate onSubmit={(event) => void show(event)} className={styles.stack}>
           <Field label={text.month}>
             {(control) => <TextInput {...control} type="month" value={month} onChange={(event) => { setMonth(event.target.value); setRows(null); setServerIds(null); setError(null); }} />}
           </Field>

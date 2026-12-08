@@ -192,6 +192,8 @@ describe("portfolio tenant boundary", () => {
     await documents.create(documentFor(other.id, "other-document", "2026-08-20T00:00:00.000Z"));
     await invoices.create(invoiceFor(owned.id, "owned-review", "owned-document-1", "needs_review"));
     await invoices.create(invoiceFor(owned.id, "owned-approved", "owned-document-2", "approved"));
+    // Read cleanly but not approved yet: it still waits for the owner, as the invoice list shows it.
+    await invoices.create(invoiceFor(owned.id, "owned-draft", "owned-document-3", "draft"));
     await invoices.create(invoiceFor(other.id, "other-review", "other-document", "needs_review"));
 
     const dashboard = await getBusinessDashboard(owned.id, actorId, {
@@ -207,7 +209,7 @@ describe("portfolio tenant boundary", () => {
       role: "owner_admin",
     });
     expect(dashboard.documentCount).toBe(6);
-    expect(dashboard.invoicesNeedingReview).toBe(1);
+    expect(dashboard.invoicesNeedingReview).toBe(2);
     expect(dashboard.recentUploads.map((upload) => upload.id)).toEqual([
       "owned-document-5",
       "owned-document-4",

@@ -21,7 +21,6 @@ type Width = keyof typeof VIEWPORT;
 const WIDTHS: Width[] = ["390", "1280"];
 const ok = (data: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(data) });
 const alertsIn = (page: Page) => page.locator("#main [role=alert]");
-const DEV_ERRORS = /Failed to load resource|status of (40\d|50\d)/;
 
 async function ready(page: Page) {
   await expect(page.locator("#main h1")).toHaveCount(1, first);
@@ -135,7 +134,7 @@ for (const width of WIDTHS) {
 
     test("a forbidden answer shows a way back on each client page", async ({ browserWithDiagnostics: browser, diagnostics }) => {
       test.setTimeout(300_000);
-      diagnostics.allowConsoleError(DEV_ERRORS, 20);
+      diagnostics.allowConsoleError(/status of 403/, 20);
       const { page, close } = await openOwner(browser, world, width);
       const id = world.ids.A;
       for (const path of ["inbox", "monthly", "activity", "calendar", "profile"]) {
@@ -153,7 +152,7 @@ for (const width of WIDTHS) {
 test.describe("inbox", () => {
   test("a failed save is told inside its own question and shows no toast", async ({ browserWithDiagnostics: browser, diagnostics }) => {
     test.setTimeout(300_000);
-    diagnostics.allowConsoleError(DEV_ERRORS, 5);
+    diagnostics.allowConsoleError(/status of 500/, 5);
     const { page, close } = await openOwner(browser, world, "390");
     await page.route(/\/bank\/suggestions/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
     await page.goto(`/business/${world.ids.A}/inbox?locale=en`, { timeout: 180_000 });
@@ -304,7 +303,7 @@ test.describe("explain", () => {
 test.describe("calendar", () => {
   test("groups, a status change that moves a row, and honest failures", async ({ browserWithDiagnostics: browser, diagnostics }) => {
     test.setTimeout(300_000);
-    diagnostics.allowConsoleError(DEV_ERRORS, 6);
+    diagnostics.allowConsoleError(/status of (409|500)/, 6);
     const { page, close } = await openOwner(browser, world, "1280");
     const id = world.ids.A;
     await page.goto(`/business/${id}/calendar?locale=en`, { timeout: 180_000 });

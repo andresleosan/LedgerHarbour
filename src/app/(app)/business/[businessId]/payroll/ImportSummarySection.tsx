@@ -52,7 +52,7 @@ export function ImportSummarySection({ copy, send, reload }: ImportSummarySectio
   };
 
   return (
-    <section className="lh-card" aria-label={text.title}>
+    <section className="lh-card">
       <details className={`lh-disclosure ${styles.flush}`}>
         <summary>{text.title}</summary>
         <div className={styles.disclosureBody}>

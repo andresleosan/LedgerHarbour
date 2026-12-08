@@ -89,7 +89,8 @@ export async function getBusinessDashboard(
   return {
     business: summary,
     documentCount: tenantDocuments.length,
-    invoicesNeedingReview: tenantInvoices.filter((invoice) => invoice.reviewState === "needs_review").length,
+    // Every invoice not approved yet waits for the owner, as the invoice list counts them.
+    invoicesNeedingReview: tenantInvoices.filter((invoice) => invoice.reviewState !== "approved").length,
     recentUploads: tenantDocuments
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt))
       .slice(0, 5)

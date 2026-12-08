@@ -153,7 +153,8 @@ describe("Task 11 tenant isolation matrix", () => {
     });
 
     expect(dashboard.documentCount).toBe(1);
-    expect(dashboard.invoicesNeedingReview).toBe(0);
+    // Its own unapproved invoice only: the other tenant has one too.
+    expect(dashboard.invoicesNeedingReview).toBe(1);
     expect(JSON.stringify(dashboard)).not.toContain("document-b");
     expect(JSON.stringify(dashboard)).not.toMatch(/privateObjectKey|private[\\/]|total|balance|amount/i);
     await expect(getBusinessDashboard(businessB.id, user("owner-a"), {
