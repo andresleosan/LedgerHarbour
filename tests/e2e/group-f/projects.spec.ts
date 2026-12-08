@@ -7,7 +7,6 @@ test.describe.configure({ mode: "serial" });
 
 for (const viewport of VIEWPORTS) {
   test(`projects: the owner asks for a project, sees a formatted date and the empty-name error, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(240_000);
     const stamp = `${viewport.width}-${Date.now()}`;
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
     const page = await context.newPage();
@@ -43,7 +42,6 @@ for (const viewport of VIEWPORTS) {
 }
 
 test("projects: an accountant sees the read-only notice and no way to ask", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-  test.setTimeout(300_000);
   const stamp = `acct-${Date.now()}`;
   const ownerContext = await browser.newContext();
   const owner = await ownerContext.newPage();

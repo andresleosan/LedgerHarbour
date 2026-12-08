@@ -8,7 +8,6 @@ const PDF = { name: "garage-invoice.pdf", mimeType: "application/pdf", buffer: B
 
 for (const viewport of VIEWPORTS) {
   test(`capture: a photographed invoice appears in the inbox with what is asked, why and what happens if it is skipped, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
     const page = await context.newPage();
     await signIn(page, `capture-${viewport.width}-${Date.now()}@example.com`);

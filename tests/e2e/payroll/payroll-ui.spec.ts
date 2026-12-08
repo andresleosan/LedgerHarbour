@@ -4,6 +4,7 @@ import { expect, test } from "../fixtures";
 import { apiCall, seed, type Actor, type Ids } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
 import { expectToast, runUiGates } from "../helpers/ui-gates";
+import { ceiling } from "../helpers/ceilings";
 
 /**
  * Staff pay page of the UI redesign (plan D section 6): the browser gates at three widths, in Spanish, for the empty
@@ -20,7 +21,7 @@ const VIEWPORTS = {
 } as const;
 type Viewport = (typeof VIEWPORTS)[keyof typeof VIEWPORTS];
 
-const firstCompile = { timeout: 120_000 };
+const firstCompile = { timeout: 90_000 };
 const CLIENT_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let ids: Ids;
@@ -52,7 +53,7 @@ const payrollUrl = (businessId: string, locale = "en") => `/business/${businessI
 
 /** Opens the page and waits until the sections are there (the first request of a run waits for the compile). */
 async function openPayroll(page: Page, businessId: string, locale: "en" | "es" = "en") {
-  await page.goto(payrollUrl(businessId, locale), { timeout: 180_000 });
+  await page.goto(payrollUrl(businessId, locale), { timeout: 90_000 });
   await expect(page.getByRole("heading", { level: 2, name: locale === "en" ? "Pay runs" : "Nóminas del mes" })).toBeVisible(firstCompile);
 }
 
@@ -97,7 +98,7 @@ async function addMember(browser: { newContext(options?: BrowserContextOptions):
     const link = new URL(invite.json.link);
     await page.goto(`${link.pathname}${link.search}`);
     await page.getByRole("button", { name: "Accept" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible({ timeout: 90_000 });
   }
   const state = JSON.stringify(await context.storageState());
   await context.close();
@@ -111,16 +112,16 @@ async function warmUp(browser: { newContext(options?: BrowserContextOptions): Pr
   for (let attempt = 0; attempt < 8; attempt += 1) {
     try { await signIn(page, `payroll-warm-${Date.now().toString(36)}@example.com`); break; } catch { /* compiling */ }
   }
-  await page.goto("/onboarding/create-business", { timeout: 240_000 });
+  await page.goto("/onboarding/create-business", { timeout: 90_000 });
   await context.close();
 }
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(ceiling.s300);
   await warmUp(browser);
   ids = await seed(browser, states, `pay${Date.now().toString(36).slice(-5)}`);
   const owner = await open(browser, states.owner, VIEWPORTS["1280"]);
-  await owner.page.goto(`/business/${ids.A}/payroll?locale=en`, { timeout: 180_000 });
+  await owner.page.goto(`/business/${ids.A}/payroll?locale=en`, { timeout: 90_000 });
   administratorState = await addMember(browser, owner.page, "administrator");
   viewerState = await addMember(browser, owner.page, "viewer");
   await owner.context.close();
@@ -128,7 +129,6 @@ test.beforeAll(async ({ browser }) => {
 
 for (const [name, viewport] of Object.entries(VIEWPORTS)) {
   test(`gates: staff pay of the seeded and the empty business at ${name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(600_000);
     const { context, page } = await open(browser, states.owner, viewport);
     await openPayroll(page, ids.A);
     await expect(page.locator("main")).toHaveCount(1);
@@ -164,7 +164,6 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
 }
 
 test("Spanish at 390: no overflow, html lang and the h1", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   await openPayroll(page, ids.A, "es");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Nóminas");
@@ -177,7 +176,6 @@ test("Spanish at 390: no overflow, html lang and the h1", async ({ browserWithDi
 });
 
 test("pay runs: five explain links, a dialog before adding to the books, a different id for each calculation, payslips", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const calls = recordCalls(page);
   await openPayroll(page, ids.A);
@@ -248,7 +246,6 @@ test("pay runs: five explain links, a dialog before adding to the books, a diffe
 });
 
 test("calculate with nobody ticked says so, puts the cursor on the first person and sends nothing", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const calls = recordCalls(page);
   await openPayroll(page, ids.A);
@@ -260,7 +257,6 @@ test("calculate with nobody ticked says so, puts the cursor on the first person 
 });
 
 test("import: its own month and pay date, and the body is exactly period, runDate and csv", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   await openPayroll(page, ids.A);
   await page.locator("summary", { hasText: "Already run payroll somewhere else?" }).click();
@@ -286,7 +282,6 @@ test("import: its own month and pay date, and the body is exactly period, runDat
 });
 
 test("a failing save shows the sentence in the form, not in the page header", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-  test.setTimeout(600_000);
   diagnostics.allowConsoleError(/Failed to load resource/, 1);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   await openPayroll(page, ids.A);
@@ -306,7 +301,6 @@ test("a failing save shows the sentence in the form, not in the page header", as
 });
 
 test("edit: a change of name sends no number and keeps them; the owner can show the full numbers, an administrator cannot", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const calls = recordCalls(page);
   await openPayroll(page, ids.A);
@@ -373,10 +367,9 @@ test("edit: a change of name sends no number and keeps them; the owner can show 
 });
 
 test("a viewer is told at once that staff pay is not for them, and the page asks the server for nothing", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, viewerState, VIEWPORTS["390"]);
   const calls = recordCalls(page);
-  await page.goto(payrollUrl(ids.A), { timeout: 180_000 });
+  await page.goto(payrollUrl(ids.A), { timeout: 90_000 });
   await expect(page.getByText("You do not have access to staff pay. Ask the business owner.")).toBeVisible(firstCompile);
   await expect(page.getByRole("heading", { level: 2, name: "Pay runs" })).toHaveCount(0);
   expect(calls).toEqual([]);
@@ -384,7 +377,6 @@ test("a viewer is told at once that staff pay is not for them, and the page asks
 });
 
 test("server safety net: when the page's list is out of date, the 409 names the people from employeeIds", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-  test.setTimeout(600_000);
   diagnostics.allowConsoleError(/Failed to load resource/, 1);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   await openPayroll(page, ids.A);
@@ -415,7 +407,6 @@ test("server safety net: when the page's list is out of date, the 409 names the 
 
 for (const name of ["390", "1280"] as const) {
   test(`P0: a person added without numbers blocks the return until the numbers are added, at ${name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(900_000);
     const viewport = VIEWPORTS[name];
     const person = name === "390" ? "Sam Sample" : "Sasha Sample";
     const tin = name === "390" ? "JY555111C" : "JY666222C";

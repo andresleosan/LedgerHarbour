@@ -12,11 +12,10 @@ const profileEn = JSON.parse(readFileSync(join(process.cwd(), "src/i18n/messages
 
 let world: HomeWorld;
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(1_800_000);
   world = await seedHome(browser, "home");
 });
 
-const first = { timeout: 120_000 };
+const first = { timeout: 90_000 };
 type Width = keyof typeof VIEWPORT;
 const WIDTHS: Width[] = ["390", "1280"];
 const ok = (data: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(data) });
@@ -30,10 +29,9 @@ async function ready(page: Page) {
 for (const width of WIDTHS) {
   test.describe(`${width} px`, () => {
     test("dashboard: every link, test id and figure still works", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { page, close } = await openOwner(browser, world, width);
       const id = world.ids.A;
-      await page.goto(`/business/${id}?locale=en`, { timeout: 180_000 });
+      await page.goto(`/business/${id}?locale=en`, { timeout: 90_000 });
       await ready(page);
       const href = async (name: string | RegExp, path: string) => {
         const link = page.getByRole("link", { name }).first();
@@ -86,24 +84,22 @@ for (const width of WIDTHS) {
     });
 
     test("dashboard: a waiting business explains itself, a stranger's id goes to the portfolio", async ({ browserWithDiagnostics: browser }, testInfo) => {
-      test.setTimeout(300_000);
       const { page, close } = await openOwner(browser, world, width);
-      await page.goto(`/business/${world.ids.pending}?locale=en`, { timeout: 180_000 });
+      await page.goto(`/business/${world.ids.pending}?locale=en`, { timeout: 90_000 });
       await page.waitForLoadState("domcontentloaded");
       const waiting = await page.getByText("is waiting for approval").count();
       testInfo.annotations.push({ type: "pending business", description: waiting ? "shows the waiting page" : `redirects to ${new URL(page.url()).pathname}${new URL(page.url()).search}` });
       if (waiting) await expect(page.getByRole("link", { name: "Go to your businesses" })).toHaveAttribute("href", "/portfolio?locale=en");
       else await expect(page).toHaveURL(/\/portfolio\?locale=en$/);
-      await page.goto("/business/not-my-business?locale=en", { timeout: 180_000 });
+      await page.goto("/business/not-my-business?locale=en", { timeout: 90_000 });
       await expect(page).toHaveURL(/\/portfolio/);
       await close();
     });
 
     test("true empty states carry no alert", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { page, close } = await openOwner(browser, world, width);
       const id = world.ids.empty;
-      await page.goto(`/business/${id}?locale=en`, { timeout: 180_000 });
+      await page.goto(`/business/${id}?locale=en`, { timeout: 90_000 });
       await ready(page);
       await expect(page.locator("#main")).toContainText("No uploads yet");
       await expect(alertsIn(page)).toHaveCount(0);
@@ -133,13 +129,12 @@ for (const width of WIDTHS) {
     });
 
     test("a forbidden answer shows a way back on each client page", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-      test.setTimeout(300_000);
       diagnostics.allowConsoleError(/status of 403/, 20);
       const { page, close } = await openOwner(browser, world, width);
       const id = world.ids.A;
       for (const path of ["inbox", "monthly", "activity", "calendar", "profile"]) {
         await page.route(new RegExp(`/api/businesses/[^/]+/(${path === "calendar" ? "obligations" : path})(\\?.*)?$`), (route) => route.request().method() === "GET" ? route.fulfill({ status: 403, contentType: "application/json", body: "{}" }) : route.continue());
-        await page.goto(`/business/${id}/${path}?locale=en`, { timeout: 180_000 });
+        await page.goto(`/business/${id}/${path}?locale=en`, { timeout: 90_000 });
         await expect(page.locator("#main")).toContainText("You cannot open this", first);
         await expect(page.locator("#main").getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", `/business/${id}?locale=en`);
         await page.unrouteAll();
@@ -151,11 +146,10 @@ for (const width of WIDTHS) {
 
 test.describe("inbox", () => {
   test("a failed save is told inside its own question and shows no toast", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-    test.setTimeout(300_000);
     diagnostics.allowConsoleError(/status of 500/, 5);
     const { page, close } = await openOwner(browser, world, "390");
     await page.route(/\/bank\/suggestions/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
-    await page.goto(`/business/${world.ids.A}/inbox?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${world.ids.A}/inbox?locale=en`, { timeout: 90_000 });
     await ready(page);
     const question = page.getByTestId("statement-question").first();
     await expect(question).toBeVisible(first);
@@ -166,10 +160,9 @@ test.describe("inbox", () => {
   });
 
   test("a source that could not be read never reads as all clear", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
     await page.route(/\/api\/businesses\/[^/]+\/inbox/, (route) => route.fulfill(ok({ items: [], questions: [], moreQuestions: 0, unavailableSources: 1, stops: [] })));
-    await page.goto(`/business/${world.ids.A}/inbox?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${world.ids.A}/inbox?locale=en`, { timeout: 90_000 });
     await ready(page);
     await expect(page.locator("#main")).toContainText("could not be loaded");
     await expect(page.locator("#main")).not.toContainText("Nothing needs you right now.");
@@ -177,10 +170,9 @@ test.describe("inbox", () => {
   });
 
   test("urgent items come first, links work and one tap saves with a toast and keeps focus", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
-    await page.goto(`/business/${id}/inbox?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${id}/inbox?locale=en`, { timeout: 90_000 });
     await ready(page);
     const items = page.getByTestId("inbox-item");
     const questions = page.getByTestId("statement-question");
@@ -217,10 +209,9 @@ test.describe("inbox", () => {
 
 test.describe("monthly", () => {
   test("the month moves with the buttons, is kept in the URL and open steps have a way forward", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
-    await page.goto(`/business/${id}/monthly?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${id}/monthly?locale=en`, { timeout: 90_000 });
     await ready(page);
     const field = page.getByLabel("Month", { exact: true });
     const shown = await field.inputValue();
@@ -252,10 +243,9 @@ test.describe("monthly", () => {
 
 test.describe("activity", () => {
   test("nine chips filter the list, the choice is kept and entries speak in words", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
-    await page.goto(`/business/${id}/activity?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${id}/activity?locale=en`, { timeout: 90_000 });
     await ready(page);
     await expect(page.locator(".lh-chip")).toHaveCount(9);
     await expect(page.getByTestId("activity-entry").first()).toBeVisible(first);
@@ -279,10 +269,9 @@ test.describe("activity", () => {
 
 test.describe("explain", () => {
   test("a figure names itself, goes back to its page and opens official pages in a new tab", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
-    await page.goto(`/business/${id}/explain/gst.box.6?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${id}/explain/gst.box.6?locale=en`, { timeout: 90_000 });
     await ready(page);
     await expect(page.getByTestId("explain-sentence")).toBeVisible(first);
     await expect(page.locator("#main")).toContainText("GST return, box 6");
@@ -302,11 +291,10 @@ test.describe("explain", () => {
 
 test.describe("calendar", () => {
   test("groups, a status change that moves a row, and honest failures", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-    test.setTimeout(300_000);
     diagnostics.allowConsoleError(/status of (409|500)/, 6);
     const { page, close } = await openOwner(browser, world, "1280");
     const id = world.ids.A;
-    await page.goto(`/business/${id}/calendar?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${id}/calendar?locale=en`, { timeout: 90_000 });
     await ready(page);
     await expect(page.getByRole("heading", { level: 2, name: /^(Overdue|Next 30 days) \(\d+\)$/ }).first()).toBeVisible(first);
     const row = page.locator("#main li.lh-card").first();
@@ -342,11 +330,10 @@ test.describe("calendar", () => {
   });
 
   test("a limit warning shows its figures, its actions and a link to Filings", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
     await page.route(/\/obligations$/, (route) => route.fulfill(ok({ today: "2026-12-07", periods: [], warnings: [{ kind: "accountant_guidance", level: "reached", currentPence: 30000000, limitPence: 25000000, actions: ["continue", "export_handoff_pack"] }] })));
-    await page.goto(`/business/${id}/calendar?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${id}/calendar?locale=en`, { timeout: 90_000 });
     await ready(page);
     const main = page.locator("#main");
     await expect(main).toContainText("Your turnover is above the level");
@@ -364,10 +351,9 @@ test.describe("profile", () => {
   const save = (page: Page) => page.getByRole("button", { name: "Save answers" });
 
   test("a saved change is announced once, kept on reload and focus moves to the result", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
-    await page.goto(`/business/${id}/profile?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${id}/profile?locale=en`, { timeout: 90_000 });
     await ready(page);
     await openAllDisclosures(page);
     const sent = puts(page);
@@ -384,9 +370,8 @@ test.describe("profile", () => {
   });
 
   test("nothing changed and cleared answers send nothing and never say Saved", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
-    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 90_000 });
     await ready(page);
     await openAllDisclosures(page);
     const sent = puts(page);
@@ -410,9 +395,8 @@ test.describe("profile", () => {
   });
 
   test("a select with a stored answer cannot be cleared, one without can", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
-    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 90_000 });
     await ready(page);
     await openAllDisclosures(page);
     await expect(page.getByLabel(label("gst_scheme"), { exact: true }).locator("option", { hasText: "Not answered" })).toHaveCount(0);
@@ -421,9 +405,8 @@ test.describe("profile", () => {
   });
 
   test("reminder days and the future date", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
-    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 90_000 });
     await ready(page);
     await openAllDisclosures(page);
     const sent = puts(page);
@@ -447,9 +430,8 @@ test.describe("profile", () => {
   });
 
   test("an identifier is removed only after the owner confirms", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
-    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 90_000 });
     await ready(page);
     await openAllDisclosures(page);
     const sent = puts(page);
@@ -470,9 +452,8 @@ test.describe("profile", () => {
   });
 
   test("the Company section appears with the legal form, turnover goes out in pence and every field has a control", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "1280");
-    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 90_000 });
     await ready(page);
     await openAllDisclosures(page);
     await expect(page.getByLabel(label("retail_turnover_pence"), { exact: true })).toHaveCount(0);
@@ -499,9 +480,8 @@ test.describe("profile", () => {
   });
 
   test("in Spanish the takings methods are not English", async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const { page, close } = await openOwner(browser, world, "390");
-    await page.goto(`/business/${world.ids.A}/profile?locale=es`, { timeout: 180_000 });
+    await page.goto(`/business/${world.ids.A}/profile?locale=es`, { timeout: 90_000 });
     await ready(page);
     await openAllDisclosures(page);
     for (const text of ["Transferencia bancaria", "Datáfono", "Efectivo", "Pagos por internet"]) await expect(page.getByRole("checkbox", { name: text })).toBeVisible();

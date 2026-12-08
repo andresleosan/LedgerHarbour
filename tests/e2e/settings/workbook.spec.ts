@@ -48,7 +48,6 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 test("owner uploads the accountant template, sees what to tell the accountant and manages the chart of accounts", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(420_000);
   const suffix = Date.now().toString();
   await signIn(page, `workbook-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Workbook Books ${suffix}`);

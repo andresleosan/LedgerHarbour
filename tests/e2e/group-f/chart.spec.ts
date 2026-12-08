@@ -20,7 +20,6 @@ async function readChart(page: Page, businessId: string): Promise<Chart> {
 }
 
 test("owner connects, disconnects, renames and adds book categories; only the saving control is busy", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(420_000);
   const suffix = Date.now().toString();
   await signIn(page, `chart-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Chart Books ${suffix}`);
@@ -118,7 +117,6 @@ test("owner connects, disconnects, renames and adds book categories; only the sa
 });
 
 test("a business without a workbook shows the empty state with a link to the workbook page", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(240_000);
   const suffix = Date.now().toString();
   await signIn(page, `chart-empty-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Chart Empty ${suffix}`);

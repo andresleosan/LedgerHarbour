@@ -6,7 +6,6 @@ test.describe.configure({ mode: "serial" });
 
 for (const viewport of VIEWPORTS) {
   test(`inbox: a new business has an inbox with no document questions, a stop card and a working menu entry, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(240_000);
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
     const page = await context.newPage();
     await signIn(page, `inbox-${viewport.width}-${Date.now()}@example.com`);

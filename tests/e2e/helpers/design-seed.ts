@@ -8,7 +8,7 @@ import type { Browser, Page } from "@playwright/test";
 import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
 import { signIn } from "./session";
 
-export const NAV_TIMEOUT = 180_000;
+export const NAV_TIMEOUT = 90_000;
 export const L = "locale=en";
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 

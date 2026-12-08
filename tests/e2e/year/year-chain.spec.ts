@@ -7,10 +7,12 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
+import { hydrated } from "../helpers/ui-gates";
+import { ceiling } from "../helpers/ceilings";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the pages and routes on first use.
-const firstCompile = { timeout: 180_000 };
+const firstCompile = { timeout: 90_000 };
 
 
 async function api<T>(page: Page, url: string, method: string, data: unknown): Promise<T> {
@@ -50,7 +52,7 @@ async function addUnpaidInvoice(page: Page, businessId: string) {
 }
 
 test("uncoded statement lines block the workbook until they are coded in the tray; the closing notes download", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(ceiling.s150);
   const suffix = Date.now().toString();
   const year = new Date().getFullYear();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -95,7 +97,7 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   await expect(trayRows).toHaveCount(3, firstCompile);
   for (const [narrative, code, left] of [["Coffee Co", "Premises", 2], ["Bank fee", "Premises", 1], ["Customer payment", "Sales", 0]] as const) {
     const row = trayRows.filter({ hasText: narrative });
-    await row.getByLabel("Category", { exact: true }).selectOption({ label: code });
+    await (await hydrated(row.getByLabel("Category", { exact: true }))).selectOption({ label: code });
     await row.getByRole("button", { name: /^Save/ }).click();
     await expect(trayRows).toHaveCount(left, firstCompile);
   }

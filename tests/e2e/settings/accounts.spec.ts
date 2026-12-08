@@ -37,7 +37,6 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 test("owner sets up the financial year and the money accounts that fill the accountant's workbook", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(480_000);
   const suffix = Date.now().toString();
   const year = new Date().getFullYear();
   await signIn(page, `accounts-${suffix}@example.com`);

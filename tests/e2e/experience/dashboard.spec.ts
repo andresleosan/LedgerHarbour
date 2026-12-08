@@ -5,7 +5,6 @@ test.describe.configure({ mode: "serial" });
 
 for (const viewport of VIEWPORTS) {
   test(`dashboard: bank balance, profit, next deadlines and a set-aside estimate with its assumptions, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(300_000);
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
     const page = await context.newPage();
     await signIn(page, `dashboard-${viewport.width}-${Date.now()}@example.com`);

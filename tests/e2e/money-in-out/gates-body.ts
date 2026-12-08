@@ -3,6 +3,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { seed, type Actor, type Ids } from "../helpers/design-seed";
 import { runUiGates } from "../helpers/ui-gates";
+import { ceiling } from "../helpers/ceilings";
 
 export interface GateViewport { name: string; width: number; height: number; mobile: boolean; userAgent?: string }
 
@@ -50,7 +51,7 @@ export function registerMoneyGates(viewport: GateViewport) {
   let ids: Ids;
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(900_000);
+    test.setTimeout(ceiling.s360);
     ids = await seed(browser, states, `c${viewport.width}${Date.now().toString(36).slice(-4)}`);
   });
 
@@ -69,9 +70,8 @@ export function registerMoneyGates(viewport: GateViewport) {
     for (const which of ["populated", "empty"] as const) {
       if (which === "empty" && spec.populatedOnly) continue;
       test(`${spec.key}, ${which}: gates in English`, async ({ browserWithDiagnostics: browser }) => {
-        test.setTimeout(300_000);
         const { context, page } = await open(browser);
-        await page.goto(url(which === "populated" ? ids.A : ids.empty, spec.path(ids), "en"), { timeout: 180_000 });
+        await page.goto(url(which === "populated" ? ids.A : ids.empty, spec.path(ids), "en"), { timeout: 90_000 });
         await expect(page.locator("h1")).toHaveCount(1, firstCompile);
         await expect(page.locator("h1")).toContainText(spec.en, firstCompile);
         await page.waitForLoadState("networkidle").catch(() => undefined);
@@ -87,9 +87,8 @@ export function registerMoneyGates(viewport: GateViewport) {
   if (viewport.width === 390) {
     for (const spec of PAGES) {
       test(`${spec.key}, populated: gates in Spanish`, async ({ browserWithDiagnostics: browser }) => {
-        test.setTimeout(300_000);
         const { context, page } = await open(browser);
-        await page.goto(url(ids.A, spec.path(ids), "es"), { timeout: 180_000 });
+        await page.goto(url(ids.A, spec.path(ids), "es"), { timeout: 90_000 });
         await expect(page.locator("h1")).toContainText(spec.es, firstCompile);
         await page.waitForLoadState("networkidle").catch(() => undefined);
         await runUiGates(page, width, { locale: "es", wholePage: true });
@@ -100,7 +99,6 @@ export function registerMoneyGates(viewport: GateViewport) {
 
   // States that change the page: forms open, an item failed, a step in progress. English, populated business.
   const stateGate = (name: string, run: (page: Page, allowConsoleError: (pattern: RegExp) => void) => Promise<void>) => test(`state: ${name}`, async ({ browserWithDiagnostics: browser, diagnostics }) => {
-    test.setTimeout(300_000);
     const { context, page } = await open(browser);
     await run(page, (pattern) => diagnostics.allowConsoleError(pattern));
     await page.waitForTimeout(300);
@@ -108,7 +106,7 @@ export function registerMoneyGates(viewport: GateViewport) {
     await context.close();
   });
   const go = async (page: Page, path: string) => {
-    await page.goto(url(ids.A, path, "en"), { timeout: 180_000 });
+    await page.goto(url(ids.A, path, "en"), { timeout: 90_000 });
     await expect(page.locator("h1")).toHaveCount(1, firstCompile);
   };
 
@@ -140,7 +138,7 @@ export function registerMoneyGates(viewport: GateViewport) {
     allowConsoleError(/status of 400/);
     const pdf = { name: "gate-ok.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n% gate-ok\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n") };
     await page.locator('input[type="file"][multiple]').setInputFiles([pdf, { name: "gate-empty.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(0) }]);
-    await expect(page.getByRole("listitem").filter({ hasText: "gate-ok.pdf" }).getByRole("status")).toContainText("Ready for review", { timeout: 180_000 });
+    await expect(page.getByRole("listitem").filter({ hasText: "gate-ok.pdf" }).getByRole("status")).toContainText("Ready for review", { timeout: 90_000 });
     await expect(page.getByRole("listitem").filter({ hasText: "gate-empty.pdf" }).getByRole("alert")).toBeVisible({ timeout: 60_000 });
   });
   stateGate("invoice review, the payment step open", async (page) => {

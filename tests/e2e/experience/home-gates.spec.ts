@@ -6,7 +6,6 @@ import { homePages, openAllDisclosures, openOwner, seedHome, VIEWPORT, type Home
 
 let world: HomeWorld;
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(1_800_000);
   world = await seedHome(browser, "home");
 });
 
@@ -16,7 +15,7 @@ const RATIO = /\b\d+\/\d+\b/;
 const ERROR_CODE = /\b[A-Z]{3,}(_[A-Z]+)+\b/;
 
 async function settle(page: Page) {
-  await expect(page.locator("#main h1")).toHaveCount(1, { timeout: 120_000 });
+  await expect(page.locator("#main h1")).toHaveCount(1, { timeout: 90_000 });
   await expect(page.locator("#main .lh-loading")).toHaveCount(0, { timeout: 60_000 });
   const more = page.getByRole("button", { name: /Show \d+ more question|Mostrar \d+ pregunta/ });
   if (await more.count()) await more.first().click();
@@ -30,13 +29,12 @@ const RUNS: Array<{ width: keyof typeof VIEWPORT; locale: "en" | "es" }> = [
 for (const run of RUNS) {
   for (const which of ["populated", "fresh"] as const) {
     test(`home pages pass the UI gates: ${which} business, ${run.width} px, ${run.locale}`, async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(900_000);
       const { page, close } = await openOwner(browser, world, run.width);
       const id = which === "populated" ? world.ids.A : world.ids.empty;
       const failures: string[] = [];
       for (const entry of homePages(id)) {
         try {
-        await page.goto(`${entry.path}?locale=${run.locale}`, { timeout: 180_000 });
+        await page.goto(`${entry.path}?locale=${run.locale}`, { timeout: 90_000 });
         await settle(page);
         const report = await runUiGates(page, VIEWPORT[run.width].width, { locale: run.locale, wholePage: true });
         const text = await page.locator("#main").innerText();

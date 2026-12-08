@@ -6,6 +6,7 @@ import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
+import { ceiling } from "../helpers/ceilings";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the template route, its reader and the review page on first use.
@@ -57,7 +58,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 test("owner categorises invoices from the chart of accounts, gets the supplier's last category and splits an invoice", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(480_000);
+  test.setTimeout(ceiling.s150);
   const suffix = Date.now().toString();
   await signIn(page, `coding-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Coding Books ${suffix}`);

@@ -7,7 +7,6 @@ test.describe.configure({ mode: "serial" });
 
 for (const viewport of VIEWPORTS) {
   test(`members: the owner invites an accountant, who accepts and can read but not approve, and the activity shows it, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(420_000);
     const stamp = `${viewport.width}-${Date.now()}`;
     const ownerContext = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
     const owner = await ownerContext.newPage();

@@ -14,7 +14,7 @@ import { expectToast } from "../helpers/ui-gates";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles pages and routes on first use.
-const firstCompile = { timeout: 120_000 };
+const firstCompile = { timeout: 90_000 };
 const YEAR = 2026;
 
 interface Viewport { name: string; width: number; height: number; mobile: boolean; userAgent?: string }
@@ -80,7 +80,6 @@ for (const viewport of VIEWPORTS) {
     let world: World;
 
     test.beforeAll(async ({ browser }) => {
-      test.setTimeout(1_800_000);
       const suffix = `${width}${Date.now().toString(36).slice(-5)}`;
       const context = await browser.newContext();
       const owner = await context.newPage();
@@ -113,9 +112,8 @@ for (const viewport of VIEWPORTS) {
     const movementsUrl = (id: string) => `/business/${id}/movements?locale=en`;
 
     test("movements: add money in, add a transfer", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
-      await page.goto(movementsUrl(world.main.id), { timeout: 180_000 });
+      await page.goto(movementsUrl(world.main.id), { timeout: 90_000 });
       const add = page.getByRole("region", { name: "Add movement" });
       const list = page.getByRole("region", { name: "Movements this year" });
       const row = (text: string) => list.getByRole("listitem").filter({ hasText: text });
@@ -148,9 +146,8 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("movements: edit keeps the keyboard in the form and returns it to the row", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
-      await page.goto(movementsUrl(world.main.id), { timeout: 180_000 });
+      await page.goto(movementsUrl(world.main.id), { timeout: 90_000 });
       await post(page, world.main, world.main.bank, "Edit me F", "50.00");
       await page.reload();
       const list = page.getByRole("region", { name: "Movements this year" });
@@ -170,9 +167,8 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("movements: delete asks first", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
-      await page.goto(movementsUrl(world.main.id), { timeout: 180_000 });
+      await page.goto(movementsUrl(world.main.id), { timeout: 90_000 });
       await post(page, world.main, world.main.bank, "Delete me F", "9.00");
       await page.reload();
       const list = page.getByRole("region", { name: "Movements this year" });
@@ -191,9 +187,8 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("movements: Show account filters, Show more adds rows", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
-      await page.goto(movementsUrl(world.big.id), { timeout: 180_000 });
+      await page.goto(movementsUrl(world.big.id), { timeout: 90_000 });
       const list = page.getByRole("region", { name: "Movements this year" });
       await expect(list.getByRole("listitem")).toHaveCount(50, firstCompile);
       await list.getByRole("button", { name: "Show more" }).click();
@@ -206,9 +201,8 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("movements: Open invoice and Give it a category lead to the right page", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
-      await page.goto(movementsUrl(world.main.id), { timeout: 180_000 });
+      await page.goto(movementsUrl(world.main.id), { timeout: 90_000 });
       const list = page.getByRole("region", { name: "Movements this year" });
       await list.getByRole("link", { name: /^Open invoice/ }).first().click({ timeout: 90_000 });
       await expect(page).toHaveURL(new RegExp(`/business/${world.main.id}/invoices/${world.invoiceId}`), firstCompile);
@@ -219,9 +213,8 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("movements: a business with no set-up is not ready; a failing load can be retried", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
-      await page.goto(movementsUrl(world.empty.id), { timeout: 180_000 });
+      await page.goto(movementsUrl(world.empty.id), { timeout: 90_000 });
       await expect(page.getByRole("heading", { name: "Not ready yet" })).toBeVisible(firstCompile);
       await expect(page.getByRole("link", { name: "Money accounts and year" })).toBeVisible();
       await expect(page.getByRole("link", { name: "Import bank statement" })).toHaveCount(0);
@@ -238,9 +231,8 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("import: preview, change a column, import, and the tray", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(600_000);
       const { context, page } = await open(browser);
-      await page.goto(`/business/${world.ready.id}/movements/import?locale=en`, { timeout: 180_000 });
+      await page.goto(`/business/${world.ready.id}/movements/import?locale=en`, { timeout: 90_000 });
       const step1 = page.getByRole("region", { name: "1. Account and file" });
       const step2 = page.getByRole("region", { name: "2. Check what we understood" });
       const tray = page.getByRole("region", { name: "3. Give each line a category" });
@@ -275,9 +267,8 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("import: save one line, save all suggested, delete asks first", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(600_000);
       const { context, page } = await open(browser);
-      await page.goto(`/business/${world.ready.id}/movements/import?locale=en`, { timeout: 180_000 });
+      await page.goto(`/business/${world.ready.id}/movements/import?locale=en`, { timeout: 90_000 });
       const tray = page.getByRole("region", { name: "3. Give each line a category" });
       const rows = tray.getByRole("listitem");
       await expect(rows).toHaveCount(4, firstCompile);
@@ -310,10 +301,9 @@ for (const viewport of VIEWPORTS) {
     });
 
     test("import: a file over 1 MB and a malformed file show their error under the file button", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
       diagnostics.allowConsoleError(/Failed to load resource/i, 3);
-      await page.goto(`/business/${world.ready.id}/movements/import?locale=en`, { timeout: 180_000 });
+      await page.goto(`/business/${world.ready.id}/movements/import?locale=en`, { timeout: 90_000 });
       const step1 = page.getByRole("region", { name: "1. Account and file" });
       await expect(step1).toBeVisible(firstCompile);
       await page.locator("#statement-file").setInputFiles({ name: "big.csv", mimeType: "text/csv", buffer: Buffer.alloc(1024 * 1024 + 10, "a") });

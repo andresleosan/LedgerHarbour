@@ -40,7 +40,6 @@ function rows(page: Page, region: string, card: string) {
 }
 
 test("owner sees the year's figures to the penny and downloads the filled workbook, or learns what blocks it", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const suffix = Date.now().toString();
   const year = new Date().getFullYear();
   await page.setViewportSize({ width: 390, height: 844 });

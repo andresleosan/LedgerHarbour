@@ -8,7 +8,6 @@ const PDF = { name: "confirm-invoice.pdf", mimeType: "application/pdf", buffer: 
 
 for (const viewport of VIEWPORTS) {
   test(`confirm: opening an inbox item leads to the invoice, and approving it empties the inbox, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(420_000);
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
     const page = await context.newPage();
     await signIn(page, `confirm-${viewport.width}-${Date.now()}@example.com`);

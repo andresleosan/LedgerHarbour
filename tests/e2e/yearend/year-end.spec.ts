@@ -7,7 +7,7 @@ import { signIn } from "../helpers/session";
 import { expectToast, runUiGates } from "../helpers/ui-gates";
 
 // The dev server compiles the pages and routes on first use.
-const firstCompile = { timeout: 180_000 };
+const firstCompile = { timeout: 90_000 };
 
 async function api<T>(page: Page, url: string, method: string, data?: unknown): Promise<T> {
   const response = await browserApiRequest(page, url, { method, data });
@@ -16,7 +16,6 @@ async function api<T>(page: Page, url: string, method: string, data?: unknown): 
 }
 
 test("the owner answers the stock question, sees the checklist and cannot approve around an open one", async ({ browser, page }) => {
-  test.setTimeout(600_000);
   const suffix = Date.now().toString(36);
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, `yearend-${suffix}@example.com`);
@@ -100,7 +99,6 @@ test("the owner answers the stock question, sees the checklist and cannot approv
 test("changing the year keeps the page in place; an approved year is locked until it is reopened with a reason", async ({ browser, page, diagnostics }) => {
   // The earlier year has no official rates in the app, so the server answers its overview with a 409 on purpose.
   diagnostics.allowConsoleError(/status of 409/, 3);
-  test.setTimeout(600_000);
   const suffix = Date.now().toString(36);
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, `yearend-lock-${suffix}@example.com`);

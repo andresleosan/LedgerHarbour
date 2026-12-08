@@ -21,7 +21,7 @@ const VIEWPORTS = {
 } as const;
 type Viewport = (typeof VIEWPORTS)[keyof typeof VIEWPORTS];
 
-const firstCompile = { timeout: 120_000 };
+const firstCompile = { timeout: 90_000 };
 const localToday = () => new Date().toLocaleDateString("en-CA");
 
 const ids = { A: "", empty: "" };
@@ -116,7 +116,7 @@ interface ReturnsJson { period: { from: string; to: string }; registered: boolea
 async function openGst(page: Page, businessId: string, query = ""): Promise<ReturnsJson> {
   const [response] = await Promise.all([
     page.waitForResponse((candidate) => candidate.request().method() === "GET" && /\/gst\/returns(\?|$)/.test(candidate.url()), firstCompile),
-    page.goto(gstUrl(businessId, query), { timeout: 180_000 }),
+    page.goto(gstUrl(businessId, query), { timeout: 90_000 }),
   ]);
   expect(response.status()).toBe(200);
   return response.json() as Promise<ReturnsJson>;
@@ -127,10 +127,9 @@ async function expectNoOverflow(page: Page, width: number) {
 }
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(1_800_000);
   // The first sign-in compiles the login route on a cold dev server and can take longer than the 15 s of signIn.
   const warm = await browser.newPage();
-  await warm.goto("/login", { timeout: 180_000 });
+  await warm.goto("/login", { timeout: 90_000 });
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try { await signIn(warm, `gst-warm-${attempt}@example.com`); break; } catch (error) { if (attempt === 2) throw error; }
   }
@@ -146,14 +145,13 @@ test.beforeAll(async ({ browser }) => {
   await signIn(viewerPage, email);
   await viewerPage.goto(`${link.pathname}${link.search}`);
   await viewerPage.getByRole("button", { name: "Accept" }).click();
-  await expect(viewerPage.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible({ timeout: 120_000 });
+  await expect(viewerPage.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible({ timeout: 90_000 });
   viewerState = JSON.stringify(await viewerContext.storageState());
   await Promise.all([owner.context.close(), viewerContext.close()]);
 });
 
 for (const [name, viewport] of Object.entries(VIEWPORTS)) {
   test(`gates: the GST page of a registered business and of the empty business at ${name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(600_000);
     const { context, page } = await open(browser, states.owner, viewport);
     await openGst(page, ids.A);
     await expect(page.getByRole("heading", { name: "The eight boxes" })).toBeVisible(firstCompile);
@@ -188,9 +186,8 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
 }
 
 test("Spanish at 390: no overflow, html lang and the h1", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
-  await page.goto(`/business/${ids.A}/gst?locale=es`, { timeout: 180_000 });
+  await page.goto(`/business/${ids.A}/gst?locale=es`, { timeout: 90_000 });
   await expect(page.getByRole("heading", { name: "Las ocho casillas" })).toBeVisible(firstCompile);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Declaración de GST");
   expect(await page.title()).toMatch(/^Declaración de GST/);
@@ -202,7 +199,6 @@ test("Spanish at 390: no overflow, html lang and the h1", async ({ browserWithDi
 });
 
 test("figures: nine explain links, the decision before the boxes, derived boxes, one blocker sentence, the period in the address", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const requests: string[] = [];
   page.on("request", (request) => { if (isReturnsGet(request)) requests.push(request.url()); });
@@ -248,7 +244,7 @@ test("figures: nine explain links, the decision before the boxes, derived boxes,
   // Deep link: the period in the address is the period on screen and in the request.
   const earlier = previousPeriod(current.period);
   requests.length = 0;
-  await page.goto(gstUrl(ids.A, `&from=${earlier.from}&to=${earlier.to}`), { timeout: 180_000 });
+  await page.goto(gstUrl(ids.A, `&from=${earlier.from}&to=${earlier.to}`), { timeout: 90_000 });
   await expect(page.getByText(formatDateRange(earlier.from, earlier.to, "en"))).toBeVisible(firstCompile);
   expect(requests.some((url) => url.includes(`from=${earlier.from}`) && url.includes(`to=${earlier.to}`))).toBe(true);
   await expect(page.getByRole("button", { name: "Next period" })).toBeEnabled();
@@ -263,7 +259,7 @@ test("figures: nine explain links, the decision before the boxes, derived boxes,
   expect(new URL(page.url()).searchParams.get("locale")).toBe("en");
 
   // The links to other pages leave the period behind: checked on the current period opened by its dates, where the seed leaves lines to fix.
-  await page.goto(gstUrl(ids.A, `&from=${current.period.from}&to=${current.period.to}`), { timeout: 180_000 });
+  await page.goto(gstUrl(ids.A, `&from=${current.period.from}&to=${current.period.to}`), { timeout: 90_000 });
   const outward = page.getByRole("link", { name: /Open (the import tray|Bank and cash)/ });
   await expect(outward.first()).toBeVisible(firstCompile);
   for (const href of await outward.evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""))) expect(href).not.toMatch(/from=|to=/);
@@ -271,7 +267,6 @@ test("figures: nine explain links, the decision before the boxes, derived boxes,
 });
 
 test("corrections: the sign comes from the choice, the key is renewed after a save, the end date must be over, a waiting one is marked after a confirmation", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const current = await openGst(page, ids.A);
   const earlier = previousPeriod(current.period);
@@ -357,7 +352,6 @@ test("corrections: the sign comes from the choice, the key is renewed after a sa
 });
 
 test("a refused write does not hide the page", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-  test.setTimeout(600_000);
   diagnostics.allowConsoleError(/Failed to load resource/, 1);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["1280"]);
   const current = await openGst(page, ids.A);
@@ -378,7 +372,6 @@ test("a refused write does not hide the page", async ({ browserWithDiagnostics: 
 });
 
 test("a viewer sees the figures, the read-only notice and no way to write", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
   const { context, page } = await open(browser, viewerState, VIEWPORTS["390"]);
   const writes: string[] = [];
   page.on("request", (request) => { if (request.method() !== "GET") writes.push(`${request.method()} ${request.url()}`); });

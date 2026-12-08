@@ -75,7 +75,6 @@ test("an owner opens the reports, switches report and language, and the page doe
 });
 
 test("a figure lists the entries behind it, with the document link, and a wrong date range asks for no report", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(300_000);
   const suffix = `${Date.now()}`;
   const year = new Date().getFullYear();
   await signIn(page, `reports-data-${suffix}@example.com`);

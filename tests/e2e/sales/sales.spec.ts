@@ -8,7 +8,6 @@ const firstCompile = { timeout: 90_000 };
 
 // Written to be run by the controller at the gate; the sales pages were not loaded in a browser while the task was built.
 test("owner issues an invoice through the API and finds it on the sales pages", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(300_000);
   const suffix = Date.now().toString();
   await signIn(page, `sales-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Sales Books ${suffix}`);

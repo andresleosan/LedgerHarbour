@@ -14,9 +14,9 @@ async function warmUp(browser: Browser, suffix: string): Promise<void> {
   const page = await context.newPage();
   await signIn(page, `warm-${suffix}@example.com`);
   for (const path of ["movements", "upload"]) {
-    await page.goto(`/business/warm/${path}?locale=en`, { timeout: 900_000 }).catch(() => undefined);
+    await page.goto(`/business/warm/${path}?locale=en`, { timeout: 90_000 }).catch(() => undefined);
   }
-  await page.goto("/onboarding/create-business", { timeout: 900_000 }).catch(() => undefined);
+  await page.goto("/onboarding/create-business", { timeout: 90_000 }).catch(() => undefined);
   await context.close();
 }
 

@@ -5,7 +5,8 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
-import { expectToast } from "../helpers/ui-gates";
+import { expectToast, hydrated } from "../helpers/ui-gates";
+import { ceiling } from "../helpers/ceilings";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the movements page and the money routes on first use.
@@ -62,7 +63,7 @@ async function addMovement(form: Locator, kind: string, values: { account?: stri
 }
 
 test("owner records income, drawings, bank charges and transfers without an invoice from the phone", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(ceiling.s150);
   const suffix = Date.now().toString();
   const year = new Date().getFullYear();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -72,7 +73,7 @@ test("owner records income, drawings, bank charges and transfers without an invo
 
   await page.goto(`/business/${businessId}/invoices?locale=en`);
   // On a phone Movements is in the More sheet.
-  await page.getByRole("button", { name: "More" }).click();
+  await (await hydrated(page.getByRole("button", { name: "More" }))).click();
   await page.locator('[data-nav-key="movements"]:visible').first().click();
   await expect(page).toHaveURL(`/business/${businessId}/movements?locale=en`, firstCompile);
   await expect(page.getByRole("heading", { level: 1, name: "Movements" })).toBeVisible();

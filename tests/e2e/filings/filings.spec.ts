@@ -28,7 +28,6 @@ async function showRow(page: Page, testId: string, name: RegExp) {
 }
 
 test("prepares a sheet, keeps it from being approved while it is not ready, and records distributions with the voucher notice, in English and Spanish", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-  test.setTimeout(240_000);
   const year = new Date().getFullYear();
   const suffix = Date.now().toString(36);
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });

@@ -6,13 +6,12 @@ import { expectToast } from "../helpers/ui-gates";
 import { seedF, type FSeed } from "./seed";
 
 test.describe.configure({ mode: "serial" });
-const firstCompile = { timeout: 120_000 };
+const firstCompile = { timeout: 90_000 };
 
 let seed: FSeed;
 const url = (path: string) => `/business/${seed.businessId}${path}?locale=en`;
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(600_000);
   seed = await seedF(browser, `p${Date.now().toString(36).slice(-5)}`);
 });
 
@@ -29,10 +28,9 @@ function watchWrites(page: Page) {
 }
 
 test("the owner copies the invitation link and withdraws a waiting invitation after a confirmation", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(300_000);
   const owner = await open(browser, "owner", { permissions: ["clipboard-read", "clipboard-write"] });
   const page = owner.page;
-  await page.goto(url("/settings/members"), { timeout: 180_000 });
+  await page.goto(url("/settings/members"), { timeout: 90_000 });
   await expect(page.getByRole("heading", { name: "Invite someone" })).toBeVisible(firstCompile);
   await page.getByLabel("Their email address").fill(`f-copy-${Date.now()}@example.com`);
   await page.getByRole("button", { name: "Send the invitation" }).click();
@@ -62,16 +60,15 @@ test("the owner copies the invitation link and withdraws a waiting invitation af
 });
 
 test("the archive link is the owner's: on Members and on Danger zone, and not the manager's", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(300_000);
   const owner = await open(browser, "owner");
   for (const path of ["/settings/members", "/settings/danger-zone"]) {
-    await owner.page.goto(url(path), { timeout: 180_000 });
+    await owner.page.goto(url(path), { timeout: 90_000 });
     await expect(owner.page.locator('#main a[href$="/archive"]'), path).toHaveCount(1, firstCompile);
   }
   await owner.context.close();
   const manager = await open(browser, "manager");
   for (const path of ["/settings/members", "/settings/danger-zone"]) {
-    await manager.page.goto(url(path), { timeout: 180_000 });
+    await manager.page.goto(url(path), { timeout: 90_000 });
     await expect(manager.page.locator("#main h1")).toBeVisible(firstCompile);
     await expect(manager.page.locator('#main a[href$="/archive"]'), path).toHaveCount(0);
   }
@@ -79,10 +76,9 @@ test("the archive link is the owner's: on Members and on Danger zone, and not th
 });
 
 test("a manager sees the bookkeepers' addresses and no one else's, with only Remove access to use", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(300_000);
   const manager = await open(browser, "manager");
   const page = manager.page;
-  await page.goto(url("/settings/members"), { timeout: 180_000 });
+  await page.goto(url("/settings/members"), { timeout: 90_000 });
   await expect(listed(page).filter({ hasText: seed.emails.bookkeeper })).toBeVisible(firstCompile);
   await expect(page.locator("#main")).not.toContainText(seed.emails.owner);
   await expect(page.locator("#main")).not.toContainText(seed.emails.accountant);
@@ -93,10 +89,9 @@ test("a manager sees the bookkeepers' addresses and no one else's, with only Rem
 });
 
 test("Members shows how many people wait, and Join requests approves once and rejects after a confirmation", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(300_000);
   const owner = await open(browser, "owner");
   const page = owner.page;
-  await page.goto(url("/settings/members"), { timeout: 180_000 });
+  await page.goto(url("/settings/members"), { timeout: 90_000 });
   // The sidebar has a link of the same name: this is the row on the page.
   const row = page.locator("#main").getByRole("link", { name: /Join requests/ });
   await expect(row).toContainText("1 waiting", firstCompile);
@@ -118,7 +113,7 @@ test("Members shows how many people wait, and Join requests approves once and re
   // The applicant asks again; a double click on Approve sends one request.
   const applicant = await open(browser, "applicant");
   // The session cookie is Secure: the helper sends it to the http test server, which a bare page.request does not.
-  await applicant.page.goto("/onboarding?locale=en", { timeout: 180_000 });
+  await applicant.page.goto("/onboarding?locale=en", { timeout: 90_000 });
   const asked = await browserApiRequest(applicant.page, `/api/businesses/${seed.businessId}/join-requests`, { method: "POST", data: { requestedRole: "administrator" } });
   expect(asked.status, asked.body).toBe(201);
   await applicant.context.close();
@@ -134,10 +129,9 @@ test("Members shows how many people wait, and Join requests approves once and re
 });
 
 test("each way to remove access asks first: Cancel sends nothing, Confirm removes the row", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(480_000);
   const owner = await open(browser, "owner");
   const page = owner.page;
-  await page.goto(url("/settings/members"), { timeout: 180_000 });
+  await page.goto(url("/settings/members"), { timeout: 90_000 });
   const writes = watchWrites(page);
 
   // Make a bookkeeper a manager.

@@ -21,8 +21,6 @@ async function uploadThroughApi(page: Page, businessId: string, file: ReturnType
 const row = (page: Page, name: string) => page.locator("article").filter({ hasText: name });
 
 test("lists uploaded documents with their status and actions on desktop, mobile and in Spanish", async ({ browserWithDiagnostics: browser }) => {
-  // First use compiles the page, upload, OCR and list routes in the dev server.
-  test.setTimeout(240_000);
   const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const owner = await ownerContext.newPage();
   await signIn(owner, "documents-list-owner@example.com");

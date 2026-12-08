@@ -6,10 +6,11 @@ import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
+import { ceiling } from "../helpers/ceilings";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the routes and pages on first use.
-const firstCompile = { timeout: 180_000 };
+const firstCompile = { timeout: 90_000 };
 
 type Movement = { sourceInvoiceId: string | null; moneyAccountId: string; movementDate: string; narrative: string; headingId: string | null; amount: string };
 
@@ -77,7 +78,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 }
 
 test("owner says how each approved invoice was paid and its movement follows every change", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(ceiling.s150);
   const suffix = Date.now().toString();
   await signIn(page, `payment-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Payment Books ${suffix}`);

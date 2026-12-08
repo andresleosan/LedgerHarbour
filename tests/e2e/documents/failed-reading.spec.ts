@@ -28,7 +28,6 @@ const overflow = (page: Page) => page.evaluate(() => document.documentElement.sc
 const relayedPaths = /^\/api\/(businesses\/[^/]+\/documents|documents\/[^/]+\/(process|manual-invoice))$/;
 
 test("reads a document again after its first reading failed", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(240_000);
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page, "failed-reading-once@example.com");
   const businessId = await createApprovedBusiness(browser, page, "E2E Failed Reading Once Harbour");
@@ -53,7 +52,6 @@ test("reads a document again after its first reading failed", async ({ page, bro
 });
 
 test("runs out of reading attempts, accepts the same file again and fills it in by hand", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(300_000);
   await page.setViewportSize({ width: 1280, height: 800 });
   await signIn(page, "failed-reading-always@example.com");
   const businessId = await createApprovedBusiness(browser, page, "E2E Failed Reading Always Harbour");

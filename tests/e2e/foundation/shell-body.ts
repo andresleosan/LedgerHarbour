@@ -4,6 +4,7 @@ import { expect, test } from "../fixtures";
 import { seedShell, type ShellSeed } from "../helpers/design-seed";
 import { collectGates, expectToast, hydrated, runUiGates } from "../helpers/ui-gates";
 import { EXPECTED_NAV, EXPECTED_TAB_KEYS } from "./expected-nav";
+import { ceiling } from "../helpers/ceilings";
 
 export interface GateViewport { name: string; width: number; height: number; mobile: boolean; userAgent?: string }
 
@@ -31,7 +32,6 @@ export function registerShellGate(viewport: GateViewport) {
 
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(400_000);
     seed = await seedShell(browser, `${viewport.width}${Date.now().toString(36).slice(-4)}`);
   });
 
@@ -56,7 +56,7 @@ export function registerShellGate(viewport: GateViewport) {
           ["portfolio", `/portfolio?locale=${locale}`], ["ui-kit", `/ui-kit?locale=${locale}`],
         ];
         for (const [name, path] of pages) {
-          await owner.page.goto(path, { timeout: 180_000 });
+          await owner.page.goto(path, { timeout: 90_000 });
           await expect(owner.page.locator("#main"), name).toHaveCount(1, firstCompile);
           const chrome = [".shell-header", mobile ? ".shell-tabbar" : ".shell-aside", ".settings-nav"];
           for (const scope of chrome) {
@@ -72,7 +72,7 @@ export function registerShellGate(viewport: GateViewport) {
         }
         await owner.context.close();
         const admin = await open(browser, "admin");
-        await admin.page.goto(`/admin?locale=${locale}`, { timeout: 180_000 });
+        await admin.page.goto(`/admin?locale=${locale}`, { timeout: 90_000 });
         await expect(admin.page.locator("#main")).toHaveCount(1, firstCompile);
         await runUiGates(admin.page, width, { locale, scope: ".platform-header" });
         await admin.context.close();
@@ -81,7 +81,7 @@ export function registerShellGate(viewport: GateViewport) {
       if (mobile) {
         test("the bar has five tabs, each label on one line", async ({ browserWithDiagnostics: browser }) => {
           const { context, page } = await open(browser);
-          await page.goto(biz("", locale), { timeout: 180_000 });
+          await page.goto(biz("", locale), { timeout: 90_000 });
           const tabs = page.locator(".shell-tabbar .shell-tab");
           await expect(tabs).toHaveCount(5, firstCompile);
           for (let index = 0; index < 5; index += 1) {
@@ -101,7 +101,7 @@ export function registerShellGate(viewport: GateViewport) {
       for (const item of destinations) {
         test(`reaches ${item.key} from the ${mobile ? "bar and the More sheet" : "sidebar"}`, async ({ browserWithDiagnostics: browser }) => {
           const { context, page } = await open(browser);
-          await page.goto(biz(item.key === "home" ? "/movements" : "", locale), { timeout: 180_000 });
+          await page.goto(biz(item.key === "home" ? "/movements" : "", locale), { timeout: 90_000 });
           if (mobile) {
             if (!tabKeys.has(item.key)) {
               await (await hydrated(page.getByRole("button", { name: es ? "Más" : "More" }))).click();
@@ -120,8 +120,9 @@ export function registerShellGate(viewport: GateViewport) {
       }
 
       test("the seven settings tabs are all reached", async ({ browserWithDiagnostics: browser }) => {
+        test.setTimeout(ceiling.s120);
         const { context, page } = await open(browser);
-        await page.goto(biz("/settings/members", locale), { timeout: 180_000 });
+        await page.goto(biz("/settings/members", locale), { timeout: 90_000 });
         const nav = page.locator(".settings-nav");
         await expect(nav.getByRole("link")).toHaveCount(7, firstCompile);
         for (const path of ["accounts", "workbook", "categories", "chart", "currencies", "danger-zone", "members"]) {
@@ -137,10 +138,10 @@ export function registerShellGate(viewport: GateViewport) {
       if (mobile) {
         test("the More sheet opens from the tab and from the business name, traps focus, closes on Escape, switches business and signs out", async ({ browserWithDiagnostics: browser }) => {
           const { context, page } = await open(browser);
-          await page.goto(biz("", locale), { timeout: 180_000 });
+          await page.goto(biz("", locale), { timeout: 90_000 });
           const more = page.getByRole("button", { name: es ? "Más" : "More" });
           for (const trigger of [more, page.locator(".shell-business-button")]) {
-            await trigger.click();
+            await (await hydrated(trigger)).click();
             const dialog = page.getByRole("dialog");
             await expect(dialog).toBeVisible();
             expect(await page.evaluate(() => Boolean(document.activeElement?.closest("dialog")))).toBe(true);
@@ -160,7 +161,7 @@ export function registerShellGate(viewport: GateViewport) {
 
         test("content clears the bar at the end of the page", async ({ browserWithDiagnostics: browser }) => {
           const { context, page } = await open(browser);
-          await page.goto(biz("/movements", locale), { timeout: 180_000 });
+          await page.goto(biz("/movements", locale), { timeout: 90_000 });
           await expect(page.locator("#main h1").first()).toBeVisible(firstCompile);
           await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
           const gap = await page.evaluate(() => {
@@ -174,7 +175,7 @@ export function registerShellGate(viewport: GateViewport) {
       } else {
         test("the sidebar is sticky, scrolls inside itself and keeps the current row visible", async ({ browserWithDiagnostics: browser }) => {
           const { context, page } = await open(browser);
-          await page.goto(biz("/settings/members", locale), { timeout: 180_000 });
+          await page.goto(biz("/settings/members", locale), { timeout: 90_000 });
           const current = page.locator('.shell-sidebar-nav [aria-current="page"]');
           await expect(current).toBeVisible(firstCompile);
           const aside = await page.locator(".shell-aside").boundingBox();
@@ -189,7 +190,7 @@ export function registerShellGate(viewport: GateViewport) {
         const served = await (await request.get(`/login?locale=${locale}`)).text();
         expect(served).toContain(`<html lang="${locale}"`);
         const { context, page } = await open(browser);
-        await page.goto(`/portfolio?locale=${locale}`, { timeout: 180_000 });
+        await page.goto(`/portfolio?locale=${locale}`, { timeout: 90_000 });
         await expect(page.locator("html")).toHaveAttribute("lang", locale);
         const other = es ? "en" : "es";
         if (mobile) await page.getByRole("button", { name: es ? "Más" : "More" }).click();
@@ -204,7 +205,7 @@ export function registerShellGate(viewport: GateViewport) {
   test.describe(`${viewport.name} primitives on /ui-kit`, () => {
     async function kit(browser: Browser) {
       const session = await open(browser);
-      await session.page.goto("/ui-kit?locale=en", { timeout: 180_000 });
+      await session.page.goto("/ui-kit?locale=en", { timeout: 90_000 });
       await expect(session.page.locator("h1")).toHaveText("UI kit", firstCompile);
       return session;
     }

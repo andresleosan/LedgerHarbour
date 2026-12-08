@@ -6,7 +6,6 @@ test.describe.configure({ mode: "serial" });
 
 
 test("adds an employee, calculates a pay run and puts it in the books, in English and Spanish", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(240_000);
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const owner = await context.newPage();
   await signIn(owner, "payroll-owner@example.com");

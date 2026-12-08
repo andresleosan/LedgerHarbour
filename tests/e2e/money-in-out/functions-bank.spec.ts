@@ -40,7 +40,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     let ownerState = "";
 
     test.beforeAll(async ({ browser }) => {
-      test.setTimeout(600_000);
       const suffix = `${viewport.width}${Date.now().toString(36)}`;
       const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
       const page = await context.newPage();
@@ -82,11 +81,11 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       page.on("requestfinished", (request) => pending.delete(request.url()));
       page.on("requestfailed", (request) => pending.delete(request.url()));
       // The first load compiles the page and a dozen routes: say which request is missing instead of timing out on skeletons.
-      const accounts = page.waitForResponse((response) => response.url().includes("/money-accounts") && response.request().method() === "GET", { timeout: 240_000 });
-      await page.goto(`/business/${businessId}/bank?locale=en${hash}`, { timeout: 180_000 });
+      const accounts = page.waitForResponse((response) => response.url().includes("/money-accounts") && response.request().method() === "GET", { timeout: 90_000 });
+      await page.goto(`/business/${businessId}/bank?locale=en${hash}`, { timeout: 90_000 });
       expect((await accounts).status()).toBe(200);
       await expect(page.getByRole("heading", { level: 1, name: "Bank and cash" })).toBeVisible(firstCompile);
-      await expect(page.locator(".lh-skeleton"), `requests still waiting: ${[...pending].join(", ")}`).toHaveCount(0, { timeout: 240_000 });
+      await expect(page.locator(".lh-skeleton"), `requests still waiting: ${[...pending].join(", ")}`).toHaveCount(0, { timeout: 90_000 });
       return { context, page };
     }
 
@@ -99,7 +98,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     }
 
     test("statements: each period says in words whether it matches, Mark as checked waits for a match and then works", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
       await expect(page.getByRole("link", { name: "Import a bank statement" }).first()).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
       await expect(page.getByRole("listitem").filter({ hasText: /1 Jan .* to 31 Jan/ }).filter({ hasText: "Your records match this bank statement." })).toHaveCount(1);
@@ -118,7 +116,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     });
 
     test("statements: a period without balances takes a signed balance, Overdrawn shows as a negative amount, and a missing balance is flagged on its field", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
       const form = page.getByRole("form", { name: /Enter the balances shown on the statement, 10 Jun .* to 12 Jun/ });
       await expect(form).toBeVisible();
@@ -141,7 +138,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     });
 
     test("dates with no statement: 'This account was not used then' covers the gap", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
       const gaps = page.getByRole("region", { name: "Dates with no statement" });
       const cover = gaps.getByRole("button", { name: /This account was not used then.*1 Apr .* to 30 Apr/ });
@@ -157,7 +153,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     });
 
     test("cash count: an empty amount flags its field and takes focus, a valid count shows the three sentences", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
       const cash = await disclose(page, "cash");
       await cash.getByRole("button", { name: "Compare with my records" }).click();
@@ -172,7 +167,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     });
 
     test("loan repayment: no statement line ID, a picker of the real payments, parts prefilled, mismatch refused on the interest field, then recorded", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(400_000);
       const { context, page } = await open(browser);
       const loans = await disclose(page, "loans");
 
@@ -235,7 +229,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     });
 
     test("loan repayment: a payment that already has a category asks before it is changed, and Cancel sends nothing", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
       const loans = await disclose(page, "loans");
       await loans.locator("details", { has: page.getByRole("heading", { name: "Record a loan repayment" }) }).locator("summary").click();
@@ -255,7 +248,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     });
 
     test("the repayment-lines read route answers the owner with a list and a visitor with 401", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
       const url = `/api/businesses/${businessId}/bank/loans/repayment-lines`;
       const lines = await api<Array<{ description: string; amountPence: number; state: string }>>(page, url, "GET");
@@ -269,7 +261,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     });
 
     test("rules: the switch is a 44 px target, turning it off lists the lines the rule filled in", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
       const rules = await disclose(page, "rules");
       await expect(page.locator("details#rules > summary")).toContainText("1 on, 0 off");
@@ -288,7 +279,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     });
 
     test("money you put in or took out: changing a date does not reload, Show does, a wrong range is flagged on To", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser);
       const requests: string[] = [];
       page.on("request", (request) => { if (request.url().includes("/bank/owner-money")) requests.push(request.url()); });
@@ -313,7 +303,6 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     });
 
     test("/bank#loans opens with the Loans disclosure open and the others closed", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await open(browser, "#loans");
       await expect(page.locator("details#loans")).toHaveAttribute("open", "");
       await expect(page.locator("details#cash")).not.toHaveAttribute("open", "");

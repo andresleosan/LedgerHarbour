@@ -19,7 +19,7 @@ const expect = baseExpect.configure({ timeout: 60_000 });
 const expectToast = (page: Page, text: string) => expect(page.locator(".lh-toast-region .lh-toast").filter({ hasText: text }).first()).toBeVisible();
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-const firstCompile = { timeout: 180_000 };
+const firstCompile = { timeout: 90_000 };
 // A real 2 by 2 pixel baseline JPEG, so the browser can decode it (natural width above 0).
 const JPEG = Buffer.from("/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAACAAIDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAABv/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AKgASfv/2Q==", "base64");
 const pdf = (name: string) => Buffer.from(`%PDF-1.7\n% ${name}\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n`);
@@ -59,7 +59,7 @@ async function seedBusiness(browser: DiagnosticBrowser, suffix: string): Promise
   await approve(admin, businessId);
   const base = `/api/businesses/${businessId}`;
   // Any light page of the app gives the API calls below their origin.
-  await owner.goto("/login?locale=en", { timeout: 180_000 });
+  await owner.goto("/login?locale=en", { timeout: 90_000 });
   await api(owner, `${base}/template`, "POST", undefined, { file: { name: "accounts.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate() } });
   await api(owner, `${base}/financial-years`, "POST", { startDate: "2026-04-06", endDate: "2027-04-05" });
   await api(owner, `${base}/money-accounts`, "POST", { name: "Main bank", kind: "bank", sheetName: SYNTHETIC_SHEETS.main });
@@ -100,7 +100,6 @@ function registerInvoiceReview(viewport: GateViewport) {
   let seed: Seed;
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(600_000);
     seed = await seedBusiness(browser, `${width}${Date.now().toString(36).slice(-4)}`);
   });
 
@@ -111,7 +110,7 @@ function registerInvoiceReview(viewport: GateViewport) {
     });
     await hideDevIndicatorEverywhere(context);
     const page = await context.newPage();
-    await page.goto(`/business/${seed.businessId}/invoices/${invoiceId}?locale=en`, { timeout: 180_000 });
+    await page.goto(`/business/${seed.businessId}/invoices/${invoiceId}?locale=en`, { timeout: 90_000 });
     await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
     return { context, page };
   }
@@ -120,7 +119,6 @@ function registerInvoiceReview(viewport: GateViewport) {
 
   test.describe(`${viewport.name} invoice review`, () => {
     test("the title, the badge, the field types and the original document", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await openReview(browser, seed.invoices.preview);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invoice from LedgerHarbour Demo Supplier");
       await expect(page.getByTestId("review-state")).toHaveText("Needs review");
@@ -155,7 +153,6 @@ function registerInvoiceReview(viewport: GateViewport) {
     });
 
     test("a JPEG shows as an image that decoded", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await openReview(browser, seed.invoices.jpeg);
       const image = page.getByRole("img", { name: /^Original document: / });
       await expect(image).toBeVisible();
@@ -165,7 +162,6 @@ function registerInvoiceReview(viewport: GateViewport) {
     });
 
     test("unsaved changes are saved first when approving", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await openReview(browser, seed.invoices.unsaved);
       await page.getByLabel("Supplier", { exact: true }).fill("Unsaved Supplier Ltd");
       await expect(page.getByText("Your changes are saved first when you approve.")).toBeVisible();
@@ -180,7 +176,6 @@ function registerInvoiceReview(viewport: GateViewport) {
     });
 
     test("approving with an empty invoice number marks the field; the payment step moves focus and gives it back", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-      test.setTimeout(300_000);
       // The server refuses the first approval on purpose (400); Chromium logs a refused request as a console error.
       diagnostics.allowConsoleError(/status of 400/);
       const { context, page } = await openReview(browser, seed.invoices.missing);
@@ -209,7 +204,6 @@ function registerInvoiceReview(viewport: GateViewport) {
     });
 
     test("an invoice with a stored category and a low-confidence supplier is saved first, then approved", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const { context, page } = await openReview(browser, seed.invoices.stored);
       await expect(page.getByText("Low confidence").first()).toBeVisible();
       await page.getByRole("button", { name: "Approve invoice" }).click();
@@ -221,7 +215,6 @@ function registerInvoiceReview(viewport: GateViewport) {
     });
 
     test("categories: save, split between two, a split that does not add up, payment, change payment and void", async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(450_000);
       const { context, page } = await openReview(browser, seed.invoices.coding);
       await page.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
       await page.getByRole("button", { name: "Save correction" }).click();

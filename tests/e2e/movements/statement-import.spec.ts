@@ -6,6 +6,7 @@ import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
+import { ceiling } from "../helpers/ceilings";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the import page and the statement routes on first use.
@@ -30,7 +31,7 @@ async function expectNoHorizontalOverflow(page: Page) {
 const statementFile = (lines: string[]) => ({ name: "statement.csv", mimeType: "text/csv", buffer: Buffer.from(["Date,Description,Amount", ...lines].join("\r\n"), "utf8") });
 
 test("owner imports a bank statement, skips what is already recorded and gives its lines a category", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(600_000);
+  test.setTimeout(ceiling.s120);
   const suffix = Date.now().toString();
   const year = new Date().getFullYear();
   await page.setViewportSize({ width: 390, height: 844 });

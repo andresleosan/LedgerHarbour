@@ -5,6 +5,7 @@ import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-templa
 import { apiCall, approve, createBusiness, NAV_TIMEOUT } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
 import { runUiGates } from "../helpers/ui-gates";
+import { ceiling } from "../helpers/ceilings";
 
 interface Ids { A: string; empty: string }
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -61,7 +62,7 @@ export const VIEWPORTS = {
   "1280": { name: "desktop-1280", width: 1280, height: 800, mobile: false },
 } satisfies Record<string, GateViewport>;
 
-const firstCompile = { timeout: 120_000 };
+const firstCompile = { timeout: 90_000 };
 const PAGES = ["year", "year-end", "reports", "filings", "ledger"] as const;
 type PageName = (typeof PAGES)[number];
 
@@ -123,14 +124,14 @@ export function registerYearReportsGate(viewport: GateViewport) {
   let ids: Ids;
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(1_800_000);
+    test.setTimeout(ceiling.s180);
     ({ ids, ownerState } = await seedYearReports(browser, `yr${viewport.width}${Date.now().toString(36).slice(-4)}`));
     // The dev server compiles each page on first use, which can take minutes on a loaded host: do it once, here, outside the gates.
     const warm = await browser.newContext({ storageState: JSON.parse(ownerState) });
     const warmPage = await warm.newPage();
     for (const name of PAGES) {
-      await warmPage.goto(`/business/${ids.A}/${name}?locale=en`, { timeout: 400_000 });
-      await expect(warmPage.locator("h1")).toHaveCount(1, { timeout: 400_000 });
+      await warmPage.goto(`/business/${ids.A}/${name}?locale=en`, { timeout: 90_000 });
+      await expect(warmPage.locator("h1")).toHaveCount(1, { timeout: 90_000 });
     }
     await warm.close();
   });
@@ -148,9 +149,8 @@ export function registerYearReportsGate(viewport: GateViewport) {
   for (const { who, locale } of cases) {
     for (const name of PAGES) {
       test(`${viewport.name} ${name} on the ${who === "A" ? "populated" : "empty"} business in ${locale}`, async ({ browserWithDiagnostics: browser }) => {
-        test.setTimeout(300_000);
         const { context, page } = await open(browser);
-        await page.goto(`/business/${ids[who]}/${name}?locale=${locale}`, { timeout: 180_000 });
+        await page.goto(`/business/${ids[who]}/${name}?locale=${locale}`, { timeout: 90_000 });
         await settled(page);
         await runUiGates(page, width, { locale, wholePage: true });
         await pageChecks(page, name, width, locale === "es", who === "A");

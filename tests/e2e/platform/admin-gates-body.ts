@@ -27,7 +27,6 @@ export function registerAdminGates(viewport: GateViewport) {
   let seed: AdminSeed;
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(400_000);
     seed = await seedAdminData(browser as unknown as DiagnosticBrowser, `${viewport.width}${Date.now().toString(36).slice(-4)}`);
   });
 
@@ -45,7 +44,7 @@ export function registerAdminGates(viewport: GateViewport) {
     test(`${viewport.name} ${locale}: every admin page passes the UI gates`, async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser, seed.adminState);
       for (const route of ROUTES) {
-        await page.goto(`${route}?locale=${locale}`, { timeout: 180_000 });
+        await page.goto(`${route}?locale=${locale}`, { timeout: 90_000 });
         await expect(page.locator("main h1"), route).toHaveCount(1, firstCompile);
         // The seeded records are on screen, so the gates measure real rows, buttons and chips.
         await expect(page.getByRole("row").nth(1), `${route} has a table row`).toBeVisible(firstCompile);
@@ -56,12 +55,11 @@ export function registerAdminGates(viewport: GateViewport) {
   }
 
   test(`${viewport.name}: the admin panel keeps every function`, async ({ browserWithDiagnostics: browser, diagnostics }) => {
-    test.setTimeout(240_000);
     const own = await seedAdminData(browser, `act${width}${Date.now().toString(36).slice(-4)}`);
     const { context, page } = await open(browser, own.adminState);
 
     // Overview: four summary links and only what is waiting.
-    await page.goto("/admin?locale=en", { timeout: 180_000 });
+    await page.goto("/admin?locale=en", { timeout: 90_000 });
     await expect(page.getByRole("heading", { level: 1, name: "Platform administration" })).toBeVisible(firstCompile);
     const summary = page.locator("main ul a");
     await expect(summary).toHaveCount(4);

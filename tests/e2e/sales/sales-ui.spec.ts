@@ -5,6 +5,7 @@ import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { apiCall, NAV_TIMEOUT, seed, type Actor, type Ids } from "../helpers/design-seed";
 import { collectGates, expectToast, runUiGates } from "../helpers/ui-gates";
+import { ceiling } from "../helpers/ceilings";
 
 /**
  * Sales and invoice detail on the shared primitives: the UI gates of the plan (9.2) and the function checks (9.3).
@@ -28,7 +29,7 @@ let ids: Ids;
 const states = {} as Record<Actor, string>;
 
 test.beforeAll(async ({ browser }: { browser: Browser }) => {
-  test.setTimeout(900_000);
+  test.setTimeout(ceiling.s240);
   ids = await seed(browser, states, `sales${Date.now().toString(36).slice(-5)}`);
   expect(ids.A, "seeded business").toBeTruthy();
   expect(ids.salesInvoiceId, "seeded invoice").toBeTruthy();
@@ -95,7 +96,6 @@ async function gate(page: Page, width: Width, locale: "en" | "es" = "en") {
 
 for (const width of [390, 412, 1280] as const) {
   test(`gates: every sales page has no overflow, 44 px targets, 16 px inputs and no raw text at ${width}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(600_000);
     const { context, page } = await open(browser, width);
     for (const target of targets()) {
       await page.goto(target.url, { timeout: NAV_TIMEOUT });
@@ -109,7 +109,6 @@ for (const width of [390, 412, 1280] as const) {
 
 for (const width of [390, 1280] as const) {
   test(`gates: the forms and disclosures, opened one by one, still fit at ${width}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(600_000);
     const { context, page } = await open(browser, width);
 
     await page.goto(tabUrl(ids.A, null), { timeout: NAV_TIMEOUT });
@@ -143,7 +142,6 @@ for (const width of [390, 1280] as const) {
 }
 
 test("gates in Spanish at 390: no overflow, html lang es and the Spanish headings", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(400_000);
   const { context, page } = await open(browser, 390);
   for (const target of targets("es")) {
     await page.goto(target.url, { timeout: NAV_TIMEOUT });
@@ -159,7 +157,6 @@ test("gates in Spanish at 390: no overflow, html lang es and the Spanish heading
 });
 
 test("tabs: four tabs, keyboard, the tab in the URL with the locale, and Back from an invoice returns to Written off", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(400_000);
   const { context, page } = await open(browser, 1280);
 
   // A written-off invoice to open from the Written off tab.
@@ -200,7 +197,6 @@ test("tabs: four tabs, keyboard, the tab in the URL with the locale, and Back fr
 });
 
 test("list: the seeded invoice shows its facts inside the viewport at 390, View and PDF links, one Overdue, and the owed total", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(300_000);
   const { context, page } = await open(browser, 390);
   await page.goto(tabUrl(ids.A, null), { timeout: NAV_TIMEOUT });
   const row = page.getByRole("row").filter({ hasText: "INV-0003" });
@@ -224,7 +220,6 @@ test("list: the seeded invoice shows its facts inside the viewport at 390, View 
 });
 
 test("create invoice: one key per invoice, the same key on a retry after a failure, a new key after success", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-  test.setTimeout(400_000);
   diagnostics.allowConsoleError(/Failed to load resource/, 2);
   const { context, page } = await open(browser, 1280);
   const writes = captureWrites(page);
@@ -267,7 +262,6 @@ test("create invoice: one key per invoice, the same key on a retry after a failu
 });
 
 test("takings: key renewed after success, Escape sends nothing, confirming cancels, a refused cancel shows an error above the table", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(400_000);
   const { context, page } = await open(browser, 1280);
   const writes = captureWrites(page);
   await page.goto(tabUrl(ids.A, "takings"), { timeout: NAV_TIMEOUT });
@@ -304,7 +298,6 @@ test("takings: key renewed after success, Escape sends nothing, confirming cance
 });
 
 test("payouts: the exact request body, a live preview, an inline import result and a confirmed cancel", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(400_000);
   const { context, page } = await open(browser, 1280);
   const writes = captureWrites(page);
   await page.goto(tabUrl(ids.A, "payouts"), { timeout: NAV_TIMEOUT });
@@ -355,7 +348,6 @@ test("payouts: the exact request body, a live preview, an inline import result a
 });
 
 test("a failed list shows an alert with Try again, and the record forms stay available", async ({ browserWithDiagnostics: browser, diagnostics }) => {
-  test.setTimeout(400_000);
   diagnostics.allowConsoleError(/Failed to load resource/, 8);
   const { context, page } = await open(browser, 1280);
   const refuse = async (route: import("@playwright/test").Route) => {
@@ -388,7 +380,6 @@ test("a failed list shows an alert with Try again, and the record forms stay ava
 });
 
 test("invoice detail: three closed disclosures that close each other, a write-off dialog, and a credit note with no amount", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(400_000);
   const { context, page } = await open(browser, 1280);
   const writes = captureWrites(page);
   await page.goto(`/business/${ids.A}/sales/invoices/${ids.salesInvoiceId}?locale=en`, { timeout: NAV_TIMEOUT });
@@ -427,7 +418,6 @@ test("invoice detail: three closed disclosures that close each other, a write-of
 });
 
 test("a viewer sees the read-only notice on first paint, no write controls, and sends nothing but GET", async ({ browserWithDiagnostics: browser }) => {
-  test.setTimeout(400_000);
   // The seeded invitee is an accountant (cannot edit finance). Accept the invitation first.
   const invitee = await open(browser, 1280, "invitee");
   await invitee.page.goto(`${ids.invitePath}${ids.invitePath.includes("?") ? "&" : "?"}locale=en`, { timeout: NAV_TIMEOUT });

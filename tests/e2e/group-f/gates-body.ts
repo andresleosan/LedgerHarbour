@@ -6,7 +6,7 @@ import { runUiGates } from "../helpers/ui-gates";
 import { seedF, type FSeed } from "./seed";
 
 export { VIEWPORTS };
-const firstCompile = { timeout: 120_000 };
+const firstCompile = { timeout: 90_000 };
 
 const ROUTES: Array<[string, string, string]> = [
   ["accounts", "/settings/accounts", "Money accounts and year"],
@@ -41,7 +41,6 @@ export function registerGroupFGates(viewport: GateViewport) {
   let seed: FSeed;
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(600_000);
     seed = await seedF(browser, `${width}${Date.now().toString(36).slice(-4)}`);
   });
 
@@ -59,10 +58,9 @@ export function registerGroupFGates(viewport: GateViewport) {
   const locales = mobile && width === 390 ? (["en", "es"] as const) : (["en"] as const);
   for (const locale of locales) {
     test(`${viewport.name} ${locale}: the nine pages pass the gates as the owner`, async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(600_000);
       const owner = await open(browser);
       for (const [name, path] of ROUTES) {
-        await owner.page.goto(url(path, locale), { timeout: 180_000 });
+        await owner.page.goto(url(path, locale), { timeout: 90_000 });
         await settled(owner.page);
         await runUiGates(owner.page, width, { locale, wholePage: true });
         expect(await owner.page.locator("#main").count(), name).toBe(1);
@@ -72,13 +70,12 @@ export function registerGroupFGates(viewport: GateViewport) {
   }
 
   test(`${viewport.name}: opened states pass the gates`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(600_000);
     const owner = await open(browser);
     const page = owner.page;
     const gates = () => runUiGates(page, width, { wholePage: true });
 
     // accounts: the opening-balance form, then the More sheet
-    await page.goto(url("/settings/accounts"), { timeout: 180_000 });
+    await page.goto(url("/settings/accounts"), { timeout: 90_000 });
     await settled(page);
     await page.getByRole("button", { name: /Set opening balance for Barclays/ }).click();
     await expect(page.getByRole("group", { name: "The account was" })).toBeVisible();
@@ -90,7 +87,7 @@ export function registerGroupFGates(viewport: GateViewport) {
     await page.keyboard.press("Escape");
 
     // categories: a confirmation dialog
-    await page.goto(url("/settings/categories"), { timeout: 180_000 });
+    await page.goto(url("/settings/categories"), { timeout: 90_000 });
     await settled(page);
     await page.getByRole("button", { name: /Stop using/ }).first().click();
     await expect(page.getByRole("dialog")).toBeVisible();
@@ -98,7 +95,7 @@ export function registerGroupFGates(viewport: GateViewport) {
     await page.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
 
     // members: the ownership dialog, then a created invitation
-    await page.goto(url("/settings/members"), { timeout: 180_000 });
+    await page.goto(url("/settings/members"), { timeout: 90_000 });
     await settled(page);
     await page.getByRole("button", { name: new RegExp(`Transfer ownership for ${seed.emails.manager}`) }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
@@ -110,11 +107,11 @@ export function registerGroupFGates(viewport: GateViewport) {
     await gates();
 
     // chart: one group open; workbook: the largest group is open on its own
-    await page.goto(url("/settings/chart"), { timeout: 180_000 });
+    await page.goto(url("/settings/chart"), { timeout: 90_000 });
     await settled(page);
     await page.locator("details.lh-disclosure > summary").last().click();
     await gates();
-    await page.goto(url("/settings/workbook"), { timeout: 180_000 });
+    await page.goto(url("/settings/workbook"), { timeout: 90_000 });
     await settled(page);
     await expect(page.locator("details.lh-disclosure[open]")).toHaveCount(1);
     await gates();
@@ -122,14 +119,13 @@ export function registerGroupFGates(viewport: GateViewport) {
   });
 
   test(`${viewport.name}: an accountant sees the settings read-only`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(600_000);
     const accountant = await open(browser, "accountant");
     const page = accountant.page;
     const requests: string[] = [];
     page.on("request", (request) => requests.push(new URL(request.url()).pathname));
     const writes = /^(Rename|Stop using|Use again|Add account|Add category|Add currency|Upload workbook|Replace workbook|Submit request)/;
     for (const path of ["/settings/accounts", "/settings/workbook", "/settings/categories", "/settings/currencies", "/settings/chart", "/projects"]) {
-      await page.goto(url(path), { timeout: 180_000 });
+      await page.goto(url(path), { timeout: 90_000 });
       await settled(page);
       await expect(page.locator("#main .lh-notice-info"), path).toContainText("Accountant");
       await expect(page.getByRole("button", { name: writes }), path).toHaveCount(0);
@@ -137,7 +133,7 @@ export function registerGroupFGates(viewport: GateViewport) {
     }
     for (const path of ["/settings/members", "/members"]) {
       requests.length = 0;
-      await page.goto(url(path), { timeout: 180_000 });
+      await page.goto(url(path), { timeout: 90_000 });
       await expect(page.locator("#main .lh-notice-info"), path).toContainText("Only the owner and managers", firstCompile);
       await runUiGates(page, width, { wholePage: true });
       expect(requests.filter((r) => r.endsWith("/members/list") || r.endsWith("/join-requests")), path).toEqual([]);
@@ -147,9 +143,8 @@ export function registerGroupFGates(viewport: GateViewport) {
 
   if (mobile) {
     test(`${viewport.name}: the two visible actions of an account row share a line`, async ({ browserWithDiagnostics: browser }) => {
-      test.setTimeout(300_000);
       const owner = await open(browser);
-      await owner.page.goto(url("/settings/accounts"), { timeout: 180_000 });
+      await owner.page.goto(url("/settings/accounts"), { timeout: 90_000 });
       await settled(owner.page);
       const row = owner.page.getByRole("listitem").filter({ hasText: "Barclays" }).first();
       const rename = await row.getByRole("button", { name: /^Rename/ }).boundingBox();
