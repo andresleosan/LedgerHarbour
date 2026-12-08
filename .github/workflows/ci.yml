@@ -65,8 +65,72 @@ jobs:
       - name: Build
         run: corepack pnpm build
 
+      - name: Every browser spec is in the matrix below
+        run: |
+          for entry in tests/e2e/*/ tests/e2e/*.spec.ts tests/e2e/foundation/*.spec.ts tests/e2e/money-in-out/*.spec.ts; do
+            case "$entry" in tests/e2e/fixtures/|tests/e2e/helpers/|tests/e2e/foundation/|tests/e2e/money-in-out/) continue ;; esac
+            grep -qF " $entry" .github/workflows/ci.yml || { echo "$entry is not in the browser matrix"; exit 1; }
+          done
+
+  # The browser suite runs in groups, each against its own dev server: one server for all of it
+  # grows past 10 GB and takes over an hour. Measured on 2026-12-08, the slowest group takes 8 minutes.
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: platform, entry, documents
+            paths: tests/e2e/platform/ tests/e2e/entry/ tests/e2e/documents/
+          - name: home
+            paths: tests/e2e/experience/
+          - name: shell at 390
+            paths: tests/e2e/foundation/shell-390.spec.ts
+          - name: shell at 412
+            paths: tests/e2e/foundation/shell-412.spec.ts
+          - name: shell at 1280
+            paths: tests/e2e/foundation/shell-1280.spec.ts
+          - name: money in and out, functions
+            paths: tests/e2e/money-in-out/functions-bank.spec.ts tests/e2e/money-in-out/functions-movements.spec.ts tests/e2e/money-in-out/functions-review.spec.ts
+          - name: money in and out, papers and gates at 1280
+            paths: tests/e2e/money-in-out/functions-papers.spec.ts tests/e2e/money-in-out/gates-1280.spec.ts
+          - name: money in and out, gates on phones
+            paths: tests/e2e/money-in-out/gates-390.spec.ts tests/e2e/money-in-out/gates-412.spec.ts
+          - name: gst, invoices, critical path
+            paths: tests/e2e/gst/ tests/e2e/invoices/ tests/e2e/console-gate-synthetic.spec.ts tests/e2e/critical-path.spec.ts
+          - name: access, navigation, tenancy, settings
+            paths: tests/e2e/navigation/ tests/e2e/auth/ tests/e2e/auth-onboarding/ tests/e2e/branding/ tests/e2e/smoke/ tests/e2e/onboarding/ tests/e2e/production/ tests/e2e/tenancy/ tests/e2e/settings/ tests/e2e/ledger/ tests/e2e/movements/
+          - name: year, year end, reports, filings
+            paths: tests/e2e/year/ tests/e2e/yearend/ tests/e2e/reports/ tests/e2e/filings/ tests/e2e/year-reports/
+          - name: settings pages and people
+            paths: tests/e2e/group-f/
+          - name: sales, payroll
+            paths: tests/e2e/sales/ tests/e2e/payroll/
+    name: browser (${{ matrix.name }})
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 26.12.1
+
+      - name: Install Corepack (Node 26 no longer bundles it)
+        run: |
+          npm install --global corepack@0.36.0
+          corepack enable
+
+      - name: Pin pnpm
+        run: corepack install --global pnpm@11.21.0
+
+      - name: Install dependencies
+        run: corepack pnpm install --frozen-lockfile
+
       - name: Install Chromium
         run: corepack pnpm exec playwright install --with-deps chromium
 
       - name: Browser tests
-        run: corepack pnpm test:e2e
+        run: corepack pnpm test:e2e ${{ matrix.paths }}
