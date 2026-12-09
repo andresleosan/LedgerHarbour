@@ -27,7 +27,8 @@
     "2026-12-08 · Decisión: grupos en paralelo en vez de subir el tope de un trabajo único. Fuente: medidas de LH-060 (un servidor dev pasa de 10 GB en media hora) y scripts/deploy/production.sh, que solo despliega si la ejecución entera termina en success.",
     "2026-12-08 · gh run 48057407281 (e74ebc3): 12 de 14 en verde; fallan entry-body iphone-390 es (scrollWidth 415) y critical-path (ECONNRESET y luego 409 en los reintentos). Arreglos f4c884f y aa30ff2, publicados como be87f01.",
     "2026-12-08 · gh run 48064170949 (be87f01): 14 de 14 en verde, grupo más lento 10 min 46 s.",
-    "2026-12-08 · docker logs ledgerharbour-publisher: desde 13:07 UTC «Hay migraciones pendientes de verificar en PostgreSQL. Se conserva la versión actual.» El bucle no toca la base real (no autorizado en AVANZAR.md)."
+    "2026-12-08 · docker logs ledgerharbour-publisher: desde 13:07 UTC «Hay migraciones pendientes de verificar en PostgreSQL. Se conserva la versión actual.» El bucle no toca la base real (no autorizado en AVANZAR.md).",
+    "2026-12-10 · docker logs ledgerharbour-publisher: sigue «Hay migraciones pendientes de verificar en PostgreSQL» cada 5 min (la última leída, 9-dic 22:51 UTC); producción sigue en 5a701c3. main avanzó a 5493194 con la CI 48168632095 en verde, y git rev-parse de src/db/migrations da la misma huella en be87f01 y en 5493194: el bloqueo sigue valiendo tal cual."
   ],
-  "actualizado": "2026-12-08"
+  "actualizado": "2026-12-10"
 }

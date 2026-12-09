@@ -2,26 +2,31 @@
   "id": "LH-065",
   "titulo": "Las pruebas de navegador fallan en minutos, no en media hora",
   "estado": "parcial",
-  "responsable": "desarrollo",
+  "responsable": "operador",
   "criterio": [
     "Ningún techo de espera de tests/e2e supera el doble de lo que tardó su prueba en la CI de GitHub.",
     "La suite entera pasa en la CI con los techos nuevos."
   ],
-  "depende": [
-    "LH-062"
-  ],
+  "depende": [],
   "comprueba": [],
   "recursos": [
     "tests/e2e"
   ],
-  "hecho": "Techos nuevos (commit de LH-065): límite por prueba 120 → 90 s; unos 140 setTimeout borrados; el resto en escalones s120–s360 de tests/e2e/helpers/ceilings.ts (1,4 × lo más lento medido aquí); 106 esperas de más de 90 s bajadas a 90 s. En CI el informe pasa a list + html, así que el registro muestra la duración de cada prueba. Tres clics que llegaban antes de que React hidratara la página (movements «More», hoja «More» de shell-body, categoría de year-chain) esperan ahora a hydrated().",
-  "falta": "Criterio 1 solo aproximado: los techos son unas 2,8 veces el tiempo de CI, no 2, porque la CI no daba tiempos por prueba. Criterio 2 sin comprobar en GitHub: el commit sigue en local hasta que producción despliegue be87f01 (LH-062), para no mover el tip de main mientras el publicador espera.",
-  "bloqueo": "",
-  "siguiente": "Tras desplegar be87f01: git push origin HEAD:main, ver la CI en verde y, con los tiempos del informe list, ajustar cada techo al doble del tiempo real.",
+  "hecho": "Techos de 8c3e241 publicados en main (5493194) y en verde en la CI 48168632095, que ya imprime la duración de cada prueba. Con esos tiempos, en CI cada techo pasa a ser el escalón más alto que no supera el doble de lo más lento de su prueba o gancho; si ese doble no llega a 90 s, queda el límite por defecto de 90 s. Solo cambia en CI (upTo() de tests/e2e/helpers/ceilings.ts): la VPS conserva sus techos. Fuera de la semilla compartida el paso «filing pack», que esperaba 60 s a un botón dentro de un grupo plegado y fallaba en cada carpeta.",
+  "falta": "Criterio 2 con los techos nuevos: el commit sigue en local; la CI aún no los ha corrido.",
+  "bloqueo": "Operador: autoriza publicar en main los commits de LH-065 (git push origin HEAD:main) para que la CI compruebe los techos nuevos.",
+  "siguiente": "Tras publicar: gh run watch de la CI de main; si una prueba agota su techo en CI, subirlo un escalón y anotar el tiempo real.",
   "evidencia": [
     "2026-12-08 · Sale del repaso de MEJORAS.md. Espera a LH-062 porque las máquinas de GitHub son más lentas que esta y los tiempos medidos aquí (la prueba más lenta, 80 s) no sirven para fijar los techos de allí.",
     "2026-12-08 · Medido en la VPS con los 13 grupos (--retries=0, informe JSON): la VPS es 1,5–2,3 veces más lenta que GitHub; prueba más lenta 96 s, gancho más lento 222 s.",
-    "2026-12-08 · Tras el cambio, --retries=0, uno a uno en el puerto 3100: grupos 13, 8, 10, 3 y 11 pasan (754, 521, 476, 515 y 481 s). Los grupos 1, 2, 4–7, 9 y 12 pasaron antes del cambio y no se repitieron. lint y tsc correctos en la copia de avance."
+    "2026-12-08 · Tras el cambio, --retries=0, uno a uno en el puerto 3100: grupos 13, 8, 10, 3 y 11 pasan (754, 521, 476, 515 y 481 s). Los grupos 1, 2, 4–7, 9 y 12 pasaron antes del cambio y no se repitieron. lint y tsc correctos en la copia de avance.",
+    "2026-12-10 · origin/main = 5493194 (publicado el 8-dic a las 21:44 UTC). gh run 48168632095: 14 de 14 en verde, 505 pruebas pasadas, ninguna inestable. Criterio 2 cumplido para los techos de 8c3e241. Se quita depende de LH-062: esperaba a los tiempos de GitHub y a no mover main, y ambas cosas ya pasaron.",
+    "2026-12-10 · Lectura de «techo»: los techos que una prueba o un gancho sube por encima del valor por defecto (12 sitios). El límite por defecto de 90 s, NAV_TIMEOUT y las esperas de 60–90 s dentro de las pruebas no se tocan.",
+    "2026-12-10 · Lo más lento en CI (máximo entre puntos de vista e idiomas; en los ganchos es la pausa entre pruebas, una cota superior, sin el paso de la semilla): year-chain 78,0 s → 150 s (igual); payroll beforeAll 76,1 → 150 (antes 300); sales beforeAll 65,1 → 120 (antes 240); year-reports beforeAll 45,5 → 90 (antes 180); money-in-out beforeAll 40,0 → 90 (antes 360); movements 39,3, answer 39,2, critical-path 35,9, shell-body 32,8, payment 31,2, statement-import 22,3 y coding 15,3 → 90 (antes 120–150). Son cuentas sobre una sola ejecución de CI; los techos nuevos aún no han corrido allí.",
+    "2026-12-10 · La semilla compartida (design-seed seed()) pulsaba «Prepare» de la fila self_employment-2026, que desde el rediseño está en el grupo plegado «later»: en la CI caducó 5 veces, 61–67 s cada una. filings.spec abre ese grupo antes de pulsar y pasa, así que la app está bien. Ninguna prueba que usa seed() mira Presentaciones: se borra el paso (decisión: lo más simple y reversible; year-reports prepara su hoja por la API).",
+    "2026-12-10 · Decisión: dos valores por sitio, no uno. La VPS es 1,5–2,35 veces más lenta que GitHub (coding: 15,3 s en CI frente a un techo local de 150 s), así que un techo del doble de CI fallaría aquí. Fuente: ceilings.ts y consejo de revisión.",
+    "2026-12-10 · corepack pnpm lint y tsc --noEmit correctos.",
+    "2026-12-10 · Node 26.12.1, en la VPS: pnpm test:e2e tests/e2e/sales/ con .next borrado, 15 pasadas en 2,9 min, sin el paso «filing pack» en la semilla y sin oom_kill nuevo; vitest run --no-file-parallelism 274 archivos y 2631 pruebas pasadas (2 y 7 omitidos); pnpm build correcto."
   ],
-  "actualizado": "2026-12-08"
+  "actualizado": "2026-12-10"
 }
