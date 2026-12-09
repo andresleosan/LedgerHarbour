@@ -5,7 +5,7 @@ import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-templa
 import { apiCall, approve, createBusiness, NAV_TIMEOUT } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
 import { runUiGates } from "../helpers/ui-gates";
-import { ceiling } from "../helpers/ceilings";
+import { ceiling, upTo } from "../helpers/ceilings";
 
 interface Ids { A: string; empty: string }
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -124,7 +124,7 @@ export function registerYearReportsGate(viewport: GateViewport) {
   let ids: Ids;
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(ceiling.s180);
+    test.setTimeout(upTo(ceiling.s180));
     ({ ids, ownerState } = await seedYearReports(browser, `yr${viewport.width}${Date.now().toString(36).slice(-4)}`));
     // The dev server compiles each page on first use, which can take minutes on a loaded host: do it once, here, outside the gates.
     const warm = await browser.newContext({ storageState: JSON.parse(ownerState) });

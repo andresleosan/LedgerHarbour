@@ -1,13 +1,13 @@
 import { expect, test } from "../fixtures";
 import { expectToast } from "../helpers/ui-gates";
 import { BANNED, VIEWPORTS, api, createBooks, expectNoHorizontalOverflow, expectTouchTargets, firstCompile, signIn } from "./helpers";
-import { ceiling } from "../helpers/ceilings";
+import { ceiling, upTo } from "../helpers/ceilings";
 
 test.describe.configure({ mode: "serial" });
 
 for (const viewport of VIEWPORTS) {
   test(`answer: a bank line is a question with its amount, and one tap codes it, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
-    test.setTimeout(ceiling.s120);
+    test.setTimeout(upTo(ceiling.s120));
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
     const page = await context.newPage();
     await signIn(page, `answer-${viewport.width}-${Date.now()}@example.com`);

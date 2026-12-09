@@ -4,7 +4,7 @@ import { expect, test } from "../fixtures";
 import { apiCall, seed, type Actor, type Ids } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
 import { expectToast, runUiGates } from "../helpers/ui-gates";
-import { ceiling } from "../helpers/ceilings";
+import { ceiling, upTo } from "../helpers/ceilings";
 
 /**
  * Staff pay page of the UI redesign (plan D section 6): the browser gates at three widths, in Spanish, for the empty
@@ -117,7 +117,7 @@ async function warmUp(browser: { newContext(options?: BrowserContextOptions): Pr
 }
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(ceiling.s300);
+  test.setTimeout(upTo(ceiling.s300, ceiling.s150));
   await warmUp(browser);
   ids = await seed(browser, states, `pay${Date.now().toString(36).slice(-5)}`);
   const owner = await open(browser, states.owner, VIEWPORTS["1280"]);

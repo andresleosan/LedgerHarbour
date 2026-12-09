@@ -136,14 +136,6 @@ export async function seed(browser: Browser, states: Record<Actor, string>, suff
     await apiCall(owner, "pay run 2026-11", `${base}/payroll/runs`, "POST", { period: `${year}-11`, runDate: `${year}-11-27`, lines: [{ employeeId }] });
   }
 
-  // Filings: prepare the self-employment sheet through the page, as an owner would.
-  try {
-    await owner.goto(`/business/${ids.A}/filings?${L}`, { timeout: NAV_TIMEOUT });
-    await owner.getByTestId(`filing-row-self_employment-${year}`).getByRole("button", { name: "Prepare" }).click({ timeout: 60_000 });
-    await owner.getByTestId("filing-pack").waitFor({ timeout: 60_000 });
-    note("filing pack", "prepared");
-  } catch (error) { note("filing pack", `skipped ${String(error).slice(0, 100)}`); }
-
   // Project requests and one invitation.
   await apiCall(owner, "project 1", `${base}/projects`, "POST", { name: "Kitchen extension" });
   await apiCall(owner, "project 2", `${base}/projects`, "POST", { name: "Market stall 2027" });

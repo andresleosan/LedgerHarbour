@@ -6,9 +6,11 @@
  * on a cold dev server, and compared with the group times of CI run 48064170949. This machine was slower than the
  * runners: local/CI was 1.5 to 2.35 per group (3.05 and 1.09 for the two groups the hang and the retry distorted).
  * A ceiling is 1.4 times the slowest local time of the test or hook, rounded up to the next step: twice the CI time
- * if CI is as fast as the fastest ratio above, about 2.8 times it at a typical ratio of 2. Compare these with the
- * durations the list reporter now prints in the CI log and tighten them. A test that needs more than a step here is
- * slow: fix the test or the app rather than raising these.
+ * if CI is as fast as the fastest ratio above, about 2.8 times it at a typical ratio of 2. A test that needs more than
+ * a step here is slow: fix the test or the app rather than raising these.
+ *
+ * CI has its own figure, from the times the list reporter printed in CI run 48168632095 (2026-12-08): no ceiling there
+ * is over twice the slowest CI time of its test or hook, so a test stuck in CI fails in a few minutes. See upTo().
  */
 export const ceiling = {
   s120: 120_000,
@@ -18,3 +20,11 @@ export const ceiling = {
   s300: 300_000,
   s360: 360_000,
 } as const;
+
+/**
+ * The ceiling for this run: `here` on this machine, `inCi` in CI. `inCi` is the largest step no more than twice the
+ * slowest CI time of the test or hook; where twice that time is under the 90 s default, it is the default.
+ */
+export function upTo(here: number, inCi = 90_000): number {
+  return process.env.CI ? inCi : here;
+}

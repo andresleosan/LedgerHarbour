@@ -4,14 +4,14 @@ import { hydrated } from "./helpers/ui-gates";
 import { createApprovedBusiness } from "./helpers/business";
 import { browserApiRequest } from "./helpers/browser-api";
 import { signIn } from "./helpers/session";
-import { ceiling } from "./helpers/ceilings";
+import { ceiling, upTo } from "./helpers/ceilings";
 
 test.describe.configure({ mode: "serial" });
 
 
 test("verifies the local MVP critical path and cross-tenant access block", async ({ browserWithDiagnostics: browser }, testInfo) => {
   // The walk opens a dozen routes the dev server has not compiled yet; on a busy runner that alone can pass the 90 s default.
-  test.setTimeout(ceiling.s120);
+  test.setTimeout(upTo(ceiling.s120));
   // The server keeps its memory between attempts, so each repeat and retry signs in as its own owners.
   const run = `${testInfo.repeatEachIndex}-${testInfo.retry}`;
   const ownerContext = await browser.newContext({ viewport: { width: 390, height: 844 } });

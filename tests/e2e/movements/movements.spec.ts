@@ -6,7 +6,7 @@ import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
 import { expectToast, hydrated } from "../helpers/ui-gates";
-import { ceiling } from "../helpers/ceilings";
+import { ceiling, upTo } from "../helpers/ceilings";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the movements page and the money routes on first use.
@@ -63,7 +63,7 @@ async function addMovement(form: Locator, kind: string, values: { account?: stri
 }
 
 test("owner records income, drawings, bank charges and transfers without an invoice from the phone", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(ceiling.s150);
+  test.setTimeout(upTo(ceiling.s150));
   const suffix = Date.now().toString();
   const year = new Date().getFullYear();
   await page.setViewportSize({ width: 390, height: 844 });

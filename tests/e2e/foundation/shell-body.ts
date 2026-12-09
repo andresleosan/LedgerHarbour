@@ -4,7 +4,7 @@ import { expect, test } from "../fixtures";
 import { seedShell, type ShellSeed } from "../helpers/design-seed";
 import { collectGates, expectToast, hydrated, runUiGates } from "../helpers/ui-gates";
 import { EXPECTED_NAV, EXPECTED_TAB_KEYS } from "./expected-nav";
-import { ceiling } from "../helpers/ceilings";
+import { ceiling, upTo } from "../helpers/ceilings";
 
 export interface GateViewport { name: string; width: number; height: number; mobile: boolean; userAgent?: string }
 
@@ -120,7 +120,7 @@ export function registerShellGate(viewport: GateViewport) {
       }
 
       test("the seven settings tabs are all reached", async ({ browserWithDiagnostics: browser }) => {
-        test.setTimeout(ceiling.s120);
+        test.setTimeout(upTo(ceiling.s120));
         const { context, page } = await open(browser);
         await page.goto(biz("/settings/members", locale), { timeout: 90_000 });
         const nav = page.locator(".settings-nav");

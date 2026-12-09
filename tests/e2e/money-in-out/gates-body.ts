@@ -3,7 +3,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { seed, type Actor, type Ids } from "../helpers/design-seed";
 import { runUiGates } from "../helpers/ui-gates";
-import { ceiling } from "../helpers/ceilings";
+import { ceiling, upTo } from "../helpers/ceilings";
 
 export interface GateViewport { name: string; width: number; height: number; mobile: boolean; userAgent?: string }
 
@@ -51,7 +51,7 @@ export function registerMoneyGates(viewport: GateViewport) {
   let ids: Ids;
 
   test.beforeAll(async ({ browser }) => {
-    test.setTimeout(ceiling.s360);
+    test.setTimeout(upTo(ceiling.s360));
     ids = await seed(browser, states, `c${viewport.width}${Date.now().toString(36).slice(-4)}`);
   });
 

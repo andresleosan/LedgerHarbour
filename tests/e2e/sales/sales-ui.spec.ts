@@ -5,7 +5,7 @@ import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { apiCall, NAV_TIMEOUT, seed, type Actor, type Ids } from "../helpers/design-seed";
 import { collectGates, expectToast, runUiGates } from "../helpers/ui-gates";
-import { ceiling } from "../helpers/ceilings";
+import { ceiling, upTo } from "../helpers/ceilings";
 
 /**
  * Sales and invoice detail on the shared primitives: the UI gates of the plan (9.2) and the function checks (9.3).
@@ -29,7 +29,7 @@ let ids: Ids;
 const states = {} as Record<Actor, string>;
 
 test.beforeAll(async ({ browser }: { browser: Browser }) => {
-  test.setTimeout(ceiling.s240);
+  test.setTimeout(upTo(ceiling.s240, ceiling.s120));
   ids = await seed(browser, states, `sales${Date.now().toString(36).slice(-5)}`);
   expect(ids.A, "seeded business").toBeTruthy();
   expect(ids.salesInvoiceId, "seeded invoice").toBeTruthy();
