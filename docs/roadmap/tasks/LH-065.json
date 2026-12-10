@@ -1,8 +1,8 @@
 {
   "id": "LH-065",
   "titulo": "Las pruebas de navegador fallan en minutos, no en media hora",
-  "estado": "parcial",
-  "responsable": "operador",
+  "estado": "hecho",
+  "responsable": "desarrollo",
   "criterio": [
     "Ningún techo de espera de tests/e2e supera el doble de lo que tardó su prueba en la CI de GitHub.",
     "La suite entera pasa en la CI con los techos nuevos."
@@ -12,10 +12,10 @@
   "recursos": [
     "tests/e2e"
   ],
-  "hecho": "Techos de 8c3e241 publicados en main (5493194) y en verde en la CI 48168632095, que ya imprime la duración de cada prueba. Con esos tiempos, en CI cada techo pasa a ser el escalón más alto que no supera el doble de lo más lento de su prueba o gancho; si ese doble no llega a 90 s, queda el límite por defecto de 90 s. Solo cambia en CI (upTo() de tests/e2e/helpers/ceilings.ts): la VPS conserva sus techos. Fuera de la semilla compartida el paso «filing pack», que esperaba 60 s a un botón dentro de un grupo plegado y fallaba en cada carpeta.",
-  "falta": "Criterio 2 con los techos nuevos: el commit sigue en local; la CI aún no los ha corrido. Se publica después del despliegue de LH-062: si un techo nuevo resultara corto, el tip rojo de main dejaría al publicador sin nada que desplegar.",
-  "bloqueo": "Operador: después de que producción despliegue 5493194 (LH-062), autoriza publicar en main los commits de LH-065 (git push origin HEAD:main) para que la CI compruebe los techos nuevos.",
-  "siguiente": "Tras publicar: gh run watch de la CI de main; si una prueba agota su techo en CI, subirlo un escalón y anotar el tiempo real.",
+  "hecho": "En CI cada techo de espera es el escalón más alto que no supera el doble de lo más lento de su prueba o gancho en la CI 48168632095; si ese doble no llega a 90 s, queda el límite por defecto de 90 s. Solo cambia en CI (upTo() de tests/e2e/helpers/ceilings.ts): la VPS conserva sus techos. Fuera de la semilla compartida el paso «filing pack», que esperaba 60 s a un botón dentro de un grupo plegado. Publicado en main (85fb83a) y en verde en la CI 48471057633.",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "Si year.spec.ts:42 vuelve a atascarse en el enlace «Year» del menú «More», abrir ficha: el primer intento de la CI 48471057633 esperó 90 s ese enlace y el reintento pasó en 43 s.",
   "evidencia": [
     "2026-12-08 · Sale del repaso de MEJORAS.md. Espera a LH-062 porque las máquinas de GitHub son más lentas que esta y los tiempos medidos aquí (la prueba más lenta, 80 s) no sirven para fijar los techos de allí.",
     "2026-12-08 · Medido en la VPS con los 13 grupos (--retries=0, informe JSON): la VPS es 1,5–2,3 veces más lenta que GitHub; prueba más lenta 96 s, gancho más lento 222 s.",
@@ -26,7 +26,11 @@
     "2026-12-10 · La semilla compartida (design-seed seed()) pulsaba «Prepare» de la fila self_employment-2026, que está en un grupo plegado («later»: sin hoja y con vencimiento lejano, según bucketOf de filings/rows.ts): en la CI caducó 5 veces, 61–67 s cada una. filings.spec abre ese grupo antes de pulsar y pasa, así que la app está bien. Ninguna prueba que usa seed() mira Presentaciones: se borra el paso (decisión: lo más simple y reversible; year-reports prepara su hoja por la API).",
     "2026-12-10 · Decisión: dos valores por sitio, no uno. La VPS es 1,5–2,35 veces más lenta que GitHub (coding: 15,3 s en CI frente a un techo local de 150 s), así que un techo del doble de CI fallaría aquí. Fuente: ceilings.ts y consejo de revisión.",
     "2026-12-10 · corepack pnpm lint y tsc --noEmit correctos.",
-    "2026-12-10 · Node 26.12.1, en la VPS: pnpm test:e2e tests/e2e/sales/ con .next borrado, 15 pasadas en 2,9 min, sin el paso «filing pack» en la semilla y sin oom_kill nuevo; vitest run --no-file-parallelism 274 archivos y 2631 pruebas pasadas (2 y 7 omitidos); pnpm build correcto."
+    "2026-12-10 · Node 26.12.1, en la VPS: pnpm test:e2e tests/e2e/sales/ con .next borrado, 15 pasadas en 2,9 min, sin el paso «filing pack» en la semilla y sin oom_kill nuevo; vitest run --no-file-parallelism 274 archivos y 2631 pruebas pasadas (2 y 7 omitidos); pnpm build correcto.",
+    "2026-12-10 · Publicado con permiso expreso del dueño («publica LH-065»): git push origin HEAD:main → 5493194..85fb83a. Antes: solo salían tests/e2e y docs/roadmap; huella de src/db/migrations igual en ambos (b02b142…); el diff sin secretos.",
+    "2026-12-10 · CI 48471057633 de 85fb83a: success, 14 de 14 trabajos en 9 min 17 s (la 48168632095 tardó 9 min 41 s); 505 pruebas, 504 a la primera y 1 en el reintento. Criterio 2 cumplido.",
+    "2026-12-10 · Ningún techo de los 12 sitios se agotó en esa CI. Las más lentas: movements 46.9 s (techo 90 s), critical-path 41.6 s, payment 39.7 s, answer 36.8 s, statement-import 29.4 s, coding 28.8 s.",
+    "2026-12-10 · La única espera agotada: year/year.spec.ts:42 (fuera de los 12 sitios, límite por defecto de 90 s), atascada en el clic del enlace «Year» del menú «More»; en la CI anterior tardó 28.7 s y en el reintento 43.2 s. Falló en 90 s en vez de 600 s: es el fallo rápido que pide el título."
   ],
   "actualizado": "2026-12-10"
 }

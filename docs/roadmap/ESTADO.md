@@ -2,6 +2,8 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-10 · LH-062 hecho · Producción sirve por fin lo verificado desde LH-060: el publicador desplegó 85fb83a tras aplicar el operador las migraciones 0013–0024 · 40 de 41 → 41 de 41.
+- 2026-12-10 · LH-065 hecho · Nada cambia en la app. Los techos nuevos pasaron en la CI de main (85fb83a, 505 pruebas, 9 min 17 s); la única prueba atascada falló en 90 s y pasó en el reintento · 39 de 41 → 40 de 41.
 - 2026-12-10 · LH-065 parcial · Nada cambia en la app. En la CI, una prueba atascada falla en 90–150 s en vez de 120–360 s: cada techo queda en el doble de lo que tardó su prueba allí. Las carpetas que preparan un negocio de muestra ya no pierden 60 s en un paso roto. Espera el permiso para publicar · 39 de 41.
 - 2026-12-08 · LH-062 y LH-065 parciales · La CI de main vuelve a pasar (be87f01, 14 de 14), con dos arreglos: la cabecera de la portada en español ya no se sale a 390 px y la prueba del camino crítico aguanta un reintento. Producción sigue en la versión anterior hasta aplicar las migraciones 0013–0024. Las pruebas de navegador atascadas fallan en minutos (en local; falta la CI) · 39 de 41.
 - 2026-12-08 · LH-064 · Una factura aprobada guarda el número de GST del proveedor en el que se apoyó; cambiar luego el número del proveedor no la altera · 38 de 41 → 39

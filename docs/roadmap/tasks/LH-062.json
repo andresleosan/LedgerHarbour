@@ -1,8 +1,8 @@
 {
   "id": "LH-062",
   "titulo": "La CI de main vuelve a pasar y lo verificado de LH-060 se publica",
-  "estado": "parcial",
-  "responsable": "operador",
+  "estado": "hecho",
+  "responsable": "desarrollo",
   "criterio": [
     "pnpm audit --audit-level high sale limpio.",
     "La CI corre la suite de navegador entera dentro de sus límites de tiempo y memoria.",
@@ -15,10 +15,10 @@
     "pnpm-workspace.yaml",
     "pnpm-lock.yaml"
   ],
-  "hecho": "Fijadas a versiones corregidas las tres dependencias indirectas que hacían fallar la auditoría (cross-spawn 7.1.2, websocket-driver 0.8.3, unzipper 0.12.5). La CI corre las pruebas de navegador en 13 grupos en paralelo, cada uno con su servidor y 30 minutos de tope, y falla si un archivo de pruebas no está en ningún grupo. Publicado en main el 8-dic (43d7a93 → be87f01). Dos fallos de la primera CI arreglados: la cabecera de la portada en español desbordaba a 390 px con la letra de GitHub y critical-path no aguantaba un reintento. La CI de be87f01 termina en verde (14 de 14 trabajos).",
-  "falta": "El publicador no despliega be87f01: «Hay migraciones pendientes de verificar en PostgreSQL». Producción sigue en 5a701c3. Faltan aplicar y verificar 0013–0024 en el PostgreSQL de producción y registrar la huella en verified-migrations.",
-  "bloqueo": "Operador: con backup verificado, aplica las migraciones 0013–0024 en el PostgreSQL de producción según docs/production-activation.md (Migraciones y rollback) y escribe en verified-migrations del directorio de publicación la salida de git rev-parse be87f01:src/db/migrations.",
-  "siguiente": "Cuando la huella esté registrada: docker logs ledgerharbour-publisher debe decir «publicado y verificado» y la imagen de ledgerharbour-production-app-1 debe ser la del tip de main.",
+  "hecho": "Fijadas a versiones corregidas las tres dependencias indirectas que hacían fallar la auditoría (cross-spawn 7.1.2, websocket-driver 0.8.3, unzipper 0.12.5). La CI corre las pruebas de navegador en 13 grupos en paralelo, cada uno con su servidor y 30 minutos de tope, y falla si un archivo de pruebas no está en ningún grupo. Publicado en main el 8-dic (43d7a93 → be87f01). Dos fallos de la primera CI arreglados: la cabecera de la portada en español desbordaba a 390 px con la letra de GitHub y critical-path no aguantaba un reintento. La CI de be87f01 termina en verde (14 de 14 trabajos). Migraciones 0013–0024 aplicadas por el operador y huella registrada; el publicador desplegó 85fb83a, el tip de main con la CI 48471057633 en verde.",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "",
   "evidencia": [
     "2026-12-08 · gh run list --branch main: las tres últimas ejecuciones (7-dic) fallan a los 27 s en «Audit dependencies»; la última en verde es del 25-nov (12 min).",
     "2026-12-08 · Tras fijar las versiones: pnpm audit --audit-level high termina con código 0 (quedan 3 bajas y 10 moderadas). exceljs, que trae unzipper, solo lo usan las pruebas.",
@@ -28,7 +28,10 @@
     "2026-12-08 · gh run 48057407281 (e74ebc3): 12 de 14 en verde; fallan entry-body iphone-390 es (scrollWidth 415) y critical-path (ECONNRESET y luego 409 en los reintentos). Arreglos f4c884f y aa30ff2, publicados como be87f01.",
     "2026-12-08 · gh run 48064170949 (be87f01): 14 de 14 en verde, grupo más lento 10 min 46 s.",
     "2026-12-08 · docker logs ledgerharbour-publisher: desde 13:07 UTC «Hay migraciones pendientes de verificar en PostgreSQL. Se conserva la versión actual.» El bucle no toca la base real (no autorizado en AVANZAR.md).",
-    "2026-12-10 · docker logs ledgerharbour-publisher: sigue «Hay migraciones pendientes de verificar en PostgreSQL» cada 5 min (la última leída, 9-dic 22:51 UTC); producción sigue en 5a701c3. main avanzó a 5493194 con la CI 48168632095 en verde, y git rev-parse de src/db/migrations da la misma huella en be87f01 y en 5493194: el bloqueo sigue valiendo tal cual."
+    "2026-12-10 · docker logs ledgerharbour-publisher: sigue «Hay migraciones pendientes de verificar en PostgreSQL» cada 5 min (la última leída, 9-dic 22:51 UTC); producción sigue en 5a701c3. main avanzó a 5493194 con la CI 48168632095 en verde, y git rev-parse de src/db/migrations da la misma huella en be87f01 y en 5493194: el bloqueo sigue valiendo tal cual.",
+    "2026-12-10 · docker logs ledgerharbour-publisher: a las 04:18 UTC ya no hay migraciones pendientes y construye 5493194, pero se detiene («main avanzó antes de publicar») porque LH-065 se publicó a las 04:19. A las 04:25 «esperando CI verde para 85fb83a…»; a las 04:30:49 «85fb83a34da225fe45693362803872b8cb676be9 publicado y verificado».",
+    "2026-12-10 · docker inspect ledgerharbour-production-app-1 → ledgerharbour:85fb83a34da225fe45693362803872b8cb676be9; arranca sin errores («Ready in 294ms»), puerto solo en 127.0.0.1:3199; la portada pública responde 200. Criterio 3 cumplido.",
+    "2026-12-10 · CI 48471057633: pnpm audit --audit-level high pasa (4 low, 11 moderate; ninguna high) y la suite de navegador entera corre en 13 grupos dentro de sus límites, el más largo 8.5 min. Criterios 1 y 2 cumplidos."
   ],
   "actualizado": "2026-12-10"
 }
