@@ -321,9 +321,8 @@ async function closeYear(w: World, books: OpenBooks, screen: () => Promise<{ che
   await answer("year-end stock", { action: "stock", closingPence: CLOSING_STOCK });
   await answer("year-end confirm unpaid", { action: "confirm_unpaid", note: "Two supplier invoices and two customer invoices are unpaid at the year end." });
   answers.push({ name: "customers still owing confirmed", status: (await must("customers still owing confirmed", w.call("POST", `${w.base}/sales/unpaid-confirmation`, { from: "2026-01-01", to: "2026-12-31" }))).status });
-  // Recording a return as filed does not lock its period, and a GST period that ends on the year's last day cannot be locked before the
-  // year is approved (approval refuses a locked last day). So `gst_periods_filed` is still open here and is approved with the owner's note;
-  // approving locks the year, after which the check is done. See finding 11 of the evidence.
+  // Recording a return as filed does not lock its period (a GST period that ends on the year's last day cannot be locked before the year is
+  // approved), but `gst_periods_filed` reads the filing record, so it is done here already (LH-067; finding 11 of the evidence).
   const checksBeforeApproval = (await screen()).checks;
   // A check no route can answer is approved with the owner's note, as the year-end rules allow; the test reports which.
   const openAfterAnswers = checksBeforeApproval.filter((check) => check.status === "open").map((check) => check.key);
@@ -496,8 +495,8 @@ describe.each(["memory", "postgres"] as const)("S2 book (%s)", (mode) => {
     const { yearEnd } = book;
     expect(yearEnd.answers.map((answer) => answer.name)).toEqual(["year-end stock", "year-end confirm unpaid", "customers still owing confirmed", "year approve"]);
     expect(yearEnd.answers.filter((answer) => answer.status >= 300)).toEqual([]);
-    // The only check no route can answer before approval is the GST one, approved with the owner's note (finding 11 of the evidence).
-    expect(yearEnd.openAfterAnswers).toEqual(["gst_periods_filed"]);
+    // Both returns are recorded as filed, so no check is left for the owner's note (LH-067).
+    expect(yearEnd.openAfterAnswers).toEqual([]);
     expect(yearEnd.screen.checks.filter((check) => check.status === "open")).toEqual([]);
     const filed = yearEnd.screen.checks.find((check) => check.key === "gst_periods_filed")!;
     expect(filed.status).toBe("done");

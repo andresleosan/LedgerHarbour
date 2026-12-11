@@ -54,7 +54,7 @@ export async function recordCorrection(
   return clientKey ? createOnce(findByKey, () => record(businessId, input, actorId, deps)) : record(businessId, input, actorId, deps);
 }
 
-async function record(businessId: BusinessId, input: CorrectionInput, actorId: UserId, deps: Awaited<ReturnType<typeof resolveGstDependencies>>): Promise<GstAdjustment> {
+async function record(businessId: BusinessId, input: CorrectionInput, actorId: UserId, deps: Pick<GstDependencies, "ledger" | "profiles" | "allocations" | "repository" | "tenancy">): Promise<GstAdjustment> {
   const { originalPeriod, gstEffectPence, box, date } = input;
   const description = input.description.trim();
   const valid = Number.isSafeInteger(gstEffectPence) && gstEffectPence !== 0 && (box === 6 || box === 7)

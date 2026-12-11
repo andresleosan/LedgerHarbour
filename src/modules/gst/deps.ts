@@ -1,5 +1,6 @@
 import type { LedgerStore } from "../ledger/contract";
 import type { ProfileReader } from "../profile/contract";
+import type { ProfileRepository } from "../profile/repository";
 import type { AllocationReader } from "../registry/contract";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import type { GstRepository } from "./repository";
@@ -7,6 +8,8 @@ import type { GstRepository } from "./repository";
 export interface GstDependencies {
   ledger: LedgerStore;
   profiles: ProfileReader;
+  /** Obligation periods, where a return is recorded as filed (FIL-13). */
+  obligations: Pick<ProfileRepository, "listPeriods">;
   allocations: AllocationReader;
   repository: GstRepository;
   tenancy: OnboardingRepository;
@@ -29,6 +32,7 @@ export async function resolveGstDependencies<K extends keyof GstDependencies>(
     const runtime: GstDependencies = {
       ledger: context.ledgerStore,
       profiles: context.profileReader,
+      obligations: context.profileRepository,
       allocations: context.allocationReader,
       repository: context.gstRepository,
       tenancy: context.tenancyRepository,
