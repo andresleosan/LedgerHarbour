@@ -220,12 +220,17 @@ describe.each(["memory", "postgres"] as const)("business profile, obligations an
       expect(await thresholdWarnings(books.businessId, "2026-12-06", { ...deps, ledger })).toEqual([]);
     }, 30_000);
 
-    it("warns a registered cash-accounting business near its scheme limit", async () => {
+    it.each([
+      ["cash", 125_000_000, 150_000_000],
+      ["annual", 50_000_000, 60_000_000],
+    ] as const)("warns a %s-accounting business against the limit for staying in the scheme, not the one for joining it", async (scheme, joinLimit, stayLimit) => {
       const books = await syntheticBusiness("S2", persistence);
       const deps = { ...profileDepsFor(persistence), chart: createStandardChartReader() };
-      await saveProfileAnswers(books.businessId, { answers: [{ key: "gst_registered", value: "true", effectiveFrom: "2026-01-01" }, { key: "gst_scheme", value: "cash", effectiveFrom: "2026-01-01" }] }, books.ownerId, deps);
-      const warnings = await thresholdWarnings(books.businessId, "2026-12-06", { ...deps, ledger: await postSales(books.businessId, 112_500_000) });
-      expect(warnings).toContainEqual(expect.objectContaining({ kind: "gst_scheme_limit", scheme: "cash", level: "approaching", limitPence: 125_000_000 }));
+      await saveProfileAnswers(books.businessId, { answers: [{ key: "gst_registered", value: "true", effectiveFrom: "2026-01-01" }, { key: "gst_scheme", value: scheme, effectiveFrom: "2026-01-01" }] }, books.ownerId, deps);
+      const at = async (pence: number) => (await thresholdWarnings(books.businessId, "2026-12-06", { ...deps, ledger: await postSales(books.businessId, pence) })).filter((warning) => warning.kind === "gst_scheme_limit");
+      expect(await at(joinLimit)).toEqual([]);
+      expect(await at((stayLimit * 9) / 10)).toEqual([expect.objectContaining({ scheme, level: "approaching", limitPence: stayLimit })]);
+      expect(await at(stayLimit)).toEqual([expect.objectContaining({ scheme, level: "reached", limitPence: stayLimit })]);
     }, 30_000);
   });
 });

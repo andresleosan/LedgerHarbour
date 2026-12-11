@@ -4,8 +4,8 @@ import type { Rule } from "./rules";
  * The rule register seed (spec, "Rule register seed"), read on 2026-12-06 unless a row says otherwise. Money values are
  * pounds with two decimals, ratios are "numerator/denominator", the rest is text.
  * `startVerified: false` marks a row the source calls "current": its real start date is unknown.
- * Rows marked (dagger) in the spec conflict between official pages or wait for the 2027 Budget:
- * re-read them before phase 1 ships.
+ * Rows marked (dagger) in the spec conflict between official pages or wait for the 2027 Budget. They were re-read on
+ * 2026-12-11 (LH-068, notes on each row); what waits for the 2027 Budget is LH-069.
  */
 const READ_ON = "2026-12-06";
 const CURRENT = "2026-01-01";
@@ -39,10 +39,10 @@ function row(name: string, value: string, sourceUrl: string, validFrom = CURRENT
 export const RULES_SEED: readonly Rule[] = [
   // GST
   row("gst.standard_rate", "5/100", GST_QUICK),
-  row("gst.registration_threshold", "300000.00", GST_REGISTER), // dagger: "exceeded" in the Law, "or more" in guidance
+  row("gst.registration_threshold", "300000.00", GST_REGISTER), // dagger: "exceeded" in the Law, "or more" in guidance (still so on 2026-12-11); the watch warns at the limit itself
   row("gst.return_due", "last day of the month after the period; 30 days after the period end when it does not end at a month end", GST),
   row("gst.cash_accounting_limit", "1250000.00", GST_CASH),
-  row("gst.cash_accounting_exit_limit", "1500000.00", GST_CASH), // dagger: pages differ between 1,250,000 and 1,500,000
+  row("gst.cash_accounting_exit_limit", "1500000.00", GST_CASH), // 2026-12-11: join at 1,250,000 or less, stay until over 1,500,000 in any 12 months
   row("gst.annual_accounting_limit", "500000.00", GST_ANNUAL),
   row("gst.annual_accounting_exit_limit", "600000.00", GST_ANNUAL),
   row("gst.annual_return_due", "01-31", GST_ANNUAL),
@@ -70,7 +70,7 @@ export const RULES_SEED: readonly Rule[] = [
   row("tax.large_retailer_turnover", "2000000.00", TAX_COMPANIES),
   row("tax.capital_allowance_rate", "25/100", TAX_ALLOWANCES),
   row("tax.car_cost_cap", "22000.00", TAX_ALLOWANCES),
-  row("tax.shareholder_reporting_threshold", "2/100", TAX_COMPANIES), // dagger: 5% proposed in the 2027 Budget
+  row("tax.shareholder_reporting_threshold", "2/100", TAX_COMPANIES), // dagger: 5% proposed in the 2027 Budget (LH-069); the cited page did not state it on 2026-12-11
   row("tax.accountant_guidance_turnover", "100000.00", TAX_SELF),
   // Contributions
   row("contributions.class1_primary_rate", "6/100", CONTRIBUTION_TABLES),
@@ -87,7 +87,7 @@ export const RULES_SEED: readonly Rule[] = [
   row("contributions.class2_deductible_share", "52/100", CONTRIBUTION_CLASS2), // plan figure (FIL-3), not read from a page in Task 0
   row("contributions.director_control_share", "50/100", CONTRIBUTION_CLASS2), // 50% or more of the shares is substantial control: Class 2, not Class 1
   row("contributions.class2_due_day", "15", CONTRIBUTION_CLASS2),
-  row("contributions.long_term_care_rate", "15/1000", CONTRIBUTION_LEVELS), // dagger: up to 1.5%, 1.5% proposed for 2027
+  row("contributions.long_term_care_rate", "15/1000", CONTRIBUTION_LEVELS), // dagger: on 2026-12-11 the page gives up to 1.5%, marginal 1.95%; the 2027 change is LH-069
   // Employer
   row("employer.return_due_days", "15", TAX_EMPLOYERS),
   row("employer.late_return_penalty", "100.00", TAX_EMPLOYERS),

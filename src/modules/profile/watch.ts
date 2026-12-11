@@ -66,7 +66,9 @@ export async function thresholdWarnings(businessId: BusinessId, date: string, de
     const level = levelOf(sales.taxableSalesPence, limit, ratio);
     if (level) warnings.push({ kind: "gst_registration", level, currentPence: sales.taxableSalesPence, limitPence: limit, actions: ["review_registration"] });
   } else if (profile.gst.scheme === "cash" || profile.gst.scheme === "annual") {
-    const limit = await penceRuleAt(profile.gst.scheme === "cash" ? "gst.cash_accounting_limit" : "gst.annual_accounting_limit", date);
+    // A business already in the scheme may stay until it passes the exit limit; the lower one is only for joining (gov.je).
+    // ponytail: rolling 12 months for both; the annual scheme's exit test is a calendar year, so this warns on a near proxy.
+    const limit = await penceRuleAt(profile.gst.scheme === "cash" ? "gst.cash_accounting_exit_limit" : "gst.annual_accounting_exit_limit", date);
     const level = levelOf(sales.taxableSalesPence, limit, ratio);
     if (level) warnings.push({ kind: "gst_scheme_limit", level, currentPence: sales.taxableSalesPence, limitPence: limit, actions: ["review_registration"], scheme: profile.gst.scheme });
   }
