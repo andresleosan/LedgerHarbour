@@ -27,7 +27,8 @@
     "2026-12-11 · Decisión: no se añade la fila de 2024 (11,64 £, gov.je News 2023): antes del 1-ene-2026 la nómina falla igual por otras reglas (tipo de ITIS, límites de cotización). Fuente: la opción más simple que cumple el título.",
     "2026-12-11 · e-book.test.ts en memoria y PostgreSQL: la nómina por horas de enero de 2026 sale con 201 y el aviso below_minimum_wage; la del 31-mar-2025 sigue con 422 RULE_MISSING. Junto con rules-register y payroll-service: 88 pasadas.",
     "2026-12-11 · pnpm test:e2e tests/e2e/payroll/: 14 pasadas, sin nuevas muertes por memoria (oom_kill 172).",
-    "2026-12-11 · Verificación de lote sobre 2c3d054, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2640 pasadas y 7 omitidas (274 archivos, 2 omitidos); pnpm build correcto."
+    "2026-12-11 · Verificación de lote sobre 2c3d054, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2640 pasadas y 7 omitidas (274 archivos, 2 omitidos); pnpm build correcto.",
+    "2026-12-11 · La fila nueva no cambia paquetes ni cierres ya aprobados: un paquete guarda sus filas de reglas al construirse, la validez de un cierre compara el hash de lo guardado (yearSnapshot) y las reglas que congela el cierre (RULES_USED) no incluyen el salario mínimo."
   ],
   "actualizado": "2026-12-11"
 }

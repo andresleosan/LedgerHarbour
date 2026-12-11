@@ -20,7 +20,7 @@
   "hecho": "En la página de presentaciones, una obligación devuelta a «aprobada» o antes vuelve a su grupo por fecha en vez de quedarse en «hechas», y en la ficha del paquete deja de decir «Filed on…» y vuelve a ofrecer el formulario para registrarla. Presentada o pagada sigue contando como hecha.",
   "falta": "",
   "bloqueo": "",
-  "siguiente": "Retroceder sigue sin borrar las fechas guardadas; ahora ninguna pantalla las toma por un registro en pie.",
+  "siguiente": "Retroceder sigue sin borrar las fechas guardadas. El estado ya decide en el cierre del año, la bandeja, los recordatorios, el inicio, los grupos del calendario y las presentaciones; el calendario aún enseña la fecha de presentación como dato junto a la etiqueta del estado.",
   "evidencia": [
     "2026-12-11 · Sale del repaso de MEJORAS.md (nota de LH-067): al retroceder, setObligationStatus cambia el estado pero no borra filedOn, y rows.ts mira la fecha antes que el estado, así que la página esconde en «hechas» una declaración pendiente; perderla puede costar un recargo.",
     "2026-12-11 · Decisión: decide el estado, como en el cierre del año desde LH-067; no se borran fechas guardadas al retroceder. Fuente: la opción más simple y reversible.",
