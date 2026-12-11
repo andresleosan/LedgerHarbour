@@ -436,9 +436,12 @@ describe.each(MODES)("book E, an employer with three pay runs (%s)", (mode) => {
     expect(await snap(), "the same request, replayed, is still one run").toEqual(afterFirst);
   }, TIMEOUT);
 
-  it("a pay run for an hourly employee dated before the minimum-wage rule starts is refused in plain words, not guessed", async () => {
-    const hourly = await w.ok<EmployeeView>("POST", `${w.base}/payroll/employees`, { fullName: "Hank Hourly", tin: "TIN-E-1005", socialSecurityNumber: "SSN-E-2005", payBasis: "hourly", hourlyRate: "15.00" });
-    const answer = await w.call<{ error: { code: string; message: string } }>("POST", `${w.base}/payroll/runs`, { period: "2026-01", runDate: "2026-01-31", lines: [{ employeeId: hourly.id, hours: "100" }] });
+  it("an hourly pay run in January 2026 is checked against the minimum wage in force then; one dated before the register starts is refused in plain words, not guessed", async () => {
+    const hourly = await w.ok<EmployeeView>("POST", `${w.base}/payroll/employees`, { fullName: "Hank Hourly", tin: "TIN-E-1005", socialSecurityNumber: "SSN-E-2005", payBasis: "hourly", hourlyRate: "12.99" });
+    const january = await w.call<{ lines: Array<{ warnings: string[] }> }>("POST", `${w.base}/payroll/runs`, { period: "2026-01", runDate: "2026-01-31", lines: [{ employeeId: hourly.id, hours: "100" }] });
+    expect(january.status, january.text).toBe(201);
+    expect(january.body.lines[0].warnings).toContain("below_minimum_wage");
+    const answer = await w.call<{ error: { code: string; message: string } }>("POST", `${w.base}/payroll/runs`, { period: "2025-03", runDate: "2025-03-31", lines: [{ employeeId: hourly.id, hours: "100" }] });
     expect(answer.status, answer.text).toBe(422);
     expect(answer.body.error.code).toBe("RULE_MISSING");
     expect(answer.body.error.message.length).toBeGreaterThan(10);

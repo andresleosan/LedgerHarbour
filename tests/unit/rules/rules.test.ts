@@ -21,7 +21,13 @@ describe("the rule register", () => {
     expect(await penceRuleAt("employer.minimum_wage_hourly", "2026-06-01")).toBe(1359);
     expect(await penceRuleAt("employer.minimum_wage_hourly", "2027-04-01")).toBe(1397);
     expect(await penceRuleAt("company.annual_confirmation_fee", "2027-02-01")).toBe(22200);
-    await expect(ruleAt("employer.minimum_wage_hourly", "2026-03-31")).rejects.toBeInstanceOf(RuleMissingError);
+  });
+
+  it("holds the minimum wage in force from 1 April 2025, so January to March 2026 has one, and nothing before it", async () => {
+    expect(await penceRuleAt("employer.minimum_wage_hourly", "2025-04-01")).toBe(1300);
+    expect(await penceRuleAt("employer.minimum_wage_hourly", "2026-03-31")).toBe(1300);
+    expect((await ruleAt("employer.minimum_wage_hourly", "2025-04-01")).readOn).toBe("2026-12-11");
+    await expect(ruleAt("employer.minimum_wage_hourly", "2025-03-31")).rejects.toBeInstanceOf(RuleMissingError);
   });
 
   it("raises RuleMissingError for a date before the first row and for an unknown rule", async () => {
@@ -38,7 +44,8 @@ describe("the rule register", () => {
     expect(RULES_SEED.length).toBeGreaterThan(40);
     for (const rule of RULES_SEED) {
       expect(rule.sourceUrl, rule.name).toMatch(/^https:\/\/\S+$/);
-      expect(rule.readOn, rule.name).toBe("2026-12-06");
+      expect(rule.readOn, rule.name).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(rule.readOn >= "2026-12-06", rule.name).toBe(true);
       expect(rule.value, rule.name).not.toBe("");
     }
   });

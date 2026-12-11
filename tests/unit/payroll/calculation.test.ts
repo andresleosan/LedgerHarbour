@@ -68,6 +68,9 @@ describe("calculatePay", () => {
     ["2026-06-01", 1359, false],
     ["2027-04-01", 1396, true],
     ["2027-04-01", 1397, false],
+    ["2026-03-31", 1299, true],
+    ["2026-01-01", 1299, true],
+    ["2026-03-31", 1300, false],
   ])("checks the hourly rate against the minimum wage on %s (%i pence)", async (runDate, rate, flagged) => {
     const result = await calculatePay({ employee: employee({ payBasis: "hourly", hourlyRatePence: rate }), runDate, grossPence: 200000 });
     expect(codes(result).includes("below_minimum_wage")).toBe(flagged);

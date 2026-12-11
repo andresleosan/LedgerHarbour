@@ -1,7 +1,7 @@
 import type { Rule } from "./rules";
 
 /**
- * The rule register seed (spec, "Rule register seed"), read on 2026-12-06. Money values are
+ * The rule register seed (spec, "Rule register seed"), read on 2026-12-06 unless a row says otherwise. Money values are
  * pounds with two decimals, ratios are "numerator/denominator", the rest is text.
  * `startVerified: false` marks a row the source calls "current": its real start date is unknown.
  * Rows marked (dagger) in the spec conflict between official pages or wait for the 2027 Budget:
@@ -28,11 +28,12 @@ const CONTRIBUTION_TABLES = "https://www.gov.je/Working/Contributions/Employers/
 const CONTRIBUTION_CLASS2 = "https://www.gov.je/Working/Contributions/Payments/Pages/Class2ContributionsStatement.aspx";
 const CONTRIBUTION_LEVELS = "https://www.gov.je/Benefits/LongTermCareScheme/Pages/Funding.aspx";
 const MINIMUM_WAGE = "https://www.gov.je/Working/EmploymentRelations/Pages/MinimumWage.aspx";
+const MINIMUM_WAGE_2025 = "https://www.gov.je/News/2024/Pages/FirstStepToLivingWageIsAnnounced.aspx";
 const ANNUAL_CONFIRMATION = "https://www.jerseyfsc.org/registry/annual-confirmation/";
 const COMPANY_RECORDS = "https://www.jerseyfsc.org/registry/";
 
-function row(name: string, value: string, sourceUrl: string, validFrom = CURRENT, startVerified = false): Rule {
-  return { name, value, validFrom, startVerified, sourceUrl, readOn: READ_ON };
+function row(name: string, value: string, sourceUrl: string, validFrom = CURRENT, startVerified = false, readOn = READ_ON): Rule {
+  return { name, value, validFrom, startVerified, sourceUrl, readOn };
 }
 
 export const RULES_SEED: readonly Rule[] = [
@@ -92,6 +93,7 @@ export const RULES_SEED: readonly Rule[] = [
   row("employer.late_return_penalty", "100.00", TAX_EMPLOYERS),
   row("employer.default_itis_rate", "22/100", TAX_EMPLOYERS),
   row("employer.benefits_in_kind_due", "01-15", TAX_BIK),
+  row("employer.minimum_wage_hourly", "13.00", MINIMUM_WAGE_2025, "2025-04-01", true, "2026-12-11"), // in force for January to March 2026
   row("employer.minimum_wage_hourly", "13.59", MINIMUM_WAGE, "2026-04-01", true),
   row("employer.minimum_wage_hourly", "13.97", MINIMUM_WAGE, "2027-04-01", true),
   row("manpower.no_employees_return_dates", "01-31; 07-31", TAX_EMPLOYERS),
