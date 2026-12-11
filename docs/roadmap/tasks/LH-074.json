@@ -1,0 +1,29 @@
+{
+  "id": "LH-074",
+  "titulo": "La página de presentaciones no da por hecha una declaración devuelta a «aprobada»",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Una obligación que un aprobador devuelve a «aprobada» o antes vuelve a su grupo por fecha (en curso, vencida, pronto o más adelante), no a «hechas», aunque conserve la fecha de presentación.",
+    "Presentada o pagada sigue contando como hecha y muestra ese estado.",
+    "En la ficha del paquete, una presentación o un pago devueltos dejan de mostrarse como hechos y vuelve el formulario para registrarlos."
+  ],
+  "depende": [],
+  "comprueba": [
+    "LH-067"
+  ],
+  "recursos": [
+    "src/app/(app)/business/[businessId]/filings/rows.ts",
+    "src/app/(app)/business/[businessId]/filings/page.tsx",
+    "tests/unit/year-reports/filing-rows.test.ts"
+  ],
+  "hecho": "",
+  "falta": "Todo.",
+  "bloqueo": "",
+  "siguiente": "Prueba primero en filing-rows.test.ts con una fila devuelta a «aprobada» que conserva filedOn.",
+  "evidencia": [
+    "2026-12-11 · Sale del repaso de MEJORAS.md (nota de LH-067): al retroceder, setObligationStatus cambia el estado pero no borra filedOn, y rows.ts mira la fecha antes que el estado, así que la página esconde en «hechas» una declaración pendiente; perderla puede costar un recargo.",
+    "2026-12-11 · Decisión: decide el estado, como en el cierre del año desde LH-067; no se borran fechas guardadas al retroceder. Fuente: la opción más simple y reversible."
+  ],
+  "actualizado": "2026-12-11"
+}

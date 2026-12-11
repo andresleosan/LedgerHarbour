@@ -18,7 +18,7 @@ import {
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "./filings.module.css";
-import { bucketOf, periodParts, sortRows, statusOf, type Bucket, type PeriodParts } from "./rows";
+import { bucketOf, periodParts, sortRows, standingRecord, statusOf, type Bucket, type PeriodParts } from "./rows";
 
 type Year = { id: string; startDate: string; endDate: string };
 type DistributionRow = { id: string; date: string; shareholderName: string; amountPence: number; notes: string | null };
@@ -594,6 +594,7 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
 
   const renderPack = (current: PackView) => {
     const { pack, obligation } = current;
+    const record = obligation ? standingRecord(obligation) : null;
     const title = packTitle(pack);
     const blockers = String(pack.figures.find((figure) => figure.key === "blockers")?.value ?? "");
     const warnings = String(pack.figures.find((figure) => figure.key === "warnings")?.value ?? "");
@@ -664,10 +665,10 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
         {pack.status === "approved" && obligation ? (
           <>
             <h3>{copy.record.title}</h3>
-            {obligation.filedOn ? <p>{fill(copy.record.filedOn, { date: formatDate(obligation.filedOn, locale), reference: obligation.filedReference ? fill(copy.record.referenceSuffix, { reference: obligation.filedReference }) : "" })}</p> : null}
-            {obligation.paidOn ? <p>{fill(copy.record.paidOn, { date: formatDate(obligation.paidOn, locale), reference: obligation.paidReference ? fill(copy.record.referenceSuffix, { reference: obligation.paidReference }) : "" })}</p> : null}
-            {!obligation.filedOn ? <RecordForm ctx={ctx} packId={pack.id} mode="filed" defaults={{ amount: "" }} /> : null}
-            {!obligation.paidOn ? <RecordForm ctx={ctx} packId={pack.id} mode="paid" defaults={{ amount: pack.payPence === null || pack.payPence < 0 ? "" : formatPence(pack.payPence) }} /> : null}
+            {record?.filedOn ? <p>{fill(copy.record.filedOn, { date: formatDate(record.filedOn, locale), reference: obligation.filedReference ? fill(copy.record.referenceSuffix, { reference: obligation.filedReference }) : "" })}</p> : null}
+            {record?.paidOn ? <p>{fill(copy.record.paidOn, { date: formatDate(record.paidOn, locale), reference: obligation.paidReference ? fill(copy.record.referenceSuffix, { reference: obligation.paidReference }) : "" })}</p> : null}
+            {!record?.filedOn ? <RecordForm ctx={ctx} packId={pack.id} mode="filed" defaults={{ amount: "" }} /> : null}
+            {!record?.paidOn ? <RecordForm ctx={ctx} packId={pack.id} mode="paid" defaults={{ amount: pack.payPence === null || pack.payPence < 0 ? "" : formatPence(pack.payPence) }} /> : null}
           </>
         ) : null}
         <ConfirmDialog

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bucketOf, periodParts, sortRows, statusOf } from "@/app/(app)/business/[businessId]/filings/rows";
+import { bucketOf, periodParts, sortRows, standingRecord, statusOf } from "@/app/(app)/business/[businessId]/filings/rows";
 import type { FilingRow } from "@/modules/filings/service";
 
 const TODAY = "2026-12-07";
@@ -15,11 +15,15 @@ function row(overrides: Partial<FilingRow> = {}): FilingRow {
 const withPack = (status: "draft" | "approved" | "invalid"): FilingRow["pack"] => ({ id: "p1", status } as unknown as FilingRow["pack"]);
 
 describe("bucketOf", () => {
-  it("puts a row with a filed or paid record in done, even when it is past due", () => {
-    expect(bucketOf(row({ filedOn: "2026-10-01", dueDate: "2026-09-30" }), TODAY)).toBe("done");
-    expect(bucketOf(row({ paidOn: "2026-11-01", dueDate: "2026-09-30" }), TODAY)).toBe("done");
+  it("puts a filed or paid row in done, even when it is past due", () => {
+    expect(bucketOf(row({ obligationStatus: "filed", filedOn: "2026-10-01", dueDate: "2026-09-30" }), TODAY)).toBe("done");
+    expect(bucketOf(row({ obligationStatus: "paid", paidOn: "2026-11-01", dueDate: "2026-09-30" }), TODAY)).toBe("done");
     expect(bucketOf(row({ obligationStatus: "filed", dueDate: "2026-09-30" }), TODAY)).toBe("done");
     expect(bucketOf(row({ obligationStatus: "paid" }), TODAY)).toBe("done");
+  });
+  it("does not put a row stepped back below filed in done, though it keeps its filing date", () => {
+    expect(bucketOf(row({ obligationStatus: "approved", filedOn: "2026-10-01", dueDate: "2026-09-30" }), TODAY)).toBe("overdue");
+    expect(bucketOf(row({ obligationStatus: "approved", filedOn: "2026-10-01", pack: withPack("approved") }), TODAY)).toBe("inProgress");
   });
   it("puts a row with a pack in progress, even when it is past due", () => {
     expect(bucketOf(row({ pack: withPack("draft"), dueDate: "2026-09-30" }), TODAY)).toBe("inProgress");
@@ -51,8 +55,9 @@ describe("sortRows", () => {
 
 describe("statusOf", () => {
   it("shows the filing record before anything else", () => {
-    expect(statusOf(row({ filedOn: "2026-10-01", pack: withPack("approved") }))).toEqual({ key: "obligation.filed", tone: "positive" });
-    expect(statusOf(row({ paidOn: "2026-10-01", filedOn: "2026-09-01" }))).toEqual({ key: "obligation.paid", tone: "positive" });
+    expect(statusOf(row({ obligationStatus: "filed", filedOn: "2026-10-01", pack: withPack("approved") }))).toEqual({ key: "obligation.filed", tone: "positive" });
+    expect(statusOf(row({ obligationStatus: "paid", paidOn: "2026-10-01", filedOn: "2026-09-01" }))).toEqual({ key: "obligation.paid", tone: "positive" });
+    expect(statusOf(row({ obligationStatus: "approved", filedOn: "2026-10-01", pack: withPack("approved") }))).toEqual({ key: "status.approved", tone: "positive" });
     expect(statusOf(row({ obligationStatus: "paid", pack: withPack("invalid") }))).toEqual({ key: "obligation.paid", tone: "positive" });
     expect(statusOf(row({ obligationStatus: "filed" }))).toEqual({ key: "obligation.filed", tone: "positive" });
   });
@@ -85,5 +90,14 @@ describe("periodParts", () => {
   });
   it("uses the key when only one date is known", () => {
     expect(periodParts({ periodKey: "2026-02", periodStart: "2026-02-01", periodEnd: null })).toEqual({ kind: "month", month: "2026-02" });
+  });
+});
+
+describe("standingRecord", () => {
+  it("keeps a filing or payment date only while the status still stands behind it", () => {
+    expect(standingRecord({ status: "paid", filedOn: "2026-10-01", paidOn: "2026-10-20" })).toEqual({ filedOn: "2026-10-01", paidOn: "2026-10-20" });
+    expect(standingRecord({ status: "paid", filedOn: null, paidOn: "2026-10-20" })).toEqual({ filedOn: null, paidOn: "2026-10-20" });
+    expect(standingRecord({ status: "filed", filedOn: "2026-10-01", paidOn: "2026-10-20" })).toEqual({ filedOn: "2026-10-01", paidOn: null });
+    expect(standingRecord({ status: "approved", filedOn: "2026-10-01", paidOn: "2026-10-20" })).toEqual({ filedOn: null, paidOn: null });
   });
 });

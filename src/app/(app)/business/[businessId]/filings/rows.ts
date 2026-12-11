@@ -11,8 +11,17 @@ export type PeriodParts =
 const SOON_DAYS = 60;
 const DAY_MS = 86_400_000;
 
+/** The status decides: a step back below filed keeps the filing date, and the return is due again. */
 function isDone(row: FilingRow): boolean {
-  return Boolean(row.filedOn || row.paidOn) || row.obligationStatus === "filed" || row.obligationStatus === "paid";
+  return row.obligationStatus === "filed" || row.obligationStatus === "paid";
+}
+
+/** The filing and payment dates the status still stands behind: a step back keeps the dates, not the record. */
+export function standingRecord(obligation: { status: string; filedOn: string | null; paidOn: string | null }): { filedOn: string | null; paidOn: string | null } {
+  return {
+    filedOn: obligation.status === "filed" || obligation.status === "paid" ? obligation.filedOn : null,
+    paidOn: obligation.status === "paid" ? obligation.paidOn : null,
+  };
 }
 
 function dayNumber(isoDate: string): number {
@@ -36,8 +45,7 @@ export function sortRows(rows: FilingRow[]): FilingRow[] {
 /** One status per row: `key` is a path in the filings messages (`status.draft`, `obligation.filed`, `rows.notPrepared`). */
 export function statusOf(row: FilingRow): { key: string; tone: StatusTone } {
   if (isDone(row)) {
-    const done = row.obligationStatus === "filed" || row.obligationStatus === "paid" ? row.obligationStatus : row.paidOn ? "paid" : "filed";
-    return { key: `obligation.${done}`, tone: "positive" };
+    return { key: `obligation.${row.obligationStatus}`, tone: "positive" };
   }
   if (row.pack?.status === "invalid") return { key: "status.invalid", tone: "negative" };
   if (row.pack?.status === "approved") return { key: "status.approved", tone: "positive" };
