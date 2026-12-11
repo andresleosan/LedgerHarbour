@@ -1,0 +1,26 @@
+{
+  "id": "LH-069",
+  "titulo": "Releer el registro de reglas cuando se publique el Presupuesto 2027",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "aplazada": true,
+  "criterio": [
+    "Cada cambio del Presupuesto 2027 que toque una fila del registro entra como fila nueva desde su fecha, con su fuente y el día de lectura.",
+    "El salario mínimo del 1-abr-2027 (13,97 £, hoy solo recomendación del Employment Forum en la página oficial) se confirma o se corrige con lo que fije el Ministro.",
+    "Las filas † que siguen dudosas conservan la marca y la razón."
+  ],
+  "depende": [],
+  "comprueba": ["LH-068"],
+  "recursos": [
+    "src/modules/rules/rules-seed.ts",
+    "tests/unit/rules/rules.test.ts"
+  ],
+  "hecho": "",
+  "falta": "Todo: el 11-dic-2026 no aparece publicada la votación del Presupuesto 2027 (debate fijado para el 8-dic-2026).",
+  "bloqueo": "",
+  "siguiente": "Desde mediados de enero de 2027: quitar «aplazada», leer la ley del Presupuesto 2027 publicada y la página del salario mínimo.",
+  "evidencia": [
+    "2026-12-11 · Aplazada: depende de una publicación oficial que aún no existe. Las filas afectadas (tax.shareholder_reporting_threshold, contributions.long_term_care_rate) no las usa ningún cálculo hoy."
+  ],
+  "actualizado": "2026-12-11"
+}

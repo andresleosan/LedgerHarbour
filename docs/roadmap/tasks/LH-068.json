@@ -1,0 +1,28 @@
+{
+  "id": "LH-068",
+  "titulo": "Un negocio en el régimen de caja o anual de GST recibe el aviso de límite con el límite oficial para seguir en él",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "En el régimen de caja, el aviso «cerca del límite» y «límite alcanzado» se mide contra 1.500.000 £ (hasta donde se puede seguir), no contra 1.250.000 £ (para entrar).",
+    "En el régimen anual, contra 600.000 £, no contra 500.000 £.",
+    "Las filas † del registro de reglas que la página oficial ya resuelve quedan anotadas con la lectura de hoy; las que dependen del Presupuesto 2027 pasan a LH-069."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/profile/watch.ts",
+    "src/modules/rules/rules-seed.ts",
+    "tests/integration/profile/profile-service.test.ts"
+  ],
+  "hecho": "",
+  "falta": "Todo.",
+  "bloqueo": "",
+  "siguiente": "Prueba primero en profile-service.test.ts (memoria y PostgreSQL); después watch.ts.",
+  "evidencia": [
+    "2026-12-11 · Sale del punto 2 de docs/roadmap/work/self-service/evidence.md (filas † sin releer tras el debate del Presupuesto del 8-dic-2026).",
+    "2026-12-11 · Releídas hoy en gov.je: CashAccounting.aspx dice entrar con 1.250.000 £ o menos y seguir hasta superar 1.500.000 £ en 12 meses; AnnualAccounting.aspx, entrar con 500.000 £ o menos y seguir hasta superar 600.000 £ en un año natural. watch.ts compara a quien ya está en el régimen con el límite de entrada.",
+    "2026-12-11 · De las cuatro filas †, solo gst.registration_threshold se usa en un cálculo (el aviso de registro); long_term_care_rate, shareholder_reporting_threshold y cash_accounting_exit_limit no los lee ningún código."
+  ],
+  "actualizado": "2026-12-11"
+}

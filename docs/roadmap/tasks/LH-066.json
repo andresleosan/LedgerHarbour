@@ -1,0 +1,28 @@
+{
+  "id": "LH-066",
+  "titulo": "Las nóminas por horas de enero a marzo de 2026 se calculan con el salario mínimo oficial de esas fechas",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Una nómina por horas con fecha entre el 1-ene-2026 y el 31-mar-2026 ya no se rechaza: se calcula y avisa si la tarifa queda por debajo de 13,00 £, el salario mínimo vigente desde el 1-abr-2025.",
+    "La fila nueva cita la página oficial de gov.je de la que sale y el día en que se leyó.",
+    "Una nómina anterior al registro de reglas se sigue rechazando con RULE_MISSING en palabras claras: no se inventa ninguna cifra."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/rules/rules-seed.ts",
+    "tests/unit/rules/rules.test.ts",
+    "tests/unit/payroll/calculation.test.ts",
+    "tests/acceptance/e-book.test.ts"
+  ],
+  "hecho": "",
+  "falta": "Todo.",
+  "bloqueo": "",
+  "siguiente": "Prueba primero en rules.test.ts y calculation.test.ts; luego la fila en rules-seed.ts.",
+  "evidencia": [
+    "2026-12-11 · Sale del punto 3 de lo que dejó abierto el trabajo de contabilidad propia (docs/roadmap/work/self-service/evidence.md): hoy una nómina por horas anterior al 1-abr-2026 responde 422 RULE_MISSING.",
+    "2026-12-11 · Fuentes leídas hoy: gov.je News 2024 «FirstStepToLivingWageIsAnnounced» (13 £ desde el 1-abr-2025); gov.je News 2025 «2026ProposedMinimumWageAnnounced» confirma 13,00 £ como tarifa vigente antes del 1-abr-2026."
+  ],
+  "actualizado": "2026-12-11"
+}

@@ -1,0 +1,29 @@
+{
+  "id": "LH-067",
+  "titulo": "Una declaración de GST registrada como presentada cuenta como presentada en el cierre del año y en la bandeja",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Al registrar como presentada la declaración de GST de un periodo, el punto «GST returns filed» del cierre del año la da por presentada aunque el periodo no esté cerrado en el libro.",
+    "La bandeja deja de pedir esa declaración.",
+    "Un periodo cerrado en el libro sigue contando como presentado, como hasta ahora.",
+    "Igual en memoria y en PostgreSQL: el libro S2 cierra el año 2026 sin que el dueño tenga que aprobar ese punto con una nota."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/gst/registration.ts",
+    "src/modules/gst/deps.ts",
+    "tests/unit/gst/registration.test.ts",
+    "tests/acceptance/s2-book.test.ts"
+  ],
+  "hecho": "",
+  "falta": "Todo.",
+  "bloqueo": "",
+  "siguiente": "Prueba primero en registration.test.ts con un periodo registrado como presentado y sin cerrar.",
+  "evidencia": [
+    "2026-12-11 · Sale del punto 11 (y 12) de docs/roadmap/work/self-service/evidence.md: registrar la declaración como presentada solo mueve la obligación; el punto del cierre y la bandeja miran solo el cierre del periodo en el libro, y un periodo que acaba el último día del año no se puede cerrar antes de aprobar el año.",
+    "2026-12-11 · Decisión: el punto lee el registro de la presentación (FIL-13) además del cierre del libro, que es la opción más simple y reversible de las dos que deja la evidencia; cerrar al presentar se probó y se descartó. El texto del cierre ya dice «A GST return for this year is not recorded as filed»."
+  ],
+  "actualizado": "2026-12-11"
+}

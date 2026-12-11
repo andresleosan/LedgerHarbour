@@ -1,0 +1,21 @@
+{
+  "id": "LH-072",
+  "titulo": "Confirmar dónde se tratan los datos de los clientes",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "Cada lugar de docs/roadmap/work/self-service/data-location.md tiene su región confirmada dentro de Jersey, el EEE o el Reino Unido, o una decisión anotada (SEC-4)."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Las regiones de la base de datos, el almacén de documentos, el alojamiento, el acceso y las copias.",
+  "bloqueo": "Mirar en Cloudflare (R2, Pages, túnel), Firebase y la VPS la región de cada servicio y anotarla en data-location.md.",
+  "siguiente": "",
+  "evidencia": [
+    "2026-12-11 · Sale del punto 4 de docs/roadmap/work/self-service/evidence.md. El código no puede saber esas regiones.",
+    "2026-12-11 · En producción no hay ninguna variable de Google Cloud (solo se miraron nombres): el lector de facturas de Document AI, que .env.example sitúa en «us», no está en uso."
+  ],
+  "actualizado": "2026-12-11"
+}

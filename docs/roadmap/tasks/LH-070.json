@@ -1,0 +1,24 @@
+{
+  "id": "LH-070",
+  "titulo": "Definir en producción la clave de identificadores y la dirección pública de la app",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "La app de producción tiene LH_IDENTIFIER_KEY (32 bytes) y LH_APP_BASE_URL (la dirección https pública).",
+    "La clave tiene una copia guardada fuera del servidor: si se pierde, los identificadores guardados ya no se pueden leer.",
+    "Guardar el número de GST del negocio o el TIN de un empleado funciona en producción."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Las dos variables en el entorno de producción.",
+  "bloqueo": "Generar la clave, guardarla en un lugar seguro, añadir LH_IDENTIFIER_KEY y LH_APP_BASE_URL al entorno de producción y reiniciar la app.",
+  "siguiente": "",
+  "evidencia": [
+    "2026-12-11 · El contenedor de producción no tiene ninguna de las dos variables (se miraron solo los nombres, sin valores).",
+    "2026-12-11 · Según el código (src/modules/security/identifier-crypto.ts), sin la clave y con NODE_ENV=production cifrar o leer un identificador lanza un error: falla cerrado, no guarda nada en claro. No se probó en producción. Sin LH_APP_BASE_URL los correos salen sin enlace (src/modules/experience/base-url.ts).",
+    "2026-12-11 · Venía de la tabla «Waiting on a person» del plan de contabilidad propia y del relevo de LH-060; no tenía ficha."
+  ],
+  "actualizado": "2026-12-11"
+}

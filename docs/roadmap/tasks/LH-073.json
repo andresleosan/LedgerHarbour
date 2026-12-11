@@ -1,0 +1,21 @@
+{
+  "id": "LH-073",
+  "titulo": "Publicar en main los commits locales de la copia de avance",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "origin/main contiene 5ddc2b5 (cierre de LH-065 y LH-062) y los commits de LH-066 a LH-068.",
+    "La CI de ese commit pasa y el publicador lo despliega en producción."
+  ],
+  "depende": ["LH-066", "LH-067", "LH-068"],
+  "comprueba": [],
+  "recursos": [],
+  "hecho": "",
+  "falta": "El permiso para publicar.",
+  "bloqueo": "Autorizar el push a main: la CI tarda unos 10 minutos y después el publicador despliega en producción.",
+  "siguiente": "",
+  "evidencia": [
+    "2026-12-11 · El perfil no autoriza el push; LH-065 se publicó con permiso expreso del dueño."
+  ],
+  "actualizado": "2026-12-11"
+}

@@ -1,0 +1,22 @@
+{
+  "id": "LH-071",
+  "titulo": "Pasar al libro mayor los datos de producción anteriores a la contabilidad propia",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "Cada negocio de producción con movimientos o facturas anteriores al despliegue del 10-dic-2026 tiene su libro mayor relleno, o consta que no había ninguno.",
+    "El relleno se hace después de una copia de seguridad de la base de datos."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Saber si hay datos anteriores y, si los hay, correr el relleno.",
+  "bloqueo": "Tras una copia de seguridad, correr scripts/db/backfill-ledger.ts para cada negocio con datos anteriores al 10-dic-2026, o confirmar que no hay ninguno.",
+  "siguiente": "",
+  "evidencia": [
+    "2026-12-11 · LED-7: el relleno es un script manual y repetible (una segunda pasada no escribe nada); nada lo lanza solo. Ni LH-062 ni su evidencia dicen que se corriera tras las migraciones 0013–0024.",
+    "2026-12-11 · Sin relleno, los informes, el balance de comprobación y las declaraciones de GST de un negocio con datos antiguos no los incluyen. El bucle no lee datos de producción: lo comprueba el operador."
+  ],
+  "actualizado": "2026-12-11"
+}
