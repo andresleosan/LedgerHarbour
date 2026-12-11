@@ -1,7 +1,7 @@
 {
   "id": "LH-074",
   "titulo": "La página de presentaciones no da por hecha una declaración devuelta a «aprobada»",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "Una obligación que un aprobador devuelve a «aprobada» o antes vuelve a su grupo por fecha (en curso, vencida, pronto o más adelante), no a «hechas», aunque conserve la fecha de presentación.",
@@ -17,13 +17,16 @@
     "src/app/(app)/business/[businessId]/filings/page.tsx",
     "tests/unit/year-reports/filing-rows.test.ts"
   ],
-  "hecho": "",
-  "falta": "Todo.",
+  "hecho": "En la página de presentaciones, una obligación devuelta a «aprobada» o antes vuelve a su grupo por fecha en vez de quedarse en «hechas», y en la ficha del paquete deja de decir «Filed on…» y vuelve a ofrecer el formulario para registrarla. Presentada o pagada sigue contando como hecha.",
+  "falta": "",
   "bloqueo": "",
-  "siguiente": "Prueba primero en filing-rows.test.ts con una fila devuelta a «aprobada» que conserva filedOn.",
+  "siguiente": "Retroceder sigue sin borrar las fechas guardadas; ahora ninguna pantalla las toma por un registro en pie.",
   "evidencia": [
     "2026-12-11 · Sale del repaso de MEJORAS.md (nota de LH-067): al retroceder, setObligationStatus cambia el estado pero no borra filedOn, y rows.ts mira la fecha antes que el estado, así que la página esconde en «hechas» una declaración pendiente; perderla puede costar un recargo.",
-    "2026-12-11 · Decisión: decide el estado, como en el cierre del año desde LH-067; no se borran fechas guardadas al retroceder. Fuente: la opción más simple y reversible."
+    "2026-12-11 · Decisión: decide el estado, como en el cierre del año desde LH-067; no se borran fechas guardadas al retroceder. Fuente: la opción más simple y reversible.",
+    "2026-12-11 · Prueba primero en filing-rows.test.ts: una fila «approved» con filedOn caía en «done» y mostraba obligation.filed; tras el cambio, 15 pasadas (con standingRecord para la ficha del paquete).",
+    "2026-12-11 · pnpm test:e2e tests/e2e/filings/ (390 y 1280 px, formularios «Record that I filed it» y «Record that I paid»): 1 pasada, sin nuevas muertes por memoria.",
+    "2026-12-11 · Verificación de lote sobre dde4f70, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2642 pasadas y 7 omitidas (274 archivos, 2 omitidos); pnpm build correcto. Commit dde4f70."
   ],
   "actualizado": "2026-12-11"
 }
