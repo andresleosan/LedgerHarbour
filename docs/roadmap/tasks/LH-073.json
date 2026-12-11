@@ -4,10 +4,14 @@
   "estado": "pendiente",
   "responsable": "operador",
   "criterio": [
-    "origin/main contiene 5ddc2b5 (cierre de LH-065 y LH-062) y los commits de LH-066 a LH-068.",
+    "origin/main contiene 5ddc2b5 (cierre de LH-065 y LH-062) y los commits del 11-dic-2026: 456295e, d40202e, 1fe391e, 3ddf428, 2c3d054 y el cierre de documentos.",
     "La CI de ese commit pasa y el publicador lo despliega en producción."
   ],
-  "depende": ["LH-066", "LH-067", "LH-068"],
+  "depende": [
+    "LH-066",
+    "LH-067",
+    "LH-068"
+  ],
   "comprueba": [],
   "recursos": [],
   "hecho": "",

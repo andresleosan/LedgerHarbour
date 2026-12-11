@@ -10,7 +10,9 @@
     "Las filas † que siguen dudosas conservan la marca y la razón."
   ],
   "depende": [],
-  "comprueba": ["LH-068"],
+  "comprueba": [
+    "LH-068"
+  ],
   "recursos": [
     "src/modules/rules/rules-seed.ts",
     "tests/unit/rules/rules.test.ts"
@@ -20,7 +22,9 @@
   "bloqueo": "",
   "siguiente": "Desde mediados de enero de 2027: quitar «aplazada», leer la ley del Presupuesto 2027 publicada y la página del salario mínimo.",
   "evidencia": [
-    "2026-12-11 · Aplazada: depende de una publicación oficial que aún no existe. Las filas afectadas (tax.shareholder_reporting_threshold, contributions.long_term_care_rate) no las usa ningún cálculo hoy."
+    "2026-12-11 · Aplazada: depende de una publicación oficial que aún no existe. Las filas afectadas (tax.shareholder_reporting_threshold, contributions.long_term_care_rate) no las usa ningún cálculo hoy.",
+    "2026-12-11 · Releído hoy: la página oficial del salario mínimo pone 13,97 £ desde el 1-abr-2027 en la tabla de salarios «recomendados» (informe del Employment Forum del 29-oct-2026), no como tarifa fijada.",
+    "2026-12-11 · La página que cita tax.shareholder_reporting_threshold (CorporateTaxReturnGuidanceNotesIntroduction) no menciona el umbral: al releer, buscar la fuente correcta. La de long_term_care_rate da hoy un máximo del 1,5 % y un tipo marginal del 1,95 %."
   ],
   "actualizado": "2026-12-11"
 }

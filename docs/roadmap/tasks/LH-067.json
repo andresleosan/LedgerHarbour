@@ -1,7 +1,7 @@
 {
   "id": "LH-067",
   "titulo": "Una declaración de GST registrada como presentada cuenta como presentada en el cierre del año y en la bandeja",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "Al registrar como presentada la declaración de GST de un periodo, el punto «GST returns filed» del cierre del año la da por presentada aunque el periodo no esté cerrado en el libro.",
@@ -14,16 +14,22 @@
   "recursos": [
     "src/modules/gst/registration.ts",
     "src/modules/gst/deps.ts",
+    "src/modules/gst/corrections.ts",
     "tests/unit/gst/registration.test.ts",
     "tests/acceptance/s2-book.test.ts"
   ],
-  "hecho": "",
-  "falta": "Todo.",
+  "hecho": "El punto «GST returns filed» del cierre del año y la bandeja dan por presentada la declaración cuya obligación está presentada o pagada en ese mismo periodo, aunque el periodo no esté cerrado en el libro; un periodo cerrado sigue contando. Una presentación devuelta a «aprobada» deja de contar. El libro S2 cierra 2026 sin aprobar ese punto con una nota.",
+  "falta": "",
   "bloqueo": "",
-  "siguiente": "Prueba primero en registration.test.ts con un periodo registrado como presentado y sin cerrar.",
+  "siguiente": "La página de presentaciones aún da por hecha una obligación devuelta a «aprobada» (MEJORAS). Un negocio en el régimen anual con ejercicio que no acaba el 31 de diciembre sigue dependiendo del cierre del libro, como antes.",
   "evidencia": [
     "2026-12-11 · Sale del punto 11 (y 12) de docs/roadmap/work/self-service/evidence.md: registrar la declaración como presentada solo mueve la obligación; el punto del cierre y la bandeja miran solo el cierre del periodo en el libro, y un periodo que acaba el último día del año no se puede cerrar antes de aprobar el año.",
-    "2026-12-11 · Decisión: el punto lee el registro de la presentación (FIL-13) además del cierre del libro, que es la opción más simple y reversible de las dos que deja la evidencia; cerrar al presentar se probó y se descartó. El texto del cierre ya dice «A GST return for this year is not recorded as filed»."
+    "2026-12-11 · Decisión: el punto lee el registro de la presentación (FIL-13) además del cierre del libro, que es la opción más simple y reversible de las dos que deja la evidencia; cerrar al presentar se probó y se descartó. El texto del cierre ya dice «A GST return for this year is not recorded as filed».",
+    "2026-12-11 · Prueba primero en registration.test.ts: la declaración registrada como presentada seguía «open» y la bandeja la pedía; tras el cambio, 6 pasadas. Commit 1fe391e.",
+    "2026-12-11 · s2-book.test.ts en memoria y PostgreSQL: ningún punto queda para la nota del dueño antes de aprobar 2026. Con las pruebas de GST, cierre del año, paquete de GST, aislamiento y experiencia: 227 pasadas sobre 1fe391e.",
+    "2026-12-11 · Revisión independiente del diff del lote: dos defectos, corregidos en 2c3d054. Una presentación devuelta a «aprobada» conserva filedOn y seguía contando; un periodo pagado sin fecha de presentación no contaba. Ahora decide el estado (presentada o pagada) del mismo periodo, con inicio y fin, para que un mensual de marzo no valga por el trimestre. 7 pasadas.",
+    "2026-12-11 · pnpm test:e2e tests/e2e/yearend/ y tests/e2e/gst/ sobre 2c3d054: 2 y 8 pasadas.",
+    "2026-12-11 · Verificación de lote sobre 2c3d054, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2640 pasadas y 7 omitidas (274 archivos, 2 omitidos); pnpm build correcto."
   ],
   "actualizado": "2026-12-11"
 }

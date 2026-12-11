@@ -1,7 +1,7 @@
 {
   "id": "LH-066",
   "titulo": "Las nóminas por horas de enero a marzo de 2026 se calculan con el salario mínimo oficial de esas fechas",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "Una nómina por horas con fecha entre el 1-ene-2026 y el 31-mar-2026 ya no se rechaza: se calcula y avisa si la tarifa queda por debajo de 13,00 £, el salario mínimo vigente desde el 1-abr-2025.",
@@ -16,13 +16,18 @@
     "tests/unit/payroll/calculation.test.ts",
     "tests/acceptance/e-book.test.ts"
   ],
-  "hecho": "",
-  "falta": "Todo.",
+  "hecho": "Una nómina por horas de enero a marzo de 2026 se calcula con 13,00 £ por hora, el salario mínimo vigente desde el 1-abr-2025, y avisa si la tarifa queda por debajo; antes respondía 422. La fila cita la nota oficial de gov.je y el día en que se leyó. Una nómina anterior al registro se sigue rechazando con RULE_MISSING.",
+  "falta": "",
   "bloqueo": "",
-  "siguiente": "Prueba primero en rules.test.ts y calculation.test.ts; luego la fila en rules-seed.ts.",
+  "siguiente": "La tarifa de aprendiz (10,50 £ desde el 1-sep-2025) queda en MEJORAS. Las nóminas anteriores a 2026 siguen sin soporte: las demás reglas empiezan el 1-ene-2026.",
   "evidencia": [
     "2026-12-11 · Sale del punto 3 de lo que dejó abierto el trabajo de contabilidad propia (docs/roadmap/work/self-service/evidence.md): hoy una nómina por horas anterior al 1-abr-2026 responde 422 RULE_MISSING.",
-    "2026-12-11 · Fuentes leídas hoy: gov.je News 2024 «FirstStepToLivingWageIsAnnounced» (13 £ desde el 1-abr-2025); gov.je News 2025 «2026ProposedMinimumWageAnnounced» confirma 13,00 £ como tarifa vigente antes del 1-abr-2026."
+    "2026-12-11 · Fuentes leídas hoy: gov.je News 2024 «FirstStepToLivingWageIsAnnounced» (13 £ desde el 1-abr-2025); gov.je News 2025 «2026ProposedMinimumWageAnnounced» confirma 13,00 £ como tarifa vigente antes del 1-abr-2026.",
+    "2026-12-11 · Prueba primero: rules.test.ts y calculation.test.ts fallaban con RuleMissingError el 2026-03-31; con la fila, 25 pasadas. Commit d40202e.",
+    "2026-12-11 · Decisión: no se añade la fila de 2024 (11,64 £, gov.je News 2023): antes del 1-ene-2026 la nómina falla igual por otras reglas (tipo de ITIS, límites de cotización). Fuente: la opción más simple que cumple el título.",
+    "2026-12-11 · e-book.test.ts en memoria y PostgreSQL: la nómina por horas de enero de 2026 sale con 201 y el aviso below_minimum_wage; la del 31-mar-2025 sigue con 422 RULE_MISSING. Junto con rules-register y payroll-service: 88 pasadas.",
+    "2026-12-11 · pnpm test:e2e tests/e2e/payroll/: 14 pasadas, sin nuevas muertes por memoria (oom_kill 172).",
+    "2026-12-11 · Verificación de lote sobre 2c3d054, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2640 pasadas y 7 omitidas (274 archivos, 2 omitidos); pnpm build correcto."
   ],
   "actualizado": "2026-12-11"
 }

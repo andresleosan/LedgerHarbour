@@ -2,6 +2,10 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-11 · LH-068 · Un negocio en el régimen de caja o anual de GST ya no recibe «límite alcanzado» al llegar al límite para entrar (1.250.000 £ / 500.000 £), sino al de seguir en él (1.500.000 £ / 600.000 £), como dice gov.je · 43 de 48 → 44 de 48.
+- 2026-12-11 · LH-067 · Registrar como presentada (o pagada) una declaración de GST basta para que el cierre del año la dé por presentada y la bandeja deje de pedirla, sin cerrar el periodo en el libro · 42 de 48 → 43 de 48.
+- 2026-12-11 · LH-066 · Las nóminas por horas de enero a marzo de 2026 ya no se rechazan: se comparan con el salario mínimo de entonces (13,00 £) · 41 de 48 → 42 de 48.
+- 2026-12-11 · Repaso de lo que dejó abierto la contabilidad propia: nuevas LH-066 a LH-073 (tres de código, una aplazada hasta el Presupuesto 2027 y cuatro para el operador) · 41 de 41 → 41 de 48.
 - 2026-12-10 · LH-062 hecho · Producción sirve por fin lo verificado desde LH-060: el publicador desplegó 85fb83a tras aplicar el operador las migraciones 0013–0024 · 40 de 41 → 41 de 41.
 - 2026-12-10 · LH-065 hecho · Nada cambia en la app. Los techos nuevos pasaron en la CI de main (85fb83a, 505 pruebas, 9 min 17 s); la única prueba atascada falló en 90 s y pasó en el reintento · 39 de 41 → 40 de 41.
 - 2026-12-10 · LH-065 parcial · Nada cambia en la app. En la CI, una prueba atascada falla en 90–150 s en vez de 120–360 s: cada techo queda en el doble de lo que tardó su prueba allí. Las carpetas que preparan un negocio de muestra ya no pierden 60 s en un paso roto. Espera el permiso para publicar · 39 de 41.

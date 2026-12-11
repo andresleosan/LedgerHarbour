@@ -1,7 +1,7 @@
 {
   "id": "LH-068",
   "titulo": "Un negocio en el régimen de caja o anual de GST recibe el aviso de límite con el límite oficial para seguir en él",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "En el régimen de caja, el aviso «cerca del límite» y «límite alcanzado» se mide contra 1.500.000 £ (hasta donde se puede seguir), no contra 1.250.000 £ (para entrar).",
@@ -15,14 +15,19 @@
     "src/modules/rules/rules-seed.ts",
     "tests/integration/profile/profile-service.test.ts"
   ],
-  "hecho": "",
-  "falta": "Todo.",
+  "hecho": "Un negocio en el régimen de caja recibe «cerca del límite» desde 1.350.000 £ y «límite alcanzado» en 1.500.000 £ (antes 1.125.000 £ y 1.250.000 £); en el anual, desde 540.000 £ y en 600.000 £ (antes 450.000 £ y 500.000 £). Las filas † quedan anotadas con la lectura del 11-dic-2026; lo que espera al Presupuesto 2027 pasa a LH-069.",
+  "falta": "",
   "bloqueo": "",
-  "siguiente": "Prueba primero en profile-service.test.ts (memoria y PostgreSQL); después watch.ts.",
+  "siguiente": "El régimen anual se mide con los últimos 12 meses, no con el año natural que pide gov.je: aviso aproximado, anotado en el código.",
   "evidencia": [
     "2026-12-11 · Sale del punto 2 de docs/roadmap/work/self-service/evidence.md (filas † sin releer tras el debate del Presupuesto del 8-dic-2026).",
     "2026-12-11 · Releídas hoy en gov.je: CashAccounting.aspx dice entrar con 1.250.000 £ o menos y seguir hasta superar 1.500.000 £ en 12 meses; AnnualAccounting.aspx, entrar con 500.000 £ o menos y seguir hasta superar 600.000 £ en un año natural. watch.ts compara a quien ya está en el régimen con el límite de entrada.",
-    "2026-12-11 · De las cuatro filas †, solo gst.registration_threshold se usa en un cálculo (el aviso de registro); long_term_care_rate, shareholder_reporting_threshold y cash_accounting_exit_limit no los lee ningún código."
+    "2026-12-11 · De las cuatro filas †, solo gst.registration_threshold se usa en un cálculo (el aviso de registro); long_term_care_rate, shareholder_reporting_threshold y cash_accounting_exit_limit no los lee ningún código.",
+    "2026-12-11 · Prueba primero en profile-service.test.ts (memoria y PostgreSQL): con 1.250.000 £ un negocio de caja recibía «límite alcanzado» contra 1.250.000 £; tras el cambio, 28 pasadas. Commit 3ddf428.",
+    "2026-12-11 · Registro de GST: la guía sigue diciendo «£300,000 or more» y la ley «exceeded»; el aviso salta en el propio límite, la lectura prudente, y la fila conserva la marca.",
+    "2026-12-11 · Decisión: no se cambia readOn de filas ya existentes, porque los paquetes de presentación guardan la fecha de lectura de cada regla; la relectura queda en comentarios de rules-seed.ts y en esta ficha. Fuente: la opción más simple y reversible.",
+    "2026-12-11 · rules, rules-register, self-service-rule-literals, profile y experience: 115 pasadas.",
+    "2026-12-11 · Verificación de lote sobre 2c3d054, Node 26.12.1: lint y tsc correctos; vitest run --no-file-parallelism 2640 pasadas y 7 omitidas (274 archivos, 2 omitidos); pnpm build correcto."
   ],
   "actualizado": "2026-12-11"
 }
