@@ -5,17 +5,18 @@ import { resolveGstDependencies, type GstDependencies } from "./deps";
 import { annualAccountingDates, gstPeriodContaining, gstReturnDueDate, type GstPeriod } from "./periods";
 
 /**
- * A GST period counts as filed when its return is recorded as filed (FIL-13) or its last day is locked in the ledger.
- * Recording a filing does not lock the period: a lock on the year's last day would refuse the year-end entries.
+ * A GST period counts as filed when the obligation of that same period is filed or paid (PRO-4, FIL-13) or its last day is
+ * locked in the ledger. The status decides, not the filing date: a step back below filed keeps the date. Recording a filing
+ * does not lock the period, because a lock on the year's last day would refuse the year-end entries.
  */
 async function filedCheck(deps: Pick<GstDependencies, "ledger" | "obligations">, businessId: BusinessId): Promise<(period: GstPeriod) => Promise<boolean>> {
   // ponytail: reads every obligation period of the business (a few dozen a year); pass a due-date window if that grows.
   const recorded = new Set(
     (await deps.obligations.listPeriods(businessId, { from: "0001-01-01", to: "9999-12-31" }))
-      .filter((period) => period.kind === "gst_return" && period.filedOn !== null)
-      .map((period) => period.periodEnd),
+      .filter((period) => period.kind === "gst_return" && (period.status === "filed" || period.status === "paid"))
+      .map((period) => `${period.periodStart}/${period.periodEnd}`),
   );
-  return async (period) => recorded.has(period.to) || (await deps.ledger.isLocked(businessId, period.to));
+  return async (period) => recorded.has(`${period.from}/${period.to}`) || (await deps.ledger.isLocked(businessId, period.to));
 }
 
 export function createGstPeriodsFiledCheck(overrides: Partial<GstDependencies> = {}): CloseCheck {
