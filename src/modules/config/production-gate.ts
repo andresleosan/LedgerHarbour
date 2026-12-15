@@ -5,7 +5,8 @@ const PRIVATE_KEY_PATTERN = /-----BEGIN (?:RSA )?PRIVATE KEY-----[\s\S]+-----END
 const APP_ID_PATTERN = /^1:\d+:web:[a-z0-9]+$/;
 const PROCESSOR_ID_PATTERN = /^[a-zA-Z0-9-]{3,128}$/;
 const BUCKET_NAME_PATTERN = /^[a-z0-9](?:[a-z0-9.-]{0,61}[a-z0-9])?$/;
-const R2_HOST_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*\.r2\.cloudflarestorage\.com$/;
+// A bucket created in the EU jurisdiction is reached at <account-id>.eu.r2.cloudflarestorage.com.
+const R2_HOST_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*(?:\.eu)?\.r2\.cloudflarestorage\.com$/;
 
 const requiredProductionModes = {
   AUTH_MODE: "firebase",

@@ -7,7 +7,7 @@ El adapter `R2PrivateStorage` usa la API S3-compatible de Cloudflare R2 detrás 
 Staging requiere estas variables no versionadas:
 
 - `STORAGE_MODE=r2`
-- `R2_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`
+- `R2_ENDPOINT=https://<account-id>.r2.cloudflarestorage.com`; un bucket con jurisdicción UE se usa con `https://<account-id>.eu.r2.cloudflarestorage.com`
 - `R2_BUCKET_NAME=ledgerharbour`
 - `R2_ACCESS_KEY_ID`
 - `R2_SECRET_ACCESS_KEY`

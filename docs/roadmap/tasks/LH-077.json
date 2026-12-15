@@ -1,0 +1,23 @@
+{
+  "id": "LH-077",
+  "titulo": "Copia de los documentos subidos fuera de su bucket",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "Cada día los documentos nuevos de ledgerharbour-documents-eu se copian a otro bucket dentro de Jersey, el EEE o el Reino Unido, con una clave que no puede borrar nada en el de origen.",
+    "Una restauración de prueba recupera un documento con el mismo tamaño y sha256 que guarda la base."
+  ],
+  "depende": [],
+  "comprueba": [
+    "LH-075"
+  ],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Todo: la decisión, la clave y la copia en el contenedor de copias.",
+  "bloqueo": "Luis decide si los documentos subidos tienen copia aparte y, si es así, crea en el panel de R2 una clave de solo lectura para ledgerharbour-documents-eu y la guarda en la VPS (0600), sin pasarla por el chat.",
+  "siguiente": "Con la clave: un rclone copy (nunca sync) de ledgerharbour-documents-eu a documents/ de ledgerharbour-backups-eu en el contenedor de copias, fuera de la regla de 35 días, y una restauración de prueba.",
+  "evidencia": [
+    "2026-12-15 · Fila 11 de docs/roadmap/work/self-service/data-location.md: no se guarda copia de los documentos (fila 2). Tras el traslado de LH-072 solo el bucket viejo, que el operador quiere borrar, hace de segunda copia. La app tiene clave de lectura y escritura sobre el bucket de documentos: un fallo o una clave comprometida puede borrarlos sin copia. La copia diaria de LH-075 cubre solo la base de datos."
+  ],
+  "actualizado": "2026-12-15"
+}

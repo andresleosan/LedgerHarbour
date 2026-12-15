@@ -118,6 +118,15 @@ describe("production configuration gate", () => {
     expect(() => assertProductionConfiguration(environment)).toThrow("Production configuration is invalid.");
   });
 
+  it("accepts the endpoint of an R2 bucket in the EU jurisdiction and no other segment", () => {
+    const environment = validProductionEnvironment();
+    environment.R2_ENDPOINT = "https://account-id.eu.r2.cloudflarestorage.com";
+    expect(() => assertProductionConfiguration(environment)).not.toThrow();
+
+    environment.R2_ENDPOINT = "https://account-id.us.r2.cloudflarestorage.com";
+    expect(() => assertProductionConfiguration(environment)).toThrow("Production configuration is invalid.");
+  });
+
   it.each([
     ["R2_ENDPOINT", "https://account-id.r2.cloudflarestorage.com/path"],
     ["R2_ENDPOINT", "https://account-id.r2.cloudflarestorage.com?token=value"],

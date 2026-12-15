@@ -1,0 +1,22 @@
+{
+  "id": "LH-076",
+  "titulo": "Que un despliegue con un entorno que la app rechaza no deje producción caída",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "Antes de sustituir la app que sirve, el publicador arranca la imagen nueva con el entorno real de producción, sin publicarla, y comprueba que /login responde 200.",
+    "Si esa prueba falla, la app que sirve sigue igual (imagen y entorno) y el registro del publicador dice qué falló.",
+    "Comprobado con un entorno que falla a propósito, sin cortar producción."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Todo: el cambio en el publicador (script privado de la VPS) y su prueba.",
+  "bloqueo": "Luis autoriza cambiar el publicador de producción para que pruebe la imagen nueva con el entorno real antes de sustituir la app.",
+  "siguiente": "Con el permiso: en el paso previo del publicador, que ya consulta PostgreSQL con la imagen candidata, arrancar también el servidor y pedir /login dentro de ese contenedor de un solo uso.",
+  "evidencia": [
+    "2026-12-15 · Sale de la caída de LH-072 (06:04 a 06:16 UTC): el entorno nuevo de production.env lo leen la imagen nueva y la de recuperación, porque el publicador recrea la app con el mismo archivo; las dos daban 503 y producción quedó caída hasta volver al entorno anterior a mano. El publicador solo prueba el origen después de sustituir la app."
+  ],
+  "actualizado": "2026-12-15"
+}
