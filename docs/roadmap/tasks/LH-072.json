@@ -2,17 +2,17 @@
   "id": "LH-072",
   "titulo": "Confirmar dónde se tratan los datos de los clientes",
   "estado": "parcial",
-  "responsable": "desarrollo",
+  "responsable": "operador",
   "criterio": [
     "Cada lugar de docs/roadmap/work/self-service/data-location.md tiene su región confirmada dentro de Jersey, el EEE o el Reino Unido, o una decisión anotada (SEC-4)."
   ],
   "depende": [],
   "comprueba": [],
   "recursos": [],
-  "hecho": "Comprobado y decidido el 15-dic-2026: la VPS está en Alemania (dato del operador), Firebase y el tráfico de Cloudflare quedan autorizados bajo el Data Privacy Framework, y los documentos están copiados y comprobados archivo por archivo en ledgerharbour-documents-eu, con jurisdicción UE. La app acepta ya el endpoint .eu. de R2.",
-  "falta": "Comprobar la app en producción con el bucket UE tras este despliegue y hacer la segunda copia; borrar el bucket viejo cuando el operador lo confirme.",
-  "bloqueo": "",
-  "siguiente": "Tras «publicado y verificado» de este despliegue: mover-documentos-eu.sh despues (sí · sí, 0 differences, N bien de N) y pasar la fila 2 de data-location.md a UE.",
+  "hecho": "Comprobado y decidido el 15-dic-2026: la VPS está en Alemania (dato del operador) y Firebase y el tráfico de Cloudflare quedan autorizados bajo el Data Privacy Framework. Desde las 07:04 UTC de ese día la app guarda y lee los documentos en ledgerharbour-documents-eu, con jurisdicción UE, comprobados archivo por archivo tras el despliegue. data-location.md lo recoge.",
+  "falta": "Que el operador vea un documento en producción y confirme el borrado del bucket viejo; luego borrarlo y quitarlo de data-location.md. La clave vieja la revoca el operador.",
+  "bloqueo": "Luis abre en producción un documento ya subido y, si se ve, confirma en la sesión que se borre el bucket viejo de documentos (este de Norteamérica).",
+  "siguiente": "Con el sí de Luis: borrar los objetos del bucket viejo con su clave y el bucket con la API de Cloudflare, tomando el nombre del archivo privado con los valores viejos (nunca de production.env), y cerrar.",
   "evidencia": [
     "2026-12-11 · Sale del punto 4 de docs/roadmap/work/self-service/evidence.md. El código no puede saber esas regiones.",
     "2026-12-11 · En producción no hay ninguna variable de Google Cloud (solo se miraron nombres): el lector de facturas de Document AI, que .env.example sitúa en «us», no está en uso.",
@@ -31,7 +31,9 @@
     "2026-12-15 · Comprobado sin red, con el entorno del contenedor y sin imprimir valores: con el código de 0983693 el entorno UE no pasa la comprobación; con el patrón corregido, pasa; el mismo entorno sin .eu., pasa. A las 06:14:58 UTC production.env volvió a la copia previa al cambio (bucket viejo, idéntica fuera de R2_*; la clave vieja seguía listando los 10 objetos), sin tocar contenedores. La pasada del publicador de las 06:16:39 publicó y verificó 0983693 y /login respondió 200 en el sitio público. Decisión: volver al entorno anterior antes de arreglar el código, por ser lo más simple y reversible con producción caída por un cambio del propio bucle.",
     "2026-12-15 · Arreglo: R2_HOST_PATTERN acepta el segmento .eu. y ningún otro, con una prueba nueva en tests/unit/config/production-gate.test.ts que fallaba antes del cambio. El script privado del traslado pasa ahora esa comprobación, con el código de la copia de avance y el entorno que tendrá el contenedor, antes de tocar production.env.",
     "2026-12-15 · Verificación de lote del arreglo (Node 26.12.1): pnpm lint y tsc --noEmit sin errores; vitest run --no-file-parallelism, 274 archivos y 2643 pruebas pasadas (2 archivos y 7 pruebas omitidos); pnpm build correcto.",
-    "2026-12-15 · 05ecbcc publicado y verificado a las 06:54 UTC con el bucket viejo. Después, mover-documentos-eu.sh cambiar: 0 differences (10 matching files), 9 bien de 9 con el adaptador y la comprobación de producción del código de 05ecbcc con el entorno que tendrá el contenedor: pasa. production.env cambia solo sus cuatro líneas R2_* (copia previa en la VPS). La app usará el bucket UE con el despliegue siguiente, de solo docs: su código es el de 05ecbcc, ya verificado."
+    "2026-12-15 · 05ecbcc publicado y verificado a las 06:54 UTC con el bucket viejo. Después, mover-documentos-eu.sh cambiar: 0 differences (10 matching files), 9 bien de 9 con el adaptador y la comprobación de producción del código de 05ecbcc con el entorno que tendrá el contenedor: pasa. production.env cambia solo sus cuatro líneas R2_* (copia previa en la VPS). La app usará el bucket UE con el despliegue siguiente, de solo docs: su código es el de 05ecbcc, ya verificado.",
+    "2026-12-15 · 1982e2a publicado y verificado a las 07:04 UTC con el bucket UE; /login responde 200 en el sitio público. mover-documentos-eu.sh despues: el contenedor tiene el endpoint .eu. y el bucket nuevo (sí · sí); segunda copia, 0 differences y 10 matching files (10 objetos y 273 913 bytes en los dos buckets); el adaptador de la app con el entorno del contenedor escribe, lee y borra un objeto de prueba y lee las 9 claves de la base con su tamaño y su sha256. La fila 2 de data-location.md pasa a UE; las filas 11 y el resumen, al día.",
+    "2026-12-15 · Decisión: el bucket viejo no se borra en esta sesión. La autorización del operador solo consta en una línea de evidencia de la sesión anterior, borrar no se puede deshacer y ese bucket es hoy la única segunda copia de los documentos (LH-077). Se le pregunta al operador."
   ],
   "actualizado": "2026-12-15"
 }
