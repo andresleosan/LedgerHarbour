@@ -1,7 +1,7 @@
 {
   "id": "LH-070",
   "titulo": "Definir en producción la clave de identificadores y la dirección pública de la app",
-  "estado": "parcial",
+  "estado": "hecho",
   "responsable": "operador",
   "criterio": [
     "La app de producción tiene LH_IDENTIFIER_KEY (32 bytes) y LH_APP_BASE_URL (la dirección https pública).",
@@ -11,9 +11,9 @@
   "depende": [],
   "comprueba": [],
   "recursos": [],
-  "hecho": "Desde el 15-dic-2026 la app de producción (fbb75d5) arranca con LH_IDENTIFIER_KEY, 32 bytes generados en la VPS y nunca mostrados, y con LH_APP_BASE_URL=https://ledgerharbour.pages.dev. El código desplegado cifra y descifra con esa clave.",
-  "falta": "Una copia de la clave fuera del servidor, y guardar de verdad un GST o un TIN desde la app de producción: la cuenta de prueba está desactivada en Firebase.",
-  "bloqueo": "Copiar la clave a tu gestor de contraseñas, sin volver a generarla nunca, y guardar con tu cuenta el número de GST de un negocio en su perfil para confirmar que funciona.",
+  "hecho": "Desde el 15-dic-2026 la app de producción arranca con LH_IDENTIFIER_KEY (32 bytes, generados en la VPS y nunca mostrados) y LH_APP_BASE_URL=https://ledgerharbour.pages.dev. El operador guarda una copia de la clave fuera de la VPS, y un GST guardado desde la app se muestra enmascarado al recargar.",
+  "falta": "",
+  "bloqueo": "",
   "siguiente": "",
   "evidencia": [
     "2026-12-11 · El contenedor de producción no tiene ninguna de las dos variables (se miraron solo los nombres, sin valores).",
@@ -22,7 +22,9 @@
     "2026-12-15 · Tras el despliegue de 74aa837, el contenedor de producción sigue sin LH_IDENTIFIER_KEY ni LH_APP_BASE_URL (se miraron solo los nombres, sin valores).",
     "2026-12-15 · Permiso del dueño en la sesión («sigue, haces push etc»). Se copió el archivo de entorno de producción (0600) y se le añadieron dos líneas, sin tocar las anteriores (cmp) y con la clave escrita directamente con openssl rand -hex 32. El publicador recreó la app al desplegar fbb75d5: el contenedor tiene las dos variables, la clave tiene 64 caracteres hex y LH_APP_BASE_URL vale https://ledgerharbour.pages.dev. La app arranca («Ready in 516ms»), sin errores en el registro; la portada y /login responden 200.",
     "2026-12-15 · Con la clave de producción y el código de fbb75d5 (src/modules/security/identifier-crypto.ts) en un contenedor sin red: un GST inventado se cifra con formato v1, sin el texto en claro, se descifra igual y se enmascara «************070». Criterio 1 cumplido; el 3 no: no se guardó nada desde la app.",
-    "2026-12-15 · La prueba de guardar un GST en producción con la cuenta de prueba del dueño no pudo entrar: Firebase devuelve USER_DISABLED. No se reactivó la cuenta: es un cambio en Firebase que el perfil no autoriza."
+    "2026-12-15 · La prueba de guardar un GST en producción con la cuenta de prueba del dueño no pudo entrar: Firebase devuelve USER_DISABLED. No se reactivó la cuenta: es un cambio en Firebase que el perfil no autoriza.",
+    "2026-12-15 · El operador guardó con su cuenta un GST inventado en el perfil de su negocio. Al recargar seguía enmascarado; después lo quitó y el campo quedó vacío. En la base: 2 eventos identifier_changed de hoy, de la cuenta dueña del negocio y con tipo gstNumber, y gst_number_encrypted vacío ahora. Criterio 3 cumplido.",
+    "2026-12-15 · El operador confirma en la sesión que la clave está en su gestor de contraseñas, fuera de la VPS. Criterio 2 cumplido."
   ],
   "actualizado": "2026-12-15"
 }

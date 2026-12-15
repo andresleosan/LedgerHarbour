@@ -2,7 +2,7 @@
   "id": "LH-072",
   "titulo": "Confirmar dónde se tratan los datos de los clientes",
   "estado": "parcial",
-  "responsable": "operador",
+  "responsable": "desarrollo",
   "criterio": [
     "Cada lugar de docs/roadmap/work/self-service/data-location.md tiene su región confirmada dentro de Jersey, el EEE o el Reino Unido, o una decisión anotada (SEC-4)."
   ],
@@ -10,9 +10,9 @@
   "comprueba": [],
   "recursos": [],
   "hecho": "Comprobado y decidido el 15-dic-2026: la VPS está en Alemania (dato del operador), Firebase y el tráfico de Cloudflare quedan autorizados bajo el Data Privacy Framework, y los documentos se mueven del bucket R2 del este de Norteamérica a ledgerharbour-documents-eu, con jurisdicción UE, ya creado.",
-  "falta": "Copiar los documentos al bucket UE, cambiar la configuración de producción y comprobarlo, que espera una clave R2 para ese bucket; después, decidir cuándo borrar el bucket viejo.",
-  "bloqueo": "Crear en Cloudflare una clave R2 de lectura y escritura solo para el bucket ledgerharbour-documents-eu y escribirla en la VPS, en el archivo privado que indica el relevo, sin pegarla en el chat.",
-  "siguiente": "",
+  "falta": "Comprobar la app en producción con el bucket UE tras el despliegue, hacer la segunda copia y borrar el bucket viejo, que el operador ya autorizó.",
+  "bloqueo": "",
+  "siguiente": "Tras «publicado y verificado»: mover-documentos-eu.sh despues, borrar los objetos y el bucket viejo, y pasar la fila 2 de data-location.md a UE.",
   "evidencia": [
     "2026-12-11 · Sale del punto 4 de docs/roadmap/work/self-service/evidence.md. El código no puede saber esas regiones.",
     "2026-12-11 · En producción no hay ninguna variable de Google Cloud (solo se miraron nombres): el lector de facturas de Document AI, que .env.example sitúa en «us», no está en uso.",
@@ -23,7 +23,10 @@
     "2026-12-15 · Copias: en la VPS solo hay volcados manuales (backups/, el último de hoy). Sin rastro de programación en el crontab de root, /etc/crontab, /etc/cron.*, anacron ni systemd; ningún contenedor de copias; restic, borg y pgBackRest no están instalados.",
     "2026-12-15 · Respuestas del operador en la sesión: la VPS está en Núremberg (Alemania); mover los documentos a un bucket UE; autorizar Firebase bajo el DPF; autorizar el tráfico de Cloudflare. La política de privacidad de Cloudflare, leída hoy, dice que cumple el DPF UE-EE. UU. y su extensión británica.",
     "2026-12-15 · Creados con la API de Cloudflare ledgerharbour-documents-eu y ledgerharbour-backups-eu, los dos con jurisdicción eu (location EEUR). La clave R2 que usa hoy la app da 403 en el bucket nuevo: solo sirve para el viejo. No se crean claves con la herramienta de Cloudflare porque el secreto quedaría en la conversación. El traslado (copia, rclone check y lectura de cada archivo con el adaptador de la app, comparando tamaño y sha256 con la base) está preparado en un script privado y espera esa clave.",
-    "2026-12-15 · Las citas de data-location.md están comprobadas literalmente (curl y grep -F) en privacy.md.txt de Firebase, en la página de ubicación de datos de R2 y en la del Data Localization Suite; la del DPF de Cloudflare, en su política de privacidad."
+    "2026-12-15 · Las citas de data-location.md están comprobadas literalmente (curl y grep -F) en privacy.md.txt de Firebase, en la página de ubicación de datos de R2 y en la del Data Localization Suite; la del DPF de Cloudflare, en su política de privacidad.",
+    "2026-12-15 · El operador creó en el panel dos claves R2, cada una limitada a su bucket UE, y las guardó en la VPS (0600) sin pasarlas por el chat. Respuesta del operador: borrar el bucket viejo cuando el traslado esté comprobado; él revoca la clave vieja.",
+    "2026-12-15 · Ensayo con el script privado: rclone copy al bucket UE y rclone check --one-way dan «0 differences found, 10 matching files» (10 objetos y 273 913 bytes en los dos). El adaptador de la app (createR2PrivateStorage) con el endpoint .eu., el bucket nuevo y la clave nueva escribe, lee y borra un objeto de prueba, y lee las 9 claves de la base (6 documentos y 3 plantillas) con su tamaño y su sha256. El décimo objeto no está referenciado en la base y también se copió.",
+    "2026-12-15 · production.env (copia previa, modo 600) cambia solo sus cuatro líneas R2_* al endpoint .eu., ledgerharbour-documents-eu y la clave nueva; el resto de líneas queda igual (diff). La app lo usará cuando el publicador la recree con el siguiente push."
   ],
   "actualizado": "2026-12-15"
 }

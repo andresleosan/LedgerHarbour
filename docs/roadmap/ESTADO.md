@@ -2,6 +2,7 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-15 · LH-070 · Guardar el GST de un negocio o el TIN de un empleado funciona en producción: se guarda cifrado con la clave nueva y se muestra enmascarado. La clave tiene una copia fuera de la VPS · 47 de 50 → 48 de 50.
 - 2026-12-15 · LH-072 y LH-075 parciales · Decisiones del operador: la VPS está en Alemania; Firebase y Cloudflare, autorizados bajo el DPF; los documentos pasan a un bucket R2 con jurisdicción UE. La base de producción ya tiene copia diaria a las 03:30 UTC. Mover los documentos y subir las copias fuera de la VPS espera dos claves R2 · 47 de 50.
 - 2026-12-15 · LH-071 · Los informes, el balance de comprobación y las declaraciones de GST de los negocios con datos anteriores al 10-dic ya incluyen esos movimientos y facturas: 10 asientos pasados al libro mayor en 3 negocios · 46 de 49 → 47 de 49.
 - 2026-12-15 · LH-070 parcial · Producción ya tiene la clave de identificadores y la dirección pública, así que guardar el GST de un negocio o el TIN de un empleado deja de fallar. Comprobado el cifrado con esa clave; falta guardarlo desde la app y una copia de la clave fuera de la VPS · 47 de 49.

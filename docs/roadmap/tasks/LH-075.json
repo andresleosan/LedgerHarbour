@@ -2,7 +2,7 @@
   "id": "LH-075",
   "titulo": "Copia diaria programada de la base de datos de producción, guardada también fuera de la VPS",
   "estado": "parcial",
-  "responsable": "operador",
+  "responsable": "desarrollo",
   "criterio": [
     "Cada día se hace sola una copia de la base de datos de producción y se conservan al menos las de las dos últimas semanas.",
     "Cada copia tiene otra copia fuera de la VPS, en un lugar dentro de Jersey, el EEE o el Reino Unido, o con una decisión anotada (SEC-4).",
@@ -13,15 +13,17 @@
     "LH-072"
   ],
   "recursos": [],
-  "hecho": "Desde el 15-dic-2026 el contenedor ledgerharbour-backup hace cada día a las 03:30 UTC una copia pg_dump de producción, la comprueba con pg_restore --list y la guarda 14 días en la VPS. La primera copia, hecha a mano con el mismo script, se restauró en un contenedor aislado igual que producción. El bucket ledgerharbour-backups-eu (jurisdicción UE) borra solo las copias de más de 35 días.",
-  "falta": "La subida de cada copia a ledgerharbour-backups-eu, que espera su clave R2; ver una copia lanzada por el propio horario, y restaurar una copia bajada de R2.",
-  "bloqueo": "Crear en Cloudflare una clave R2 de lectura y escritura solo para el bucket ledgerharbour-backups-eu y escribirla en la VPS, en el archivo privado que indica el relevo, sin pegarla en el chat.",
-  "siguiente": "Con la clave: lanzar una copia, ver que sube y que el tamaño coincide, bajarla de R2 y restaurarla en un contenedor aislado.",
+  "hecho": "Desde el 15-dic-2026 el contenedor ledgerharbour-backup hace cada día a las 03:30 UTC una copia pg_dump de producción, la comprueba, la guarda 14 días en la VPS y la sube a ledgerharbour-backups-eu (jurisdicción UE, borra a los 35 días) con una clave que solo vale para ese bucket. Una copia bajada de R2 se restauró igual que producción.",
+  "falta": "Ver una copia lanzada por el propio horario.",
+  "bloqueo": "",
+  "siguiente": "Después de las 03:30 UTC del 16-dic-2026: docker logs ledgerharbour-backup debe mostrar «copia local» y «copia fuera» de esa hora; si es así, cerrar.",
   "evidencia": [
     "2026-12-15 · Al revisar LH-072: en la VPS solo hay volcados manuales de pg_dump, guardados en la misma máquina. No hay programación en el crontab de root, /etc/crontab, /etc/cron.*, anacron ni systemd, ni contenedor de copias. Si se pierde el disco de la VPS, se pierden la base y sus copias. Las instantáneas que pueda tener el proveedor no se ven desde la VPS.",
     "2026-12-15 · Respuesta del operador: copia diaria en la VPS y otra en un bucket R2 UE aparte, con credenciales que la app no tiene. Esta sesión corre en un contenedor sin cron: el horario es un contenedor con un bucle, como el del publicador (misma imagen, reinicio unless-stopped, socket de Docker para el pg_dump).",
     "2026-12-15 · Primera copia, con el script en un contenedor de un solo uso: 267 758 bytes, sha256 correcto. Restaurada con --network none: 6 negocios, 10 asientos, 6 documentos y 24 migraciones, igual que producción. Sin la clave, el script lo dice y termina bien. El contenedor ledgerharbour-backup arrancó a las 05:28 UTC y calculó 79 302 s hasta la próxima copia (03:30 UTC del 16-dic).",
-    "2026-12-15 · Regla de ciclo de vida en ledgerharbour-backups-eu: borrar daily/ a los 35 días y las subidas multiparte a medias a 1 día (leída de vuelta con la API). La subida usa curl con firma SigV4 y la clave fuera de la línea de órdenes. Las copias no llevan un cifrado propio: R2 cifra en reposo y restaurarlas pide LH_IDENTIFIER_KEY para leer los identificadores."
+    "2026-12-15 · Regla de ciclo de vida en ledgerharbour-backups-eu: borrar daily/ a los 35 días y las subidas multiparte a medias a 1 día (leída de vuelta con la API). La subida usa curl con firma SigV4 y la clave fuera de la línea de órdenes. Las copias no llevan un cifrado propio: R2 cifra en reposo y restaurarlas pide LH_IDENTIFIER_KEY para leer los identificadores.",
+    "2026-12-15 · El operador creó la clave R2 limitada a ledgerharbour-backups-eu y la guardó en la VPS (0600) sin pasarla por el chat. Copia a mano con el script en un contenedor de un solo uso: «copia local» de 267 983 bytes y «copia fuera» en daily/, con el tamaño comprobado con una petición HEAD. Criterio 2 cumplido.",
+    "2026-12-15 · Restauración desde R2: el .dump y su .sha256 se bajan con la clave de copias, el sha256 coincide y la restauración con --network none, sin avisos de pg_restore, da 6 negocios, 10 asientos, 6 documentos y 24 migraciones, igual que producción. Criterio 3 cumplido."
   ],
   "actualizado": "2026-12-15"
 }
