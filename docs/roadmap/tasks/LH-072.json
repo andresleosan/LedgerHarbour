@@ -10,9 +10,9 @@
   "comprueba": [],
   "recursos": [],
   "hecho": "Comprobado y decidido el 15-dic-2026: la VPS está en Alemania (dato del operador), Firebase y el tráfico de Cloudflare quedan autorizados bajo el Data Privacy Framework, y los documentos están copiados y comprobados archivo por archivo en ledgerharbour-documents-eu, con jurisdicción UE. La app acepta ya el endpoint .eu. de R2.",
-  "falta": "Desplegar el arreglo del endpoint, volver a pasar production.env al bucket UE y comprobar la app con él; la segunda copia; borrar el bucket viejo cuando el operador lo confirme.",
+  "falta": "Comprobar la app en producción con el bucket UE tras este despliegue y hacer la segunda copia; borrar el bucket viejo cuando el operador lo confirme.",
   "bloqueo": "",
-  "siguiente": "Tras «publicado y verificado» del arreglo: mover-documentos-eu.sh cambiar (ya con la comprobación de producción), push de un commit de docs y, tras su «publicado y verificado», mover-documentos-eu.sh despues.",
+  "siguiente": "Tras «publicado y verificado» de este despliegue: mover-documentos-eu.sh despues (sí · sí, 0 differences, N bien de N) y pasar la fila 2 de data-location.md a UE.",
   "evidencia": [
     "2026-12-11 · Sale del punto 4 de docs/roadmap/work/self-service/evidence.md. El código no puede saber esas regiones.",
     "2026-12-11 · En producción no hay ninguna variable de Google Cloud (solo se miraron nombres): el lector de facturas de Document AI, que .env.example sitúa en «us», no está en uso.",
@@ -30,7 +30,8 @@
     "2026-12-15 · Caída de producción de 06:04 a 06:16 UTC: el despliegue de 0983693 recreó la app con las líneas R2_* nuevas y toda petición respondía 503 («Service configuration is unavailable»). Causa: R2_HOST_PATTERN de src/modules/config/production-gate.ts no aceptaba el endpoint <cuenta>.eu.r2.cloudflarestorage.com de un bucket con jurisdicción UE. El ensayo había probado el adaptador de almacenamiento, no esa comprobación. La recuperación del publicador cambia la imagen pero no el entorno, así que también falló (pasadas de 06:04 y 06:10).",
     "2026-12-15 · Comprobado sin red, con el entorno del contenedor y sin imprimir valores: con el código de 0983693 el entorno UE no pasa la comprobación; con el patrón corregido, pasa; el mismo entorno sin .eu., pasa. A las 06:14:58 UTC production.env volvió a la copia previa al cambio (bucket viejo, idéntica fuera de R2_*; la clave vieja seguía listando los 10 objetos), sin tocar contenedores. La pasada del publicador de las 06:16:39 publicó y verificó 0983693 y /login respondió 200 en el sitio público. Decisión: volver al entorno anterior antes de arreglar el código, por ser lo más simple y reversible con producción caída por un cambio del propio bucle.",
     "2026-12-15 · Arreglo: R2_HOST_PATTERN acepta el segmento .eu. y ningún otro, con una prueba nueva en tests/unit/config/production-gate.test.ts que fallaba antes del cambio. El script privado del traslado pasa ahora esa comprobación, con el código de la copia de avance y el entorno que tendrá el contenedor, antes de tocar production.env.",
-    "2026-12-15 · Verificación de lote del arreglo (Node 26.12.1): pnpm lint y tsc --noEmit sin errores; vitest run --no-file-parallelism, 274 archivos y 2643 pruebas pasadas (2 archivos y 7 pruebas omitidos); pnpm build correcto."
+    "2026-12-15 · Verificación de lote del arreglo (Node 26.12.1): pnpm lint y tsc --noEmit sin errores; vitest run --no-file-parallelism, 274 archivos y 2643 pruebas pasadas (2 archivos y 7 pruebas omitidos); pnpm build correcto.",
+    "2026-12-15 · 05ecbcc publicado y verificado a las 06:54 UTC con el bucket viejo. Después, mover-documentos-eu.sh cambiar: 0 differences (10 matching files), 9 bien de 9 con el adaptador y la comprobación de producción del código de 05ecbcc con el entorno que tendrá el contenedor: pasa. production.env cambia solo sus cuatro líneas R2_* (copia previa en la VPS). La app usará el bucket UE con el despliegue siguiente, de solo docs: su código es el de 05ecbcc, ya verificado."
   ],
   "actualizado": "2026-12-15"
 }
