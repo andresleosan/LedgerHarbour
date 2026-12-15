@@ -18,7 +18,8 @@
   "evidencia": [
     "2026-12-11 · El contenedor de producción no tiene ninguna de las dos variables (se miraron solo los nombres, sin valores).",
     "2026-12-11 · Según el código (src/modules/security/identifier-crypto.ts), sin la clave y con NODE_ENV=production cifrar o leer un identificador lanza un error: falla cerrado, no guarda nada en claro. No se probó en producción. Sin LH_APP_BASE_URL los correos salen sin enlace (src/modules/experience/base-url.ts).",
-    "2026-12-11 · Venía de la tabla «Waiting on a person» del plan de contabilidad propia y del relevo de LH-060; no tenía ficha."
+    "2026-12-11 · Venía de la tabla «Waiting on a person» del plan de contabilidad propia y del relevo de LH-060; no tenía ficha.",
+    "2026-12-15 · Tras el despliegue de 74aa837, el contenedor de producción sigue sin LH_IDENTIFIER_KEY ni LH_APP_BASE_URL (se miraron solo los nombres, sin valores)."
   ],
-  "actualizado": "2026-12-11"
+  "actualizado": "2026-12-15"
 }

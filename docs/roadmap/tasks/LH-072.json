@@ -10,12 +10,13 @@
   "comprueba": [],
   "recursos": [],
   "hecho": "",
-  "falta": "Las regiones de la base de datos, el almacén de documentos, el alojamiento, el acceso y las copias.",
-  "bloqueo": "Mirar en Cloudflare (R2, Pages, túnel), Firebase y la VPS la región de cada servicio y anotarla en data-location.md.",
+  "falta": "El país de la VPS (aloja la app y también la base de datos), el bucket R2, el tráfico de Cloudflare, Firebase y las copias.",
+  "bloqueo": "Anotar en data-location.md el país de la VPS, la ubicación y jurisdicción del bucket R2, dónde procesa Cloudflare el tráfico de Pages y del túnel, dónde guarda Firebase las identidades y dónde van las copias de seguridad.",
   "siguiente": "",
   "evidencia": [
     "2026-12-11 · Sale del punto 4 de docs/roadmap/work/self-service/evidence.md. El código no puede saber esas regiones.",
-    "2026-12-11 · En producción no hay ninguna variable de Google Cloud (solo se miraron nombres): el lector de facturas de Document AI, que .env.example sitúa en «us», no está en uso."
+    "2026-12-11 · En producción no hay ninguna variable de Google Cloud (solo se miraron nombres): el lector de facturas de Document AI, que .env.example sitúa en «us», no está en uso.",
+    "2026-12-15 · Observado en la VPS con docker inspect, sin imprimir valores: la base de datos de producción no es Neon. DATABASE_URL apunta, por nombre de servicio, al contenedor PostgreSQL del proyecto en la misma VPS; los dos comparten una red interna. Producción corre PERSISTENCE_MODE=postgres, RATE_LIMIT_MODE=postgres, STORAGE_MODE=r2, OCR_PROVIDER=local-tesseract y AUTH_MODE=firebase. La fila 1 de data-location.md pasa a «como la fila 6»."
   ],
-  "actualizado": "2026-12-11"
+  "actualizado": "2026-12-15"
 }
