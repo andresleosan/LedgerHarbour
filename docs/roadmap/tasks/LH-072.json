@@ -10,8 +10,8 @@
   "comprueba": [],
   "recursos": [],
   "hecho": "Comprobado y decidido el 15-dic-2026: la VPS está en Alemania (dato del operador) y Firebase y el tráfico de Cloudflare quedan autorizados bajo el Data Privacy Framework. Desde las 07:04 UTC de ese día la app guarda y lee los documentos en ledgerharbour-documents-eu, con jurisdicción UE, comprobados archivo por archivo tras el despliegue. data-location.md lo recoge.",
-  "falta": "Que el operador vea un documento en producción y confirme el borrado del bucket viejo; luego borrarlo y quitarlo de data-location.md. La clave vieja la revoca el operador.",
-  "bloqueo": "Luis abre en producción un documento ya subido y, si se ve, confirma en la sesión que se borre el bucket viejo de documentos (este de Norteamérica).",
+  "falta": "Que el operador suba y descargue un documento en producción y confirme el borrado del bucket viejo; luego borrarlo y quitarlo de data-location.md. La clave vieja la revoca el operador.",
+  "bloqueo": "Luis entra en producción con su cuenta de dueño, sube un documento en su negocio y lo descarga; si se abre bien, confirma en la sesión que se borre el bucket viejo de documentos (este de Norteamérica).",
   "siguiente": "Con el sí de Luis: borrar los objetos del bucket viejo con su clave y el bucket con la API de Cloudflare, tomando el nombre del archivo privado con los valores viejos (nunca de production.env), y cerrar.",
   "evidencia": [
     "2026-12-11 · Sale del punto 4 de docs/roadmap/work/self-service/evidence.md. El código no puede saber esas regiones.",
@@ -33,7 +33,8 @@
     "2026-12-15 · Verificación de lote del arreglo (Node 26.12.1): pnpm lint y tsc --noEmit sin errores; vitest run --no-file-parallelism, 274 archivos y 2643 pruebas pasadas (2 archivos y 7 pruebas omitidos); pnpm build correcto.",
     "2026-12-15 · 05ecbcc publicado y verificado a las 06:54 UTC con el bucket viejo. Después, mover-documentos-eu.sh cambiar: 0 differences (10 matching files), 9 bien de 9 con el adaptador y la comprobación de producción del código de 05ecbcc con el entorno que tendrá el contenedor: pasa. production.env cambia solo sus cuatro líneas R2_* (copia previa en la VPS). La app usará el bucket UE con el despliegue siguiente, de solo docs: su código es el de 05ecbcc, ya verificado.",
     "2026-12-15 · 1982e2a publicado y verificado a las 07:04 UTC con el bucket UE; /login responde 200 en el sitio público. mover-documentos-eu.sh despues: el contenedor tiene el endpoint .eu. y el bucket nuevo (sí · sí); segunda copia, 0 differences y 10 matching files (10 objetos y 273 913 bytes en los dos buckets); el adaptador de la app con el entorno del contenedor escribe, lee y borra un objeto de prueba y lee las 9 claves de la base con su tamaño y su sha256. La fila 2 de data-location.md pasa a UE; las filas 11 y el resumen, al día.",
-    "2026-12-15 · Decisión: el bucket viejo no se borra en esta sesión. La autorización del operador solo consta en una línea de evidencia de la sesión anterior, borrar no se puede deshacer y ese bucket es hoy la única segunda copia de los documentos (LH-077). Se le pregunta al operador."
+    "2026-12-15 · Decisión: el bucket viejo no se borra en esta sesión. La autorización del operador solo consta en una línea de evidencia de la sesión anterior, borrar no se puede deshacer y ese bucket es hoy la única segunda copia de los documentos (LH-077). Se le pregunta al operador.",
+    "2026-12-15 · Consulta de solo lectura: la cuenta de dueño del operador tiene un negocio sin documentos ni plantillas, así que su prueba por la app es subir un documento y descargarlo, lo que comprueba también la escritura en el bucket UE. Los 9 archivos de la base son de otros negocios."
   ],
   "actualizado": "2026-12-15"
 }
