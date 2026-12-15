@@ -2,6 +2,9 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-15 · LH-071 · Los informes, el balance de comprobación y las declaraciones de GST de los negocios con datos anteriores al 10-dic ya incluyen esos movimientos y facturas: 10 asientos pasados al libro mayor en 3 negocios · 46 de 49 → 47 de 49.
+- 2026-12-15 · LH-070 parcial · Producción ya tiene la clave de identificadores y la dirección pública, así que guardar el GST de un negocio o el TIN de un empleado deja de fallar. Comprobado el cifrado con esa clave; falta guardarlo desde la app y una copia de la clave fuera de la VPS · 47 de 49.
+- 2026-12-15 · LH-072 y LH-075 · Comprobado dónde están los datos: los documentos subidos, en R2 del este de Norteamérica, y el acceso con Firebase, solo en EE. UU., los dos fuera del área de SEC-4. Falta el país de la VPS y la decisión del operador. Nueva LH-075: la base de producción no tiene copia programada ni fuera de la VPS · 47 de 49 → 47 de 50.
 - 2026-12-15 · LH-073 · Producción sirve 74aa837 desde el 14-dic: allí ya están desplegados los arreglos de LH-066, LH-067, LH-068 y LH-074 (nóminas por horas de enero a marzo de 2026, GST presentado en el cierre del año, aviso al límite para seguir en el régimen de caja o anual, declaración devuelta a «aprobada») · 45 de 49 → 46 de 49.
 - 2026-12-11 · LH-074 · En la página de presentaciones, una declaración que un aprobador devuelve a «aprobada» vuelve a verse pendiente y se puede volver a registrar, en vez de quedarse en «hechas» · 44 de 49 → 45 de 49.
 - 2026-12-11 · LH-068 · Un negocio en el régimen de caja o anual de GST ya no recibe «límite alcanzado» al llegar al límite para entrar (1.250.000 £ / 500.000 £), sino al de seguir en él (1.500.000 £ / 600.000 £), como dice gov.je · 43 de 48 → 44 de 48.

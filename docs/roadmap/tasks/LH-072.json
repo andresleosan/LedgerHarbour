@@ -9,14 +9,18 @@
   "depende": [],
   "comprueba": [],
   "recursos": [],
-  "hecho": "",
-  "falta": "El país de la VPS (aloja la app y también la base de datos), el bucket R2, el tráfico de Cloudflare, Firebase y las copias.",
-  "bloqueo": "Anotar en data-location.md el país de la VPS, la ubicación y jurisdicción del bucket R2, dónde procesa Cloudflare el tráfico de Pages y del túnel, dónde guarda Firebase las identidades y dónde van las copias de seguridad.",
+  "hecho": "Comprobado contra producción el 15-dic-2026: la base de datos está en la misma VPS que la app; los documentos, en un bucket R2 del este de Norteamérica (ENAM, jurisdicción por defecto); el acceso con Firebase se procesa solo en EE. UU.; las copias son volcados manuales en la propia VPS. Anotado con fuentes en data-location.md.",
+  "falta": "El país de la VPS, la decisión sobre los dos lugares fuera del área (R2 y Firebase) y sobre el tráfico de Cloudflare, y si hay copias fuera de la VPS.",
+  "bloqueo": "Decir en qué país está el centro de datos de netcup de la VPS y si hay copias fuera de ella, y decidir si se autorizan bajo el Data Privacy Framework el bucket R2 del este de Norteamérica, Firebase (solo EE. UU.) y el tráfico de Cloudflare, o se mueven.",
   "siguiente": "",
   "evidencia": [
     "2026-12-11 · Sale del punto 4 de docs/roadmap/work/self-service/evidence.md. El código no puede saber esas regiones.",
     "2026-12-11 · En producción no hay ninguna variable de Google Cloud (solo se miraron nombres): el lector de facturas de Document AI, que .env.example sitúa en «us», no está en uso.",
-    "2026-12-15 · Observado en la VPS con docker inspect, sin imprimir valores: la base de datos de producción no es Neon. DATABASE_URL apunta, por nombre de servicio, al contenedor PostgreSQL del proyecto en la misma VPS; los dos comparten una red interna. Producción corre PERSISTENCE_MODE=postgres, RATE_LIMIT_MODE=postgres, STORAGE_MODE=r2, OCR_PROVIDER=local-tesseract y AUTH_MODE=firebase. La fila 1 de data-location.md pasa a «como la fila 6»."
+    "2026-12-15 · Observado en la VPS con docker inspect, sin imprimir valores: la base de datos de producción no es Neon. DATABASE_URL apunta, por nombre de servicio, al contenedor PostgreSQL del proyecto en la misma VPS; los dos comparten una red interna. Producción corre PERSISTENCE_MODE=postgres, RATE_LIMIT_MODE=postgres, STORAGE_MODE=r2, OCR_PROVIDER=local-tesseract y AUTH_MODE=firebase. La fila 1 de data-location.md pasa a «como la fila 6».",
+    "2026-12-15 · API de Cloudflare (sesión con la misma cuenta que R2_ENDPOINT, comparada por hash): el bucket de R2_BUCKET_NAME tiene location ENAM y jurisdiction default. La documentación de R2 dice que la ubicación es «a best effort and not a guarantee» y que la jurisdicción no se puede cambiar tras crear el bucket: moverlo es un bucket nuevo con jurisdicción eu y copiar los objetos.",
+    "2026-12-15 · firebase.google.com/support/privacy: «The Firebase Authentication service is run only from US data centers»; Google declara cumplir el Data Privacy Framework UE-EE. UU. y su extensión británica. Firebase Authentication e Identity Platform no figuran en cloud.google.com/terms/data-residency.",
+    "2026-12-15 · VPS: DMI dice netcup, KVM Server; netcup tiene centros de datos en varios países, así que el país lo confirma el operador. Cloudflare: limitar dónde procesa el tráfico pide el Data Localization Suite, de pago y solo para Enterprise.",
+    "2026-12-15 · Copias: en la VPS solo hay volcados manuales (backups/, el último de hoy). Sin rastro de programación en el crontab de root, /etc/crontab, /etc/cron.*, anacron ni systemd; ningún contenedor de copias; restic, borg y pgBackRest no están instalados."
   ],
   "actualizado": "2026-12-15"
 }

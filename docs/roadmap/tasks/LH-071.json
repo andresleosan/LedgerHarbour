@@ -1,7 +1,7 @@
 {
   "id": "LH-071",
   "titulo": "Pasar al libro mayor los datos de producción anteriores a la contabilidad propia",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "operador",
   "criterio": [
     "Cada negocio de producción con movimientos o facturas anteriores al despliegue del 10-dic-2026 tiene su libro mayor relleno, o consta que no había ninguno.",
@@ -10,13 +10,15 @@
   "depende": [],
   "comprueba": [],
   "recursos": [],
-  "hecho": "",
-  "falta": "Saber si hay datos anteriores y, si los hay, correr el relleno.",
-  "bloqueo": "Tras una copia de seguridad, correr scripts/db/backfill-ledger.ts para cada negocio con datos anteriores al 10-dic-2026, o confirmar que no hay ninguno.",
+  "hecho": "Relleno hecho en producción el 15-dic-2026, después de una copia: 10 asientos (20 líneas) en 3 de los 6 negocios, todos anteriores al 10-dic. Una segunda pasada no escribe nada y todos los asientos cuadran.",
+  "falta": "",
+  "bloqueo": "",
   "siguiente": "",
   "evidencia": [
     "2026-12-11 · LED-7: el relleno es un script manual y repetible (una segunda pasada no escribe nada); nada lo lanza solo. Ni LH-062 ni su evidencia dicen que se corriera tras las migraciones 0013–0024.",
-    "2026-12-11 · Sin relleno, los informes, el balance de comprobación y las declaraciones de GST de un negocio con datos antiguos no los incluyen. El bucle no lee datos de producción: lo comprueba el operador."
+    "2026-12-11 · Sin relleno, los informes, el balance de comprobación y las declaraciones de GST de un negocio con datos antiguos no los incluyen. El bucle no lee datos de producción: lo comprueba el operador.",
+    "2026-12-15 · Permiso del dueño en la sesión («sigue, haces push etc»). Ensayo antes, con el mismo método que el de las migraciones 0013–0024 del 10-dic: pg_dump nuevo de producción restaurado en un contenedor PostgreSQL sin red, con los roles de producción y sin avisos de pg_restore. scripts/db/backfill-ledger.ts de fbb75d5, con el rol de la app, para los 6 negocios: la primera pasada escribe 4, 4 y 2 asientos en tres de ellos y 0 en los otros tres; la segunda, 0 (todo omitido). Asientos 0 → 10, líneas 0 → 20.",
+    "2026-12-15 · Producción, tras el despliegue de fbb75d5 y otra copia pg_dump justo antes, guardada en la carpeta privada de copias de la VPS: el mismo resultado que el ensayo, negocio a negocio. Segunda pasada: 0 escritos. Asientos con debe distinto del haber: 0. La app sigue sin errores en el registro."
   ],
-  "actualizado": "2026-12-11"
+  "actualizado": "2026-12-15"
 }

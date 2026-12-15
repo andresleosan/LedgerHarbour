@@ -3,6 +3,6 @@
 
 | Tarea | Quién | Qué hace falta | Desbloquea |
 | --- | --- | --- | --- |
-| LH-070 · Definir en producción la clave de identificadores y la dirección pública de la app | operador | Generar la clave, guardarla en un lugar seguro, añadir LH_IDENTIFIER_KEY y LH_APP_BASE_URL al entorno de producción y reiniciar la app. | 0 |
-| LH-071 · Pasar al libro mayor los datos de producción anteriores a la contabilidad propia | operador | Tras una copia de seguridad, correr scripts/db/backfill-ledger.ts para cada negocio con datos anteriores al 10-dic-2026, o confirmar que no hay ninguno. | 0 |
-| LH-072 · Confirmar dónde se tratan los datos de los clientes | operador | Anotar en data-location.md el país de la VPS, la ubicación y jurisdicción del bucket R2, dónde procesa Cloudflare el tráfico de Pages y del túnel, dónde guarda Firebase las identidades y dónde van las copias de seguridad. | 0 |
+| LH-070 · Definir en producción la clave de identificadores y la dirección pública de la app | operador | Copiar la clave a tu gestor de contraseñas, sin volver a generarla nunca, y guardar con tu cuenta el número de GST de un negocio en su perfil para confirmar que funciona. | 0 |
+| LH-072 · Confirmar dónde se tratan los datos de los clientes | operador | Decir en qué país está el centro de datos de netcup de la VPS y si hay copias fuera de ella, y decidir si se autorizan bajo el Data Privacy Framework el bucket R2 del este de Norteamérica, Firebase (solo EE. UU.) y el tráfico de Cloudflare, o se mueven. | 0 |
+| LH-075 · Copia diaria programada de la base de datos de producción, guardada también fuera de la VPS | operador | Decidir dónde se guarda la copia fuera de la VPS (por ejemplo, un bucket R2 nuevo con jurisdicción eu) y autorizar que se programe en la VPS. | 0 |

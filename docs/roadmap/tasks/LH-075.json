@@ -1,0 +1,24 @@
+{
+  "id": "LH-075",
+  "titulo": "Copia diaria programada de la base de datos de producción, guardada también fuera de la VPS",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "Cada día se hace sola una copia de la base de datos de producción y se conservan al menos las de las dos últimas semanas.",
+    "Cada copia tiene otra copia fuera de la VPS, en un lugar dentro de Jersey, el EEE o el Reino Unido, o con una decisión anotada (SEC-4).",
+    "Una restauración de prueba en un contenedor aislado sale con los mismos negocios que producción."
+  ],
+  "depende": [],
+  "comprueba": [
+    "LH-072"
+  ],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Decidir dónde se guarda la copia fuera de la VPS y montarla.",
+  "bloqueo": "Decidir dónde se guarda la copia fuera de la VPS (por ejemplo, un bucket R2 nuevo con jurisdicción eu) y autorizar que se programe en la VPS.",
+  "siguiente": "Con la decisión: script de copia con rotación, temporizador en la VPS, subida cifrada al destino y una restauración de prueba.",
+  "evidencia": [
+    "2026-12-15 · Al revisar LH-072: en la VPS solo hay volcados manuales de pg_dump, guardados en la misma máquina. No hay programación en el crontab de root, /etc/crontab, /etc/cron.*, anacron ni systemd, ni contenedor de copias. Si se pierde el disco de la VPS, se pierden la base y sus copias. Las instantáneas que pueda tener el proveedor no se ven desde la VPS."
+  ],
+  "actualizado": "2026-12-15"
+}
