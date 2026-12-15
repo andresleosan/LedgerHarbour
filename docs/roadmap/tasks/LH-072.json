@@ -1,7 +1,7 @@
 {
   "id": "LH-072",
   "titulo": "Confirmar dónde se tratan los datos de los clientes",
-  "estado": "pendiente",
+  "estado": "parcial",
   "responsable": "operador",
   "criterio": [
     "Cada lugar de docs/roadmap/work/self-service/data-location.md tiene su región confirmada dentro de Jersey, el EEE o el Reino Unido, o una decisión anotada (SEC-4)."
@@ -9,9 +9,9 @@
   "depende": [],
   "comprueba": [],
   "recursos": [],
-  "hecho": "Comprobado contra producción el 15-dic-2026: la base de datos está en la misma VPS que la app; los documentos, en un bucket R2 del este de Norteamérica (ENAM, jurisdicción por defecto); el acceso con Firebase se procesa solo en EE. UU.; las copias son volcados manuales en la propia VPS. Anotado con fuentes en data-location.md.",
-  "falta": "El país de la VPS, la decisión sobre los dos lugares fuera del área (R2 y Firebase) y sobre el tráfico de Cloudflare, y si hay copias fuera de la VPS.",
-  "bloqueo": "Decir en qué país está el centro de datos de netcup de la VPS y si hay copias fuera de ella, y decidir si se autorizan bajo el Data Privacy Framework el bucket R2 del este de Norteamérica, Firebase (solo EE. UU.) y el tráfico de Cloudflare, o se mueven.",
+  "hecho": "Comprobado y decidido el 15-dic-2026: la VPS está en Alemania (dato del operador), Firebase y el tráfico de Cloudflare quedan autorizados bajo el Data Privacy Framework, y los documentos se mueven del bucket R2 del este de Norteamérica a ledgerharbour-documents-eu, con jurisdicción UE, ya creado.",
+  "falta": "Copiar los documentos al bucket UE, cambiar la configuración de producción y comprobarlo, que espera una clave R2 para ese bucket; después, decidir cuándo borrar el bucket viejo.",
+  "bloqueo": "Crear en Cloudflare una clave R2 de lectura y escritura solo para el bucket ledgerharbour-documents-eu y escribirla en la VPS, en el archivo privado que indica el relevo, sin pegarla en el chat.",
   "siguiente": "",
   "evidencia": [
     "2026-12-11 · Sale del punto 4 de docs/roadmap/work/self-service/evidence.md. El código no puede saber esas regiones.",
@@ -20,7 +20,10 @@
     "2026-12-15 · API de Cloudflare (sesión con la misma cuenta que R2_ENDPOINT, comparada por hash): el bucket de R2_BUCKET_NAME tiene location ENAM y jurisdiction default. La documentación de R2 dice que la ubicación es «a best effort and not a guarantee» y que la jurisdicción no se puede cambiar tras crear el bucket: moverlo es un bucket nuevo con jurisdicción eu y copiar los objetos.",
     "2026-12-15 · firebase.google.com/support/privacy: «The Firebase Authentication service is run only from US data centers»; Google declara cumplir el Data Privacy Framework UE-EE. UU. y su extensión británica. Firebase Authentication e Identity Platform no figuran en cloud.google.com/terms/data-residency.",
     "2026-12-15 · VPS: DMI dice netcup, KVM Server; netcup tiene centros de datos en varios países, así que el país lo confirma el operador. Cloudflare: limitar dónde procesa el tráfico pide el Data Localization Suite, de pago y solo para Enterprise.",
-    "2026-12-15 · Copias: en la VPS solo hay volcados manuales (backups/, el último de hoy). Sin rastro de programación en el crontab de root, /etc/crontab, /etc/cron.*, anacron ni systemd; ningún contenedor de copias; restic, borg y pgBackRest no están instalados."
+    "2026-12-15 · Copias: en la VPS solo hay volcados manuales (backups/, el último de hoy). Sin rastro de programación en el crontab de root, /etc/crontab, /etc/cron.*, anacron ni systemd; ningún contenedor de copias; restic, borg y pgBackRest no están instalados.",
+    "2026-12-15 · Respuestas del operador en la sesión: la VPS está en Núremberg (Alemania); mover los documentos a un bucket UE; autorizar Firebase bajo el DPF; autorizar el tráfico de Cloudflare. La política de privacidad de Cloudflare, leída hoy, dice que cumple el DPF UE-EE. UU. y su extensión británica.",
+    "2026-12-15 · Creados con la API de Cloudflare ledgerharbour-documents-eu y ledgerharbour-backups-eu, los dos con jurisdicción eu (location EEUR). La clave R2 que usa hoy la app da 403 en el bucket nuevo: solo sirve para el viejo. No se crean claves con la herramienta de Cloudflare porque el secreto quedaría en la conversación. El traslado (copia, rclone check y lectura de cada archivo con el adaptador de la app, comparando tamaño y sha256 con la base) está preparado en un script privado y espera esa clave.",
+    "2026-12-15 · Las citas de data-location.md están comprobadas literalmente (curl y grep -F) en privacy.md.txt de Firebase, en la página de ubicación de datos de R2 y en la del Data Localization Suite; la del DPF de Cloudflare, en su política de privacidad."
   ],
   "actualizado": "2026-12-15"
 }

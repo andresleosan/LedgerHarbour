@@ -54,7 +54,7 @@ Una tabla o migración nueva obliga a actualizar las pruebas que fijan la lista 
 
 ## Qué cuenta como hecho aquí
 
-Un commit en la copia de avance con la verificación de lote pasada y la evidencia en la ficha. Publicar no forma parte de cada tarea: va junto en [LH-029](tasks/LH-029.json).
+Un commit en la copia de avance con la verificación de lote pasada y la evidencia en la ficha. Desde el 15-dic-2026, publicar es un push a `main` al cerrar el lote, con las condiciones de la tabla siguiente.
 
 ## Autorizado sin preguntar
 
@@ -66,6 +66,7 @@ Un commit en la copia de avance con la verificación de lote pasada y la evidenc
 | Escribir migraciones y probarlas en PGlite | 19-nov-2026, por confirmar | Solo aditivas. No se aplican en ninguna base real. |
 | Añadir una dependencia | 19-nov-2026, por confirmar | Versión actual, `pnpm audit` limpio y motivo en la ficha. |
 | Instalar el Chromium de Playwright para las pruebas | 19-nov-2026, por confirmar | Solo esa herramienta. |
+| Push a `main` (`git push origin HEAD:main`) | 15-dic-2026, respuesta del operador | Verificación de lote pasada; nunca force-push; antes del siguiente push, esperar a que el publicador diga «publicado y verificado». El entorno de producción, la base de datos real, Cloudflare y Firebase siguen fuera: se pregunta. |
 
 «Por confirmar» significa que vale mientras el operador no diga otra cosa: es la opción prudente que se tomó al adoptar el proyecto sin su respuesta.
 
@@ -73,7 +74,7 @@ Los archivos de la adopción (`docs/roadmap/` y la nota final de `tasks.md`) son
 
 ## No autorizado: va a la cola
 
-- `git push` de cualquier rama, pull requests y cambios en `main`. Mientras la integración Git de Vercel siga activa, un push a `main` puede iniciar un despliegue allí.
+- `git push` de otras ramas y pull requests. El push a `main` está autorizado con las condiciones de la tabla de arriba.
 - Migraciones en la base de datos real, y cualquier cambio operativo en Cloudflare, Vercel, Neon, Firebase o Google Cloud.
 - Facturación y cualquier gasto nuevo.
 - Tocar `/root/LedgerHarbour`, los contenedores de la vista previa o la red de la VPS.

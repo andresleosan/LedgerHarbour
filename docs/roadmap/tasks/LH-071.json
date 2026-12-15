@@ -18,7 +18,8 @@
     "2026-12-11 · LED-7: el relleno es un script manual y repetible (una segunda pasada no escribe nada); nada lo lanza solo. Ni LH-062 ni su evidencia dicen que se corriera tras las migraciones 0013–0024.",
     "2026-12-11 · Sin relleno, los informes, el balance de comprobación y las declaraciones de GST de un negocio con datos antiguos no los incluyen. El bucle no lee datos de producción: lo comprueba el operador.",
     "2026-12-15 · Permiso del dueño en la sesión («sigue, haces push etc»). Ensayo antes, con el mismo método que el de las migraciones 0013–0024 del 10-dic: pg_dump nuevo de producción restaurado en un contenedor PostgreSQL sin red, con los roles de producción y sin avisos de pg_restore. scripts/db/backfill-ledger.ts de fbb75d5, con el rol de la app, para los 6 negocios: la primera pasada escribe 4, 4 y 2 asientos en tres de ellos y 0 en los otros tres; la segunda, 0 (todo omitido). Asientos 0 → 10, líneas 0 → 20.",
-    "2026-12-15 · Producción, tras el despliegue de fbb75d5 y otra copia pg_dump justo antes, guardada en la carpeta privada de copias de la VPS: el mismo resultado que el ensayo, negocio a negocio. Segunda pasada: 0 escritos. Asientos con debe distinto del haber: 0. La app sigue sin errores en el registro."
+    "2026-12-15 · Producción, tras el despliegue de fbb75d5 y otra copia pg_dump justo antes, guardada en la carpeta privada de copias de la VPS: el mismo resultado que el ensayo, negocio a negocio. Segunda pasada: 0 escritos. Asientos con debe distinto del haber: 0. La app sigue sin errores en el registro.",
+    "2026-12-15 · Después del despliegue de 5928481, ledgerGaps (la comprobación de solo lectura que usa close-checks.ts) contra producción: 0 movimientos y 0 facturas aprobadas sin asiento en los 6 negocios. El relleno está completo, no solo es repetible."
   ],
   "actualizado": "2026-12-15"
 }
