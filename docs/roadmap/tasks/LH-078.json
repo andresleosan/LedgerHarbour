@@ -1,0 +1,26 @@
+{
+  "id": "LH-078",
+  "titulo": "El inicio y la bandeja muestran el mes de un aviso como «2026-11» en vez de en palabras",
+  "estado": "hecho",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Un aviso del servidor que lleva un mes (AAAA-MM), como la nómina pendiente o una declaración mensual, lo muestra en palabras en el inicio y en la bandeja, en inglés y en español.",
+    "No cambian los códigos que solo se le parecen (REF-2026-11, A2026-11), los meses imposibles ni las fechas completas.",
+    "tests/e2e/experience/ pasa entera, también la puerta de interfaz del inicio con el negocio con datos."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [],
+  "hecho": "Desde el 16-dic-2026 el inicio y la bandeja dicen en palabras el mes de los avisos del servidor: «Record the pay run for November 2026», o «noviembre de 2026» en español. Vale también para los títulos de las declaraciones mensuales. humanizeServerText pasa los meses AAAA-MM con formatMonth y el idioma de la página.",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "",
+  "evidencia": [
+    "2026-12-16 · La CI de 3f6fa1e (el push de LH-076) solo falló en browser (home): en home-gates.spec.ts, con el negocio con datos, falló en los 4 anchos e idiomas y en los 3 intentos, por «Record the pay run for 2026-11» en el inicio. A las 00:00 UTC del 16-dic el aviso de la nómina de noviembre pasó a urgencia 3 (vencía el 15-dic) y entró en la lista del inicio, que se ordena por urgencia. El mismo texto ya salía en la bandeja, y producción lo muestra igual. Sin CI verde el publicador no despliega: producción siguió en 1558089.",
+    "2026-12-16 · Decisión: se arregla en humanizeServerText, que ya pasa a palabras las fechas de los textos del servidor, y no en el aviso de nóminas. Esos textos no llevan idioma, y los títulos de las declaraciones mensuales (Combined Employer Return AAAA-MM) llegan a la bandeja por el mismo camino. Fuente: la opción más simple que cumple el título. La regla del mes es estricta: de 01 a 12 y sin letra, cifra ni guion delante ni detrás, porque por ahí pasan también nombres y descripciones escritos por el usuario.",
+    "2026-12-16 · La prueba unitaria se escribió primero y falló con «Record the pay run for 2026-11». Con el cambio pasa: 25 de 25 en tests/unit/experience/home-helpers.test.ts.",
+    "2026-12-16 · corepack pnpm test:e2e tests/e2e/experience/ (la carpeta del trabajo que falló en la CI): 43 pasadas en 8,9 min. Entre ellas, home-gates con el negocio con datos a 390, 412 y 1280 px, en inglés y en español. oom_kill no cambió.",
+    "2026-12-16 · Verificación de lote: lint, tipos y build correctos. En vitest pasaron 273 archivos, 2 se omitieron y en 1 una prueba de PGlite (tests/integration/experience/questions.test.ts) agotó sus 5 s con la VPS cargada. Ese archivo no usa el cambio y, corrido solo, pasa 6 de 6 dos veces."
+  ],
+  "actualizado": "2026-12-16"
+}
