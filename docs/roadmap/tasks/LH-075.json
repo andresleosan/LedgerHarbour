@@ -1,7 +1,7 @@
 {
   "id": "LH-075",
   "titulo": "Copia diaria programada de la base de datos de producción, guardada también fuera de la VPS",
-  "estado": "parcial",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "Cada día se hace sola una copia de la base de datos de producción y se conservan al menos las de las dos últimas semanas.",
@@ -13,17 +13,18 @@
     "LH-072"
   ],
   "recursos": [],
-  "hecho": "Desde el 15-dic-2026 el contenedor ledgerharbour-backup hace cada día a las 03:30 UTC una copia pg_dump de producción, la comprueba, la guarda 14 días en la VPS y la sube a ledgerharbour-backups-eu (jurisdicción UE, borra a los 35 días) con una clave que solo vale para ese bucket. Una copia bajada de R2 se restauró igual que producción.",
-  "falta": "Ver una copia lanzada por el propio horario.",
+  "hecho": "Desde el 15-dic-2026 el contenedor ledgerharbour-backup hace cada día a las 03:30 UTC una copia pg_dump de producción, la comprueba, la guarda 14 días en la VPS y la sube a ledgerharbour-backups-eu (jurisdicción UE, borra a los 35 días) con una clave que solo vale para ese bucket. Una copia bajada de R2 se restauró igual que producción. La primera copia lanzada por el horario, la del 16-dic-2026 a las 03:30 UTC, salió bien.",
+  "falta": "",
   "bloqueo": "",
-  "siguiente": "Después de las 03:30 UTC del 16-dic-2026: docker logs ledgerharbour-backup debe mostrar «copia local» y «copia fuera» de esa hora; si es así, cerrar.",
+  "siguiente": "",
   "evidencia": [
     "2026-12-15 · Al revisar LH-072: en la VPS solo hay volcados manuales de pg_dump, guardados en la misma máquina. No hay programación en el crontab de root, /etc/crontab, /etc/cron.*, anacron ni systemd, ni contenedor de copias. Si se pierde el disco de la VPS, se pierden la base y sus copias. Las instantáneas que pueda tener el proveedor no se ven desde la VPS.",
     "2026-12-15 · Respuesta del operador: copia diaria en la VPS y otra en un bucket R2 UE aparte, con credenciales que la app no tiene. Esta sesión corre en un contenedor sin cron: el horario es un contenedor con un bucle, como el del publicador (misma imagen, reinicio unless-stopped, socket de Docker para el pg_dump).",
     "2026-12-15 · Primera copia, con el script en un contenedor de un solo uso: 267 758 bytes, sha256 correcto. Restaurada con --network none: 6 negocios, 10 asientos, 6 documentos y 24 migraciones, igual que producción. Sin la clave, el script lo dice y termina bien. El contenedor ledgerharbour-backup arrancó a las 05:28 UTC y calculó 79 302 s hasta la próxima copia (03:30 UTC del 16-dic).",
     "2026-12-15 · Regla de ciclo de vida en ledgerharbour-backups-eu: borrar daily/ a los 35 días y las subidas multiparte a medias a 1 día (leída de vuelta con la API). La subida usa curl con firma SigV4 y la clave fuera de la línea de órdenes. Las copias no llevan un cifrado propio: R2 cifra en reposo y restaurarlas pide LH_IDENTIFIER_KEY para leer los identificadores.",
     "2026-12-15 · El operador creó la clave R2 limitada a ledgerharbour-backups-eu y la guardó en la VPS (0600) sin pasarla por el chat. Copia a mano con el script en un contenedor de un solo uso: «copia local» de 267 983 bytes y «copia fuera» en daily/, con el tamaño comprobado con una petición HEAD. Criterio 2 cumplido.",
-    "2026-12-15 · Restauración desde R2: el .dump y su .sha256 se bajan con la clave de copias, el sha256 coincide y la restauración con --network none, sin avisos de pg_restore, da 6 negocios, 10 asientos, 6 documentos y 24 migraciones, igual que producción. Criterio 3 cumplido."
+    "2026-12-15 · Restauración desde R2: el .dump y su .sha256 se bajan con la clave de copias, el sha256 coincide y la restauración con --network none, sin avisos de pg_restore, da 6 negocios, 10 asientos, 6 documentos y 24 migraciones, igual que producción. Criterio 3 cumplido.",
+    "2026-12-16 · Primera copia lanzada por el horario, sin tocar el contenedor: a las 03:30:00 UTC «copia local» ledgerharbour-20261216T033000Z.dump (267 983 bytes; el script solo lo dice después de que pg_restore --list lea la copia); a las 03:30:02 UTC «copia fuera» en daily/ de ledgerharbour-backups-eu (solo después de que una petición HEAD dé el mismo tamaño) y «próxima copia en 86 398 s», las 03:30 UTC del 17-dic. Ningún ERROR. En la VPS, sha256sum -c de esa copia da OK. Criterio 1 cumplido: la copia sale sola cada día, la VPS borra las de más de 14 días y R2 las de más de 35."
   ],
-  "actualizado": "2026-12-15"
+  "actualizado": "2026-12-16"
 }

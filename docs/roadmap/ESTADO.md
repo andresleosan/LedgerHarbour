@@ -2,6 +2,7 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-16 · LH-075 · Los datos de producción tienen una copia diaria a las 03:30 UTC, en la VPS y en un bucket UE fuera de ella: si se pierde la VPS, se recuperan desde la copia del día anterior. La primera copia del horario salió bien · 50 de 53 → 51 de 53.
 - 2026-12-16 · LH-078 · El aviso de la nómina pendiente y los de las declaraciones mensuales dicen el mes en palabras («November 2026», «noviembre de 2026») en vez de «2026-11», en el inicio y en la bandeja · 49 de 53 → 50 de 53.
 - 2026-12-16 · LH-076 · Un despliegue cuyo entorno la app rechaza ya no deja producción caída: antes de sustituir la app, el publicador arranca la versión nueva aparte con el entorno real y, si /login no responde 200, deja la que sirve como está y anota el código recibido · 48 de 52 → 49 de 52.
 - 2026-12-15 · LH-072 parcial · Desde las 07:04 UTC los documentos subidos se guardan y se leen en un bucket con jurisdicción UE, comprobados uno a uno tras el despliegue. Falta que el operador confirme el borrado del bucket viejo del este de Norteamérica · 48 de 52.

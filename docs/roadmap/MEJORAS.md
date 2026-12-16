@@ -16,3 +16,5 @@ Repasada el 2026-12-08: el contador de facturas por revisar del inicio, el nombr
 Repasada el 2026-12-11: la página de presentaciones que da por hecha una declaración devuelta a «aprobada» pasó a LH-074. La tarifa de aprendiz se borró: solo cambia un aviso y pediría un campo nuevo con su migración; queda anotada en LH-066.
 
 Repasada el 2026-12-15: no quedaba nada pendiente. Lo que salió de la caída de LH-072 pasó a fichas para el operador: la recuperación del publicador, que reutiliza el entorno que falla, a LH-076; la copia aparte de los documentos subidos, a LH-077.
+
+Repasada el 2026-12-16: no quedaba nada pendiente. Los endurecimientos opcionales que dejó la revisión de LH-076 están anotados, con su motivo, en su evidencia.
