@@ -1,8 +1,8 @@
 {
   "id": "LH-076",
   "titulo": "Que un despliegue con un entorno que la app rechaza no deje producción caída",
-  "estado": "pendiente",
-  "responsable": "operador",
+  "estado": "hecho",
+  "responsable": "desarrollo",
   "criterio": [
     "Antes de sustituir la app que sirve, el publicador arranca la imagen nueva con el entorno real de producción, sin publicarla, y comprueba que /login responde 200.",
     "Si esa prueba falla, la app que sirve sigue igual (imagen y entorno) y el registro del publicador dice qué falló.",
@@ -11,12 +11,16 @@
   "depende": [],
   "comprueba": [],
   "recursos": [],
-  "hecho": "",
-  "falta": "Todo: el cambio en el publicador (script privado de la VPS) y su prueba.",
-  "bloqueo": "Luis autoriza cambiar el publicador de producción para que pruebe la imagen nueva con el entorno real antes de sustituir la app.",
-  "siguiente": "Con el permiso: en el paso previo del publicador, que ya consulta PostgreSQL con la imagen candidata, arrancar también el servidor y pedir /login dentro de ese contenedor de un solo uso.",
+  "hecho": "Desde el 16-dic-2026 el publicador, antes de sustituir la app, arranca la imagen candidata con el entorno real en un contenedor de un solo uso, sin publicarla, y pide /login. Si no recibe un 200, no sustituye nada y deja en su registro el código recibido. El cambio está en scripts/deploy/production.sh y la copia instalada en la VPS es idéntica.",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "",
   "evidencia": [
-    "2026-12-15 · Sale de la caída de LH-072 (06:04 a 06:16 UTC): el entorno nuevo de production.env lo leen la imagen nueva y la de recuperación, porque el publicador recrea la app con el mismo archivo; las dos daban 503 y producción quedó caída hasta volver al entorno anterior a mano. El publicador solo prueba el origen después de sustituir la app."
+    "2026-12-15 · Sale de la caída de LH-072 (06:04 a 06:16 UTC): el entorno nuevo de production.env lo leen la imagen nueva y la de recuperación, porque el publicador recrea la app con el mismo archivo; las dos daban 503 y producción quedó caída hasta volver al entorno anterior a mano. El publicador solo prueba el origen después de sustituir la app.",
+    "2026-12-16 · El operador lo autoriza en la sesión: cambiar el publicador de producción para que pruebe la imagen nueva con el entorno real antes de sustituir la app. El diseño sale del «siguiente» de esta ficha: la prueba va justo después de la consulta a PostgreSQL y antes de comprobar si main avanzó, sin tocar nada de lo que sigue.",
+    "2026-12-16 · Prueba sin publicar nada, en el contenedor del publicador y contra la imagen que sirve (1558089), con un guion privado que carga del production.sh candidato solo sus funciones, la consulta a PostgreSQL y la prueba nueva. Con el entorno real: /login 200 y prueba superada en 4,7 s. Con una copia del entorno cuyo R2_ENDPOINT apunta a un host que la comprobación de producción rechaza: la consulta a PostgreSQL pasa, la prueba nueva recibe 503 y termina con «La imagen candidata no dio 200 en /login con el entorno de producción (503). Se conserva la versión actual.». La app que sirve tiene el mismo Id, la misma hora de arranque y la misma imagen antes y después; /login da 200 en el origen y en Pages; no queda ningún contenedor de un solo uso; la copia rota se borró con shred.",
+    "2026-12-16 · Instalado en la VPS con copia del script anterior y cambio atómico (mv), sin reiniciar el publicador, que vuelve a leer el script en cada vuelta. bash -n correcto dentro del publicador y la copia instalada es igual byte a byte a scripts/deploy/production.sh. El siguiente push a main es el primer despliegue que pasa por la prueba.",
+    "2026-12-16 · Revisión independiente del diff: nada que bloquee. No se puede cortar la app que sirve, no se cuelga (unos 66 s como máximo, dentro de los 25 min del publicador) y solo un 200 deja seguir. Sus endurecimientos opcionales se dejan fuera: el puerto que Compose ya fija, un manejador de error de spawn que ya falla a salvo, una segunda comprobación del 200 que el código de salida ya cubre, y llevar al registro los errores de Docker de la prueba, que añadiría el ruido de Compose a cada despliegue."
   ],
-  "actualizado": "2026-12-15"
+  "actualizado": "2026-12-16"
 }
