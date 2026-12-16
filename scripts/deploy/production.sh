@@ -89,6 +89,27 @@ wait_for_login() {
   return 1
 }
 
+# Starts the candidate with the real environment in a one-off container, without publishing it,
+# and prints what /login answered: an environment the app rejects never replaces the serving app.
+candidate_login() {
+  compose "$image" run --rm --no-deps -T --entrypoint node app -e '
+    const server = require("node:child_process").spawn(process.execPath, ["server.js"], { stdio: "ignore" });
+    const done = (result, code) => { console.log(result); server.kill(); process.exit(code); };
+    server.on("exit", () => done("el servidor se cerró", 1));
+    const deadline = Date.now() + 60000;
+    (async () => {
+      while (Date.now() < deadline) {
+        try {
+          const response = await fetch(`http://127.0.0.1:${process.env.PORT}/login`, { redirect: "manual", signal: AbortSignal.timeout(5000) });
+          return done(response.status, response.status === 200 ? 0 : 1);
+        } catch {}
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      done("sin respuesta", 1);
+    })();
+  ' 2>/dev/null
+}
+
 running=$(compose "$image" ps -q app)
 previous=
 if [[ -n $running ]]; then
@@ -118,6 +139,10 @@ if ! compose "$image" run --rm --no-deps -T --entrypoint node app -e '
   })().catch(() => { process.exitCode = 1; });
 ' >/dev/null 2>&1; then
   fail 'La imagen candidata no pudo consultar PostgreSQL con el rol de la aplicación.'
+fi
+
+if ! login_status=$(candidate_login); then
+  fail "La imagen candidata no dio 200 en /login con el entorno de producción (${login_status:-sin respuesta}). Se conserva la versión actual."
 fi
 
 [[ $(remote_main) == "$revision" ]] ||
