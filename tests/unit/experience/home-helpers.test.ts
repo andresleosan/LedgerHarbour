@@ -15,6 +15,15 @@ describe("humanizeServerText", () => {
     expect(humanizeServerText("Bad 2026-13-45 date", "en")).toBe("Bad 2026-13-45 date");
     expect(humanizeServerText("Vence el 2027-01-31", "es")).toBe("Vence el 31 ene 2027");
   });
+
+  it("turns a month key into the month in words and leaves codes and impossible months alone", () => {
+    expect(humanizeServerText("Record the pay run for 2026-11", "en")).toBe("Record the pay run for November 2026");
+    expect(humanizeServerText("The monthly return for 2026-11 and the two payments are due on 2026-12-15.", "en"))
+      .toBe("The monthly return for November 2026 and the two payments are due on 15 Dec 2026.");
+    expect(humanizeServerText("Record the pay run for 2026-11", "es")).toBe("Record the pay run for noviembre de 2026");
+    expect(humanizeServerText("Check and approve: Combined Employer Return 2026-11", "en")).toBe("Check and approve: Combined Employer Return November 2026");
+    expect(humanizeServerText("REF-2026-11, A2026-11, 2026-13 and 2026-11-45", "en")).toBe("REF-2026-11, A2026-11, 2026-13 and 2026-11-45");
+  });
 });
 
 describe("periodLabel and obligationTitle", () => {
