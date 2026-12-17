@@ -239,7 +239,8 @@ describe("movements", () => {
     expect(movement).toMatchObject({ businessId: business.id, financialYearId: year.id, moneyAccountId: bank.id, movementDate: "2026-05-01", narrative: "Rent May", headingId: rent.id, amount: "-850.10", origin: "manual", sourceInvoiceId: null, deletedAt: null, createdBy: owner });
     const event = (await tenancy.listAuditEvents(business.id)).at(-1);
     expect(event).toMatchObject({ type: "movement_created", entityId: movement.id, metadata: { financialYearId: year.id, moneyAccountId: bank.id } });
-    expect(JSON.stringify(event)).not.toMatch(/Rent May|850/);
+    // The amount as stored, not bare digits: a random UUID can contain "850".
+    expect(JSON.stringify(event)).not.toMatch(/Rent May|850\.10/);
   });
 
   it.each([
