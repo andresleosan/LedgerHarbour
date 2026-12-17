@@ -1,0 +1,26 @@
+{
+  "id": "LH-080",
+  "titulo": "Subir el extracto en PDF y que se rellenen solos los datos del banco y los movimientos",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "Al subir el PDF de un extracto, la app propone la cuenta con los datos del banco que trae el extracto y sus movimientos, y el dueño los confirma antes de que entren.",
+    "Un extracto solo entra si el saldo cuadra página a página (D9); si no cuadra, queda para revisar y dice dónde.",
+    "La lectura es una pieza que se cambia por configuración: un lector falso en las pruebas, una IA externa mientras no haya modelos locales y, después, un modelo local, sin tocar el resto.",
+    "El PDF original se guarda como prueba del extracto."
+  ],
+  "depende": [
+    "LH-079"
+  ],
+  "comprueba": [],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Todo: el diseño, el lector y la pantalla.",
+  "bloqueo": "Luis aprueba el diseño de la lectura de extractos y autoriza el proveedor de IA y su ubicación (D8), con lo que cuesta.",
+  "siguiente": "Proponer a Luis un diseño con un solo proveedor concreto y su ubicación de datos, comprobada en una fuente que se pueda citar.",
+  "evidencia": [
+    "2026-12-17 · Pedido del operador en la sesión, en tres puntos: poder añadir una cuenta y subir extractos sin el libro del contador; que al subir un extracto se rellenen solos los datos del banco y se ordenen sus movimientos; y que lo que no se sabe qué es vaya a una parte de revisar, donde el usuario dice qué es y una IA lo coloca en su sitio.",
+    "2026-12-17 · Respuesta del operador sobre la IA: «primero ia gpt o claude hasta que instalemos modelos definidos para cada uno, un modelo de ia local bueno para pdf, otro para foto, otro para voz». Queda por decidir el proveedor, la ubicación de los datos y el gasto. Hoy la importación solo acepta CSV, la cuenta no guarda banco, número ni IBAN, y el archivo subido no se conserva."
+  ],
+  "actualizado": "2026-12-17"
+}

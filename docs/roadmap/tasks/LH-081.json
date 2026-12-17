@@ -1,0 +1,28 @@
+{
+  "id": "LH-081",
+  "titulo": "Por revisar: el dueño dice qué es un pago y la IA propone dónde va",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "Los movimientos que la app no reconoce aparecen en «Por revisar», con su número a la vista.",
+    "El dueño escribe con sus palabras qué es un pago; la IA propone la categoría y el tipo (gasto, ingreso, traspaso entre cuentas propias, dinero del dueño, préstamo, pago de una factura) y el dueño confirma con un toque. Nada se coloca sin su confirmación.",
+    "Al confirmar, la app recuerda la regla y los pagos iguales siguientes se colocan solos, con opción de deshacer.",
+    "La IA es la misma pieza cambiable que en LH-080."
+  ],
+  "depende": [
+    "LH-079"
+  ],
+  "comprueba": [
+    "LH-080"
+  ],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Todo: el diseño, la regla que aprende y la pantalla.",
+  "bloqueo": "Luis aprueba el diseño de «Por revisar» y autoriza el proveedor de IA (D8), el mismo que en LH-080.",
+  "siguiente": "Proponer el diseño junto con el de LH-080. La bandeja ya pregunta para qué fue un pago, con hasta 4 respuestas, y existen reglas «la descripción contiene», sin pantalla para crearlas.",
+  "evidencia": [
+    "2026-12-17 · Pedido del operador en la sesión, en tres puntos: poder añadir una cuenta y subir extractos sin el libro del contador; que al subir un extracto se rellenen solos los datos del banco y se ordenen sus movimientos; y que lo que no se sabe qué es vaya a una parte de revisar, donde el usuario dice qué es y una IA lo coloca en su sitio.",
+    "2026-12-17 · Respuesta del operador: la IA propone y él confirma («Propone y confirmo»)."
+  ],
+  "actualizado": "2026-12-17"
+}

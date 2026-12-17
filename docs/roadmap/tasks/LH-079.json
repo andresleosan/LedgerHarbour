@@ -1,0 +1,30 @@
+{
+  "id": "LH-079",
+  "titulo": "Añadir cuentas y ordenar pagos sin el libro del contador",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Un negocio sin libro del contador añade una cuenta de banco o de caja sin hoja e importa en ella un extracto.",
+    "Sin libro, el negocio tiene las categorías estándar: las de ingresos, costes y gastos de su plan, sin las de cierre de año, cada una ligada a su cuenta del plan y con nombre en el idioma de quien las crea. El dueño puede renombrarlas.",
+    "Si después sube el libro, las categorías estándar y lo ya ordenado no cambian. La descarga del libro pide la hoja de cada cuenta sin hoja y señala lo ordenado con categorías estándar.",
+    "Ningún mensaje fuera de la descarga del libro pide subir el libro antes.",
+    "La migración 0025 está aplicada en la base de producción antes del push que la lleva."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/accounting/**",
+    "src/db/**",
+    "src/app/(app)/business/[businessId]/settings/**",
+    "src/i18n/messages/**"
+  ],
+  "hecho": "",
+  "falta": "Todo.",
+  "bloqueo": "",
+  "siguiente": "Plan en docs/superpowers/plans/2026-12-17-accounts-without-workbook.md; diseño en docs/superpowers/specs/2026-12-17-accounts-without-workbook-design.md.",
+  "evidencia": [
+    "2026-12-17 · Pedido del operador en la sesión, en tres puntos: poder añadir una cuenta y subir extractos sin el libro del contador; que al subir un extracto se rellenen solos los datos del banco y se ordenen sus movimientos; y que lo que no se sabe qué es vaya a una parte de revisar, donde el usuario dice qué es y una IA lo coloca en su sitio.",
+    "2026-12-17 · El operador aprueba la parte 1 tal como se le propuso: cuentas sin libro (la hoja pasa a ser opcional), las categorías estándar de la app cuando no hay libro, renombrables, y elegir la hoja de cada cuenta si el libro llega después. Diseño corto con las decisiones y su fuente en docs/superpowers/specs/2026-12-17-accounts-without-workbook-design.md."
+  ],
+  "actualizado": "2026-12-17"
+}

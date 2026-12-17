@@ -1,0 +1,24 @@
+{
+  "id": "LH-082",
+  "titulo": "Elegir modelos de IA locales para leer PDF, fotos y voz",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "Hay un modelo local elegido para cada tarea (PDF, foto, voz), con la máquina donde corre, lo que tarda y lo bien que acierta, medido sobre documentos sintéticos.",
+    "Cada uno se puede poner en lugar de la IA externa de LH-080 y LH-081 sin cambiar el resto."
+  ],
+  "depende": [],
+  "comprueba": [
+    "LH-080",
+    "LH-081"
+  ],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Todo: la investigación es del operador.",
+  "bloqueo": "Luis dice en qué máquina correrán los modelos (la VPS tiene 6 CPU y 24 GB) y cuándo empieza a investigarlos.",
+  "siguiente": "Cuando Luis lo diga: comparar modelos candidatos para cada tarea en esa máquina.",
+  "evidencia": [
+    "2026-12-17 · El operador: «un modelo de ia local bueno para pdf, otro para foto, otro para voz etc. eso lo vamos a investigar para instalar los modelos mas aptos para la pc»."
+  ],
+  "actualizado": "2026-12-17"
+}
