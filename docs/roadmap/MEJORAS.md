@@ -2,6 +2,8 @@
 
 Formato: `- [ID] qué mejorar · por qué · fecha`. Cuando no quede nada construible, lo que valga la pena pasa a ser una ficha y el resto se borra.
 
+- [LH-079] Dar más margen a «lets the owner invite an accountant…» (tests/integration/experience/invitations.test.ts, modo postgres) o aligerarla · en la CI de 159df20 tardó 5,2 s con el límite de 5 s y paró la publicación de un commit solo de documentos hasta repetirla · 2026-12-17
+
 Repasada el 2026-11-20, dos veces. La primera pasó a LH-035, LH-036, LH-037 y LH-038. La segunda no dejó nada pendiente: lo que quedó sin hacer está anotado en la evidencia de LH-036 y LH-037 y en lo que falta de LH-029 y LH-033.
 
 Repasada el 2026-11-21: la mejora de fotos pequeñas pasó a LH-040.
