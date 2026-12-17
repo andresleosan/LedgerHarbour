@@ -4,9 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   applyAllMigrations,
   checkAllMigrations,
-  applyIdempotencyKeysMigration,
-  checkIdempotencyKeysMigration,
-  rollbackIdempotencyKeysMigration,
+  applyMoneyAccountSheetOptionalMigration,
+  checkMoneyAccountSheetOptionalMigration,
+  rollbackMoneyAccountSheetOptionalMigration,
   type MigrationConfig,
 } from "../../../src/db/migration-runner";
 
@@ -85,6 +85,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       "0022_roles",
       "0023_member_invitations",
       "0024_idempotency_keys",
+      "0025_money_account_sheet_optional",
     ]);
     expect(Object.values(applied).every((migration) => migration.applied)).toBe(true);
     expect(checked).toMatchObject({
@@ -252,20 +253,20 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
   }, 30_000);
 
   it("rolls back and reapplies the latest migration with ledger parity", async () => {
-    // 0024 is the latest migration; 0023 and 0022 follow it (0022 only adds enum values, so it has no real rollback).
-    await expect(rollbackIdempotencyKeysMigration(config)).resolves.toEqual({
-      version: "0024_idempotency_keys",
+    // 0025 is the latest migration; 0024, 0023 and 0022 follow it (0022 only adds enum values, so it has no real rollback).
+    await expect(rollbackMoneyAccountSheetOptionalMigration(config)).resolves.toEqual({
+      version: "0025_money_account_sheet_optional",
       applied: true,
     });
-    await expect(checkIdempotencyKeysMigration(config)).resolves.toMatchObject({
+    await expect(checkMoneyAccountSheetOptionalMigration(config)).resolves.toMatchObject({
       applied: false,
       ledgerRecordPresent: false,
     });
-    await expect(applyIdempotencyKeysMigration(config)).resolves.toEqual({
-      version: "0024_idempotency_keys",
+    await expect(applyMoneyAccountSheetOptionalMigration(config)).resolves.toEqual({
+      version: "0025_money_account_sheet_optional",
       applied: true,
     });
-    await expect(checkIdempotencyKeysMigration(config)).resolves.toMatchObject({
+    await expect(checkMoneyAccountSheetOptionalMigration(config)).resolves.toMatchObject({
       applied: true,
       ledgerRecordPresent: true,
     });

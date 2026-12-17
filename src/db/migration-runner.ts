@@ -55,7 +55,7 @@ const INVOICE_CODINGS_ROLLBACK_FILE = new URL("./migrations/rollback/0011_invoic
 const INVOICE_PAYMENTS_ROLLBACK_FILE = new URL("./migrations/rollback/0012_invoice_payments_down.sql", import.meta.url);
 
 /**
- * A migration after 0012 described as data: the apply, rollback and check functions of 0013 to 0024 share one
+ * A migration after 0012 described as data: the apply, rollback and check functions of 0013 to 0025 share one
  * implementation. `requiredTableCount` of a check is the number of its tables, added columns and enum values found.
  */
 type MigrationStep = {
@@ -214,6 +214,17 @@ const IDEMPOTENCY_KEYS_STEP: MigrationStep = {
   tables: [],
   columns: [["sales_invoices", "client_key"], ["takings", "client_key"], ["gst_adjustments", "client_key"], ["employees", "client_key"], ["pay_runs", "client_key"]],
 };
+/** Changes only a column's nullability, so no table, column or enum value shows it: the ledger record does. */
+const MONEY_ACCOUNT_SHEET_OPTIONAL_STEP: MigrationStep = {
+  version: "0025_money_account_sheet_optional",
+  label: "optional account sheet",
+  previousVersion: IDEMPOTENCY_KEYS_STEP.version,
+  previousLabel: "Idempotency keys",
+  file: migrationFile("0025_money_account_sheet_optional"),
+  rollbackFile: migrationRollbackFile("0025_money_account_sheet_optional"),
+  tables: [],
+  columns: [],
+};
 
 function stepObjectTotal(step: MigrationStep): number {
   return step.tables.length + step.columns.length + (step.enumValues?.values.length ?? 0);
@@ -277,6 +288,7 @@ export type MigrationSequence<T> = {
   roles: T;
   memberInvitations: T;
   idempotencyKeys: T;
+  moneyAccountSheetOptional: T;
 };
 
 export function assertRequiredMigrations(
@@ -304,6 +316,7 @@ export function assertRequiredMigrations(
   roles?: MigrationCheck,
   memberInvitations?: MigrationCheck,
   idempotencyKeys?: MigrationCheck,
+  moneyAccountSheetOptional?: MigrationCheck,
 ): void {
   if (
     initial.version !== MIGRATION_VERSION
@@ -366,6 +379,7 @@ export function assertRequiredMigrations(
     [roles, ROLES_STEP],
     [memberInvitations, MEMBER_INVITATIONS_STEP],
     [idempotencyKeys, IDEMPOTENCY_KEYS_STEP],
+    [moneyAccountSheetOptional, MONEY_ACCOUNT_SHEET_OPTIONAL_STEP],
   ];
   for (const [check, step] of laterChecks) {
     if (check && (!check.applied || check.version !== step.version || check.requiredTableCount !== stepObjectTotal(step))) {
@@ -1451,6 +1465,10 @@ export const applyIdempotencyKeysMigration = (config: MigrationConfig, clientFac
 export const rollbackIdempotencyKeysMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(IDEMPOTENCY_KEYS_STEP, config, clientFactory);
 export const checkIdempotencyKeysMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(IDEMPOTENCY_KEYS_STEP, config, clientFactory);
 
+export const applyMoneyAccountSheetOptionalMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(MONEY_ACCOUNT_SHEET_OPTIONAL_STEP, config, clientFactory);
+export const rollbackMoneyAccountSheetOptionalMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(MONEY_ACCOUNT_SHEET_OPTIONAL_STEP, config, clientFactory);
+export const checkMoneyAccountSheetOptionalMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(MONEY_ACCOUNT_SHEET_OPTIONAL_STEP, config, clientFactory);
+
 export async function applyAllMigrations(
   config: MigrationConfig,
   clientFactory: MigrationClientFactory = connect,
@@ -1479,9 +1497,10 @@ export async function applyAllMigrations(
   const roles = await applyRolesMigration(config, clientFactory);
   const memberInvitations = await applyMemberInvitationsMigration(config, clientFactory);
   const idempotencyKeys = await applyIdempotencyKeysMigration(config, clientFactory);
+  const moneyAccountSheetOptional = await applyMoneyAccountSheetOptionalMigration(config, clientFactory);
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional,
   };
 }
 
@@ -1513,12 +1532,13 @@ export async function checkAllMigrations(
   const roles = await checkRolesMigration(config, clientFactory);
   const memberInvitations = await checkMemberInvitationsMigration(config, clientFactory);
   const idempotencyKeys = await checkIdempotencyKeysMigration(config, clientFactory);
+  const moneyAccountSheetOptional = await checkMoneyAccountSheetOptionalMigration(config, clientFactory);
   assertRequiredMigrations(
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional,
   );
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional,
   };
 }

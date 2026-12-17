@@ -183,6 +183,30 @@ describe("PostgreSQL money repository", () => {
     }
   }, 30_000);
 
+  it("keeps two active accounts without a sheet", async () => {
+    const { close, money, a } = await setup();
+    try {
+      const sheetless = (id: string, name: string): MoneyAccount => ({ ...a.bank, id, name, sheetName: null });
+      await expect(money.createAccount(sheetless("account-2", "Savings"))).resolves.toMatchObject({ sheetName: null });
+      await expect(money.createAccount(sheetless("account-3", "Till"))).resolves.toMatchObject({ sheetName: null });
+      const stored = (await money.listAccounts(a.business.id)).filter((account) => account.sheetName === null);
+      expect(stored.map((account) => account.id).sort()).toEqual(["account-2", "account-3"]);
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  it("writes the sheet on update", async () => {
+    const { close, money, a } = await setup();
+    try {
+      const saved = await money.createAccount({ ...a.bank, id: "account-2", name: "Savings", sheetName: null });
+      await money.updateAccount({ ...saved, sheetName: "Cash" }, a.business.id);
+      await expect(money.findAccount("account-2", a.business.id)).resolves.toMatchObject({ sheetName: "Cash" });
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   it("keeps every reference of a movement and an opening inside one business", async () => {
     const { close, money, a, b } = await setup();
     try {

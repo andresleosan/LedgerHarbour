@@ -147,7 +147,7 @@ export function createPostgresMoneyRepository(database: Database): MoneyReposito
     }).returning())), database),
 
     updateAccount: guarded(async (db, account: MoneyAccount, businessId: BusinessId) => mapAccount(one(await db.update(moneyAccounts)
-      .set({ name: account.name, isActive: account.isActive, updatedAt: new Date(account.updatedAt) })
+      .set({ name: account.name, sheetName: account.sheetName, isActive: account.isActive, updatedAt: new Date(account.updatedAt) })
       .where(and(eq(moneyAccounts.id, account.id), eq(moneyAccounts.businessId, businessId), eq(moneyAccounts.businessId, account.businessId)))
       .returning(), MONEY_ERROR_CODES.MONEY_ACCOUNT_NOT_FOUND)), database),
 

@@ -26,7 +26,8 @@ export interface MoneyAccount {
   businessId: BusinessId;
   name: string;
   kind: MoneyAccountKind;
-  sheetName: string;
+  /** The workbook sheet the account fills; null until the business has a workbook and picks one. */
+  sheetName: string | null;
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
@@ -225,7 +226,7 @@ class MemoryMoneyRepository implements InMemoryMoneyRepository {
     if (!account.isActive) return;
     for (const stored of this.accounts.values()) {
       if (stored.id === account.id || stored.businessId !== account.businessId || !stored.isActive) continue;
-      if (stored.name.toLowerCase() === account.name.toLowerCase() || stored.sheetName === account.sheetName) throw conflict();
+      if (stored.name.toLowerCase() === account.name.toLowerCase() || (account.sheetName !== null && stored.sheetName === account.sheetName)) throw conflict();
     }
   }
 

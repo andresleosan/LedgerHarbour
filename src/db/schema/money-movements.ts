@@ -35,7 +35,7 @@ export const moneyAccounts = pgTable(
     businessId: text("business_id").notNull().references(() => businessesReference.id),
     name: text("name").notNull(),
     kind: text("kind").notNull(),
-    sheetName: text("sheet_name").notNull(),
+    sheetName: text("sheet_name"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),

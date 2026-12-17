@@ -56,6 +56,8 @@ import {
   applyRolesMigration,
   rollbackRolesMigration,
   applyIdempotencyKeysMigration,
+  applyMoneyAccountSheetOptionalMigration,
+  rollbackMoneyAccountSheetOptionalMigration,
   applyMemberInvitationsMigration,
   rollbackIdempotencyKeysMigration,
   rollbackMemberInvitationsMigration,
@@ -67,9 +69,11 @@ import {
  * 0013 to 0021, 0023 and 0024 hang off the tables of 0008 to 0012 (headings, money accounts, movements, invoices, codings),
  * so a test that rolls back one of those older migrations first rolls the later ones back, newest first.
  * 0022 only adds enum values: its rollback is a no-op and it stays applied. 0023 needs 0022, so it goes first, and 0024 (a client key column on five tables) goes before that.
+ * 0025 (a money account's sheet becomes optional) is the newest, so it goes first of all.
  */
 async function rollbackLaterMigrations(config: MigrationConfig, clientFactory: MigrationClientFactory): Promise<void> {
   for (const rollback of [
+    rollbackMoneyAccountSheetOptionalMigration,
     rollbackIdempotencyKeysMigration,
     rollbackMemberInvitationsMigration,
     rollbackFilingsMigration,
@@ -99,6 +103,7 @@ const LATER_VERSIONS = [
   "0022_roles",
   "0023_member_invitations",
   "0024_idempotency_keys",
+  "0025_money_account_sheet_optional",
 ];
 const EARLY_VERSIONS = [
   "0001_initial",
@@ -608,7 +613,7 @@ describe("PGlite test database migrations", () => {
     }
   }, 30_000);
 
-  it("applies 0013 to 0024 after 0012, rolls back 0024, 0023 and 0021 to 0013 in reverse, and reapplies", async () => {
+  it("applies 0013 to 0025 after 0012, rolls back 0025 to 0023 and 0021 to 0013 in reverse, and reapplies", async () => {
     const client = new PGlite();
     const clientFactory: MigrationClientFactory = async () => ({
       query: async <Row = Record<string, unknown>>(text: string, values?: readonly unknown[]) => {
@@ -636,6 +641,9 @@ describe("PGlite test database migrations", () => {
       return relations.rows.map((row) => row.name);
     };
     const ledger = async () => (await client.query<{ version: string }>("SELECT version FROM ledgerharbour_schema_migrations ORDER BY version")).rows.map((row) => row.version);
+    const sheetNullable = async () => (await client.query<{ is_nullable: string }>(
+      "SELECT is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'money_accounts' AND column_name = 'sheet_name'",
+    )).rows[0]?.is_nullable;
     const roleLabels = async () => (await client.query<{ label: string }>(`
       SELECT e.enumlabel AS label FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'membership_role' ORDER BY e.enumsortorder
     `)).rows.map((row) => row.label);
@@ -687,6 +695,10 @@ describe("PGlite test database migrations", () => {
       await expect(applyMemberInvitationsMigration(config, clientFactory)).resolves.toEqual({ version: "0023_member_invitations", applied: false });
       await expect(applyIdempotencyKeysMigration(config, clientFactory)).resolves.toEqual({ version: "0024_idempotency_keys", applied: true });
       await expect(applyIdempotencyKeysMigration(config, clientFactory)).resolves.toEqual({ version: "0024_idempotency_keys", applied: false });
+      expect(await sheetNullable()).toBe("NO");
+      await expect(applyMoneyAccountSheetOptionalMigration(config, clientFactory)).resolves.toEqual({ version: "0025_money_account_sheet_optional", applied: true });
+      await expect(applyMoneyAccountSheetOptionalMigration(config, clientFactory)).resolves.toEqual({ version: "0025_money_account_sheet_optional", applied: false });
+      expect(await sheetNullable()).toBe("YES");
 
       const allVersions = await ledger();
       expect(allVersions).toEqual([...EARLY_VERSIONS, ...LATER_VERSIONS]);
@@ -705,13 +717,23 @@ describe("PGlite test database migrations", () => {
         roles: { version: "0022_roles", applied: true, requiredTableCount: 2, ledgerRecordPresent: true },
         memberInvitations: { version: "0023_member_invitations", applied: true, requiredTableCount: 1, ledgerRecordPresent: true },
         idempotencyKeys: { version: "0024_idempotency_keys", applied: true, requiredTableCount: 5, ledgerRecordPresent: true },
+        moneyAccountSheetOptional: { version: "0025_money_account_sheet_optional", applied: true, requiredTableCount: 0, ledgerRecordPresent: true },
       });
       expect(withAll).toEqual(expect.arrayContaining(["rules", "journal_lines", "journal_lines_one_side_check", "journal_entries_posting_key_unique", "invoices.contact_id", "movements.kind", "filing_packs", "distributions", "member_invitations", "sales_invoices_business_client_key_unique", "takings_business_client_key_unique", "gst_adjustments_business_client_key_unique", "employees_business_client_key_unique", "pay_runs_business_client_key_unique"]));
+
+      // An account without a sheet keeps 0025 in place: its rollback fails and loses nothing.
+      await client.exec("INSERT INTO businesses (id, name, normalized_search_name, status, is_active) VALUES ('business-0025', 'Sheetless', 'sheetless', 'pending', false)");
+      await client.exec("INSERT INTO money_accounts (id, business_id, name, kind) VALUES ('account-0025', 'business-0025', 'Till', 'cash')");
+      await expect(rollbackMoneyAccountSheetOptionalMigration(config, clientFactory)).rejects.toThrow();
+      expect((await client.query("SELECT id FROM money_accounts WHERE sheet_name IS NULL")).rows).toEqual([{ id: "account-0025" }]);
+      expect(await ledger()).toEqual(allVersions);
+      await client.exec("DELETE FROM money_accounts WHERE id = 'account-0025'");
 
       // Newest first. The rollback of 0022 is a documented no-op: it reports nothing applied and keeps the ledger record.
       await rollbackLaterMigrations(config, clientFactory);
       await expect(rollbackRolesMigration(config, clientFactory)).resolves.toEqual({ version: "0022_roles", applied: false });
       expect(await schemaObjects()).toEqual(through0012);
+      expect(await sheetNullable()).toBe("NO");
       expect(await ledger()).toEqual([...EARLY_VERSIONS, "0022_roles"]);
       expect(await roleLabels()).toEqual(["owner_admin", "general_admin", "administrator", "accountant", "viewer"]);
       await expect(checkRulesProfileMigration(config, clientFactory)).resolves.toMatchObject({ applied: false, requiredTableCount: 0, ledgerRecordPresent: false });
@@ -724,6 +746,7 @@ describe("PGlite test database migrations", () => {
       }
       await expect(applyMemberInvitationsMigration(config, clientFactory)).resolves.toEqual({ version: "0023_member_invitations", applied: true });
       await expect(applyIdempotencyKeysMigration(config, clientFactory)).resolves.toEqual({ version: "0024_idempotency_keys", applied: true });
+      await expect(applyMoneyAccountSheetOptionalMigration(config, clientFactory)).resolves.toEqual({ version: "0025_money_account_sheet_optional", applied: true });
       expect(await ledger()).toEqual(allVersions);
       expect(await schemaObjects()).toEqual(withAll);
       await expect(checkAllMigrations(config, clientFactory)).resolves.toEqual(checkedAll);
