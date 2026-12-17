@@ -692,6 +692,7 @@
     "showAllAccounts": "Show all accounts",
     "openInvoice": "Open invoice",
     "giveCategory": "Give it a category",
+    "changeCategory": "Change category",
     "deleteTitle": "Delete this movement?",
     "deleteTransferTitle": "Delete this transfer?",
     "deleteBody": "{description}, {amount}. This cannot be undone.",
@@ -969,6 +970,10 @@
       "UNUSABLE_HEADING": {
         "one": "1 movement uses a category that your accountant's workbook file no longer accepts.",
         "other": "{count} movements use a category that your accountant's workbook file no longer accepts."
+      },
+      "STANDARD_HEADING": {
+        "one": "1 movement is sorted with one of the app's standard categories, which your accountant's workbook does not have. Give it one of the workbook's headings.",
+        "other": "{count} movements are sorted with the app's standard categories, which your accountant's workbook does not have. Give them one of the workbook's headings."
       },
       "ACCOUNT_SHEET_MISSING": "The account {account} writes to the sheet {sheet}, which is not in your accountant's workbook file.",
       "ACCOUNT_SHEET_NONE": "Choose the workbook sheet for {account} in Settings › Accounts.",

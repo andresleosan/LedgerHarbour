@@ -692,6 +692,7 @@
     "showAllAccounts": "Ver todas las cuentas",
     "openInvoice": "Abrir factura",
     "giveCategory": "Ponle una categoría",
+    "changeCategory": "Cambiar categoría",
     "deleteTitle": "¿Eliminar este movimiento?",
     "deleteTransferTitle": "¿Eliminar este traspaso?",
     "deleteBody": "{description}, {amount}. No se puede deshacer.",
@@ -969,6 +970,10 @@
       "UNUSABLE_HEADING": {
         "one": "1 movimiento usa una categoría que el libro de tu contable ya no acepta.",
         "other": "{count} movimientos usan una categoría que el libro de tu contable ya no acepta."
+      },
+      "STANDARD_HEADING": {
+        "one": "1 movimiento está ordenado con una categoría estándar de la app, que el libro de tu contable no tiene. Ponle una categoría del libro.",
+        "other": "{count} movimientos están ordenados con categorías estándar de la app, que el libro de tu contable no tiene. Ponles una categoría del libro."
       },
       "ACCOUNT_SHEET_MISSING": "La cuenta {account} escribe en la hoja {sheet}, que no está en el libro de tu contable.",
       "ACCOUNT_SHEET_NONE": "Elige en Ajustes › Cuentas la hoja del libro de {account}.",

@@ -6,6 +6,7 @@ import type { Capability } from "../permissions/capabilities";
 import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
+import { isStandardHeading } from "./standard-heading";
 
 export const HEADING_GROUPS = ["income", "cost_of_sales", "expenses", "assets", "liabilities", "equity"] as const;
 export type HeadingGroup = (typeof HEADING_GROUPS)[number];
@@ -40,15 +41,7 @@ export interface AccountHeading {
   updatedAt: string;
 }
 
-/**
- * Standard categories (a business without a workbook) sit at or above this position. A workbook heading's position is
- * a sheet column, at most 16,384, so the two never meet and an import never rewrites or retires a standard category.
- */
-export const STANDARD_HEADING_POSITION = 100_000;
-
-export function isStandardHeading(heading: Pick<AccountHeading, "position">): boolean {
-  return heading.position >= STANDARD_HEADING_POSITION;
-}
+export { STANDARD_HEADING_POSITION, isStandardHeading } from "./standard-heading";
 
 export interface HeadingImportResult {
   inserted: number;

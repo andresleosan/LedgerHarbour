@@ -245,7 +245,7 @@ export default function ChartView({ businessId, access }: { businessId: string; 
                 <EmptyState
                   title={chart.headings.emptyTitle}
                   body={messages[locale].standardCategories.hint}
-                  action={<div className="lh-actions"><UseStandardCategories businessId={businessId} locale={locale} onDone={() => void load()} /><ButtonLink href={hrefFor(`/business/${businessId}/settings/workbook`)}>{chart.headings.emptyLink}</ButtonLink></div>}
+                  action={readOnly ? undefined : <div className="lh-actions"><UseStandardCategories businessId={businessId} locale={locale} onDone={() => void load()} /><ButtonLink href={hrefFor(`/business/${businessId}/settings/workbook`)}>{chart.headings.emptyLink}</ButtonLink></div>}
                 />
               ) : (
                 <>

@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
@@ -22,6 +23,7 @@ type Focus = { to: "edit"; id: string } | { to: "heading" } | { to: "add" };
 
 export function MovementsClient({ businessId, canEdit }: { businessId: string; canEdit: boolean }) {
   const { locale, hrefFor } = useUrlLocale();
+  const router = useRouter();
   const copy = messages[locale].movements;
   const ui = messages[locale].ui;
   const groupLabels = messages[locale].workbookSettings.groups;
@@ -187,6 +189,15 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     setEdit(null); setErrors(null);
   };
 
+  // A statement line already sorted goes back to the import tray, where it gets its new category.
+  const recode = async (movement: Movement) => {
+    setBusy(movement.id); setRowErrors({});
+    const result = await send(`${api}/statement-imports/tray/${movement.id}`, "PATCH", { headingId: null });
+    if (result.ok) { router.push(hrefFor(`/business/${businessId}/movements/import`)); return; }
+    setRowErrors({ [movement.id]: errorFor(result.code, copy) });
+    setBusy(null);
+  };
+
   const remove = async (movement: Movement) => {
     const transfer = movement.transferGroupId !== null;
     const confirmed = await confirm({
@@ -230,6 +241,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const context = <span className="sr-only"> {movement.narrative}, {amount}</span>;
     const waiting = movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary";
     const manualActions = movement.origin === "manual" && !readOnly && !editing;
+    const recodable = movement.origin === "statement" && movement.headingId !== null && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
     return (
       <li className={styles.row} key={movement.id}>
         <div className={styles.rowHead}>
@@ -246,7 +258,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
           </div>
         )}
         {error && <Notice tone="error">{error}</Notice>}
-        {(manualActions || (movement.origin === "invoice" && movement.sourceInvoiceId) || waiting) && (
+        {(manualActions || (movement.origin === "invoice" && movement.sourceInvoiceId) || waiting || recodable) && (
           <div className="lh-row-actions">
             {manualActions && (
               <>
@@ -256,6 +268,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
             )}
             {movement.origin === "invoice" && movement.sourceInvoiceId && <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/invoices/${movement.sourceInvoiceId}`)}>{copy.openInvoice}{context}</ButtonLink>}
             {waiting && <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/movements/import`)}>{copy.giveCategory}{context}</ButtonLink>}
+            {recodable && <Button variant="quiet" disabled={busy !== null} aria-describedby={error ? errorId : undefined} onClick={() => void recode(movement)}>{copy.changeCategory}{context}</Button>}
           </div>
         )}
       </li>

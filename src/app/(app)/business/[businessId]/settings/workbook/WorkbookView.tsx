@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
+import { isStandardHeading } from "@/modules/accounting/standard-heading";
 import type { AccountSheet, TemplateDefect } from "@/modules/workbook/template-profile";
 import { formatDate } from "@/ui/format";
 import { humanLabel } from "@/ui/labels/human-label";
@@ -176,7 +177,7 @@ export default function WorkbookView({ businessId, access }: { businessId: strin
       <li className={s.row} key={heading.id}>
         <div className={s.rowMain}>
           <p className={s.rowTitle}>{heading.displayName}</p>
-          {heading.templateValue !== heading.displayName ? (
+          {heading.templateValue !== heading.displayName && !isStandardHeading(heading) ? (
             <p className={s.rowMeta}>
               {fill(copy.templateLabel, { value: heading.templateValue.trim() ? heading.templateValue.trimEnd() : copy.emptyValue })}
               {heading.templateValue.trim() && trailing > 0 ? ` ${copy.trailingSpace}` : null}

@@ -72,7 +72,7 @@ export function CodingBlock({ copy, gstCopy, groupLabels, headings, lines, split
 
   if (!offered.some(usable) && !split && !lines[0]?.headingId) {
     const workbookLink = <ButtonLink href={setupHref} variant="quiet">{copy.codingSetupLink}</ButtonLink>;
-    if (headings.length === 0 && standardCategories) return <Notice tone="info" action={<>{standardCategories}{workbookLink}</>}>{standardCategoriesHint}</Notice>;
+    if (headings.length === 0 && standardCategories && !disabled) return <Notice tone="info" action={<>{standardCategories}{workbookLink}</>}>{standardCategoriesHint}</Notice>;
     return <Notice tone="info" action={workbookLink}>{copy.codingNoHeadings}</Notice>;
   }
 

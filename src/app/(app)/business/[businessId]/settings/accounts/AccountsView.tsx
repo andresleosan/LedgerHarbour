@@ -257,12 +257,13 @@ export default function AccountsView({ businessId, access }: { businessId: strin
         <div className={s.rowMain}>
           <p className={s.rowTitle}>{account.name}</p>
           <p className={s.rowMeta}>{account.sheetName === null ? copy.kinds[account.kind] : fill(copy.accountLine, { kind: copy.kinds[account.kind], sheet: account.sheetName })}</p>
-          {account.sheetName === null && account.isActive && sheets !== null && !readOnly ? (
+          {sheets !== null && !readOnly ? (
             <Field label={fill(copy.chooseSheetFor, { name: account.name })}>
               {(control) => (
-                <Select {...control} value="" disabled={rowBusy} onChange={(event) => { if (event.target.value) void saveAccount(account, { sheetName: event.target.value }, "sheet", "action", copy.sheetSet); }}>
+                // Saved on change; the current sheet and "no sheet" stay in the list, so a wrong pick is undone here.
+                <Select {...control} value={account.sheetName ?? ""} disabled={rowBusy} onChange={(event) => void saveAccount(account, { sheetName: event.target.value || null }, "sheet", "action", copy.sheetSet)}>
                   <option value="">{copy.sheetNone}</option>
-                  {freeSheets.map((name) => <option key={name} value={name}>{name}</option>)}
+                  {[...new Set([...(account.sheetName === null ? [] : [account.sheetName]), ...freeSheets])].map((name) => <option key={name} value={name}>{name}</option>)}
                 </Select>
               )}
             </Field>

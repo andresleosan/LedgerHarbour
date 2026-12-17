@@ -253,12 +253,12 @@ describe("year export blockers", () => {
     expect(await blocked(f)).toEqual([{ code: "ACCOUNT_SHEET_MISSING", accountId: savings.id, sheetName: null }]);
   });
 
-  it("a movement on a standard category blocks the workbook as an unusable heading", async () => {
+  it("a movement on a standard category blocks the workbook with a blocker of its own, apart from the workbook's unusable headings", async () => {
     const f = await fixture();
     const { bank } = await accounts(f);
     const standard = await f.headingRepository.create({ ...f.heading("Sales"), id: "standard-charges", position: STANDARD_HEADING_POSITION, templateValue: "expense.bank_charges", displayName: "Bank and financial charges", group: "expenses", valueType: "number" });
     await f.insert({ moneyAccountId: bank.id, headingId: standard.id, amount: "-5.00" });
-    expect(await blocked(f)).toEqual([{ code: "UNUSABLE_HEADING", headingIds: [standard.id] }]);
+    expect(await blocked(f)).toEqual([{ code: "STANDARD_HEADING", headingIds: [standard.id] }]);
   });
 
   it("blocks on two accounts with movements on one sheet", async () => {

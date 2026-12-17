@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { AuthIdentity } from "../../../src/modules/auth/auth-provider";
-import { importHeadings, isStandardHeading, resolveDefaultHeadingRepository } from "../../../src/modules/accounting/heading-service";
+import { HEADING_ERROR_CODES, HeadingError, importHeadings, isStandardHeading, resolveDefaultHeadingRepository } from "../../../src/modules/accounting/heading-service";
 import { resolveDefaultMoneyRepository } from "../../../src/modules/accounting/money-repository";
 import { createFinancialYear, createMoneyAccount, createMovement } from "../../../src/modules/accounting/money-service";
 import { importTemplate, resolveDefaultTemplateRepository } from "../../../src/modules/accounting/template-service";
@@ -49,6 +49,35 @@ describe("standard categories for a business without a workbook", () => {
     expect(headings.find((heading) => heading.templateValue === "expense.bank_charges")).toMatchObject({ displayName: "Bank and financial charges", group: "expenses" });
     expect(headings.find((heading) => heading.templateValue === "income.sales")).toMatchObject({ displayName: "Sales", group: "income" });
     expect(headings.find((heading) => heading.templateValue === "cos.purchases")).toMatchObject({ group: "cost_of_sales" });
+  });
+
+  it("loses a race on the unique position quietly: the winner's set stands, mapped, and only the winner writes the audit event", async () => {
+    const { deps, business } = await world();
+    const real = deps.headings;
+    // Postgres: both requests saw no headings; the other one commits first and this insert hits the unique position.
+    const loser = {
+      ...deps,
+      headings: Object.assign(Object.create(real) as typeof real, {
+        create: async () => { throw new HeadingError(HEADING_ERROR_CODES.HEADING_REPOSITORY_CONFLICT); },
+        transaction: async <T>(operation: () => Promise<T>) => {
+          try { return await real.transaction(operation); } catch (error) { await ensureStandardHeadings(business.id, "en", owner, deps); throw error; }
+        },
+      }),
+    };
+    await expect(ensureStandardHeadings(business.id, "en", owner, loser)).resolves.toEqual({ created: 0 });
+    const headings = await real.listByBusinessId(business.id);
+    const map = await deps.repository.listHeadingMap(business.id);
+    expect(headings).toHaveLength(STANDARD_KEYS.length);
+    for (const heading of headings) expect(map.get(heading.id)).toBe(heading.templateValue);
+    const events = (await deps.tenancy.listAuditEvents(business.id)).filter((event) => event.type === "standard_headings_created");
+    expect(events).toHaveLength(1);
+  });
+
+  it("fails when creating the categories fails and no other request made them", async () => {
+    const { deps, business } = await world();
+    const broken = { ...deps, headings: Object.assign(Object.create(deps.headings) as typeof deps.headings, { create: async () => { throw new Error("disk full"); } }) };
+    await expect(ensureStandardHeadings(business.id, "en", owner, broken)).rejects.toThrow("disk full");
+    expect(await deps.headings.listByBusinessId(business.id)).toEqual([]);
   });
 
   it("leaves out stock, depreciation, bad debts and goods taken for own use", async () => {

@@ -125,6 +125,10 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
         const count = movements.filter((movement) => movement.headingId !== null && blocker.headingIds.includes(movement.headingId)).length;
         return <>{fill(plural(copy.blockers.UNUSABLE_HEADING, count), { count })}{fixLink("/movements", copy.fixLinks.movements)}</>;
       }
+      case "STANDARD_HEADING": {
+        const count = movements.filter((movement) => movement.headingId !== null && blocker.headingIds.includes(movement.headingId)).length;
+        return <>{fill(plural(copy.blockers.STANDARD_HEADING, count), { count })}{fixLink("/movements", copy.fixLinks.movements)}</>;
+      }
       case "ACCOUNT_SHEET_MISSING": return <>{blocker.sheetName === null ? fill(copy.blockers.ACCOUNT_SHEET_NONE, { account: accountName(blocker.accountId) }) : fill(copy.blockers.ACCOUNT_SHEET_MISSING, { account: accountName(blocker.accountId), sheet: blocker.sheetName })}{fixLink("/settings/accounts", copy.fixLinks.accounts)}</>;
       case "ACCOUNT_SHEET_SHARED": return <>{fill(copy.blockers.ACCOUNT_SHEET_SHARED, { accounts: new Intl.ListFormat(locale, { type: "conjunction" }).format(blocker.accountIds.map(accountName)), sheet: blocker.sheetName })}{fixLink("/settings/accounts", copy.fixLinks.accounts)}</>;
       case "SHEET_CAPACITY_EXCEEDED": return fill(copy.blockers.SHEET_CAPACITY_EXCEEDED, { sheet: blocker.sheetName, capacity: blocker.capacity, rows: blocker.rows });

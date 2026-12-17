@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
@@ -14,6 +15,11 @@ async function api<T>(page: Page, url: string, method: string, data: unknown): P
   const response = await browserApiRequest(page, url, { method, data });
   expect(response.status, response.body).toBeLessThan(300);
   return JSON.parse(response.body) as T;
+}
+
+async function uploadTemplate(page: Page, base: string, template: Buffer) {
+  const response = await browserApiRequest(page, `${base}/template`, { method: "POST", multipart: { file: { name: "accounts.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: template } } });
+  expect(response.status, response.body).toBe(200);
 }
 
 async function expectNoHorizontalOverflow(page: Page) {
@@ -72,13 +78,88 @@ test("an owner without the accountant's workbook adds an account, imports a stat
 });
 
 test("an owner without a workbook turns on the standard categories from the chart page", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s120));
   const suffix = Date.now().toString();
   await signIn(page, `standard-chart-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Standard Chart ${suffix}`);
+
+  // A viewer sees the empty categories page but is not offered a button the server would refuse.
+  const viewerEmail = `standard-viewer-${suffix}@example.com`;
+  const invite = await api<{ link: string }>(page, `/api/businesses/${businessId}/invitations`, "POST", { email: viewerEmail, role: "viewer" });
+  const link = new URL(invite.link);
+  const viewerContext = await browser.newContext();
+  const viewer = await viewerContext.newPage();
+  await signIn(viewer, viewerEmail);
+  await viewer.goto(`${link.pathname}${link.search}`);
+  await viewer.getByRole("button", { name: "Accept" }).click(firstCompile);
+  await expect(viewer.getByRole("status").filter({ hasText: "You now have access." })).toBeVisible(firstCompile);
+  await viewer.goto(`/business/${businessId}/settings/chart?locale=en`);
+  await expect(viewer.getByText("No categories yet.", { exact: false }).first()).toBeVisible(firstCompile);
+  await expect(viewer.getByRole("button", { name: "Use the standard categories" })).toHaveCount(0);
+  await viewerContext.close();
 
   await page.goto(`/business/${businessId}/settings/chart?locale=en`);
   await page.getByRole("button", { name: "Use the standard categories" }).click(firstCompile);
   // Each standard category is listed and already connected to the chart account it came from.
   await expect(page.getByLabel("Bank and financial charges", { exact: true })).toHaveValue("expense.bank_charges", firstCompile);
   await expect(page.getByRole("button", { name: "Use the standard categories" })).toHaveCount(0);
+});
+
+test("when the workbook arrives later, the download names what is missing and the owner fixes it on screen", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s240));
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await signIn(page, `workbook-later-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Libro Despues ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  await api(page, `${base}/money-accounts`, "POST", { name: "Banco principal", kind: "bank", sheetName: null, locale: "es" });
+
+  // The standard categories are renamed on the workbook page; none shows its internal key there.
+  await page.goto(`/business/${businessId}/settings/workbook?locale=es`);
+  await expect(page.getByText("Comisiones y gastos del banco", { exact: true })).toBeVisible(firstCompile);
+  await expect(page.locator("main")).not.toContainText("expense.bank_charges");
+
+  await page.goto(`/business/${businessId}/movements/import?locale=es`);
+  await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible(firstCompile);
+  await page.locator("#statement-file").setInputFiles(statementFile([`15/03/${year},Bank fee,-7.50`]));
+  await page.getByRole("region", { name: "2. Revisa lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
+  const fee = page.getByRole("region", { name: "3. Pon una categoría a cada línea" }).getByRole("listitem").filter({ hasText: "Bank fee" });
+  await fee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Comisiones y gastos del banco" }, firstCompile);
+  await fee.getByRole("button", { name: /^Guardar/ }).click();
+  await expectToast(page, "Categoría guardada.");
+
+  // The accountant's workbook arrives after the owner has been sorting with the standard categories.
+  await uploadTemplate(page, base, await buildSyntheticTemplate());
+  await page.goto(`/business/${businessId}/year?locale=es`);
+  const workbook = page.getByRole("region", { name: "Tu libro de cuentas" });
+  await expect(workbook).toContainText("Elige en Ajustes › Cuentas la hoja del libro de Banco principal.", firstCompile);
+  await expect(workbook).toContainText("1 movimiento está ordenado con una categoría estándar de la app, que el libro de tu contable no tiene. Ponle una categoría del libro.");
+  await expect(workbook).not.toContainText("ya no acepta");
+  await expect(workbook).not.toContainText("null");
+
+  // A sheet chosen by mistake can be changed or taken back on the same screen.
+  await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
+  const sheet = page.getByLabel("Hoja del libro de Banco principal", { exact: true });
+  await sheet.selectOption("Deposit Account", firstCompile);
+  await expect(sheet).toHaveValue("Deposit Account");
+  await expect(page.getByText("Banco · hoja Deposit Account", { exact: true })).toBeVisible();
+  await sheet.selectOption("");
+  await expect(sheet).toHaveValue("");
+  await expect(page.getByText("Banco · hoja Deposit Account", { exact: true })).toHaveCount(0);
+  await sheet.selectOption("Current Account");
+  await expect(page.getByText("Banco · hoja Current Account", { exact: true })).toBeVisible();
+
+  // The line sorted with a standard category goes back to the tray and gets one of the workbook's headings.
+  await page.goto(`/business/${businessId}/movements?locale=es`);
+  await page.getByRole("listitem").filter({ hasText: "Bank fee" }).getByRole("button", { name: /^Cambiar categoría/ }).click(firstCompile);
+  await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible(firstCompile);
+  const again = page.getByRole("region", { name: "3. Pon una categoría a cada línea" }).getByRole("listitem").filter({ hasText: "Bank fee" });
+  await again.getByLabel("Categoría", { exact: true }).selectOption({ label: "Phone" }, firstCompile);
+  await again.getByRole("button", { name: /^Guardar/ }).click();
+  await expectToast(page, "Categoría guardada.");
+
+  await page.goto(`/business/${businessId}/year?locale=es`);
+  await expect(page.getByRole("region", { name: "Tu libro de cuentas" }).getByRole("link", { name: "Descargar libro" })).toBeVisible(firstCompile);
 });

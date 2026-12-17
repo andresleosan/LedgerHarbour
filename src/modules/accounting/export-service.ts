@@ -6,7 +6,7 @@ import { TemplateReadError, type TemplateDefect, type TemplateProfile } from "..
 import { WorkbookWriteError, fillWorkbook, readWrittenRows, usableHeadings, type WriteSheet } from "../workbook/write-workbook";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
-import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository } from "./heading-service";
+import { HeadingError, isStandardHeading, requireHeadingCapability, resolveDefaultHeadingRepository } from "./heading-service";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type FinancialYear, type Movement } from "./money-repository";
 import type { MoneyDependencies } from "./money-service";
 import { getTemplateFile, resolveDefaultTemplateRepository } from "./template-service";
@@ -28,6 +28,8 @@ export type ExportBlocker =
   | { code: "TEMPLATE_UNREADABLE"; reason: string }
   | { code: "UNCODED_MOVEMENTS"; count: number }
   | { code: "UNUSABLE_HEADING"; headingIds: string[] }
+  /** Movements sorted with one of the app's standard categories, which the workbook has no column for. */
+  | { code: "STANDARD_HEADING"; headingIds: string[] }
   /** `sheetName` is null for an account that has no sheet yet. */
   | { code: "ACCOUNT_SHEET_MISSING"; accountId: string; sheetName: string | null }
   | { code: "ACCOUNT_SHEET_SHARED"; sheetName: string; accountIds: string[] }
@@ -159,7 +161,10 @@ async function prepare(businessId: BusinessId, yearId: string, actor: Onboarding
     const heading = id === null ? undefined : headingById.get(id);
     return id !== null && (!heading || heading.blockedReason !== null || !usable.has(heading.position));
   }))];
-  if (unusable.length) report.blockers.push({ code: "UNUSABLE_HEADING", headingIds: unusable.sort() });
+  const standard = unusable.filter((id) => { const heading = headingById.get(id); return heading !== undefined && isStandardHeading(heading); });
+  const others = unusable.filter((id) => !standard.includes(id));
+  if (others.length) report.blockers.push({ code: "UNUSABLE_HEADING", headingIds: others.sort() });
+  if (standard.length) report.blockers.push({ code: "STANDARD_HEADING", headingIds: standard.sort() });
 
   const accountOfSheet = new Map<string, string>();
   for (const account of accounts) {
