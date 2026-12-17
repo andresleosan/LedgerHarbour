@@ -1,7 +1,7 @@
 {
   "id": "LH-083",
   "titulo": "Las categorías que añade el dueño se pueden elegir al ordenar",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "En un negocio que usa las categorías estándar, una categoría que el dueño añade en «Categorías de los libros» aparece al momento en las listas para ordenar movimientos, extractos y facturas, ligada a su cuenta del plan.",
@@ -16,12 +16,17 @@
     "src/modules/ledger/**",
     "src/app/api/businesses/[businessId]/ledger/**"
   ],
-  "hecho": "",
-  "falta": "Todo.",
+  "hecho": "Sin libro, una categoría que el dueño añade en «Categorías de los libros» bajo una categoría estándar se puede elegir al momento al ordenar movimientos, extractos y facturas, justo debajo de su madre, y lo que se ordena en ella va a su cuenta del plan. En un negocio con solo el libro del contador no cambia nada. Dos peticiones a la vez no la crean dos veces: la segunda con el mismo nombre recibe «Otra categoría ya tiene ese nombre».",
+  "falta": "",
   "bloqueo": "",
-  "siguiente": "Al añadir una cuenta propia (addAccount en chart-service.ts, ruta POST ledger/accounts), si el negocio tiene categorías estándar, crear y ligar su partida en la siguiente posición libre desde 100000, o que ensureStandardHeadings complete las que falten. Prueba primero en tests/unit/ledger/standard-headings.test.ts.",
+  "siguiente": "",
   "evidencia": [
-    "2026-12-17 · Hallado en la revisión final de LH-079: sin libro, una categoría propia añadida en «Categorías de los libros» crea solo la cuenta del plan, sin partida, así que no aparece en ninguna lista para ordenar (las partidas solo nacen del libro o de las categorías estándar). Queda fuera de la parte 1 que aprobó el operador; hasta entonces el dueño sin libro tiene las categorías estándar, que puede renombrar."
+    "2026-12-17 · Hallado en la revisión final de LH-079: sin libro, una categoría propia añadida en «Categorías de los libros» crea solo la cuenta del plan, sin partida, así que no aparece en ninguna lista para ordenar (las partidas solo nacen del libro o de las categorías estándar). Queda fuera de la parte 1 que aprobó el operador; hasta entonces el dueño sin libro tiene las categorías estándar, que puede renombrar.",
+    "2026-12-17 · Decisiones (fuente: el «siguiente» de esta ficha y la opción más simple y reversible): la categoría propia recibe partida cuando su madre tiene una partida estándar. Así un negocio con solo el libro no cambia, y lo que va bajo un activo, un pasivo, el patrimonio o una categoría de cierre de año (amortización, existencias, incobrables, consumo propio) no se ofrece para ordenar, igual que en las categorías estándar. La partida va en la siguiente posición libre desde 100000, con el grupo y el orden de su madre (sale justo debajo) y el nombre que escribió el dueño. Partida, cuenta y enlace se guardan en una sola transacción; si otra petición a la vez se queda la misma clave o posición, se repite hasta 3 veces.",
+    "2026-12-17 · Pruebas: categorías estándar 15/15, con 6 nuevas. Cuatro se vieron fallar primero: la propia sale ordenable tras su madre y un pago de 4,50 ordenado en ella llega a su cuenta en el mayor; dos peticiones con el mismo nombre dejan una categoría y una partida; perder la posición se repite y la crea una vez (falla si se quita el reintento); las propias añadidas antes de las estándar siguen la misma regla. Dos guardan lo que no cambia y ya pasaban: con solo el libro no se crean partidas, y bajo amortización o un activo, ninguna. En PostgreSQL (PGlite) 3/3, con 2 nuevas vistas fallar primero: dos peticiones a la vez con un nombre y con dos, y un fallo después de guardar la cuenta no deja ni la cuenta ni la partida. PGlite atiende las transacciones de una en una, así que la colisión real en el índice único solo se prueba con el fallo inyectado; la CI no tiene un PostgreSQL real.",
+    "2026-12-17 · Navegador: accounts-without-workbook 4/4 en 2,4 min, con una prueba nueva a 390 px: sin libro, el dueño añade «Café del equipo» en Categorías de los libros y la elige al momento en la bandeja del extracto. La primera pasada dio 2 fallos en pruebas que no pasan por el cambio, con tsc, lint y la revisión corriendo a la vez; repetida con la máquina en calma, 4/4. Movimientos, revisión de facturas y reglas del banco leen la misma lista (GET /headings).",
+    "2026-12-17 · Revisión independiente del diff: nada grave. Atendido: la regla de las categorías de cierre de año vale también cuando las estándar se crean después (ensureStandardHeadings). Queda anotado en el código el límite de 3 intentos, que con cuatro altas distintas a la vez devolvería un error. Pasan a MEJORAS: renombrar en Categorías de los libros no cambia el nombre al ordenar, y las categorías propias añadidas en producción desde d2667c4 se quedaron sin partida.",
+    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2673 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto."
   ],
   "actualizado": "2026-12-17"
 }
