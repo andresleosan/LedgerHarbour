@@ -15,7 +15,7 @@
   "recursos": [
     "src/modules/ledger/**"
   ],
-  "hecho": "Renombrar una categoría estándar o propia en «Categorías de los libros» cambia también el nombre con el que se elige al ordenar movimientos, extractos y facturas. Las partidas del libro del contador conectadas a ella conservan su nombre, y un nombre que ya tiene otra categoría no cambia nada.",
+  "hecho": "En producción desde el 17-dic (7550989). Renombrar una categoría estándar o propia en «Categorías de los libros» cambia también el nombre con el que se elige al ordenar movimientos, extractos y facturas. Las partidas del libro del contador conectadas a ella conservan su nombre, y un nombre que ya tiene otra categoría no cambia nada.",
   "falta": "",
   "bloqueo": "",
   "siguiente": "",
@@ -24,7 +24,8 @@
     "2026-12-17 · Decisión (fuente: el criterio y la opción más simple): se renombra la partida estándar hecha desde esa cuenta (misma clave), en la misma transacción que la cuenta; no las partidas conectadas por el mapa. Renombrar una categoría estándar en la página del libro sigue cambiando solo el nombre al ordenar, como decidió LH-079.",
     "2026-12-17 · Pruebas: categorías estándar 17/17 con 2 nuevas; la que pide el cambio se vio fallar primero (seguía «Teléfono, papelería, correo, limpieza y oficina») y la otra guarda lo que no cambia (un nombre repetido no cambia ninguno). En PostgreSQL (PGlite) 4/4 con 1 nueva, vista fallar primero. Aceptación del libro 14/14 y rutas del libro 3/3.",
     "2026-12-17 · Navegador: accounts-without-workbook 4/4 en 2,5 min; la prueba de la categoría propia ahora la renombra en Categorías de los libros («Café del equipo» → «Café y té») y la elige con el nombre nuevo en la bandeja del extracto. group-f/chart 2/2 (renombrar y añadir en un negocio con libro).",
-    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2676 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto."
+    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2676 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto.",
+    "2026-12-17 · Publicado: 25f2cab → 7550989. La CI 50122047066 falló una vez por una prueba ajena al cambio que falla al azar (LH-087) y pasó al repetir solo el trabajo fallido; el publicador anotó «7550989 publicado y verificado» a las 18:25:25 UTC, la app corre la imagen 7550989 y /login da 200 en Pages."
   ],
   "actualizado": "2026-12-17"
 }

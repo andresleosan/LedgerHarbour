@@ -19,7 +19,8 @@
   "evidencia": [
     "2026-12-17 · De MEJORAS (LH-079): en la CI de 159df20 «lets the owner invite an accountant…» tardó 5,2 s con el límite de 5 s, porque la primera prueba crea la base PGlite con todas las migraciones, y paró la publicación hasta repetirla.",
     "2026-12-17 · Hecho como en tests/integration/postgres/tenancy-transaction-errors.test.ts. Medido en local con --reporter=verbose: la primera prueba en PostgreSQL pasa de 3177 ms a 114 ms (en la CI de 159df20 tardó 5,2 s); el archivo, 10/10 en memoria y en PostgreSQL.",
-    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2676 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto."
+    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2676 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto.",
+    "2026-12-17 · Publicado: 25f2cab → 7550989. La CI 50122047066 falló una vez por una prueba ajena al cambio que falla al azar (LH-087) y pasó al repetir solo el trabajo fallido; el publicador anotó «7550989 publicado y verificado» a las 18:25:25 UTC, la app corre la imagen 7550989 y /login da 200 en Pages."
   ],
   "actualizado": "2026-12-17"
 }
