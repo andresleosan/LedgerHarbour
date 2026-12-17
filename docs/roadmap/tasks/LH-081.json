@@ -18,11 +18,12 @@
   "recursos": [],
   "hecho": "",
   "falta": "Todo: el diseño, la regla que aprende y la pantalla.",
-  "bloqueo": "Luis aprueba el diseño de «Por revisar» y autoriza el proveedor de IA (D8), el mismo que en LH-080.",
+  "bloqueo": "Luis aprueba el diseño de «Por revisar», junto con el de LH-080. El proveedor de IA ya está autorizado (17-dic).",
   "siguiente": "Proponer el diseño junto con el de LH-080. La bandeja ya pregunta para qué fue un pago, con hasta 4 respuestas, y existen reglas «la descripción contiene», sin pantalla para crearlas.",
   "evidencia": [
     "2026-12-17 · Pedido del operador en la sesión, en tres puntos: poder añadir una cuenta y subir extractos sin el libro del contador; que al subir un extracto se rellenen solos los datos del banco y se ordenen sus movimientos; y que lo que no se sabe qué es vaya a una parte de revisar, donde el usuario dice qué es y una IA lo coloca en su sitio.",
-    "2026-12-17 · Respuesta del operador: la IA propone y él confirma («Propone y confirmo»)."
+    "2026-12-17 · Respuesta del operador: la IA propone y él confirma («Propone y confirmo»).",
+    "2026-12-17 · Luis autoriza (D8) Claude Opus 5.5 en Vertex AI de Google, gestionado por Google, en el punto «eu» (multirregión UE), con el coste propuesto: respondió «si» a esa pregunta en el cierre de LH-079. El diseño de la lectura de extractos y de «Por revisar» sigue pendiente de su aprobación."
   ],
   "actualizado": "2026-12-17"
 }
