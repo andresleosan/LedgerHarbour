@@ -8,10 +8,10 @@
     "En un negocio que solo tiene las partidas del libro del contador no cambia nada: añadir una categoría no crea partidas.",
     "Dos peticiones a la vez no crean la misma categoría dos veces."
   ],
-  "depende": [
+  "depende": [],
+  "comprueba": [
     "LH-079"
   ],
-  "comprueba": [],
   "recursos": [
     "src/modules/ledger/**",
     "src/app/api/businesses/[businessId]/ledger/**"
