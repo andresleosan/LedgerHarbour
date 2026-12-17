@@ -164,7 +164,7 @@ test("when the workbook arrives later, the download names what is missing and th
   await expect(page.getByRole("region", { name: "Tu libro de cuentas" }).getByRole("link", { name: "Descargar libro" })).toBeVisible(firstCompile);
 });
 
-test("an owner without a workbook adds a category of their own and sorts a statement line into it at once", async ({ page, browserWithDiagnostics: browser }) => {
+test("an owner without a workbook adds a category of their own, renames it, and sorts a statement line into it at once", async ({ page, browserWithDiagnostics: browser }) => {
   test.setTimeout(upTo(ceiling.s120));
   const suffix = Date.now().toString();
   const year = new Date().getFullYear();
@@ -182,6 +182,12 @@ test("an owner without a workbook adds a category of their own and sorts a state
   await page.getByLabel("Va dentro de", { exact: true }).selectOption("expense.office");
   await page.getByRole("button", { name: "Añadir categoría" }).click();
   await expectToast(page, "Añadida: Café del equipo.");
+  // Renamed on the same page, it is offered for sorting under its new name.
+  await page.getByText(/^Gastos \(\d+\)$/).click();
+  await page.getByRole("button", { name: "Renombrar Café del equipo", exact: true }).click();
+  await page.getByLabel("Nuevo nombre para Café del equipo", { exact: true }).fill("Café y té");
+  await page.getByRole("button", { name: "Guardar", exact: true }).click();
+  await expectToast(page, "Ahora se llama Café y té.");
 
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
   await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible(firstCompile);
@@ -189,7 +195,7 @@ test("an owner without a workbook adds a category of their own and sorts a state
   await page.getByRole("region", { name: "2. Revisa lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
   const trayRows = page.getByRole("region", { name: "3. Pon una categoría a cada línea" }).getByRole("listitem");
   const coffee = trayRows.filter({ hasText: "Coffee Co" });
-  await coffee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Café del equipo" }, firstCompile);
+  await coffee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Café y té" }, firstCompile);
   await coffee.getByRole("button", { name: /^Guardar/ }).click();
   await expectToast(page, "Categoría guardada.");
   await expect(trayRows).toHaveCount(0, firstCompile);

@@ -42,7 +42,10 @@ function slug(name: string): string {
   return name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "category";
 }
 
-/** The owner renames a category; the key every entry points at never changes. */
+/**
+ * The owner renames a category; the key every entry points at never changes. The standard category made from it takes
+ * the new name too, as that is the name shown when sorting; a workbook heading connected to it keeps the workbook's.
+ */
 export async function renameAccount(businessId: BusinessId, key: string, name: unknown, actor: OnboardingActor, deps?: LedgerDeps): Promise<StoredAccount> {
   const d = deps ?? (await runtimeLedgerDeps());
   const actorId = await requireLedgerCapability(businessId, actor, d.tenancy, "edit_finance");
@@ -50,8 +53,15 @@ export async function renameAccount(businessId: BusinessId, key: string, name: u
   if (key.startsWith(BANK_PREFIX)) throw new LedgerServiceError("INVALID_REQUEST");
   const chart = await chartOf(d, businessId);
   if (chart.some((account) => account.key !== key && account.isActive && !account.key.startsWith(BANK_PREFIX) && sameName(account.name, clean))) throw new LedgerServiceError("CONFLICT");
-  const renamed = await d.repository.renameAccount(businessId, key, clean);
-  if (!renamed) throw new LedgerServiceError("NOT_FOUND");
+  const renamed = await d.headings.transaction(async () => {
+    const account = await d.repository.renameAccount(businessId, key, clean);
+    if (!account) throw new LedgerServiceError("NOT_FOUND");
+    const now = new Date().toISOString();
+    for (const heading of await d.headings.listByBusinessId(businessId)) {
+      if (isStandardHeading(heading) && heading.templateValue === key) await d.headings.update({ ...heading, displayName: clean, updatedAt: now }, businessId);
+    }
+    return account;
+  });
   await d.tenancy.appendAuditEvent({ businessId, actorId, type: "ledger_account_renamed", entityId: key, metadata: {} });
   return renamed;
 }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { AuthIdentity } from "../../../src/modules/auth/auth-provider";
 import { createTestDatabase } from "../../../src/db/test-database";
-import { addAccount } from "../../../src/modules/ledger/chart-service";
+import { addAccount, renameAccount } from "../../../src/modules/ledger/chart-service";
 import { ledgerDepsFrom } from "../../../src/modules/ledger/ledger-deps";
 import { ensureStandardHeadings } from "../../../src/modules/ledger/standard-headings";
 import { createPersistenceContext } from "../../../src/modules/persistence/repository-factory";
@@ -72,6 +72,20 @@ describe("standard categories in PostgreSQL", () => {
       expect((await deps.repository.listAccounts(business.id)).some((account) => account.name === "Coffee")).toBe(false);
       expect((await deps.headings.listByBusinessId(business.id)).some((heading) => heading.displayName === "Coffee")).toBe(false);
       await expect(addAccount(business.id, { name: "Coffee", parentKey: "expense.office" }, owner, deps)).resolves.toMatchObject({ name: "Coffee" });
+    } finally {
+      await database.close();
+    }
+  }, 60_000);
+
+  it("renaming a standard category renames the name shown when sorting in the same transaction", async () => {
+    const database = await createTestDatabase();
+    try {
+      const context = createPersistenceContext({ mode: "postgres", database: database.db });
+      const deps = ledgerDepsFrom(context);
+      const business = await createApprovedBusiness(context.tenancyRepository, "Standard Rename", owner);
+      await ensureStandardHeadings(business.id, "en", owner, deps);
+      await expect(renameAccount(business.id, "expense.office", "Office costs", owner, deps)).resolves.toMatchObject({ name: "Office costs" });
+      expect((await deps.headings.listByBusinessId(business.id)).find((heading) => heading.templateValue === "expense.office")?.displayName).toBe("Office costs");
     } finally {
       await database.close();
     }

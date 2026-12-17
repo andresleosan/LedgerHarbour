@@ -5,7 +5,7 @@ import { HEADING_ERROR_CODES, HeadingError, importHeadings, isStandardHeading, r
 import { resolveDefaultMoneyRepository } from "../../../src/modules/accounting/money-repository";
 import { createFinancialYear, createMoneyAccount, createMovement } from "../../../src/modules/accounting/money-service";
 import { importTemplate, resolveDefaultTemplateRepository } from "../../../src/modules/accounting/template-service";
-import { addAccount, renameAccount } from "../../../src/modules/ledger/chart-service";
+import { addAccount, mapHeading, renameAccount } from "../../../src/modules/ledger/chart-service";
 import { ledgerDepsFrom } from "../../../src/modules/ledger/ledger-deps";
 import { handleLedgerEvent } from "../../../src/modules/ledger/ledger-posting";
 import { standardAccount } from "../../../src/modules/ledger/account-seed";
@@ -227,5 +227,31 @@ describe("standard categories for a business without a workbook", () => {
     const keys = (await deps.headings.listByBusinessId(business.id)).map((heading) => heading.templateValue);
     expect(keys).toContain(coffee.key);
     expect(keys).not.toContain(wear.key);
+  });
+
+  it("renaming a standard or own category renames it where it is chosen when sorting; a workbook heading connected to it keeps its name", async () => {
+    const { deps, business } = await world();
+    await ensureStandardHeadings(business.id, "es", owner, deps);
+    const coffee = await addAccount(business.id, { name: "Café", parentKey: "expense.office" }, owner, deps);
+    await importHeadings(business.id, [{ position: 1, templateValue: "Stationery", valueType: "text", group: "expenses", order: 1, blockedReason: null }], owner, { tenancyRepository: defaultOnboardingRepository, headings: deps.headings });
+    const stationery = (await deps.headings.listByBusinessId(business.id)).find((heading) => heading.templateValue === "Stationery")!;
+    await mapHeading(business.id, stationery.id, "expense.office", owner, deps);
+
+    await renameAccount(business.id, "expense.office", "Oficina", owner, deps);
+    await renameAccount(business.id, coffee.key, "Café y té", owner, deps);
+    const byValue = new Map((await deps.headings.listByBusinessId(business.id)).map((heading) => [heading.templateValue, heading.displayName]));
+    expect(byValue.get("expense.office")).toBe("Oficina");
+    expect(byValue.get(coffee.key)).toBe("Café y té");
+    expect(byValue.get("Stationery")).toBe("Stationery");
+  });
+
+  it("a rename to a name another category has changes neither name", async () => {
+    const { deps, business } = await world();
+    await ensureStandardHeadings(business.id, "en", owner, deps);
+    await addAccount(business.id, { name: "Coffee", parentKey: "expense.office" }, owner, deps);
+    const office = (await deps.headings.listByBusinessId(business.id)).find((heading) => heading.templateValue === "expense.office")!;
+    await expect(renameAccount(business.id, "expense.office", "coffee", owner, deps)).rejects.toMatchObject({ code: "CONFLICT" });
+    expect((await deps.headings.findById(office.id, business.id))?.displayName).toBe(office.displayName);
+    expect((await deps.repository.findAccount(business.id, "expense.office"))?.name).not.toBe("coffee");
   });
 });
