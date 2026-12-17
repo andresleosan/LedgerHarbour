@@ -1,0 +1,27 @@
+{
+  "id": "LH-083",
+  "titulo": "Las categorías que añade el dueño se pueden elegir al ordenar",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "En un negocio que usa las categorías estándar, una categoría que el dueño añade en «Categorías de los libros» aparece al momento en las listas para ordenar movimientos, extractos y facturas, ligada a su cuenta del plan.",
+    "En un negocio que solo tiene las partidas del libro del contador no cambia nada: añadir una categoría no crea partidas.",
+    "Dos peticiones a la vez no crean la misma categoría dos veces."
+  ],
+  "depende": [
+    "LH-079"
+  ],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/ledger/**",
+    "src/app/api/businesses/[businessId]/ledger/**"
+  ],
+  "hecho": "",
+  "falta": "Todo.",
+  "bloqueo": "",
+  "siguiente": "Al añadir una cuenta propia (addAccount en chart-service.ts, ruta POST ledger/accounts), si el negocio tiene categorías estándar, crear y ligar su partida en la siguiente posición libre desde 100000, o que ensureStandardHeadings complete las que falten. Prueba primero en tests/unit/ledger/standard-headings.test.ts.",
+  "evidencia": [
+    "2026-12-17 · Hallado en la revisión final de LH-079: sin libro, una categoría propia añadida en «Categorías de los libros» crea solo la cuenta del plan, sin partida, así que no aparece en ninguna lista para ordenar (las partidas solo nacen del libro o de las categorías estándar). Queda fuera de la parte 1 que aprobó el operador; hasta entonces el dueño sin libro tiene las categorías estándar, que puede renombrar."
+  ],
+  "actualizado": "2026-12-17"
+}
