@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+
+import { HEADING_ERROR_CODES } from "../accounting/heading-service";
+import { isStandardHeading } from "../accounting/standard-heading";
 import type { OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
 import type { StoredAccount } from "./account-seed";
@@ -52,19 +56,48 @@ export async function renameAccount(businessId: BusinessId, key: string, name: u
   return renamed;
 }
 
-/** A category of the owner's own under an existing one; it takes the parent's type, report line and form field. */
+/**
+ * A category of the owner's own under an existing one; it takes the parent's type, report line and form field. Under a
+ * standard category (a business without the workbook) it becomes a standard category too, mapped to it, so it can be
+ * chosen when sorting; under a workbook heading or a balance-sheet account it waits to be mapped like any account.
+ */
 export async function addAccount(businessId: BusinessId, input: { name: unknown; parentKey: unknown }, actor: OnboardingActor, deps?: LedgerDeps): Promise<StoredAccount> {
   const d = deps ?? (await runtimeLedgerDeps());
   const actorId = await requireLedgerCapability(businessId, actor, d.tenancy, "edit_finance");
   const name = cleanName(input?.name);
-  if (typeof input?.parentKey !== "string" || input.parentKey.startsWith(BANK_PREFIX)) throw new LedgerServiceError("INVALID_REQUEST");
+  const parentKey = input?.parentKey;
+  if (typeof parentKey !== "string" || parentKey.startsWith(BANK_PREFIX)) throw new LedgerServiceError("INVALID_REQUEST");
+  // A request at the same moment that took the same key or heading position rolls this one back; the next try sees what it made.
+  // ponytail: three tries cover one owner's clicks; a busier business would need a lock per business.
+  for (let attempt = 1; ; attempt += 1) {
+    let created: StoredAccount;
+    try {
+      created = await d.headings.transaction(() => insertCategory(d, businessId, name, parentKey));
+    } catch (error) {
+      if (attempt === 3 || (error as { code?: unknown } | undefined)?.code !== HEADING_ERROR_CODES.HEADING_REPOSITORY_CONFLICT) throw error;
+      continue;
+    }
+    await d.tenancy.appendAuditEvent({ businessId, actorId, type: "ledger_account_added", entityId: created.key, metadata: { parentKey } });
+    return created;
+  }
+}
+
+/** Runs inside one transaction. The heading goes first: the memory store rolls back only headings, so a retry never finds half of it. */
+async function insertCategory(d: LedgerDeps, businessId: BusinessId, name: string, parentKey: string): Promise<StoredAccount> {
   const chart = await chartOf(d, businessId);
-  const parent = chart.find((account) => account.key === input.parentKey && account.isActive);
+  const parent = chart.find((account) => account.key === parentKey && account.isActive);
   if (!parent) throw new LedgerServiceError("NOT_FOUND");
   if (chart.some((account) => account.isActive && !account.key.startsWith(BANK_PREFIX) && sameName(account.name, name))) throw new LedgerServiceError("CONFLICT");
   const taken = new Set(chart.map((account) => account.key));
   let key = `custom.${slug(name)}`;
   for (let suffix = 2; taken.has(key); suffix += 1) key = `custom.${slug(name)}_${suffix}`;
+  const headings = await d.headings.listByBusinessId(businessId);
+  const parentHeading = headings.find((heading) => isStandardHeading(heading) && heading.templateValue === parent.key);
+  const now = new Date().toISOString();
+  const heading = parentHeading ? await d.headings.create({
+    id: randomUUID(), businessId, position: Math.max(...headings.map((stored) => stored.position)) + 1, templateValue: key, valueType: "number",
+    group: parentHeading.group, sortOrder: parentHeading.sortOrder, displayName: name, isActive: true, blockedReason: null, createdAt: now, updatedAt: now,
+  }) : null;
   const created = await d.repository.insertAccount(businessId, {
     key,
     name,
@@ -78,7 +111,7 @@ export async function addAccount(businessId: BusinessId, input: { name: unknown;
     isActive: true,
     sortOrder: parent.sortOrder + 1,
   });
-  await d.tenancy.appendAuditEvent({ businessId, actorId, type: "ledger_account_added", entityId: key, metadata: { parentKey: parent.key } });
+  if (heading) await d.repository.setHeadingAccount(businessId, heading.id, key);
   return created;
 }
 

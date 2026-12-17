@@ -5,11 +5,13 @@ import { HEADING_ERROR_CODES, HeadingError, importHeadings, isStandardHeading, r
 import { resolveDefaultMoneyRepository } from "../../../src/modules/accounting/money-repository";
 import { createFinancialYear, createMoneyAccount, createMovement } from "../../../src/modules/accounting/money-service";
 import { importTemplate, resolveDefaultTemplateRepository } from "../../../src/modules/accounting/template-service";
-import { renameAccount } from "../../../src/modules/ledger/chart-service";
+import { addAccount, renameAccount } from "../../../src/modules/ledger/chart-service";
 import { ledgerDepsFrom } from "../../../src/modules/ledger/ledger-deps";
+import { handleLedgerEvent } from "../../../src/modules/ledger/ledger-posting";
 import { standardAccount } from "../../../src/modules/ledger/account-seed";
 import { ensureStandardHeadings } from "../../../src/modules/ledger/standard-headings";
 import { createPersistenceContext } from "../../../src/modules/persistence/repository-factory";
+import { overrideEventHandlers } from "../../../src/modules/registry/contract";
 import { defaultOnboardingRepository } from "../../../src/modules/tenancy/business-service";
 import type { UserId } from "../../../src/modules/tenancy/types";
 import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
@@ -137,5 +139,93 @@ describe("standard categories for a business without a workbook", () => {
     await defaultOnboardingRepository.createMembership({ membershipId: `membership-${userId}`, userId, businessId: business.id, role: "viewer" as never, isActive: true, status: "active" } as never);
     await expect(ensureStandardHeadings(business.id, "en", viewer, deps)).rejects.toMatchObject({ name: "LedgerServiceError" });
     expect(await deps.headings.listByBusinessId(business.id)).toEqual([]);
+  });
+
+  it("a category the owner adds under a standard one can be chosen when sorting: mapped to it, listed after its parent, and what is sorted into it lands on it", async () => {
+    const { deps, business, context } = await world();
+    await ensureStandardHeadings(business.id, "en", owner, deps);
+    const before = await deps.headings.listByBusinessId(business.id);
+    const added = await addAccount(business.id, { name: "Coffee", parentKey: "expense.office" }, owner, deps);
+    const headings = await deps.headings.listByBusinessId(business.id);
+    const office = headings.find((heading) => heading.templateValue === "expense.office")!;
+    const coffee = headings.find((heading) => heading.templateValue === added.key);
+    expect(coffee).toMatchObject({ displayName: "Coffee", group: "expenses", valueType: "number", isActive: true, blockedReason: null, sortOrder: office.sortOrder });
+    expect(coffee!.position).toBe(Math.max(...before.map((heading) => heading.position)) + 1);
+    expect(headings.indexOf(coffee!)).toBe(headings.indexOf(office) + 1);
+    expect((await deps.repository.listHeadingMap(business.id)).get(coffee!.id)).toBe(added.key);
+
+    const moneyDeps = { tenancyRepository: context.tenancyRepository, money: context.moneyRepository, headings: context.headingRepository, templates: context.templateRepository, ledger: context.ledgerStore };
+    overrideEventHandlers([async (event) => handleLedgerEvent(deps, event)]);
+    try {
+      await createFinancialYear(business.id, { startDate: "2026-04-06", endDate: "2027-04-05" }, owner, moneyDeps);
+      const bank = await createMoneyAccount(business.id, { name: "Bank", kind: "bank" }, owner, moneyDeps);
+      await createMovement(business.id, { accountId: bank.id, date: "2026-05-01", narrative: "Beans", headingId: coffee!.id, amount: "-4.50" }, owner, moneyDeps);
+    } finally {
+      overrideEventHandlers(null);
+    }
+    expect((await deps.ledger.balances(business.id, { to: "2027-04-05" })).get(added.key)).toBe(450);
+  });
+
+  it("a category added in a business with only the workbook's headings creates no heading", async () => {
+    const { deps, business } = await world();
+    await importHeadings(business.id, [{ position: 1, templateValue: "Sales", valueType: "text", group: "income", order: 1, blockedReason: null }], owner, { tenancyRepository: defaultOnboardingRepository, headings: deps.headings });
+    await addAccount(business.id, { name: "Coffee", parentKey: "expense.office" }, owner, deps);
+    expect(await deps.headings.listByBusinessId(business.id)).toHaveLength(1);
+  });
+
+  it("a category under one never chosen for a payment, or under a balance-sheet account, creates no heading", async () => {
+    const { deps, business } = await world();
+    await ensureStandardHeadings(business.id, "en", owner, deps);
+    const before = (await deps.headings.listByBusinessId(business.id)).length;
+    await addAccount(business.id, { name: "Van wear", parentKey: "expense.depreciation" }, owner, deps);
+    const asset = (await deps.repository.listAccounts(business.id)).find((account) => account.type === "asset" && account.isActive && !account.key.startsWith("bank:"))!;
+    await addAccount(business.id, { name: "Laptop", parentKey: asset.key }, owner, deps);
+    expect(await deps.headings.listByBusinessId(business.id)).toHaveLength(before);
+  });
+
+  it("two requests at once with the same name make one category with one heading", async () => {
+    const { deps, business } = await world();
+    await ensureStandardHeadings(business.id, "en", owner, deps);
+    const results = await Promise.allSettled([
+      addAccount(business.id, { name: "Coffee", parentKey: "expense.office" }, owner, deps),
+      addAccount(business.id, { name: "coffee", parentKey: "expense.office" }, owner, deps),
+    ]);
+    expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { name: "LedgerServiceError", code: "CONFLICT" } });
+    expect((await deps.repository.listAccounts(business.id)).filter((account) => account.name.toLowerCase() === "coffee")).toHaveLength(1);
+    expect((await deps.headings.listByBusinessId(business.id)).filter((heading) => heading.displayName.toLowerCase() === "coffee")).toHaveLength(1);
+  });
+
+  it("loses a race on the heading position quietly: it rolls back, tries again and makes the category once", async () => {
+    const { deps, business } = await world();
+    await ensureStandardHeadings(business.id, "en", owner, deps);
+    const real = deps.headings;
+    let lost = false;
+    // Postgres: another request took the same position first; this insert hits the unique position and the transaction rolls back.
+    const loser = {
+      ...deps,
+      headings: Object.assign(Object.create(real) as typeof real, {
+        create: async (heading: Parameters<typeof real.create>[0]) => {
+          if (!lost) { lost = true; throw new HeadingError(HEADING_ERROR_CODES.HEADING_REPOSITORY_CONFLICT); }
+          return real.create(heading);
+        },
+      }),
+    };
+    const added = await addAccount(business.id, { name: "Coffee", parentKey: "expense.office" }, owner, loser);
+    expect(lost).toBe(true);
+    const coffee = (await real.listByBusinessId(business.id)).filter((heading) => heading.templateValue === added.key);
+    expect(coffee).toHaveLength(1);
+    expect((await deps.repository.listHeadingMap(business.id)).get(coffee[0]!.id)).toBe(added.key);
+    expect((await deps.tenancy.listAuditEvents(business.id)).filter((event) => event.type === "ledger_account_added")).toHaveLength(1);
+  });
+
+  it("own categories added before the standard ones become categories too, except under one never chosen for a payment", async () => {
+    const { deps, business } = await world();
+    const coffee = await addAccount(business.id, { name: "Coffee", parentKey: "expense.office" }, owner, deps);
+    const wear = await addAccount(business.id, { name: "Van wear", parentKey: "expense.depreciation" }, owner, deps);
+    await ensureStandardHeadings(business.id, "en", owner, deps);
+    const keys = (await deps.headings.listByBusinessId(business.id)).map((heading) => heading.templateValue);
+    expect(keys).toContain(coffee.key);
+    expect(keys).not.toContain(wear.key);
   });
 });

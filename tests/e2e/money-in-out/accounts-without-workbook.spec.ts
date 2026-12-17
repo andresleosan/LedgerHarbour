@@ -163,3 +163,34 @@ test("when the workbook arrives later, the download names what is missing and th
   await page.goto(`/business/${businessId}/year?locale=es`);
   await expect(page.getByRole("region", { name: "Tu libro de cuentas" }).getByRole("link", { name: "Descargar libro" })).toBeVisible(firstCompile);
 });
+
+test("an owner without a workbook adds a category of their own and sorts a statement line into it at once", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s120));
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `own-category-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Categoria Propia ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  await api(page, `${base}/money-accounts`, "POST", { name: "Banco principal", kind: "bank", sheetName: null, locale: "es" });
+
+  await page.goto(`/business/${businessId}/settings/chart?locale=es`);
+  await page.getByText("Añadir tu propia categoría", { exact: true }).click(firstCompile);
+  await page.getByLabel("Nombre", { exact: true }).fill("Café del equipo");
+  await page.getByLabel("Va dentro de", { exact: true }).selectOption("expense.office");
+  await page.getByRole("button", { name: "Añadir categoría" }).click();
+  await expectToast(page, "Añadida: Café del equipo.");
+
+  await page.goto(`/business/${businessId}/movements/import?locale=es`);
+  await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible(firstCompile);
+  await page.locator("#statement-file").setInputFiles(statementFile([`14/03/${year},Coffee Co,-3.20`]));
+  await page.getByRole("region", { name: "2. Revisa lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
+  const trayRows = page.getByRole("region", { name: "3. Pon una categoría a cada línea" }).getByRole("listitem");
+  const coffee = trayRows.filter({ hasText: "Coffee Co" });
+  await coffee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Café del equipo" }, firstCompile);
+  await coffee.getByRole("button", { name: /^Guardar/ }).click();
+  await expectToast(page, "Categoría guardada.");
+  await expect(trayRows).toHaveCount(0, firstCompile);
+});

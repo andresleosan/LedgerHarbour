@@ -52,7 +52,11 @@ export async function ensureStandardHeadings(businessId: BusinessId, locale: Sup
   const actorId = await requireLedgerCapability(businessId, actor, d.tenancy, "edit_finance");
   let created = 0;
   if ((await d.headings.listByBusinessId(businessId)).length === 0) {
-    const accounts = (await chartOf(d, businessId)).filter((account) => account.isActive && !account.key.startsWith(BANK_PREFIX) && GROUP[account.type] && !NOT_CATEGORIES.has(account.key));
+    const chart = await chartOf(d, businessId);
+    const byKey = new Map(chart.map((account) => [account.key, account]));
+    // An account of the owner's own under one of those is not a category either, as when it is added later (addAccount).
+    const notCategory = (account: StoredAccount | undefined): boolean => account !== undefined && (NOT_CATEGORIES.has(account.key) || notCategory(byKey.get(account.parentKey ?? "")));
+    const accounts = chart.filter((account) => account.isActive && !account.key.startsWith(BANK_PREFIX) && GROUP[account.type] && !notCategory(account));
     const now = new Date().toISOString();
     try {
       await d.headings.transaction(async () => {
