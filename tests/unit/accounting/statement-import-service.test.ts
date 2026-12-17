@@ -106,7 +106,8 @@ describe("statement preview and import", () => {
     for (const row of rows) expect(row.sourceRef).toMatch(/^stmt:[0-9a-f]{64}$/);
     const event = (await tenancy.listAuditEvents(business.id)).at(-1)!;
     expect(event).toMatchObject({ type: "statement_imported", entityId: bank.id, metadata: { imported: 5, alreadyImported: 0, alreadyRecorded: 0, skipped: 0 } });
-    expect(JSON.stringify(event.metadata)).not.toMatch(/Coffee|3\.20|120/);
+    // The statement period id is a random UUID and can contain "120"; everything else must be counts only.
+    expect(JSON.stringify({ ...event.metadata, statementPeriodId: undefined })).not.toMatch(/Coffee|3\.20|120/);
   });
 
   it("re-importing the same file imports nothing, while identical lines in one file both import", async () => {
