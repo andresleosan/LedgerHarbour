@@ -19,4 +19,4 @@ Repasada el 2026-12-15: no quedaba nada pendiente. Lo que salió de la caída de
 
 Repasada el 2026-12-16: no quedaba nada pendiente. Los endurecimientos opcionales que dejó la revisión de LH-076 están anotados, con su motivo, en su evidencia.
 
-Repasada el 2026-12-17: las tres pasaron a fichas. El margen de la prueba de invitaciones, a LH-085; renombrar sin cambiar el nombre al ordenar, a LH-084; las categorías propias que quedaron sin partida en producción, a LH-086, que espera a Luis.
+Repasada el 2026-12-17: las tres pasaron a fichas. El margen de la prueba de invitaciones, a LH-085; renombrar sin cambiar el nombre al ordenar, a LH-084; las categorías propias que quedaron sin partida en producción, a LH-086, que espera a Luis. Se borró una de la revisión final: en un negocio en español se puede añadir una categoría propia «Ventas» junto a la estándar «Ventas», porque el nombre repetido se busca en el plan («Sales») y no en las partidas; las dos suman cada una en su cuenta y basta renombrar una.
