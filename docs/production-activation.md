@@ -52,6 +52,7 @@ El gate valida estructura, formatos, hosts permitidos, consistencia y campos obl
 - Si una verificacion falla, detiene la activacion, conserva los logs sin secretos y ejecuta el rollback aprobado solo despues de confirmar el impacto y el backup.
 - La migracion de plataforma es `0002_platform_control_plane`; los cambios posteriores de ciclo, membresias, proyectos y finanzas (`0008_account_headings` a `0012_invoice_payments`, solo ejecutadas en PGlite) deben respetar sus rollback versionados.
 - No uses `DROP`, `TRUNCATE` ni cambios destructivos como rollback improvisado. Una migracion destructiva requiere confirmacion explicita adicional.
+- `0025_money_account_sheet_optional` (LH-079) solo quita el NOT NULL de `money_accounts.sheet_name`. La versión anterior de la app funciona igual con ella aplicada, así que se aplica antes del push que la trae y después se actualiza `verified-migrations`. Su rollback falla, sin cambiar nada, mientras exista una cuenta sin hoja.
 
 ## Controles recurrentes
 

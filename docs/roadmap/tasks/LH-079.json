@@ -1,7 +1,7 @@
 {
   "id": "LH-079",
   "titulo": "Añadir cuentas y ordenar pagos sin el libro del contador",
-  "estado": "pendiente",
+  "estado": "parcial",
   "responsable": "desarrollo",
   "criterio": [
     "Un negocio sin libro del contador añade una cuenta de banco o de caja sin hoja e importa en ella un extracto.",
@@ -18,13 +18,16 @@
     "src/app/(app)/business/[businessId]/settings/**",
     "src/i18n/messages/**"
   ],
-  "hecho": "",
-  "falta": "Todo.",
+  "hecho": "En local, sin publicar. Un negocio sin el libro del contador añade cuentas de banco o de caja sin hoja (la hoja pasa a ser opcional, migración 0025) e importa en ellas sus extractos. Al añadir la primera cuenta, o con el botón «Usar las categorías estándar» de cada pantalla vacía, recibe las categorías estándar de su plan: ingresos, costes y gastos sin las de cierre de año, en el idioma de quien las crea, cada una ligada a su cuenta del plan y renombrables. Si después sube el libro, lo ya ordenado no cambia, cada cuenta sin hoja puede elegir la suya y la descarga nombra la cuenta que aún no tiene hoja. Ningún mensaje fuera de la descarga pide el libro antes.",
+  "falta": "Revisión final del código. Aplicar 0025 en la base de producción antes del push que la lleva (el bucle no está autorizado: lo autoriza o lo hace el operador) y publicar.",
   "bloqueo": "",
-  "siguiente": "Plan en docs/superpowers/plans/2026-12-17-accounts-without-workbook.md; diseño en docs/superpowers/specs/2026-12-17-accounts-without-workbook-design.md.",
+  "siguiente": "Revisión final del código; después, pedir al operador la autorización para aplicar 0025 en producción.",
   "evidencia": [
     "2026-12-17 · Pedido del operador en la sesión, en tres puntos: poder añadir una cuenta y subir extractos sin el libro del contador; que al subir un extracto se rellenen solos los datos del banco y se ordenen sus movimientos; y que lo que no se sabe qué es vaya a una parte de revisar, donde el usuario dice qué es y una IA lo coloca en su sitio.",
-    "2026-12-17 · El operador aprueba la parte 1 tal como se le propuso: cuentas sin libro (la hoja pasa a ser opcional), las categorías estándar de la app cuando no hay libro, renombrables, y elegir la hoja de cada cuenta si el libro llega después. Diseño corto con las decisiones y su fuente en docs/superpowers/specs/2026-12-17-accounts-without-workbook-design.md."
+    "2026-12-17 · El operador aprueba la parte 1 tal como se le propuso: cuentas sin libro (la hoja pasa a ser opcional), las categorías estándar de la app cuando no hay libro, renombrables, y elegir la hoja de cada cuenta si el libro llega después. Diseño corto con las decisiones y su fuente en docs/superpowers/specs/2026-12-17-accounts-without-workbook-design.md.",
+    "2026-12-17 · Tareas 1 a 5, cada una con su prueba vista fallar primero: money-repository 27/27, migraciones 11/11, money-service 47/47, money-permissions 11/11, categorías estándar 7/7 y en Postgres 1/1, export-service 14/14; en navegador accounts-without-workbook 2/2 y las carpetas movements 2/2, year 2/2, invoices 7/7, ledger 3/3, experience 43/43 y settings 2/2.",
+    "2026-12-17 · Decisiones (fuente: diseño aprobado; lo no cubierto, la opción más simple y reversible): las categorías estándar se crean al añadir la primera cuenta y, si eso falla, la cuenta se crea igual y la pantalla vacía ofrece el botón; se renombran donde ya se renombraban las del libro; la migración solo quita el NOT NULL y la versión publicada funciona igual con ella aplicada.",
+    "2026-12-17 · Verificación de lote: lint 0, tsc 0, build 0; vitest 2654 de 2668 con 7 fallos en 2 archivos, causados por el cambio: la ruta nueva de categorías estándar no tenía petición válida en el barrido de aislamiento entre negocios y su evento de auditoría no tenía tipo. Arreglado en 1528989; esos dos archivos, 68/68."
   ],
   "actualizado": "2026-12-17"
 }

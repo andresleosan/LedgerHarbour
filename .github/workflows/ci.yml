@@ -93,8 +93,8 @@ jobs:
             paths: tests/e2e/foundation/shell-1280.spec.ts
           - name: money in and out, functions
             paths: tests/e2e/money-in-out/functions-bank.spec.ts tests/e2e/money-in-out/functions-movements.spec.ts tests/e2e/money-in-out/functions-review.spec.ts
-          - name: money in and out, papers and gates at 1280
-            paths: tests/e2e/money-in-out/functions-papers.spec.ts tests/e2e/money-in-out/gates-1280.spec.ts
+          - name: money in and out, papers, gates at 1280, no workbook
+            paths: tests/e2e/money-in-out/functions-papers.spec.ts tests/e2e/money-in-out/gates-1280.spec.ts tests/e2e/money-in-out/accounts-without-workbook.spec.ts
           - name: money in and out, gates on phones
             paths: tests/e2e/money-in-out/gates-390.spec.ts tests/e2e/money-in-out/gates-412.spec.ts
           - name: gst, invoices, critical path

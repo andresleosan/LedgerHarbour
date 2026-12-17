@@ -6,6 +6,8 @@ Perfil del proyecto para la skill `/avanzar`. Es la única regla del bucle en es
 
 El dueño de un negocio fotografía sus facturas con el móvil y la app le devuelve el libro de cuentas anuales de su contable (una plantilla de Excel) relleno: cada movimiento en la hoja de su cuenta, con fecha, concepto, código e importe con signo, sin tocar las fórmulas. La app muestra además un resumen del ejercicio.
 
+Desde el 17-dic-2026 (LH-079, pedido del operador) el libro del contador es opcional: sin él, el dueño añade sus cuentas, importa extractos y ordena los pagos con las categorías estándar de la app; el libro relleno se descarga cuando el negocio lo sube.
+
 «Terminado» significa todas las tareas aplicables de `docs/roadmap/tasks/` hechas. Fuente: encargo del operador del 19-nov-2026. La redacción exacta de la meta es una lectura de ese encargo y está **por confirmar**.
 
 ## Copia de avance
