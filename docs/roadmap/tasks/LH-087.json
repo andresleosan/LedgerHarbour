@@ -19,7 +19,8 @@
   "evidencia": [
     "2026-12-17 · La CI 50122047066 de 7550989 falló en tests/unit/accounting/statement-import-service.test.ts: la auditoría guardaba statementPeriodId «7ad5bbbe-…-7f08b4482120», que contiene «120», y la prueba busca /Coffee|3\\.20|120/ en todo el texto. Mismo tipo de fallo al azar que el UUID con «850» arreglado en d2667c4; pasa en torno al 0,5 % de las ejecuciones (22 tramos de 3 cifras en un UUID, 1 entre 4096 cada uno). Se repitió solo el trabajo fallido (gh run rerun 50122047066 --failed).",
     "2026-12-17 · Arreglo: la comprobación se hace sobre la auditoría sin statementPeriodId; el resto (cuentas) sigue buscando el concepto y los importes. Archivo 13/13, lint 0, tsc 0.",
-    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2676 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto."
+    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2676 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto.",
+    "2026-12-17 · Publicado: 7550989 → 0deecba. CI 50128121594 en verde; el publicador anotó «0deecba publicado y verificado» a las 18:47:35 UTC, la app corre la imagen 0deecba y /login da 200 en Pages."
   ],
   "actualizado": "2026-12-17"
 }
