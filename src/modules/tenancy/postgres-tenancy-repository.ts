@@ -152,6 +152,7 @@ const AUDIT_ENTITY_TYPES: readonly (readonly [action: string, entityType: string
   ["invoice_", "invoice"],
   ["account_heading_", "account_heading"],
   ["account_template_", "account_template"],
+  ["standard_headings_created", "business"],
   ["financial_year_", "financial_year"],
   ["money_account_", "money_account"],
   ["movement_", "movement"],
