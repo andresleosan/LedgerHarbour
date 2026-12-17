@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createTestDatabase } from "../../../src/db/test-database";
 import type { AuthIdentity } from "../../../src/modules/auth/auth-provider";
@@ -18,10 +18,11 @@ const tokenOf = (path: string) => new URL(path, "https://app.example.test").sear
 function describeInvitations(mode: "memory" | "postgres") {
   describe(`member invitations (CTL-1): ${mode}`, () => {
     let database: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
+    // Made before the tests: applying every migration in PGlite takes seconds that the first test's 5 s budget cannot spare.
+    beforeAll(async () => { if (mode === "postgres") database = await createTestDatabase(); }, 60_000);
     afterAll(async () => { await database?.close(); });
 
     async function world(now: () => Date = () => new Date()) {
-      if (mode === "postgres") database ??= await createTestDatabase();
       const persistence: PersistenceContext = createPersistenceContext(mode === "postgres" ? { mode, database: database!.db } : { mode });
       const owner = identity("owner");
       const business = await createApprovedBusiness(persistence.tenancyRepository, `Invites ${randomUUID().slice(0, 6)}`, owner);
