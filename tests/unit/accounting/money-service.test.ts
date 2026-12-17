@@ -18,6 +18,7 @@ import {
   reopenFinancialYear,
   replaceInvoiceMovements,
   setMoneyAccountActive,
+  setMoneyAccountSheet,
   setOpeningBalance,
   updateFinancialYearDates,
   updateMovement,
@@ -154,12 +155,42 @@ describe("financial year locking", () => {
 });
 
 describe("money accounts", () => {
-  it("requires a template and one of its sheets", async () => {
-    const without = await context({ template: false });
-    await expect(createMoneyAccount(without.business.id, { name: "Bank", kind: "bank", sheetName: "Main Bank" }, owner, without.dependencies)).rejects.toMatchObject({ code: codes.TEMPLATE_REQUIRED });
+  it("adds a bank account without a workbook", async () => {
+    const { business, dependencies } = await context({ template: false });
+    await expect(createMoneyAccount(business.id, { name: "Bank", kind: "bank" }, owner, dependencies)).resolves.toMatchObject({ name: "Bank", kind: "bank", sheetName: null, isActive: true });
+  });
+
+  it("adds two accounts without a sheet", async () => {
+    const { business, dependencies } = await context({ template: false });
+    await createMoneyAccount(business.id, { name: "Bank", kind: "bank", sheetName: null }, owner, dependencies);
+    await expect(createMoneyAccount(business.id, { name: "Till", kind: "cash" }, owner, dependencies)).resolves.toMatchObject({ sheetName: null });
+  });
+
+  it("refuses a sheet when there is no workbook", async () => {
+    const { business, dependencies } = await context({ template: false });
+    await expect(createMoneyAccount(business.id, { name: "Bank", kind: "bank", sheetName: "Main Bank" }, owner, dependencies)).rejects.toMatchObject({ code: codes.UNKNOWN_TEMPLATE_SHEET });
+  });
+
+  it("takes one of the workbook's sheets, or none, when there is a workbook", async () => {
     const { business, dependencies } = await context();
     await expect(createMoneyAccount(business.id, { name: "Bank", kind: "bank", sheetName: "main bank" }, owner, dependencies)).rejects.toMatchObject({ code: codes.UNKNOWN_TEMPLATE_SHEET });
     await expect(createMoneyAccount(business.id, { name: " Bank ", kind: "bank", sheetName: "Main Bank" }, owner, dependencies)).resolves.toMatchObject({ name: "Bank", kind: "bank", sheetName: "Main Bank", isActive: true });
+    await expect(createMoneyAccount(business.id, { name: "Savings", kind: "bank", sheetName: null }, owner, dependencies)).resolves.toMatchObject({ sheetName: null });
+  });
+
+  it("sets and clears an account's sheet once a workbook exists", async () => {
+    const { business, dependencies } = await context();
+    const savings = await createMoneyAccount(business.id, { name: "Savings", kind: "bank" }, owner, dependencies);
+    await expect(setMoneyAccountSheet(business.id, savings.id, "Deposit", owner, dependencies)).resolves.toMatchObject({ sheetName: "Deposit" });
+    await expect(setMoneyAccountSheet(business.id, savings.id, null, owner, dependencies)).resolves.toMatchObject({ sheetName: null });
+    await expect(setMoneyAccountSheet(business.id, savings.id, "Nope", owner, dependencies)).rejects.toMatchObject({ code: codes.UNKNOWN_TEMPLATE_SHEET });
+  });
+
+  it("refuses a sheet another active account uses", async () => {
+    const { business, dependencies } = await context();
+    await createMoneyAccount(business.id, { name: "Bank", kind: "bank", sheetName: "Main Bank" }, owner, dependencies);
+    const savings = await createMoneyAccount(business.id, { name: "Savings", kind: "bank" }, owner, dependencies);
+    await expect(setMoneyAccountSheet(business.id, savings.id, "Main Bank", owner, dependencies)).rejects.toMatchObject({ code: codes.SHEET_ALREADY_USED });
   });
 
   it.each([

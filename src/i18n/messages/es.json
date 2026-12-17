@@ -579,7 +579,6 @@
       "MONEY_ACCOUNT_NAME_TAKEN": "Otra cuenta activa ya tiene este nombre.",
       "SHEET_ALREADY_USED": "Otra cuenta activa ya escribe en esta hoja. Elige otra hoja o deja de usar antes esa cuenta.",
       "UNKNOWN_TEMPLATE_SHEET": "Esta hoja no está en el libro actual. Recarga la página y elige otra.",
-      "TEMPLATE_REQUIRED": "Primero sube el libro de tu contable.",
       "INVALID_AMOUNT": "Introduce un importe en libras con dos decimales como máximo, por ejemplo 1250.00.",
       "INVALID_MONEY_ACCOUNT": "Escribe un nombre de 1 a 100 caracteres.",
       "FINANCIAL_YEAR_NOT_FOUND": "Este ejercicio ya no está disponible. Recarga la página.",

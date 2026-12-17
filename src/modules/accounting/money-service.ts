@@ -269,18 +269,23 @@ async function assertAccountFree(money: MoneyRepository, account: MoneyAccount) 
   if (!account.isActive) return;
   const others = (await money.listAccounts(account.businessId)).filter((stored) => stored.isActive && stored.id !== account.id);
   if (others.some((stored) => stored.name.toLowerCase() === account.name.toLowerCase())) throw new MoneyError(MONEY_ERROR_CODES.MONEY_ACCOUNT_NAME_TAKEN);
-  if (others.some((stored) => stored.sheetName === account.sheetName)) throw new MoneyError(MONEY_ERROR_CODES.SHEET_ALREADY_USED);
+  if (account.sheetName !== null && others.some((stored) => stored.sheetName === account.sheetName)) throw new MoneyError(MONEY_ERROR_CODES.SHEET_ALREADY_USED);
 }
 
-export async function createMoneyAccount(businessId: BusinessId, input: { name: string; kind: MoneyAccountKind; sheetName: string }, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<MoneyAccount> {
+/** A sheet, when given, is one of the stored workbook's sheets. No workbook and no sheet is a valid account. */
+async function checkedSheet(context: Awaited<ReturnType<typeof authorize>>, sheetName: unknown): Promise<string | null> {
+  if (sheetName === null || sheetName === undefined) return null;
+  if (typeof sheetName !== "string" || !sheetName || sheetName.length > 100) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MONEY_ACCOUNT);
+  const template = await read(() => getTemplate(context.businessId, context.actorId, { tenancyRepository: context.tenancy, templates: context.templates }));
+  if (!template?.sheets.some((sheet) => sheet.name === sheetName)) throw new MoneyError(MONEY_ERROR_CODES.UNKNOWN_TEMPLATE_SHEET);
+  return sheetName;
+}
+
+export async function createMoneyAccount(businessId: BusinessId, input: { name: string; kind: MoneyAccountKind; sheetName?: string | null }, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<MoneyAccount> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   const name = text(input?.name, 100, MONEY_ERROR_CODES.INVALID_MONEY_ACCOUNT);
   if (!MONEY_ACCOUNT_KINDS.includes(input.kind)) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MONEY_ACCOUNT);
-  const sheetName = input.sheetName;
-  if (typeof sheetName !== "string" || !sheetName || sheetName.length > 100) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MONEY_ACCOUNT);
-  const template = await read(() => getTemplate(context.businessId, context.actorId, { tenancyRepository: context.tenancy, templates: context.templates }));
-  if (!template) throw new MoneyError(MONEY_ERROR_CODES.TEMPLATE_REQUIRED);
-  if (!template.sheets.some((sheet) => sheet.name === sheetName)) throw new MoneyError(MONEY_ERROR_CODES.UNKNOWN_TEMPLATE_SHEET);
+  const sheetName = await checkedSheet(context, input.sheetName);
   const now = new Date().toISOString();
   const account: MoneyAccount = { id: randomUUID(), businessId: context.businessId, name, kind: input.kind, sheetName, isActive: true, createdAt: now, updatedAt: now };
   return write(context, async () => {
@@ -310,6 +315,12 @@ export async function renameMoneyAccount(businessId: BusinessId, accountId: stri
 export async function setMoneyAccountActive(businessId: BusinessId, accountId: string, isActive: boolean, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<MoneyAccount> {
   if (typeof isActive !== "boolean") throw new MoneyError(MONEY_ERROR_CODES.INVALID_MONEY_ACCOUNT);
   return changeAccount(businessId, accountId, actor, dependencies, (account) => ({ account: { ...account, isActive }, auditType: isActive ? "money_account_activated" : "money_account_deactivated" }));
+}
+
+/** Gives an account a sheet of the stored workbook, or takes its sheet away with null. */
+export async function setMoneyAccountSheet(businessId: BusinessId, accountId: string, sheetName: string | null, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<MoneyAccount> {
+  const sheet = await checkedSheet(await authorize(businessId, actor, dependencies, "edit_finance"), sheetName);
+  return changeAccount(businessId, accountId, actor, dependencies, (account) => ({ account: { ...account, sheetName: sheet }, auditType: "money_account_sheet_set" }));
 }
 
 export async function setOpeningBalance(businessId: BusinessId, accountId: string, yearId: string, value: string, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<MoneyAccountWithOpening> {

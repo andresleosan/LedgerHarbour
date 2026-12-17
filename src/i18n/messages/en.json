@@ -579,7 +579,6 @@
       "MONEY_ACCOUNT_NAME_TAKEN": "Another active account already has this name.",
       "SHEET_ALREADY_USED": "Another active account already writes to this sheet. Pick another sheet or stop using that account first.",
       "UNKNOWN_TEMPLATE_SHEET": "This sheet is not in the current workbook. Reload the page and pick another.",
-      "TEMPLATE_REQUIRED": "Upload your accountant's workbook first.",
       "INVALID_AMOUNT": "Enter an amount in pounds with up to two decimals, for example 1250.00.",
       "INVALID_MONEY_ACCOUNT": "Enter a name of 1 to 100 characters.",
       "FINANCIAL_YEAR_NOT_FOUND": "This year is no longer available. Reload the page.",

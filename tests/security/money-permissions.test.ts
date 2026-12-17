@@ -17,6 +17,7 @@ import {
   renameMoneyAccount,
   reopenFinancialYear,
   setMoneyAccountActive,
+  setMoneyAccountSheet,
   setOpeningBalance,
   updateFinancialYearDates,
   updateMovement,
@@ -126,6 +127,7 @@ function writes(side: Side, actor: OnboardingActor, dependencies: MoneyDependenc
     () => createMoneyAccount(businessId, { name: "Till", kind: "cash", sheetName: "Cash" }, actor, dependencies),
     () => renameMoneyAccount(businessId, side.account.id, "Renamed", actor, dependencies),
     () => setMoneyAccountActive(businessId, side.account.id, false, actor, dependencies),
+    () => setMoneyAccountSheet(businessId, side.account.id, null, actor, dependencies),
     () => setOpeningBalance(businessId, side.account.id, side.year.id, "5.00", actor, dependencies),
     () => createMovement(businessId, { accountId: side.account.id, date: "2026-05-02", narrative: "Crossed", headingId: side.heading.id, amount: "1.00" }, actor, dependencies),
     () => updateMovement(businessId, side.movement.id, { narrative: "Crossed" }, actor, dependencies),
@@ -186,7 +188,7 @@ describe("money permission matrix", () => {
     const [, ...smuggled] = writes(b, user("owner-a"), dependencies, a.business.id);
     const notFound = { year: MONEY_ERROR_CODES.FINANCIAL_YEAR_NOT_FOUND, account: MONEY_ERROR_CODES.MONEY_ACCOUNT_NOT_FOUND, movement: MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND };
     // Business A's own path with business B's ids; creating an account carries no foreign id and is skipped.
-    const expected = [notFound.year, notFound.year, notFound.year, null, notFound.account, notFound.account, notFound.account, notFound.account, notFound.movement, notFound.movement];
+    const expected = [notFound.year, notFound.year, notFound.year, null, notFound.account, notFound.account, notFound.account, notFound.account, notFound.account, notFound.movement, notFound.movement];
     for (const [index, operation] of smuggled.entries()) {
       if (expected[index]) await expect(operation()).rejects.toMatchObject({ code: expected[index] });
     }
@@ -328,7 +330,7 @@ describe("money API isolation", () => {
       await patchYearRoute(json("PATCH", { status: "archived" }), params({ businessId, yearId: a.year.id })),
       await createAccountRoute(json("POST", { name: "Till", kind: "cash", sheetName: "Cash", isActive: false }), params({ businessId })),
       await patchAccountRoute(json("PATCH", { openingBalance: { yearId: a.year.id, amount: 5 } }), params({ businessId, accountId: a.account.id })),
-      await patchAccountRoute(json("PATCH", { sheetName: "Cash" }), params({ businessId, accountId: a.account.id })),
+      await patchAccountRoute(json("PATCH", { sheetName: 5 }), params({ businessId, accountId: a.account.id })),
       await listMovementsRoute(get(), params({ businessId })),
       await createMovementRoute(json("POST", { ...movement, amount: 1 }), params({ businessId })),
       await createMovementRoute(json("POST", { ...movement, createdBy: "someone" }), params({ businessId })),
@@ -338,6 +340,9 @@ describe("money API isolation", () => {
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ error: { code: "INVALID_MONEY_REQUEST" } });
     }
+    // Since LH-079 an account's sheet can change; clearing it needs no workbook.
+    const cleared = await patchAccountRoute(json("PATCH", { sheetName: null }), params({ businessId, accountId: a.account.id }));
+    expect({ status: cleared.status, body: await cleared.json() }).toMatchObject({ status: 200, body: { id: a.account.id, sheetName: null } });
     const exponent = await createMovementRoute(json("POST", { ...movement, amount: "1e3" }), params({ businessId }));
     expect({ status: exponent.status, body: await exponent.json() }).toMatchObject({ status: 400, body: { error: { code: "INVALID_AMOUNT" } } });
     const invoice = await createMovementRoute(json("POST", { ...movement, origin: "invoice" }), params({ businessId }));

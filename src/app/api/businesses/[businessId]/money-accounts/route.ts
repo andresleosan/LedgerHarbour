@@ -10,7 +10,7 @@ import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-on
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
-const createSchema = z.object({ name: z.string(), kind: z.enum(MONEY_ACCOUNT_KINDS), sheetName: z.string() }).strict();
+const createSchema = z.object({ name: z.string(), kind: z.enum(MONEY_ACCOUNT_KINDS), sheetName: z.string().nullable().optional() }).strict();
 
 export async function GET(request: Request, context: RouteContext) {
   const actor = await getCurrentIdentity();
