@@ -135,7 +135,6 @@
     "headings": {
       "title": "Conecta las partidas de tu libro",
       "description": "Elige la categoría en la que suma cada partida. Tu elección se guarda en cuanto la haces.",
-      "empty": "Aparecen aquí cuando se sube el libro de tu contable.",
       "label": "Categoría para {heading}",
       "notLinked": "Sin conectar",
       "linked": "Enlazado",

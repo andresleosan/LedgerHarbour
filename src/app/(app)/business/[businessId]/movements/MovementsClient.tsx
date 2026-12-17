@@ -9,6 +9,7 @@ import type { FinancialYear, Movement } from "@/modules/accounting/money-reposit
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import { formatDate, formatMoney } from "@/ui/format";
 import { Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, useConfirm, useToast } from "@/ui/primitives";
+import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../_money/money.module.css";
@@ -282,7 +283,15 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
               <section className={`lh-card ${styles.narrow}`} aria-labelledby="add-title">
                 <div className={styles.stack}>
                   <h2 className={styles.sectionTitle} id="add-title">{copy.addTitle}</h2>
-                  {usableHeadings.length === 0 ? (
+                  {usableHeadings.length === 0 && headings.length === 0 ? (
+                    <Notice tone="info">
+                      <p className={styles.line}>{messages[locale].standardCategories.hint}</p>
+                      <div className="lh-actions">
+                        <UseStandardCategories businessId={businessId} locale={locale} onDone={() => void load()} />
+                        <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/workbook`)}>{messages[locale].standardCategories.workbookLink}</ButtonLink>
+                      </div>
+                    </Notice>
+                  ) : usableHeadings.length === 0 ? (
                     <Notice tone="warning">
                       <p className={styles.line}>{copy.noCodes}</p>
                       <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/workbook`)}>{copy.noCodesLink}</ButtonLink>

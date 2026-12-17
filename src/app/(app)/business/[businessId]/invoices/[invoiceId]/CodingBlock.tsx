@@ -1,5 +1,7 @@
 "use client";
 
+import type { ReactNode } from "react";
+
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 import type { GstTreatment } from "@/modules/gst/contract";
 import { Button, ButtonLink, Field, Notice, Select, TextInput } from "@/ui/primitives";
@@ -22,6 +24,9 @@ export interface CodingBlockProps {
   /** What is left of the total to give a category, in pence; null while the total is not a number. */
   leftText: string;
   setupHref: string;
+  /** Shown when the business has no category at all: the button that adds the standard ones. */
+  standardCategories?: ReactNode;
+  standardCategoriesHint?: string;
   onChangeLine(index: number, change: Partial<CodingLine>): void;
   onStartSplit(): void;
   onRemoveLine(index: number): void;
@@ -31,7 +36,7 @@ export interface CodingBlockProps {
 const join = (...ids: Array<string | undefined>) => ids.filter(Boolean).join(" ") || undefined;
 
 /** The category of the invoice (one, or split between several with amounts) and the GST treatment of each line. */
-export function CodingBlock({ copy, gstCopy, groupLabels, headings, lines, split, suggested, disabled, codingError, leftText, setupHref, onChangeLine, onStartSplit, onRemoveLine, onAddLine }: CodingBlockProps) {
+export function CodingBlock({ copy, gstCopy, groupLabels, headings, lines, split, suggested, disabled, codingError, leftText, setupHref, standardCategories, standardCategoriesHint, onChangeLine, onStartSplit, onRemoveLine, onAddLine }: CodingBlockProps) {
   const chosen = new Set(lines.map((line) => line.headingId));
   const usable = (heading: AccountHeading) => heading.isActive && heading.blockedReason === null;
   // A stored category that has since been deactivated stays visible so the select never shows a wrong value.
@@ -66,7 +71,9 @@ export function CodingBlock({ copy, gstCopy, groupLabels, headings, lines, split
   );
 
   if (!offered.some(usable) && !split && !lines[0]?.headingId) {
-    return <Notice tone="info" action={<ButtonLink href={setupHref} variant="quiet">{copy.codingSetupLink}</ButtonLink>}>{copy.codingNoHeadings}</Notice>;
+    const workbookLink = <ButtonLink href={setupHref} variant="quiet">{copy.codingSetupLink}</ButtonLink>;
+    if (headings.length === 0 && standardCategories) return <Notice tone="info" action={<>{standardCategories}{workbookLink}</>}>{standardCategoriesHint}</Notice>;
+    return <Notice tone="info" action={workbookLink}>{copy.codingNoHeadings}</Notice>;
   }
 
   return (

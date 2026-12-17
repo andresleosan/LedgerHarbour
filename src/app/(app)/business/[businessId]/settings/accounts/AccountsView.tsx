@@ -10,7 +10,7 @@ import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service
 import type { AccountSheet } from "@/modules/workbook/template-profile";
 import { formatDateRange, formatMoney } from "@/ui/format";
 import { humanLabel } from "@/ui/labels/human-label";
-import { AmountInput, Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, SegmentedChoice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ErrorState, Field, LoadingState, Notice, PageHeader, SegmentedChoice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { InlineRename } from "../_lib/InlineRename";
@@ -38,7 +38,7 @@ function nextYearDates(previous: FinancialYear): Dates {
 }
 
 export default function AccountsView({ businessId, access }: { businessId: string; access: PageAccess | null }) {
-  const { locale, hrefFor } = useUrlLocale();
+  const { locale } = useUrlLocale();
   const copy = messages[locale].moneySettings;
   const states = messages[locale].ui.states;
   const confirm = useConfirm();
@@ -57,7 +57,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [opening, setOpening] = useState<{ id: string; amount: string } | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, { place: RowErrorPlace; message: string }>>({});
-  const [newAccount, setNewAccount] = useState<{ name: string; kind: MoneyAccountKind; sheetName: string }>({ name: "", kind: "bank", sheetName: "" });
+  const [newAccount, setNewAccount] = useState<{ name: string; kind: MoneyAccountKind; sheetName: string | null }>({ name: "", kind: "bank", sheetName: null });
   const [addError, setAddError] = useState<{ place: "name" | "action"; message: string } | null>(null);
 
   const roleName = access ? humanLabel("role", access.role, locale) : null;
@@ -224,15 +224,16 @@ export default function AccountsView({ businessId, access }: { businessId: strin
 
   const usedSheets = new Set(accounts.filter((account) => account.isActive).map((account) => account.sheetName));
   const freeSheets = (sheets ?? []).filter((sheet) => !usedSheets.has(sheet.name)).map((sheet) => sheet.name);
-  const chosenSheet = freeSheets.includes(newAccount.sheetName) ? newAccount.sheetName : freeSheets[0] ?? "";
+  // null: not chosen yet, so the first free sheet; "": no sheet for now.
+  const chosenSheet = newAccount.sheetName === "" ? "" : newAccount.sheetName !== null && freeSheets.includes(newAccount.sheetName) ? newAccount.sheetName : freeSheets[0] ?? "";
 
   const addAccount = async () => {
     const name = newAccount.name.trim();
     if (!name || name.length > 100) { setAddError({ place: "name", message: copy.errors.INVALID_MONEY_ACCOUNT }); return; }
     setBusy("new-account:add"); setAddError(null);
-    const result = await send<MoneyAccount>(`${api}/money-accounts`, "POST", { name, kind: newAccount.kind, sheetName: chosenSheet });
+    const result = await send<MoneyAccount>(`${api}/money-accounts`, "POST", { name, kind: newAccount.kind, sheetName: chosenSheet || null, locale });
     if (result.ok) {
-      setNewAccount({ name: "", kind: newAccount.kind, sheetName: "" });
+      setNewAccount({ name: "", kind: newAccount.kind, sheetName: null });
       await load();
       toast.show({ message: copy.accountAdded });
     } else {
@@ -255,7 +256,17 @@ export default function AccountsView({ businessId, access }: { businessId: strin
       <li className={s.row} key={account.id}>
         <div className={s.rowMain}>
           <p className={s.rowTitle}>{account.name}</p>
-          <p className={s.rowMeta}>{fill(copy.accountLine, { kind: copy.kinds[account.kind], sheet: account.sheetName })}</p>
+          <p className={s.rowMeta}>{account.sheetName === null ? copy.kinds[account.kind] : fill(copy.accountLine, { kind: copy.kinds[account.kind], sheet: account.sheetName })}</p>
+          {account.sheetName === null && account.isActive && sheets !== null && !readOnly ? (
+            <Field label={fill(copy.chooseSheetFor, { name: account.name })}>
+              {(control) => (
+                <Select {...control} value="" disabled={rowBusy} onChange={(event) => { if (event.target.value) void saveAccount(account, { sheetName: event.target.value }, "sheet", "action", copy.sheetSet); }}>
+                  <option value="">{copy.sheetNone}</option>
+                  {freeSheets.map((name) => <option key={name} value={name}>{name}</option>)}
+                </Select>
+              )}
+            </Field>
+          ) : null}
           {openYear && account.openingBalance !== null ? <p className={s.rowMeta}>{fill(copy.openingLine, { amount: pounds(account.openingBalance) })}</p> : null}
           <Badge tone={account.isActive ? "positive" : "neutral"}>{account.isActive ? copy.active : copy.inactive}</Badge>
         </div>
@@ -354,27 +365,21 @@ export default function AccountsView({ businessId, access }: { businessId: strin
             <div className={s.section}>
               <h2 id="accounts-title">{copy.accountsTitle}</h2>
               <p className={s.hint}>{copy.accountsHint}</p>
-              {sheets === null ? (
-                <EmptyState
-                  title={messages[locale].workbookSettings.templateEmptyTitle}
-                  body={copy.noTemplate}
-                  action={<ButtonLink href={hrefFor(`/business/${businessId}/settings/workbook`)}>{copy.templateLink}</ButtonLink>}
-                />
-              ) : null}
-              {sheets !== null && !openYear ? <Notice tone="info">{copy.noOpenYear}</Notice> : null}
-              {accounts.length > 0 ? <ul className={s.rows}>{accounts.map(renderAccount)}</ul> : sheets !== null ? <p className={s.line}>{copy.accountsEmpty}</p> : null}
-              {sheets !== null && !readOnly ? (
+              {!openYear ? <Notice tone="info">{copy.noOpenYear}</Notice> : null}
+              {accounts.length > 0 ? <ul className={s.rows}>{accounts.map(renderAccount)}</ul> : <p className={s.line}>{copy.accountsEmpty}</p>}
+              {!readOnly ? (
                 <form className={s.stack} noValidate onSubmit={(event) => { event.preventDefault(); void addAccount(); }}>
                   <h3 className={s.sectionTitle}>{copy.addTitle}</h3>
-                  {freeSheets.length === 0 ? <Notice tone="info">{copy.noFreeSheet}</Notice> : null}
+                  {sheets !== null && freeSheets.length === 0 ? <Notice tone="info">{copy.noFreeSheet}</Notice> : null}
                   <div className={s.grid2}>
                     <Field label={copy.accountName} error={addError?.place === "name" ? addError.message : null}>
                       {(control) => <TextInput {...control} value={newAccount.name} maxLength={100} autoComplete="off" disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, name: event.target.value })} />}
                     </Field>
-                    {freeSheets.length > 0 ? (
+                    {sheets !== null ? (
                       <Field label={copy.sheetLabel} hint={copy.sheetHint}>
                         {(control) => (
                           <Select {...control} value={chosenSheet} disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, sheetName: event.target.value })}>
+                            <option value="">{copy.sheetNone}</option>
                             {freeSheets.map((name) => <option key={name} value={name}>{name}</option>)}
                           </Select>
                         )}
@@ -389,11 +394,9 @@ export default function AccountsView({ businessId, access }: { businessId: strin
                     onChange={(kind) => setNewAccount({ ...newAccount, kind: kind as MoneyAccountKind })}
                   />
                   {addError?.place === "action" ? <Notice tone="error">{addError.message}</Notice> : null}
-                  {freeSheets.length > 0 ? (
-                    <div className="lh-actions">
-                      <Button variant="primary" type="submit" busy={busyOn("new-account", "add")}>{copy.addAccount}</Button>
-                    </div>
-                  ) : null}
+                  <div className="lh-actions">
+                    <Button variant="primary" type="submit" busy={busyOn("new-account", "add")}>{copy.addAccount}</Button>
+                  </div>
                 </form>
               ) : null}
             </div>

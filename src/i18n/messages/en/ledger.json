@@ -135,7 +135,6 @@
     "headings": {
       "title": "Connect your workbook headings",
       "description": "Choose the category each heading adds up into. Your choice is saved as soon as you make it.",
-      "empty": "They appear here once your accountant's workbook is uploaded.",
       "label": "Category for {heading}",
       "notLinked": "Not connected",
       "linked": "Linked",

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 import { messages } from "@/i18n/config";
 import { humanLabel } from "@/ui/labels/human-label";
 import { Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, TextInput, focusFirstInvalid, useToast } from "@/ui/primitives";
+import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { InlineRename } from "../_lib/InlineRename";
@@ -243,8 +244,8 @@ export default function ChartView({ businessId, access }: { businessId: string; 
               {headings.length === 0 ? (
                 <EmptyState
                   title={chart.headings.emptyTitle}
-                  body={chart.headings.empty}
-                  action={<ButtonLink href={hrefFor(`/business/${businessId}/settings/workbook`)}>{chart.headings.emptyLink}</ButtonLink>}
+                  body={messages[locale].standardCategories.hint}
+                  action={<div className="lh-actions"><UseStandardCategories businessId={businessId} locale={locale} onDone={() => void load()} /><ButtonLink href={hrefFor(`/business/${businessId}/settings/workbook`)}>{chart.headings.emptyLink}</ButtonLink></div>}
                 />
               ) : (
                 <>

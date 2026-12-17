@@ -52,9 +52,10 @@ test("owner sets up the financial year and the money accounts that fill the acco
   await expect(yearSection).toContainText("No financial year yet.", firstCompile);
   await expect(yearSection.getByLabel("Start date")).toHaveValue(`${year}-01-01`);
   await expect(yearSection.getByLabel("End date")).toHaveValue(`${year}-12-31`);
-  await expect(accountsSection).toContainText("Add your accountant's workbook first");
-  await expect(accountsSection.getByRole("link", { name: "Your accountant's workbook" })).toHaveAttribute("href", `/business/${businessId}/settings/workbook?locale=en`);
-  await expect(accountsSection.getByLabel("Account name")).toHaveCount(0);
+  // Since LH-079 an account needs no workbook: the form is there and asks for no sheet.
+  await expect(accountsSection.getByLabel("Account name")).toBeVisible();
+  await expect(accountsSection.getByLabel("Sheet in the workbook")).toHaveCount(0);
+  await expect(accountsSection).not.toContainText("Add your accountant's workbook first");
 
   const upload = await browserApiRequest(page, `/api/businesses/${businessId}/template`, {
     method: "POST",
@@ -80,7 +81,7 @@ test("owner sets up the financial year and the money accounts that fill the acco
 
   const sheet = accountsSection.getByLabel("Sheet in the workbook");
   await expect(accountsSection).toContainText("Each account fills one sheet of your accountant's workbook");
-  await expect(sheet.locator("option")).toHaveText(["Current Account", "Deposit Account", "Cash Float"]);
+  await expect(sheet.locator("option")).toHaveText(["No sheet yet", "Current Account", "Deposit Account", "Cash Float"]);
   await accountsSection.getByLabel("Account name").fill("Barclays Current");
   await expect(accountsSection.getByRole("radio", { name: "Bank" })).toBeChecked();
   await sheet.selectOption("Current Account");
@@ -93,7 +94,7 @@ test("owner sets up the financial year and the money accounts that fill the acco
   await accountsSection.getByRole("button", { name: "Add account" }).click();
   const row = (name: string) => accountsSection.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
   await expect(row("Petty cash")).toBeVisible();
-  await expect(sheet.locator("option")).toHaveText(["Deposit Account"]);
+  await expect(sheet.locator("option")).toHaveText(["No sheet yet", "Deposit Account"]);
 
   await expect(row("Barclays Current")).toContainText("Bank · sheet Current Account");
   await expect(row("Barclays Current")).toContainText("Opening balance: £0.00");
@@ -151,26 +152,26 @@ test("owner sets up the financial year and the money accounts that fill the acco
   await stopDialog.getByRole("button", { name: "Cancel" }).click();
   await expect(stopDialog).toBeHidden();
   await expect(row("Petty cash")).toContainText("In use");
-  await expect(sheet.locator("option")).toHaveText(["Deposit Account"]);
+  await expect(sheet.locator("option")).toHaveText(["No sheet yet", "Deposit Account"]);
 
   await row("Petty cash").getByRole("button", { name: "More" }).click();
   await page.getByRole("dialog", { name: "Petty cash" }).getByRole("button", { name: "Stop using" }).click();
   await stopDialog.getByRole("button", { name: "Stop using" }).click();
   await expectToast(page, "Petty cash is no longer in use.");
   await expect(row("Petty cash")).toContainText("Not in use");
-  await expect(sheet.locator("option")).toHaveText(["Deposit Account", "Cash Float"]);
+  await expect(sheet.locator("option")).toHaveText(["No sheet yet", "Deposit Account", "Cash Float"]);
 
   await row("Petty cash").getByRole("button", { name: "More" }).click();
   await page.getByRole("dialog", { name: "Petty cash" }).getByRole("button", { name: "Use again" }).click();
   await expectToast(page, "Petty cash is in use again.");
   await expect(row("Petty cash")).toContainText("In use");
-  await expect(sheet.locator("option")).toHaveText(["Deposit Account"]);
+  await expect(sheet.locator("option")).toHaveText(["No sheet yet", "Deposit Account"]);
 
   await row("Petty cash").getByRole("button", { name: "More" }).click();
   await page.getByRole("dialog", { name: "Petty cash" }).getByRole("button", { name: "Stop using" }).click();
   await stopDialog.getByRole("button", { name: "Stop using" }).click();
   await expect(row("Petty cash")).toContainText("Not in use");
-  await expect(sheet.locator("option")).toHaveText(["Deposit Account", "Cash Float"]);
+  await expect(sheet.locator("option")).toHaveText(["No sheet yet", "Deposit Account", "Cash Float"]);
 
   // One expected refusal: the name is already used by an active account.
   const refused = await browserApiRequest(page, `/api/businesses/${businessId}/money-accounts`, { method: "POST", data: { name: "barclays", kind: "bank", sheetName: "Deposit Account" } });

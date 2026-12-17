@@ -10,6 +10,8 @@ import { Badge, Button, ErrorState, LoadingState, Notice, PageHeader, focusFirst
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import moneyStyles from "../../_money/money.module.css";
+import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
+
 import { CodingBlock } from "./CodingBlock";
 import { DocumentPreview } from "./DocumentPreview";
 import { PaymentStep } from "./PaymentStep";
@@ -365,6 +367,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
               <CodingBlock
                 copy={copy} gstCopy={gstCopy} groupLabels={groupLabels} headings={headings} lines={lines} split={split} suggested={suggested} disabled={locked}
                 codingError={codingError} leftText={leftPence === null ? "-" : formatPence(leftPence)} setupHref={hrefFor(`/business/${businessId}/settings/workbook`)}
+                standardCategories={<UseStandardCategories businessId={businessId} locale={locale} onDone={() => setReloadKey((key) => key + 1)} />} standardCategoriesHint={messages[locale].standardCategories.hint}
                 onChangeLine={changeLine} onStartSplit={startSplit} onRemoveLine={removeLine} onAddLine={() => setLines((previous) => [...previous, { headingId: "", amount: "" }])}
               />
               {approved ? (

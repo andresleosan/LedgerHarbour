@@ -229,7 +229,7 @@
     "removeCodingLine": "Quitar",
     "removeCodingLineLabel": "Quitar la línea {n}",
     "leftToAssign": "Falta asignar: £{amount}",
-    "codingNoHeadings": "Aún no hay categorías para elegir. Sube primero la plantilla de tu contable.",
+    "codingNoHeadings": "El libro de tu contable aún no tiene categorías que puedas usar.",
     "codingSetupLink": "Ir a Ajustes: Plantilla de cuentas",
     "codingRequired": "Elige una categoría y guárdala antes de aprobar. Si repartes la factura, los importes deben sumar el total.",
     "codingMismatch": "Los importes deben sumar el total de la factura.",
@@ -539,8 +539,6 @@
     "yearReopened": "Ejercicio reabierto.",
     "accountsTitle": "Cuentas de banco y efectivo",
     "accountsHint": "Tus cuentas bancarias y tu caja: cada pago sale de una de ellas.",
-    "noTemplate": "Añade primero el libro de tu contable. Cada cuenta rellena una de sus hojas.",
-    "templateLink": "El libro de tu contable",
     "noOpenYear": "Abre un ejercicio para indicar los saldos iniciales.",
     "accountsEmpty": "Aún no hay cuentas. Añade primero tu cuenta del banco.",
     "kindLabel": "Tipo",
@@ -563,6 +561,9 @@
     "accountName": "Nombre de la cuenta",
     "sheetLabel": "Hoja del libro",
     "sheetHint": "Cada cuenta rellena una hoja del libro de tu contable. Elige la hoja que tu contable usa para esta cuenta bancaria o para el efectivo.",
+    "sheetNone": "Sin hoja por ahora",
+    "chooseSheetFor": "Hoja del libro de {name}",
+    "sheetSet": "Hoja guardada.",
     "noFreeSheet": "Todas las hojas del libro tienen ya una cuenta. Deja de usar una cuenta para liberar su hoja.",
     "addAccount": "Añadir cuenta",
     "accountAdded": "Cuenta añadida.",
@@ -950,6 +951,7 @@
     "forbidden": "No tienes permiso para ver las cifras de este negocio.",
     "loadError": "No pudimos cargar este ejercicio. Inténtalo de nuevo.",
     "workbookTitle": "Tu libro de cuentas",
+    "workbookOptional": "Si trabajas con un contable, sube su libro y podrás descargarlo relleno.",
     "workbookReady": {
       "one": "El libro de tu contable con el movimiento de este ejercicio ya rellenado.",
       "other": "El libro de tu contable con los {count} movimientos de este ejercicio ya rellenados."
@@ -969,6 +971,7 @@
         "other": "{count} movimientos usan una categoría que el libro de tu contable ya no acepta."
       },
       "ACCOUNT_SHEET_MISSING": "La cuenta {account} escribe en la hoja {sheet}, que no está en el libro de tu contable.",
+      "ACCOUNT_SHEET_NONE": "Elige en Ajustes › Cuentas la hoja del libro de {account}.",
       "ACCOUNT_SHEET_SHARED": "{accounts} escriben en la misma hoja, {sheet}; cada cuenta necesita una hoja propia.",
       "SHEET_CAPACITY_EXCEEDED": "La hoja {sheet} tiene sitio para {capacity} filas y este ejercicio tiene {rows}. Pide a tu contable que añada filas al libro.",
       "NO_TEMPLATE": "Todavía no está cargado el libro de tu contable. Súbelo primero.",
@@ -1122,5 +1125,11 @@
         "remove": "{name} pierde de inmediato el acceso a la administración de plataforma."
       }
     }
+  },
+  "standardCategories": {
+    "hint": "Aún no hay categorías. Usa las categorías estándar de la app; si trabajas con un contable, puedes subir su libro.",
+    "use": "Usar las categorías estándar",
+    "failed": "No pudimos añadir las categorías. Inténtalo de nuevo.",
+    "workbookLink": "Subir el libro de tu contable"
   }
 }

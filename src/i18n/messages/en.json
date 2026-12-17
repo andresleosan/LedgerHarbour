@@ -229,7 +229,7 @@
     "removeCodingLine": "Remove",
     "removeCodingLineLabel": "Remove line {n}",
     "leftToAssign": "Left to assign: £{amount}",
-    "codingNoHeadings": "There are no categories to choose from yet. Upload your accountant's template first.",
+    "codingNoHeadings": "Your accountant's workbook has no category you can use yet.",
     "codingSetupLink": "Go to Settings: Accounts template",
     "codingRequired": "Choose a category and save it before approving. If you split the invoice, the amounts must add up to the total.",
     "codingMismatch": "The amounts must add up to the invoice total.",
@@ -539,8 +539,6 @@
     "yearReopened": "Year reopened.",
     "accountsTitle": "Bank and cash accounts",
     "accountsHint": "Your bank accounts and your cash box: each payment comes out of one of them.",
-    "noTemplate": "Add your accountant's workbook first. Each account fills one of its sheets.",
-    "templateLink": "Your accountant's workbook",
     "noOpenYear": "Open a financial year to set opening balances.",
     "accountsEmpty": "No accounts yet. Add your bank account first.",
     "kindLabel": "Kind",
@@ -563,6 +561,9 @@
     "accountName": "Account name",
     "sheetLabel": "Sheet in the workbook",
     "sheetHint": "Each account fills one sheet of your accountant's workbook. Pick the sheet your accountant uses for this bank account or for cash.",
+    "sheetNone": "No sheet yet",
+    "chooseSheetFor": "Workbook sheet for {name}",
+    "sheetSet": "Sheet saved.",
     "noFreeSheet": "Every sheet of the workbook already has an account. Stop using an account to free its sheet.",
     "addAccount": "Add account",
     "accountAdded": "Account added.",
@@ -950,6 +951,7 @@
     "forbidden": "You do not have permission to see this business's figures.",
     "loadError": "We could not load this year. Please try again.",
     "workbookTitle": "Your workbook",
+    "workbookOptional": "If you work with an accountant, upload their workbook to download it filled in.",
     "workbookReady": {
       "one": "Your accountant's workbook with this year's 1 movement filled in.",
       "other": "Your accountant's workbook with this year's {count} movements filled in."
@@ -969,6 +971,7 @@
         "other": "{count} movements use a category that your accountant's workbook file no longer accepts."
       },
       "ACCOUNT_SHEET_MISSING": "The account {account} writes to the sheet {sheet}, which is not in your accountant's workbook file.",
+      "ACCOUNT_SHEET_NONE": "Choose the workbook sheet for {account} in Settings › Accounts.",
       "ACCOUNT_SHEET_SHARED": "{accounts} write to the same sheet, {sheet}; each account needs a sheet of its own.",
       "SHEET_CAPACITY_EXCEEDED": "The sheet {sheet} has room for {capacity} rows and this year has {rows}. Ask your accountant to add rows to the workbook file.",
       "NO_TEMPLATE": "Your accountant's workbook file is not loaded yet. Upload it first.",
@@ -1122,5 +1125,11 @@
         "remove": "{name} loses access to platform administration at once."
       }
     }
+  },
+  "standardCategories": {
+    "hint": "No categories yet. Use the app's standard categories; if you work with an accountant, you can upload their workbook instead.",
+    "use": "Use the standard categories",
+    "failed": "We could not add the categories. Try again.",
+    "workbookLink": "Upload your accountant's workbook"
   }
 }
