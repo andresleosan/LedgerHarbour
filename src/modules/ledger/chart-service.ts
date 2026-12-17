@@ -14,7 +14,7 @@ function cleanName(value: unknown): string {
 
 const sameName = (left: string, right: string) => left.trim().toLowerCase() === right.trim().toLowerCase();
 
-async function chartOf(d: LedgerDeps, businessId: BusinessId): Promise<StoredAccount[]> {
+export async function chartOf(d: LedgerDeps, businessId: BusinessId): Promise<StoredAccount[]> {
   const profile = await d.profiles.profileAt(businessId, d.today());
   await d.repository.ensureChart(businessId, profile.legalForm);
   return d.repository.listAccounts(businessId);

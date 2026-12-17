@@ -40,6 +40,16 @@ export interface AccountHeading {
   updatedAt: string;
 }
 
+/**
+ * Standard categories (a business without a workbook) sit at or above this position. A workbook heading's position is
+ * a sheet column, at most 16,384, so the two never meet and an import never rewrites or retires a standard category.
+ */
+export const STANDARD_HEADING_POSITION = 100_000;
+
+export function isStandardHeading(heading: Pick<AccountHeading, "position">): boolean {
+  return heading.position >= STANDARD_HEADING_POSITION;
+}
+
 export interface HeadingImportResult {
   inserted: number;
   updated: number;
@@ -239,7 +249,7 @@ export async function listHeadings(businessId: BusinessId, actor: OnboardingActo
  * Callers run it inside a heading repository transaction and write their own audit event.
  */
 export async function applyHeadingImport(headings: HeadingRepository, businessId: BusinessId, incoming: TemplateHeadingInput[], now: string): Promise<{ inserted: number; updated: number; unchanged: number; missing: number }> {
-  const stored = new Map((await headings.listByBusinessId(businessId)).map((heading) => [heading.position, heading]));
+  const stored = new Map((await headings.listByBusinessId(businessId)).filter((heading) => !isStandardHeading(heading)).map((heading) => [heading.position, heading]));
   let inserted = 0;
   let updated = 0;
   let unchanged = 0;

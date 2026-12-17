@@ -1,0 +1,112 @@
+import { describe, expect, it } from "vitest";
+
+import type { AuthIdentity } from "../../../src/modules/auth/auth-provider";
+import { importHeadings, isStandardHeading, resolveDefaultHeadingRepository } from "../../../src/modules/accounting/heading-service";
+import { resolveDefaultMoneyRepository } from "../../../src/modules/accounting/money-repository";
+import { createFinancialYear, createMoneyAccount, createMovement } from "../../../src/modules/accounting/money-service";
+import { importTemplate, resolveDefaultTemplateRepository } from "../../../src/modules/accounting/template-service";
+import { renameAccount } from "../../../src/modules/ledger/chart-service";
+import { ledgerDepsFrom } from "../../../src/modules/ledger/ledger-deps";
+import { standardAccount } from "../../../src/modules/ledger/account-seed";
+import { ensureStandardHeadings } from "../../../src/modules/ledger/standard-headings";
+import { createPersistenceContext } from "../../../src/modules/persistence/repository-factory";
+import { defaultOnboardingRepository } from "../../../src/modules/tenancy/business-service";
+import type { UserId } from "../../../src/modules/tenancy/types";
+import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
+import { createApprovedBusiness } from "../../helpers/business-fixtures";
+
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const identity = (name: string): AuthIdentity => ({ provider: "firebase", providerUserId: `standard-${name}`, email: `standard-${name}@example.com`, displayName: name, emailVerified: true });
+const owner = identity("owner");
+
+const STANDARD_KEYS = [
+  "income.sales", "income.refunds", "income.other", "cos.purchases",
+  "expense.motor_fuel", "expense.motor_maintenance", "expense.motor_insurance", "expense.travel", "expense.wages",
+  "expense.employer_contributions", "expense.professional_fees", "expense.leases", "expense.bank_charges", "expense.office",
+  "expense.premises", "expense.repairs", "expense.plant_loan_interest", "expense.other", "expense.payment_fees", "expense.loan_interest",
+];
+
+async function world() {
+  const context = createPersistenceContext({ mode: "memory" });
+  const deps = ledgerDepsFrom(context);
+  const dependencies = { tenancyRepository: defaultOnboardingRepository, headings: resolveDefaultHeadingRepository(), templates: resolveDefaultTemplateRepository(), money: resolveDefaultMoneyRepository(), storage: context.storage, ledger: context.ledgerStore };
+  const business = await createApprovedBusiness(defaultOnboardingRepository, `Standard ${Date.now()} ${Math.random()}`, owner);
+  return { deps, dependencies, business, context };
+}
+
+describe("standard categories for a business without a workbook", () => {
+  it("creates one active heading per income, cost of sales and expense account, mapped to it", async () => {
+    const { deps, business } = await world();
+    await expect(ensureStandardHeadings(business.id, "en", owner, deps)).resolves.toEqual({ created: STANDARD_KEYS.length });
+    const headings = await deps.headings.listByBusinessId(business.id);
+    const map = await deps.repository.listHeadingMap(business.id);
+    expect(headings.map((heading) => heading.templateValue).sort()).toEqual([...STANDARD_KEYS].sort());
+    for (const heading of headings) {
+      expect(heading).toMatchObject({ isActive: true, blockedReason: null, valueType: "number" });
+      expect(isStandardHeading(heading)).toBe(true);
+      expect(map.get(heading.id)).toBe(heading.templateValue);
+    }
+    expect(headings.find((heading) => heading.templateValue === "expense.bank_charges")).toMatchObject({ displayName: "Bank and financial charges", group: "expenses" });
+    expect(headings.find((heading) => heading.templateValue === "income.sales")).toMatchObject({ displayName: "Sales", group: "income" });
+    expect(headings.find((heading) => heading.templateValue === "cos.purchases")).toMatchObject({ group: "cost_of_sales" });
+  });
+
+  it("leaves out stock, depreciation, bad debts and goods taken for own use", async () => {
+    const { deps, business } = await world();
+    await ensureStandardHeadings(business.id, "en", owner, deps);
+    const keys = (await deps.headings.listByBusinessId(business.id)).map((heading) => heading.templateValue);
+    for (const excluded of ["cos.opening_stock", "cos.closing_stock", "expense.depreciation", "expense.bad_debts", "income.own_use_goods"]) expect(keys).not.toContain(excluded);
+    for (const key of keys) expect(["income", "cost_of_sales", "expense"]).toContain(standardAccount(key)?.type);
+  });
+
+  it("names them in Spanish and keeps a renamed chart name", async () => {
+    const { deps, business } = await world();
+    await renameAccount(business.id, "expense.premises", "Rent", owner, deps);
+    await ensureStandardHeadings(business.id, "es", owner, deps);
+    const headings = await deps.headings.listByBusinessId(business.id);
+    expect(headings.find((heading) => heading.templateValue === "expense.bank_charges")?.displayName).toBe("Comisiones y gastos del banco");
+    expect(headings.find((heading) => heading.templateValue === "expense.premises")?.displayName).toBe("Rent");
+  });
+
+  it("does nothing when the business has headings", async () => {
+    const { deps, business } = await world();
+    await importHeadings(business.id, [{ position: 1, templateValue: "Sales", valueType: "text", group: "income", order: 1, blockedReason: null }], owner, { tenancyRepository: defaultOnboardingRepository, headings: deps.headings });
+    await expect(ensureStandardHeadings(business.id, "en", owner, deps)).resolves.toEqual({ created: 0 });
+    expect(await deps.headings.listByBusinessId(business.id)).toHaveLength(1);
+  });
+
+  it("maps a standard category that was left unmapped", async () => {
+    const { deps, business } = await world();
+    await ensureStandardHeadings(business.id, "en", owner, deps);
+    const charges = (await deps.headings.listByBusinessId(business.id)).find((heading) => heading.templateValue === "expense.bank_charges")!;
+    await deps.repository.setHeadingAccount(business.id, charges.id, null);
+    await expect(ensureStandardHeadings(business.id, "en", owner, deps)).resolves.toEqual({ created: 0 });
+    expect((await deps.repository.listHeadingMap(business.id)).get(charges.id)).toBe("expense.bank_charges");
+  });
+
+  it("a workbook uploaded later leaves standard categories and their movements alone", async () => {
+    const { deps, dependencies, business } = await world();
+    await ensureStandardHeadings(business.id, "en", owner, deps);
+    const charges = (await deps.headings.listByBusinessId(business.id)).find((heading) => heading.templateValue === "expense.bank_charges")!;
+    const year = await createFinancialYear(business.id, { startDate: "2026-04-06", endDate: "2027-04-05" }, owner, dependencies);
+    const bank = await createMoneyAccount(business.id, { name: "Bank", kind: "bank" }, owner, dependencies);
+    const fee = await createMovement(business.id, { accountId: bank.id, date: "2026-05-01", narrative: "Monthly fee", headingId: charges.id, amount: "-5.00" }, owner, dependencies);
+
+    await importTemplate(business.id, { name: "Accounts.xlsx", mimeType: XLSX, data: new Uint8Array(await buildSyntheticTemplate()) }, owner, dependencies);
+
+    const after = await deps.headings.findById(charges.id, business.id);
+    expect(after).toMatchObject({ position: charges.position, templateValue: "expense.bank_charges", displayName: charges.displayName, isActive: true, blockedReason: null, group: "expenses" });
+    expect((await deps.repository.listHeadingMap(business.id)).get(charges.id)).toBe("expense.bank_charges");
+    expect((await dependencies.money.listMovements(business.id, year.id)).find((movement) => movement.id === fee.id)?.headingId).toBe(charges.id);
+    expect((await deps.headings.listByBusinessId(business.id)).some((heading) => !isStandardHeading(heading))).toBe(true);
+  }, 60_000);
+
+  it("a read-only member cannot create the standard categories", async () => {
+    const { deps, business } = await world();
+    const viewer = identity(`viewer-${Math.random()}`);
+    const userId = await defaultOnboardingRepository.upsertUser(viewer) as UserId;
+    await defaultOnboardingRepository.createMembership({ membershipId: `membership-${userId}`, userId, businessId: business.id, role: "viewer" as never, isActive: true, status: "active" } as never);
+    await expect(ensureStandardHeadings(business.id, "en", viewer, deps)).rejects.toMatchObject({ name: "LedgerServiceError" });
+    expect(await deps.headings.listByBusinessId(business.id)).toEqual([]);
+  });
+});
