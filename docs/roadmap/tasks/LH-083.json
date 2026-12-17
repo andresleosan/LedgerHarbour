@@ -16,7 +16,7 @@
     "src/modules/ledger/**",
     "src/app/api/businesses/[businessId]/ledger/**"
   ],
-  "hecho": "Sin libro, una categoría que el dueño añade en «Categorías de los libros» bajo una categoría estándar se puede elegir al momento al ordenar movimientos, extractos y facturas, justo debajo de su madre, y lo que se ordena en ella va a su cuenta del plan. En un negocio con solo el libro del contador no cambia nada. Dos peticiones a la vez no la crean dos veces: la segunda con el mismo nombre recibe «Otra categoría ya tiene ese nombre».",
+  "hecho": "En producción desde el 17-dic (25f2cab). Sin libro, una categoría que el dueño añade en «Categorías de los libros» bajo una categoría estándar se puede elegir al momento al ordenar movimientos, extractos y facturas, justo debajo de su madre, y lo que se ordena en ella va a su cuenta del plan. En un negocio con solo el libro del contador no cambia nada. Dos peticiones a la vez no la crean dos veces: la segunda con el mismo nombre recibe «Otra categoría ya tiene ese nombre».",
   "falta": "",
   "bloqueo": "",
   "siguiente": "",
@@ -26,7 +26,8 @@
     "2026-12-17 · Pruebas: categorías estándar 15/15, con 6 nuevas. Cuatro se vieron fallar primero: la propia sale ordenable tras su madre y un pago de 4,50 ordenado en ella llega a su cuenta en el mayor; dos peticiones con el mismo nombre dejan una categoría y una partida; perder la posición se repite y la crea una vez (falla si se quita el reintento); las propias añadidas antes de las estándar siguen la misma regla. Dos guardan lo que no cambia y ya pasaban: con solo el libro no se crean partidas, y bajo amortización o un activo, ninguna. En PostgreSQL (PGlite) 3/3, con 2 nuevas vistas fallar primero: dos peticiones a la vez con un nombre y con dos, y un fallo después de guardar la cuenta no deja ni la cuenta ni la partida. PGlite atiende las transacciones de una en una, así que la colisión real en el índice único solo se prueba con el fallo inyectado; la CI no tiene un PostgreSQL real.",
     "2026-12-17 · Navegador: accounts-without-workbook 4/4 en 2,4 min, con una prueba nueva a 390 px: sin libro, el dueño añade «Café del equipo» en Categorías de los libros y la elige al momento en la bandeja del extracto. La primera pasada dio 2 fallos en pruebas que no pasan por el cambio, con tsc, lint y la revisión corriendo a la vez; repetida con la máquina en calma, 4/4. Movimientos, revisión de facturas y reglas del banco leen la misma lista (GET /headings).",
     "2026-12-17 · Revisión independiente del diff: nada grave. Atendido: la regla de las categorías de cierre de año vale también cuando las estándar se crean después (ensureStandardHeadings). Queda anotado en el código el límite de 3 intentos, que con cuatro altas distintas a la vez devolvería un error. Pasan a MEJORAS: renombrar en Categorías de los libros no cambia el nombre al ordenar, y las categorías propias añadidas en producción desde d2667c4 se quedaron sin partida.",
-    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2673 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto."
+    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2673 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto.",
+    "2026-12-17 · Publicado: 159df20 → 25f2cab (3 commits). CI 50115883045 en verde en 9 min; el publicador anotó «25f2cab publicado y verificado» a las 17:47:32 UTC, la app corre la imagen 25f2cab y /login da 200 en Pages. El recorrido con datos no se probó en producción: no se crean datos de prueba allí."
   ],
   "actualizado": "2026-12-17"
 }

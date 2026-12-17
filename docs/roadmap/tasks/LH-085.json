@@ -1,0 +1,25 @@
+{
+  "id": "LH-085",
+  "titulo": "La prueba de invitaciones en PostgreSQL no roza su límite de tiempo en la CI",
+  "estado": "hecho",
+  "responsable": "desarrollo",
+  "criterio": [
+    "La base PGlite de tests/integration/experience/invitations.test.ts se crea antes de las pruebas, con su propio margen, y no dentro de la primera prueba.",
+    "Las pruebas del archivo siguen pasando en memoria y en PostgreSQL."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "tests/integration/experience/**"
+  ],
+  "hecho": "La base PGlite de las pruebas de invitaciones se crea antes de las pruebas, en un beforeAll con 60 s de margen: la primera prueba en PostgreSQL ya no carga con las migraciones y deja de rozar su límite de 5 s.",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "",
+  "evidencia": [
+    "2026-12-17 · De MEJORAS (LH-079): en la CI de 159df20 «lets the owner invite an accountant…» tardó 5,2 s con el límite de 5 s, porque la primera prueba crea la base PGlite con todas las migraciones, y paró la publicación hasta repetirla.",
+    "2026-12-17 · Hecho como en tests/integration/postgres/tenancy-transaction-errors.test.ts. Medido en local con --reporter=verbose: la primera prueba en PostgreSQL pasa de 3177 ms a 114 ms (en la CI de 159df20 tardó 5,2 s); el archivo, 10/10 en memoria y en PostgreSQL.",
+    "2026-12-17 · Verificación de lote (lint, tsc, vitest uno a uno y build) en verde: lint 0, tsc 0, 277 archivos de prueba pasados y 2 omitidos, 2676 pruebas pasadas y 7 omitidas (piden un PostgreSQL real), build correcto."
+  ],
+  "actualizado": "2026-12-17"
+}

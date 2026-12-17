@@ -1,0 +1,23 @@
+{
+  "id": "LH-086",
+  "titulo": "Comprobar si en producción quedó alguna categoría propia sin partida",
+  "estado": "pendiente",
+  "responsable": "operador",
+  "criterio": [
+    "Se sabe cuántas categorías propias añadidas bajo una categoría estándar entre d2667c4 y la publicación de LH-083 se quedaron sin partida.",
+    "Si hay alguna, tiene su partida estándar ligada a su cuenta y sale al ordenar."
+  ],
+  "depende": [],
+  "comprueba": [
+    "LH-083"
+  ],
+  "recursos": [],
+  "hecho": "",
+  "falta": "Todo.",
+  "bloqueo": "Luis responde «sí» en la sesión para que se lea la base de producción con una consulta de solo lectura que cuente esas categorías; si sale alguna, para crearles su partida.",
+  "siguiente": "Con su «sí»: contar en producción las cuentas custom.* cuya madre tiene una partida estándar (posición 100000 o más) y que no tienen partida propia; si hay alguna, crearle la partida como addAccount, tras una copia de la base.",
+  "evidencia": [
+    "2026-12-17 · De MEJORAS (LH-083): entre d2667c4 (05:58 UTC) y la publicación de LH-083, una categoría propia añadida sin libro se guardaba sin partida: no sale al ordenar y su nombre ya está ocupado. Leer la base real pide permiso del operador."
+  ],
+  "actualizado": "2026-12-17"
+}
