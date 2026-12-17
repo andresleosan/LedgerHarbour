@@ -28,7 +28,8 @@ export type ExportBlocker =
   | { code: "TEMPLATE_UNREADABLE"; reason: string }
   | { code: "UNCODED_MOVEMENTS"; count: number }
   | { code: "UNUSABLE_HEADING"; headingIds: string[] }
-  | { code: "ACCOUNT_SHEET_MISSING"; accountId: string; sheetName: string }
+  /** `sheetName` is null for an account that has no sheet yet. */
+  | { code: "ACCOUNT_SHEET_MISSING"; accountId: string; sheetName: string | null }
   | { code: "ACCOUNT_SHEET_SHARED"; sheetName: string; accountIds: string[] }
   | { code: "SHEET_CAPACITY_EXCEEDED"; sheetName: string; rows: number; capacity: number }
   | { code: "TEMPLATE_NOT_WRITABLE"; reason: string; sheetName?: string; cell?: string };
@@ -162,12 +163,13 @@ async function prepare(businessId: BusinessId, yearId: string, actor: Onboarding
 
   const accountOfSheet = new Map<string, string>();
   for (const account of accounts) {
-    if (!profile.sheets.some((s) => s.name === account.sheetName)) {
-      report.blockers.push({ code: "ACCOUNT_SHEET_MISSING", accountId: account.id, sheetName: account.sheetName });
-    } else if (!accountOfSheet.has(account.sheetName)) {
-      accountOfSheet.set(account.sheetName, account.id);
-    } else if (!report.blockers.some((b) => b.code === "ACCOUNT_SHEET_SHARED" && b.sheetName === account.sheetName)) {
-      report.blockers.push({ code: "ACCOUNT_SHEET_SHARED", sheetName: account.sheetName, accountIds: accounts.filter((a) => a.sheetName === account.sheetName).map((a) => a.id) });
+    const sheet = account.sheetName;
+    if (sheet === null || !profile.sheets.some((s) => s.name === sheet)) {
+      report.blockers.push({ code: "ACCOUNT_SHEET_MISSING", accountId: account.id, sheetName: sheet });
+    } else if (!accountOfSheet.has(sheet)) {
+      accountOfSheet.set(sheet, account.id);
+    } else if (!report.blockers.some((b) => b.code === "ACCOUNT_SHEET_SHARED" && b.sheetName === sheet)) {
+      report.blockers.push({ code: "ACCOUNT_SHEET_SHARED", sheetName: sheet, accountIds: accounts.filter((a) => a.sheetName === sheet).map((a) => a.id) });
     }
   }
   const rowsOf = (accountId: string | null) => (accountId === null ? [] : movements.filter((m) => m.moneyAccountId === accountId));

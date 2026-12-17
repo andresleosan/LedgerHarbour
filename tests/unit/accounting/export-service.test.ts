@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { EXPORT_ERROR_CODES, buildYearExport, getExportReport, type ExportDependencies } from "../../../src/modules/accounting/export-service";
-import { createHeadingRepository, listHeadings, setHeadingActive, type AccountHeading } from "../../../src/modules/accounting/heading-service";
+import { STANDARD_HEADING_POSITION, createHeadingRepository, listHeadings, setHeadingActive, type AccountHeading } from "../../../src/modules/accounting/heading-service";
 import { createMoneyRepository, type Movement } from "../../../src/modules/accounting/money-repository";
 import { createFinancialYear, createMoneyAccount, createMovement, setMoneyAccountActive, setOpeningBalance } from "../../../src/modules/accounting/money-service";
 import { createTemplateRepository, importTemplate } from "../../../src/modules/accounting/template-service";
@@ -244,6 +244,21 @@ describe("year export blockers", () => {
       { code: "ACCOUNT_SHEET_MISSING", accountId: old.id, sheetName: "Old Sheet" },
       { code: "SHEET_CAPACITY_EXCEEDED", sheetName: SYNTHETIC_SHEETS.main, rows: 31, capacity: 30 },
     ]);
+  });
+
+  it("an account without a sheet blocks the workbook and names the account", async () => {
+    const f = await fixture();
+    await accounts(f);
+    const savings = await createMoneyAccount(f.business.id, { name: "Savings", kind: "bank" }, owner, f.dependencies);
+    expect(await blocked(f)).toEqual([{ code: "ACCOUNT_SHEET_MISSING", accountId: savings.id, sheetName: null }]);
+  });
+
+  it("a movement on a standard category blocks the workbook as an unusable heading", async () => {
+    const f = await fixture();
+    const { bank } = await accounts(f);
+    const standard = await f.headingRepository.create({ ...f.heading("Sales"), id: "standard-charges", position: STANDARD_HEADING_POSITION, templateValue: "expense.bank_charges", displayName: "Bank and financial charges", group: "expenses", valueType: "number" });
+    await f.insert({ moneyAccountId: bank.id, headingId: standard.id, amount: "-5.00" });
+    expect(await blocked(f)).toEqual([{ code: "UNUSABLE_HEADING", headingIds: [standard.id] }]);
   });
 
   it("blocks on two accounts with movements on one sheet", async () => {
