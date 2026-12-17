@@ -2,6 +2,7 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-17 · LH-086 · Nada cambia en la app: una consulta de solo lectura en producción confirmó que ninguna categoría propia se quedó sin poder elegirse al ordenar (ningún negocio tenía aún categorías estándar), así que no hubo nada que arreglar · 56 de 62 → 57 de 62.
 - 2026-12-17 · LH-087 · Nada cambia en la app: una prueba que fallaba al azar (un identificador aleatorio con «120») y paró una vez la publicación de LH-084 ya no puede fallar así · 55 de 62 → 56 de 62.
 - 2026-12-17 · LH-085 · Nada cambia en la app: la prueba de invitaciones en PostgreSQL ya no roza su límite de tiempo, así que no volverá a parar una publicación · 54 de 61 → 55 de 61.
 - 2026-12-17 · LH-084 · En producción desde las 18:25 UTC: renombrar una categoría estándar o propia en «Categorías de los libros» cambia también el nombre con el que se elige al ordenar; las partidas del libro conectadas a ella conservan el suyo. Del repaso de MEJORAS salieron LH-084, LH-085 y, para Luis, LH-086: mirar en producción si quedó alguna categoría propia sin partida · 53 de 58 → 54 de 61.

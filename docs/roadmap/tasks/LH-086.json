@@ -1,8 +1,8 @@
 {
   "id": "LH-086",
   "titulo": "Comprobar si en producción quedó alguna categoría propia sin partida",
-  "estado": "pendiente",
-  "responsable": "operador",
+  "estado": "hecho",
+  "responsable": "desarrollo",
   "criterio": [
     "Se sabe cuántas categorías propias añadidas bajo una categoría estándar entre d2667c4 y la publicación de LH-083 se quedaron sin partida.",
     "Si hay alguna, tiene su partida estándar ligada a su cuenta y sale al ordenar."
@@ -12,12 +12,13 @@
     "LH-083"
   ],
   "recursos": [],
-  "hecho": "",
-  "falta": "Todo.",
-  "bloqueo": "Luis responde «sí» en la sesión para que se lea la base de producción con una consulta de solo lectura que cuente esas categorías; si sale alguna, para crearles su partida.",
-  "siguiente": "Con su «sí»: contar en producción las cuentas custom.* cuya madre tiene una partida estándar (posición 100000 o más) y que no tienen partida propia; si hay alguna, crearle la partida como addAccount, tras una copia de la base.",
+  "hecho": "Comprobado en producción el 17-dic a las 21:59 UTC: ninguna categoría propia se quedó sin partida. Ningún negocio tenía aún categorías estándar, así que el fallo de antes de LH-083 no llegó a darse y no hubo nada que arreglar.",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "",
   "evidencia": [
-    "2026-12-17 · De MEJORAS (LH-083): entre d2667c4 (05:58 UTC) y la publicación de LH-083, una categoría propia añadida sin libro se guardaba sin partida: no sale al ordenar y su nombre ya está ocupado. Leer la base real pide permiso del operador."
+    "2026-12-17 · De MEJORAS (LH-083): entre d2667c4 (05:58 UTC) y la publicación de LH-083, una categoría propia añadida sin libro se guardaba sin partida: no sale al ordenar y su nombre ya está ocupado. Leer la base real pide permiso del operador.",
+    "2026-12-17 · Con el «sí» de Luis en la sesión: una consulta de solo lectura en la base de producción, desde el contenedor de la app (imagen 0deecba) con su propio usuario (sin superusuario), en una transacción READ ONLY con default_transaction_read_only=on y statement_timeout de 10 s, a las 21:59:14 UTC. Contó las cuentas custom.% cuya madre tiene una partida estándar (posición 100000 o más) y que no tienen la suya: 0, en 0 negocios. Negocios con partidas estándar: 0; categorías propias en total: 0. Solo se leyeron agregados, sin nombres, claves ni identificadores. El segundo punto del criterio no aplica: no había ninguna que arreglar, así que no se escribió nada ni hizo falta copia de la base."
   ],
   "actualizado": "2026-12-17"
 }
