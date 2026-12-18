@@ -225,6 +225,17 @@ const MONEY_ACCOUNT_SHEET_OPTIONAL_STEP: MigrationStep = {
   tables: [],
   columns: [],
 };
+/** LH-080: statement PDFs waiting as proposals, and the bank's name and encrypted account number on an account. */
+const STATEMENT_READINGS_STEP: MigrationStep = {
+  version: "0026_statement_readings",
+  label: "statement readings",
+  previousVersion: MONEY_ACCOUNT_SHEET_OPTIONAL_STEP.version,
+  previousLabel: "Optional account sheet",
+  file: migrationFile("0026_statement_readings"),
+  rollbackFile: migrationRollbackFile("0026_statement_readings"),
+  tables: ["statement_readings"],
+  columns: [["money_accounts", "bank_name"], ["money_accounts", "account_number_encrypted"]],
+};
 
 function stepObjectTotal(step: MigrationStep): number {
   return step.tables.length + step.columns.length + (step.enumValues?.values.length ?? 0);
@@ -289,6 +300,7 @@ export type MigrationSequence<T> = {
   memberInvitations: T;
   idempotencyKeys: T;
   moneyAccountSheetOptional: T;
+  statementReadings: T;
 };
 
 export function assertRequiredMigrations(
@@ -317,6 +329,7 @@ export function assertRequiredMigrations(
   memberInvitations?: MigrationCheck,
   idempotencyKeys?: MigrationCheck,
   moneyAccountSheetOptional?: MigrationCheck,
+  statementReadings?: MigrationCheck,
 ): void {
   if (
     initial.version !== MIGRATION_VERSION
@@ -380,6 +393,7 @@ export function assertRequiredMigrations(
     [memberInvitations, MEMBER_INVITATIONS_STEP],
     [idempotencyKeys, IDEMPOTENCY_KEYS_STEP],
     [moneyAccountSheetOptional, MONEY_ACCOUNT_SHEET_OPTIONAL_STEP],
+    [statementReadings, STATEMENT_READINGS_STEP],
   ];
   for (const [check, step] of laterChecks) {
     if (check && (!check.applied || check.version !== step.version || check.requiredTableCount !== stepObjectTotal(step))) {
@@ -1468,6 +1482,9 @@ export const checkIdempotencyKeysMigration = (config: MigrationConfig, clientFac
 export const applyMoneyAccountSheetOptionalMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(MONEY_ACCOUNT_SHEET_OPTIONAL_STEP, config, clientFactory);
 export const rollbackMoneyAccountSheetOptionalMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(MONEY_ACCOUNT_SHEET_OPTIONAL_STEP, config, clientFactory);
 export const checkMoneyAccountSheetOptionalMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(MONEY_ACCOUNT_SHEET_OPTIONAL_STEP, config, clientFactory);
+export const applyStatementReadingsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(STATEMENT_READINGS_STEP, config, clientFactory);
+export const rollbackStatementReadingsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(STATEMENT_READINGS_STEP, config, clientFactory);
+export const checkStatementReadingsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(STATEMENT_READINGS_STEP, config, clientFactory);
 
 export async function applyAllMigrations(
   config: MigrationConfig,
@@ -1498,9 +1515,10 @@ export async function applyAllMigrations(
   const memberInvitations = await applyMemberInvitationsMigration(config, clientFactory);
   const idempotencyKeys = await applyIdempotencyKeysMigration(config, clientFactory);
   const moneyAccountSheetOptional = await applyMoneyAccountSheetOptionalMigration(config, clientFactory);
+  const statementReadings = await applyStatementReadingsMigration(config, clientFactory);
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings,
   };
 }
 
@@ -1533,12 +1551,13 @@ export async function checkAllMigrations(
   const memberInvitations = await checkMemberInvitationsMigration(config, clientFactory);
   const idempotencyKeys = await checkIdempotencyKeysMigration(config, clientFactory);
   const moneyAccountSheetOptional = await checkMoneyAccountSheetOptionalMigration(config, clientFactory);
+  const statementReadings = await checkStatementReadingsMigration(config, clientFactory);
   assertRequiredMigrations(
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings,
   );
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings,
   };
 }

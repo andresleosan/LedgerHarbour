@@ -23,7 +23,7 @@ export { invoiceCodings } from "./invoice-codings";
 export { rules, businessProfiles, profileFacts, obligations, obligationPeriods, remindersSent, ObligationPeriodStatus } from "./rules-profile";
 export { accounts, headingAccountMap, journalEntries, journalLines, periodLocks } from "./ledger";
 export { contacts, invoiceLines } from "./purchases";
-export { statementPeriods, codingRules, allocations, loans } from "./bank";
+export { statementPeriods, codingRules, allocations, loans, statementReadings } from "./bank";
 export { salesInvoices, salesInvoiceLines, takings, settlements } from "./sales";
 export { gstAdjustments } from "./gst";
 export { allowancePools, assets, assetEvents, yearEndAnswers } from "./year-end";
@@ -44,7 +44,7 @@ import { invoiceCodings } from "./invoice-codings";
 import { rules, businessProfiles, profileFacts, obligations, obligationPeriods, remindersSent } from "./rules-profile";
 import { accounts, headingAccountMap, journalEntries, journalLines, periodLocks } from "./ledger";
 import { contacts, invoiceLines } from "./purchases";
-import { statementPeriods, codingRules, allocations, loans } from "./bank";
+import { statementPeriods, codingRules, allocations, loans, statementReadings } from "./bank";
 import { salesInvoices, salesInvoiceLines, takings, settlements } from "./sales";
 import { gstAdjustments } from "./gst";
 import { allowancePools, assets, assetEvents, yearEndAnswers } from "./year-end";
@@ -105,6 +105,7 @@ export const schema = {
   codingRules,
   allocations,
   loans,
+  statementReadings,
   salesInvoices,
   salesInvoiceLines,
   takings,

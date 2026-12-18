@@ -36,6 +36,9 @@ export const moneyAccounts = pgTable(
     name: text("name").notNull(),
     kind: text("kind").notNull(),
     sheetName: text("sheet_name"),
+    /** LH-080 (0026): as the statement printed it; the account number or IBAN only encrypted (identifier-crypto). */
+    bankName: text("bank_name"),
+    accountNumberEncrypted: text("account_number_encrypted"),
     isActive: boolean("is_active").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -47,6 +50,7 @@ export const moneyAccounts = pgTable(
     check("money_accounts_name_check", sql`char_length(${table.name}) BETWEEN 1 AND 100`),
     check("money_accounts_kind_check", sql`${table.kind} IN ('bank', 'cash')`),
     check("money_accounts_sheet_name_check", sql`char_length(${table.sheetName}) BETWEEN 1 AND 100`),
+    check("money_accounts_bank_name_check", sql`${table.bankName} IS NULL OR char_length(${table.bankName}) BETWEEN 1 AND 120`),
   ],
 );
 

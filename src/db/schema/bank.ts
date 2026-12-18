@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { boolean, check, date, foreignKey, index, integer, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, check, date, foreignKey, index, integer, jsonb, numeric, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 import { accountHeadings } from "./account-headings";
 import { businessesReference } from "./businesses";
@@ -146,3 +146,38 @@ export type StatementPeriodRow = typeof statementPeriods.$inferSelect;
 export type CodingRuleRow = typeof codingRules.$inferSelect;
 export type AllocationRow = typeof allocations.$inferSelect;
 export type LoanRow = typeof loans.$inferSelect;
+
+/** LH-080 (0026): a statement PDF read by the switchable reader, waiting as a proposal until the owner confirms or discards it. */
+export const statementReadings = pgTable(
+  "statement_readings",
+  {
+    id: text("id").primaryKey().$defaultFn(() => randomUUID()),
+    businessId: text("business_id").notNull().references(() => businessesReference.id),
+    documentId: text("document_id").notNull(),
+    sha256: text("sha256").notNull(),
+    status: text("status").notNull().default("reading"),
+    attempts: integer("attempts").notNull().default(0),
+    reading: jsonb("reading"),
+    corrections: jsonb("corrections").notNull().default([]),
+    failure: text("failure"),
+    moneyAccountId: text("money_account_id"),
+    statementPeriodId: text("statement_period_id"),
+    createdBy: text("created_by").notNull(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("statement_readings_business_id_unique").on(table.businessId, table.id),
+    index("statement_readings_business_created_idx").on(table.businessId, table.createdAt),
+    uniqueIndex("statement_readings_live_file_unique").on(table.businessId, table.sha256).where(sql`status IN ('reading', 'ready', 'confirmed')`),
+    foreignKey({ columns: [table.businessId, table.documentId], foreignColumns: [documents.businessId, documents.id], name: "statement_readings_document_fk" }),
+    foreignKey({ columns: [table.businessId, table.moneyAccountId], foreignColumns: [moneyAccounts.businessId, moneyAccounts.id], name: "statement_readings_account_fk" }),
+    foreignKey({ columns: [table.businessId, table.statementPeriodId], foreignColumns: [statementPeriods.businessId, statementPeriods.id], name: "statement_readings_period_fk" }),
+    foreignKey({ columns: [table.createdBy, table.businessId], foreignColumns: [memberships.userId, memberships.businessId], name: "statement_readings_creator_fk" }),
+    check("statement_readings_status_check", sql`${table.status} IN ('reading', 'ready', 'failed', 'confirmed', 'discarded')`),
+    check("statement_readings_attempts_check", sql`${table.attempts} BETWEEN 0 AND 3`),
+    check("statement_readings_sha256_check", sql`${table.sha256} ~ '^[0-9a-f]{64}$'`),
+    check("statement_readings_confirmed_check", sql`(${table.status} = 'confirmed') = (${table.statementPeriodId} IS NOT NULL)`),
+  ],
+);

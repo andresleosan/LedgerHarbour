@@ -4,9 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   applyAllMigrations,
   checkAllMigrations,
-  applyMoneyAccountSheetOptionalMigration,
-  checkMoneyAccountSheetOptionalMigration,
-  rollbackMoneyAccountSheetOptionalMigration,
+  applyStatementReadingsMigration,
+  checkStatementReadingsMigration,
+  rollbackStatementReadingsMigration,
   type MigrationConfig,
 } from "../../../src/db/migration-runner";
 
@@ -86,6 +86,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       "0023_member_invitations",
       "0024_idempotency_keys",
       "0025_money_account_sheet_optional",
+      "0026_statement_readings",
     ]);
     expect(Object.values(applied).every((migration) => migration.applied)).toBe(true);
     expect(checked).toMatchObject({
@@ -180,6 +181,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       "sales_invoices",
       "settlements",
       "statement_periods",
+      "statement_readings",
       "takings",
       "users",
       "year_end_answers",
@@ -253,20 +255,20 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
   }, 30_000);
 
   it("rolls back and reapplies the latest migration with ledger parity", async () => {
-    // 0025 is the latest migration; 0024, 0023 and 0022 follow it (0022 only adds enum values, so it has no real rollback).
-    await expect(rollbackMoneyAccountSheetOptionalMigration(config)).resolves.toEqual({
-      version: "0025_money_account_sheet_optional",
+    // 0026 is the latest migration; 0025, 0024, 0023 and 0022 follow it (0022 only adds enum values, so it has no real rollback).
+    await expect(rollbackStatementReadingsMigration(config)).resolves.toEqual({
+      version: "0026_statement_readings",
       applied: true,
     });
-    await expect(checkMoneyAccountSheetOptionalMigration(config)).resolves.toMatchObject({
+    await expect(checkStatementReadingsMigration(config)).resolves.toMatchObject({
       applied: false,
       ledgerRecordPresent: false,
     });
-    await expect(applyMoneyAccountSheetOptionalMigration(config)).resolves.toEqual({
-      version: "0025_money_account_sheet_optional",
+    await expect(applyStatementReadingsMigration(config)).resolves.toEqual({
+      version: "0026_statement_readings",
       applied: true,
     });
-    await expect(checkMoneyAccountSheetOptionalMigration(config)).resolves.toMatchObject({
+    await expect(checkStatementReadingsMigration(config)).resolves.toMatchObject({
       applied: true,
       ledgerRecordPresent: true,
     });

@@ -1,0 +1,11 @@
+BEGIN;
+
+-- Loses the readings waiting for a confirmation and the bank details of the accounts; the statements already
+-- imported, their periods and their PDFs stay.
+ALTER TABLE money_accounts DROP CONSTRAINT IF EXISTS money_accounts_bank_name_check;
+ALTER TABLE money_accounts DROP COLUMN IF EXISTS account_number_encrypted;
+ALTER TABLE money_accounts DROP COLUMN IF EXISTS bank_name;
+DROP TABLE IF EXISTS statement_readings;
+DELETE FROM ledgerharbour_schema_migrations WHERE version = '0026_statement_readings';
+
+COMMIT;
