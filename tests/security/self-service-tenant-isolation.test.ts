@@ -29,7 +29,7 @@ import { resolveOnboardingActor } from "../../src/modules/tenancy/business-servi
 import type { BusinessId } from "../../src/modules/tenancy/types";
 import { createApprovedBusiness } from "../helpers/business-fixtures";
 import { BUSINESS_ROUTES, ROUTES, callRoute, createWorld, methodsOf, pinDate, type HttpMethod, type World } from "../acceptance/harness";
-import { makePlatformAdmin, pdfForm, seedBusiness, templateForm, type Ids, type Seeded } from "./self-service-isolation-fixtures";
+import { makePlatformAdmin, pdfForm, seedBusiness, statementPdfForm, templateForm, type Ids, type Seeded } from "./self-service-isolation-fixtures";
 
 // ------------------------------------------------------------------------------------------------ the cases
 
@@ -131,6 +131,9 @@ const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "POST currencies": () => ({ body: { name: "Second currency", symbol: "Y$", decimalCount: 2 } }),
   "PATCH currencies": ({ ids }) => ({ body: { currencyId: ids.currencyId, isActive: false } }),
   "POST documents": () => ({ raw: () => pdfForm(`doc-${randomUUID().slice(0, 8)}`) }),
+  "POST statement-readings": () => ({ raw: () => statementPdfForm(`statement-${randomUUID().slice(0, 8)}`) }),
+  "POST statement-readings/[readingId]/confirm": ({ ids }) => ({ body: { accountId: ids.accountId } }),
+  "POST statement-readings/[readingId]/corrections": () => ({ body: { page: 1, line: 1, field: "description", value: "Corrected line" } }),
   "POST filings/distributions": () => ({ body: { date: "2026-06-01", shareholderName: "A Holder", amountPence: 100 } }),
   "PUT filings/inputs": ({ ids }) => ({ body: { yearId: ids.yearId, key: "trading_details", value: { natureOfBusiness: "Trading" } } }),
   "POST filings/packs": () => ({ body: { kind: "employer_return", periodKey: "2026-04" } }),

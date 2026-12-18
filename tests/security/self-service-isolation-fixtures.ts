@@ -38,6 +38,14 @@ export function pdfForm(label: string): FormData {
   return form;
 }
 
+/** A one-page PDF, as a statement the fake reader reads (LH-080). */
+export function statementPdfForm(label: string): FormData {
+  const bytes = new TextEncoder().encode(`%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n% ${label}\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n`);
+  const form = new FormData();
+  form.set("file", new File([bytes as BlobPart], `${label}.pdf`, { type: "application/pdf" }));
+  return form;
+}
+
 export async function templateForm(): Promise<FormData> {
   const form = new FormData();
   form.set("file", new File([new Uint8Array(await buildSyntheticTemplate())], "accounts.xlsx", { type: XLSX }));
@@ -104,6 +112,9 @@ export async function seedBusiness(persistence: PersistenceContext, businessId: 
   ids["movementId@DELETE movements/[movementId]"] = await movement("Till takings three", "120.00");
   const csv = `Date,Description,Amount\n2026-03-02,Till takings,1000.00\n2026-03-03,Rent ${label},-250.00\n2026-03-04,Phone ${label},-30.00\n2026-03-05,Gas ${label},-40.00\n2026-03-06,Loan payment ${label},-100.00\n2026-03-07,Supplier payment ${label},-60.00\n2026-03-08,Customer receipt ${label},100.00\n2026-03-09,Stationery ${label},-12.00\n2026-03-10,Printer ink ${label},-15.00\n`;
   await ok("POST", "/statement-imports", { accountId: bank.id, csv });
+  // Statement PDFs read by the fake reader (LH-080): one to look at, confirm and correct, one to discard.
+  ids.readingId = (await ok("POST", "/statement-readings", undefined, statementPdfForm(`statement-${label}-${randomUUID().slice(0, 6)}`))).id;
+  ids["readingId@DELETE statement-readings/[readingId]"] = (await ok("POST", "/statement-readings", undefined, statementPdfForm(`discard-${label}-${randomUUID().slice(0, 6)}`))).id;
   const tray: Array<{ id: string; narrative: string }> = await ok("GET", `/statement-imports/tray?yearId=${year.id}`);
   const trayRow = (prefix: string) => tray.find((row) => row.narrative.startsWith(prefix))!;
   const tray1 = trayRow("Rent");
