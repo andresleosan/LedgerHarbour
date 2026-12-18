@@ -32,14 +32,14 @@ CREATE TABLE statement_readings (
     REFERENCES statement_periods (business_id, id),
   CONSTRAINT statement_readings_creator_fk FOREIGN KEY (created_by, business_id)
     REFERENCES memberships (user_id, business_id),
-  CONSTRAINT statement_readings_status_check CHECK (status IN ('reading', 'ready', 'failed', 'confirmed', 'discarded')),
+  CONSTRAINT statement_readings_status_check CHECK (status IN ('reading', 'ready', 'failed', 'confirming', 'confirmed', 'discarded')),
   CONSTRAINT statement_readings_attempts_check CHECK (attempts BETWEEN 0 AND 3),
   CONSTRAINT statement_readings_sha256_check CHECK (sha256 ~ '^[0-9a-f]{64}$'),
   CONSTRAINT statement_readings_confirmed_check CHECK ((status = 'confirmed') = (statement_period_id IS NOT NULL))
 );
 CREATE INDEX statement_readings_business_created_idx ON statement_readings (business_id, created_at);
 -- One live reading per file and business; a failed or discarded one can be read again.
-CREATE UNIQUE INDEX statement_readings_live_file_unique ON statement_readings (business_id, sha256) WHERE status IN ('reading', 'ready', 'confirmed');
+CREATE UNIQUE INDEX statement_readings_live_file_unique ON statement_readings (business_id, sha256) WHERE status IN ('reading', 'ready', 'confirming', 'confirmed');
 
 REVOKE DELETE, TRUNCATE ON statement_readings FROM PUBLIC;
 

@@ -43,6 +43,7 @@ import { createMemoryLedgerRepository, createPostgresLedgerRepository, type Ledg
 import { createMemoryPurchasesRepository, createPostgresPurchasesRepository, type PurchasesRepository } from "../purchases/repository";
 import { createMemoryBankRepository, createPostgresBankRepository, type BankRepository } from "../bank/repository";
 import { createMemoryStatementReadingRepository, createPostgresStatementReadingRepository, type StatementReadingRepository } from "../bank/reading-repository";
+import { createMemoryAccountDetailsRepository, createPostgresAccountDetailsRepository, type AccountDetailsRepository } from "../bank/account-details";
 import { createMemorySalesRepository, createPostgresSalesRepository, type SalesRepository } from "../sales/repository";
 import { createMemoryGstRepository, createPostgresGstRepository, type GstRepository } from "../gst/repository";
 import { createMemoryYearEndRepository, createPostgresYearEndRepository, type YearEndRepository } from "../yearend/repository";
@@ -75,6 +76,8 @@ export type PersistenceContext = {
   bankRepository: BankRepository;
   /** LH-080: statement PDFs waiting as proposals. */
   statementReadingRepository: StatementReadingRepository;
+  /** LH-080: each account's bank name and encrypted number. */
+  accountDetailsRepository: AccountDetailsRepository;
   salesRepository: SalesRepository;
   gstRepository: GstRepository;
   yearEndRepository: YearEndRepository;
@@ -152,6 +155,7 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
       purchasesRepository: sharedMemory("purchases", createMemoryPurchasesRepository),
       bankRepository,
       statementReadingRepository: sharedMemory("statementReadings", createMemoryStatementReadingRepository),
+      accountDetailsRepository: sharedMemory("accountDetails", createMemoryAccountDetailsRepository),
       salesRepository: sharedMemory("sales", createMemorySalesRepository),
       gstRepository: sharedMemory("gst", createMemoryGstRepository),
       yearEndRepository: sharedMemory("yearEnd", createMemoryYearEndRepository),
@@ -207,6 +211,7 @@ function postgresContext(database: Database, pool: Pool | undefined, storage: St
     purchasesRepository: createPostgresPurchasesRepository(database),
     bankRepository,
     statementReadingRepository: createPostgresStatementReadingRepository(database),
+    accountDetailsRepository: createPostgresAccountDetailsRepository(database),
     salesRepository: createPostgresSalesRepository(database),
     gstRepository: createPostgresGstRepository(database),
     yearEndRepository: createPostgresYearEndRepository(database),

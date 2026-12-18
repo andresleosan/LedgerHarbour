@@ -2,10 +2,16 @@ import PDFDocument from "pdfkit";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { createTestDatabase } from "../../../src/db/test-database";
-import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
+import { createMoneyAccount } from "../../../src/modules/accounting/money-service";
+import { FakeStatementAi, inventedReading } from "../../../src/modules/ai/fake-statement-ai";
 import { StatementAiUnavailableError } from "../../../src/modules/ai/statement-ai-contract";
+import { createMemoryAccountDetailsRepository, createPostgresAccountDetailsRepository } from "../../../src/modules/bank/account-details";
 import { createMemoryStatementReadingRepository, createPostgresStatementReadingRepository, type StatementReadingRepository } from "../../../src/modules/bank/reading-repository";
-import { forgetRunningStatementReads, getStatementReading, startStatementReading, type StatementPdfDependencies } from "../../../src/modules/bank/statement-pdf";
+import {
+  confirmStatementReading, correctStatementReading, discardStatementReading, forgetRunningStatementReads, getStatementReading, startStatementReading, type StatementPdfDependencies,
+} from "../../../src/modules/bank/statement-pdf";
+import { getReconciliation } from "../../../src/modules/bank/statement-periods";
+import { decryptIdentifier } from "../../../src/modules/security/identifier-crypto";
 import { validateUpload } from "../../../src/modules/documents/file-validation";
 import type { StorageAdapter } from "../../../src/modules/documents/storage-adapter";
 import { InMemoryRateLimiter } from "../../../src/modules/security/rate-limit";
@@ -51,15 +57,22 @@ describe.each<BankMode>(["memory", "postgres"])("reading a statement pdf (%s)", 
     const w: BankWorld = await createBankWorld(mode, database);
     const ai = options.ai === undefined ? new FakeStatementAi() : options.ai;
     const readings: StatementReadingRepository = database ? createPostgresStatementReadingRepository(database.db) : createMemoryStatementReadingRepository();
+    const accountDetails = database ? createPostgresAccountDetailsRepository(database.db) : createMemoryAccountDetailsRepository();
     const tasks: Array<() => Promise<void>> = [];
     const dependencies: StatementPdfDependencies = {
-      ...w.dependencies, ai, readings, documentRepository: w.documents, storage: new MemoryStorage(),
+      ...w.dependencies, ai, readings, accountDetails, documentRepository: w.documents, storage: new MemoryStorage(),
       readLimiter: new InMemoryRateLimiter({ maxRequests: options.reads ?? 10, windowMs: 86_400_000 }),
       background: (work) => { tasks.push(work); },
     };
     /** Runs the reads the requests left behind, as the server does once it has answered. */
     const settle = async () => { await Promise.all(tasks.splice(0).map((task) => task())); };
-    return { w, ai, readings, dependencies, settle, tasks };
+    /** A statement PDF uploaded and read: the reading as the screen gets it. */
+    const ready = async (name = "november.pdf") => {
+      const started = await startStatementReading(w.businessId, await statementPdf(1, name), w.identity, dependencies);
+      await settle();
+      return getStatementReading(w.businessId, started.id, w.identity, dependencies);
+    };
+    return { w, ai, readings, accountDetails, dependencies, settle, tasks, ready };
   };
 
   it("reads after the request answers, keeps the account number only encrypted and audits the line count only", async () => {
@@ -151,4 +164,102 @@ describe.each<BankMode>(["memory", "postgres"])("reading a statement pdf (%s)", 
     expect((await readings.find(w.businessId, again.id))!.documentId).toBe((await readings.find(w.businessId, first.id))!.documentId);
     expect((await w.tenancy.listAuditEvents(w.businessId)).some((event) => event.type === "statement_read")).toBe(false);
   });
+
+  it("confirms into a new account with the bank's details, imports the lines with the balances and keeps the pdf as the evidence", async () => {
+    const { w, readings, accountDetails, dependencies, ready } = await setup();
+    const reading = await ready();
+    expect(reading).toMatchObject({ status: "ready", matchedAccountId: null, proposal: { ok: true } });
+    const confirmed = await confirmStatementReading(w.businessId, reading.id, { newAccountName: "Banco Ejemplo" }, w.identity, dependencies);
+    expect(confirmed).toMatchObject({ accountCreated: true, imported: 3, reading: { status: "confirmed", matchedAccountId: confirmed.accountId } });
+
+    const account = await w.dependencies.money!.findAccount(confirmed.accountId, w.businessId);
+    expect(account).toMatchObject({ name: "Banco Ejemplo", kind: "bank", sheetName: null });
+    const [details] = await accountDetails.list(w.businessId);
+    expect(details).toMatchObject({ accountId: confirmed.accountId, bankName: "Banco Ejemplo" });
+    expect(decryptIdentifier(details.accountNumberEncrypted!)).toBe("40001234567821");
+    expect(JSON.stringify(account)).not.toContain("v1:");
+
+    const stored = (await readings.find(w.businessId, reading.id))!;
+    expect(stored).toMatchObject({ status: "confirmed", moneyAccountId: confirmed.accountId, statementPeriodId: confirmed.statementPeriodId });
+    const period = (await w.bank.findStatementPeriod(w.businessId, confirmed.statementPeriodId))!;
+    expect(period).toMatchObject({ moneyAccountId: confirmed.accountId, periodStart: "2026-11-01", periodEnd: "2026-11-30", openingPence: 125000, closingPence: 127830, documentId: stored.documentId });
+    expect(await getReconciliation(w.businessId, period.id, w.identity, w.dependencies)).toMatchObject({ movementsPence: 2830, differencePence: 0, ties: true });
+    const lines = (await w.dependencies.money!.listMovements(w.businessId, w.yearId, confirmed.accountId)).map((movement) => [movement.movementDate, movement.amount, movement.origin]);
+    expect(lines).toEqual([["2026-11-03", "-62.30", "statement"], ["2026-11-12", "98.10", "statement"], ["2026-11-28", "-7.50", "statement"]]);
+
+    const audit = (await w.tenancy.listAuditEvents(w.businessId)).filter((event) => event.type === "statement_reading_confirmed");
+    expect(audit.map((event) => event.metadata)).toEqual([{ imported: 3, statementPeriodId: period.id }]);
+    await expect(confirmStatementReading(w.businessId, reading.id, { accountId: confirmed.accountId }, w.identity, dependencies)).rejects.toMatchObject({ code: "READING_NOT_READY" });
+  });
+
+  it("chooses the account that has the number, fills an account that has none, and never mixes two numbers", async () => {
+    const { w, accountDetails, dependencies, ready } = await setup();
+    const first = await ready("november.pdf");
+    // The business's own bank account has no number yet: confirming into it fills in the bank's details.
+    const into = await confirmStatementReading(w.businessId, first.id, { accountId: w.bankId }, w.identity, dependencies);
+    expect(into).toMatchObject({ accountId: w.bankId, accountCreated: false, imported: 3 });
+    expect((await accountDetails.list(w.businessId)).map((entry) => [entry.accountId, entry.bankName])).toEqual([[w.bankId, "Banco Ejemplo"]]);
+
+    // Another PDF of the same account is matched to it, and cannot go to another account or a new one.
+    const second = await ready("november-copy.pdf");
+    expect(second.matchedAccountId).toBe(w.bankId);
+    const other = await createMoneyAccount(w.businessId, { name: "Another bank", kind: "bank" }, w.identity, w.dependencies);
+    await expect(confirmStatementReading(w.businessId, second.id, { accountId: other.id }, w.identity, dependencies)).rejects.toMatchObject({ code: "ACCOUNT_NUMBER_MISMATCH" });
+    await expect(confirmStatementReading(w.businessId, second.id, { newAccountName: "Again" }, w.identity, dependencies)).rejects.toMatchObject({ code: "ACCOUNT_NUMBER_MISMATCH" });
+    await expect(confirmStatementReading(w.businessId, second.id, { accountId: w.cashId }, w.identity, dependencies)).rejects.toMatchObject({ code: "ACCOUNT_NOT_BANK" });
+    expect((await getStatementReading(w.businessId, second.id, w.identity, dependencies)).status).toBe("ready");
+    // Its lines are the ones already imported: nothing twice.
+    expect(await confirmStatementReading(w.businessId, second.id, { accountId: w.bankId }, w.identity, dependencies)).toMatchObject({ imported: 0 });
+  });
+
+  it("keeps a reading that does not add up from being confirmed until the owner corrects the line, and notes each correction", async () => {
+    const misread = new FakeStatementAi(undefined, () => {
+      const reading = inventedReading();
+      reading.pages[1].lines[0].amount = "89.10";
+      return reading;
+    });
+    const { w, dependencies, ready } = await setup({ ai: misread });
+    const reading = await ready();
+    expect(reading.proposal).toMatchObject({ ok: false });
+    expect(reading.proposal!.problems.some((problem) => "page" in problem && problem.page === 2)).toBe(true);
+    await expect(confirmStatementReading(w.businessId, reading.id, { accountId: w.bankId }, w.identity, dependencies)).rejects.toMatchObject({ code: "READING_DOES_NOT_TIE" });
+    await expect(correctStatementReading(w.businessId, reading.id, { page: 2, line: 9, field: "amount", value: "98.10" }, w.identity, dependencies)).rejects.toMatchObject({ code: "INVALID_CORRECTION" });
+    await expect(correctStatementReading(w.businessId, reading.id, { page: 2, line: 1, field: "balance", value: "1285.80" }, w.identity, dependencies)).rejects.toMatchObject({ code: "INVALID_CORRECTION" });
+
+    const corrected = await correctStatementReading(w.businessId, reading.id, { page: 2, line: 1, field: "amount", value: " 98.10 " }, w.identity, dependencies);
+    expect(corrected).toMatchObject({ proposal: { ok: true }, corrections: [{ page: 2, line: 1, field: "amount", from: "89.10", to: "98.10" }] });
+    const audit = (await w.tenancy.listAuditEvents(w.businessId)).filter((event) => event.type === "statement_reading_corrected");
+    expect(audit.map((event) => event.metadata)).toEqual([{ page: 2, line: 1, field: "amount" }]);
+    expect(await confirmStatementReading(w.businessId, reading.id, { accountId: w.bankId }, w.identity, dependencies)).toMatchObject({ imported: 3 });
+  });
+
+  it("refuses before making anything when a line falls outside the open years, and lets the owner discard the reading", async () => {
+    const lastYear = new FakeStatementAi(undefined, () => {
+      const reading = inventedReading();
+      reading.periodStart = "2025-11-01";
+      reading.periodEnd = "2025-11-30";
+      for (const page of reading.pages) for (const line of page.lines) line.date = line.date.replace("2026", "2025");
+      return reading;
+    });
+    const { w, dependencies, ready, settle } = await setup({ ai: lastYear });
+    const reading = await ready();
+    const accounts = (await w.dependencies.money!.listAccounts(w.businessId)).length;
+    await expect(confirmStatementReading(w.businessId, reading.id, { newAccountName: "Banco Ejemplo" }, w.identity, dependencies)).rejects.toMatchObject({ code: "READING_OUTSIDE_OPEN_YEAR" });
+    expect(await w.dependencies.money!.listAccounts(w.businessId)).toHaveLength(accounts);
+
+    expect(await discardStatementReading(w.businessId, reading.id, w.identity, dependencies)).toMatchObject({ status: "discarded" });
+    await expect(confirmStatementReading(w.businessId, reading.id, { accountId: w.bankId }, w.identity, dependencies)).rejects.toMatchObject({ code: "READING_NOT_READY" });
+    await expect(discardStatementReading(w.businessId, reading.id, w.identity, dependencies)).rejects.toMatchObject({ code: "READING_NOT_READY" });
+    await settle();
+  });
+
+  it("runs one confirmation at a time: two at once import the lines once", async () => {
+    const { w, dependencies, ready } = await setup();
+    const reading = await ready();
+    const outcomes = await Promise.allSettled([1, 2].map(() => confirmStatementReading(w.businessId, reading.id, { accountId: w.bankId }, w.identity, dependencies)));
+    expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+    expect(outcomes.find((outcome) => outcome.status === "rejected")).toMatchObject({ reason: { code: "READING_NOT_READY" } });
+    expect(await w.dependencies.money!.listMovements(w.businessId, w.yearId, w.bankId)).toHaveLength(3);
+  });
 });
+

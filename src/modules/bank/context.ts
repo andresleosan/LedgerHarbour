@@ -49,6 +49,15 @@ export const BANK_ERROR_CODES = {
   /** Ten statement reads in a day for this business, retries included. */
   READING_LIMIT: "READING_LIMIT",
   READING_NOT_FOUND: "READING_NOT_FOUND",
+  /** Not ready to confirm, correct or discard: still being read, already confirmed, discarded or being confirmed. */
+  READING_NOT_READY: "READING_NOT_READY",
+  /** The reading does not pass D9 (or has no dates at all): it cannot be confirmed until it is corrected. */
+  READING_DOES_NOT_TIE: "READING_DOES_NOT_TIE",
+  /** A line of the statement falls outside every open financial year. */
+  READING_OUTSIDE_OPEN_YEAR: "READING_OUTSIDE_OPEN_YEAR",
+  /** The statement's account number belongs to another account, or the chosen account has another number. */
+  ACCOUNT_NUMBER_MISMATCH: "ACCOUNT_NUMBER_MISMATCH",
+  INVALID_CORRECTION: "INVALID_CORRECTION",
   /** The other account has a movement of the opposite amount near that day, or its statement for the day, and no line there waits with it on the day. */
   TRANSFER_NO_MATCH: "TRANSFER_NO_MATCH",
   /** Undoing would delete a movement that the other account's imported statement now stands on. */

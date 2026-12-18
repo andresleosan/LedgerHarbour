@@ -6,10 +6,11 @@ import { databaseForOperation } from "../../db/transaction-scope";
 import type { StatementReading } from "../ai/statement-ai-contract";
 import type { BusinessId, UserId } from "../tenancy/types";
 
-export const READING_STATUSES = ["reading", "ready", "failed", "confirmed", "discarded"] as const;
+/** "confirming" is held while one confirmation imports the lines, so a second one cannot run at the same time. */
+export const READING_STATUSES = ["reading", "ready", "failed", "confirming", "confirmed", "discarded"] as const;
 export type ReadingStatus = (typeof READING_STATUSES)[number];
 /** Statuses that hold the file: the same PDF is not read again while one of these exists. */
-const LIVE: readonly ReadingStatus[] = ["reading", "ready", "confirmed"];
+const LIVE: readonly ReadingStatus[] = ["reading", "ready", "confirming", "confirmed"];
 
 /** One change the owner made to a line the reader copied; kept so the proposal says what was changed and by whom. */
 export interface ReadingCorrection {
@@ -53,7 +54,7 @@ export interface StatementReadingRepository {
   /** Saves `next` only while the stored reading still has the status and attempts the caller read; null when it moved on. */
   update(next: StatementReadingRecord, expected: Pick<StatementReadingRecord, "status" | "attempts">): Promise<StatementReadingRecord | null>;
   find(businessId: BusinessId, id: string): Promise<StatementReadingRecord | null>;
-  /** The reading, ready or confirmed reading of this file, if any. */
+  /** The reading of this file that is being read, ready, being confirmed or confirmed, if any. */
   findLiveByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null>;
 }
 
