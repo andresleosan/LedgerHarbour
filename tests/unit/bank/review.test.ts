@@ -4,7 +4,7 @@ import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
 import type { LineProposal, LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
 import { importStatement } from "../../../src/modules/accounting/statement-import-service";
 import { createLoan } from "../../../src/modules/bank/loans";
-import { acceptedRuleText, applyReviewChoice, proposeForLine, reviewQueue, undoRuleCoding, type ReviewDependencies } from "../../../src/modules/bank/review";
+import { acceptedRuleText, applyReviewChoice, changeReviewRuleText, proposeForLine, reviewQueue, undoRuleCoding, type ReviewDependencies } from "../../../src/modules/bank/review";
 import { listCodingRules } from "../../../src/modules/bank/rules";
 import { overrideEventHandlers } from "../../../src/modules/registry/contract";
 import { InMemoryRateLimiter } from "../../../src/modules/security/rate-limit";
@@ -125,6 +125,15 @@ describe("statement review: «Por revisar» (LH-081)", () => {
     expect((await listCodingRules(w.businessId, w.identity, w.dependencies)).filter((rule) => rule.isActive)).toHaveLength(1);
     await expect(applyReviewChoice(w.businessId, (await importLine(w, "2026-02-05", "Harbour Cafe", "-9.00")).id, { choice: { kind: "category", headingId: w.fuelId }, ruleText: "OCEAN" }, w.identity, deps(w)))
       .rejects.toMatchObject({ code: "INVALID_RULE" });
+  });
+
+  it("lets the owner change the kept rule's text under the same checks", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-02-03", "TPV 4471 ISLAND FUEL NORTH", "-62.30");
+    const { rule } = await applyReviewChoice(w.businessId, line.id, { choice: { kind: "category", headingId: w.fuelId }, ruleText: "ISLAND FUEL NORTH" }, w.identity, deps(w));
+    expect(await changeReviewRuleText(w.businessId, rule!.id, line.id, "island fuel", w.identity, deps(w))).toMatchObject({ id: rule!.id, descriptionContains: "island fuel" });
+    await expect(changeReviewRuleText(w.businessId, rule!.id, line.id, "TPV", w.identity, deps(w))).rejects.toMatchObject({ code: "INVALID_RULE" });
+    await expect(changeReviewRuleText(w.businessId, "no-such-rule", line.id, "island fuel", w.identity, deps(w))).rejects.toMatchObject({ code: "RULE_NOT_FOUND" });
   });
 
   it("files owner money and a loan repayment through the existing paths", async () => {

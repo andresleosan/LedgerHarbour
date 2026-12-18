@@ -177,6 +177,9 @@ const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "POST statement-imports": ({ ids }) => ({ body: { accountId: ids.accountId, csv: "Date,Description,Amount\n2026-04-02,Extra takings,15.00\n" } }),
   "POST statement-imports/preview": ({ ids }) => ({ body: { accountId: ids.accountId, csv: "Date,Description,Amount\n2026-04-03,Preview line,15.00\n" } }),
   "PATCH statement-imports/tray/[movementId]": ({ ids }) => ({ body: { headingId: ids.headingId } }),
+  "POST review/[movementId]": ({ ids }) => ({ body: { choice: { kind: "category", headingId: ids.headingId } } }),
+  "POST review/[movementId]/proposal": () => ({ body: { text: "Paper for the office", locale: "en" } }),
+  "PATCH review/rules/[ruleId]": ({ ids, label }) => ({ body: { movementId: ids["movementId@POST review/[movementId]/undo"], text: `Rent ${label}` } }),
   "POST template": () => ({ raw: () => templateForm() }),
   "POST transfers": ({ ids }) => ({ body: { fromAccountId: ids.accountId, toAccountId: ids.cashAccountId, date: "2026-03-25", amount: "5.00", headingId: ids["headingId@PUT ledger/headings/[headingId]"], narrative: "Another float" } }),
   "PATCH transfers/[transferGroupId]": () => ({ body: { narrative: "Edited float" } }),
@@ -434,12 +437,14 @@ describe.each(["memory", "postgres"] as const)("tenant isolation sweep (%s)", (m
   let close: () => Promise<void>;
 
   beforeAll(async () => {
+    // The fake statement AI, so the owner of B is really served by «Por revisar»'s proposal route.
+    vi.stubEnv("STATEMENT_READER", "fake");
     const done = await sweep(mode);
     swept = done.sweep;
     SWEPT[mode] = swept;
     close = done.close;
   }, 900_000);
-  afterAll(async () => { await close?.(); });
+  afterAll(async () => { vi.unstubAllEnvs(); await close?.(); });
 
   const failures = (collect: (c: Case) => string | null, scope: Case["scope"] | "all" = "all"): string[] =>
     swept.cases.filter((c) => scope === "all" || c.scope === scope).map(collect).filter((line): line is string => line !== null);

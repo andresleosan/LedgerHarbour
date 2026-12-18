@@ -216,6 +216,22 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
   return { movementId: line.id, rule };
 }
 
+/** Changes the text of a rule kept from «Por revisar», under the same checks, against the line it came from. */
+export async function changeReviewRuleText(businessId: BusinessId, ruleId: string, movementId: string, text: unknown, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<KeptRule> {
+  const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
+  return guarded(async () => {
+    const rule = typeof ruleId === "string" ? await context.bank.findRule(context.businessId, ruleId) : null;
+    if (!rule || rule.headingId === null) throw new BankError(BANK_ERROR_CODES.RULE_NOT_FOUND);
+    const line = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
+    if (!line || line.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
+    const accepted = acceptedRuleText(text, line.narrative);
+    if (!accepted) throw new BankError(BANK_ERROR_CODES.INVALID_RULE);
+    const saved = await context.bank.updateRule({ ...rule, descriptionContains: accepted, updatedAt: new Date().toISOString() });
+    await appendAudit(context, { type: "coding_rule_changed", entityId: saved.id, metadata: { headingId: saved.headingId } });
+    return keptRule(saved);
+  });
+}
+
 /** «Deshacer»: a line a rule filed goes back to «Por revisar». The rule stays; importing the same file again does not file it again. */
 export async function undoRuleCoding(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<Movement> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");

@@ -102,7 +102,7 @@ export async function seedBusiness(persistence: PersistenceContext, businessId: 
   ids.movementId = await movement("Till takings one", "100.00");
   ids["movementId@PATCH movements/[movementId]"] = await movement("Till takings two", "110.00");
   ids["movementId@DELETE movements/[movementId]"] = await movement("Till takings three", "120.00");
-  const csv = `Date,Description,Amount\n2026-03-02,Till takings,1000.00\n2026-03-03,Rent ${label},-250.00\n2026-03-04,Phone ${label},-30.00\n2026-03-05,Gas ${label},-40.00\n2026-03-06,Loan payment ${label},-100.00\n2026-03-07,Supplier payment ${label},-60.00\n2026-03-08,Customer receipt ${label},100.00\n`;
+  const csv = `Date,Description,Amount\n2026-03-02,Till takings,1000.00\n2026-03-03,Rent ${label},-250.00\n2026-03-04,Phone ${label},-30.00\n2026-03-05,Gas ${label},-40.00\n2026-03-06,Loan payment ${label},-100.00\n2026-03-07,Supplier payment ${label},-60.00\n2026-03-08,Customer receipt ${label},100.00\n2026-03-09,Stationery ${label},-12.00\n2026-03-10,Printer ink ${label},-15.00\n`;
   await ok("POST", "/statement-imports", { accountId: bank.id, csv });
   const tray: Array<{ id: string; narrative: string }> = await ok("GET", `/statement-imports/tray?yearId=${year.id}`);
   const trayRow = (prefix: string) => tray.find((row) => row.narrative.startsWith(prefix))!;
@@ -114,6 +114,8 @@ export async function seedBusiness(persistence: PersistenceContext, businessId: 
   ids["movementId@PATCH statement-imports/tray/[movementId]"] = tray1.id;
   ids["movementId@DELETE statement-imports/tray/[movementId]"] = tray2.id;
   ids["movementId@PATCH bank/movements/[movementId]/kind"] = tray3.id;
+  ids["movementId@POST review/[movementId]"] = trayRow("Stationery").id;
+  ids["movementId@POST review/[movementId]/proposal"] = trayRow("Printer ink").id;
   const periods: Array<{ period: { id: string } }> = await ok("GET", `/bank/periods?accountId=${bank.id}`);
   ids.periodId = periods[0].period.id;
 
@@ -160,6 +162,10 @@ export async function seedBusiness(persistence: PersistenceContext, businessId: 
   // Bank: a coding rule, a loan.
   const rule = await ok("POST", "/bank/rules", { descriptionContains: `Rent ${label}`, headingId: heading("Premises") });
   ids.ruleId = rule.id;
+  // «Por revisar»: a later line the rule files by itself, to undo and to change the rule's text against.
+  await ok("POST", "/statement-imports", { accountId: bank.id, csv: `Date,Description,Amount\n2026-03-20,Rent ${label} April,-251.00\n` });
+  const filed: { byRule: Array<{ movementId: string; narrative: string }> } = await ok("GET", "/review");
+  ids["movementId@POST review/[movementId]/undo"] = filed.byRule.find((line) => line.narrative.startsWith(`Rent ${label}`))!.movementId;
   const loan = await ok("POST", "/bank/loans", { lender: `Lender ${label} Ltd`, principalPence: 100000, drawnOn: "2026-02-01" });
   ids.loanId = loan.id;
 
