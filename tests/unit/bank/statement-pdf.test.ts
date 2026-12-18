@@ -261,5 +261,67 @@ describe.each<BankMode>(["memory", "postgres"])("reading a statement pdf (%s)", 
     expect(outcomes.find((outcome) => outcome.status === "rejected")).toMatchObject({ reason: { code: "READING_NOT_READY" } });
     expect(await w.dependencies.money!.listMovements(w.businessId, w.yearId, w.bankId)).toHaveLength(3);
   });
+
+  it("matches the account when the number is printed another way: separators, or an IBAN ending with the sort code and number", async () => {
+    let reads = 0;
+    const printed = new FakeStatementAi(undefined, () => {
+      reads += 1;
+      const reading = inventedReading();
+      if (reads === 2) reading.accountNumber = "4000-1234-5678-21";
+      if (reads === 3) reading.accountNumber = "GB29 NWBK 4000 1234 5678 21";
+      return reading;
+    });
+    const { w, dependencies, ready } = await setup({ ai: printed });
+    const first = await ready("november.pdf");
+    await confirmStatementReading(w.businessId, first.id, { accountId: w.bankId }, w.identity, dependencies);
+    expect((await ready("dashes.pdf")).matchedAccountId).toBe(w.bankId);
+    const iban = await ready("iban.pdf");
+    expect(iban).toMatchObject({ matchedAccountId: w.bankId, proposal: { accountNumberMasked: expect.stringMatching(/^\*+821$/) } });
+    // A number that is only the last digits is not enough to choose an account.
+    const short = await createMoneyAccount(w.businessId, { name: "Short number", kind: "bank" }, w.identity, w.dependencies);
+    await expect(confirmStatementReading(w.businessId, iban.id, { accountId: short.id }, w.identity, dependencies)).rejects.toMatchObject({ code: "ACCOUNT_NUMBER_MISMATCH" });
+  });
+
+  it("says which lines were left out because their period is locked, as the CSV import does", async () => {
+    const { w, dependencies, ready } = await setup();
+    await w.ledger.lock(w.businessId, { from: "2026-11-01", to: "2026-11-10", kind: "month", reason: "Early November filed" }, w.actorId);
+    const reading = await ready();
+    const confirmed = await confirmStatementReading(w.businessId, reading.id, { accountId: w.bankId }, w.identity, dependencies);
+    expect(confirmed).toMatchObject({ imported: 2, rejected: [{ page: 1, line: 1, date: "2026-11-03" }] });
+  });
+
+  it("brings back a discarded reading of the same file, corrections included, without reading or counting it again", async () => {
+    const { w, ai, dependencies, settle } = await setup({ reads: 1 });
+    const upload = await statementPdf(1);
+    const first = await startStatementReading(w.businessId, upload, w.identity, dependencies);
+    await settle();
+    await correctStatementReading(w.businessId, first.id, { page: 1, line: 1, field: "description", value: "ISLAND FUEL" }, w.identity, dependencies);
+    await discardStatementReading(w.businessId, first.id, w.identity, dependencies);
+    const again = await startStatementReading(w.businessId, upload, w.identity, dependencies);
+    expect(again).toMatchObject({ status: "ready", corrections: [{ page: 1, line: 1, field: "description", to: "ISLAND FUEL" }] });
+    expect(again.id).not.toBe(first.id);
+    expect(ai!.readSizes).toHaveLength(1);
+  });
+
+  it("keeps a confirmation running for a while, and makes one the server stopped ready to confirm again", async () => {
+    const { w, readings, dependencies, ready } = await setup();
+    const reading = await ready();
+    const stored = (await readings.find(w.businessId, reading.id))!;
+    const running = (await readings.update({ ...stored, status: "confirming", updatedAt: new Date(Date.parse(stored.updatedAt) + 1).toISOString() }, stored))!;
+    expect((await getStatementReading(w.businessId, reading.id, w.identity, dependencies)).status).toBe("confirming");
+    await readings.update({ ...running, updatedAt: new Date(Date.now() - 10 * 60_000).toISOString() }, running);
+    expect((await getStatementReading(w.businessId, reading.id, w.identity, dependencies)).status).toBe("ready");
+    expect(await confirmStatementReading(w.businessId, reading.id, { accountId: w.bankId }, w.identity, dependencies)).toMatchObject({ imported: 3 });
+  });
+
+  it("saves one of two corrections made at once and refuses the other, so nothing is overwritten unseen", async () => {
+    const { w, readings, dependencies, ready } = await setup();
+    const reading = await ready();
+    const fix = (value: string) => correctStatementReading(w.businessId, reading.id, { page: 1, line: 1, field: "description", value }, w.identity, dependencies);
+    const outcomes = await Promise.allSettled([fix("EDIT A"), fix("EDIT B")]);
+    expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1);
+    expect(outcomes.find((outcome) => outcome.status === "rejected")).toMatchObject({ reason: { code: "READING_NOT_READY" } });
+    expect((await readings.find(w.businessId, reading.id))!.corrections).toHaveLength(1);
+  });
 });
 

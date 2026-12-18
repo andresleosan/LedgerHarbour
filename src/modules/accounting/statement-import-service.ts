@@ -216,29 +216,30 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
   const candidates = existing.filter((movement) => movement.origin !== "statement").map((movement, order) => ({ movement, order, pence: parsePounds(movement.amount) }));
   const taken = new Set<string>();
   const occurrences = new Map<string, number>();
+  // A PDF's lines carry their own prefix, so each format can be matched against the other's (LH-080).
+  const prefix = input?.rows !== undefined ? "stmt-pdf:" : "stmt:";
   const keyed = inOpenYear.map((row) => {
     const description = normaliseDescription(row.description);
     const key = JSON.stringify([row.date, row.amountPence, description]);
     const occurrence = occurrences.get(key) ?? 0;
     occurrences.set(key, occurrence + 1);
-    return { ...row, sourceRef: `stmt:${createHash("sha256").update([account.id, row.date, row.amountPence, description, occurrence].join("|")).digest("hex")}` };
+    return { ...row, sourceRef: `${prefix}${createHash("sha256").update([account.id, row.date, row.amountPence, description, occurrence].join("|")).digest("hex")}` };
   });
-  // Statement lines already in this account by day and amount, less those this file matches word for word. What is left was
-  // brought in by another statement that words lines its own way (a PDF and a CSV of the same days): same day and amount, once each.
+  // Lines the other format brought in (a PDF against a CSV of the same days) are worded their own way: they count by day and
+  // amount, once each. Lines of the same format match word for word only, as before, so two CSVs that share a day lose nothing.
   const sameDay = new Map<string, number>();
   const dayKey = (date: string, pence: number) => `${date}|${pence}`;
   for (const movement of existing) {
-    if (movement.origin !== "statement") continue;
+    if (movement.origin !== "statement" || !movement.sourceRef || movement.sourceRef.startsWith(prefix)) continue;
     const key = dayKey(movement.movementDate, parsePounds(movement.amount));
     sameDay.set(key, (sameDay.get(key) ?? 0) + 1);
   }
   const takeSameDay = (row: { date: string; amountPence: number }) => {
     const key = dayKey(row.date, row.amountPence);
     const left = sameDay.get(key) ?? 0;
-    sameDay.set(key, left - 1);
+    if (left > 0) sameDay.set(key, left - 1);
     return left > 0;
   };
-  for (const row of keyed) if (imported.has(row.sourceRef)) takeSameDay(row);
   const rows = keyed.map((row) => {
     if (imported.has(row.sourceRef) || takeSameDay(row)) return { ...row, outcome: "already_imported" as StatementOutcome };
     // Closest date wins; on a tie, the oldest created movement.

@@ -25,6 +25,8 @@ export function countPdfPages(bytes: Uint8Array): number | null {
     const end = open ? text.indexOf("endstream", keyword.lastIndex) : -1;
     if (objectStart === -1 || !open || end === -1) return null;
     const dictionary = text.slice(objectStart, open.index);
+    // An object stream with no filter is plain text: the scan of the whole file already counted its pages.
+    if (!dictionary.includes("/Filter")) continue;
     if (!FLATE_ONLY.test(dictionary) || dictionary.includes("/DecodeParms") || budget < 1) return null;
     try {
       const inflated = inflateSync(bytes.subarray(keyword.lastIndex, end), { maxOutputLength: budget });

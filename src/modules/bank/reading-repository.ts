@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { statementReadings } from "../../db/schema";
@@ -51,11 +51,16 @@ export interface StatementReadingRecord {
 export interface StatementReadingRepository {
   /** Fails when the business already has a live reading of the same file. */
   create(reading: StatementReadingRecord): Promise<StatementReadingRecord>;
-  /** Saves `next` only while the stored reading still has the status and attempts the caller read; null when it moved on. */
-  update(next: StatementReadingRecord, expected: Pick<StatementReadingRecord, "status" | "attempts">): Promise<StatementReadingRecord | null>;
+  /**
+   * Saves `next` only while the stored reading is still the one the caller read (status, attempts and updated_at, which every
+   * write moves forward); null when it moved on.
+   */
+  update(next: StatementReadingRecord, expected: Pick<StatementReadingRecord, "status" | "attempts" | "updatedAt">): Promise<StatementReadingRecord | null>;
   find(businessId: BusinessId, id: string): Promise<StatementReadingRecord | null>;
   /** The reading of this file that is being read, ready, being confirmed or confirmed, if any. */
   findLiveByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null>;
+  /** The latest reading of this file whatever its status, so what was already read is not paid for twice. */
+  findLatestByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null>;
 }
 
 const copy = (reading: StatementReadingRecord): StatementReadingRecord => structuredClone(reading);
@@ -69,9 +74,9 @@ class MemoryStatementReadingRepository implements StatementReadingRepository {
     return copy(reading);
   }
 
-  async update(next: StatementReadingRecord, expected: Pick<StatementReadingRecord, "status" | "attempts">): Promise<StatementReadingRecord | null> {
+  async update(next: StatementReadingRecord, expected: Pick<StatementReadingRecord, "status" | "attempts" | "updatedAt">): Promise<StatementReadingRecord | null> {
     const stored = this.readings.get(next.id);
-    if (stored?.businessId !== next.businessId || stored.status !== expected.status || stored.attempts !== expected.attempts) return null;
+    if (stored?.businessId !== next.businessId || stored.status !== expected.status || stored.attempts !== expected.attempts || stored.updatedAt !== expected.updatedAt) return null;
     this.readings.set(next.id, copy(next));
     return copy(next);
   }
@@ -83,6 +88,11 @@ class MemoryStatementReadingRepository implements StatementReadingRepository {
 
   async findLiveByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null> {
     const found = [...this.readings.values()].find((reading) => reading.businessId === businessId && reading.sha256 === sha256 && LIVE.includes(reading.status));
+    return found ? copy(found) : null;
+  }
+
+  async findLatestByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null> {
+    const found = [...this.readings.values()].filter((reading) => reading.businessId === businessId && reading.sha256 === sha256).sort((left, right) => right.createdAt.localeCompare(left.createdAt))[0];
     return found ? copy(found) : null;
   }
 }
@@ -142,7 +152,7 @@ export function createPostgresStatementReadingRepository(database: Database): St
     async update(next, expected) {
       const [row] = await db().update(statementReadings).set(columns(next)).where(and(
         eq(statementReadings.id, next.id), eq(statementReadings.businessId, next.businessId),
-        eq(statementReadings.status, expected.status), eq(statementReadings.attempts, expected.attempts),
+        eq(statementReadings.status, expected.status), eq(statementReadings.attempts, expected.attempts), eq(statementReadings.updatedAt, new Date(expected.updatedAt)),
       )).returning();
       return row ? fromRow(row) : null;
     },
@@ -154,6 +164,12 @@ export function createPostgresStatementReadingRepository(database: Database): St
       const [row] = await db().select().from(statementReadings)
         .where(and(eq(statementReadings.businessId, businessId), eq(statementReadings.sha256, sha256), inArray(statementReadings.status, [...LIVE])))
         .limit(1);
+      return row ? fromRow(row) : null;
+    },
+    async findLatestByHash(businessId, sha256) {
+      const [row] = await db().select().from(statementReadings)
+        .where(and(eq(statementReadings.businessId, businessId), eq(statementReadings.sha256, sha256)))
+        .orderBy(desc(statementReadings.createdAt)).limit(1);
       return row ? fromRow(row) : null;
     },
   };

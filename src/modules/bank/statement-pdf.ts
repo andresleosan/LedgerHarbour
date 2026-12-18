@@ -90,12 +90,25 @@ export function readingView(record: StatementReadingRecord, matchedAccountId: st
 }
 
 const numberOf = (encrypted: string | null) => (encrypted ? decryptIdentifier(encrypted) : "");
+/** Every write moves updated_at forward, even within one millisecond: it is the version the next writer checks. */
+const after = (record: StatementReadingRecord) => new Date(Math.max(Date.now(), Date.parse(record.updatedAt) + 1)).toISOString();
+
+/** Numbers as printed differ in spaces and separators, and an IBAN ends with the sort code and account number it holds. */
+function sameAccountNumber(left: string, right: string): boolean {
+  const [a, b] = [left, right].map((number) => number.replace(/[^0-9A-Za-z]/g, "").toUpperCase());
+  if (!a || !b) return false;
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  return short === long || (short.length >= 14 && long.endsWith(short));
+}
 
 /** The account of the business that already holds this number, decrypted in code: an encrypted number cannot be searched. */
 async function holderOf(context: BankContext, dependencies: StatementPdfDependencies, number: string) {
   if (!number) return undefined;
-  return (await detailsOf(dependencies).list(context.businessId)).find((entry) => numberOf(entry.accountNumberEncrypted) === number);
+  return (await detailsOf(dependencies).list(context.businessId)).find((entry) => sameAccountNumber(numberOf(entry.accountNumberEncrypted), number));
 }
+
+const viewWithMatch = async (context: BankContext, dependencies: StatementPdfDependencies, record: StatementReadingRecord) =>
+  readingView(record, record.status === "ready" ? (await holderOf(context, dependencies, numberOf(record.accountNumberEncrypted)))?.accountId ?? null : null);
 
 /** One read of the claimed attempt; its result is saved only while that attempt is still the reading's latest. */
 async function read(context: BankContext, dependencies: StatementPdfDependencies, ai: StatementAi, claimed: StatementReadingRecord): Promise<void> {
@@ -107,11 +120,11 @@ async function read(context: BankContext, dependencies: StatementPdfDependencies
       const pdf = new Uint8Array(await new Response(await storageOf(dependencies).get(document.privateObjectKey)).arrayBuffer());
       const reading = await ai.readStatement({ pdf });
       const number = reading.accountNumber.replace(/\s+/g, "");
-      next = { ...claimed, status: "ready", reading: { ...reading, accountNumber: "" }, accountNumberEncrypted: number ? encryptIdentifier(number) : null, failure: null, updatedAt: new Date().toISOString() };
+      next = { ...claimed, status: "ready", reading: { ...reading, accountNumber: "" }, accountNumberEncrypted: number ? encryptIdentifier(number) : null, failure: null, updatedAt: after(claimed) };
     } catch (error) {
       // Only the reason (a stop reason or an HTTP status), never the statement.
       console.warn("statement reading gave nothing", error instanceof StatementAiUnavailableError ? error.reason : (error as Error)?.name ?? "error");
-      next = { ...claimed, status: "failed", failure: failureOf(error), updatedAt: new Date().toISOString() };
+      next = { ...claimed, status: "failed", failure: failureOf(error), updatedAt: after(claimed) };
     }
     const saved = await readingsOf(dependencies).update(next, claimed);
     if (saved?.status === "ready") {
@@ -136,7 +149,17 @@ export async function startStatementReading(businessId: BusinessId, upload: Vali
   if (pages === null || pages < 1 || pages > MAX_READ_PAGES) throw new BankError(BANK_ERROR_CODES.PDF_PAGES);
   const readings = readingsOf(dependencies);
   const live = await readings.findLiveByHash(context.businessId, upload.checksum);
-  if (live) return readingView(live);
+  if (live) return viewWithMatch(context, dependencies, live);
+  // The same file was read before and then discarded: what was read, with its corrections, comes back without a new read.
+  const earlier = await readings.findLatestByHash(context.businessId, upload.checksum);
+  if (earlier?.reading) {
+    const now = new Date().toISOString();
+    const again = await createOrLive(context, readings, upload.checksum, {
+      ...earlier, id: randomUUID(), status: "ready", attempts: 0, failure: null, moneyAccountId: null, statementPeriodId: null, createdBy: context.actorId,
+      startedAt: null, createdAt: now, updatedAt: now,
+    });
+    return viewWithMatch(context, dependencies, again);
+  }
   if (!(await (dependencies.readLimiter ?? createStatementReadingRateLimiter()).limit(context.businessId)).success) throw new BankError(BANK_ERROR_CODES.READING_LIMIT);
 
   // The same bytes uploaded before (a reading that failed or was discarded) keep their document.
@@ -146,32 +169,43 @@ export async function startStatementReading(businessId: BusinessId, upload: Vali
       tenancyRepository: context.tenancy, documentRepository: documents, storage: storageOf(dependencies),
     }));
   const now = new Date().toISOString();
-  let record: StatementReadingRecord;
-  try {
-    record = await readings.create({
-      id: randomUUID(), businessId: context.businessId, documentId: document.id, sha256: upload.checksum, status: "reading", attempts: 1, reading: null,
-      accountNumberEncrypted: null, corrections: [], failure: null, moneyAccountId: null, statementPeriodId: null, createdBy: context.actorId,
-      startedAt: now, createdAt: now, updatedAt: now,
-    });
-  } catch (error) {
-    // The same file sent twice at once: the other request's reading answers both.
-    const other = await readings.findLiveByHash(context.businessId, upload.checksum);
-    if (other) return readingView(other);
-    throw error;
-  }
+  const id = randomUUID();
+  const record = await createOrLive(context, readings, upload.checksum, {
+    id, businessId: context.businessId, documentId: document.id, sha256: upload.checksum, status: "reading", attempts: 1, reading: null,
+    accountNumberEncrypted: null, corrections: [], failure: null, moneyAccountId: null, statementPeriodId: null, createdBy: context.actorId,
+    startedAt: now, createdAt: now, updatedAt: now,
+  });
+  // Another request created the reading of this file first: it is already being read.
+  if (record.id !== id) return viewWithMatch(context, dependencies, record);
   running().add(attemptKey(record));
   schedule(dependencies, () => read(context, dependencies, ai, record));
   return readingView(record);
 }
 
-/** The reading as it stands. One the server stopped in the middle of is started again here, up to three attempts in all. */
+/** Creates the reading; when the same file was sent twice at once, the other request's live reading answers both. */
+async function createOrLive(context: BankContext, readings: StatementReadingRepository, sha256: string, record: StatementReadingRecord): Promise<StatementReadingRecord> {
+  try {
+    return await readings.create(record);
+  } catch (error) {
+    const other = await readings.findLiveByHash(context.businessId, sha256);
+    if (other) return other;
+    throw error;
+  }
+}
+
+/**
+ * The reading as it stands. One the server stopped in the middle of is started again here, up to three attempts in all; a
+ * confirmation it stopped in the middle of is ready to confirm again, since importing the same lines twice adds nothing.
+ */
 export async function getStatementReading(businessId: BusinessId, readingId: string, actor: OnboardingActor, dependencies: StatementPdfDependencies = {}): Promise<StatementReadingView> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   const readings = readingsOf(dependencies);
-  const record = typeof readingId === "string" ? await readings.find(context.businessId, readingId) : null;
+  let record = typeof readingId === "string" ? await readings.find(context.businessId, readingId) : null;
   if (!record) throw new BankError(BANK_ERROR_CODES.READING_NOT_FOUND);
-  if (record.status === "ready") return readingView(record, (await holderOf(context, dependencies, numberOf(record.accountNumberEncrypted)))?.accountId ?? null);
-  if (record.status !== "reading" || running().has(attemptKey(record))) return readingView(record);
+  if (record.status === "confirming" && Date.now() - Date.parse(record.updatedAt) > CONFIRM_STALE_MS) {
+    record = (await readings.update({ ...record, status: "ready", updatedAt: after(record) }, record)) ?? (await readings.find(context.businessId, record.id))!;
+  }
+  if (record.status !== "reading" || running().has(attemptKey(record))) return viewWithMatch(context, dependencies, record);
 
   const ai = dependencies.ai ?? null;
   const now = new Date().toISOString();
@@ -179,7 +213,7 @@ export async function getStatementReading(businessId: BusinessId, readingId: str
     : record.attempts >= READING_ATTEMPTS ? "attempts"
     : !(await (dependencies.readLimiter ?? createStatementReadingRateLimiter()).limit(context.businessId)).success ? "limit"
     : null;
-  const next = stop ? { ...record, status: "failed" as const, failure: stop, updatedAt: now } : { ...record, attempts: record.attempts + 1, startedAt: now, updatedAt: now };
+  const next = stop ? { ...record, status: "failed" as const, failure: stop, updatedAt: after(record) } : { ...record, attempts: record.attempts + 1, startedAt: now, updatedAt: after(record) };
   const saved = await readings.update(next, record);
   // Another request moved it first: show what it holds now.
   if (!saved) return readingView((await readings.find(context.businessId, record.id))!);
@@ -199,6 +233,8 @@ export interface ConfirmedReading {
   accountCreated: boolean;
   statementPeriodId: string;
   imported: number;
+  /** Lines left out because their period is locked, as the CSV import leaves them out. */
+  rejected: Array<{ page: number; line: number; date: string }>;
 }
 
 /** The chosen account, or a new one; it gets the bank's name and number when it has none, and never another account's number. */
@@ -213,7 +249,8 @@ async function accountFor(context: BankContext, dependencies: StatementPdfDepend
     if (found.kind !== "bank") throw new BankError(BANK_ERROR_CODES.ACCOUNT_NOT_BANK);
     if (!found.isActive) throw new MoneyError(MONEY_ERROR_CODES.MONEY_ACCOUNT_INACTIVE);
     const own = (await details.list(context.businessId)).find((entry) => entry.accountId === found.id);
-    if ((holder && holder.accountId !== found.id) || (number && numberOf(own?.accountNumberEncrypted ?? null) && numberOf(own!.accountNumberEncrypted) !== number)) {
+    const ownNumber = numberOf(own?.accountNumberEncrypted ?? null);
+    if ((holder && holder.accountId !== found.id) || (number && ownNumber && !sameAccountNumber(ownNumber, number))) {
       throw new BankError(BANK_ERROR_CODES.ACCOUNT_NUMBER_MISMATCH);
     }
     account = found;
@@ -243,8 +280,7 @@ export async function confirmStatementReading(businessId: BusinessId, readingId:
   const readings = readingsOf(dependencies);
   const record = typeof readingId === "string" ? await readings.find(context.businessId, readingId) : null;
   if (!record) throw new BankError(BANK_ERROR_CODES.READING_NOT_FOUND);
-  const cutOff = record.status === "confirming" && Date.now() - Date.parse(record.updatedAt) > CONFIRM_STALE_MS;
-  if ((record.status !== "ready" && !cutOff) || !record.reading) throw new BankError(BANK_ERROR_CODES.READING_NOT_READY);
+  if (record.status !== "ready" || !record.reading) throw new BankError(BANK_ERROR_CODES.READING_NOT_READY);
   const result = readingResult(record.reading);
   if (!result.ok || ((!result.periodStart || !result.periodEnd) && result.rows.length === 0)) throw new BankError(BANK_ERROR_CODES.READING_DOES_NOT_TIE);
   const years = await context.money.listYears(context.businessId);
@@ -252,7 +288,7 @@ export async function confirmStatementReading(businessId: BusinessId, readingId:
     throw new BankError(BANK_ERROR_CODES.READING_OUTSIDE_OPEN_YEAR);
   }
 
-  const held = await readings.update({ ...record, status: "confirming", updatedAt: new Date().toISOString() }, record);
+  const held = await readings.update({ ...record, status: "confirming", updatedAt: after(record) }, record);
   if (!held) throw new BankError(BANK_ERROR_CODES.READING_NOT_READY);
   try {
     const { account, created } = await accountFor(context, dependencies, actor, picked, held, result.bankName);
@@ -265,12 +301,14 @@ export async function confirmStatementReading(businessId: BusinessId, readingId:
     const period = await context.bank.findStatementPeriod(context.businessId, imported.statementPeriodId);
     if (!period) throw new BankError(BANK_ERROR_CODES.READING_DOES_NOT_TIE);
     if (period.documentId === null) await context.bank.updateStatementPeriod({ ...period, documentId: held.documentId, updatedAt: new Date().toISOString() });
-    const confirmed = await readings.update({ ...held, status: "confirmed", moneyAccountId: account.id, statementPeriodId: period.id, updatedAt: new Date().toISOString() }, held);
+    const confirmed = await readings.update({ ...held, status: "confirmed", moneyAccountId: account.id, statementPeriodId: period.id, updatedAt: after(held) }, held);
     if (!confirmed) throw new BankError(BANK_ERROR_CODES.READING_NOT_READY);
     await appendAudit(context, { type: "statement_reading_confirmed", entityId: confirmed.id, metadata: { imported: imported.imported, statementPeriodId: period.id } });
-    return { reading: readingView(confirmed, account.id), accountId: account.id, accountCreated: created, statementPeriodId: period.id, imported: imported.imported };
+    // The import numbers the lines it was given, in order.
+    const rejected = imported.rejected.map((entry) => result.rows[entry.line - 1]).filter((row) => row !== undefined).map(({ page, line, date }) => ({ page, line, date }));
+    return { reading: readingView(confirmed, account.id), accountId: account.id, accountCreated: created, statementPeriodId: period.id, imported: imported.imported, rejected };
   } catch (error) {
-    await readings.update({ ...held, status: "ready", updatedAt: new Date().toISOString() }, held).catch(() => null);
+    await readings.update({ ...held, status: "ready", updatedAt: after(held) }, held).catch(() => null);
     throw error;
   }
 }
@@ -281,7 +319,7 @@ export async function discardStatementReading(businessId: BusinessId, readingId:
   const readings = readingsOf(dependencies);
   const record = typeof readingId === "string" ? await readings.find(context.businessId, readingId) : null;
   if (!record) throw new BankError(BANK_ERROR_CODES.READING_NOT_FOUND);
-  const saved = ["reading", "ready", "failed"].includes(record.status) ? await readings.update({ ...record, status: "discarded", updatedAt: new Date().toISOString() }, record) : null;
+  const saved = ["reading", "ready", "failed"].includes(record.status) ? await readings.update({ ...record, status: "discarded", updatedAt: after(record) }, record) : null;
   if (!saved) throw new BankError(BANK_ERROR_CODES.READING_NOT_READY);
   await appendAudit(context, { type: "statement_reading_discarded", entityId: saved.id, metadata: {} });
   return readingView(saved);
@@ -309,9 +347,9 @@ export async function correctStatementReading(businessId: BusinessId, readingId:
   const at = new Date().toISOString();
   const entry: ReadingCorrection = { page: given.page as number, line: given.line as number, field, from: line[field], to, by: context.actorId, at };
   line[field] = to;
-  const saved = await readings.update({ ...record, reading, corrections: [...record.corrections, entry], updatedAt: at }, record);
+  const saved = await readings.update({ ...record, reading, corrections: [...record.corrections, entry], updatedAt: after(record) }, record);
   if (!saved) throw new BankError(BANK_ERROR_CODES.READING_NOT_READY);
   // Which line and field only: the values stay in the reading.
   await appendAudit(context, { type: "statement_reading_corrected", entityId: saved.id, metadata: { page: entry.page, line: entry.line, field } });
-  return readingView(saved, (await holderOf(context, dependencies, numberOf(saved.accountNumberEncrypted)))?.accountId ?? null);
+  return viewWithMatch(context, dependencies, saved);
 }

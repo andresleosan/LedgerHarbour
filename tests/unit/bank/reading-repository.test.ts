@@ -64,5 +64,11 @@ describe.each<BankMode>(["memory", "postgres"])("statement readings repository (
     expect(await repository.update({ ...claimed, status: "ready", reading: inventedReading() }, claimed)).toBeNull();
     expect(await repository.find(w.businessId, reading.id)).toEqual(discarded);
     expect(await repository.update({ ...claimed, businessId: "business-of-someone-else" as BusinessId, status: "reading" }, discarded!)).toBeNull();
+    // A writer that read an older version (same status and attempts, earlier updated_at) saves nothing.
+    const later = new Date(Date.parse(discarded!.updatedAt) + 1000).toISOString();
+    const moved = await repository.update({ ...discarded!, failure: "first", updatedAt: later }, discarded!);
+    expect(moved).not.toBeNull();
+    expect(await repository.update({ ...discarded!, failure: "second" }, discarded!)).toBeNull();
+    expect((await repository.findLatestByHash(w.businessId, reading.sha256))?.failure).toBe("first");
   });
 });

@@ -118,12 +118,11 @@ describe("statement preview and import", () => {
     expect((await run(file)).imported).toBe(0);
     expect(await live()).toHaveLength(3);
     // The same file with one more identical line adds only that one.
-    const longer = `${file}\n2026-05-01,Parking,-2.00`;
-    expect((await run(longer)).counts).toMatchObject({ toImport: 1, alreadyImported: 3 });
-    // A line deleted by mistake is no longer "imported": the file shows one more of that day and amount than the books keep.
+    expect((await run(`${file}\n2026-05-01,Parking,-2.00`)).counts).toMatchObject({ toImport: 1, alreadyImported: 3 });
+    // A line deleted by mistake is no longer "imported".
     const [first] = await live();
     await deleteStatementMovement(business.id, first.id, owner, dependencies);
-    expect((await preview(longer)).counts).toMatchObject({ toImport: 1, alreadyImported: 3 });
+    expect((await preview(file)).counts).toMatchObject({ toImport: 1, alreadyImported: 2 });
   });
 
   it("does not import twice a line that a pdf and an overlapping csv word differently (LH-080)", async () => {
@@ -140,6 +139,15 @@ describe("statement preview and import", () => {
     expect(seen.rows.map((row) => row.outcome)).toEqual(["already_imported", "already_imported", "already_imported", "new", "new"]);
     await run(csv);
     expect((await live()).filter((row) => row.origin === "statement")).toHaveLength(5);
+    // The other way round: a PDF of days a CSV already brought in.
+    const later = [{ date: "2026-05-05", description: "CARD PAYMENT TO CORNER CAFE", amountPence: -320 }, { date: "2026-05-06", description: "NEW LINE", amountPence: -100 }];
+    expect((await importStatement(business.id, { accountId: bank.id, rows: later }, owner, dependencies)).counts).toMatchObject({ toImport: 1, alreadyImported: 1 });
+  });
+
+  it("two CSVs that share a day match word for word only, so a different line of the same day and amount is kept", async () => {
+    const { run, preview } = await ledger();
+    await run(statement("2026-10-30,Rent,-500.00", "2026-10-31,NEWSAGENT,-3.50"));
+    expect((await preview(statement("2026-10-31,HARBOUR COFFEE,-3.50", "2026-11-01,Bus,-2.00"))).rows.map((row) => row.outcome)).toEqual(["new", "new"]);
   });
 
   it("matches by amount within five days either side, one existing movement per line, closest date first", async () => {

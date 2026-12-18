@@ -3,7 +3,7 @@ import { parsePounds } from "./money";
 import { checkStatementBalances, type BalanceProblem } from "./statement-balance-check";
 
 /** A problem of the reading as a whole: a balance problem (D9), or a date that is not YYYY-MM-DD. Page 0 is the statement's own summary. */
-export type ReadingProblem = BalanceProblem | { kind: "bad_date"; page: number; line: number };
+export type ReadingProblem = BalanceProblem | { kind: "bad_date"; page: number; line: number } | { kind: "outside_period"; page: number; line: number };
 
 export interface ReadingRow {
   page: number;
@@ -55,12 +55,21 @@ export function readingResult(reading: StatementReading): ReadingResult {
   const summaryReadable = [openingPence, closingPence].every((value) => value === null || Number.isSafeInteger(value));
   const balances = checkStatementBalances({ openingPence: summaryReadable ? openingPence : null, closingPence: summaryReadable ? closingPence : null, pages });
   const problems: ReadingProblem[] = [...(summaryReadable ? [] : [{ kind: "not_pence" as const, page: 0 }]), ...balances.problems];
-  for (const page of pages) page.lines.forEach((line, index) => { if (!validDate(line.date)) problems.push({ kind: "bad_date", page: page.page, line: index + 1 }); });
+  // Dates the statement prints for itself; read the wrong way round, they count as unread and the lines give the dates.
+  const start = validDate(reading.periodStart.trim()) ? reading.periodStart.trim() : null;
+  const end = validDate(reading.periodEnd.trim()) ? reading.periodEnd.trim() : null;
+  const period = start && end && start <= end ? { start, end } : null;
+  for (const page of pages) {
+    page.lines.forEach((line, index) => {
+      if (!validDate(line.date)) problems.push({ kind: "bad_date", page: page.page, line: index + 1 });
+      else if (period && (line.date < period.start || line.date > period.end)) problems.push({ kind: "outside_period", page: page.page, line: index + 1 });
+    });
+  }
   return {
     bankName: reading.bankName.trim(),
     accountNumber: reading.accountNumber.replace(/\s+/g, ""),
-    periodStart: validDate(reading.periodStart.trim()) ? reading.periodStart.trim() : null,
-    periodEnd: validDate(reading.periodEnd.trim()) ? reading.periodEnd.trim() : null,
+    periodStart: period?.start ?? null,
+    periodEnd: period?.end ?? null,
     openingPence: summaryReadable ? openingPence : null,
     closingPence: summaryReadable ? closingPence : null,
     rows: pages.flatMap((page) => page.lines.map((line, index) => ({ page: page.page, line: index + 1, date: line.date, description: line.description, amountPence: line.amountPence }))),

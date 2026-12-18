@@ -39,6 +39,7 @@ describe("counting the pages of a statement pdf", () => {
   it("looks inside compressed object streams", () => {
     expect(countPdfPages(withObjectStream(deflateSync(pageObjects)))).toBe(2);
     expect(countPdfPages(withObjectStream(deflateSync(pageObjects), "/Type /ObjStm /N 3 /First 18 /Filter [ /FlateDecode ]"))).toBe(2);
+    expect(countPdfPages(withObjectStream(pageObjects, "/Type /ObjStm /N 3 /First 18"))).toBe(2);
   });
 
   it("gives no count when it cannot look everywhere, so the file is refused", () => {

@@ -41,4 +41,15 @@ describe("a statement reading in pence (LH-080)", () => {
   it("cannot pass a file with no pages, such as one that is not a statement or holds two accounts", () => {
     expect(readingResult({ ...inventedReading(), pages: [] })).toMatchObject({ ok: false, problems: [{ kind: "no_pages" }], rows: [] });
   });
+
+  it("flags a line dated outside the statement's own dates, and treats dates read the wrong way round as unread", () => {
+    const outside = inventedReading();
+    outside.pages[0].lines[0].date = "2026-10-31";
+    expect(readingResult(outside)).toMatchObject({ ok: false, problems: [{ kind: "outside_period", page: 1, line: 1 }] });
+    const swapped = inventedReading();
+    swapped.periodStart = "2026-11-30";
+    swapped.periodEnd = "2026-11-01";
+    expect(readingResult(swapped)).toMatchObject({ periodStart: null, periodEnd: null, ok: true });
+  });
 });
+
