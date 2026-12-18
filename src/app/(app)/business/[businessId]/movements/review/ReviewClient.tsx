@@ -94,6 +94,7 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
     if (code === "PERIOD_LOCKED" || code === "FINANCIAL_YEAR_CLOSED") return copy.errors.locked;
     if (code === "SPLIT_MISMATCH") return copy.errors.loanSplit;
     if (code === "TRANSFER_NO_MATCH") return copy.errors.transferNoMatch;
+    if (code === "TRANSFER_UNDO_COVERED") return copy.errors.transferUndoCovered;
     return copy.errors.generic;
   };
 

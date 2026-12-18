@@ -120,8 +120,6 @@ async function notifySource(resolved: Resolved, sources: readonly OpenItemSource
 async function loadMovement(resolved: Resolved, businessId: BusinessId, movementId: string): Promise<Movement> {
   const movement = typeof movementId === "string" ? await resolved.money.findMovement(movementId, businessId) : null;
   if (!movement || movement.deletedAt !== null) throw new AllocationError(ALLOCATION_ERROR_CODES.MOVEMENT_NOT_FOUND);
-  // The ledger posts a transfer from its two legs alone, so an item paid by one of them would never reach the books.
-  if (movement.transferGroupId !== null) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
   return movement;
 }
 
@@ -132,6 +130,9 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
       const sources = await resolved.sources();
       if (!Array.isArray(parts) || parts.length === 0) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
       const movement = await loadMovement(resolved, businessId, movementId);
+      // The ledger posts a transfer from its two legs alone, so an item paid by one of them would never reach the books.
+      // Removing a part that is already there stays possible.
+      if (movement.transferGroupId !== null && parts.some((part) => part?.amountPence !== 0)) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
       const pence = parsePounds(movement.amount);
       const sign = pence < 0 ? -1 : 1;
       await assertPeriodOpen(resolved.ledger, businessId, movement.movementDate);

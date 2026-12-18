@@ -80,7 +80,8 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
 
     if (text !== normalise(STATEMENT_DEFAULT_NARRATIVE)) {
       const earlier = (await movementsInRange(data, businessId, { from: "0000-01-01", to: "9999-12-31" }))
-        .filter((other) => other.id !== movement.id && other.headingId !== null && normalise(other.narrative) === text)
+        // A side of a transfer teaches nothing: its category only labels the transfer, it is not where the money went.
+        .filter((other) => other.id !== movement.id && other.headingId !== null && other.transferGroupId === null && normalise(other.narrative) === text)
         .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
       const target = earlier?.headingId ? await usable(earlier.headingId) : null;
       if (target && target.id !== ruleHeading) found.push({ type: "category", reason: `The last line called "${movement.narrative}" was coded as ${target.displayName}`, confidence: 0.6, headingId: target.id });

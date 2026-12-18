@@ -42,8 +42,10 @@ export const BANK_ERROR_CODES = {
   AI_OFF: "AI_OFF",
   AI_UNAVAILABLE: "AI_UNAVAILABLE",
   AI_LIMIT: "AI_LIMIT",
-  /** The other account has its statement for that date, and no line there waits with the opposite amount. */
+  /** The other account has a movement of the opposite amount near that day, or its statement for the day, and no line there waits with it on the day. */
   TRANSFER_NO_MATCH: "TRANSFER_NO_MATCH",
+  /** Undoing would delete a movement that the other account's imported statement now stands on. */
+  TRANSFER_UNDO_COVERED: "TRANSFER_UNDO_COVERED",
 } as const;
 export type BankErrorCode = (typeof BANK_ERROR_CODES)[keyof typeof BANK_ERROR_CODES];
 

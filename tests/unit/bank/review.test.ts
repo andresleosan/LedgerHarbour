@@ -3,12 +3,13 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase } from "../../../src/db/test-database";
 import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
 import type { LineProposal, LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
-import { deleteTransfer, updateTransfer } from "../../../src/modules/accounting/money-service";
+import { updateTransfer } from "../../../src/modules/accounting/money-service";
 import { codeStatementMovement, importStatement } from "../../../src/modules/accounting/statement-import-service";
 import { createLoan } from "../../../src/modules/bank/loans";
 import { setMovementKind } from "../../../src/modules/bank/owner-money";
-import { acceptedRuleText, applyReviewChoice, changeReviewRuleText, proposeForLine, reviewQueue, undoRuleCoding, type ReviewDependencies } from "../../../src/modules/bank/review";
+import { acceptedRuleText, applyReviewChoice, changeReviewRuleText, proposeForLine, reviewQueue, undoRuleCoding, undoTransfer, type ReviewDependencies } from "../../../src/modules/bank/review";
 import { createCodingRule, listCodingRules } from "../../../src/modules/bank/rules";
+import { suggestForMovement } from "../../../src/modules/bank/suggestions";
 import { overrideEventHandlers } from "../../../src/modules/registry/contract";
 import { InMemoryRateLimiter } from "../../../src/modules/security/rate-limit";
 import { createBankWorld, fakeSource, importLine, type BankMode, type BankWorld } from "../../helpers/bank/world";
@@ -215,29 +216,59 @@ describe.each<BankMode>(["memory", "postgres"])("statement review: «Por revisar
     const next = await importLine(w, "2026-04-03", "MORE TO TILL", "-20.00");
     expect((await proposeForLine(w.businessId, next.id, "till", "en", w.identity, deps(w, { ai: pick }))).choice).toEqual({ kind: "transfer", accountId: w.cashId, headingId: w.chargesId });
 
-    await deleteTransfer(w.businessId, group, w.identity, w.dependencies);
+    // A transfer's category teaches no answer for the next line with the same text.
+    expect((await suggestForMovement(w.businessId, next.id, w.dependencies)).filter((suggestion) => suggestion.type === "category")).toEqual([]);
+
+    await undoTransfer(w.businessId, group, w.identity, w.dependencies);
     const back = (await w.dependencies.money!.findMovement(line.id, w.businessId))!;
     expect([back.deletedAt, back.headingId, back.transferGroupId]).toEqual([null, null, null]);
     expect((await w.dependencies.money!.listMovements(w.businessId, w.yearId)).filter((movement) => movement.moneyAccountId === w.cashId)).toHaveLength(0);
     expect((await reviewQueue(w.businessId, 25, w.identity, deps(w))).lines.map((question) => question.movementId)).toContain(line.id);
   });
 
-  it("links the other account's waiting line instead of adding one, and invents nothing in an account whose statement covers the day", async () => {
+  it("links the other account's waiting line of the same day instead of adding one, and invents nothing in an account whose statement covers the day", async () => {
     const w = await world();
     const out = await importLine(w, "2026-04-02", "TO TILL", "-50.00");
-    const into = await importLine(w, "2026-04-04", "FROM BANK", "50.00", w.cashId);
+    const into = await importLine(w, "2026-04-02", "FROM BANK", "50.00", w.cashId);
     const result = await applyReviewChoice(w.businessId, out.id, { choice: { kind: "transfer", accountId: w.cashId, headingId: w.chargesId } }, w.identity, deps(w));
     const legs = (await w.dependencies.money!.listMovements(w.businessId, w.yearId)).filter((movement) => movement.transferGroupId === result.transferGroupId);
     expect(legs.map((leg) => leg.id).sort()).toEqual([out.id, into.id].sort());
 
-    // The till's statement covers 2026-04-04 and no line there waits with 60.00: the app adds nothing to it.
-    const other = await importLine(w, "2026-04-04", "TO TILL AGAIN", "-60.00");
+    // The till's statement covers 2026-04-02 and no line there waits with 60.00: the app adds nothing to it.
+    const other = await importLine(w, "2026-04-02", "TO TILL AGAIN", "-60.00");
     await expect(applyReviewChoice(w.businessId, other.id, { choice: { kind: "transfer", accountId: w.cashId, headingId: w.chargesId } }, w.identity, deps(w))).rejects.toMatchObject({ code: "TRANSFER_NO_MATCH" });
     await expect(applyReviewChoice(w.businessId, other.id, { choice: { kind: "transfer", accountId: w.bankId, headingId: w.chargesId } }, w.identity, deps(w))).rejects.toMatchObject({ code: "INVALID_CHOICE" });
 
     // Undoing a transfer of two bank lines sends both back to wait.
-    await deleteTransfer(w.businessId, result.transferGroupId!, w.identity, w.dependencies);
+    await undoTransfer(w.businessId, result.transferGroupId!, w.identity, w.dependencies);
     const waiting = (await reviewQueue(w.businessId, 25, w.identity, deps(w))).lines.map((question) => question.movementId);
     expect(waiting).toEqual(expect.arrayContaining([out.id, into.id]));
+  });
+
+  it("refuses, and adds nothing, when the other account has a movement of the opposite amount near the day but not on it", async () => {
+    const w = await world();
+    const out = await importLine(w, "2026-04-02", "TO TILL", "-50.00");
+    await importLine(w, "2026-04-04", "FROM BANK", "50.00", w.cashId);
+    await expect(applyReviewChoice(w.businessId, out.id, { choice: { kind: "transfer", accountId: w.cashId, headingId: w.chargesId } }, w.identity, deps(w))).rejects.toMatchObject({ code: "TRANSFER_NO_MATCH" });
+    expect((await w.dependencies.money!.listMovements(w.businessId, w.yearId, w.cashId)).filter((movement) => movement.origin === "manual")).toEqual([]);
+    expect((await w.dependencies.money!.findMovement(out.id, w.businessId))!.transferGroupId).toBeNull();
+  });
+
+  it("will not undo a transfer once the other account's statement for the day stands on the movement the app added", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-04-02", "CASH TO TILL", "-50.00");
+    const { transferGroupId } = await applyReviewChoice(w.businessId, line.id, { choice: { kind: "transfer", accountId: w.cashId, headingId: w.chargesId } }, w.identity, deps(w));
+    const imported = await importStatement(w.businessId, { accountId: w.cashId, csv: csv(["2026-04-02", "CASH FROM BANK", "50.00"]) }, w.identity, w.dependencies);
+    expect([imported.imported, imported.counts.alreadyRecorded]).toEqual([0, 1]);
+    await expect(undoTransfer(w.businessId, transferGroupId!, w.identity, w.dependencies)).rejects.toMatchObject({ code: "TRANSFER_UNDO_COVERED" });
+    expect((await w.dependencies.money!.findMovement(line.id, w.businessId))!.transferGroupId).toBe(transferGroupId);
+  });
+
+  it("links a waiting line only once, even when two requests reach the database together", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-04-02", "CASH TO TILL", "-50.00");
+    const link = { headingId: w.chargesId, transferGroupId: crypto.randomUUID(), updatedAt: new Date().toISOString() };
+    const [first, second] = await Promise.all([w.dependencies.money!.linkWaitingStatementLine(line.id, w.businessId, link), w.dependencies.money!.linkWaitingStatementLine(line.id, w.businessId, { ...link, transferGroupId: crypto.randomUUID() })]);
+    expect([first, second].filter((linked) => linked !== null)).toHaveLength(1);
   });
 });

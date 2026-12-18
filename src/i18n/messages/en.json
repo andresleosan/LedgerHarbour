@@ -681,6 +681,7 @@
       "MONEY_ACCOUNT_INACTIVE": "This account is inactive. Choose another.",
       "MOVEMENT_NOT_FOUND": "This movement is no longer available. Reload the page.",
       "MOVEMENT_ORIGIN_NOT_EDITABLE": "This movement is managed elsewhere and cannot be changed here.",
+      "TRANSFER_UNDO_COVERED": "This transfer cannot be undone: the other account's statement for that day is already imported and counts the movement the app added as its own line.",
       "MONEY_REPOSITORY_CONFLICT": "This changed elsewhere. Reload the page and try again.",
       "INSUFFICIENT_CAPABILITY": "You do not have permission to change movements.",
       "INACTIVE_BUSINESS": "This business is inactive."
@@ -1197,7 +1198,7 @@
     "transferFrom": "Transfer from another of your accounts",
     "chooseAccount": "Choose an account",
     "transferCategory": "Category of the transfer",
-    "transferCategoryHint": "Both sides take it. If that account has no line waiting with this amount, the app adds it there.",
+    "transferCategoryHint": "Both sides take it. If that account has no line of this amount that day, the app adds it there.",
     "saveTransfer": "Save as a transfer",
     "transferLinked": "Filed as a transfer with {account}.",
     "undoTransfer": "Undo the transfer",
@@ -1213,7 +1214,8 @@
       "locked": "That line is in a closed period and can no longer be changed.",
       "loanSplit": "The interest does not fit what is still owed on the loan. Check the interest amount.",
       "generic": "That could not be saved. Try again.",
-      "transferNoMatch": "That account already has its statement for this date and no line there is waiting with this amount. Give that line a category first, or choose another account.",
+      "transferNoMatch": "That account already has a movement of this amount near this date, or its statement for the day, and no line of the same day is waiting there. Give each line a category by hand, or choose another account.",
+      "transferUndoCovered": "This transfer cannot be undone: the other account's statement for that day is already imported and counts the movement the app added as its own line.",
       "transferCategory": "Choose the category both sides of the transfer take."
     }
   }

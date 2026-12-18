@@ -2,7 +2,7 @@ import type { OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
 import type { Movement } from "../accounting/money-repository";
 import { formatPence } from "../accounting/money";
-import { linkStatementTransfer, suggestTransferHeading } from "../accounting/money-service";
+import { deleteTransfer, linkStatementTransfer, suggestTransferHeading, type Transfer } from "../accounting/money-service";
 import { STATEMENT_DEFAULT_NARRATIVE, codeStatementMovement, normaliseDescription } from "../accounting/statement-import-service";
 import { StatementAiUnavailableError, type LineOption, type StatementAi } from "../ai/statement-ai-contract";
 import { statementQuestions, type StatementQuestion } from "../experience/questions";
@@ -139,20 +139,43 @@ async function targetsFor(context: BankContext, line: Movement, actor: Onboardin
 
 /**
  * The other leg of a transfer, when the other account already has it: a waiting statement line there with the
- * opposite amount, in the same year, at most 5 days apart (as an import matches lines). Closest date first, then oldest.
- * Null when there is none and the other account has no statement for that date, so a new movement can stand for it.
+ * opposite amount on the same day (the ledger posts a transfer on one date), the oldest first. Null when that account
+ * has no movement of the opposite amount within 5 days, in any year, and no statement for the day, so a new movement
+ * can stand for it. Anything in between is refused rather than guessed: the owner files those lines by hand.
  */
 async function transferCounterpart(context: BankContext, line: Movement, accountId: string): Promise<Movement | null> {
   const pence = penceOf(line);
   const day = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
   const shift = (days: number) => new Date((day(line.movementDate) + days) * 86_400_000).toISOString().slice(0, 10);
-  const candidates = (await linesToCode(context, context.businessId, { from: shift(-TRANSFER_MATCH_DAYS), to: shift(TRANSFER_MATCH_DAYS) }))
-    .filter((candidate) => candidate.moneyAccountId === accountId && candidate.financialYearId === line.financialYearId && penceOf(candidate) === -pence && candidate.transferGroupId === null)
-    .sort((left, right) => Math.abs(day(left.movementDate) - day(line.movementDate)) - Math.abs(day(right.movementDate) - day(line.movementDate)) || left.createdAt.localeCompare(right.createdAt));
-  if (candidates[0]) return candidates[0];
+  const opposite = (await movementsInRange(context, context.businessId, { from: shift(-TRANSFER_MATCH_DAYS), to: shift(TRANSFER_MATCH_DAYS) }, accountId))
+    .filter((movement) => penceOf(movement) === -pence);
+  const waiting = new Set((await linesToCode(context, context.businessId, { from: line.movementDate, to: line.movementDate })).map((movement) => movement.id));
+  const sameDay = opposite
+    .filter((movement) => waiting.has(movement.id) && movement.transferGroupId === null && movement.movementDate === line.movementDate && movement.financialYearId === line.financialYearId)
+    .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  if (sameDay[0]) return sameDay[0];
+  if (opposite.length > 0) throw new BankError(BANK_ERROR_CODES.TRANSFER_NO_MATCH);
   const covered = (await context.bank.listStatementPeriods(context.businessId, accountId)).some((period) => period.periodStart <= line.movementDate && line.movementDate <= period.periodEnd);
   if (covered) throw new BankError(BANK_ERROR_CODES.TRANSFER_NO_MATCH);
   return null;
+}
+
+/**
+ * Undoes a transfer (the transfers route), refusing when it would lose a bank line: once the other account's statement
+ * covers the day of a movement the app added, its import took that movement for the bank's own line and stored nothing.
+ */
+export async function undoTransfer(businessId: BusinessId, transferGroupId: string, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<Transfer> {
+  const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
+  const legs = typeof transferGroupId === "string" && transferGroupId
+    ? (await movementsInRange(context, context.businessId, WHOLE_HISTORY)).filter((movement) => movement.transferGroupId === transferGroupId)
+    : [];
+  if (legs.some((leg) => leg.origin === "statement")) {
+    for (const leg of legs.filter((candidate) => candidate.origin === "manual")) {
+      const periods = await context.bank.listStatementPeriods(context.businessId, leg.moneyAccountId);
+      if (periods.some((period) => period.periodStart <= leg.movementDate && leg.movementDate <= period.periodEnd)) throw new BankError(BANK_ERROR_CODES.TRANSFER_UNDO_COVERED);
+    }
+  }
+  return deleteTransfer(businessId, transferGroupId, actor, dependencies);
 }
 
 /** AUT-4: the AI proposes where a line goes from what the owner says it is. Nothing is applied here. */

@@ -681,6 +681,7 @@
       "MONEY_ACCOUNT_INACTIVE": "Esta cuenta está inactiva. Elige otra.",
       "MOVEMENT_NOT_FOUND": "Este movimiento ya no está disponible. Recarga la página.",
       "MOVEMENT_ORIGIN_NOT_EDITABLE": "Este movimiento se gestiona en otro sitio y no se puede cambiar aquí.",
+      "TRANSFER_UNDO_COVERED": "Este traspaso no se puede deshacer: el extracto de la otra cuenta para ese día ya está importado y cuenta como suya la línea que añadió la app.",
       "MONEY_REPOSITORY_CONFLICT": "Esto cambió en otro sitio. Recarga la página e inténtalo de nuevo.",
       "INSUFFICIENT_CAPABILITY": "No tienes permiso para cambiar movimientos.",
       "INACTIVE_BUSINESS": "Este negocio está inactivo."
@@ -1197,7 +1198,7 @@
     "transferFrom": "Traspaso desde otra cuenta tuya",
     "chooseAccount": "Elige una cuenta",
     "transferCategory": "Categoría del traspaso",
-    "transferCategoryHint": "La llevan los dos lados. Si esa cuenta no tiene una línea que espere con este importe, la app la añade allí.",
+    "transferCategoryHint": "La llevan los dos lados. Si esa cuenta no tiene una línea de este importe ese día, la app la añade allí.",
     "saveTransfer": "Guardar como traspaso",
     "transferLinked": "Colocada como traspaso con {account}.",
     "undoTransfer": "Deshacer el traspaso",
@@ -1213,7 +1214,8 @@
       "locked": "Esa línea está en un periodo cerrado y ya no se puede cambiar.",
       "loanSplit": "Los intereses no cuadran con lo que queda por pagar del préstamo. Revisa el importe de los intereses.",
       "generic": "No se pudo guardar. Inténtalo de nuevo.",
-      "transferNoMatch": "Esa cuenta ya tiene su extracto de esa fecha y ninguna línea suya espera con este importe. Ponle primero una categoría a esa línea o elige otra cuenta.",
+      "transferNoMatch": "Esa cuenta ya tiene un movimiento de este importe cerca de esta fecha, o su extracto de ese día, y no espera allí ninguna línea del mismo día. Ponle a cada línea su categoría a mano o elige otra cuenta.",
+      "transferUndoCovered": "Este traspaso no se puede deshacer: el extracto de la otra cuenta para ese día ya está importado y cuenta como suya la línea que añadió la app.",
       "transferCategory": "Elige la categoría que llevan los dos lados del traspaso."
     }
   }

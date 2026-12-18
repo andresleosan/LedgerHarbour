@@ -2,8 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getCurrentIdentity } from "../../../../../../modules/auth/session";
-import { deleteTransfer, updateTransfer } from "../../../../../../modules/accounting/money-service";
+import { updateTransfer } from "../../../../../../modules/accounting/money-service";
 import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson } from "../../../../../../modules/accounting/money-route-support";
+import { undoTransfer } from "../../../../../../modules/bank/review";
+import { bankDependencies, bankErrorResponse } from "../../../../../../modules/bank/route-support";
 import type { BusinessId } from "../../../../../../modules/tenancy/types";
 import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read-only-guard";
 
@@ -32,11 +34,12 @@ export async function PATCH(request: Request, context: RouteContext) {
   } catch (error) { return moneyErrorResponse(error); }
 }
 
+/** Deletes a manual transfer; a transfer with a bank statement line is undone instead, and that line waits again (LH-081). */
 export async function DELETE(_request: Request, context: RouteContext) {
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   try {
     const { businessId, transferGroupId } = await context.params;
-    return NextResponse.json(await deleteTransfer(businessId as BusinessId, transferGroupId, actor, moneyDependencies()));
-  } catch (error) { return moneyErrorResponse(error); }
+    return NextResponse.json(await undoTransfer(businessId as BusinessId, transferGroupId, actor, bankDependencies()));
+  } catch (error) { return bankErrorResponse(error); }
 }
