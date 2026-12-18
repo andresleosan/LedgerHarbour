@@ -665,7 +665,8 @@ export async function linkStatementTransfer(businessId: BusinessId, input: State
     let other: Movement;
     if (input.counterpartId !== null) {
       const counterpart = await waitingStatementLine(context, input.counterpartId);
-      if (counterpart.moneyAccountId !== input.accountId || parsePounds(counterpart.amount) !== -pence || counterpart.financialYearId !== line.financialYearId) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
+      // Same day only: the ledger posts a transfer as one entry on one date.
+      if (counterpart.moneyAccountId !== input.accountId || parsePounds(counterpart.amount) !== -pence || counterpart.movementDate !== line.movementDate || counterpart.financialYearId !== line.financialYearId) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
       other = await linkStatementLeg(context, counterpart, input.headingId, transferGroupId);
     } else {
       [other] = await createMovementsInTransaction(context, [{ accountId: input.accountId, date: line.movementDate, narrative: line.narrative, headingId: input.headingId, amount: formatPence(-pence), origin: "manual", transferGroupId }]);
@@ -687,7 +688,9 @@ async function waitingStatementLine(context: MovementWriteContext, movementId: u
 /** Checks the heading, the account and the dates as any new row, then keeps the bank's own amount, date and text. */
 async function linkStatementLeg(context: MovementWriteContext, leg: Movement, headingId: string, transferGroupId: string): Promise<Movement> {
   await resolveRow(context, { accountId: leg.moneyAccountId, date: leg.movementDate, narrative: leg.narrative, headingId, amount: leg.amount, origin: "statement", sourceRef: leg.sourceRef, transferGroupId });
-  const saved = await context.money.updateMovement({ ...leg, headingId, transferGroupId, codedByRuleId: null, updatedAt: new Date().toISOString() }, context.businessId);
+  // Only while it still waits: a second request for the same line fails here and its whole transaction is undone.
+  const saved = await context.money.linkWaitingStatementLine(leg.id, context.businessId, { headingId, transferGroupId, updatedAt: new Date().toISOString() });
+  if (!saved) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
   await appendAudit(context, movementAudit("movement_updated", saved));
   return saved;
 }

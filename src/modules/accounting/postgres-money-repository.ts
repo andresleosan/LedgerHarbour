@@ -181,6 +181,16 @@ export function createPostgresMoneyRepository(database: Database): MoneyReposito
       .where(and(eq(movements.id, movement.id), eq(movements.businessId, businessId), eq(movements.businessId, movement.businessId)))
       .returning(), MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND)), database),
 
+    // The conditions sit in the UPDATE itself: a second request waits for the first to commit, then finds no waiting row.
+    linkWaitingStatementLine: guarded(async (db, movementId: string, businessId: BusinessId, link: { headingId: string; transferGroupId: string; updatedAt: string }) => {
+      const [row] = await db.update(movements)
+        .set({ headingId: link.headingId, transferGroupId: link.transferGroupId, codedByRuleId: null, updatedAt: new Date(link.updatedAt) })
+        .where(and(eq(movements.id, movementId), eq(movements.businessId, businessId), eq(movements.origin, "statement"), eq(movements.kind, "ordinary"),
+          isNull(movements.headingId), isNull(movements.transferGroupId), isNull(movements.deletedAt)))
+        .returning();
+      return row ? mapMovement(row) : null;
+    }, database),
+
     findMovement: guarded(async (db, id: string, businessId: BusinessId) => {
       const [row] = await db.select().from(movements).where(and(eq(movements.id, id), eq(movements.businessId, businessId))).limit(1);
       return row ? mapMovement(row) : null;

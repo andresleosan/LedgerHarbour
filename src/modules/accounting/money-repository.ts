@@ -139,6 +139,11 @@ export interface MoneyRepository {
   listOpenings(businessId: BusinessId, yearId: string): Promise<Map<string, string>>;
   createMovement(movement: Movement): Promise<Movement>;
   updateMovement(movement: Movement, businessId: BusinessId): Promise<Movement>;
+  /**
+   * LH-081: makes a statement line one leg of a transfer only if it still waits at the moment of the write (no heading,
+   * no kind, no transfer, not deleted), so two requests can never both take it. Null when it no longer waits.
+   */
+  linkWaitingStatementLine(movementId: string, businessId: BusinessId, link: { headingId: string; transferGroupId: string; updatedAt: string }): Promise<Movement | null>;
   /** Live or soft-deleted. */
   findMovement(id: string, businessId: BusinessId): Promise<Movement | null>;
   /** Live movements by date, then creation order. */
@@ -287,6 +292,15 @@ class MemoryMoneyRepository implements InMemoryMoneyRepository {
     this.assertMovementReferences(movement);
     this.movements.set(movement.id, { ...movement });
     return { ...movement };
+  }
+
+  async linkWaitingStatementLine(movementId: string, businessId: BusinessId, link: { headingId: string; transferGroupId: string; updatedAt: string }): Promise<Movement | null> {
+    const current = this.movements.get(movementId);
+    if (!current || current.businessId !== businessId || current.origin !== "statement" || current.deletedAt !== null || current.headingId !== null || current.transferGroupId !== null || (current.kind ?? "ordinary") !== "ordinary") return null;
+    const linked: Movement = { ...current, headingId: link.headingId, transferGroupId: link.transferGroupId, codedByRuleId: null, updatedAt: link.updatedAt };
+    this.assertMovementReferences(linked);
+    this.movements.set(movementId, linked);
+    return { ...linked };
   }
 
   async findMovement(id: string, businessId: BusinessId): Promise<Movement | null> {
