@@ -135,7 +135,11 @@ async function allocationContacts(deps: LedgerDeps, allocations: readonly Alloca
 export async function reconcileMovement(deps: LedgerDeps, businessId: BusinessId, movementId: string, chart?: ChartView): Promise<PostCount> {
   const movement = await deps.money.findMovement(movementId, businessId);
   if (!movement) return none();
-  if (movement.transferGroupId !== null) return reconcileTransfer(deps, businessId, movement.transferGroupId, movement.financialYearId);
+  if (movement.transferGroupId !== null) {
+    // A statement line that became one leg of a transfer (LH-081) had its own entry against suspense: the transfer replaces it.
+    await voidSource(deps, businessId, "movement", movement.id);
+    return reconcileTransfer(deps, businessId, movement.transferGroupId, movement.financialYearId);
+  }
   if (movement.deletedAt !== null) {
     await voidSource(deps, businessId, "movement", movement.id);
     return none();
@@ -208,6 +212,9 @@ export async function handleLedgerEvent(deps: LedgerDeps, event: DomainEvent): P
       return;
     case "statement_imported":
       await reconcileAccount(deps, event.businessId, event.accountId);
+      return;
+    case "transfer_unlinked":
+      await reconcileTransfer(deps, event.businessId, event.transferGroupId, event.financialYearId);
       return;
   }
 }

@@ -7,7 +7,9 @@ export type DomainEvent =
   | { kind: "invoice_approved" | "invoice_payment_changed" | "invoice_voided"; businessId: BusinessId; invoiceId: string }
   | { kind: "movement_saved" | "movement_deleted"; businessId: BusinessId; movementId: string }
   | { kind: "movement_allocated"; businessId: BusinessId; movementId: string }
-  | { kind: "statement_imported"; businessId: BusinessId; accountId: string; statementPeriodId: string };
+  | { kind: "statement_imported"; businessId: BusinessId; accountId: string; statementPeriodId: string }
+  // LH-081: a transfer was undone and none of its legs may still carry its group, so the ledger is told the group itself.
+  | { kind: "transfer_unlinked"; businessId: BusinessId; transferGroupId: string; financialYearId: string };
 
 export type EventHandler = (event: DomainEvent, actorId: UserId) => Promise<void>;
 
@@ -160,5 +162,7 @@ function entityOf(event: DomainEvent): string {
       return event.movementId;
     case "statement_imported":
       return event.statementPeriodId || event.accountId;
+    case "transfer_unlinked":
+      return event.transferGroupId;
   }
 }
