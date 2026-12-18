@@ -1,6 +1,6 @@
 # LH-081 · Diseño corto: «Por revisar»
 
-Estado: propuesta para que Luis la apruebe junto con la de [LH-080](../LH-080/diseno.md) (18-dic-2026). Todavía no hay nada construido.
+Estado: aprobado por Luis el 18-dic-2026 junto con el de [LH-080](../LH-080/diseno.md), con las decisiones por defecto. Se construye con la IA falsa.
 
 Si Luis dice «sí», se construye y se prueba con la IA falsa. En producción la IA sigue apagada hasta que él encienda la real con su propio «sí».
 
@@ -36,8 +36,8 @@ Los ejemplos son inventados.
   - la devolución de uno de los préstamos dados de alta.
 
   El servidor vuelve a comprobar la elección y la aplica siempre después del toque:
-  - La categoría y el pago de una factura ya se aplican hoy a una línea importada.
-  - El traspaso y el dinero del dueño hoy solo se crean como movimientos nuevos (`createTransfer`). Aplicarlos a una línea que ya está importada es una pieza nueva y pequeña.
+  - La categoría, el pago de una factura, el dinero del dueño (`setMovementKind`) y la devolución de un préstamo (`recordLoanRepayment`) ya se aplican hoy a una línea importada.
+  - El traspaso hoy solo se crea como dos movimientos nuevos (`createTransfer`). Aplicarlo a una línea ya importada no es una pieza pequeña (corregido al construir, ver [plan.md](plan.md)) y queda fuera de este lote.
 - **El texto de la regla lo propone la IA a partir del concepto.** El servidor comprueba dos cosas, para que algo como «TPV» no coloque líneas que no tienen nada que ver:
   - que el texto aparece tal cual en el concepto de esa línea;
   - que tiene al menos 5 letras o números.

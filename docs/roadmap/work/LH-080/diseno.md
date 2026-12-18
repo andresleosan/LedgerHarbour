@@ -1,6 +1,6 @@
 # LH-080 · Diseño corto: subir el extracto en PDF
 
-Estado: propuesta para que Luis la apruebe (18-dic-2026). Todavía no hay nada construido.
+Estado: aprobado por Luis el 18-dic-2026, con las decisiones por defecto. Se construye con el lector falso.
 
 Si Luis dice «sí», se construye y se prueba con el lector falso. Nada cambia en producción: publicar, migrar y encender la IA real piden cada uno su propio «sí» (al final).
 
