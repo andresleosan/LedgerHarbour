@@ -1,7 +1,7 @@
 {
   "id": "LH-081",
   "titulo": "Por revisar: el dueño dice qué es un pago y la IA propone dónde va",
-  "estado": "pendiente",
+  "estado": "parcial",
   "responsable": "operador",
   "criterio": [
     "Los movimientos que la app no reconoce aparecen en «Por revisar», con su número a la vista.",
@@ -16,14 +16,15 @@
     "LH-080"
   ],
   "recursos": [],
-  "hecho": "",
-  "falta": "Todo: el diseño, la regla que aprende y la pantalla.",
-  "bloqueo": "Luis aprueba el diseño de «Por revisar», junto con el de LH-080. El proveedor de IA ya está autorizado (17-dic).",
-  "siguiente": "Proponer el diseño junto con el de LH-080. La bandeja ya pregunta para qué fue un pago, con hasta 4 respuestas, y existen reglas «la descripción contiene», sin pantalla para crearlas.",
+  "hecho": "Diseño corto escrito en docs/roadmap/work/LH-081/diseno.md (18-dic), con cuatro decisiones y su opción por defecto.",
+  "falta": "Construir: la pestaña «Por revisar», la propuesta de la IA con su lista cerrada, la regla que se guarda al confirmar y «Deshacer». Para la IA real, lo mismo que LH-080.",
+  "bloqueo": "Luis aprueba docs/roadmap/work/LH-081/diseno.md junto con el de LH-080: un «sí» vale para los dos.",
+  "siguiente": "Con el diseño aprobado: construir sobre las preguntas de un toque (experience/questions.ts) y las reglas que ya existen, con la IA falsa.",
   "evidencia": [
     "2026-12-17 · Pedido del operador en la sesión, en tres puntos: poder añadir una cuenta y subir extractos sin el libro del contador; que al subir un extracto se rellenen solos los datos del banco y se ordenen sus movimientos; y que lo que no se sabe qué es vaya a una parte de revisar, donde el usuario dice qué es y una IA lo coloca en su sitio.",
     "2026-12-17 · Respuesta del operador: la IA propone y él confirma («Propone y confirmo»).",
-    "2026-12-17 · Luis autoriza (D8) Claude Opus 5.5 en Vertex AI de Google, gestionado por Google, en el punto «eu» (multirregión UE), con el coste propuesto: respondió «si» a esa pregunta en el cierre de LH-079. El diseño de la lectura de extractos y de «Por revisar» sigue pendiente de su aprobación."
+    "2026-12-17 · Luis autoriza (D8) Claude Opus 5.5 en Vertex AI de Google, gestionado por Google, en el punto «eu» (multirregión UE), con el coste propuesto: respondió «si» a esa pregunta en el cierre de LH-079. El diseño de la lectura de extractos y de «Por revisar» sigue pendiente de su aprobación.",
+    "2026-12-18 · Diseño corto escrito. Comprobado en el código: las reglas (coding_rules) recuerdan dirección, contacto, categoría e IVA, pero no traspasos ni dinero del dueño; apagar una regla no cambia lo que ya colocó (rules.ts); cada movimiento guarda qué regla lo colocó (coded_by_rule_id, 0016), así que «Deshacer» no necesita migración; las preguntas de un toque dan hasta 4 respuestas (questions.ts)."
   ],
-  "actualizado": "2026-12-17"
+  "actualizado": "2026-12-18"
 }
