@@ -16,15 +16,16 @@
     "LH-080"
   ],
   "recursos": [],
-  "hecho": "Diseño corto escrito en docs/roadmap/work/LH-081/diseno.md (18-dic), con cuatro decisiones y su opción por defecto.",
-  "falta": "Construir: la pestaña «Por revisar», la propuesta de la IA con su lista cerrada, la regla que se guarda al confirmar y «Deshacer». Para la IA real, lo mismo que LH-080.",
+  "hecho": "Diseño corto escrito en docs/roadmap/work/LH-081/diseno.md (18-dic), con cinco decisiones y su opción por defecto.",
+  "falta": "Construir: la pestaña «Por revisar», la propuesta de la IA con su lista cerrada, aplicar traspaso y dinero del dueño a una línea ya importada (pieza nueva; hoy createTransfer crea movimientos nuevos), la regla que se guarda al confirmar con su texto comprobado y «Deshacer». Para la IA real, lo mismo que LH-080. No lleva migración: puede publicarse con la IA apagada.",
   "bloqueo": "Luis aprueba docs/roadmap/work/LH-081/diseno.md junto con el de LH-080: un «sí» vale para los dos.",
   "siguiente": "Con el diseño aprobado: construir sobre las preguntas de un toque (experience/questions.ts) y las reglas que ya existen, con la IA falsa.",
   "evidencia": [
     "2026-12-17 · Pedido del operador en la sesión, en tres puntos: poder añadir una cuenta y subir extractos sin el libro del contador; que al subir un extracto se rellenen solos los datos del banco y se ordenen sus movimientos; y que lo que no se sabe qué es vaya a una parte de revisar, donde el usuario dice qué es y una IA lo coloca en su sitio.",
     "2026-12-17 · Respuesta del operador: la IA propone y él confirma («Propone y confirmo»).",
     "2026-12-17 · Luis autoriza (D8) Claude Opus 5.5 en Vertex AI de Google, gestionado por Google, en el punto «eu» (multirregión UE), con el coste propuesto: respondió «si» a esa pregunta en el cierre de LH-079. El diseño de la lectura de extractos y de «Por revisar» sigue pendiente de su aprobación.",
-    "2026-12-18 · Diseño corto escrito. Comprobado en el código: las reglas (coding_rules) recuerdan dirección, contacto, categoría e IVA, pero no traspasos ni dinero del dueño; apagar una regla no cambia lo que ya colocó (rules.ts); cada movimiento guarda qué regla lo colocó (coded_by_rule_id, 0016), así que «Deshacer» no necesita migración; las preguntas de un toque dan hasta 4 respuestas (questions.ts)."
+    "2026-12-18 · Diseño corto escrito. Comprobado en el código: las reglas (coding_rules) recuerdan dirección, contacto, categoría e IVA, pero no traspasos ni dinero del dueño; apagar una regla no cambia lo que ya colocó (rules.ts); cada movimiento guarda qué regla lo colocó (coded_by_rule_id, 0016), así que «Deshacer» no necesita migración; las preguntas de un toque dan hasta 4 respuestas (questions.ts).",
+    "2026-12-18 · Tras la revisión del diseño: la categoría y el pago de una factura ya se aplican a una línea importada; el traspaso solo se crea como dos movimientos nuevos (createTransfer en money-service.ts), así que aplicarlo a una línea importada es una pieza nueva. Añadidas como decisiones: préstamos solo como devoluciones de préstamos dados de alta, y techo de unos 4–6 USD al día por negocio (200 preguntas, estimado)."
   ],
   "actualizado": "2026-12-18"
 }

@@ -2,6 +2,8 @@
 
 Estado: propuesta para que Luis la apruebe junto con la de [LH-080](../LH-080/diseno.md) (18-dic-2026). Todavía no hay nada construido.
 
+Si Luis dice «sí», se construye y se prueba con la IA falsa. En producción la IA sigue apagada hasta que él encienda la real con su propio «sí».
+
 Fuentes:
 - El pedido de Luis del 17-dic («Propone y confirmo») y el boceto de ese día.
 - El spec del 6-dic: AUT-3, AUT-4, AUT-6 y D8.
@@ -33,7 +35,12 @@ Los ejemplos son inventados.
   - dinero del dueño, que entra o que sale;
   - la devolución de uno de los préstamos dados de alta.
 
-  El servidor vuelve a comprobar la elección y la aplica con los servicios que ya existen, siempre después del toque.
+  El servidor vuelve a comprobar la elección y la aplica siempre después del toque:
+  - La categoría y el pago de una factura ya se aplican hoy a una línea importada.
+  - El traspaso y el dinero del dueño hoy solo se crean como movimientos nuevos (`createTransfer`). Aplicarlos a una línea que ya está importada es una pieza nueva y pequeña.
+- **El texto de la regla lo propone la IA a partir del concepto.** El servidor comprueba dos cosas, para que algo como «TPV» no coloque líneas que no tienen nada que ver:
+  - que el texto aparece tal cual en el concepto de esa línea;
+  - que tiene al menos 5 letras o números.
 - **Las reglas solo recuerdan categorías,** como hoy. Una regla (`coding_rules`) dice «la descripción contiene…, dinero que entra o que sale → esta categoría». Los traspasos, el dinero del dueño, los préstamos y las facturas se proponen cada vez y no se aprenden, porque dependen del importe y de la otra parte.
 - **«Deshacer»:**
   - En una línea colocada por una regla, devuelve esa línea a «Por revisar». Cada movimiento ya guarda qué regla lo colocó (`coded_by_rule_id`), así que no hace falta cambiar la base.
@@ -48,15 +55,18 @@ Los ejemplos son inventados.
   - Los nombres de sus categorías y, si hacen falta, los de sus cuentas y préstamos.
 
   No sale nada más del extracto ni de otras líneas. Tampoco va nada a los registros ni a la auditoría, que solo anotan «propuesta aceptada» o «propuesta cambiada».
-- **El gasto:** una llamada corta por pregunta. Es una estimación, sin medir todavía: unos 2–3 céntimos de dólar cada una. El límite es de 200 preguntas a la IA por negocio y día.
+- **El gasto:** una llamada corta por pregunta. Es una estimación, sin medir todavía: unos 2–3 céntimos de dólar cada una. El límite es de 200 preguntas a la IA por negocio y día, así que en el peor caso son unos 4–6 USD al día por negocio.
 
 ## Decisiones, con la opción por defecto
 
 1. **Las reglas solo recuerdan categorías.** El resto de tipos se confirma cada vez.
 2. **La regla se guarda sola al confirmar,** como pide la ficha, y se puede cambiar o quitar en el momento.
 3. **«Deshacer» funciona línea a línea.** Apagar una regla no deshace lo que ya colocó, igual que hoy.
-4. **Límite:** 200 preguntas a la IA por negocio y día.
+4. **Límite:** 200 preguntas a la IA por negocio y día. En el peor caso, unos 4–6 USD al día por negocio (estimado).
+5. **Préstamos:** la IA solo propone devoluciones de préstamos ya dados de alta. Un préstamo nuevo que entra se da de alta a mano en Préstamos, y la IA lo dice.
 
 ## Lo que pedirá otro «sí» más adelante
 
-Lo mismo que en LH-080: preparar Google Cloud, cambiar production.env y hacer la primera llamada real. Esta parte no necesita migración.
+Lo mismo que en LH-080 para encender la IA real: preparar Google Cloud, cambiar production.env y hacer la primera llamada real.
+
+Esta parte no necesita migración, así que puede publicarse sin esperar a LH-080. Con la IA apagada ya sirve: quedan las respuestas de un toque, la elección a mano y las reglas.

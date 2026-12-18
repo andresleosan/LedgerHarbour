@@ -2,6 +2,8 @@
 
 Estado: propuesta para que Luis la apruebe (18-dic-2026). Todavía no hay nada construido.
 
+Si Luis dice «sí», se construye y se prueba con el lector falso. Nada cambia en producción: publicar, migrar y encender la IA real piden cada uno su propio «sí» (al final).
+
 Fuentes:
 - El pedido de Luis y el boceto del 17-dic.
 - El spec del 6-dic: EVI-2, EVI-3, AUT-7, D8 y D9.
@@ -42,7 +44,11 @@ Fuentes:
   - Si el extracto trae saldo por línea, se comprueba también línea a línea.
 
   Un extracto sin saldos por página no puede pasar la comprobación: la app lo dice y ofrece el CSV.
-- **La lectura va en segundo plano.** Es un trabajo más del sistema que ya lee facturas. A diferencia de las facturas, no se espera dentro de la petición, porque una lectura puede pasar del minuto y la conexión a través de Cloudflare corta las peticiones largas. Mientras tanto, la pantalla pregunta cada pocos segundos. Si el servidor se reinicia a mitad, la lectura se reintenta hasta 3 veces, como con las facturas.
+- **La lectura va en segundo plano, y eso es una pieza nueva.** Hoy la lectura de facturas se espera dentro de la petición. Una lectura de extracto puede pasar del minuto, y la conexión a través de Cloudflare corta las peticiones largas. Por eso:
+  - La petición solo arranca la lectura, y la pantalla pregunta cada pocos segundos si ya terminó.
+  - Si el servidor se reinicia a mitad, la lectura queda a medias y se vuelve a arrancar cuando el dueño abre la pantalla.
+  - Como mucho hay 3 intentos, y cuentan en el límite diario.
+- **Entrar por la importación de siempre pide una entrada nueva.** Por dentro, la importación ya trabaja con las líneas leídas del CSV, pero hoy solo acepta el texto del CSV. Hará falta una entrada que reciba las líneas ya confirmadas del PDF.
 - **Lo que se guarda:**
   - La propuesta, en una tabla nueva, hasta que el dueño la confirma o la descarta.
   - El PDF, como documento de tipo extracto ligado al periodo del extracto. Ese enlace ya existe en la base (`statement_periods.document_id`).
@@ -57,12 +63,11 @@ Fuentes:
   - El esfuerzo se fija a mano y se ajusta probando con extractos inventados.
   - No se usan la caché de prompts ni los lotes, porque guardan datos. El registro de peticiones de Google queda apagado, como viene por defecto.
 - **Si la IA se niega o su respuesta llega cortada, no entra nada.** El extracto queda como «No se pudo leer» y se ofrece el CSV. No hay un modelo de reserva, porque D8 nombra solo Opus 5.5. La guía de Claude pondría uno por defecto; si lo quieres, sería otro «sí».
-- **El gasto tiene límites:**
-  - 20 páginas por extracto.
+- **El gasto tiene límites.** Con los precios vistos el 17-dic, un extracto de 5 páginas cuesta unos 0,11–0,28 USD.
+  - Como mucho 20 páginas por extracto: unos 0,45–1,10 USD por lectura en el peor caso.
+  - Como mucho 10 lecturas por negocio y día, reintentos incluidos: unos 4,5–11 USD al día por negocio en el peor caso.
   - Un PDF igual a uno ya subido se reconoce por su huella antes de llamar a la IA, y no se vuelve a leer.
-  - Como mucho 10 lecturas por negocio y día.
-
-  Con los precios vistos el 17-dic, un extracto de 5 páginas cuesta unos 0,11–0,28 USD.
+  - La alerta de facturación de Google Cloud de los pasos del 17-dic avisa del gasto total.
 - **Qué sale de la VPS:** el PDF entero, y solo hacia el punto UE de Vertex. No va a los registros ni a la auditoría, que solo anotan «extracto leído, 37 líneas».
 
 ## Fuera de este diseño
@@ -74,7 +79,7 @@ Fuentes:
 
 ## Decisiones, con la opción por defecto
 
-1. **Límites:** 20 páginas por extracto y 10 lecturas por negocio y día.
+1. **Límites:** 20 páginas por extracto y 10 lecturas por negocio y día, reintentos incluidos. En el peor caso, unos 4,5–11 USD al día por negocio.
 2. **Datos del banco:** el nombre y el número o IBAN, cifrado y enmascarado.
 3. **Si la IA se niega:** no hay modelo de reserva; el extracto queda para hacerlo a mano o subir el CSV.
 4. **Extracto que no cuadra:** el dueño corrige la línea en la propuesta y la comprobación se repite. La opción más simple sería solo descartar y subir el CSV.
@@ -82,7 +87,7 @@ Fuentes:
 
 ## Lo que pedirá otro «sí» más adelante
 
+- **Publicar.** Este código trae migraciones, así que no se puede publicar hasta aplicarlas en la base de producción, con copia y ensayo antes, como se hizo con 0025. Mientras tanto se queda en local.
 - **Preparar Google Cloud** con los pasos del 17-dic. Solo hace falta para encender el lector real: todo se construye y se prueba antes con el lector falso.
-- **Aplicar las migraciones nuevas en la base de producción**, con copia y ensayo antes, como se hizo con 0025.
 - **Añadir el lector y sus credenciales a production.env**, pasando antes la comprobación de configuración de producción.
 - **La primera llamada real a Vertex**, con un extracto inventado.
