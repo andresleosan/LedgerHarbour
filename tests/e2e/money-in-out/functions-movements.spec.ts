@@ -208,7 +208,7 @@ for (const viewport of VIEWPORTS) {
       await expect(page).toHaveURL(new RegExp(`/business/${world.main.id}/invoices/${world.invoiceId}`), firstCompile);
       await page.goto(movementsUrl(world.main.id));
       await list.getByRole("link", { name: /^Give it a category/ }).first().click({ timeout: 90_000 });
-      await expect(page).toHaveURL(new RegExp(`/business/${world.main.id}/movements/import`), firstCompile);
+      await expect(page).toHaveURL(new RegExp(`/business/${world.main.id}/movements/review`), firstCompile);
       await context.close();
     });
 
