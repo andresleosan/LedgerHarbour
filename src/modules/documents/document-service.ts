@@ -58,7 +58,7 @@ export function asDocumentError(error: unknown): DocumentError | null {
 }
 
 /** A stored paper that is not a purchase invoice (EVI-5). It is kept with a type and a year and never read. */
-export const OTHER_DOCUMENT_TYPES = ["loan", "asset_purchase", "licence", "payroll", "prior_accounts", "other"] as const;
+export const OTHER_DOCUMENT_TYPES = ["loan", "asset_purchase", "licence", "payroll", "prior_accounts", "other", "bank_statement"] as const;
 export type OtherDocumentType = (typeof OTHER_DOCUMENT_TYPES)[number];
 
 export interface Document {
@@ -186,7 +186,7 @@ function isDocumentRepository(value: unknown): value is DocumentRepository {
   return Boolean(candidate && typeof candidate.create === "function" && typeof candidate.findById === "function" && typeof candidate.getStatus === "function" && typeof candidate.setStatus === "function" && typeof candidate.listByBusinessId === "function");
 }
 
-function defaultDocumentRepository(): DocumentRepository {
+export function defaultDocumentRepository(): DocumentRepository {
   const state = globalThis as GlobalState;
   if (isDocumentRepository(state[DOCUMENT_REPOSITORY_KEY])) return state[DOCUMENT_REPOSITORY_KEY];
    const repository = createDocumentRepository();
@@ -199,7 +199,7 @@ function isStorageAdapter(value: unknown): value is StorageAdapter {
   return Boolean(candidate && typeof candidate.put === "function" && typeof candidate.get === "function");
 }
 
-function defaultStorage(): StorageAdapter {
+export function defaultStorage(): StorageAdapter {
   const state = globalThis as GlobalState;
   const existing = state[DOCUMENT_STORAGE_KEY];
   if (isStorageAdapter(existing)) return existing;

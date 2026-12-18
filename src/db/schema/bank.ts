@@ -158,6 +158,7 @@ export const statementReadings = pgTable(
     status: text("status").notNull().default("reading"),
     attempts: integer("attempts").notNull().default(0),
     reading: jsonb("reading"),
+    accountNumberEncrypted: text("account_number_encrypted"),
     corrections: jsonb("corrections").notNull().default([]),
     failure: text("failure"),
     moneyAccountId: text("money_account_id"),

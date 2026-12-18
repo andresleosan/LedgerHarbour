@@ -72,7 +72,8 @@
       "licence": "A business licence",
       "payroll": "Payroll papers",
       "prior_accounts": "Accounts from a previous year",
-      "other": "Something else"
+      "other": "Something else",
+      "bank_statement": "A bank statement"
     },
     "typeHint": "Anything other than an invoice or receipt is filed safely and kept for your records. It is not read or turned into an invoice.",
     "yearLabel": "Which year is it for?",

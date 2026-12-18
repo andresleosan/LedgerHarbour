@@ -72,7 +72,8 @@
       "licence": "Una licencia del negocio",
       "payroll": "Documentos de nóminas",
       "prior_accounts": "Cuentas de un año anterior",
-      "other": "Otra cosa"
+      "other": "Otra cosa",
+      "bank_statement": "Un extracto bancario"
     },
     "typeHint": "Todo lo que no sea una factura o un recibo se archiva de forma segura y se guarda para tus registros. No se lee ni se convierte en factura.",
     "yearLabel": "¿De qué año es?",

@@ -21,7 +21,7 @@ describe.each<BankMode>(["memory", "postgres"])("statement readings repository (
     const repository = database ? createPostgresStatementReadingRepository(database.db) : createMemoryStatementReadingRepository();
     const now = new Date().toISOString();
     const record = (sha: string, status: StatementReadingRecord["status"] = "reading"): StatementReadingRecord => ({
-      id: crypto.randomUUID(), businessId: w.businessId, documentId: "", sha256: sha.repeat(64).slice(0, 64), status, attempts: 0, reading: null, corrections: [], failure: null,
+      id: crypto.randomUUID(), businessId: w.businessId, documentId: "", sha256: sha.repeat(64).slice(0, 64), status, attempts: 0, reading: null, accountNumberEncrypted: null, corrections: [], failure: null,
       moneyAccountId: null, statementPeriodId: null, createdBy: w.actorId, startedAt: now, createdAt: now, updatedAt: now,
     });
     return { w, repository, record };
@@ -36,7 +36,8 @@ describe.each<BankMode>(["memory", "postgres"])("statement readings repository (
     const someoneElse = "business-of-someone-else" as BusinessId;
     const created = await repository.create({ ...record("a"), documentId: await pdf(w, "november") });
     expect(await repository.find(someoneElse, created.id)).toBeNull();
-    const ready = await repository.update({ ...created, status: "ready", attempts: 1, reading: inventedReading(), corrections: [{ page: 2, line: 1, field: "amount", from: "98,10", to: "98.10", by: w.actorId, at: created.createdAt }] });
+    const ready = await repository.update({ ...created, status: "ready", attempts: 1, reading: inventedReading(), accountNumberEncrypted: "v1:sealed", corrections: [{ page: 2, line: 1, field: "amount", from: "98,10", to: "98.10", by: w.actorId, at: created.createdAt }] }, created);
+    expect(ready).not.toBeNull();
     expect(await repository.find(w.businessId, created.id)).toEqual(ready);
     expect((await repository.findLiveByHash(w.businessId, created.sha256))?.id).toBe(created.id);
     expect(await repository.findLiveByHash(someoneElse, created.sha256)).toBeNull();
@@ -46,9 +47,22 @@ describe.each<BankMode>(["memory", "postgres"])("statement readings repository (
     const { w, repository, record } = await setup();
     const first = await repository.create({ ...record("b"), documentId: await pdf(w, "first") });
     await expect(repository.create({ ...record("b"), documentId: await pdf(w, "second") })).rejects.toThrow();
-    await repository.update({ ...first, status: "failed", attempts: 3, failure: "refusal" });
+    expect(await repository.update({ ...first, status: "failed", attempts: 3, failure: "refusal" }, first)).not.toBeNull();
     expect(await repository.findLiveByHash(w.businessId, first.sha256)).toBeNull();
     const again = await repository.create({ ...record("b"), documentId: await pdf(w, "third") });
     expect((await repository.findLiveByHash(w.businessId, first.sha256))?.id).toBe(again.id);
+  });
+
+  it("saves only over the status and attempts the writer read: one claim wins, and a late answer cannot revive a discarded reading", async () => {
+    const { w, repository, record } = await setup();
+    const reading = await repository.create({ ...record("c"), attempts: 1, documentId: await pdf(w, "claimed") });
+    const claims = await Promise.all([1, 2].map(() => repository.update({ ...reading, attempts: 2 }, reading)));
+    expect(claims.filter((claim) => claim !== null)).toHaveLength(1);
+    const claimed = claims.find((claim) => claim !== null)!;
+    expect(await repository.update({ ...reading, status: "ready", reading: inventedReading() }, reading)).toBeNull();
+    const discarded = await repository.update({ ...claimed, status: "discarded" }, claimed);
+    expect(await repository.update({ ...claimed, status: "ready", reading: inventedReading() }, claimed)).toBeNull();
+    expect(await repository.find(w.businessId, reading.id)).toEqual(discarded);
+    expect(await repository.update({ ...claimed, businessId: "business-of-someone-else" as BusinessId, status: "reading" }, discarded!)).toBeNull();
   });
 });

@@ -12,6 +12,8 @@ CREATE TABLE statement_readings (
   status text NOT NULL DEFAULT 'reading',
   attempts integer NOT NULL DEFAULT 0,
   reading jsonb,
+  -- The account number or IBAN the reader copied, encrypted (identifier-crypto); the reading itself never holds it.
+  account_number_encrypted text,
   corrections jsonb NOT NULL DEFAULT '[]'::jsonb,
   -- Why the last attempt gave nothing (a refusal, a cut-off answer, a failed request); never the statement's content.
   failure text,
@@ -45,5 +47,9 @@ REVOKE DELETE, TRUNCATE ON statement_readings FROM PUBLIC;
 ALTER TABLE money_accounts ADD COLUMN bank_name text;
 ALTER TABLE money_accounts ADD COLUMN account_number_encrypted text;
 ALTER TABLE money_accounts ADD CONSTRAINT money_accounts_bank_name_check CHECK (bank_name IS NULL OR char_length(bank_name) BETWEEN 1 AND 120);
+
+-- The statement PDF is kept as a stored paper of its own type, never read as a purchase invoice. Only widens the list.
+ALTER TABLE documents DROP CONSTRAINT documents_document_type_check;
+ALTER TABLE documents ADD CONSTRAINT documents_document_type_check CHECK (document_type IS NULL OR document_type IN ('loan', 'asset_purchase', 'licence', 'payroll', 'prior_accounts', 'other', 'bank_statement'));
 
 COMMIT;

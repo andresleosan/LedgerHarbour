@@ -32,8 +32,10 @@ export interface StatementReadingRecord {
   status: ReadingStatus;
   /** Reads of this file so far, at most 3. */
   attempts: number;
-  /** What the reader copied, with the owner's corrections applied; null until a read succeeds. */
+  /** What the reader copied, with the owner's corrections applied and the account number left out; null until a read succeeds. */
   reading: StatementReading | null;
+  /** The account number or IBAN the reader copied, encrypted with identifier-crypto. */
+  accountNumberEncrypted: string | null;
   corrections: ReadingCorrection[];
   /** Why the last read gave nothing, never the statement's content. */
   failure: string | null;
@@ -48,7 +50,8 @@ export interface StatementReadingRecord {
 export interface StatementReadingRepository {
   /** Fails when the business already has a live reading of the same file. */
   create(reading: StatementReadingRecord): Promise<StatementReadingRecord>;
-  update(reading: StatementReadingRecord): Promise<StatementReadingRecord>;
+  /** Saves `next` only while the stored reading still has the status and attempts the caller read; null when it moved on. */
+  update(next: StatementReadingRecord, expected: Pick<StatementReadingRecord, "status" | "attempts">): Promise<StatementReadingRecord | null>;
   find(businessId: BusinessId, id: string): Promise<StatementReadingRecord | null>;
   /** The reading, ready or confirmed reading of this file, if any. */
   findLiveByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null>;
@@ -65,10 +68,11 @@ class MemoryStatementReadingRepository implements StatementReadingRepository {
     return copy(reading);
   }
 
-  async update(reading: StatementReadingRecord): Promise<StatementReadingRecord> {
-    if (this.readings.get(reading.id)?.businessId !== reading.businessId) throw new Error("statement reading not found");
-    this.readings.set(reading.id, copy(reading));
-    return copy(reading);
+  async update(next: StatementReadingRecord, expected: Pick<StatementReadingRecord, "status" | "attempts">): Promise<StatementReadingRecord | null> {
+    const stored = this.readings.get(next.id);
+    if (stored?.businessId !== next.businessId || stored.status !== expected.status || stored.attempts !== expected.attempts) return null;
+    this.readings.set(next.id, copy(next));
+    return copy(next);
   }
 
   async find(businessId: BusinessId, id: string): Promise<StatementReadingRecord | null> {
@@ -98,6 +102,7 @@ function fromRow(row: Row): StatementReadingRecord {
     status: row.status as ReadingStatus,
     attempts: row.attempts,
     reading: (row.reading as StatementReading | null) ?? null,
+    accountNumberEncrypted: row.accountNumberEncrypted,
     corrections: (row.corrections as ReadingCorrection[] | null) ?? [],
     failure: row.failure,
     moneyAccountId: row.moneyAccountId,
@@ -114,6 +119,7 @@ function columns(reading: StatementReadingRecord) {
     status: reading.status,
     attempts: reading.attempts,
     reading: reading.reading,
+    accountNumberEncrypted: reading.accountNumberEncrypted,
     corrections: reading.corrections,
     failure: reading.failure,
     moneyAccountId: reading.moneyAccountId,
@@ -132,10 +138,12 @@ export function createPostgresStatementReadingRepository(database: Database): St
       }).returning();
       return fromRow(row);
     },
-    async update(reading) {
-      const [row] = await db().update(statementReadings).set(columns(reading)).where(and(eq(statementReadings.id, reading.id), eq(statementReadings.businessId, reading.businessId))).returning();
-      if (!row) throw new Error("statement reading not found");
-      return fromRow(row);
+    async update(next, expected) {
+      const [row] = await db().update(statementReadings).set(columns(next)).where(and(
+        eq(statementReadings.id, next.id), eq(statementReadings.businessId, next.businessId),
+        eq(statementReadings.status, expected.status), eq(statementReadings.attempts, expected.attempts),
+      )).returning();
+      return row ? fromRow(row) : null;
     },
     async find(businessId, id) {
       const [row] = await db().select().from(statementReadings).where(and(eq(statementReadings.id, id), eq(statementReadings.businessId, businessId))).limit(1);
