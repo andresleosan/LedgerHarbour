@@ -80,4 +80,8 @@ test("LH-080: a statement PDF is read, corrected where it does not add up, and c
   await expect(page).toHaveURL(new RegExp(`/business/${businessId}/movements/review`), firstCompile);
   await expect(page.getByRole("region", { name: "Por revisar (3)" }).getByRole("listitem")).toHaveCount(3, firstCompile);
   await expectNoHorizontalOverflow(page);
+
+  // The account made from the statement carries the bank and the masked number.
+  await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
+  await expect(page.getByText("Banco Ejemplo · ***********821")).toBeVisible(firstCompile);
 });

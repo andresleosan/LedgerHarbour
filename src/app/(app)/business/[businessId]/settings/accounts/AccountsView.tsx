@@ -37,6 +37,9 @@ function nextYearDates(previous: FinancialYear): Dates {
   return { startDate: isoDay(start), endDate: isoDay(new Date(Date.UTC(start.getUTCFullYear() + 1, start.getUTCMonth(), start.getUTCDate() - 1))) };
 }
 
+/** LH-080: an account as the list gives it, with the bank and the masked number a statement filled in. */
+type ListedAccount = MoneyAccountWithOpening & { bankName?: string | null; accountNumberMasked?: string | null };
+
 export default function AccountsView({ businessId, access }: { businessId: string; access: PageAccess | null }) {
   const { locale } = useUrlLocale();
   const copy = messages[locale].moneySettings;
@@ -49,7 +52,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
   const [readOnly, setReadOnly] = useState(access !== null && !access.canEdit);
   const [years, setYears] = useState<FinancialYear[]>([]);
   const [sheets, setSheets] = useState<AccountSheet[] | null>(null);
-  const [accounts, setAccounts] = useState<MoneyAccountWithOpening[]>([]);
+  const [accounts, setAccounts] = useState<ListedAccount[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [yearForm, setYearForm] = useState<Dates>(calendarYear);
   const [editingYear, setEditingYear] = useState<(Dates & { id: string }) | null>(null);
@@ -76,7 +79,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
       const template = await templateResponse.json() as { sheets: AccountSheet[] } | null;
       setYears(loadedYears);
       setSheets(template?.sheets ?? null);
-      setAccounts(await accountsResponse.json() as MoneyAccountWithOpening[]);
+      setAccounts(await accountsResponse.json() as ListedAccount[]);
       const latest = loadedYears[loadedYears.length - 1];
       setYearForm(latest ? nextYearDates(latest) : calendarYear());
       setLoadError(null);
@@ -242,7 +245,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
     setBusy(null);
   };
 
-  const renderAccount = (account: MoneyAccountWithOpening) => {
+  const renderAccount = (account: ListedAccount) => {
     const rowError = rowErrors[account.id];
     const rowBusy = scopeBusy(account.id);
     const renaming = renamingId === account.id;
@@ -257,6 +260,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
         <div className={s.rowMain}>
           <p className={s.rowTitle}>{account.name}</p>
           <p className={s.rowMeta}>{account.sheetName === null ? copy.kinds[account.kind] : fill(copy.accountLine, { kind: copy.kinds[account.kind], sheet: account.sheetName })}</p>
+          {account.bankName || account.accountNumberMasked ? <p className={s.rowMeta}>{[account.bankName, account.accountNumberMasked].filter(Boolean).join(" · ")}</p> : null}
           {sheets !== null && !readOnly ? (
             <Field label={fill(copy.chooseSheetFor, { name: account.name })}>
               {(control) => (

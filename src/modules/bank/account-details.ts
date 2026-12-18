@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import type { Database } from "../../db/client";
 import { moneyAccounts } from "../../db/schema";
 import { databaseForOperation } from "../../db/transaction-scope";
+import { decryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
 import type { BusinessId } from "../tenancy/types";
 
 /**
@@ -14,6 +15,16 @@ export interface AccountBankDetails {
   bankName: string | null;
   /** identifier-crypto; null when the account has no number recorded. */
   accountNumberEncrypted: string | null;
+}
+
+/** The mask a screen shows ("***********821"); null when the account has no number or it cannot be read. */
+export function maskedAccountNumber(encrypted: string | null): string | null {
+  if (!encrypted) return null;
+  try {
+    return maskIdentifier(decryptIdentifier(encrypted));
+  } catch {
+    return null;
+  }
 }
 
 export interface AccountDetailsRepository {

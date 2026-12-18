@@ -6,6 +6,8 @@ import { createMoneyAccount, listMoneyAccounts } from "../../../../../modules/ac
 import { MONEY_ACCOUNT_KINDS } from "../../../../../modules/accounting/money-repository";
 import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson } from "../../../../../modules/accounting/money-route-support";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
+import { maskedAccountNumber } from "../../../../../modules/bank/account-details";
+import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 import { ensureStandardHeadings } from "../../../../../modules/ledger/standard-headings";
 
@@ -18,7 +20,15 @@ export async function GET(request: Request, context: RouteContext) {
   if (!actor) return identityRequired();
   const yearId = new URL(request.url).searchParams.get("yearId") ?? undefined;
   try {
-    return NextResponse.json(await listMoneyAccounts((await context.params).businessId as BusinessId, { yearId }, actor, moneyDependencies()));
+    const businessId = (await context.params).businessId as BusinessId;
+    const accounts = await listMoneyAccounts(businessId, { yearId }, actor, moneyDependencies());
+    // LH-080: once access is checked, the bank and the mask of the number a statement filled in; never the encrypted number.
+    const details = new Map((await getPersistenceContext().accountDetailsRepository.list(businessId)).map((entry) => [entry.accountId, entry]));
+    return NextResponse.json(accounts.map((account) => ({
+      ...account,
+      bankName: details.get(account.id)?.bankName ?? null,
+      accountNumberMasked: maskedAccountNumber(details.get(account.id)?.accountNumberEncrypted ?? null),
+    })));
   } catch (error) { return moneyErrorResponse(error); }
 }
 
