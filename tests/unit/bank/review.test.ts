@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { createTestDatabase } from "../../../src/db/test-database";
 import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
 import type { LineProposal, LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
 import { importStatement } from "../../../src/modules/accounting/statement-import-service";
@@ -8,17 +9,24 @@ import { acceptedRuleText, applyReviewChoice, changeReviewRuleText, proposeForLi
 import { createCodingRule, listCodingRules } from "../../../src/modules/bank/rules";
 import { overrideEventHandlers } from "../../../src/modules/registry/contract";
 import { InMemoryRateLimiter } from "../../../src/modules/security/rate-limit";
-import { createBankWorld, fakeSource, importLine, type BankWorld } from "../../helpers/bank/world";
+import { createBankWorld, fakeSource, importLine, type BankMode, type BankWorld } from "../../helpers/bank/world";
 
 const csv = (...lines: Array<[string, string, string]>) => `Date,Description,Amount\n${lines.map((line) => line.join(",")).join("\n")}`;
 const scripted = (answer: (request: LineProposalRequest) => LineProposal) => new FakeStatementAi(answer);
 const optionFor = (request: LineProposalRequest, label: string) => request.options.find((option) => option.label.startsWith(label))!.id;
 
-describe("statement review: «Por revisar» (LH-081)", () => {
-  beforeAll(() => overrideEventHandlers([]));
-  afterAll(() => overrideEventHandlers(null));
+describe.each<BankMode>(["memory", "postgres"])("statement review: «Por revisar» (LH-081, %s)", (mode) => {
+  let database: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
+  beforeAll(async () => {
+    if (mode === "postgres") database = await createTestDatabase();
+    overrideEventHandlers([]);
+  }, 60_000);
+  afterAll(async () => {
+    overrideEventHandlers(null);
+    await database?.close();
+  });
 
-  const world = () => createBankWorld("memory");
+  const world = () => createBankWorld(mode, database);
   const deps = (w: BankWorld, extra: ReviewDependencies = {}): ReviewDependencies => ({ ...w.dependencies, aiLimiter: new InMemoryRateLimiter({ maxRequests: 50, windowMs: 86_400_000 }), ...extra });
 
   it("asks the AI with only the line, the owner's words and option names, and maps its pick back on the server", async () => {
