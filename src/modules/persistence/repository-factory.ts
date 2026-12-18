@@ -42,6 +42,7 @@ import { createMemoryProfileRepository, createPostgresProfileRepository, type Pr
 import { createMemoryLedgerRepository, createPostgresLedgerRepository, type LedgerRepository } from "../ledger/repository";
 import { createMemoryPurchasesRepository, createPostgresPurchasesRepository, type PurchasesRepository } from "../purchases/repository";
 import { createMemoryBankRepository, createPostgresBankRepository, type BankRepository } from "../bank/repository";
+import { createMemoryStatementReadingRepository, createPostgresStatementReadingRepository, type StatementReadingRepository } from "../bank/reading-repository";
 import { createMemorySalesRepository, createPostgresSalesRepository, type SalesRepository } from "../sales/repository";
 import { createMemoryGstRepository, createPostgresGstRepository, type GstRepository } from "../gst/repository";
 import { createMemoryYearEndRepository, createPostgresYearEndRepository, type YearEndRepository } from "../yearend/repository";
@@ -72,6 +73,8 @@ export type PersistenceContext = {
   ledgerRepository: LedgerRepository;
   purchasesRepository: PurchasesRepository;
   bankRepository: BankRepository;
+  /** LH-080: statement PDFs waiting as proposals. */
+  statementReadingRepository: StatementReadingRepository;
   salesRepository: SalesRepository;
   gstRepository: GstRepository;
   yearEndRepository: YearEndRepository;
@@ -148,6 +151,7 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
       ledgerRepository,
       purchasesRepository: sharedMemory("purchases", createMemoryPurchasesRepository),
       bankRepository,
+      statementReadingRepository: sharedMemory("statementReadings", createMemoryStatementReadingRepository),
       salesRepository: sharedMemory("sales", createMemorySalesRepository),
       gstRepository: sharedMemory("gst", createMemoryGstRepository),
       yearEndRepository: sharedMemory("yearEnd", createMemoryYearEndRepository),
@@ -202,6 +206,7 @@ function postgresContext(database: Database, pool: Pool | undefined, storage: St
     ledgerRepository,
     purchasesRepository: createPostgresPurchasesRepository(database),
     bankRepository,
+    statementReadingRepository: createPostgresStatementReadingRepository(database),
     salesRepository: createPostgresSalesRepository(database),
     gstRepository: createPostgresGstRepository(database),
     yearEndRepository: createPostgresYearEndRepository(database),
