@@ -1,0 +1,38 @@
+import { inflateSync } from "node:zlib";
+
+const PAGE = /\/Type\s*\/Page(?![A-Za-z0-9])/g;
+const FLATE_ONLY = /\/Filter\s*(?:\/FlateDecode|\[\s*\/FlateDecode\s*\])/;
+/** What all the compressed object streams of one PDF may inflate to, so a crafted file cannot exhaust memory. */
+const INFLATE_BUDGET_BYTES = 64 * 1024 * 1024;
+
+const count = (text: string) => text.match(PAGE)?.length ?? 0;
+
+/**
+ * LH-080: the pages of a PDF, without a PDF library. Every page object says /Type /Page, either as written in the file or
+ * inside a Flate-compressed object stream. Old versions an edited PDF keeps are counted too, so it can only count too many.
+ * Null when it cannot look everywhere (an object stream it cannot open): the caller refuses rather than guesses.
+ * ponytail: a file that spells /Page with name escapes is not seen; the daily read limit bounds what such a file costs.
+ */
+export function countPdfPages(bytes: Uint8Array): number | null {
+  const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
+  let pages = count(text);
+  let budget = INFLATE_BUDGET_BYTES;
+  for (let at = text.indexOf("/ObjStm"); at !== -1; at = text.indexOf("/ObjStm", at + 7)) {
+    const objectStart = text.lastIndexOf(" obj", at);
+    const keyword = /stream\r?\n/g;
+    keyword.lastIndex = at;
+    const open = keyword.exec(text);
+    const end = open ? text.indexOf("endstream", keyword.lastIndex) : -1;
+    if (objectStart === -1 || !open || end === -1) return null;
+    const dictionary = text.slice(objectStart, open.index);
+    if (!FLATE_ONLY.test(dictionary) || dictionary.includes("/DecodeParms") || budget < 1) return null;
+    try {
+      const inflated = inflateSync(bytes.subarray(keyword.lastIndex, end), { maxOutputLength: budget });
+      budget -= inflated.byteLength;
+      pages += count(inflated.toString("latin1"));
+    } catch {
+      return null;
+    }
+  }
+  return pages;
+}

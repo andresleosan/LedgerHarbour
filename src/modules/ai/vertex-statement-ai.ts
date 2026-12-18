@@ -3,7 +3,7 @@ import { AnthropicVertex } from "@anthropic-ai/vertex-sdk";
 import { GoogleAuth } from "google-auth-library";
 import { z } from "zod";
 
-import { StatementAiConfigurationError, StatementAiUnavailableError, type LineProposal, type LineProposalRequest, type StatementAi, type StatementReading, type StatementReadRequest } from "./statement-ai-contract";
+import { StatementAiConfigurationError, StatementAiUnavailableError, type LineProposal, type LineProposalRequest, type StatementAi, type StatementReading, type StatementReadRequest, MAX_READ_PAGES } from "./statement-ai-contract";
 
 /** D8: Claude Opus 5.5 on Vertex AI, Google-managed, in the EU multi-region only. */
 export const VERTEX_MODEL = "claude-opus-5-5";
@@ -56,8 +56,7 @@ const READING_SCHEMA = {
   required: [...READING_FIELDS, "pages"],
   additionalProperties: false,
 };
-// The design caps a statement at 20 pages; a longer answer is refused, not trimmed.
-export const MAX_READ_PAGES = 20;
+export { MAX_READ_PAGES };
 const text = z.string().max(500);
 const readingSchema = z.object({
   bankName: text, accountNumber: text, periodStart: text, periodEnd: text, openingBalance: text, closingBalance: text,

@@ -42,6 +42,13 @@ export const BANK_ERROR_CODES = {
   AI_OFF: "AI_OFF",
   AI_UNAVAILABLE: "AI_UNAVAILABLE",
   AI_LIMIT: "AI_LIMIT",
+  /** LH-080: no statement reader is configured, so a PDF cannot be read. */
+  READER_OFF: "READER_OFF",
+  /** The PDF has more than 20 pages, or its pages cannot be counted. */
+  PDF_PAGES: "PDF_PAGES",
+  /** Ten statement reads in a day for this business, retries included. */
+  READING_LIMIT: "READING_LIMIT",
+  READING_NOT_FOUND: "READING_NOT_FOUND",
   /** The other account has a movement of the opposite amount near that day, or its statement for the day, and no line there waits with it on the day. */
   TRANSFER_NO_MATCH: "TRANSFER_NO_MATCH",
   /** Undoing would delete a movement that the other account's imported statement now stands on. */

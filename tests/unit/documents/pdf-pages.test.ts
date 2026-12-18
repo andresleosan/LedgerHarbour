@@ -1,0 +1,55 @@
+import PDFDocument from "pdfkit";
+import { describe, expect, it } from "vitest";
+import { deflateSync } from "node:zlib";
+
+import { countPdfPages } from "../../../src/modules/documents/pdf-pages";
+
+// LH-080: a statement PDF over 20 pages is refused before any read, so the count must never come out low.
+async function pdfWithPages(pages: number): Promise<Uint8Array> {
+  const pdf = new PDFDocument({ size: "A4" });
+  const chunks: Uint8Array[] = [];
+  const done = new Promise<void>((resolve) => pdf.on("end", () => resolve()));
+  pdf.on("data", (chunk: Uint8Array) => { chunks.push(chunk); });
+  for (let page = 1; page <= pages; page += 1) {
+    if (page > 1) pdf.addPage();
+    pdf.text(`Invented statement, page ${page}`);
+  }
+  pdf.end();
+  await done;
+  return new Uint8Array(Buffer.concat(chunks));
+}
+
+/** A PDF whose page objects sit only inside one compressed object stream, as many generators write them. */
+function withObjectStream(content: Buffer, dictionary = "/Type /ObjStm /N 3 /First 18 /Filter /FlateDecode"): Uint8Array {
+  return new Uint8Array(Buffer.concat([
+    Buffer.from(`%PDF-1.5\n1 0 obj\n<< ${dictionary} /Length ${content.byteLength} >>\nstream\n`, "latin1"),
+    content,
+    Buffer.from("\nendstream\nendobj\n%%EOF\n", "latin1"),
+  ]));
+}
+
+const pageObjects = Buffer.from("3 0 4 40 5 70 << /Type /Page /Parent 2 0 R >> <</Type/Page/Parent 2 0 R>> << /Type /Pages /Count 2 >>", "latin1");
+
+describe("counting the pages of a statement pdf", () => {
+  it("counts the pages a generator wrote, not the page tree", async () => {
+    expect(countPdfPages(await pdfWithPages(1))).toBe(1);
+    expect(countPdfPages(await pdfWithPages(21))).toBe(21);
+  });
+
+  it("looks inside compressed object streams", () => {
+    expect(countPdfPages(withObjectStream(deflateSync(pageObjects)))).toBe(2);
+    expect(countPdfPages(withObjectStream(deflateSync(pageObjects), "/Type /ObjStm /N 3 /First 18 /Filter [ /FlateDecode ]"))).toBe(2);
+  });
+
+  it("gives no count when it cannot look everywhere, so the file is refused", () => {
+    expect(countPdfPages(withObjectStream(deflateSync(pageObjects), "/Type /ObjStm /N 3 /First 18 /Filter /LZWDecode"))).toBeNull();
+    expect(countPdfPages(withObjectStream(deflateSync(pageObjects), "/Type /ObjStm /N 3 /First 18 /Filter [ /ASCII85Decode /FlateDecode ]"))).toBeNull();
+    expect(countPdfPages(withObjectStream(Buffer.from("not compressed at all", "latin1")))).toBeNull();
+    // A small stream that would inflate past the budget is not opened.
+    expect(countPdfPages(withObjectStream(deflateSync(Buffer.alloc(70 * 1024 * 1024))))).toBeNull();
+  });
+
+  it("finds no pages in something that is not a pdf", () => {
+    expect(countPdfPages(new TextEncoder().encode("Date,Description,Amount\n2026-05-01,Coffee,-3.20\n"))).toBe(0);
+  });
+});

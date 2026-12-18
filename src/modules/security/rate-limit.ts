@@ -170,6 +170,17 @@ export function createReviewAiRateLimiter(): RateLimiter {
   return createConfiguredRateLimiter(REVIEW_AI_RATE_LIMIT);
 }
 
+// LH-080: at most 10 statement reads per business in 24 hours, every attempt counted. Kept in PostgreSQL in production.
+const STATEMENT_READING_RATE_LIMIT: RateLimitDefinition = {
+  keyPrefix: "business-statement-reading",
+  maxRequests: 10,
+  windowMs: 24 * 60 * 60 * 1000,
+};
+
+export function createStatementReadingRateLimiter(): RateLimiter {
+  return createConfiguredRateLimiter(STATEMENT_READING_RATE_LIMIT);
+}
+
 export function createAuthRateLimiter(): RateLimiter {
   return createConfiguredRateLimiter(AUTH_RATE_LIMIT);
 }

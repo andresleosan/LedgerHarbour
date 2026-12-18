@@ -65,6 +65,9 @@ export interface StatementReadRequest {
   pdf: Uint8Array;
 }
 
+/** The design caps a statement at 20 pages: a longer PDF is refused before any read, and a longer answer is refused, not trimmed. */
+export const MAX_READ_PAGES = 20;
+
 /** The swappable AI behind statement review (LH-081) and statement reading (LH-080). */
 export interface StatementAi {
   proposeForLine(request: LineProposalRequest): Promise<LineProposal>;
