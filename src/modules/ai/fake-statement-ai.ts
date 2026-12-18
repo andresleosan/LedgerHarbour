@@ -41,13 +41,20 @@ export function inventedReading(): StatementReading {
   };
 }
 
+/** The browser harness's reading: the invented statement, with one amount misread when the PDF holds the word "misread". */
+export function harnessReading(request: StatementReadRequest): StatementReading {
+  const reading = inventedReading();
+  if (Buffer.from(request.pdf).includes("misread")) reading.pages[1].lines[0].amount = "89.10";
+  return reading;
+}
+
 /** Stand-in for tests and the browser harness. Tests can script any answer, even a wrong one, to prove the server rejects it. */
 export class FakeStatementAi implements StatementAi {
   readonly requests: LineProposalRequest[] = [];
   /** Only the size of each PDF, so a test can see one was sent. */
   readonly readSizes: number[] = [];
 
-  constructor(private readonly answer: FakeAnswer = guess, private readonly reading: FakeReading = inventedReading) {}
+  constructor(private readonly answer: FakeAnswer = guess, private readonly reading: FakeReading = harnessReading) {}
 
   async proposeForLine(request: LineProposalRequest): Promise<LineProposal> {
     this.requests.push(request);

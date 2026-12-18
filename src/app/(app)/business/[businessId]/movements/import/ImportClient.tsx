@@ -16,6 +16,7 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import styles from "../../_money/money.module.css";
 import local from "./import.module.css";
 import { PAGE, columnsFrom, fill, mappingFrom, noColumns, pick, type Columns, type Result, type RowError } from "./import-shared";
+import { PdfStep } from "./PdfStep";
 import { PreviewStep } from "./PreviewStep";
 import { TrayStep } from "./TrayStep";
 
@@ -23,7 +24,7 @@ type Focus = { to: "heading" } | { to: "row"; index: number } | { to: "error" };
 type ImportNote = { count: number; rejected: StatementLineError[]; fileAlreadyImported: boolean };
 const FIELD_CODES = new Set(["chooseCode", "HEADING_NOT_FOUND", "HEADING_NOT_USABLE"]);
 
-export function ImportClient({ businessId, canEdit }: { businessId: string; canEdit: boolean }) {
+export function ImportClient({ businessId, canEdit, readerOn }: { businessId: string; canEdit: boolean; readerOn: boolean }) {
   const { locale, hrefFor } = useUrlLocale();
   const copy = messages[locale].statementImport;
   const bankCopy = messages[locale].bank.import;
@@ -238,6 +239,8 @@ export function ImportClient({ businessId, canEdit }: { businessId: string; canE
   };
 
   const ready = year !== null && accounts.length > 0;
+  // A PDF needs only an open year: the account can be made from the statement itself.
+  const pdfReady = year !== null && readerOn;
   const offered = headings.filter((heading) => heading.isActive && heading.blockedReason === null);
   const reading = busy === "preview";
   const importedSentences = imported && (
@@ -259,10 +262,15 @@ export function ImportClient({ businessId, canEdit }: { businessId: string; canE
       {readOnly && <Notice tone="info">{copy.readOnly}</Notice>}
       {loadError ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: retry }} />
         : !loaded ? <LoadingState label={ui.states.loadingDefault} />
-        : !ready ? <EmptyState title={copy.notReadyTitle} body={copy.notReady} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>} />
+        : !ready && !pdfReady ? <EmptyState title={copy.notReadyTitle} body={copy.notReady} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>} />
         : (
           <>
-            {!readOnly && (
+            {!readOnly && pdfReady && (
+              <PdfStep api={api} locale={locale} copy={messages[locale].statementPdf} disabled={busy !== null} reviewHref={hrefFor(`/business/${businessId}/movements/review`)}
+                accounts={accounts.filter((account) => account.kind === "bank").map((account) => ({ id: account.id, name: account.name }))} onChanged={load} />
+            )}
+
+            {!readOnly && ready && (
               <section className={`lh-card ${styles.narrow}`} aria-labelledby="statement-file-title">
                 <div className={styles.stack}>
                   <h2 className={styles.sectionTitle} id="statement-file-title">{copy.stepFile}</h2>
