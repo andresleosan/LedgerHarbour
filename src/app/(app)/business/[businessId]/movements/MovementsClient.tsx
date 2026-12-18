@@ -15,6 +15,7 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../_money/money.module.css";
 import { MovementForm } from "./MovementForm";
+import { MovementsTabs } from "./MovementsTabs";
 import local from "./movements.module.css";
 import { FIELD_FOR, PAGE, emptyForm, errorFor, fill, typedPence, usable, defaultDate, type Edit, type Errors, type Form } from "./movements-shared";
 
@@ -267,7 +268,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
               </>
             )}
             {movement.origin === "invoice" && movement.sourceInvoiceId && <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/invoices/${movement.sourceInvoiceId}`)}>{copy.openInvoice}{context}</ButtonLink>}
-            {waiting && <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/movements/import`)}>{copy.giveCategory}{context}</ButtonLink>}
+            {waiting && <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/movements/review`)}>{copy.giveCategory}{context}</ButtonLink>}
             {recodable && <Button variant="quiet" disabled={busy !== null} aria-describedby={error ? errorId : undefined} onClick={() => void recode(movement)}>{copy.changeCategory}{context}</Button>}
           </div>
         )}
@@ -285,6 +286,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   return (
     <div className={styles.page}>
       <PageHeader title={copy.title} description={copy.description} actions={actions} />
+      <MovementsTabs businessId={businessId} current="movements" />
       {readOnly && <Notice tone="info">{copy.readOnly}</Notice>}
       {loadError ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: retry }} />
         : !loaded ? <LoadingState label={ui.states.loadingDefault} />

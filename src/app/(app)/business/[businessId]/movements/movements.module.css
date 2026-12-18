@@ -9,3 +9,16 @@
 .balanceList > div { display: flex; justify-content: space-between; gap: var(--lh-space-3); }
 .balance .balanceList dt { font-weight: 400; color: var(--lh-ink-muted); }
 .balance .balanceList dd { margin: 0; font-weight: 600; }
+/* LH-081: the Movements / To review tabs, and a line in «Por revisar». */
+.tabs { display: flex; gap: var(--lh-space-1); overflow-x: auto; border-bottom: 1px solid var(--lh-border); }
+.tab { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--lh-space-3); border-bottom: 2px solid transparent; color: var(--lh-ink-muted); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.tab[aria-current="page"] { border-bottom-color: var(--lh-brand); color: var(--lh-ink); }
+.tab:focus-visible { outline: 2px solid var(--lh-focus); outline-offset: 2px; }
+.reviewBody { display: grid; gap: var(--lh-space-3); }
+.answers { display: flex; flex-wrap: wrap; gap: var(--lh-space-2); }
+.ask { display: grid; gap: var(--lh-space-2); max-width: 36rem; }
+.proposal { display: grid; gap: var(--lh-space-2); padding: var(--lh-space-3); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-brand-soft); }
+.proposal p { margin: 0; }
+.byHand { display: grid; gap: var(--lh-space-2); max-width: 36rem; }
+.byHand summary { cursor: pointer; font-weight: 600; }
+.handRow { display: grid; gap: var(--lh-space-2); margin-top: var(--lh-space-2); }

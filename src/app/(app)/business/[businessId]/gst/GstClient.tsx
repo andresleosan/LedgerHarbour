@@ -228,8 +228,8 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     const { checks } = current;
     const warnings = [...new Set([...current.return.warnings, ...checks.warnings])];
     const fix: Record<string, { href: string; label: string } | undefined> = {
-      uncoded_lines: { href: pageHref("/movements/import"), label: copy.review.fixTray },
-      tray_not_empty: { href: pageHref("/movements/import"), label: copy.review.fixTray },
+      uncoded_lines: { href: pageHref("/movements/review"), label: copy.review.fixTray },
+      tray_not_empty: { href: pageHref("/movements/review"), label: copy.review.fixTray },
       bank_not_reconciled: { href: pageHref("/bank"), label: copy.review.fixBank },
     };
     return (

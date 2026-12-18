@@ -109,7 +109,7 @@ export default function InboxPage({ params }: { params: Promise<{ businessId: st
                   <p className={styles.muted}>{t(locale, "inbox.questionsIntro")}</p>
                   <ul className={styles.list}>{shown.map((question) => <QuestionCard key={question.movementId} question={question} locale={locale} businessId={businessId} busy={busy} error={failed?.movementId === question.movementId ? failed.text : null} onAnswer={(asked, chosen) => void answer(asked, chosen)} />)}</ul>
                   {hidden > 0 && <Button variant="secondary" fullWidth onClick={() => setShowAll(true)}>{hidden === 1 ? t(locale, "inbox.showMoreOne") : t(locale, "inbox.showMore", { count: hidden })}</Button>}
-                  {data.moreQuestions > 0 && <p className={styles.muted}>{t(locale, data.moreQuestions === 1 ? "inbox.moreOne" : "inbox.more", { count: data.moreQuestions })} <ButtonLink variant="quiet" href={localeHref(`/business/${businessId}/movements`, locale)}>{t(locale, "inbox.seeAll")}</ButtonLink></p>}
+                  {data.moreQuestions > 0 && <p className={styles.muted}>{t(locale, data.moreQuestions === 1 ? "inbox.moreOne" : "inbox.more", { count: data.moreQuestions })} <ButtonLink variant="quiet" href={localeHref(`/business/${businessId}/movements/review`, locale)}>{t(locale, "inbox.seeAll")}</ButtonLink></p>}
                 </div>
               </section>
             )}
