@@ -39,6 +39,24 @@ describe.each<BankMode>(["memory", "postgres"])("statement periods (%s)", (mode)
     expect((await listStatementPeriods(other.businessId, other.bankId, other.identity, other.dependencies))[0].period.status).toBe("open");
   });
 
+  it("imports the lines read from a statement pdf with its balances, the same way as a csv (LH-080)", async () => {
+    const w = await world();
+    const rows = [
+      { date: "2026-03-02", description: "Card takings", amountPence: 50000 },
+      { date: "2026-03-09", description: "  Wholesale   order ", amountPence: -20000 },
+      { date: "2026-03-10", description: "Balance carried forward", amountPence: 0 },
+    ];
+    const period = { start: "2026-03-01", end: "2026-03-31", openingPence: 100000, closingPence: 130000, fileName: "march.pdf" };
+    const first = await importStatement(w.businessId, { accountId: w.bankId, rows, period }, w.identity, w.dependencies);
+    expect(first).toMatchObject({ imported: 2, counts: { total: 3, toImport: 2, skipped: { zero: 1 } } });
+    expect(await getReconciliation(w.businessId, first.statementPeriodId, w.identity, w.dependencies)).toMatchObject({ movementsPence: 30000, differencePence: 0, ties: true });
+    const again = await importStatement(w.businessId, { accountId: w.bankId, rows, period }, w.identity, w.dependencies);
+    expect(again).toMatchObject({ imported: 0, fileAlreadyImported: true, statementPeriodId: first.statementPeriodId });
+    const unreadable = [{ date: "2026-02-30", description: "Bad date", amountPence: 100 }, { date: "2026-03-05", description: "Half a penny", amountPence: 1.5 }];
+    await expect(importStatement(w.businessId, { accountId: w.bankId, rows: unreadable, period }, w.identity, w.dependencies))
+      .rejects.toMatchObject({ code: "STATEMENT_HAS_ERRORS", errors: [{ line: 1, reason: "INVALID_DATE" }, { line: 2, reason: "INVALID_AMOUNT" }] });
+  });
+
   it("refuses to reconcile a period whose statement gave no balances until they are entered", async () => {
     const w = await world();
     const { statementPeriodId } = await importStatement(w.businessId, { accountId: w.bankId, csv: csv(["2026-02-03", "Card fee", "-4.50"]) }, w.identity, w.dependencies);

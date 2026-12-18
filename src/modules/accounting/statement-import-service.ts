@@ -12,6 +12,7 @@ import { newBankId, resolveDefaultBankRepository, type BankRepository, type Codi
 import { assertMovementDateOpen, createMovementsInTransaction, type MoneyDependencies, type MovementWriteContext } from "./money-service";
 import {
   STATEMENT_CSV_ERROR_CODES,
+  STATEMENT_MAX_LINES,
   StatementCsvError,
   parseStatementCsv,
   type DateFormat,
@@ -57,7 +58,9 @@ export interface StatementPeriodInput {
 
 export interface StatementImportInput {
   accountId: string;
-  csv: string;
+  csv?: string;
+  /** Lines already read from a statement PDF (LH-080), in statement order; when given, the CSV fields are not read. */
+  rows?: Array<Omit<StatementRow, "line">>;
   mapping?: StatementMapping;
   dateFormat?: DateFormat;
   period?: StatementPeriodInput;
@@ -165,7 +168,22 @@ async function allMovements(context: MovementWriteContext, accountId?: string): 
 export const normaliseDescription = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
 const days = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`)) / DAY;
 
-const parse = (input: StatementImportInput) => parseStatementCsv(input?.csv, { mapping: input?.mapping, dateFormat: input?.dateFormat });
+const parse = (input: StatementImportInput) => input?.rows !== undefined ? readRows(input.rows) : parseStatementCsv(input?.csv ?? "", { mapping: input?.mapping, dateFormat: input?.dateFormat });
+
+/** Lines read from a PDF get the checks a CSV line gets: numbered in order, a real date, whole pence; a zero line is skipped. */
+function readRows(rows: unknown): ParsedStatement {
+  if (!Array.isArray(rows)) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.EMPTY_STATEMENT);
+  if (rows.length > STATEMENT_MAX_LINES) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.TOO_LARGE);
+  const parsed: ParsedStatement = { headers: [], mapping: null, dateFormat: null, needsDateFormat: false, rows: [], skipped: { zero: 0, notSterling: 0, notCompleted: 0 }, errors: [] };
+  rows.forEach((row, index) => {
+    const line = index + 1;
+    if (!validDate(row?.date)) parsed.errors.push({ line, reason: "INVALID_DATE" });
+    else if (!Number.isSafeInteger(row.amountPence)) parsed.errors.push({ line, reason: "INVALID_AMOUNT" });
+    else if (row.amountPence === 0) parsed.skipped.zero += 1;
+    else parsed.rows.push({ line, date: row.date, description: typeof row.description === "string" ? row.description : "", amountPence: row.amountPence });
+  });
+  return parsed;
+}
 
 /** Decides, line by line, what an import of the parsed file would do. Writes nothing. */
 async function analyse(context: StatementContext, input: StatementImportInput, parsed: ParsedStatement) {
@@ -290,7 +308,7 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   return guard(async () => {
     const parsed = parse(input);
-    if (!parsed.mapping) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.COLUMNS_REQUIRED);
+    if (!parsed.mapping && input?.rows === undefined) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.COLUMNS_REQUIRED);
     if (parsed.needsDateFormat) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.DATE_FORMAT_REQUIRED);
     const result = await context.money.transaction(() => context.bank.transaction(async () => {
       const { account, rows, errors, rejected, counts } = await analyse(context, input, parsed);
