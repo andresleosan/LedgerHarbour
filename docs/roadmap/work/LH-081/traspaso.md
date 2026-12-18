@@ -6,9 +6,11 @@ Es la pieza que quedó fuera del primer lote de LH-081 ([plan.md](plan.md)). No 
 
 - En «Por revisar», una línea como «TRANSFER TO SAVINGS −500,00» se puede marcar como «Traspaso con otra cuenta mía»: elige la cuenta y confirma. La IA, si está encendida, puede proponerlo (una opción por cuenta).
 - La línea queda colocada como un lado del traspaso. El otro lado es:
-  - la línea del extracto de la otra cuenta, si ya está importada y espera (el mismo importe con el signo contrario, hasta 5 días de diferencia, en el mismo ejercicio);
-  - si no, un movimiento nuevo en la otra cuenta, con la misma fecha y el importe contrario.
-- En Movimientos, ese traspaso muestra «Deshacer el traspaso»: la línea del extracto vuelve a «Por revisar» y el movimiento nuevo, si lo hubo, se borra.
+  - la línea del extracto de la otra cuenta, si ya está importada, espera y es del mismo día, con el importe contrario;
+  - si no, un movimiento nuevo en la otra cuenta, con la misma fecha y el importe contrario. Solo si esa cuenta no tiene ningún movimiento de ese importe a menos de 5 días ni su extracto de ese día; si lo tiene, se rechaza y el dueño ordena las líneas a mano.
+- En Movimientos, ese traspaso muestra «Deshacer el traspaso»: la línea del extracto vuelve a «Por revisar» y el movimiento nuevo, si lo hubo, se borra. Si el extracto de la otra cuenta ya cubre ese día, no se deshace: su importación tomó el movimiento nuevo por la línea del banco.
+
+Ajustado tras la revisión independiente del 18-dic: el libro mayor asienta un traspaso en una sola fecha, por eso solo se emparejan líneas del mismo día; enlazar una línea es atómico en la base de datos (dos peticiones no pueden tomar la misma); un lado de traspaso no enseña categorías a las sugerencias.
 
 ## Por qué así (comprobado en el código)
 
