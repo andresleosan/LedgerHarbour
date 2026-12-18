@@ -159,6 +159,17 @@ const AGGREGATED_RATE_LIMITS = {
   },
 } satisfies Record<AuthenticatedRateLimitScope, RateLimitDefinition>;
 
+// LH-081: at most 200 AI questions per business in 24 hours. In production it is kept in PostgreSQL, so a deploy does not reset it.
+const REVIEW_AI_RATE_LIMIT: RateLimitDefinition = {
+  keyPrefix: "business-review-ai",
+  maxRequests: 200,
+  windowMs: 24 * 60 * 60 * 1000,
+};
+
+export function createReviewAiRateLimiter(): RateLimiter {
+  return createConfiguredRateLimiter(REVIEW_AI_RATE_LIMIT);
+}
+
 export function createAuthRateLimiter(): RateLimiter {
   return createConfiguredRateLimiter(AUTH_RATE_LIMIT);
 }

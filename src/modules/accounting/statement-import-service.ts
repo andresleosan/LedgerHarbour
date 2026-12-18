@@ -161,7 +161,8 @@ async function allMovements(context: MovementWriteContext, accountId?: string): 
   return movements;
 }
 
-const normaliseDescription = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+/** How rules compare a description: trimmed, single spaces, lower case. */
+export const normaliseDescription = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
 const days = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`)) / DAY;
 
 const parse = (input: StatementImportInput) => parseStatementCsv(input?.csv, { mapping: input?.mapping, dateFormat: input?.dateFormat });

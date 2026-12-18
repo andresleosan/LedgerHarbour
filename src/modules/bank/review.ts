@@ -1,0 +1,253 @@
+import type { OnboardingActor } from "../tenancy/business-service";
+import type { BusinessId } from "../tenancy/types";
+import type { Movement } from "../accounting/money-repository";
+import { formatPence } from "../accounting/money";
+import { STATEMENT_DEFAULT_NARRATIVE, codeStatementMovement, normaliseDescription } from "../accounting/statement-import-service";
+import { StatementAiUnavailableError, type LineOption, type StatementAi } from "../ai/statement-ai-contract";
+import { statementQuestions, type StatementQuestion } from "../experience/questions";
+import type { OpenItemSource } from "../registry/contract";
+import { createReviewAiRateLimiter, type RateLimiter } from "../security/rate-limit";
+import { liveAllocations } from "./allocations";
+import { confirmSuggestions } from "./confirm";
+import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, movementsInRange, penceOf, type BankContext, type BankDependencies } from "./context";
+import { listLoans, recordLoanRepayment } from "./loans";
+import { setMovementKind } from "./owner-money";
+import type { CodingRule } from "./repository";
+import { createRuleFromMovement, listCodingRules, setCodingRuleActive } from "./rules";
+import { suggestForMovement } from "./suggestions";
+
+export const OWNER_TEXT_MAX = 200;
+export const RULE_TEXT_MIN_CHARACTERS = 5;
+const WHOLE_HISTORY = { from: "0000-01-01", to: "9999-12-31" };
+const RULE_LINES_SHOWN = 20;
+
+/** What a waiting statement line can be filed as from «Por revisar». A transfer between own accounts is not here yet. */
+export type ReviewChoice =
+  | { kind: "category"; headingId: string }
+  | { kind: "invoice"; source: string; itemId: string }
+  | { kind: "owner_in" }
+  | { kind: "owner_out" }
+  | { kind: "loan"; loanId: string; interestPence?: number };
+
+export interface ReviewProposal {
+  choice: ReviewChoice;
+  /** The category, contact or lender name; empty for owner money. */
+  label: string;
+  reason: string;
+  /** Already checked against the line; null when the AI gave none that fits. */
+  ruleText: string | null;
+}
+
+export interface ReviewDependencies extends BankDependencies {
+  /** The statement AI; null or missing means off. */
+  ai?: StatementAi | null;
+  /** Caps the AI questions per business; the default is the 200-a-day limiter. */
+  aiLimiter?: RateLimiter;
+}
+
+export interface RuleCodedLine {
+  movementId: string;
+  date: string;
+  narrative: string;
+  /** Negative for money out. */
+  amountPence: number;
+  headingName: string;
+  ruleId: string;
+  ruleText: string;
+}
+
+export interface ReviewQueue {
+  lines: StatementQuestion[];
+  total: number;
+  /** The latest lines a rule filed, in open years, each of which can be undone. */
+  byRule: RuleCodedLine[];
+  aiEnabled: boolean;
+}
+
+export interface KeptRule {
+  id: string;
+  descriptionContains: string;
+  headingId: string;
+}
+
+/** A rule text the server accepts: found in the line's description the way rules compare text, with at least 5 letters or digits. */
+export function acceptedRuleText(text: unknown, description: string): string | null {
+  if (typeof text !== "string") return null;
+  const clean = text.trim().replace(/\s+/g, " ");
+  if (clean.length > 200 || clean.replace(/[^\p{L}\p{N}]/gu, "").length < RULE_TEXT_MIN_CHARACTERS) return null;
+  return normaliseDescription(description).includes(normaliseDescription(clean)) ? clean : null;
+}
+
+const openItemSources = (context: BankContext): Promise<readonly OpenItemSource[]> =>
+  Promise.resolve(context.sources ? context.sources() : import("../registry").then((module) => module.registry.openItemSources));
+
+/** The same lines the tray and the close checks count: statement lines with no category, no kind and nothing allocated. */
+async function waitingLine(context: BankContext, movementId: unknown): Promise<Movement> {
+  const line = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
+  if (!line || line.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
+  const allocated = (await liveAllocations(context.money, context.businessId, await context.bank.listAllocationsForMovement(context.businessId, line.id))).length > 0;
+  if (line.origin !== "statement" || line.headingId !== null || (line.kind ?? "ordinary") !== "ordinary" || allocated) throw new BankError(BANK_ERROR_CODES.LINE_NOT_WAITING);
+  return line;
+}
+
+interface Target {
+  option: LineOption;
+  choice: ReviewChoice;
+  label: string;
+}
+
+/** The closed list for one line. The AI sees opaque ids and names only; the ids map back here and nowhere else. */
+async function targetsFor(context: BankContext, line: Movement, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<Target[]> {
+  const pence = penceOf(line);
+  const targets: Target[] = [];
+  const headings = (await context.headings.listByBusinessId(context.businessId)).filter((heading) => heading.isActive && heading.blockedReason === null);
+  headings.forEach((heading, index) => targets.push({ option: { id: `c${index + 1}`, kind: "category", label: `${heading.displayName} (${heading.group})` }, choice: { kind: "category", headingId: heading.id }, label: heading.displayName }));
+
+  // Only the unpaid items the app already suggests for this line; their contact name is in the line's description already.
+  const sources = await openItemSources(context);
+  let invoices = 0;
+  for (const suggestion of await suggestForMovement(context.businessId, line.id, dependencies)) {
+    if (suggestion.type !== "match" || !suggestion.source || !suggestion.itemId) continue;
+    const item = (await sources.find((source) => source.source === suggestion.source)?.list(context.businessId))?.find((candidate) => candidate.id === suggestion.itemId);
+    const name = item?.contactName ?? "";
+    invoices += 1;
+    targets.push({ option: { id: `i${invoices}`, kind: "invoice", label: `Unpaid item from ${name} for £${formatPence(Math.abs(pence))}` }, choice: { kind: "invoice", source: suggestion.source, itemId: suggestion.itemId }, label: name });
+  }
+
+  targets.push(pence > 0
+    ? { option: { id: "owner", kind: "owner_in", label: "Money the owner put into the business" }, choice: { kind: "owner_in" }, label: "" }
+    : { option: { id: "owner", kind: "owner_out", label: "Money the owner took out for themselves" }, choice: { kind: "owner_out" }, label: "" });
+  if (pence < 0) {
+    (await listLoans(context.businessId, actor, dependencies)).filter((loan) => loan.isActive && loan.outstandingPence > 0).forEach((loan, index) => {
+      targets.push({ option: { id: `l${index + 1}`, kind: "loan", label: `Repayment of the loan from ${loan.lender}` }, choice: { kind: "loan", loanId: loan.id }, label: loan.lender });
+    });
+  }
+  return targets;
+}
+
+/** AUT-4: the AI proposes where a line goes from what the owner says it is. Nothing is applied here. */
+export async function proposeForLine(businessId: BusinessId, movementId: string, ownerText: unknown, locale: "en" | "es", actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<ReviewProposal> {
+  const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
+  const text = typeof ownerText === "string" ? ownerText.trim().replace(/\s+/g, " ") : "";
+  if (text.length < 1 || text.length > OWNER_TEXT_MAX) throw new BankError(BANK_ERROR_CODES.INVALID_TEXT);
+  const ai = dependencies.ai ?? null;
+  if (!ai) throw new BankError(BANK_ERROR_CODES.AI_OFF);
+  const line = await guarded(() => waitingLine(context, movementId));
+  const targets = await targetsFor(context, line, actor, dependencies);
+  if (!(await (dependencies.aiLimiter ?? createReviewAiRateLimiter()).limit(context.businessId)).success) throw new BankError(BANK_ERROR_CODES.AI_LIMIT);
+
+  let answer;
+  try {
+    answer = await ai.proposeForLine({
+      line: { date: line.movementDate, description: line.narrative === STATEMENT_DEFAULT_NARRATIVE ? "" : line.narrative, amountPence: penceOf(line) },
+      ownerText: text,
+      options: targets.map((target) => target.option),
+      locale,
+    });
+  } catch (error) {
+    if (error instanceof StatementAiUnavailableError) throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);
+    throw error;
+  }
+  const target = targets.find((candidate) => candidate.option.id === answer.optionId);
+  if (!target) throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);
+  return { choice: target.choice, label: target.label, reason: answer.reason, ruleText: target.choice.kind === "category" ? acceptedRuleText(answer.ruleText, line.narrative) : null };
+}
+
+const keptRule = (rule: CodingRule): KeptRule => ({ id: rule.id, descriptionContains: rule.descriptionContains, headingId: rule.headingId! });
+
+/** One active rule per text, direction and account: the owner's latest choice wins over an older one for another category. */
+async function keepRule(context: BankContext, line: Movement, headingId: string, text: string, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<KeptRule> {
+  const direction = penceOf(line) < 0 ? "out" : "in";
+  const same = (await listCodingRules(context.businessId, actor, dependencies)).filter((rule) =>
+    rule.isActive && rule.direction === direction && rule.moneyAccountId === line.moneyAccountId && normaliseDescription(rule.descriptionContains) === normaliseDescription(text));
+  const existing = same.find((rule) => rule.headingId === headingId);
+  if (existing) return keptRule(existing);
+  for (const rule of same) await setCodingRuleActive(context.businessId, rule.id, false, actor, dependencies);
+  return keptRule(await createRuleFromMovement(context.businessId, line.id, { descriptionContains: text }, actor, dependencies));
+}
+
+export interface ReviewApplication {
+  choice: ReviewChoice;
+  /** For a category: the rule text to keep; missing or null keeps the whole description. */
+  ruleText?: string | null;
+  /** Whether the owner took the AI's proposal or chose something else; recorded without content. */
+  proposal?: "accepted" | "changed" | null;
+}
+
+/** Applies what the owner tapped, through the same paths as the rest of the app. A category also keeps a rule (AUT-3). */
+export async function applyReviewChoice(businessId: BusinessId, movementId: string, application: ReviewApplication, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<{ movementId: string; rule: KeptRule | null }> {
+  const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
+  const line = await guarded(() => waitingLine(context, movementId));
+  const choice = application?.choice;
+  let rule: KeptRule | null = null;
+  switch (choice?.kind) {
+    case "category": {
+      const wanted = application.ruleText ?? null;
+      const text = line.narrative === STATEMENT_DEFAULT_NARRATIVE ? null : acceptedRuleText(wanted ?? line.narrative, line.narrative);
+      if (wanted !== null && text === null) throw new BankError(BANK_ERROR_CODES.INVALID_RULE);
+      await codeStatementMovement(context.businessId, line.id, choice.headingId, actor, dependencies);
+      if (text) rule = await keepRule(context, line, choice.headingId, text, actor, dependencies);
+      break;
+    }
+    case "invoice": {
+      const suggested = (await suggestForMovement(context.businessId, line.id, dependencies)).some((suggestion) => suggestion.type === "match" && suggestion.source === choice.source && suggestion.itemId === choice.itemId);
+      if (!suggested) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      const [result] = await confirmSuggestions(context.businessId, [{ movementId: line.id, source: choice.source, itemId: choice.itemId }], actor, dependencies);
+      if (!result?.ok) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      break;
+    }
+    case "owner_in":
+    case "owner_out":
+      await setMovementKind(context.businessId, line.id, choice.kind, actor, dependencies);
+      break;
+    case "loan": {
+      const total = Math.abs(penceOf(line));
+      const interestPence = choice.interestPence ?? 0;
+      if (!Number.isSafeInteger(interestPence) || interestPence < 0 || interestPence > total) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      await recordLoanRepayment(context.businessId, line.id, { loanId: choice.loanId, capitalPence: total - interestPence, interestPence }, actor, dependencies);
+      break;
+    }
+    default:
+      throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+  }
+  if (application.proposal === "accepted" || application.proposal === "changed") {
+    await appendAudit(context, { type: application.proposal === "accepted" ? "review_proposal_accepted" : "review_proposal_changed", entityId: line.id, metadata: { kind: choice.kind } });
+  }
+  return { movementId: line.id, rule };
+}
+
+/** «Deshacer»: a line a rule filed goes back to «Por revisar». The rule stays; importing the same file again does not file it again. */
+export async function undoRuleCoding(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<Movement> {
+  const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
+  const line = await guarded(async () => {
+    const found = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
+    if (!found || found.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
+    if (found.origin !== "statement" || !found.codedByRuleId) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+    return found;
+  });
+  return codeStatementMovement(context.businessId, line.id, null, actor, dependencies);
+}
+
+/** «Por revisar»: the waiting lines with their one-tap answers, and the latest lines a rule filed. */
+export async function reviewQueue(businessId: BusinessId, limit: number, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<ReviewQueue> {
+  const context = await authorizeBank(businessId, actor, dependencies, "read_finance");
+  const data = { money: context.money, bank: context.bank };
+  const { questions, total } = await statementQuestions(context.businessId, { data, headings: context.headings, sources: () => openItemSources(context) }, limit);
+  const open = new Set((await context.money.listYears(context.businessId)).filter((year) => year.status === "open").map((year) => year.id));
+  const rules = new Map((await context.bank.listRules(context.businessId)).map((rule) => [rule.id, rule]));
+  const headings = new Map((await context.headings.listByBusinessId(context.businessId)).map((heading) => [heading.id, heading]));
+  const byRule = (await movementsInRange(data, context.businessId, WHOLE_HISTORY))
+    .filter((movement) => movement.origin === "statement" && movement.codedByRuleId && movement.headingId && open.has(movement.financialYearId))
+    .sort((left, right) => right.movementDate.localeCompare(left.movementDate) || left.id.localeCompare(right.id))
+    .slice(0, RULE_LINES_SHOWN)
+    .map((movement) => ({
+      movementId: movement.id,
+      date: movement.movementDate,
+      narrative: movement.narrative,
+      amountPence: penceOf(movement),
+      headingName: headings.get(movement.headingId!)?.displayName ?? "",
+      ruleId: movement.codedByRuleId!,
+      ruleText: rules.get(movement.codedByRuleId!)?.descriptionContains ?? "",
+    }));
+  return { lines: questions, total, byRule, aiEnabled: Boolean(dependencies.ai) };
+}

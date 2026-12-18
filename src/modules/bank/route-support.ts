@@ -13,7 +13,10 @@ const NOT_FOUND = new Set<BankErrorCode>([
 const BAD_REQUEST = new Set<BankErrorCode>([
   BANK_ERROR_CODES.INVALID_RANGE, BANK_ERROR_CODES.INVALID_BALANCE, BANK_ERROR_CODES.INVALID_RULE, BANK_ERROR_CODES.INVALID_KIND,
   BANK_ERROR_CODES.INVALID_LOAN, BANK_ERROR_CODES.INVALID_COUNT, BANK_ERROR_CODES.SPLIT_MISMATCH, BANK_ERROR_CODES.DOCUMENT_NOT_PDF,
+  BANK_ERROR_CODES.INVALID_TEXT, BANK_ERROR_CODES.INVALID_CHOICE,
 ]);
+// The AI cap answers 429 and an AI that gave no usable answer 503: the owner can still choose by hand.
+const OTHER_STATUS: Partial<Record<BankErrorCode, number>> = { [BANK_ERROR_CODES.AI_LIMIT]: 429, [BANK_ERROR_CODES.AI_UNAVAILABLE]: 503 };
 
 /** The runtime repositories for the bank routes: the money ones plus the bank rows, documents and profile. */
 export function bankDependencies(): BankDependencies & MoneyDependencies {
@@ -24,7 +27,7 @@ export function bankDependencies(): BankDependencies & MoneyDependencies {
 /** Bank refusals: not found 404, bad input 400, no permission 403, anything else a state conflict 409. The rest maps like the money routes. */
 export function bankErrorResponse(error: unknown): NextResponse {
   if (error instanceof BankError) {
-    const status = NOT_FOUND.has(error.code) ? 404 : BAD_REQUEST.has(error.code) ? 400 : error.code === BANK_ERROR_CODES.INSUFFICIENT_CAPABILITY ? 403 : 409;
+    const status = NOT_FOUND.has(error.code) ? 404 : BAD_REQUEST.has(error.code) ? 400 : error.code === BANK_ERROR_CODES.INSUFFICIENT_CAPABILITY ? 403 : OTHER_STATUS[error.code] ?? 409;
     return NextResponse.json({ error: { code: error.code, message: error.message } }, { status });
   }
   if (error instanceof AllocationError) {

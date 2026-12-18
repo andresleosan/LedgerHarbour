@@ -1,0 +1,144 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
+import type { LineProposal, LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
+import { importStatement } from "../../../src/modules/accounting/statement-import-service";
+import { createLoan } from "../../../src/modules/bank/loans";
+import { acceptedRuleText, applyReviewChoice, proposeForLine, reviewQueue, undoRuleCoding, type ReviewDependencies } from "../../../src/modules/bank/review";
+import { listCodingRules } from "../../../src/modules/bank/rules";
+import { overrideEventHandlers } from "../../../src/modules/registry/contract";
+import { InMemoryRateLimiter } from "../../../src/modules/security/rate-limit";
+import { createBankWorld, fakeSource, importLine, type BankWorld } from "../../helpers/bank/world";
+
+const csv = (...lines: Array<[string, string, string]>) => `Date,Description,Amount\n${lines.map((line) => line.join(",")).join("\n")}`;
+const scripted = (answer: (request: LineProposalRequest) => LineProposal) => new FakeStatementAi(answer);
+const optionFor = (request: LineProposalRequest, label: string) => request.options.find((option) => option.label.startsWith(label))!.id;
+
+describe("statement review: «Por revisar» (LH-081)", () => {
+  beforeAll(() => overrideEventHandlers([]));
+  afterAll(() => overrideEventHandlers(null));
+
+  const world = () => createBankWorld("memory");
+  const deps = (w: BankWorld, extra: ReviewDependencies = {}): ReviewDependencies => ({ ...w.dependencies, aiLimiter: new InMemoryRateLimiter({ maxRequests: 50, windowMs: 86_400_000 }), ...extra });
+
+  it("asks the AI with only the line, the owner's words and option names, and maps its pick back on the server", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-02-03", "TPV 4471 ISLAND FUEL NORTH", "-62.30");
+    const ai = new FakeStatementAi();
+    const proposal = await proposeForLine(w.businessId, line.id, "  fuel   for the van ", "en", w.identity, deps(w, { ai }));
+
+    expect(proposal).toEqual({ choice: { kind: "category", headingId: w.fuelId }, label: "Fuel", reason: "Test proposal.", ruleText: "ISLAND" });
+    const sent = ai.requests[0];
+    expect(sent.line).toEqual({ date: "2026-02-03", description: "TPV 4471 ISLAND FUEL NORTH", amountPence: -6230 });
+    expect(sent.ownerText).toBe("fuel for the van");
+    expect(sent.options.every((option) => /^(c\d+|i\d+|l\d+|owner)$/.test(option.id))).toBe(true);
+    expect(JSON.stringify(sent)).not.toContain(w.fuelId);
+    expect(sent.options.find((option) => option.id === "owner")).toMatchObject({ kind: "owner_out" });
+  });
+
+  it("refuses whatever the AI answers outside the list: another business's category, an unsuggested invoice, an unknown id", async () => {
+    const w = await world();
+    const other = await world();
+    const line = await importLine(w, "2026-03-15", "Harbour Timber Ltd card payment", "-105.00");
+    const source = fakeSource("purchase_invoice", [{ source: "purchase_invoice", id: "a", account: "trade_creditors", contactName: "Harbour Timber Ltd", date: "2026-03-10", reference: "INV-a", outstandingPence: -10500 }]);
+    for (const optionId of [other.fuelId, "i9", "c999", ""]) {
+      await expect(proposeForLine(w.businessId, line.id, "timber", "en", w.identity, deps(w, { sources: () => [source], ai: scripted(() => ({ optionId, reason: "x", ruleText: "" })) })))
+        .rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
+    }
+    const ai = scripted((request) => ({ optionId: optionFor(request, "Unpaid item"), reason: "x", ruleText: "" }));
+    const proposal = await proposeForLine(w.businessId, line.id, "timber", "en", w.identity, deps(w, { sources: () => [source], ai }));
+    expect(proposal.choice).toEqual({ kind: "invoice", source: "purchase_invoice", itemId: "a" });
+    expect(ai.requests[0].options.find((option) => option.kind === "invoice")!.label).not.toContain("INV-a");
+
+    await expect(applyReviewChoice(w.businessId, line.id, { choice: { kind: "category", headingId: other.fuelId } }, w.identity, deps(w))).rejects.toMatchObject({ code: "HEADING_NOT_FOUND" });
+    await expect(applyReviewChoice(w.businessId, line.id, { choice: { kind: "invoice", source: "purchase_invoice", itemId: "not-suggested" } }, w.identity, deps(w, { sources: () => [source] }))).rejects.toMatchObject({ code: "INVALID_CHOICE" });
+  });
+
+  it("offers only usable categories", async () => {
+    const w = await world();
+    const charges = (await w.dependencies.headings!.findById(w.chargesId, w.businessId))!;
+    await w.dependencies.headings!.update({ ...charges, isActive: false }, w.businessId);
+    const line = await importLine(w, "2026-02-05", "Card fee", "-1.00");
+    const ai = new FakeStatementAi();
+    await proposeForLine(w.businessId, line.id, "fee", "en", w.identity, deps(w, { ai }));
+    expect(ai.requests[0].options.map((option) => option.label)).not.toContain("Bank charges (expenses)");
+  });
+
+  it("keeps a rule text only if it is in the description and has at least 5 letters or digits", () => {
+    expect(acceptedRuleText("island   fuel", "TPV 4471 ISLAND FUEL NORTH")).toBe("island fuel");
+    expect(acceptedRuleText("TPV", "TPV 4471 ISLAND FUEL NORTH")).toBeNull();
+    expect(acceptedRuleText("TPV 4", "TPV 4471 ISLAND FUEL NORTH")).toBeNull();
+    expect(acceptedRuleText("OCEAN FUEL", "TPV 4471 ISLAND FUEL NORTH")).toBeNull();
+    expect(acceptedRuleText(42, "TPV 4471 ISLAND FUEL NORTH")).toBeNull();
+  });
+
+  it("drops an AI rule text that does not fit, and the AI is never asked without a cap", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-02-03", "TPV 4471 ISLAND FUEL NORTH", "-62.30");
+    const ai = scripted((request) => ({ optionId: optionFor(request, "Fuel"), reason: "x", ruleText: "TPV" }));
+    expect((await proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, deps(w, { ai }))).ruleText).toBeNull();
+
+    const capped = deps(w, { ai, aiLimiter: new InMemoryRateLimiter({ maxRequests: 2, windowMs: 86_400_000 }) });
+    await proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, capped);
+    await proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, capped);
+    await expect(proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, capped)).rejects.toMatchObject({ code: "AI_LIMIT" });
+    expect(ai.requests).toHaveLength(3);
+  });
+
+  it("says when the AI is off, the words are missing or the line no longer waits", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-02-03", "Island Fuel stop", "-40.00");
+    await expect(proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, deps(w))).rejects.toMatchObject({ code: "AI_OFF" });
+    await expect(proposeForLine(w.businessId, line.id, " ", "en", w.identity, deps(w, { ai: new FakeStatementAi() }))).rejects.toMatchObject({ code: "INVALID_TEXT" });
+    await expect(proposeForLine(w.businessId, line.id, "x".repeat(201), "en", w.identity, deps(w, { ai: new FakeStatementAi() }))).rejects.toMatchObject({ code: "INVALID_TEXT" });
+    await applyReviewChoice(w.businessId, line.id, { choice: { kind: "category", headingId: w.fuelId } }, w.identity, deps(w));
+    await expect(proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, deps(w, { ai: new FakeStatementAi() }))).rejects.toMatchObject({ code: "LINE_NOT_WAITING" });
+  });
+
+  it("files the line on confirm, keeps the rule, codes the next equal line by rule, and undo puts it back to stay", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-02-03", "TPV 4471 ISLAND FUEL NORTH", "-62.30");
+    const applied = await applyReviewChoice(w.businessId, line.id, { choice: { kind: "category", headingId: w.fuelId }, ruleText: "ISLAND FUEL", proposal: "accepted" }, w.identity, deps(w));
+    expect(applied.rule).toMatchObject({ descriptionContains: "ISLAND FUEL", headingId: w.fuelId });
+    expect((await reviewQueue(w.businessId, 10, w.identity, deps(w))).total).toBe(0);
+
+    const later = csv(["2026-02-20", "TPV 9120 ISLAND FUEL NORTH", "-58.10"]);
+    expect((await importStatement(w.businessId, { accountId: w.bankId, csv: later }, w.identity, w.dependencies)).codedByRules).toBe(1);
+    const queue = await reviewQueue(w.businessId, 10, w.identity, deps(w));
+    expect(queue.byRule).toHaveLength(1);
+    expect(queue.byRule[0]).toMatchObject({ narrative: "TPV 9120 ISLAND FUEL NORTH", headingName: "Fuel", ruleText: "ISLAND FUEL", amountPence: -5810 });
+
+    await undoRuleCoding(w.businessId, queue.byRule[0].movementId, w.identity, deps(w));
+    expect((await reviewQueue(w.businessId, 10, w.identity, deps(w))).lines.map((question) => question.movementId)).toEqual([queue.byRule[0].movementId]);
+    expect((await importStatement(w.businessId, { accountId: w.bankId, csv: later }, w.identity, w.dependencies)).codedByRules).toBe(0);
+    const again = await reviewQueue(w.businessId, 10, w.identity, deps(w));
+    expect(again.total).toBe(1);
+    expect(again.byRule).toEqual([]);
+  });
+
+  it("keeps the whole description as the rule when there is no AI, and one rule per text", async () => {
+    const w = await world();
+    const first = await importLine(w, "2026-02-03", "Island Fuel stop", "-40.00");
+    const second = await importLine(w, "2026-02-04", "Island Fuel stop", "-41.00");
+    expect((await applyReviewChoice(w.businessId, first.id, { choice: { kind: "category", headingId: w.fuelId } }, w.identity, deps(w))).rule).toMatchObject({ descriptionContains: "Island Fuel stop" });
+    await applyReviewChoice(w.businessId, second.id, { choice: { kind: "category", headingId: w.fuelId } }, w.identity, deps(w));
+    expect((await listCodingRules(w.businessId, w.identity, w.dependencies)).filter((rule) => rule.isActive)).toHaveLength(1);
+    await expect(applyReviewChoice(w.businessId, (await importLine(w, "2026-02-05", "Harbour Cafe", "-9.00")).id, { choice: { kind: "category", headingId: w.fuelId }, ruleText: "OCEAN" }, w.identity, deps(w)))
+      .rejects.toMatchObject({ code: "INVALID_RULE" });
+  });
+
+  it("files owner money and a loan repayment through the existing paths", async () => {
+    const w = await world();
+    const drawing = await importLine(w, "2026-02-03", "Transfer to J Smith", "-300.00");
+    await expect(applyReviewChoice(w.businessId, drawing.id, { choice: { kind: "owner_in" } }, w.identity, deps(w))).rejects.toMatchObject({ code: "INVALID_KIND" });
+    await applyReviewChoice(w.businessId, drawing.id, { choice: { kind: "owner_out" }, proposal: "changed" }, w.identity, deps(w));
+    expect((await w.dependencies.money!.findMovement(drawing.id, w.businessId))!.kind).toBe("owner_out");
+
+    const loan = await createLoan(w.businessId, { lender: "Island Bank", principalPence: 500_000, drawnOn: "2026-01-10" }, w.identity, w.dependencies);
+    const repayment = await importLine(w, "2026-02-10", "ISLAND BANK LOAN", "-105.00");
+    await applyReviewChoice(w.businessId, repayment.id, { choice: { kind: "loan", loanId: loan.id, interestPence: 500 } }, w.identity, deps(w));
+    expect((await w.dependencies.money!.findMovement(repayment.id, w.businessId))!.kind).toBe("loan_repayment");
+    await expect(applyReviewChoice(w.businessId, (await importLine(w, "2026-02-11", "ISLAND BANK LOAN", "-105.00")).id, { choice: { kind: "loan", loanId: loan.id, interestPence: 20_000 } }, w.identity, deps(w)))
+      .rejects.toMatchObject({ code: "INVALID_CHOICE" });
+  });
+});
