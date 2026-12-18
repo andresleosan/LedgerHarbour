@@ -78,7 +78,7 @@
       "tray_not_empty": "Bank statement lines are waiting in the import tray and have not been sorted.",
       "not_supported": "This business is outside what the app can prepare for GST."
     },
-    "fixTray": "Open the import tray",
+    "fixTray": "Open To review",
     "warningsTitle": "Things to check",
     "fixBank": "Open Bank and cash"
   },

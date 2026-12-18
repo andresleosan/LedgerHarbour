@@ -235,7 +235,7 @@ test("figures: nine explain links, the decision before the boxes, derived boxes,
   const uncoded = blockers.some((blocker) => blocker.key === "uncoded_lines");
   await expect(page.getByText("Some money in this period has no category yet.", { exact: true })).toHaveCount(uncoded ? 1 : 0);
   if (blockers.some((blocker) => blocker.key === "bank_not_reconciled")) await expect(page.getByRole("link", { name: "Open Bank and cash" })).toBeVisible();
-  if (uncoded) await expect(page.getByRole("link", { name: "Open the import tray" }).first()).toBeVisible();
+  if (uncoded) await expect(page.getByRole("link", { name: "Open To review" }).first()).toBeVisible();
 
   // The period that has not ended: the next period is off and says why.
   await expect(page.getByRole("button", { name: "Next period" })).toBeDisabled();
@@ -260,7 +260,7 @@ test("figures: nine explain links, the decision before the boxes, derived boxes,
 
   // The links to other pages leave the period behind: checked on the current period opened by its dates, where the seed leaves lines to fix.
   await page.goto(gstUrl(ids.A, `&from=${current.period.from}&to=${current.period.to}`), { timeout: 90_000 });
-  const outward = page.getByRole("link", { name: /Open (the import tray|Bank and cash)/ });
+  const outward = page.getByRole("link", { name: /Open (To review|Bank and cash)/ });
   await expect(outward.first()).toBeVisible(firstCompile);
   for (const href of await outward.evaluateAll((links) => links.map((link) => link.getAttribute("href") ?? ""))) expect(href).not.toMatch(/from=|to=/);
   await context.close();

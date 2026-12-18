@@ -78,7 +78,7 @@
       "tray_not_empty": "Hay líneas del extracto esperando en la bandeja de importación sin clasificar.",
       "not_supported": "Este negocio queda fuera de lo que la app puede preparar para el GST."
     },
-    "fixTray": "Abrir la bandeja de importación",
+    "fixTray": "Abrir Por revisar",
     "warningsTitle": "Cosas que conviene revisar",
     "fixBank": "Abrir Banco y efectivo"
   },
