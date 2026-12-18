@@ -1,4 +1,4 @@
-import type { LineProposal, LineProposalRequest, StatementAi } from "./statement-ai-contract";
+import type { LineProposal, LineProposalRequest, StatementAi, StatementReading, StatementReadRequest } from "./statement-ai-contract";
 
 export type FakeAnswer = (request: LineProposalRequest) => LineProposal | Promise<LineProposal>;
 
@@ -18,14 +18,44 @@ function guess(request: LineProposalRequest): LineProposal {
   };
 }
 
+export type FakeReading = (request: StatementReadRequest) => StatementReading | Promise<StatementReading>;
+
+/** An invented two-page statement that adds up (D9), for the browser harness. Bank, numbers and payees are made up. */
+export function inventedReading(): StatementReading {
+  return {
+    bankName: "Banco Ejemplo",
+    accountNumber: "40001234567821",
+    periodStart: "2026-11-01",
+    periodEnd: "2026-11-30",
+    openingBalance: "1250.00",
+    closingBalance: "1278.30",
+    pages: [
+      { page: 1, openingBalance: "1250.00", closingBalance: "1187.70", lines: [
+        { date: "2026-11-03", description: "TPV 4471 ISLAND FUEL NORTH", amount: "-62.30", balance: "1187.70" },
+      ] },
+      { page: 2, openingBalance: "1187.70", closingBalance: "1278.30", lines: [
+        { date: "2026-11-12", description: "HARBOUR CAFE CARD TAKINGS", amount: "98.10", balance: "1285.80" },
+        { date: "2026-11-28", description: "MONTHLY ACCOUNT FEE", amount: "-7.50", balance: "1278.30" },
+      ] },
+    ],
+  };
+}
+
 /** Stand-in for tests and the browser harness. Tests can script any answer, even a wrong one, to prove the server rejects it. */
 export class FakeStatementAi implements StatementAi {
   readonly requests: LineProposalRequest[] = [];
+  /** Only the size of each PDF, so a test can see one was sent. */
+  readonly readSizes: number[] = [];
 
-  constructor(private readonly answer: FakeAnswer = guess) {}
+  constructor(private readonly answer: FakeAnswer = guess, private readonly reading: FakeReading = inventedReading) {}
 
   async proposeForLine(request: LineProposalRequest): Promise<LineProposal> {
     this.requests.push(request);
     return this.answer(request);
+  }
+
+  async readStatement(request: StatementReadRequest): Promise<StatementReading> {
+    this.readSizes.push(request.pdf.byteLength);
+    return this.reading(request);
   }
 }

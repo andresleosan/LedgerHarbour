@@ -15,8 +15,8 @@ import type Anthropic from "@anthropic-ai/sdk";
 
 import { createStatementAi } from "../../../src/modules/ai/statement-ai";
 import { StatementAiConfigurationError, StatementAiUnavailableError, type LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
-import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
-import { VERTEX_EU_BASE_URL, VERTEX_MODEL, VertexStatementAi, buildProposalRequest } from "../../../src/modules/ai/vertex-statement-ai";
+import { FakeStatementAi, inventedReading } from "../../../src/modules/ai/fake-statement-ai";
+import { MAX_READ_PAGES, VERTEX_EU_BASE_URL, VERTEX_MODEL, VertexStatementAi, buildProposalRequest, buildReadingRequest } from "../../../src/modules/ai/vertex-statement-ai";
 
 const SERVICE_ACCOUNT = JSON.stringify({
   type: "service_account",
@@ -107,7 +107,10 @@ describe("what goes to Vertex for one line", () => {
 });
 
 describe("reading Vertex's answer", () => {
-  const ai = (reply: Anthropic.Message | Error) => new VertexStatementAi({ create: async () => { if (reply instanceof Error) throw reply; return reply; } });
+  const ai = (reply: Anthropic.Message | Error) => {
+    const answer = async () => { if (reply instanceof Error) throw reply; return reply; };
+    return new VertexStatementAi({ create: answer, stream: answer });
+  };
 
   it("returns the chosen option, the reason and the rule text", async () => {
     const answer = await ai(message("end_turn", JSON.stringify({ optionId: "c1", reason: "Es gasoil para la furgoneta del negocio.", ruleText: "GASOLINERA NORTE" }))).proposeForLine(request());
@@ -137,5 +140,53 @@ describe("the fake statement AI", () => {
   it("can be scripted to answer anything, so the server's checks can be tested", async () => {
     const fake = new FakeStatementAi(() => ({ optionId: "c-of-another-business", reason: "x", ruleText: "TPV" }));
     expect(await fake.proposeForLine(request())).toEqual({ optionId: "c-of-another-business", reason: "x", ruleText: "TPV" });
+  });
+});
+
+describe("reading a statement PDF on Vertex (LH-080)", () => {
+  const pdf = new Uint8Array([37, 80, 68, 70, 45, 49, 46, 55]);
+  const ai = (reply: Anthropic.Message | Error, sent: Anthropic.MessageCreateParamsNonStreaming[] = []) => new VertexStatementAi({
+    create: async () => { throw new Error("reading must stream"); },
+    stream: async (body) => { sent.push(body); if (reply instanceof Error) throw reply; return reply; },
+  });
+
+  it("sends the PDF once, inside the request, with fixed instructions to copy and never add up, and asks for the fixed form", () => {
+    const body = buildReadingRequest({ pdf });
+    expect(body.model).toBe(VERTEX_MODEL);
+    expect(body.messages).toEqual([{ role: "user", content: [
+      { type: "document", source: { type: "base64", media_type: "application/pdf", data: Buffer.from(pdf).toString("base64") } },
+      { type: "text", text: "Copy this statement into the form." },
+    ] }]);
+    expect(String(body.system)).toContain("never add anything up");
+    expect(body.output_config).toMatchObject({ effort: "low", format: { type: "json_schema" } });
+    const sent = JSON.stringify(body);
+    expect(sent).not.toContain("cache_control");
+    expect(body).not.toHaveProperty("thinking");
+  });
+
+  it("returns what it copied, streamed", async () => {
+    const sent: Anthropic.MessageCreateParamsNonStreaming[] = [];
+    expect(await ai(message("end_turn", JSON.stringify(inventedReading())), sent).readStatement({ pdf })).toEqual(inventedReading());
+    expect(sent).toHaveLength(1);
+  });
+
+  it.each([
+    ["a refusal", message("refusal", "")],
+    ["a cut-off answer", message("max_tokens", '{"bankName":"Banco')],
+    ["an answer that is not the agreed shape", message("end_turn", JSON.stringify({ ...inventedReading(), extra: true }))],
+    ["more pages than the limit", message("end_turn", JSON.stringify({ ...inventedReading(), pages: Array.from({ length: MAX_READ_PAGES + 1 }, (_, index) => ({ page: index + 1, openingBalance: "", closingBalance: "", lines: [] })) }))],
+    ["a failed request", Object.assign(new Error("forbidden"), { status: 403 })],
+  ])("gives nothing after %s", async (_name, reply) => {
+    await expect(ai(reply).readStatement({ pdf })).rejects.toBeInstanceOf(StatementAiUnavailableError);
+  });
+
+  it("keeps only the HTTP status of a failed request", async () => {
+    await expect(ai(Object.assign(new Error("forbidden: project ledgerharbour-ia"), { status: 403 })).readStatement({ pdf })).rejects.toMatchObject({ reason: "request_failed:403" });
+  });
+
+  it("the fake reader returns an invented statement that adds up, and keeps only the size of what it was sent", async () => {
+    const fake = new FakeStatementAi();
+    expect(await fake.readStatement({ pdf })).toEqual(inventedReading());
+    expect(fake.readSizes).toEqual([pdf.byteLength]);
   });
 });

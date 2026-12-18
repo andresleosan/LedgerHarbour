@@ -28,9 +28,47 @@ export interface LineProposal {
   ruleText: string;
 }
 
-/** The swappable AI behind statement review (LH-081) and, later, statement reading (LH-080). */
+/** LH-080: one transaction as printed. Amounts are plain decimals with a dot: "-12.40" for money out, "1250.00" in. */
+export interface ReadingLine {
+  /** YYYY-MM-DD. */
+  date: string;
+  description: string;
+  amount: string;
+  /** The running balance printed on the line; "" when there is none. */
+  balance: string;
+}
+
+export interface ReadingPage {
+  /** As printed, from 1. */
+  page: number;
+  /** Brought forward and carried forward on that page; "" when the page prints none. */
+  openingBalance: string;
+  closingBalance: string;
+  lines: ReadingLine[];
+}
+
+/** What the reader copies from a statement PDF, and nothing else: it adds nothing up, the app checks D9 itself. */
+export interface StatementReading {
+  bankName: string;
+  /** The account number or IBAN as printed, without spaces; "" when there is none. */
+  accountNumber: string;
+  /** YYYY-MM-DD, or "" when not printed. */
+  periodStart: string;
+  periodEnd: string;
+  /** The statement's own opening and closing (a summary apart from the pages); "" when there is none. */
+  openingBalance: string;
+  closingBalance: string;
+  pages: ReadingPage[];
+}
+
+export interface StatementReadRequest {
+  pdf: Uint8Array;
+}
+
+/** The swappable AI behind statement review (LH-081) and statement reading (LH-080). */
 export interface StatementAi {
   proposeForLine(request: LineProposalRequest): Promise<LineProposal>;
+  readStatement(request: StatementReadRequest): Promise<StatementReading>;
 }
 
 /** The AI declined, was cut off, failed or answered outside the list: nothing is proposed. */
