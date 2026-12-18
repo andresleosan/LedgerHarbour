@@ -42,6 +42,8 @@ export const BANK_ERROR_CODES = {
   AI_OFF: "AI_OFF",
   AI_UNAVAILABLE: "AI_UNAVAILABLE",
   AI_LIMIT: "AI_LIMIT",
+  /** The other account has its statement for that date, and no line there waits with the opposite amount. */
+  TRANSFER_NO_MATCH: "TRANSFER_NO_MATCH",
 } as const;
 export type BankErrorCode = (typeof BANK_ERROR_CODES)[keyof typeof BANK_ERROR_CODES];
 

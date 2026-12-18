@@ -2,12 +2,14 @@ import type { OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
 import type { Movement } from "../accounting/money-repository";
 import { formatPence } from "../accounting/money";
+import { linkStatementTransfer, suggestTransferHeading } from "../accounting/money-service";
 import { STATEMENT_DEFAULT_NARRATIVE, codeStatementMovement, normaliseDescription } from "../accounting/statement-import-service";
 import { StatementAiUnavailableError, type LineOption, type StatementAi } from "../ai/statement-ai-contract";
 import { statementQuestions, type StatementQuestion } from "../experience/questions";
 import type { OpenItemSource } from "../registry/contract";
 import { createReviewAiRateLimiter, type RateLimiter } from "../security/rate-limit";
 import { liveAllocations } from "./allocations";
+import { linesToCode } from "./checks";
 import { confirmSuggestions } from "./confirm";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, movementsInRange, penceOf, type BankContext, type BankDependencies } from "./context";
 import { listLoans, recordLoanRepayment } from "./loans";
@@ -20,14 +22,18 @@ export const OWNER_TEXT_MAX = 200;
 export const RULE_TEXT_MIN_CHARACTERS = 5;
 const WHOLE_HISTORY = { from: "0000-01-01", to: "9999-12-31" };
 const RULE_LINES_SHOWN = 20;
+/** How far apart the two legs of a transfer may be dated, as a statement import matches a line already recorded. */
+const TRANSFER_MATCH_DAYS = 5;
 
-/** What a waiting statement line can be filed as from «Por revisar». A transfer between own accounts is not here yet. */
+/** What a waiting statement line can be filed as from «Por revisar». */
 export type ReviewChoice =
   | { kind: "category"; headingId: string }
   | { kind: "invoice"; source: string; itemId: string }
   | { kind: "owner_in" }
   | { kind: "owner_out" }
-  | { kind: "loan"; loanId: string; interestPence?: number };
+  | { kind: "loan"; loanId: string; interestPence?: number }
+  // A transfer with another of the owner's accounts; the heading both legs take, null in a proposal when none is known yet.
+  | { kind: "transfer"; accountId: string; headingId: string | null };
 
 export interface ReviewProposal {
   choice: ReviewChoice;
@@ -124,7 +130,29 @@ async function targetsFor(context: BankContext, line: Movement, actor: Onboardin
       targets.push({ option: { id: `l${index + 1}`, kind: "loan", label: `Repayment of the loan from ${loan.lender}` }, choice: { kind: "loan", loanId: loan.id }, label: loan.lender });
     });
   }
+  const { headingId } = await suggestTransferHeading(context.businessId, actor, dependencies);
+  (await context.money.listAccounts(context.businessId)).filter((account) => account.isActive && account.id !== line.moneyAccountId).forEach((account, index) => {
+    targets.push({ option: { id: `t${index + 1}`, kind: "transfer", label: `${pence < 0 ? "Transfer to" : "Transfer from"} the owner's own account ${account.name}` }, choice: { kind: "transfer", accountId: account.id, headingId }, label: account.name });
+  });
   return targets;
+}
+
+/**
+ * The other leg of a transfer, when the other account already has it: a waiting statement line there with the
+ * opposite amount, in the same year, at most 5 days apart (as an import matches lines). Closest date first, then oldest.
+ * Null when there is none and the other account has no statement for that date, so a new movement can stand for it.
+ */
+async function transferCounterpart(context: BankContext, line: Movement, accountId: string): Promise<Movement | null> {
+  const pence = penceOf(line);
+  const day = (date: string) => Date.parse(`${date}T00:00:00Z`) / 86_400_000;
+  const shift = (days: number) => new Date((day(line.movementDate) + days) * 86_400_000).toISOString().slice(0, 10);
+  const candidates = (await linesToCode(context, context.businessId, { from: shift(-TRANSFER_MATCH_DAYS), to: shift(TRANSFER_MATCH_DAYS) }))
+    .filter((candidate) => candidate.moneyAccountId === accountId && candidate.financialYearId === line.financialYearId && penceOf(candidate) === -pence && candidate.transferGroupId === null)
+    .sort((left, right) => Math.abs(day(left.movementDate) - day(line.movementDate)) - Math.abs(day(right.movementDate) - day(line.movementDate)) || left.createdAt.localeCompare(right.createdAt));
+  if (candidates[0]) return candidates[0];
+  const covered = (await context.bank.listStatementPeriods(context.businessId, accountId)).some((period) => period.periodStart <= line.movementDate && line.movementDate <= period.periodEnd);
+  if (covered) throw new BankError(BANK_ERROR_CODES.TRANSFER_NO_MATCH);
+  return null;
 }
 
 /** AUT-4: the AI proposes where a line goes from what the owner says it is. Nothing is applied here. */
@@ -187,11 +215,12 @@ export interface ReviewApplication {
 }
 
 /** Applies what the owner tapped, through the same paths as the rest of the app. A category also keeps a rule (AUT-3). */
-export async function applyReviewChoice(businessId: BusinessId, movementId: string, application: ReviewApplication, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<{ movementId: string; rule: KeptRule | null }> {
+export async function applyReviewChoice(businessId: BusinessId, movementId: string, application: ReviewApplication, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<{ movementId: string; rule: KeptRule | null; transferGroupId: string | null }> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   const line = await guarded(() => waitingLine(context, movementId));
   const choice = application?.choice;
   let rule: KeptRule | null = null;
+  let transferGroupId: string | null = null;
   switch (choice?.kind) {
     case "category": {
       // A line the bank gave no description keeps no rule: there is nothing in it to recognise the next one by.
@@ -227,13 +256,22 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
       await recordLoanRepayment(context.businessId, line.id, { loanId: choice.loanId, capitalPence: total - interestPence, interestPence }, actor, dependencies);
       break;
     }
+    case "transfer": {
+      if (typeof choice.accountId !== "string" || typeof choice.headingId !== "string" || choice.accountId === line.moneyAccountId) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      const account = await context.money.findAccount(choice.accountId, context.businessId);
+      if (!account?.isActive) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      const counterpart = await guarded(() => transferCounterpart(context, line, account.id));
+      const transfer = await linkStatementTransfer(context.businessId, { movementId: line.id, accountId: account.id, headingId: choice.headingId, counterpartId: counterpart?.id ?? null }, actor, dependencies);
+      transferGroupId = transfer.transferGroupId;
+      break;
+    }
     default:
       throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
   }
   if (application.proposal === "accepted" || application.proposal === "changed") {
     await appendAudit(context, { type: application.proposal === "accepted" ? "review_proposal_accepted" : "review_proposal_changed", entityId: line.id, metadata: { kind: choice.kind } });
   }
-  return { movementId: line.id, rule };
+  return { movementId: line.id, rule, transferGroupId };
 }
 
 /** Changes the text of a rule kept from «Por revisar», under the same checks, against the line it came from. */

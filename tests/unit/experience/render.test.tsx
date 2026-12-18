@@ -12,7 +12,7 @@ const BANNED = /debit|credit|journal|nominal/i;
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 describe("a statement-line question (EXP-2)", () => {
-  const question = { movementId: "m1", date: "2026-12-01", direction: "out" as const, amountPence: 24000, narrative: "GARAGE LTD", answers: [{ kind: "heading" as const, label: "Motor costs", headingId: "h1" }, { kind: "item" as const, label: "Acme: INV-7", source: "purchase_invoice", itemId: "i1" }] };
+  const question = { movementId: "m1", accountId: "a1", date: "2026-12-01", direction: "out" as const, amountPence: 24000, narrative: "GARAGE LTD", answers: [{ kind: "heading" as const, label: "Motor costs", headingId: "h1" }, { kind: "item" as const, label: "Acme: INV-7", source: "purchase_invoice", itemId: "i1" }] };
 
   it("is a sentence with the amount, and the answers are buttons", () => {
     const markup = renderToStaticMarkup(createElement(QuestionCard, { question, locale: "en", businessId: "b1", busy: false, onAnswer: () => {} }));

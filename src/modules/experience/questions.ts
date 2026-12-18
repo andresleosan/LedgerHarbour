@@ -13,6 +13,8 @@ export type QuestionAnswer =
 
 export interface StatementQuestion {
   movementId: string;
+  /** The account the line is in; «Por revisar» leaves it out of the accounts a transfer can go to. */
+  accountId: string;
   date: string;
   direction: "in" | "out";
   /** Always positive. */
@@ -75,6 +77,7 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
     for (const heading of mostUsed) if (groups.includes(heading.group)) addHeading(heading.id);
     questions.push({
       movementId: movement.id,
+      accountId: movement.moneyAccountId,
       date: movement.movementDate,
       direction,
       amountPence: Math.abs(pence),

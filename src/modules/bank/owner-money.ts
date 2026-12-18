@@ -23,6 +23,7 @@ export async function setMovementKind(businessId: BusinessId, movementId: string
       const current = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
       if (!current || current.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
       if (current.origin !== "statement") throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_STATEMENT);
+      if (current.transferGroupId !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
       if ((await context.money.findYear(current.financialYearId, context.businessId))?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
       await assertMovementDateOpen(context, current.movementDate);
       if (kind !== "ordinary" && Math.sign(penceOf(current)) !== DIRECTION[kind]) throw new BankError(BANK_ERROR_CODES.INVALID_KIND);

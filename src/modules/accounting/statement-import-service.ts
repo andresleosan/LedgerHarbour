@@ -400,7 +400,8 @@ async function changeStatementMovement(businessId: BusinessId, movementId: strin
   return guard(() => context.money.transaction(async () => {
     const current = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
     if (!current || current.deletedAt !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND);
-    if (current.origin !== "statement") throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
+    // A line that is one leg of a transfer (LH-081) changes only by undoing the transfer.
+    if (current.origin !== "statement" || current.transferGroupId !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
     if ((await context.money.findYear(current.financialYearId, context.businessId))?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
     await assertMovementDateOpen(context, current.movementDate);
     const { movement, auditType } = await change(context, current);

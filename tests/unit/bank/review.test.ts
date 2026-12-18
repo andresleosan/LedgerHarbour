@@ -3,8 +3,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase } from "../../../src/db/test-database";
 import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
 import type { LineProposal, LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
-import { importStatement } from "../../../src/modules/accounting/statement-import-service";
+import { deleteTransfer, updateTransfer } from "../../../src/modules/accounting/money-service";
+import { codeStatementMovement, importStatement } from "../../../src/modules/accounting/statement-import-service";
 import { createLoan } from "../../../src/modules/bank/loans";
+import { setMovementKind } from "../../../src/modules/bank/owner-money";
 import { acceptedRuleText, applyReviewChoice, changeReviewRuleText, proposeForLine, reviewQueue, undoRuleCoding, type ReviewDependencies } from "../../../src/modules/bank/review";
 import { createCodingRule, listCodingRules } from "../../../src/modules/bank/rules";
 import { overrideEventHandlers } from "../../../src/modules/registry/contract";
@@ -39,9 +41,10 @@ describe.each<BankMode>(["memory", "postgres"])("statement review: «Por revisar
     const sent = ai.requests[0];
     expect(sent.line).toEqual({ date: "2026-02-03", description: "TPV 4471 ISLAND FUEL NORTH", amountPence: -6230 });
     expect(sent.ownerText).toBe("fuel for the van");
-    expect(sent.options.every((option) => /^(c\d+|i\d+|l\d+|owner)$/.test(option.id))).toBe(true);
+    expect(sent.options.every((option) => /^(c\d+|i\d+|l\d+|t\d+|owner)$/.test(option.id))).toBe(true);
     expect(JSON.stringify(sent)).not.toContain(w.fuelId);
     expect(sent.options.find((option) => option.id === "owner")).toMatchObject({ kind: "owner_out" });
+    expect(sent.options.filter((option) => option.kind === "transfer").map((option) => option.label)).toEqual(["Transfer to the owner's own account Till"]);
   });
 
   it("refuses whatever the AI answers outside the list: another business's category, an unsuggested invoice, an unknown id", async () => {
@@ -188,5 +191,53 @@ describe.each<BankMode>(["memory", "postgres"])("statement review: «Por revisar
     expect((await w.dependencies.money!.findMovement(repayment.id, w.businessId))!.kind).toBe("loan_repayment");
     await expect(applyReviewChoice(w.businessId, (await importLine(w, "2026-02-11", "ISLAND BANK LOAN", "-105.00")).id, { choice: { kind: "loan", loanId: loan.id, interestPence: 20_000 } }, w.identity, deps(w)))
       .rejects.toMatchObject({ code: "INVALID_CHOICE" });
+  });
+
+  it("files a transfer to the till: the other side is added there, the line cannot be filed another way, and undoing it sends it back to wait", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-04-02", "CASH TO TILL", "-50.00");
+    const pick = scripted((request) => ({ optionId: request.options.find((option) => option.kind === "transfer")!.id, reason: "x", ruleText: "" }));
+    const proposal = await proposeForLine(w.businessId, line.id, "cash for the till", "en", w.identity, deps(w, { ai: pick }));
+    // No transfer yet, so no category to suggest: the owner chooses one before confirming.
+    expect(proposal).toMatchObject({ choice: { kind: "transfer", accountId: w.cashId, headingId: null }, label: "Till", ruleText: null });
+
+    const result = await applyReviewChoice(w.businessId, line.id, { choice: { kind: "transfer", accountId: w.cashId, headingId: w.chargesId }, proposal: "accepted" }, w.identity, deps(w));
+    const group = result.transferGroupId!;
+    const legs = (await w.dependencies.money!.listMovements(w.businessId, w.yearId)).filter((movement) => movement.transferGroupId === group);
+    expect(legs.map((leg) => `${leg.moneyAccountId === w.bankId ? "bank" : "till"} ${leg.amount} ${leg.origin} ${leg.headingId === w.chargesId}`).sort()).toEqual(["bank -50.00 statement true", "till 50.00 manual true"]);
+    expect(legs.find((leg) => leg.origin === "manual")!.movementDate).toBe("2026-04-02");
+
+    await expect(codeStatementMovement(w.businessId, line.id, w.fuelId, w.identity, w.dependencies)).rejects.toMatchObject({ code: "MOVEMENT_ORIGIN_NOT_EDITABLE" });
+    await expect(setMovementKind(w.businessId, line.id, "owner_out", w.identity, w.dependencies)).rejects.toMatchObject({ code: "MOVEMENT_ORIGIN_NOT_EDITABLE" });
+    await expect(updateTransfer(w.businessId, group, { amount: "40.00" }, w.identity, w.dependencies)).rejects.toMatchObject({ code: "MOVEMENT_ORIGIN_NOT_EDITABLE" });
+
+    // The next transfer is offered the category of this one.
+    const next = await importLine(w, "2026-04-03", "MORE TO TILL", "-20.00");
+    expect((await proposeForLine(w.businessId, next.id, "till", "en", w.identity, deps(w, { ai: pick }))).choice).toEqual({ kind: "transfer", accountId: w.cashId, headingId: w.chargesId });
+
+    await deleteTransfer(w.businessId, group, w.identity, w.dependencies);
+    const back = (await w.dependencies.money!.findMovement(line.id, w.businessId))!;
+    expect([back.deletedAt, back.headingId, back.transferGroupId]).toEqual([null, null, null]);
+    expect((await w.dependencies.money!.listMovements(w.businessId, w.yearId)).filter((movement) => movement.moneyAccountId === w.cashId)).toHaveLength(0);
+    expect((await reviewQueue(w.businessId, 25, w.identity, deps(w))).lines.map((question) => question.movementId)).toContain(line.id);
+  });
+
+  it("links the other account's waiting line instead of adding one, and invents nothing in an account whose statement covers the day", async () => {
+    const w = await world();
+    const out = await importLine(w, "2026-04-02", "TO TILL", "-50.00");
+    const into = await importLine(w, "2026-04-04", "FROM BANK", "50.00", w.cashId);
+    const result = await applyReviewChoice(w.businessId, out.id, { choice: { kind: "transfer", accountId: w.cashId, headingId: w.chargesId } }, w.identity, deps(w));
+    const legs = (await w.dependencies.money!.listMovements(w.businessId, w.yearId)).filter((movement) => movement.transferGroupId === result.transferGroupId);
+    expect(legs.map((leg) => leg.id).sort()).toEqual([out.id, into.id].sort());
+
+    // The till's statement covers 2026-04-04 and no line there waits with 60.00: the app adds nothing to it.
+    const other = await importLine(w, "2026-04-04", "TO TILL AGAIN", "-60.00");
+    await expect(applyReviewChoice(w.businessId, other.id, { choice: { kind: "transfer", accountId: w.cashId, headingId: w.chargesId } }, w.identity, deps(w))).rejects.toMatchObject({ code: "TRANSFER_NO_MATCH" });
+    await expect(applyReviewChoice(w.businessId, other.id, { choice: { kind: "transfer", accountId: w.bankId, headingId: w.chargesId } }, w.identity, deps(w))).rejects.toMatchObject({ code: "INVALID_CHOICE" });
+
+    // Undoing a transfer of two bank lines sends both back to wait.
+    await deleteTransfer(w.businessId, result.transferGroupId!, w.identity, w.dependencies);
+    const waiting = (await reviewQueue(w.businessId, 25, w.identity, deps(w))).lines.map((question) => question.movementId);
+    expect(waiting).toEqual(expect.arrayContaining([out.id, into.id]));
   });
 });

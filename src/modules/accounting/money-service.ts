@@ -549,7 +549,8 @@ const transferAudit = (type: string, transfer: Transfer) => ({ type, entityId: t
 async function liveTransferLegs(context: MovementWriteContext): Promise<Movement[]> {
   const legs: Movement[] = [];
   for (const year of await context.money.listYears(context.businessId)) {
-    legs.push(...(await context.money.listMovements(context.businessId, year.id)).filter((movement) => movement.transferGroupId !== null && movement.origin === "manual"));
+    // Manual legs, and since LH-081 statement lines that became one leg of a transfer.
+    legs.push(...(await context.money.listMovements(context.businessId, year.id)).filter((movement) => movement.transferGroupId !== null && (movement.origin === "manual" || movement.origin === "statement")));
   }
   return legs;
 }
@@ -566,9 +567,9 @@ async function findTransfer(context: MovementWriteContext, transferGroupId: stri
   return { transferGroupId, from, to };
 }
 
-async function transferWrite(businessId: BusinessId, actor: OnboardingActor, dependencies: MoneyDependencies, operation: (context: MovementWriteContext) => Promise<{ transfer: Transfer; auditType: string }>): Promise<Transfer> {
+async function transferWrite(businessId: BusinessId, actor: OnboardingActor, dependencies: MoneyDependencies, operation: (context: MovementWriteContext) => Promise<{ transfer: Transfer; auditType: string; events?: DomainEvent[] }>): Promise<Transfer> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
-  let outcome: { transfer: Transfer; auditType: string };
+  let outcome: { transfer: Transfer; auditType: string; events?: DomainEvent[] };
   try {
     outcome = await context.money.transaction(async () => {
       const result = await operation(context);
@@ -578,8 +579,11 @@ async function transferWrite(businessId: BusinessId, actor: OnboardingActor, dep
   } catch (error) {
     throw mapBoundaryError(error);
   }
-  const kind = outcome.auditType === "transfer_deleted" ? "movement_deleted" : "movement_saved";
-  await announce(context, [outcome.transfer.from, outcome.transfer.to].map((leg) => ({ kind, businessId: context.businessId, movementId: leg.id })));
+  // A statement leg of an undone transfer is not deleted: it is saved back as a line waiting for a category.
+  await announce(context, [
+    ...outcome.events ?? [],
+    ...[outcome.transfer.from, outcome.transfer.to].map((leg): DomainEvent => ({ kind: leg.deletedAt === null ? "movement_saved" : "movement_deleted", businessId: context.businessId, movementId: leg.id })),
+  ]);
   return outcome.transfer;
 }
 
@@ -596,6 +600,7 @@ export async function updateTransfer(businessId: BusinessId, transferGroupId: st
   if (typeof changes !== "object" || changes === null || !Object.keys(changes).some((key) => editable.includes(key))) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
   return transferWrite(businessId, actor, dependencies, async (context) => {
     const current = await findTransfer(context, transferGroupId);
+    if (current.from.origin !== "manual" || current.to.origin !== "manual") throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
     const rows = transferRows({
       fromAccountId: changes.fromAccountId ?? current.from.moneyAccountId,
       toAccountId: changes.toAccountId ?? current.to.moneyAccountId,
@@ -618,10 +623,73 @@ export async function updateTransfer(businessId: BusinessId, transferGroupId: st
 export async function deleteTransfer(businessId: BusinessId, transferGroupId: string, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Transfer> {
   return transferWrite(businessId, actor, dependencies, async (context) => {
     const current = await findTransfer(context, transferGroupId);
-    const from = await softDelete(context, current.from);
-    const to = await softDelete(context, current.to);
-    return { transfer: { transferGroupId: current.transferGroupId, from, to }, auditType: "transfer_deleted" };
+    // A bank line is never deleted here: undoing the transfer sends it back to «Por revisar» (LH-081).
+    const undo = async (leg: Movement) => leg.origin === "statement" ? unlinkStatementLeg(context, leg) : softDelete(context, leg);
+    const from = await undo(current.from);
+    const to = await undo(current.to);
+    return {
+      transfer: { transferGroupId: current.transferGroupId, from, to },
+      auditType: "transfer_deleted",
+      events: [{ kind: "transfer_unlinked", businessId: context.businessId, transferGroupId: current.transferGroupId, financialYearId: current.from.financialYearId }],
+    };
   });
+}
+
+async function unlinkStatementLeg(context: MovementWriteContext, leg: Movement): Promise<Movement> {
+  const saved = await context.money.updateMovement({ ...leg, headingId: null, transferGroupId: null, codedByRuleId: null, updatedAt: new Date().toISOString() }, context.businessId);
+  await appendAudit(context, movementAudit("movement_updated", saved));
+  return saved;
+}
+
+export interface StatementTransferInput {
+  /** The statement line the owner marked as a transfer; it must be waiting for a category. */
+  movementId: string;
+  /** The owner's other account, where the other leg is. */
+  accountId: string;
+  headingId: string;
+  /** The waiting statement line of the other account with the opposite amount, or null to add a movement there. */
+  counterpartId: string | null;
+}
+
+/**
+ * LH-081: makes a waiting statement line one leg of a transfer. The other leg is the given statement line of the
+ * other account or, when there is none, a new movement there on the same date. Both legs take the heading the owner
+ * chose; the ledger posts the pair as one transfer and drops the line's entry against suspense.
+ */
+export async function linkStatementTransfer(businessId: BusinessId, input: StatementTransferInput, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Transfer> {
+  return transferWrite(businessId, actor, dependencies, async (context) => {
+    const line = await waitingStatementLine(context, input?.movementId);
+    if (typeof input.accountId !== "string" || input.accountId === line.moneyAccountId) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
+    const pence = parsePounds(line.amount);
+    const transferGroupId = randomUUID();
+    let other: Movement;
+    if (input.counterpartId !== null) {
+      const counterpart = await waitingStatementLine(context, input.counterpartId);
+      if (counterpart.moneyAccountId !== input.accountId || parsePounds(counterpart.amount) !== -pence || counterpart.financialYearId !== line.financialYearId) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
+      other = await linkStatementLeg(context, counterpart, input.headingId, transferGroupId);
+    } else {
+      [other] = await createMovementsInTransaction(context, [{ accountId: input.accountId, date: line.movementDate, narrative: line.narrative, headingId: input.headingId, amount: formatPence(-pence), origin: "manual", transferGroupId }]);
+    }
+    const linked = await linkStatementLeg(context, line, input.headingId, transferGroupId);
+    const [from, to] = pence < 0 ? [linked, other] : [other, linked];
+    return { transfer: { transferGroupId, from, to }, auditType: "transfer_created" };
+  });
+}
+
+async function waitingStatementLine(context: MovementWriteContext, movementId: unknown): Promise<Movement> {
+  const movement = typeof movementId === "string" && movementId ? await context.money.findMovement(movementId, context.businessId) : null;
+  if (!movement || movement.deletedAt !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND);
+  if (movement.origin !== "statement" || movement.headingId !== null || movement.transferGroupId !== null || (movement.kind ?? "ordinary") !== "ordinary") throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
+  await assertYearOpen(context, movement);
+  return movement;
+}
+
+/** Checks the heading, the account and the dates as any new row, then keeps the bank's own amount, date and text. */
+async function linkStatementLeg(context: MovementWriteContext, leg: Movement, headingId: string, transferGroupId: string): Promise<Movement> {
+  await resolveRow(context, { accountId: leg.moneyAccountId, date: leg.movementDate, narrative: leg.narrative, headingId, amount: leg.amount, origin: "statement", sourceRef: leg.sourceRef, transferGroupId });
+  const saved = await context.money.updateMovement({ ...leg, headingId, transferGroupId, codedByRuleId: null, updatedAt: new Date().toISOString() }, context.businessId);
+  await appendAudit(context, movementAudit("movement_updated", saved));
+  return saved;
 }
 
 /** The heading of the most recently created live transfer while it is still usable; null otherwise. */

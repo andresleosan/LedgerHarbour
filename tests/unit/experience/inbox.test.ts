@@ -60,7 +60,7 @@ describe("inbox (EXP-1)", () => {
 
   it("replaces the bank's one 'lines need a category' item with the questions when there are questions", async () => {
     const bank = item("bank-lines-to-code", 2, null, "bank_lines_to_code");
-    const question = { movementId: "m1", date: "2026-12-01", direction: "out" as const, amountPence: 24000, narrative: "GARAGE", answers: [] };
+    const question = { movementId: "m1", accountId: "a1", date: "2026-12-01", direction: "out" as const, amountPence: 24000, narrative: "GARAGE", answers: [] };
     const withQuestions = await loadInbox(business, actor, { sources: () => [source(bank, item("other", 1, null))], questions: async () => ({ questions: [question], total: 3 }) });
     expect(withQuestions.items.map((entry) => entry.id)).toEqual(["other"]);
     expect(withQuestions.questions).toHaveLength(1);

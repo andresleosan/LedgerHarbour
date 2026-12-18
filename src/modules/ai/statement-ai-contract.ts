@@ -1,7 +1,7 @@
 import { isDeterministicTestEnvironment } from "../auth/runtime-mode";
 
 /** What a statement line can be filed as. The AI only ever picks one of the options the server built for that line. */
-export type LineOptionKind = "category" | "invoice" | "owner_in" | "owner_out" | "loan";
+export type LineOptionKind = "category" | "invoice" | "owner_in" | "owner_out" | "loan" | "transfer";
 
 export interface LineOption {
   /** Opaque id that only the server can map back to its target, such as "c3" or "owner". */

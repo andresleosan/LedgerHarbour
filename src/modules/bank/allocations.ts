@@ -120,6 +120,8 @@ async function notifySource(resolved: Resolved, sources: readonly OpenItemSource
 async function loadMovement(resolved: Resolved, businessId: BusinessId, movementId: string): Promise<Movement> {
   const movement = typeof movementId === "string" ? await resolved.money.findMovement(movementId, businessId) : null;
   if (!movement || movement.deletedAt !== null) throw new AllocationError(ALLOCATION_ERROR_CODES.MOVEMENT_NOT_FOUND);
+  // The ledger posts a transfer from its two legs alone, so an item paid by one of them would never reach the books.
+  if (movement.transferGroupId !== null) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
   return movement;
 }
 
