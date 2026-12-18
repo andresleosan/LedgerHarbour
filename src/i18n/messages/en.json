@@ -646,6 +646,10 @@
     "changesSaved": "Changes saved.",
     "deleted": "Movement deleted.",
     "transferDeleted": "Transfer deleted.",
+    "undoTransfer": "Undo the transfer",
+    "undoTransferTitle": "Undo this transfer?",
+    "undoTransferBody": "{description}, {amount}. The bank line goes back to To review; a movement the app added in the other account is removed.",
+    "transferUndone": "Transfer undone.",
     "confirmDelete": "Delete this movement?",
     "confirmDeleteTransfer": "Delete this transfer? Both sides are removed.",
     "listTitle": "Movements this year",
@@ -1162,7 +1166,8 @@
       "invoice": "Payment of an unpaid invoice",
       "owner_in": "Money you put in",
       "owner_out": "Money you took out",
-      "loan": "Loan repayment"
+      "loan": "Loan repayment",
+      "transfer": "Transfer between your accounts"
     },
     "interest": "Interest in this payment",
     "interestHint": "Leave it empty if you do not know: what is still owed goes to the loan and the rest is interest.",
@@ -1188,6 +1193,15 @@
     "byRule": "by rule “{text}” → {heading}",
     "undo": "Undo",
     "undone": "Back in To review.",
+    "transferTo": "Transfer to another of your accounts",
+    "transferFrom": "Transfer from another of your accounts",
+    "chooseAccount": "Choose an account",
+    "transferCategory": "Category of the transfer",
+    "transferCategoryHint": "Both sides take it. If that account has no line waiting with this amount, the app adds it there.",
+    "saveTransfer": "Save as a transfer",
+    "transferLinked": "Filed as a transfer with {account}.",
+    "undoTransfer": "Undo the transfer",
+    "transferUndone": "Transfer undone: the line is back in To review.",
     "showMore": "Show more",
     "showing": "Showing {shown} of {total}",
     "errors": {
@@ -1198,7 +1212,9 @@
       "notWaiting": "This line is already filed.",
       "locked": "That line is in a closed period and can no longer be changed.",
       "loanSplit": "The interest does not fit what is still owed on the loan. Check the interest amount.",
-      "generic": "That could not be saved. Try again."
+      "generic": "That could not be saved. Try again.",
+      "transferNoMatch": "That account already has its statement for this date and no line there is waiting with this amount. Give that line a category first, or choose another account.",
+      "transferCategory": "Choose the category both sides of the transfer take."
     }
   }
 }

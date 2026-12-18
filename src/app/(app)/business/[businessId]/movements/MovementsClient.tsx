@@ -199,12 +199,16 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     setBusy(null);
   };
 
+  // LH-081: a transfer one of whose sides came from a bank statement is undone, never deleted: the bank line stays.
+  const fromStatement = (movement: Movement) => movement.transferGroupId !== null && movements.some((leg) => leg.transferGroupId === movement.transferGroupId && leg.origin === "statement");
+
   const remove = async (movement: Movement) => {
     const transfer = movement.transferGroupId !== null;
+    const undoing = fromStatement(movement);
     const confirmed = await confirm({
-      title: transfer ? copy.deleteTransferTitle : copy.deleteTitle,
-      body: fill(transfer ? copy.deleteBodyTransfer : copy.deleteBody, { description: movement.narrative, amount: signed(movement.amount) }),
-      confirmLabel: copy.delete, cancelLabel: copy.cancel, tone: "danger",
+      title: undoing ? copy.undoTransferTitle : transfer ? copy.deleteTransferTitle : copy.deleteTitle,
+      body: fill(undoing ? copy.undoTransferBody : transfer ? copy.deleteBodyTransfer : copy.deleteBody, { description: movement.narrative, amount: signed(movement.amount) }),
+      confirmLabel: undoing ? copy.undoTransfer : copy.delete, cancelLabel: copy.cancel, tone: undoing ? "default" : "danger",
     });
     if (!confirmed) return;
     setBusy(movement.id); setRowErrors({});
@@ -212,7 +216,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     if (result.ok) {
       await load();
       pendingFocus.current = { to: "heading" };
-      toast.show({ message: transfer ? copy.transferDeleted : copy.deleted });
+      toast.show({ message: undoing ? copy.transferUndone : transfer ? copy.transferDeleted : copy.deleted });
     } else {
       setRowErrors({ [movement.id]: errorFor(result.code, copy) });
     }
@@ -241,8 +245,9 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const amount = signed(movement.amount);
     const context = <span className="sr-only"> {movement.narrative}, {amount}</span>;
     const waiting = movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary";
-    const manualActions = movement.origin === "manual" && !readOnly && !editing;
-    const recodable = movement.origin === "statement" && movement.headingId !== null && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
+    const undoable = fromStatement(movement) && !readOnly;
+    const manualActions = movement.origin === "manual" && !undoable && !readOnly && !editing;
+    const recodable = movement.origin === "statement" && movement.transferGroupId === null && movement.headingId !== null && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
     return (
       <li className={styles.row} key={movement.id}>
         <div className={styles.rowHead}>
@@ -259,7 +264,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
           </div>
         )}
         {error && <Notice tone="error">{error}</Notice>}
-        {(manualActions || (movement.origin === "invoice" && movement.sourceInvoiceId) || waiting || recodable) && (
+        {(manualActions || undoable || (movement.origin === "invoice" && movement.sourceInvoiceId) || waiting || recodable) && (
           <div className="lh-row-actions">
             {manualActions && (
               <>
@@ -267,6 +272,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
                 <Button variant="quiet" disabled={busy !== null} aria-describedby={error ? errorId : undefined} onClick={() => void remove(movement)}>{copy.delete}{context}</Button>
               </>
             )}
+            {undoable && <Button variant="quiet" disabled={busy !== null} aria-describedby={error ? errorId : undefined} onClick={() => void remove(movement)}>{copy.undoTransfer}{context}</Button>}
             {movement.origin === "invoice" && movement.sourceInvoiceId && <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/invoices/${movement.sourceInvoiceId}`)}>{copy.openInvoice}{context}</ButtonLink>}
             {waiting && <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/movements/review`)}>{copy.giveCategory}{context}</ButtonLink>}
             {recodable && <Button variant="quiet" disabled={busy !== null} aria-describedby={error ? errorId : undefined} onClick={() => void recode(movement)}>{copy.changeCategory}{context}</Button>}

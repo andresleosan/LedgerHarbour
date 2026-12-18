@@ -5,10 +5,11 @@ import { useCallback, useEffect, useState } from "react";
 import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { parsePounds } from "@/modules/accounting/money";
+import type { MoneyAccount } from "@/modules/accounting/money-repository";
 import type { KeptRule, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
 import type { StatementQuestion } from "@/modules/experience/questions";
 import { formatDate, formatMoney } from "@/ui/format";
-import { Badge, Button, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, TextInput, useToast } from "@/ui/primitives";
+import { Badge, Button, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, TextInput, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { CategorySelect } from "../../_money/CategorySelect";
@@ -29,10 +30,14 @@ interface LineState {
   setAside: boolean;
   interest: string;
   heading: string;
+  /** A transfer by hand: the other account, and the category both sides take when the app knows none yet. */
+  account: string;
+  transferHeading: string;
   error: string | null;
 }
-const blank = (): LineState => ({ text: "", proposal: null, setAside: false, interest: "", heading: "", error: null });
+const blank = (): LineState => ({ text: "", proposal: null, setAside: false, interest: "", heading: "", account: "", transferHeading: "", error: null });
 type Kept = KeptRule & { movementId: string; headingName: string };
+type Linked = { transferGroupId: string; accountName: string };
 
 /** LH-081 «Por revisar»: each waiting statement line with its one-tap answers, the AI's proposal from the owner's words, and a choice by hand. */
 export function ReviewClient({ businessId, canEdit }: { businessId: string; canEdit: boolean }) {
@@ -46,6 +51,11 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
   const [limit, setLimit] = useState(PAGE);
   const [queue, setQueue] = useState<ReviewQueue | null>(null);
   const [headings, setHeadings] = useState<AccountHeading[]>([]);
+  const [accounts, setAccounts] = useState<MoneyAccount[]>([]);
+  // The category of the latest transfer, which a new one takes unless the owner chooses another.
+  const [transferHeading, setTransferHeading] = useState<string | null>(null);
+  const [linked, setLinked] = useState<Linked | null>(null);
+  const [linkedError, setLinkedError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [lines, setLines] = useState<Record<string, LineState>>({});
   const [busy, setBusy] = useState<string | null>(null);
@@ -57,10 +67,12 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
   const load = useCallback(async () => {
     setLoadError(false);
     try {
-      const [queueResponse, headingResponse] = await Promise.all([fetch(`${api}/review?limit=${limit}`), fetch(`${api}/headings`)]);
-      if (!queueResponse.ok || !headingResponse.ok) throw new Error("load");
+      const [queueResponse, headingResponse, accountResponse, suggestionResponse] = await Promise.all([fetch(`${api}/review?limit=${limit}`), fetch(`${api}/headings`), fetch(`${api}/money-accounts`), fetch(`${api}/transfers/suggestion`)]);
+      if (!queueResponse.ok || !headingResponse.ok || !accountResponse.ok || !suggestionResponse.ok) throw new Error("load");
       setQueue(await queueResponse.json() as ReviewQueue);
       setHeadings((await headingResponse.json() as AccountHeading[]).filter(usable));
+      setAccounts((await accountResponse.json() as MoneyAccount[]).filter((account) => account.isActive));
+      setTransferHeading((await suggestionResponse.json() as { headingId: string | null }).headingId);
     } catch {
       setLoadError(true);
     }
@@ -81,6 +93,7 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
     if (code === "LINE_NOT_WAITING") return copy.errors.notWaiting;
     if (code === "PERIOD_LOCKED" || code === "FINANCIAL_YEAR_CLOSED") return copy.errors.locked;
     if (code === "SPLIT_MISMATCH") return copy.errors.loanSplit;
+    if (code === "TRANSFER_NO_MATCH") return copy.errors.transferNoMatch;
     return copy.errors.generic;
   };
 
@@ -104,9 +117,11 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
     try {
       const response = await fetch(`${api}/review/${id}`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ choice, ...options }) });
       if (!response.ok) { patch(id, { error: await errorText(response) }); return; }
-      const result = await response.json() as { rule: KeptRule | null };
+      const result = await response.json() as { rule: KeptRule | null; transferGroupId: string | null };
       const headingName = choice.kind === "category" ? headings.find((heading) => heading.id === choice.headingId)?.displayName ?? "" : "";
       setKept(result.rule ? { ...result.rule, movementId: id, headingName } : null);
+      setLinked(choice.kind === "transfer" && result.transferGroupId ? { transferGroupId: result.transferGroupId, accountName: accounts.find((account) => account.id === choice.accountId)?.name ?? "" } : null);
+      setLinkedError(null);
       setRuleDraft(null);
       setRuleError(null);
       setLines((current) => { const next = { ...current }; delete next[id]; return next; });
@@ -122,6 +137,11 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
   const confirmProposal = (id: string, proposal: ReviewProposal) => {
     let choice = proposal.choice;
     const typed = stateOf(id).interest.trim();
+    if (choice.kind === "transfer" && choice.headingId === null) {
+      // The app knew no transfer category yet: the owner chose one under the proposal.
+      if (!stateOf(id).transferHeading) { patch(id, { error: copy.errors.transferCategory }); return; }
+      choice = { ...choice, headingId: stateOf(id).transferHeading };
+    }
     if (choice.kind === "loan" && typed) {
       // Left empty, the server puts what is still owed to the loan and the rest to interest.
       try {
@@ -166,6 +186,23 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
     }
   };
 
+  const undoTransfer = async () => {
+    if (!linked) return;
+    setBusy("transfer");
+    setLinkedError(null);
+    try {
+      const response = await fetch(`${api}/transfers/${linked.transferGroupId}`, { method: "DELETE" });
+      if (!response.ok) { setLinkedError(await errorText(response)); return; }
+      setLinked(null);
+      toast.show({ message: copy.transferUndone });
+      await load();
+    } catch {
+      setLinkedError(copy.errors.generic);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const undo = async (id: string) => {
     setBusy(id);
     setUndoError(null);
@@ -189,6 +226,8 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
     const context = <span className="sr-only"> {title}, {signed(pence)}</span>;
     const disabled = busy !== null;
     const proposal = state.proposal && !state.setAside ? state.proposal : null;
+    const others = accounts.filter((account) => account.id !== line.accountId);
+    const transferChoice = state.transferHeading || (transferHeading && headings.some((heading) => heading.id === transferHeading) ? transferHeading : "");
     return (
       <li className={styles.row} key={id}>
         <div className={styles.rowHead}>
@@ -225,6 +264,11 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
                 {proposal.choice.kind === "category" && (proposal.ruleText ?? line.narrative) && (
                   <p className={styles.muted}>{fill(copy.ruleWillKeep, { text: proposal.ruleText ?? line.narrative, heading: proposal.label })}</p>
                 )}
+                {proposal.choice.kind === "transfer" && proposal.choice.headingId === null && (
+                  <Field label={copy.transferCategory} hint={copy.transferCategoryHint}>
+                    {(control) => <CategorySelect {...control} value={state.transferHeading} headings={headings} groupLabels={groupLabels} placeholder={copy.chooseCategory} disabled={disabled} onChange={(headingId) => patch(id, { transferHeading: headingId })} />}
+                  </Field>
+                )}
                 {proposal.choice.kind === "loan" && (
                   <Field label={copy.interest} hint={copy.interestHint}>
                     {(control) => <TextInput {...control} value={state.interest} inputMode="decimal" autoComplete="off" disabled={disabled} onChange={(event) => patch(id, { interest: event.target.value })} />}
@@ -252,6 +296,24 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
                   <Button variant="quiet" disabled={disabled} onClick={() => void apply(id, { kind: pence < 0 ? "owner_out" : "owner_in" }, { proposal: fromProposal(id) })}>{pence < 0 ? copy.ownerOut : copy.ownerIn}{context}</Button>
                 </div>
               </div>
+              {others.length > 0 && (
+                <div className={local.handRow}>
+                  <Field label={pence < 0 ? copy.transferTo : copy.transferFrom}>
+                    {(control) => (
+                      <Select {...control} value={state.account} disabled={disabled} onChange={(event) => patch(id, { account: event.target.value })}>
+                        <option value="">{copy.chooseAccount}</option>
+                        {others.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+                      </Select>
+                    )}
+                  </Field>
+                  <Field label={copy.transferCategory} hint={copy.transferCategoryHint}>
+                    {(control) => <CategorySelect {...control} value={transferChoice} headings={headings} groupLabels={groupLabels} placeholder={copy.chooseCategory} disabled={disabled} onChange={(headingId) => patch(id, { transferHeading: headingId })} />}
+                  </Field>
+                  <div className="lh-row-actions">
+                    <Button variant="secondary" disabled={disabled || !state.account || !transferChoice} onClick={() => void apply(id, { kind: "transfer", accountId: state.account, headingId: transferChoice }, { proposal: fromProposal(id) })}>{copy.saveTransfer}{context}</Button>
+                  </div>
+                </div>
+              )}
             </details>
             {state.error && <Notice tone="error">{state.error}</Notice>}
           </div>
@@ -265,6 +327,17 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
       <PageHeader title={copy.title} description={copy.description} />
       <MovementsTabs businessId={businessId} current="review" count={queue?.total ?? null} />
       {!canEdit && <Notice tone="info">{copy.readOnly}</Notice>}
+      {linked && (
+        <Notice tone="success">
+          <div className={styles.stack}>
+            <p className={styles.muted}>{fill(copy.transferLinked, { account: linked.accountName })}</p>
+            <div className="lh-row-actions">
+              <Button variant="quiet" busy={busy === "transfer"} disabled={busy !== null} onClick={() => void undoTransfer()}>{copy.undoTransfer}</Button>
+            </div>
+            {linkedError && <p className={styles.muted}>{linkedError}</p>}
+          </div>
+        </Notice>
+      )}
       {kept && (
         <Notice tone="success">
           <div className={styles.stack}>

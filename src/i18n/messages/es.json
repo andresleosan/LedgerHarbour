@@ -646,6 +646,10 @@
     "changesSaved": "Cambios guardados.",
     "deleted": "Movimiento eliminado.",
     "transferDeleted": "Traspaso eliminado.",
+    "undoTransfer": "Deshacer el traspaso",
+    "undoTransferTitle": "¿Deshacer este traspaso?",
+    "undoTransferBody": "{description}, {amount}. La línea del banco vuelve a Por revisar; si la app añadió un movimiento en la otra cuenta, se quita.",
+    "transferUndone": "Traspaso deshecho.",
     "confirmDelete": "¿Eliminar este movimiento?",
     "confirmDeleteTransfer": "¿Eliminar este traspaso? Se eliminan los dos lados.",
     "listTitle": "Movimientos de este ejercicio",
@@ -1162,7 +1166,8 @@
       "invoice": "Pago de una factura pendiente",
       "owner_in": "Dinero que pones tú",
       "owner_out": "Dinero que sacas para ti",
-      "loan": "Devolución de un préstamo"
+      "loan": "Devolución de un préstamo",
+      "transfer": "Traspaso entre tus cuentas"
     },
     "interest": "Intereses de esta cuota",
     "interestHint": "Déjalo vacío si no lo sabes: lo que queda por pagar va al préstamo y el resto son intereses.",
@@ -1188,6 +1193,15 @@
     "byRule": "por regla «{text}» → {heading}",
     "undo": "Deshacer",
     "undone": "De vuelta en Por revisar.",
+    "transferTo": "Traspaso a otra cuenta tuya",
+    "transferFrom": "Traspaso desde otra cuenta tuya",
+    "chooseAccount": "Elige una cuenta",
+    "transferCategory": "Categoría del traspaso",
+    "transferCategoryHint": "La llevan los dos lados. Si esa cuenta no tiene una línea que espere con este importe, la app la añade allí.",
+    "saveTransfer": "Guardar como traspaso",
+    "transferLinked": "Colocada como traspaso con {account}.",
+    "undoTransfer": "Deshacer el traspaso",
+    "transferUndone": "Traspaso deshecho: la línea vuelve a Por revisar.",
     "showMore": "Mostrar más",
     "showing": "Mostrando {shown} de {total}",
     "errors": {
@@ -1198,7 +1212,9 @@
       "notWaiting": "Esta línea ya está colocada.",
       "locked": "Esa línea está en un periodo cerrado y ya no se puede cambiar.",
       "loanSplit": "Los intereses no cuadran con lo que queda por pagar del préstamo. Revisa el importe de los intereses.",
-      "generic": "No se pudo guardar. Inténtalo de nuevo."
+      "generic": "No se pudo guardar. Inténtalo de nuevo.",
+      "transferNoMatch": "Esa cuenta ya tiene su extracto de esa fecha y ninguna línea suya espera con este importe. Ponle primero una categoría a esa línea o elige otra cuenta.",
+      "transferCategory": "Elige la categoría que llevan los dos lados del traspaso."
     }
   }
 }

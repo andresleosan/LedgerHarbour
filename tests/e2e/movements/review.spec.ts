@@ -90,3 +90,64 @@ test("LH-081: the owner says what a line is, confirms the proposal, the rule fil
   await expectToast(page, "Colocada.");
   await expect(page.getByRole("region", { name: "Por revisar (1)" }).getByRole("listitem")).toHaveCount(1, firstCompile);
 });
+
+test("LH-081: a bank line marked as a transfer to the till adds the till's side, and undoing it from either page brings the line back", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s240, ceiling.s120));
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `review-transfer-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Traspasos ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+
+  await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
+  const openYear = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  await page.reload();
+  const accountsSection = page.getByRole("region", { name: "Cuentas de banco y efectivo", exact: true });
+  await accountsSection.getByLabel("Nombre de la cuenta").fill("Banco principal", firstCompile);
+  await accountsSection.getByRole("button", { name: "Añadir cuenta" }).click();
+  await expectToast(page, "Cuenta añadida.");
+  await api(page, `${base}/money-accounts`, "POST", { name: "Caja", kind: "cash" });
+  const accounts = await api<{ id: string; name: string }[]>(page, `${base}/money-accounts?yearId=${openYear.id}`, "GET", undefined);
+  const bank = accounts.find((account) => account.name === "Banco principal")!;
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n${year}-05-02,TRASPASO A CAJA,-50.00\n` });
+
+  // By hand: a transfer to the till, with the category both sides take.
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
+  const line = page.getByRole("region", { name: "Por revisar (1)" }).getByRole("listitem").filter({ hasText: "TRASPASO A CAJA" });
+  await expect(line).toBeVisible(firstCompile);
+  const fileAsTransfer = async () => {
+    await line.getByText("O elige a mano").click();
+    await line.getByLabel("Traspaso a otra cuenta tuya").selectOption({ label: "Caja" });
+    await line.getByLabel("Categoría del traspaso").selectOption({ label: "Comisiones y gastos del banco" });
+    await line.getByRole("button", { name: /^Guardar como traspaso/ }).click();
+    await expectToast(page, "Colocada.");
+  };
+  await fileAsTransfer();
+  await expect(page.getByText("Colocada como traspaso con Caja.")).toBeVisible(firstCompile);
+  await expect(page.getByRole("region", { name: "Por revisar (0)" })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // Undo from the notice: the line waits again.
+  await page.getByRole("button", { name: "Deshacer el traspaso" }).click();
+  await expectToast(page, "Traspaso deshecho: la línea vuelve a Por revisar.");
+  await expect(line).toBeVisible(firstCompile);
+
+  // Filed again, Movements shows both sides with undo only, and undoing there removes the till's side.
+  await fileAsTransfer();
+  await page.goto(`/business/${businessId}/movements?locale=es`);
+  const rows = page.getByRole("listitem").filter({ hasText: "TRASPASO A CAJA" });
+  await expect(rows).toHaveCount(2, firstCompile);
+  for (const row of await rows.all()) {
+    await expect(row.getByRole("button", { name: /^Deshacer el traspaso/ })).toBeVisible();
+    await expect(row.getByRole("button", { name: /^(Editar|Eliminar|Cambiar categoría)/ })).toHaveCount(0);
+  }
+  await expectNoHorizontalOverflow(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await rows.first().getByRole("button", { name: /^Deshacer el traspaso/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Deshacer el traspaso" }).click();
+  await expectToast(page, "Traspaso deshecho.");
+  await expect(rows).toHaveCount(1, firstCompile);
+  await expect(rows.first().getByRole("link", { name: /^Ponle una categoría/ })).toBeVisible();
+});
