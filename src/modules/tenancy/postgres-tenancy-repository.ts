@@ -145,6 +145,8 @@ const AUDIT_ENTITY_TYPES: readonly (readonly [action: string, entityType: string
   ["project_created", "project"],
   ["statement_imported", "statement_import"],
   ["statement_movement_", "movement"],
+  // LH-081: the owner took or changed the AI's proposal for a statement line; the entity is the line.
+  ["review_proposal_", "movement"],
   ["business_", "business"],
   ["join_request_", "join_request"],
   ["membership_", "membership"],
