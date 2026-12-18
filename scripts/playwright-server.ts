@@ -6,6 +6,7 @@ const testEnvironment: Record<string, string> = {
   WATCHPACK_POLLING: "true",
   AUTH_MODE: "firebase",
   OCR_PROVIDER: "fake",
+  STATEMENT_READER: "fake",
   PERSISTENCE_MODE: "memory",
   STORAGE_MODE: "local",
   RATE_LIMIT_MODE: "memory",

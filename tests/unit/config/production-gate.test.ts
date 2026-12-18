@@ -53,6 +53,26 @@ describe("production configuration gate", () => {
     expect(() => assertProductionConfiguration(environment)).toThrow(ProductionConfigurationError);
   });
 
+  it("keeps the statement AI off unless the EU Vertex reader is fully configured (LH-081)", () => {
+    const environment = validProductionEnvironment();
+    expect(() => assertProductionConfiguration(environment)).not.toThrow();
+
+    for (const reader of ["fake", "test", "openai"]) {
+      environment.STATEMENT_READER = reader;
+      expect(() => assertProductionConfiguration(environment)).toThrow(ProductionConfigurationError);
+    }
+
+    environment.STATEMENT_READER = "vertex";
+    expect(() => assertProductionConfiguration(environment)).toThrow(ProductionConfigurationError);
+
+    environment.VERTEX_PROJECT_ID = "ledgerharbour-ia";
+    environment.VERTEX_SERVICE_ACCOUNT_JSON = '{"type":"service_account","project_id":"ledgerharbour-ia","client_email":"lector@ledgerharbour-ia.iam.gserviceaccount.com","private_key":"-----BEGIN PRIVATE KEY-----\\nunit-key-material\\n-----END PRIVATE KEY-----\\n"}';
+    expect(() => assertProductionConfiguration(environment)).not.toThrow();
+
+    environment.VERTEX_PROJECT_ID = "otro-proyecto";
+    expect(() => assertProductionConfiguration(environment)).toThrow(ProductionConfigurationError);
+  });
+
   it("fails closed with a generic error when a required value is missing", () => {
     const environment = validProductionEnvironment();
     delete environment.FIREBASE_PRIVATE_KEY;
@@ -197,7 +217,7 @@ describe("production configuration gate", () => {
       FIREBASE_PRIVATE_KEY: "secret-firebase",
     });
 
-    expect(effective).toMatchObject({ PATH: "test-path", NODE_ENV: "test", AUTH_MODE: "firebase", OCR_PROVIDER: "fake" });
+    expect(effective).toMatchObject({ PATH: "test-path", NODE_ENV: "test", AUTH_MODE: "firebase", OCR_PROVIDER: "fake", STATEMENT_READER: "fake" });
     expect(effective).not.toHaveProperty("DATABASE_URL");
     expect(effective).not.toHaveProperty("GOOGLE_SERVICE_ACCOUNT_JSON");
     expect(effective).not.toHaveProperty("R2_SECRET_ACCESS_KEY");
