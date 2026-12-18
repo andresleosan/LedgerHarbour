@@ -118,11 +118,28 @@ describe("statement preview and import", () => {
     expect((await run(file)).imported).toBe(0);
     expect(await live()).toHaveLength(3);
     // The same file with one more identical line adds only that one.
-    expect((await run(`${file}\n2026-05-01,Parking,-2.00`)).counts).toMatchObject({ toImport: 1, alreadyImported: 3 });
-    // A line deleted by mistake is no longer "imported".
+    const longer = `${file}\n2026-05-01,Parking,-2.00`;
+    expect((await run(longer)).counts).toMatchObject({ toImport: 1, alreadyImported: 3 });
+    // A line deleted by mistake is no longer "imported": the file shows one more of that day and amount than the books keep.
     const [first] = await live();
     await deleteStatementMovement(business.id, first.id, owner, dependencies);
-    expect((await preview(file)).counts).toMatchObject({ toImport: 1, alreadyImported: 2 });
+    expect((await preview(longer)).counts).toMatchObject({ toImport: 1, alreadyImported: 3 });
+  });
+
+  it("does not import twice a line that a pdf and an overlapping csv word differently (LH-080)", async () => {
+    const { business, bank, dependencies, run, preview, live } = await ledger();
+    const rows = [
+      { date: "2026-05-03", description: "CARD PAYMENT TO CORNER CAFE", amountPence: -320 },
+      { date: "2026-05-03", description: "CARD PAYMENT TO CORNER CAFE", amountPence: -320 },
+      { date: "2026-05-04", description: "FASTER PAYMENT FROM A CUSTOMER", amountPence: 12000 },
+    ];
+    expect((await importStatement(business.id, { accountId: bank.id, rows }, owner, dependencies)).imported).toBe(3);
+    // The bank's csv of the same days and two more words every line its own way.
+    const csv = statement("2026-05-03,Corner Cafe,-3.20", "2026-05-04,Customer,120.00", "2026-05-03,Corner Cafe,-3.20", "2026-05-05,Corner Cafe,-3.20", "2026-05-03,Corner Cafe,-3.20");
+    const seen = await preview(csv);
+    expect(seen.rows.map((row) => row.outcome)).toEqual(["already_imported", "already_imported", "already_imported", "new", "new"]);
+    await run(csv);
+    expect((await live()).filter((row) => row.origin === "statement")).toHaveLength(5);
   });
 
   it("matches by amount within five days either side, one existing movement per line, closest date first", async () => {

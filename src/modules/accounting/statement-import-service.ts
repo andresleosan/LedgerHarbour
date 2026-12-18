@@ -216,13 +216,31 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
   const candidates = existing.filter((movement) => movement.origin !== "statement").map((movement, order) => ({ movement, order, pence: parsePounds(movement.amount) }));
   const taken = new Set<string>();
   const occurrences = new Map<string, number>();
-  const rows = inOpenYear.map((row) => {
+  const keyed = inOpenYear.map((row) => {
     const description = normaliseDescription(row.description);
     const key = JSON.stringify([row.date, row.amountPence, description]);
     const occurrence = occurrences.get(key) ?? 0;
     occurrences.set(key, occurrence + 1);
-    const sourceRef = `stmt:${createHash("sha256").update([account.id, row.date, row.amountPence, description, occurrence].join("|")).digest("hex")}`;
-    if (imported.has(sourceRef)) return { ...row, sourceRef, outcome: "already_imported" as StatementOutcome };
+    return { ...row, sourceRef: `stmt:${createHash("sha256").update([account.id, row.date, row.amountPence, description, occurrence].join("|")).digest("hex")}` };
+  });
+  // Statement lines already in this account by day and amount, less those this file matches word for word. What is left was
+  // brought in by another statement that words lines its own way (a PDF and a CSV of the same days): same day and amount, once each.
+  const sameDay = new Map<string, number>();
+  const dayKey = (date: string, pence: number) => `${date}|${pence}`;
+  for (const movement of existing) {
+    if (movement.origin !== "statement") continue;
+    const key = dayKey(movement.movementDate, parsePounds(movement.amount));
+    sameDay.set(key, (sameDay.get(key) ?? 0) + 1);
+  }
+  const takeSameDay = (row: { date: string; amountPence: number }) => {
+    const key = dayKey(row.date, row.amountPence);
+    const left = sameDay.get(key) ?? 0;
+    sameDay.set(key, left - 1);
+    return left > 0;
+  };
+  for (const row of keyed) if (imported.has(row.sourceRef)) takeSameDay(row);
+  const rows = keyed.map((row) => {
+    if (imported.has(row.sourceRef) || takeSameDay(row)) return { ...row, outcome: "already_imported" as StatementOutcome };
     // Closest date wins; on a tie, the oldest created movement.
     let best: (typeof candidates)[number] | null = null;
     for (const candidate of candidates) {
@@ -232,7 +250,7 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
       if (!best || distance < bestDistance || (distance === bestDistance && (candidate.movement.createdAt < best.movement.createdAt || (candidate.movement.createdAt === best.movement.createdAt && candidate.order < best.order)))) best = candidate;
     }
     if (best) taken.add(best.movement.id);
-    return { ...row, sourceRef, outcome: (best ? "already_recorded" : "new") as StatementOutcome };
+    return { ...row, outcome: (best ? "already_recorded" : "new") as StatementOutcome };
   });
 
   const count = (outcome: StatementOutcome) => rows.filter((row) => row.outcome === outcome).length;
