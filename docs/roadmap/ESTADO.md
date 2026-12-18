@@ -2,6 +2,7 @@
 
 Una línea por cierre, la más reciente arriba: fecha, tarea, qué cambió para quien usa la app y progreso antes → después.
 
+- 2026-12-18 · LH-081 parcial · Se publica hoy con la IA apagada: en Movimientos, la pestaña «Por revisar (N)» reúne las líneas del extracto que la app no sabe qué son; cada una se coloca con un toque (categoría, factura pendiente, dinero del dueño o pago de un préstamo) y, al confirmar una categoría, la app guarda una regla: las líneas iguales que se importen después se colocan solas y se pueden deshacer. Los avisos de líneas sin categoría (IVA, Inicio, Movimientos) llevan allí. La IA que propone dónde va a partir de lo que escribe el dueño está construida y probada con una IA falsa; encenderla espera a Luis (Google Cloud). El traspaso entre cuentas propias está construido en local y sale en el siguiente push · 57 de 62 → 57 de 62.
 - 2026-12-17 · LH-086 · Nada cambia en la app: una consulta de solo lectura en producción confirmó que ninguna categoría propia se quedó sin poder elegirse al ordenar (ningún negocio tenía aún categorías estándar), así que no hubo nada que arreglar · 56 de 62 → 57 de 62.
 - 2026-12-17 · LH-087 · Nada cambia en la app: una prueba que fallaba al azar (un identificador aleatorio con «120») y paró una vez la publicación de LH-084 ya no puede fallar así · 55 de 62 → 56 de 62.
 - 2026-12-17 · LH-085 · Nada cambia en la app: la prueba de invitaciones en PostgreSQL ya no roza su límite de tiempo, así que no volverá a parar una publicación · 54 de 61 → 55 de 61.
