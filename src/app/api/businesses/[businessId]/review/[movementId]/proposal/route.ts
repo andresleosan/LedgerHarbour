@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getCurrentIdentity } from "../../../../../../../modules/auth/session";
 import { identityRequired, invalidMoneyRequest, readJson } from "../../../../../../../modules/accounting/money-route-support";
 import { OWNER_TEXT_MAX, proposeForLine } from "../../../../../../../modules/bank/review";
+import { createStatementAi } from "../../../../../../../modules/ai/statement-ai";
 import { reviewDependencies } from "../../../../../../../modules/bank/review-route-support";
 import { bankErrorResponse } from "../../../../../../../modules/bank/route-support";
 import type { BusinessId } from "../../../../../../../modules/tenancy/types";
@@ -24,6 +25,6 @@ export async function POST(request: Request, context: RouteContext) {
   if (!parsed?.success) return invalidMoneyRequest();
   const { businessId, movementId } = await context.params;
   try {
-    return NextResponse.json(await proposeForLine(businessId as BusinessId, movementId, parsed.data.text, parsed.data.locale, actor, reviewDependencies()));
+    return NextResponse.json(await proposeForLine(businessId as BusinessId, movementId, parsed.data.text, parsed.data.locale, actor, { ...reviewDependencies(), ai: createStatementAi() }));
   } catch (error) { return bankErrorResponse(error); }
 }

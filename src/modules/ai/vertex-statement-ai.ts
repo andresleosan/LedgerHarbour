@@ -62,8 +62,10 @@ export class VertexStatementAi implements StatementAi {
     let message: Anthropic.Message;
     try {
       message = await this.messages.create(buildProposalRequest(request));
-    } catch {
-      throw new StatementAiUnavailableError("request_failed");
+    } catch (error) {
+      // The HTTP status says whether it was the setup (401, 403, 404) or Vertex itself; nothing of the request is kept.
+      const status = (error as { status?: unknown } | null)?.status;
+      throw new StatementAiUnavailableError(`request_failed:${typeof status === "number" ? status : "network"}`);
     }
     // A refusal or a cut-off answer proposes nothing; there is no fallback model, since D8 names only this one.
     if (message.stop_reason !== "end_turn") throw new StatementAiUnavailableError(message.stop_reason ?? "no_stop_reason");
@@ -100,7 +102,9 @@ export function createVertexStatementAi(env: NodeJS.ProcessEnv): VertexStatement
     region: "eu",
     baseURL: VERTEX_EU_BASE_URL,
     googleAuth: new GoogleAuth({ credentials, projectId, scopes: ["https://www.googleapis.com/auth/cloud-platform"] }),
-    timeout: 60_000,
+    // One retry at most, so the owner waits under two minutes in the worst case and can still choose by hand.
+    timeout: 45_000,
+    maxRetries: 1,
   });
   return new VertexStatementAi({ create: (body) => client.messages.create(body) });
 }

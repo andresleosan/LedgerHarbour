@@ -18,6 +18,8 @@ import { fill, usable } from "../movements-shared";
 import local from "../movements.module.css";
 
 const PAGE = 25;
+// The list route answers at most 200 lines; older ones show up as these are filed.
+const MAX_LIMIT = 200;
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 interface LineState {
@@ -50,6 +52,7 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
   const [kept, setKept] = useState<Kept | null>(null);
   const [ruleDraft, setRuleDraft] = useState<string | null>(null);
   const [ruleError, setRuleError] = useState<string | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoadError(false);
@@ -76,6 +79,8 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
     if (code === "INVALID_TEXT") return copy.errors.text;
     if (code === "INVALID_RULE") return copy.errors.ruleText;
     if (code === "LINE_NOT_WAITING") return copy.errors.notWaiting;
+    if (code === "PERIOD_LOCKED" || code === "FINANCIAL_YEAR_CLOSED") return copy.errors.locked;
+    if (code === "SPLIT_MISMATCH") return copy.errors.loanSplit;
     return copy.errors.generic;
   };
 
@@ -116,16 +121,15 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
 
   const confirmProposal = (id: string, proposal: ReviewProposal) => {
     let choice = proposal.choice;
-    if (choice.kind === "loan") {
-      const typed = stateOf(id).interest.trim();
-      let interestPence = 0;
+    const typed = stateOf(id).interest.trim();
+    if (choice.kind === "loan" && typed) {
+      // Left empty, the server puts what is still owed to the loan and the rest to interest.
       try {
-        interestPence = typed ? parsePounds(typed) : 0;
+        choice = { ...choice, interestPence: parsePounds(typed) };
       } catch {
-        patch(id, { error: copy.errors.generic });
+        patch(id, { error: copy.errors.loanSplit });
         return;
       }
-      choice = { ...choice, interestPence };
     }
     void apply(id, choice, { ruleText: choice.kind === "category" ? proposal.ruleText : undefined, proposal: "accepted" });
   };
@@ -164,13 +168,14 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
 
   const undo = async (id: string) => {
     setBusy(id);
+    setUndoError(null);
     try {
       const response = await fetch(`${api}/review/${id}/undo`, { method: "POST" });
-      if (!response.ok) { setRuleError(copy.errors.generic); return; }
+      if (!response.ok) { setUndoError(await errorText(response)); return; }
       toast.show({ message: copy.undone });
       await load();
     } catch {
-      setRuleError(copy.errors.generic);
+      setUndoError(copy.errors.generic);
     } finally {
       setBusy(null);
     }
@@ -211,10 +216,15 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
                 <div><Button variant="secondary" type="submit" busy={busy === id && !proposal} busyLabel={copy.proposing} disabled={disabled}>{copy.propose}{context}</Button></div>
               </form>
             )}
+            {/* Always in the page, so a screen reader announces the proposal when it arrives. */}
+            <div aria-live="polite">
             {proposal && (
-              <div className={local.proposal} aria-live="polite">
+              <div className={local.proposal}>
                 <p><Badge tone="neutral">{copy.proposalTitle}</Badge> <strong>{copy.kinds[proposal.choice.kind]}{proposal.label ? `: ${proposal.label}` : ""}</strong></p>
                 <p className={styles.muted}>{proposal.reason}</p>
+                {proposal.choice.kind === "category" && (proposal.ruleText ?? line.narrative) && (
+                  <p className={styles.muted}>{fill(copy.ruleWillKeep, { text: proposal.ruleText ?? line.narrative, heading: proposal.label })}</p>
+                )}
                 {proposal.choice.kind === "loan" && (
                   <Field label={copy.interest} hint={copy.interestHint}>
                     {(control) => <TextInput {...control} value={state.interest} inputMode="decimal" autoComplete="off" disabled={disabled} onChange={(event) => patch(id, { interest: event.target.value })} />}
@@ -222,12 +232,17 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
                 )}
                 <div className="lh-row-actions">
                   <Button variant="primary" disabled={disabled} onClick={() => confirmProposal(id, proposal)}>{copy.confirm}{context}</Button>
-                  <Button variant="quiet" disabled={disabled} onClick={() => patch(id, { setAside: true })}>{copy.other}{context}</Button>
+                  <Button variant="quiet" disabled={disabled} onClick={() => {
+                    patch(id, { setAside: true });
+                    // The button goes away with the proposal: keep the focus on the choice by hand that opens instead.
+                    requestAnimationFrame(() => document.getElementById(`hand-${id}`)?.focus());
+                  }}>{copy.other}{context}</Button>
                 </div>
               </div>
             )}
+            </div>
             <details className={local.byHand} open={state.setAside || undefined}>
-              <summary>{copy.byHand}</summary>
+              <summary id={`hand-${id}`}>{copy.byHand}</summary>
               <div className={local.handRow}>
                 <Field label={copy.category}>
                   {(control) => <CategorySelect {...control} value={state.heading} headings={headings} groupLabels={groupLabels} placeholder={copy.chooseCategory} disabled={disabled} onChange={(headingId) => patch(id, { heading: headingId })} />}
@@ -283,7 +298,7 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
                 )}
                 {queue.total > queue.lines.length && (
                   <div className={local.moreRow}>
-                    <Button variant="secondary" disabled={busy !== null} onClick={() => setLimit((current) => current + PAGE)}>{copy.showMore}</Button>
+                    {limit < MAX_LIMIT && <Button variant="secondary" disabled={busy !== null} onClick={() => setLimit((current) => Math.min(current + PAGE, MAX_LIMIT))}>{copy.showMore}</Button>}
                     <p className={styles.muted}>{fill(copy.showing, { shown: queue.lines.length, total: queue.total })}</p>
                   </div>
                 )}
@@ -294,6 +309,7 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
                 <div className={styles.stack}>
                   <h2 className={styles.sectionTitle} id="by-rule-title">{copy.byRuleTitle}</h2>
                   <p className={styles.muted}>{copy.byRuleHint}</p>
+                  {undoError && <Notice tone="error">{undoError}</Notice>}
                   <ul className={styles.rows}>
                     {queue.byRule.map((line) => {
                       const title = line.narrative || copy.noDescription;

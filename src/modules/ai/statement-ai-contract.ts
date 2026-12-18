@@ -1,3 +1,5 @@
+import { isDeterministicTestEnvironment } from "../auth/runtime-mode";
+
 /** What a statement line can be filed as. The AI only ever picks one of the options the server built for that line. */
 export type LineOptionKind = "category" | "invoice" | "owner_in" | "owner_out" | "loan";
 
@@ -46,4 +48,10 @@ export class StatementAiConfigurationError extends Error {
   constructor() {
     super("Statement AI configuration is invalid.");
   }
+}
+
+/** Whether STATEMENT_READER names a usable AI, without loading any AI client (the list route only needs to know). */
+export function statementAiConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  const reader = env.STATEMENT_READER?.trim() ?? "";
+  return reader === "vertex" || (reader === "fake" && isDeterministicTestEnvironment(env));
 }

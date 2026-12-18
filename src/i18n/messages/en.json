@@ -1156,6 +1156,7 @@
     "propose": "Suggest where it goes",
     "proposing": "Thinking…",
     "proposalTitle": "Suggestion",
+    "ruleWillKeep": "On confirming, a rule is kept: next lines that contain “{text}” will go to {heading}.",
     "kinds": {
       "category": "Category",
       "invoice": "Payment of an unpaid invoice",
@@ -1164,7 +1165,7 @@
       "loan": "Loan repayment"
     },
     "interest": "Interest in this payment",
-    "interestHint": "Leave 0 if you do not know; the rest goes to the loan.",
+    "interestHint": "Leave it empty if you do not know: what is still owed goes to the loan and the rest is interest.",
     "confirm": "Confirm",
     "other": "Choose something else",
     "byHand": "Or choose by hand",
@@ -1195,6 +1196,8 @@
       "aiLimit": "This business has used today's suggestions. Choose by hand.",
       "ruleText": "The text must appear in the line and have at least 5 letters or numbers.",
       "notWaiting": "This line is already filed.",
+      "locked": "That line is in a closed period and can no longer be changed.",
+      "loanSplit": "The interest does not fit what is still owed on the loan. Check the interest amount.",
       "generic": "That could not be saved. Try again."
     }
   }

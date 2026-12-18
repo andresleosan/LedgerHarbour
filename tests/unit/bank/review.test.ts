@@ -5,7 +5,7 @@ import type { LineProposal, LineProposalRequest } from "../../../src/modules/ai/
 import { importStatement } from "../../../src/modules/accounting/statement-import-service";
 import { createLoan } from "../../../src/modules/bank/loans";
 import { acceptedRuleText, applyReviewChoice, changeReviewRuleText, proposeForLine, reviewQueue, undoRuleCoding, type ReviewDependencies } from "../../../src/modules/bank/review";
-import { listCodingRules } from "../../../src/modules/bank/rules";
+import { createCodingRule, listCodingRules } from "../../../src/modules/bank/rules";
 import { overrideEventHandlers } from "../../../src/modules/registry/contract";
 import { InMemoryRateLimiter } from "../../../src/modules/security/rate-limit";
 import { createBankWorld, fakeSource, importLine, type BankWorld } from "../../helpers/bank/world";
@@ -134,6 +134,37 @@ describe("statement review: «Por revisar» (LH-081)", () => {
     expect(await changeReviewRuleText(w.businessId, rule!.id, line.id, "island fuel", w.identity, deps(w))).toMatchObject({ id: rule!.id, descriptionContains: "island fuel" });
     await expect(changeReviewRuleText(w.businessId, rule!.id, line.id, "TPV", w.identity, deps(w))).rejects.toMatchObject({ code: "INVALID_RULE" });
     await expect(changeReviewRuleText(w.businessId, "no-such-rule", line.id, "island fuel", w.identity, deps(w))).rejects.toMatchObject({ code: "RULE_NOT_FOUND" });
+  });
+
+  it("makes the owner's latest choice outrank an older rule that would also file the line", async () => {
+    const w = await world();
+    await createCodingRule(w.businessId, { descriptionContains: "ISLAND", headingId: w.fuelId }, w.identity, w.dependencies);
+    await importStatement(w.businessId, { accountId: w.bankId, csv: csv(["2026-02-03", "ISLAND HARDWARE NORTH", "-20.00"]) }, w.identity, w.dependencies);
+    const filed = (await reviewQueue(w.businessId, 10, w.identity, deps(w))).byRule[0];
+    await undoRuleCoding(w.businessId, filed.movementId, w.identity, deps(w));
+    const applied = await applyReviewChoice(w.businessId, filed.movementId, { choice: { kind: "category", headingId: w.chargesId }, ruleText: "ISLAND HARDWARE" }, w.identity, deps(w));
+    expect(applied.rule).toMatchObject({ descriptionContains: "ISLAND HARDWARE", headingId: w.chargesId });
+    await importStatement(w.businessId, { accountId: w.bankId, csv: csv(["2026-02-20", "ISLAND HARDWARE NORTH", "-31.00"]) }, w.identity, w.dependencies);
+    expect((await reviewQueue(w.businessId, 10, w.identity, deps(w))).byRule.find((line) => line.amountPence === -3100)).toMatchObject({ headingName: "Bank charges", ruleText: "ISLAND HARDWARE" });
+  });
+
+  it("keeps no rule for a line the bank gave no description, whatever rule text comes with it", async () => {
+    const w = await world();
+    await importStatement(w.businessId, { accountId: w.bankId, csv: csv(["2026-02-03", "", "-5.00"]) }, w.identity, w.dependencies);
+    const [line] = (await reviewQueue(w.businessId, 10, w.identity, deps(w))).lines;
+    const ai = scripted((request) => ({ optionId: optionFor(request, "Fuel"), reason: "x", ruleText: "Bank statement line" }));
+    expect((await proposeForLine(w.businessId, line.movementId, "fuel", "en", w.identity, deps(w, { ai }))).ruleText).toBeNull();
+    expect((await applyReviewChoice(w.businessId, line.movementId, { choice: { kind: "category", headingId: w.fuelId }, ruleText: "Bank statement line" }, w.identity, deps(w))).rule).toBeNull();
+  });
+
+  it("puts what is still owed on a loan to capital and the rest to interest when the owner gives no interest", async () => {
+    const w = await world();
+    const loan = await createLoan(w.businessId, { lender: "Island Bank", principalPence: 10_000, drawnOn: "2026-01-10" }, w.identity, w.dependencies);
+    const last = await importLine(w, "2026-02-10", "ISLAND BANK LOAN", "-105.00");
+    await applyReviewChoice(w.businessId, last.id, { choice: { kind: "loan", loanId: loan.id } }, w.identity, deps(w));
+    expect((await w.dependencies.money!.findMovement(last.id, w.businessId))!.kind).toBe("loan_repayment");
+    const split = await import("../../../src/modules/bank/loans").then((module) => module.loanSplitOf({ money: w.dependencies.money!, bank: w.bank }, w.businessId, last.id));
+    expect(split).toMatchObject({ loanId: loan.id, capitalPence: 10_000, interestPence: 500 });
   });
 
   it("files owner money and a loan repayment through the existing paths", async () => {

@@ -63,6 +63,8 @@ test("LH-081: the owner says what a line is, confirms the proposal, the rule fil
   await fee.getByRole("button", { name: /^Proponer dónde va/ }).click();
   await expect(fee).toContainText("Propuesta", firstCompile);
   await expect(fee).toContainText("Categoría: Comisiones y gastos del banco");
+  // The rule it would keep is shown before Confirmar.
+  await expect(fee).toContainText("Al confirmar se guarda una regla: las próximas que contengan «MANTENIMIENTO» irán a Comisiones y gastos del banco.");
   await expect(list.getByRole("listitem")).toHaveCount(2);
   await fee.getByRole("button", { name: /^Confirmar/ }).click();
   await expectToast(page, "Colocada.");

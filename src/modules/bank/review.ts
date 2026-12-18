@@ -13,7 +13,7 @@ import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, movem
 import { listLoans, recordLoanRepayment } from "./loans";
 import { setMovementKind } from "./owner-money";
 import type { CodingRule } from "./repository";
-import { createRuleFromMovement, listCodingRules, setCodingRuleActive } from "./rules";
+import { createCodingRule, listCodingRules, setCodingRuleActive } from "./rules";
 import { suggestForMovement } from "./suggestions";
 
 export const OWNER_TEXT_MAX = 200;
@@ -43,6 +43,8 @@ export interface ReviewDependencies extends BankDependencies {
   ai?: StatementAi | null;
   /** Caps the AI questions per business; the default is the 200-a-day limiter. */
   aiLimiter?: RateLimiter;
+  /** Whether the list offers «¿Qué es?»; defaults to whether `ai` is set. Lets the list route skip loading the AI client. */
+  aiEnabled?: boolean;
 }
 
 export interface RuleCodedLine {
@@ -145,25 +147,35 @@ export async function proposeForLine(businessId: BusinessId, movementId: string,
       locale,
     });
   } catch (error) {
-    if (error instanceof StatementAiUnavailableError) throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);
-    throw error;
+    if (!(error instanceof StatementAiUnavailableError)) throw error;
+    // Only the reason (a stop reason or an HTTP status), never the line or the owner's words.
+    console.warn("statement AI gave no usable answer", error.reason);
+    throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);
   }
   const target = targets.find((candidate) => candidate.option.id === answer.optionId);
   if (!target) throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);
-  return { choice: target.choice, label: target.label, reason: answer.reason, ruleText: target.choice.kind === "category" ? acceptedRuleText(answer.ruleText, line.narrative) : null };
+  const ruleText = target.choice.kind === "category" && line.narrative !== STATEMENT_DEFAULT_NARRATIVE ? acceptedRuleText(answer.ruleText, line.narrative) : null;
+  return { choice: target.choice, label: target.label, reason: answer.reason, ruleText };
 }
 
 const keptRule = (rule: CodingRule): KeptRule => ({ id: rule.id, descriptionContains: rule.descriptionContains, headingId: rule.headingId! });
 
-/** One active rule per text, direction and account: the owner's latest choice wins over an older one for another category. */
+/**
+ * One active rule per text, direction and account, and the owner's latest choice wins: an older rule with the same text for
+ * another category is switched off, and the new rule outranks any other active rule that would also file this line.
+ */
 async function keepRule(context: BankContext, line: Movement, headingId: string, text: string, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<KeptRule> {
   const direction = penceOf(line) < 0 ? "out" : "in";
-  const same = (await listCodingRules(context.businessId, actor, dependencies)).filter((rule) =>
-    rule.isActive && rule.direction === direction && rule.moneyAccountId === line.moneyAccountId && normaliseDescription(rule.descriptionContains) === normaliseDescription(text));
+  const active = (await listCodingRules(context.businessId, actor, dependencies)).filter((rule) => rule.isActive);
+  const same = active.filter((rule) => rule.direction === direction && rule.moneyAccountId === line.moneyAccountId && normaliseDescription(rule.descriptionContains) === normaliseDescription(text));
   const existing = same.find((rule) => rule.headingId === headingId);
   if (existing) return keptRule(existing);
   for (const rule of same) await setCodingRuleActive(context.businessId, rule.id, false, actor, dependencies);
-  return keptRule(await createRuleFromMovement(context.businessId, line.id, { descriptionContains: text }, actor, dependencies));
+  const description = normaliseDescription(line.narrative);
+  const rivals = active.filter((rule) => !same.includes(rule) && rule.headingId !== null && description.includes(normaliseDescription(rule.descriptionContains))
+    && (rule.direction === "any" || rule.direction === direction) && (rule.moneyAccountId === null || rule.moneyAccountId === line.moneyAccountId));
+  const priority = rivals.length === 0 ? 0 : Math.max(...rivals.map((rule) => rule.priority)) + 1;
+  return keptRule(await createCodingRule(context.businessId, { descriptionContains: text, direction, moneyAccountId: line.moneyAccountId, headingId, priority }, actor, dependencies));
 }
 
 export interface ReviewApplication {
@@ -182,8 +194,10 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
   let rule: KeptRule | null = null;
   switch (choice?.kind) {
     case "category": {
-      const wanted = application.ruleText ?? null;
-      const text = line.narrative === STATEMENT_DEFAULT_NARRATIVE ? null : acceptedRuleText(wanted ?? line.narrative, line.narrative);
+      // A line the bank gave no description keeps no rule: there is nothing in it to recognise the next one by.
+      const describable = line.narrative !== STATEMENT_DEFAULT_NARRATIVE;
+      const wanted = describable ? application.ruleText ?? null : null;
+      const text = describable ? acceptedRuleText(wanted ?? line.narrative, line.narrative) : null;
       if (wanted !== null && text === null) throw new BankError(BANK_ERROR_CODES.INVALID_RULE);
       await codeStatementMovement(context.businessId, line.id, choice.headingId, actor, dependencies);
       if (text) rule = await keepRule(context, line, choice.headingId, text, actor, dependencies);
@@ -202,7 +216,13 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
       break;
     case "loan": {
       const total = Math.abs(penceOf(line));
-      const interestPence = choice.interestPence ?? 0;
+      let interestPence = choice.interestPence;
+      if (interestPence === undefined) {
+        // As on the loans page: what is still owed goes to the loan, and the rest of the payment is interest.
+        const loan = (await listLoans(context.businessId, actor, dependencies)).find((candidate) => candidate.id === choice.loanId);
+        if (!loan) throw new BankError(BANK_ERROR_CODES.LOAN_NOT_FOUND);
+        interestPence = Math.max(0, total - loan.outstandingPence);
+      }
       if (!Number.isSafeInteger(interestPence) || interestPence < 0 || interestPence > total) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
       await recordLoanRepayment(context.businessId, line.id, { loanId: choice.loanId, capitalPence: total - interestPence, interestPence }, actor, dependencies);
       break;
@@ -265,5 +285,5 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
       ruleId: movement.codedByRuleId!,
       ruleText: rules.get(movement.codedByRuleId!)?.descriptionContains ?? "",
     }));
-  return { lines: questions, total, byRule, aiEnabled: Boolean(dependencies.ai) };
+  return { lines: questions, total, byRule, aiEnabled: dependencies.aiEnabled ?? Boolean(dependencies.ai) };
 }

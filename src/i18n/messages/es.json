@@ -1156,6 +1156,7 @@
     "propose": "Proponer dónde va",
     "proposing": "Pensando…",
     "proposalTitle": "Propuesta",
+    "ruleWillKeep": "Al confirmar se guarda una regla: las próximas que contengan «{text}» irán a {heading}.",
     "kinds": {
       "category": "Categoría",
       "invoice": "Pago de una factura pendiente",
@@ -1164,7 +1165,7 @@
       "loan": "Devolución de un préstamo"
     },
     "interest": "Intereses de esta cuota",
-    "interestHint": "Deja 0 si no lo sabes; el resto va al préstamo.",
+    "interestHint": "Déjalo vacío si no lo sabes: lo que queda por pagar va al préstamo y el resto son intereses.",
     "confirm": "Confirmar",
     "other": "Elegir otra cosa",
     "byHand": "O elige a mano",
@@ -1195,6 +1196,8 @@
       "aiLimit": "Este negocio ya usó las propuestas de hoy. Elige a mano.",
       "ruleText": "El texto tiene que aparecer en la línea y tener al menos 5 letras o números.",
       "notWaiting": "Esta línea ya está colocada.",
+      "locked": "Esa línea está en un periodo cerrado y ya no se puede cambiar.",
+      "loanSplit": "Los intereses no cuadran con lo que queda por pagar del préstamo. Revisa el importe de los intereses.",
       "generic": "No se pudo guardar. Inténtalo de nuevo."
     }
   }
