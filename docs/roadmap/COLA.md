@@ -5,5 +5,6 @@
 | --- | --- | --- | --- |
 | LH-072 · Confirmar dónde se tratan los datos de los clientes | operador | Luis entra en producción con su cuenta de dueño, sube un documento en su negocio y lo descarga; si se abre bien, confirma en la sesión que se borre el bucket viejo de documentos (este de Norteamérica). | 0 |
 | LH-077 · Copia de los documentos subidos fuera de su bucket | operador | Luis decide si los documentos subidos tienen copia aparte y, si es así, crea en el panel de R2 una clave de solo lectura para ledgerharbour-documents-eu y la guarda en la VPS (0600), sin pasarla por el chat. | 0 |
+| LH-080 · Subir el extracto en PDF y que se rellenen solos los datos del banco y los movimientos | operador | Luis dice «sí» a publicar LH-080 aplicando antes su migración 0026 en la base de producción (solo añade; con copia de la base y ensayo en una copia, como 0025). | 0 |
 | LH-081 · Por revisar: el dueño dice qué es un pago y la IA propone dónde va | operador | Luis dice «sí» a preparar Google Cloud para la IA (proyecto con facturación y alerta, Vertex AI, Claude Opus 5.5 en Model Garden y una cuenta de servicio), con los pasos del 17-dic. | 0 |
 | LH-082 · Elegir modelos de IA locales para leer PDF, fotos y voz | operador | Luis dice en qué máquina correrán los modelos (la VPS tiene 6 CPU y 24 GB) y cuándo empieza a investigarlos. | 0 |
