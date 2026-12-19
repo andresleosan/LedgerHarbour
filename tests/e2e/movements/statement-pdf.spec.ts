@@ -85,3 +85,32 @@ test("LH-080: a statement PDF is read, corrected where it does not add up, and c
   await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
   await expect(page.getByText("Banco Ejemplo · ***********821")).toBeVisible(firstCompile);
 });
+
+test("LH-080: confirming a statement PDF keeps the categories chosen, and not yet saved, in the tray", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s240, ceiling.s120));
+  const suffix = Date.now().toString();
+  await signIn(page, `statement-pdf-tray-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Extracto PDF bandeja ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: "2026-01-01", endDate: "2026-12-31" });
+  const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco principal", kind: "bank", sheetName: null, locale: "es" });
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: "Date,Description,Amount\n2026-03-15,Bank fee,-7.50\n" });
+
+  // The owner picks a category for a line of the tray and does not save it yet.
+  await page.goto(`/business/${businessId}/movements/import?locale=es`);
+  const tray = page.getByRole("region", { name: "3. Pon una categoría a cada línea" });
+  const category = tray.getByRole("listitem").filter({ hasText: "Bank fee" }).getByLabel("Categoría", { exact: true });
+  await category.selectOption({ label: "Comisiones y gastos del banco" }, firstCompile);
+  const chosen = await category.inputValue();
+
+  // Confirming a PDF reloads the accounts and the tray; the lines it brings join the tray and the choice stays.
+  const card = page.getByRole("region", { name: "Extracto en PDF" });
+  await card.locator("#statement-pdf").setInputFiles({ name: "noviembre.pdf", mimeType: "application/pdf", buffer: statementPdf(`tray ${suffix}`) });
+  await expect(card.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
+  await card.getByLabel("¿De qué cuenta es?").selectOption("new");
+  await card.getByRole("button", { name: "Confirmar e importar" }).click();
+  await expect(card).toContainText("Se importaron 3 movimientos en Banco Ejemplo.", firstCompile);
+  await expect(tray.getByRole("listitem")).toHaveCount(4);
+  await expect(category).toHaveValue(chosen);
+});

@@ -38,6 +38,8 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const trayHeading = useRef<HTMLHeadingElement>(null);
   const trayList = useRef<HTMLUListElement>(null);
   const pendingFocus = useRef<Focus | null>(null);
+  // The lines whose category the owner chose by hand: a reload keeps those choices (a confirmed PDF reloads the tray).
+  const picked = useRef(new Set<string>());
   const focusPreview = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -76,7 +78,9 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
     if (!response.ok) throw new Error();
     const rows = await response.json() as TrayMovement[];
     setTray(rows);
-    setChoices(Object.fromEntries(rows.map((row) => [row.id, row.suggestedHeadingId ?? ""])));
+    picked.current = new Set(rows.map((row) => row.id).filter((id) => picked.current.has(id)));
+    // The other lines take the server's suggestion again, which a save can change.
+    setChoices((current) => Object.fromEntries(rows.map((row) => [row.id, picked.current.has(row.id) ? current[row.id] ?? "" : row.suggestedHeadingId ?? ""])));
   };
 
   const load = async () => {
@@ -304,7 +308,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
             )}
 
             <TrayStep tray={tray} shown={tray.slice(0, visible)} choices={choices} rowErrors={rowErrors} busy={busy} readOnly={readOnly} headings={offered} groupLabels={groupLabels} locale={locale} copy={copy} movementCopy={movementCopy}
-              headingRef={trayHeading} listRef={trayList} onChoose={(rowId, headingId) => setChoices((current) => ({ ...current, [rowId]: headingId }))}
+              headingRef={trayHeading} listRef={trayList} onChoose={(rowId, headingId) => { picked.current.add(rowId); setChoices((current) => ({ ...current, [rowId]: headingId })); }}
               onSave={(row) => void saveOne(row)} onDelete={(row) => void remove(row)} onSaveAll={() => void saveAllSuggested()} onShowMore={() => setVisible((current) => current + PAGE)} />
           </>
         )}
