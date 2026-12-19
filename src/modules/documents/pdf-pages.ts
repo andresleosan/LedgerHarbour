@@ -29,6 +29,9 @@ export function countPdfPages(bytes: Uint8Array): number | null {
     const open = keyword.exec(text);
     const end = open ? text.indexOf("endstream", keyword.lastIndex) : -1;
     if (objectStart < from || !open || end === -1) return null;
+    // Another /ObjStm before this one ends: a stream with no endstream of its own would hide that one, so refuse.
+    const next = text.indexOf("/ObjStm", at + 7);
+    if (next !== -1 && next < end) return null;
     from = end + "endstream".length;
     const dictionary = text.slice(objectStart, open.index);
     // An object stream with no filter is plain text: the scan of the whole file already counted its pages.

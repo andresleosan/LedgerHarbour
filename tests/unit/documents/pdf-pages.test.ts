@@ -54,10 +54,22 @@ describe("counting the pages of a statement pdf", () => {
     // Many /ObjStm marks in one dictionary: scanning back to the start for each one took seconds here and hours for 10 MB.
     const crafted = new TextEncoder().encode(`%PDF-1.5\n1 0 obj\n<< ${"/ObjStm ".repeat(30_000)}>>\nstream\nx\nendstream\nendobj\n%%EOF\n`);
     const started = performance.now();
-    expect(countPdfPages(crafted)).toBe(0);
+    expect(countPdfPages(crafted)).toBeNull();
     expect(performance.now() - started).toBeLessThan(250);
     // More object streams than any statement has: refused.
     expect(countPdfPages(new TextEncoder().encode(`%PDF-1.5\n${"1 0 obj\n<< /Type /ObjStm >>\nstream\nx\nendstream\nendobj\n".repeat(1001)}%%EOF\n`))).toBeNull();
+  });
+
+  it("refuses a stream with no end of its own instead of counting too few pages", () => {
+    // A reader goes by /Length and finds the second object stream; a scan that jumped to the next endstream would skip it.
+    const hidden = deflateSync(pageObjects);
+    const crafted = Buffer.concat([
+      Buffer.from("%PDF-1.5\n9 0 obj\n<< /Type /Page >>\nendobj\n1 0 obj\n<< /Type /ObjStm /N 0 /First 0 /Length 2 >>\nstream\nx\n", "latin1"),
+      Buffer.from(`2 0 obj\n<< /Type /ObjStm /N 3 /First 18 /Filter /FlateDecode /Length ${hidden.byteLength} >>\nstream\n`, "latin1"),
+      hidden,
+      Buffer.from("\nendstream\nendobj\n%%EOF\n", "latin1"),
+    ]);
+    expect(countPdfPages(new Uint8Array(crafted))).toBeNull();
   });
 
   it("finds no pages in something that is not a pdf", () => {
