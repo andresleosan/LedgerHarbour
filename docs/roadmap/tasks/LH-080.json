@@ -44,7 +44,8 @@
     "2026-12-19 · Verificación de lote con el arreglo (674919a): lint OK, tsc OK, vitest 285 archivos y 2.799 pruebas pasadas (7 omitidas: las de PostgreSQL nativo, que corrieron en el ensayo), build OK. El PDF de las pruebas de navegador no tiene flujos de objetos, así que no pasa por lo cambiado.",
     "2026-12-19 · Publicado: e15137d → 525189f (el arreglo del conteo y la ficha). CI 50457665811 en verde en 10 min; el publicador anotó «525189f publicado y verificado» y la app nueva arrancó a las 07:18 UTC, sin errores en su registro; /login da 200.",
     "2026-12-19 · Una segunda revisión automática vio que ese arreglo saltaba hasta el endstream siguiente: un flujo sin endstream propio escondía los flujos de objetos de detrás y el conteo salía bajo (1 página donde había 3), así que un PDF de más de 20 páginas podía pasar el límite. Arreglado en 3947187 con su prueba vista fallar primero: si aparece otra marca /ObjStm antes de que acabe el flujo, el archivo se rechaza. Sigue en una pasada. pdf-pages y los archivos del banco, 136/136.",
-    "2026-12-19 · Verificación de lote con ese arreglo (3947187): lint OK, tsc OK, vitest 285 archivos y 2.800 pruebas pasadas (7 omitidas: las de PostgreSQL nativo, que corrieron en el ensayo), build OK."
+    "2026-12-19 · Verificación de lote con ese arreglo (3947187): lint OK, tsc OK, vitest 285 archivos y 2.800 pruebas pasadas (7 omitidas: las de PostgreSQL nativo, que corrieron en el ensayo), build OK.",
+    "2026-12-19 · Publicado: 525189f → 5959f2c (el rechazo de los flujos escondidos y la ficha). CI 50459625168 en verde en 10 min; el publicador anotó «5959f2c publicado y verificado» y la app nueva arrancó a las 07:41 UTC, sin errores en su registro; /login da 200. Esta línea sale con el próximo push: uno solo de documentos volvería a desplegar producción."
   ],
   "actualizado": "2026-12-19"
 }
