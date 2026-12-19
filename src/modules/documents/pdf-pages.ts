@@ -4,6 +4,8 @@ const PAGE = /\/Type\s*\/Page(?![A-Za-z0-9])/g;
 const FLATE_ONLY = /\/Filter\s*(?:\/FlateDecode|\[\s*\/FlateDecode\s*\])/;
 /** What all the compressed object streams of one PDF may inflate to, so a crafted file cannot exhaust memory. */
 const INFLATE_BUDGET_BYTES = 64 * 1024 * 1024;
+/** More object streams than any statement has: past this the file is refused, so a crafted one cannot hold the server. */
+const MAX_OBJECT_STREAMS = 1000;
 
 const count = (text: string) => text.match(PAGE)?.length ?? 0;
 
@@ -17,13 +19,17 @@ export function countPdfPages(bytes: Uint8Array): number | null {
   const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
   let pages = count(text);
   let budget = INFLATE_BUDGET_BYTES;
-  for (let at = text.indexOf("/ObjStm"); at !== -1; at = text.indexOf("/ObjStm", at + 7)) {
+  let streams = 0;
+  // One pass: each object stream must start after the previous one ended, and the next search starts there too.
+  for (let from = 0, at = text.indexOf("/ObjStm"); at !== -1; at = text.indexOf("/ObjStm", from)) {
+    if (++streams > MAX_OBJECT_STREAMS) return null;
     const objectStart = text.lastIndexOf(" obj", at);
     const keyword = /stream\r?\n/g;
     keyword.lastIndex = at;
     const open = keyword.exec(text);
     const end = open ? text.indexOf("endstream", keyword.lastIndex) : -1;
-    if (objectStart === -1 || !open || end === -1) return null;
+    if (objectStart < from || !open || end === -1) return null;
+    from = end + "endstream".length;
     const dictionary = text.slice(objectStart, open.index);
     // An object stream with no filter is plain text: the scan of the whole file already counted its pages.
     if (!dictionary.includes("/Filter")) continue;

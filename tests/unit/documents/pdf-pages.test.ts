@@ -50,6 +50,16 @@ describe("counting the pages of a statement pdf", () => {
     expect(countPdfPages(withObjectStream(deflateSync(Buffer.alloc(70 * 1024 * 1024))))).toBeNull();
   });
 
+  it("answers a crafted file in one pass, so an upload cannot hold the server", () => {
+    // Many /ObjStm marks in one dictionary: scanning back to the start for each one took seconds here and hours for 10 MB.
+    const crafted = new TextEncoder().encode(`%PDF-1.5\n1 0 obj\n<< ${"/ObjStm ".repeat(30_000)}>>\nstream\nx\nendstream\nendobj\n%%EOF\n`);
+    const started = performance.now();
+    expect(countPdfPages(crafted)).toBe(0);
+    expect(performance.now() - started).toBeLessThan(250);
+    // More object streams than any statement has: refused.
+    expect(countPdfPages(new TextEncoder().encode(`%PDF-1.5\n${"1 0 obj\n<< /Type /ObjStm >>\nstream\nx\nendstream\nendobj\n".repeat(1001)}%%EOF\n`))).toBeNull();
+  });
+
   it("finds no pages in something that is not a pdf", () => {
     expect(countPdfPages(new TextEncoder().encode("Date,Description,Amount\n2026-05-01,Coffee,-3.20\n"))).toBe(0);
   });
