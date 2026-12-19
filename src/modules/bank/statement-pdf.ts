@@ -5,7 +5,7 @@ import { createMoneyAccount } from "../accounting/money-service";
 import { importStatement } from "../accounting/statement-import-service";
 import { readingResult, type ReadingResult } from "../accounting/statement-reading";
 import { MAX_READ_PAGES, StatementAiUnavailableError, type StatementAi } from "../ai/statement-ai-contract";
-import { createDocument, defaultDocumentRepository, defaultStorage, type DocumentRepository } from "../documents/document-service";
+import { createDocument, defaultDocumentRepository, defaultStorage, type DocumentRepository, type OtherDocumentType } from "../documents/document-service";
 import type { ValidatedUpload } from "../documents/file-validation";
 import { countPdfPages } from "../documents/pdf-pages";
 import type { StorageAdapter } from "../documents/storage-adapter";
@@ -22,6 +22,8 @@ import { createMemoryStatementReadingRepository, type ReadingCorrection, type Re
 export const READING_ATTEMPTS = 3;
 /** A confirmation cut off by a server stop can be started again after this long. */
 const CONFIRM_STALE_MS = 5 * 60_000;
+/** The PDF is kept as a stored paper of its own type, never read as a purchase invoice. */
+const STATEMENT_DOCUMENT: OtherDocumentType = "bank_statement";
 
 export interface StatementPdfDependencies extends BankDependencies {
   /** The statement AI; null or missing means off. */
@@ -165,7 +167,7 @@ export async function startStatementReading(businessId: BusinessId, upload: Vali
   // The same bytes uploaded before (a reading that failed or was discarded) keep their document.
   const documents = documentsOf(dependencies);
   const document = (await documents.findByChecksum?.(context.businessId, upload.checksum))
-    ?? (await createDocument({ businessId: context.businessId, upload, other: { type: "bank_statement", year: new Date().getUTCFullYear() } }, actor, {
+    ?? (await createDocument({ businessId: context.businessId, upload, other: { type: STATEMENT_DOCUMENT, year: new Date().getUTCFullYear() } }, actor, {
       tenancyRepository: context.tenancy, documentRepository: documents, storage: storageOf(dependencies),
     }));
   const now = new Date().toISOString();

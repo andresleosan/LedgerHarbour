@@ -35,6 +35,7 @@ const SITES: Record<string, Entry> = {
   "src/app/api/businesses/[businessId]/movements/[movementId]/route.ts": { reason: "soft delete: the movement keeps a deletedAt stamp" },
   "src/app/api/businesses/[businessId]/transfers/[transferGroupId]/route.ts": { reason: "soft delete: the movements keep a deletedAt stamp" },
   "src/app/api/businesses/[businessId]/statement-imports/tray/[movementId]/route.ts": { reason: "soft delete of a statement line: it keeps a deletedAt stamp" },
+  "src/app/api/businesses/[businessId]/statement-readings/[readingId]/route.ts": { reason: "discards a statement reading: the row stays, marked discarded, and its PDF stays among the stored documents" },
   "src/app/api/platform/administrators/[membershipId]/route.ts": { reason: "removes a platform administrator's access, not a business record" },
 };
 

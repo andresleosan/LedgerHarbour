@@ -145,6 +145,7 @@ describe("relational domain schema", () => {
       "codingRules",
       "allocations",
       "loans",
+      "statementReadings",
       "salesInvoices",
       "salesInvoiceLines",
       "takings",
