@@ -1,0 +1,29 @@
+{
+  "id": "LH-093",
+  "titulo": "Ajustar la lectura de extractos en PDF con lo que enseñen los extractos reales",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Si un banco pone en el PDF la fecha de la operación y en el CSV la de valor (o al revés), las líneas de los mismos días no se importan dos veces.",
+    "Una línea con fecha fuera de las del extracto se puede resolver ampliando el periodo desde la propuesta, no solo corrigiendo su fecha.",
+    "Si producción pasa a más de un contenedor, una lectura cortada se relanza solo pasado started_at más el tope de lectura (10 min).",
+    "Si se añade un lector de PDF completo como dependencia, el tope de 20 páginas lo cuenta él."
+  ],
+  "depende": [
+    "LH-080"
+  ],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/bank/statement-pdf.ts",
+    "src/modules/accounting/statement-import-service.ts",
+    "src/modules/documents/pdf-pages.ts"
+  ],
+  "hecho": "",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "Con LH-080 publicado y la lectura real encendida: mirar extractos reales (sin copiarlos al repositorio) y decidir qué punto hace falta de verdad.",
+  "evidencia": [
+    "2026-12-19 · De MEJORAS (LH-080), cuatro puntos que piden extractos reales o un cambio de entorno: fechas de operación y de valor entre PDF y CSV (hoy se cuentan por día e importe); ampliar el periodo desde la propuesta (hoy se corrige la fecha de la línea); el relanzamiento tras un reinicio vale con un contenedor (producción hoy); el contador de páginas no ve un PDF hecho a propósito con nombres escapados, y el límite de 10 lecturas al día por negocio acota lo que costaría."
+  ],
+  "actualizado": "2026-12-19"
+}

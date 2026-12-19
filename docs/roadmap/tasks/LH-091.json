@@ -1,0 +1,24 @@
+{
+  "id": "LH-091",
+  "titulo": "Emparejar un traspaso entre cuentas propias que sale un día y llega otro",
+  "estado": "pendiente",
+  "responsable": "contable",
+  "criterio": [
+    "Dos líneas del extracto de cuentas propias, del mismo importe en sentido contrario y de fechas cercanas, se pueden marcar como un traspaso.",
+    "El libro mayor asienta cada lado en su fecha con una cuenta de traspasos en curso, que queda a cero cuando llegan los dos lados."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/bank/",
+    "src/modules/ledger/"
+  ],
+  "hecho": "",
+  "falta": "",
+  "bloqueo": "El contable (o Luis) confirma que un traspaso entre cuentas propias de días distintos se asienta con una cuenta de traspasos en curso, cada lado en su fecha, y cuántos días de diferencia se aceptan.",
+  "siguiente": "Con la respuesta del contable: diseño corto y prueba que falla primero.",
+  "evidencia": [
+    "2026-12-19 · De MEJORAS (LH-081): hoy un traspaso entre dos líneas del extracto solo se empareja si son del mismo día, porque el libro mayor lo asienta en una sola fecha; una transferencia que llega al día siguiente se ordena a mano. Emparejar fechas distintas pide un tratamiento contable que decide una persona."
+  ],
+  "actualizado": "2026-12-19"
+}

@@ -1,0 +1,25 @@
+{
+  "id": "LH-088",
+  "titulo": "Colocar a la vez la misma línea del extracto desde dos sitios no la deja con dos destinos",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Si dos peticiones colocan a la vez la misma línea (categoría, factura, traspaso o dinero del dueño), una gana y la otra recibe que la línea ya no espera; la línea nunca queda con dos destinos.",
+    "La comprobación de que la línea espera (sin categoría, sin asignaciones, sin traspaso) se hace dentro de la misma transacción que escribe, en memoria y en PostgreSQL.",
+    "Una prueba con dos peticiones a la vez falla antes del cambio y pasa después, en memoria y en PostgreSQL."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/bank/",
+    "src/modules/accounting/money-service.ts"
+  ],
+  "hecho": "",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "Plan de una página antes de construir: dónde vive hoy cada comprobación (las asignaciones en el módulo del banco, el enlace en el de dinero) y cómo llevarla dentro de la transacción que escribe. Ojo: la transacción del repositorio en memoria no es reentrante. Es concurrencia sobre dinero: pide claude-fable-5-2.",
+  "evidencia": [
+    "2026-12-19 · De MEJORAS (LH-081), dos carreras de la misma forma: «Por revisar» comprueba que la línea espera y después escribe por los caminos de siempre, cada uno en su propia transacción, así que dos pestañas que colocan la misma línea a la vez (categoría y factura) podrían dejarla con las dos cosas; y el traspaso sobre una línea importada no vuelve a mirar las asignaciones dentro de su transacción, así que con una factura asignada a la vez la línea quedaría como traspaso con la factura pagada fuera del libro mayor. La bandeja y las sugerencias de hoy tienen la misma forma."
+  ],
+  "actualizado": "2026-12-19"
+}

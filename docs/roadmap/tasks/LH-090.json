@@ -1,0 +1,24 @@
+{
+  "id": "LH-090",
+  "titulo": "El repaso del libro mayor anula los asientos de traspaso que se quedaron sin lados",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Si el manejador del libro mayor falla al deshacer un traspaso (evento transfer_unlinked), el repaso (backfillLedger o reconcileAccount) anula el asiento de traspaso que ya no tiene lados vivos.",
+    "Tras enlazar un traspaso, el repaso anula el asiento propio que haya quedado en una línea cuyo traspaso ya está asentado.",
+    "Pruebas que fallan antes del cambio, en memoria y en PostgreSQL; el libro mayor cuadra al penique."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/ledger/"
+  ],
+  "hecho": "",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "Prueba primero: simular el fallo del manejador al deshacer un traspaso y comprobar que el repaso deja el libro mayor como si no hubiera fallado.",
+  "evidencia": [
+    "2026-12-19 · De MEJORAS (LH-081): si el manejador del libro mayor falla al deshacer un traspaso de dos líneas del extracto, ningún movimiento conserva el grupo y ni backfillLedger ni reconcileAccount anulan ese asiento; tras enlazar, reconcileAccount tampoco limpia un asiento propio que haya quedado en una línea cuyo traspaso ya está asentado. Solo pasa si falla un manejador (queda domain_event_failed en la auditoría)."
+  ],
+  "actualizado": "2026-12-19"
+}

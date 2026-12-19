@@ -1,0 +1,23 @@
+{
+  "id": "LH-089",
+  "titulo": "La verificación de lote falla en vez de quedarse colgada",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "El vitest de la verificación de lote del perfil lleva un tope de tiempo y, si lo alcanza, termina con error.",
+    "El tope deja pasar una ejecución normal con la VPS cargada."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "docs/roadmap/AVANZAR.md"
+  ],
+  "hecho": "",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "Poner `timeout -k 30 5400` delante del vitest de la verificación de lote en AVANZAR.md, como el batch.sh con el que ya se verifica, y anotarlo.",
+  "evidencia": [
+    "2026-12-19 · De MEJORAS (LH-081): con la VPS cargada, una ejecución de la prueba de compras (PGlite) siguió 11 horas al 92 % de CPU hasta pararla; sola y sin carga pasa en 35 s. Causa probable, sin comprobar: una consulta de PGlite que sigue tras agotar sus 5 s y bloquea el cierre. Las verificaciones de LH-080 del 19-dic corrieron con ese tope (5.400 s) y vitest terminó en 19-24 min."
+  ],
+  "actualizado": "2026-12-19"
+}
