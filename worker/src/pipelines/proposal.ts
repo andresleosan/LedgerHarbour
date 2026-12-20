@@ -1,8 +1,15 @@
 import {
   lineProposalOutputSchema,
   type LineProposalInput,
+  type LineProposalOutput,
 } from "../contract.ts";
 import { LlmError, type PipelineDeps } from "../types.ts";
+// The model answers only these; where the answer came from is the reader's to say.
+const modelAnswerSchema = lineProposalOutputSchema.pick({
+  optionId: true,
+  reason: true,
+  ruleText: true,
+});
 const SYSTEM = [
   "You help the owner of a small business in Jersey file one line of their bank statement.",
   "You get the line (date, the bank's description, the amount in pounds; negative is money out), what the owner says it is, and a closed list of options.",
@@ -13,7 +20,7 @@ const SYSTEM = [
 export async function proposeLine(
   request: LineProposalInput,
   { llm, ctx }: PipelineDeps,
-) {
+): Promise<LineProposalOutput> {
   const ids = request.options.map((option) => option.id);
   const user = [
     `Line: ${request.line.date} | ${JSON.stringify(request.line.description)} | ${(request.line.amountPence / 100).toFixed(2)} GBP`,
@@ -36,11 +43,11 @@ export async function proposeLine(
         ruleText: { type: "string" },
       },
     },
-    parse: lineProposalOutputSchema,
+    parse: modelAnswerSchema,
     maxTokens: 400,
     thinking: "off",
     signal: ctx.signal,
   });
   if (!ids.includes(answer.optionId)) throw new LlmError("invalid_answer");
-  return answer;
+  return { ...answer, source: "local", externalPending: false };
 }

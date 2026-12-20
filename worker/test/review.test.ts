@@ -61,7 +61,7 @@ it("local reading preserves raw fields and never initiates a review", async () =
   const { llm, calls } = model({ ...invoice, textLayer: true });
   expect(await readDocument("invoice_read", file, llm)).toEqual({
     kind: "invoice_read",
-    output: invoice,
+    output: { ...invoice, warnings: [] },
   });
   expect(calls).toHaveLength(1);
   expect(calls[0].images).toEqual([file.bytes]);
@@ -69,7 +69,7 @@ it("local reading preserves raw fields and never initiates a review", async () =
 it("discloses only closed concepts and random references, never document text", async () => {
   const { llm } = model({ signals: ["software"] });
   const session = await prepareReview(
-    { kind: "invoice_read", output: invoice },
+    { kind: "invoice_read", output: { ...invoice, warnings: [] } },
     llm,
   );
   expect(session.prompt).not.toMatch(
@@ -82,7 +82,7 @@ it("discloses only closed concepts and random references, never document text", 
     ],
   };
   const result = session.finish(answer);
-  expect(result.output).toEqual(invoice);
+  expect(result.output).toEqual({ ...invoice, warnings: [] });
   expect(result.proposals).toEqual([
     { path: "/lines/0", category: "Office expenses", review: true },
   ]);
@@ -93,7 +93,10 @@ it("binds by reference even when ChatGPT changes order and rejects forged data",
     { signals: ["fuel", "legal"] },
     { signals: ["fuel", "legal"] },
   );
-  const doc = { kind: "statement_read" as const, output: statement };
+  const doc = {
+    kind: "statement_read" as const,
+    output: { ...statement, warnings: [] },
+  };
   const session = await prepareReview(doc, llm);
   const other = await prepareReview(doc, llm);
   expect(other.refs).not.toEqual(session.refs);
@@ -128,7 +131,7 @@ it("blocks free text, omissions and extra fields even from the local model", asy
   ]) {
     const { llm } = model(reply);
     await expect(
-      prepareReview({ kind: "invoice_read", output: invoice }, llm),
+      prepareReview({ kind: "invoice_read", output: { ...invoice, warnings: [] } }, llm),
     ).rejects.toThrow();
   }
 });
@@ -181,7 +184,7 @@ it("keeps clear utility bills separate from transport", async () => {
   ];
   const { llm } = model({ signals: ["transport", "transport"] });
   const result = await prepareReview(
-    { kind: "statement_read", output: doc },
+    { kind: "statement_read", output: { ...doc, warnings: [] } },
     llm,
   );
   expect(result.prompt).toContain('"concept":"power"');

@@ -14,6 +14,13 @@ import {
   type PdfPage,
 } from "../types.ts";
 
+// The model transcribes; warnings are the reader's own findings, never the model's.
+const invoiceTranscriptSchema = invoiceReadingSchema.omit({ warnings: true });
+const statementTranscriptSchema = statementReadingSchema.omit({
+  warnings: true,
+});
+type StatementTranscript = z.infer<typeof statementTranscriptSchema>;
+
 export type Reading =
   | { kind: "invoice_read"; output: InvoiceReading }
   | { kind: "statement_read"; output: StatementReadingOutput };
@@ -61,20 +68,20 @@ export async function readDocument(
     const output = await extract(
       llm,
       pages,
-      invoiceReadingSchema,
+      invoiceTranscriptSchema,
       "Extract this invoice. Use null for absent values. Copy individual goods or services, excluding tax and total rows. Set textLayer to false.",
     );
     output.textLayer = pages.every((p) => p.text !== null);
     if (!output.fields.supplier && !output.fields.total && !output.lines.length)
       throw new UnreadableDocumentError();
-    return { kind, output };
+    return { kind, output: { ...output, warnings: [] } };
   }
-  let merged: StatementReadingOutput | undefined;
+  let merged: StatementTranscript | undefined;
   for (const page of pages) {
     const part = await extract(
       llm,
       [page],
-      statementReadingSchema,
+      statementTranscriptSchema,
       "Read one bank statement page. Return exactly one pages entry. Copy all movement rows, negative for money out. Missing strings are empty. Do not include balance rows as transactions.",
     );
     if (part.pages.length !== 1) throw new UnreadableDocumentError();
@@ -99,5 +106,8 @@ export async function readDocument(
   }
   if (!merged || !merged.pages.some((page) => page.lines.length))
     throw new UnreadableDocumentError();
-  return { kind, output: statementReadingSchema.parse(merged) };
+  return {
+    kind,
+    output: statementReadingSchema.parse({ ...merged, warnings: [] }),
+  };
 }

@@ -1,0 +1,104 @@
+import { describe, expect, it } from "vitest";
+
+import type { WorkerJob, WorkerJobStore } from "@/modules/worker/queue";
+import type { WorkerJobKind } from "@/modules/worker/contract";
+
+const T0 = Date.parse("2026-12-01T09:00:00.000Z");
+const at = (ms: number) => new Date(T0 + ms);
+let counter = 0;
+
+export function makeJob(overrides: Partial<WorkerJob> & { kind?: WorkerJobKind } = {}): WorkerJob {
+  counter += 1;
+  return {
+    id: `job-${counter}-${Math.random().toString(36).slice(2, 8)}`,
+    businessId: "business-test",
+    kind: "statement_read",
+    subjectId: `subject-${counter}`,
+    status: "queued",
+    attempts: 0,
+    payload: null,
+    failure: null,
+    workerId: null,
+    leaseUntil: null,
+    progressPage: null,
+    progressPages: null,
+    createdAt: at(0).toISOString(),
+    updatedAt: at(0).toISOString(),
+    expiresAt: at(86_400_000).toISOString(),
+    ...overrides,
+  };
+}
+
+/** The store contract, shared by the memory store and the PostgreSQL one (task 4). */
+export function storeSuite(name: string, create: () => WorkerJobStore | Promise<WorkerJobStore>) {
+  describe(`worker job store: ${name}`, () => {
+    it("claims by priority, then by age", async () => {
+      const store = await create();
+      const statement = await store.insert(makeJob({ kind: "statement_read" }));
+      const oldInvoice = await store.insert(makeJob({ kind: "invoice_read", createdAt: at(1_000).toISOString() }));
+      const newInvoice = await store.insert(makeJob({ kind: "invoice_read", createdAt: at(2_000).toISOString() }));
+      const proposal = await store.insert(makeJob({ kind: "line_proposal", createdAt: at(3_000).toISOString() }));
+      const kinds = ["line_proposal", "invoice_read", "statement_read"] as const;
+      const order = [];
+      for (let i = 0; i < 5; i += 1) order.push((await store.claimNext(kinds, "reader-1", at(10_000), 120_000))?.id ?? null);
+      expect(order).toEqual([proposal.id, oldInvoice.id, newInvoice.id, statement.id, null]);
+    });
+
+    it("claims only the kinds asked for and never an expired job", async () => {
+      const store = await create();
+      await store.insert(makeJob({ kind: "line_proposal" }));
+      await store.insert(makeJob({ kind: "statement_read", expiresAt: at(5_000).toISOString() }));
+      expect(await store.claimNext(["statement_read"], "reader-1", at(6_000), 120_000)).toBeNull();
+    });
+
+    it("counts an attempt and sets the lease on claim", async () => {
+      const store = await create();
+      const job = await store.insert(makeJob());
+      const claimed = await store.claimNext(["statement_read"], "reader-1", at(1_000), 120_000);
+      expect(claimed).toMatchObject({ id: job.id, status: "claimed", attempts: 1, workerId: "reader-1", leaseUntil: at(121_000).toISOString() });
+      expect((await store.find(job.id))?.attempts).toBe(1);
+    });
+
+    it("two claims at once take different jobs", async () => {
+      const store = await create();
+      await store.insert(makeJob());
+      await store.insert(makeJob());
+      const [a, b] = await Promise.all([
+        store.claimNext(["statement_read"], "reader-1", at(1_000), 120_000),
+        store.claimNext(["statement_read"], "reader-2", at(1_000), 120_000),
+      ]);
+      expect(a && b && a.id !== b.id).toBe(true);
+    });
+
+    it("an active job of the same kind and subject cannot be inserted twice", async () => {
+      const store = await create();
+      const first = await store.insert(makeJob({ subjectId: "same" }));
+      await expect(store.insert(makeJob({ subjectId: "same" }))).rejects.toThrow();
+      await store.insert(makeJob({ subjectId: "same", kind: "invoice_read" }));
+      await store.update({ ...first, status: "done", updatedAt: at(1).toISOString() }, first);
+      await store.insert(makeJob({ subjectId: "same" }));
+      expect((await store.findActive("statement_read", "same"))?.id).not.toBe(first.id);
+    });
+
+    it("updates only when status, attempts and updatedAt still match", async () => {
+      const store = await create();
+      const job = await store.insert(makeJob());
+      const next = { ...job, failure: "x", status: "failed" as const, updatedAt: at(5).toISOString() };
+      expect(await store.update(next, { ...job, updatedAt: at(1).toISOString() })).toBeNull();
+      expect(await store.update(next, job)).toMatchObject({ status: "failed" });
+      expect(await store.update(next, job)).toBeNull();
+      expect(await store.findActive("statement_read", job.subjectId)).toBeNull();
+    });
+
+    it("lists claimed jobs whose lease ran out and active jobs past expiresAt", async () => {
+      const store = await create();
+      const leased = await store.insert(makeJob());
+      const old = await store.insert(makeJob({ createdAt: at(1).toISOString(), expiresAt: at(10_000).toISOString() }));
+      await store.insert(makeJob({ kind: "invoice_read" }));
+      await store.claimNext(["statement_read"], "reader-1", at(0), 120_000);
+      expect(await store.listStale(at(5_000))).toEqual([]);
+      const ids = (await store.listStale(at(130_000))).map((job) => job.id).sort();
+      expect(ids).toEqual([leased.id, old.id].sort());
+    });
+  });
+}

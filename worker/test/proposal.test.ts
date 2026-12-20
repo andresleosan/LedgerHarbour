@@ -6,6 +6,7 @@ const input: LineProposalInput = {
   ownerText: "papel",
   options: [{ id: "c1", kind: "category", label: "Office" }],
   locale: "es",
+  privacy: "local",
 };
 it("only proposes a supplied option in the owner's language", async () => {
   const answer = {
@@ -25,7 +26,11 @@ it("only proposes a supplied option in the owner's language", async () => {
       betweenSteps: vi.fn(),
     },
   };
-  expect(await proposeLine(input, deps)).toEqual(answer);
+  expect(await proposeLine(input, deps)).toEqual({
+    ...answer,
+    source: "local",
+    externalPending: false,
+  });
   const sent = completeJson.mock.calls[0][0];
   expect(sent.schema.properties.optionId.enum).toEqual(["c1"]);
   expect(sent.system).toMatch(/Write reason in Spanish\.$/);

@@ -49,6 +49,8 @@ import { createMemoryGstRepository, createPostgresGstRepository, type GstReposit
 import { createMemoryYearEndRepository, createPostgresYearEndRepository, type YearEndRepository } from "../yearend/repository";
 import { createMemoryPayrollRepository, createPostgresPayrollRepository, type PayrollRepository } from "../payroll/repository";
 import { createMemoryFilingRepository, createPostgresFilingRepository, type FilingRepository } from "../filings/repository";
+import { createMemoryWorkerJobStore, createWorkerQueue, createWorkerQueueState, type WorkerQueue } from "../worker/queue";
+import { settleWorkerJob } from "../worker/settle";
 
 export type PersistenceMode = "memory" | "postgres";
 
@@ -83,6 +85,8 @@ export type PersistenceContext = {
   yearEndRepository: YearEndRepository;
   payrollRepository: PayrollRepository;
   filingRepository: FilingRepository;
+  /** LH-082: jobs for the local reader. */
+  workerQueue: WorkerQueue;
   storage: StorageAdapter;
   database?: Database;
   transaction?: <T>(operation: (tenancyRepository: OnboardingRepository) => Promise<T>) => Promise<T>;
@@ -101,6 +105,14 @@ type PersistenceInput = {
 
 const runtimeContexts = new Map<string, PersistenceContext>();
 let runtimeContextKey: string | null = null;
+
+/** LH-082: in memory in both modes until the PostgreSQL store lands; waits and the reader's last signal are per process. */
+function memoryWorkerQueue(): WorkerQueue {
+  return createWorkerQueue(sharedMemory("workerJobs", createMemoryWorkerJobStore), {
+    onEnd: settleWorkerJob,
+    state: sharedMemory("workerQueueState", createWorkerQueueState),
+  });
+}
 
 function configurationError(message: string): PersistenceConfigurationError {
   return new PersistenceConfigurationError(message);
@@ -161,6 +173,7 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
       yearEndRepository: sharedMemory("yearEnd", createMemoryYearEndRepository),
       payrollRepository: sharedMemory("payroll", createMemoryPayrollRepository),
       filingRepository: sharedMemory("filing", createMemoryFilingRepository),
+      workerQueue: memoryWorkerQueue(),
       storage,
       close: async () => {},
     };
@@ -217,6 +230,7 @@ function postgresContext(database: Database, pool: Pool | undefined, storage: St
     yearEndRepository: createPostgresYearEndRepository(database),
     payrollRepository: createPostgresPayrollRepository(database),
     filingRepository: createPostgresFilingRepository(database),
+    workerQueue: memoryWorkerQueue(),
     storage,
     database,
     transaction: async (operation) => {

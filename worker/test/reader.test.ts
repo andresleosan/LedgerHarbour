@@ -31,6 +31,7 @@ it("limits pages, lines and unknown fields", () => {
     openingBalance: "",
     closingBalance: "",
     pages: Array(20).fill(page),
+    warnings: [],
   };
   const schema = contract.outputSchemaFor("statement_read");
   expect(schema.safeParse(statement).success).toBe(true);

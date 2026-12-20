@@ -10,7 +10,7 @@ function pence(text: string) {
 // Prefer the literal PDF columns only for layouts we can identify unambiguously.
 // For other layouts never turn punctuation or a bare sign into a monetary value.
 export function verifyStatementPage(
-  part: StatementReadingOutput,
+  part: Omit<StatementReadingOutput, "warnings">,
   text: string | null,
 ) {
   const page = part.pages[0];
