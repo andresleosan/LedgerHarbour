@@ -1,0 +1,35 @@
+{
+  "serverUrl": "https://reader.example.ts.net",
+  "workerId": "reader-01",
+  "tokenFile": "reader.token",
+  "dataDir": "data",
+  "kinds": [
+    "line_proposal",
+    "invoice_read",
+    "statement_read"
+  ],
+  "roles": {
+    "reader": {
+      "baseUrl": "http://127.0.0.1:8080/v1",
+      "model": "reader",
+      "images": true,
+      "extraBody": {
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      },
+      "thinkingLowBody": {
+        "reasoning_effort": "low"
+      }
+    }
+  },
+  "runtime": {
+    "manage": false,
+    "command": "llama-server",
+    "args": [],
+    "healthUrl": "http://127.0.0.1:8080/health",
+    "minFreeVramMb": 0,
+    "minTokensPerSecond": 0,
+    "startTimeoutSeconds": 120
+  }
+}

@@ -13,12 +13,13 @@
     "LH-081"
   ],
   "recursos": [],
-  "hecho": "",
-  "falta": "Todo: la investigación es del operador.",
-  "bloqueo": "Luis dice en qué máquina correrán los modelos (la VPS tiene 6 CPU y 24 GB) y cuándo empieza a investigarlos.",
-  "siguiente": "Cuando Luis lo diga: comparar modelos candidatos para cada tarea en esa máquina.",
+  "hecho": "Primer lote en Windows. Contrato compartido, configuración, registro filtrado, lectura de PDF con pdfjs-dist y canvas, cliente local con validación Zod y propuestas limitadas a las opciones de la app.",
+  "falta": "Medir el modelo con documentos sintéticos, completar los lectores de extractos y facturas, conectar la cola y validar la instalación.",
+  "bloqueo": "Falta validar un modelo con visión y respuesta estructurada en la RTX 4090.",
+  "siguiente": "Medir memoria, velocidad, arranque y lectura de imágenes con el modelo local.",
   "evidencia": [
+    "2026-12-20 · Windows, Node 24, worker: npm run check pasó con 16 pruebas, npm audit sin vulnerabilidades. El ejecutable detectó 2 páginas y 1 con texto en un PDF inventado. Modelo simulado.",
     "2026-12-17 · El operador: «un modelo de ia local bueno para pdf, otro para foto, otro para voz etc. eso lo vamos a investigar para instalar los modelos mas aptos para la pc»."
   ],
-  "actualizado": "2026-12-17"
+  "actualizado": "2026-12-20"
 }

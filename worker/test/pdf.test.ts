@@ -1,0 +1,46 @@
+import { expect, it } from "vitest";
+import PDFDocument from "pdfkit";
+import { loadPdf } from "../src/documents/pdf.ts";
+import { UnreadableDocumentError } from "../src/types.ts";
+async function sample(pages = 1, password?: string, rotate = false) {
+  const doc = new PDFDocument({ userPassword: password });
+  if (rotate) Object.assign(doc.page.dictionary.data, { Rotate: 90 });
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk) => chunks.push(chunk));
+  const done = new Promise<void>((resolve) => doc.on("end", resolve));
+  doc.text("02/08/2026 SECOND PAYMENT 123456", 50, 150);
+  doc
+    .text("987.60", 450, 100)
+    .text("-12.40", 340, 100)
+    .text("CARD PAYMENT", 150, 100)
+    .text("01/08/2026", 50, 100);
+  for (let i = 1; i < pages; i++) doc.addPage().rect(50, 50, 80, 80).fill();
+  doc.end();
+  await done;
+  return Buffer.concat(chunks);
+}
+it("preserves row and column order and renders a page without text", async () => {
+  const [first, second] = await loadPdf(await sample(2));
+  expect(first.text).toMatch(
+    /^01\/08\/2026   CARD PAYMENT   -12.40   987.60\n02\/08/,
+  );
+  expect(second.text).toBeNull();
+  const png = Buffer.from(await second.render());
+  expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
+  expect(Math.max(png.readUInt32BE(16), png.readUInt32BE(20))).toBe(2000);
+});
+it("rejects oversized, malformed and encrypted input", async () => {
+  for (const bytes of [
+    await sample(21),
+    new Uint8Array([1]),
+    await sample(1, "test"),
+  ])
+    await expect(loadPdf(bytes)).rejects.toBeInstanceOf(
+      UnreadableDocumentError,
+    );
+});
+it("uses the image for rotated pages", async () => {
+  const [page] = await loadPdf(await sample(1, undefined, true));
+  expect(page.text).toBeNull();
+  expect((await page.render()).length).toBeGreaterThan(100);
+});
