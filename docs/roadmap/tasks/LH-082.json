@@ -13,11 +13,12 @@
     "LH-081"
   ],
   "recursos": [],
-  "hecho": "Primer lote en Windows. Contrato compartido, configuración, registro filtrado, lectura de PDF con pdfjs-dist y canvas, cliente local con validación Zod y propuestas limitadas a las opciones de la app.",
-  "falta": "Medir el modelo con documentos sintéticos, completar los lectores de extractos y facturas, conectar la cola y validar la instalación.",
-  "bloqueo": "Falta validar un modelo con visión y respuesta estructurada en la RTX 4090.",
-  "siguiente": "Medir memoria, velocidad, arranque y lectura de imágenes con el modelo local.",
+  "hecho": "Primer lote en Windows. Contrato compartido, configuración, registro filtrado, lectura de PDF con pdfjs-dist y canvas, cliente local con validación Zod y propuestas limitadas a las opciones de la app. Lector de facturas y extractos con Qwen4 IQ3_S en LM Studio. El lanzador de Windows permite elegir lectura local o clasificación manual con ChatGPT por referencias temporales y conceptos cerrados. Cada resultado es un borrador local.",
+  "falta": "Validar más formatos y volúmenes de documentos, evaluar los lectores especializados, integrar la cola y la revisión de borradores en la app.",
+  "bloqueo": "PaddleOCR y NuExtract descargados. Windows bloquea una biblioteca de PyTorch. Qwen funciona con LM Studio.",
+  "siguiente": "Medir exactitud, memoria y tiempos con el banco de pruebas sintético.",
   "evidencia": [
+    "2026-12-20 · Windows, Node 24, worker: npm run check con 24 pruebas. Prueba real de Qwen4 IQ3_S con factura PDF/JPEG y extracto PDF sintéticos. Respuesta externa simulada en orden inverso, saldos y rutas comprobados. Sin datos reales ni servicios externos de inferencia.",
     "2026-12-20 · Windows, Node 24, worker: npm run check pasó con 16 pruebas, npm audit sin vulnerabilidades. El ejecutable detectó 2 páginas y 1 con texto en un PDF inventado. Modelo simulado.",
     "2026-12-17 · El operador: «un modelo de ia local bueno para pdf, otro para foto, otro para voz etc. eso lo vamos a investigar para instalar los modelos mas aptos para la pc»."
   ],
