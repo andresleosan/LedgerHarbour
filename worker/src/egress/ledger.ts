@@ -1,0 +1,60 @@
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import { z } from "zod";
+import { nodeEgressFs, type EgressFs } from "./fs.ts";
+
+// Registro local del dueño, de solo añadir: el paquete exacto que salió, cuándo,
+// por qué transporte, por qué motivo y su hash. No es el registro del programa (log.ts).
+
+export const LEDGER_FILE = "registro-salida.jsonl";
+
+const entrySchema = z.strictObject({
+  at: z.iso.datetime(),
+  id: z.uuid(),
+  transport: z.literal("folder"),
+  reason: z.enum(["doubtful_local"]),
+  approval: z.enum(["each", "auto"]),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  packet: z.string(),
+});
+export type EgressEntry = z.infer<typeof entrySchema>;
+
+export function sha256(text: string) {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+export function createEgressLedger(stateDir: string, fs: EgressFs = nodeEgressFs) {
+  const path = join(stateDir, LEDGER_FILE);
+  return {
+    path,
+    async append(entry: Omit<EgressEntry, "sha256">) {
+      const line = entrySchema.parse({ ...entry, sha256: sha256(entry.packet) });
+      await fs.mkdir(stateDir);
+      await fs.appendFile(path, JSON.stringify(line) + "\n");
+      return line;
+    },
+    /** Todo lo que ha salido, en orden. Las líneas dañadas se señalan, no se ocultan. */
+    async list(): Promise<(EgressEntry | { damaged: true; line: number })[]> {
+      let text: string;
+      try {
+        text = await fs.readFile(path);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+        throw error;
+      }
+      return text
+        .split("\n")
+        .filter((line) => line.trim())
+        .map((line, i) => {
+          try {
+            const entry = entrySchema.parse(JSON.parse(line));
+            return entry.sha256 === sha256(entry.packet)
+              ? entry
+              : { damaged: true as const, line: i + 1 };
+          } catch {
+            return { damaged: true as const, line: i + 1 };
+          }
+        });
+    },
+  };
+}
