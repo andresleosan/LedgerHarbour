@@ -88,7 +88,7 @@ it("a perfect simulated reading passes, every figure is marked simulated", async
 }, 60000);
 
 it("an unrecognised statement layout measures the model, not the balances parser", async () => {
-  const entries = pick("statement-A", "statement-B");
+  const entries = pick("statement-A", "statement-C");
   // The model gets the first description of every page wrong.
   const tweak = (_e: FixtureEntry | null, call: string, answer: unknown) => {
     if (call === "statement_page") (answer as StatementReadingOutput).pages[0].lines[0].description = "WRONG PAYEE";
@@ -103,11 +103,35 @@ it("an unrecognised statement layout measures the model, not the balances parser
   expect(a.measures).toBe("model+parser");
   expect(a.parserChangedFields).toBe(3);
   expect(a.counts.silent).toBe(0);
-  // Layout B is not recognised: what the model said is what gets scored.
+  // Layout C (one signed amount column) is not recognised: what the model said is what gets scored.
   expect(b.measures).toBe("model");
   expect(b.parserChangedFields).toBe(0);
   expect(b.counts.silent).toBe(1);
-  expect(report.byField["statement-B/pdf"]["line.description"].silent).toBe(1);
+  expect(report.byField["statement-C/pdf"]["line.description"].silent).toBe(1);
+});
+
+it("a layout with money-out and money-in columns is read without the model, which only gives the header", async () => {
+  const entries = pick("statement-B", "statement-D", "statement-E");
+  const calls: string[] = [];
+  const tweak = (_e: FixtureEntry | null, call: string, answer: unknown) => {
+    calls.push(call);
+    return answer;
+  };
+  const report = await runBench(
+    { fixtures: entries, fixturesDir: dir, thresholds: await thresholds(), proposalLines: 0, classifiers: [] },
+    deps(entries, {}, tweak),
+  );
+  expect(calls).toEqual(["statement_header", "statement_header", "statement_header"]);
+  for (const row of report.documents) {
+    expect(row.measures).toBe("parser");
+    expect(row.counts.silent).toBe(0);
+    expect(row.counts.warned).toBe(0);
+    expect(row.pagesTied).toBe(row.pages);
+  }
+  const e = report.documents.find((d) => d.id === "statement-E")!;
+  expect(e.pages).toBe(5);
+  expect(e.counts.correct).toBe(e.counts.total);
+  expect(e.missingLines + e.inventedLines).toBe(0);
 });
 
 it("counts a wrong value with a warning as warned and without one as silent", async () => {

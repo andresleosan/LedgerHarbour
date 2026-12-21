@@ -89,6 +89,7 @@ const proposal = (privacy: "local" | "hybrid"): LineProposalInput => ({
   ],
   locale: "es",
   privacy,
+  scope: "5c0be1e2a7d94f30",
 });
 
 /** Answers by what is asked: invoice, statement page or line proposal (always the catch-all). */
@@ -237,14 +238,26 @@ it("hybrid mode: a doubtful line is queued masked, the simulated responder answe
   const sent = await readdir(outbox);
   expect(sent).toHaveLength(1);
   const packet = await readFile(join(outbox, sent[0]), "utf8");
-  // Masked: no digits, no private name, no amount, card or date.
-  expect(packet).not.toMatch(/PRINTSHOP|4532|120|02\/11/i);
+  // Masked: no digits, no private name, no amount, card or date. Random ids
+  // and keys (hex) are left out of the search: they may hold "120".
+  expect(packet.replace(/"(?:id|key)": "[^"]*"/g, "")).not.toMatch(/PRINTSHOP|4532|120|02\/11/i);
   expect(JSON.parse(packet).rows[0].text).toBe("[TARJETA] [PROVEEDOR] MARKETING FLYERS [FECHA] [IMPORTE]");
 
   expect(await respondOnce(reader.config.egress.exchangeDir)).toBe(1);
   const second = app.enqueue({ kind: "line_proposal", input: proposal("hybrid") });
   const answer = await app.outcome(second);
-  expect(answer).toMatchObject({ ok: true, output: { optionId: "c-ads", source: "external", externalPending: false } });
+  // The external answer does not replace the local model: they disagree, so the local one stands
+  // and the external one is named in a closed sentence.
+  expect(answer).toEqual({
+    ok: true,
+    output: {
+      optionId: "c-other",
+      reason: "No está claro. La consulta externa enmascarada proponía «Advertising and marketing»; se mantiene la propuesta local.",
+      ruleText: "",
+      source: "local",
+      externalPending: false,
+    },
+  });
   expect(await reader.stop()).toBe(0);
   // The answer was taken and the query withdrawn; the ledger keeps what left.
   expect(await readdir(outbox)).toEqual([]);

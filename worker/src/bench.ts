@@ -152,7 +152,7 @@ export function simulatedExternalClassifier(
 
 // ---------- simulated model ----------
 
-export type SimulatedCall = "statement_page" | "invoice" | "proposal";
+export type SimulatedCall = "statement_page" | "statement_header" | "invoice" | "proposal";
 /**
  * A model that answers with the expected reading. `tweak` may alter any answer
  * to stage a mistake. Every number it produces is marked simulated.
@@ -186,7 +186,9 @@ export function simulatedLlmFactory(
           };
         } else if (entry?.kind === "statement_read" && "pages" in props) {
           call = "statement_page";
-          const page = entry.expected.pages[index];
+          // The page is named at the start of the text ("Page 3"); an image page counts calls.
+          const named = /^Page (\d+)\n/.exec(request.user);
+          const page = entry.expected.pages[named ? +named[1] - 1 : index];
           if (!page) throw new LlmError("invalid_answer");
           answer = structuredClone({
             bankName: entry.expected.bankName,
@@ -197,6 +199,10 @@ export function simulatedLlmFactory(
             closingBalance: page.closingBalance,
             pages: [{ ...page, page: 1 }],
           });
+        } else if (entry?.kind === "statement_read" && "bankName" in props) {
+          call = "statement_header";
+          const { bankName, accountNumber, periodStart, periodEnd } = entry.expected;
+          answer = { bankName, accountNumber, periodStart, periodEnd };
         } else if (entry?.kind === "invoice_read" && "fields" in props) {
           call = "invoice";
           const { warnings: _w, ...rest } = structuredClone(entry.expected);
@@ -233,9 +239,9 @@ function isoDate(value: unknown): string | null {
   if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
   m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(text);
   if (m) return text;
-  m = /^(\d{1,2})\s+([a-z]{3})[a-z]*\.?\s+(\d{4})$/.exec(text);
+  m = /^(\d{1,2})\s+([a-z]{3})[a-z]*\.?\s+(\d{4}|\d{2})$/.exec(text);
   if (m && MONTHS.includes(m[2]))
-    return `${m[3]}-${String(MONTHS.indexOf(m[2]) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+    return `${m[3].length === 2 ? "20" + m[3] : m[3]}-${String(MONTHS.indexOf(m[2]) + 1).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
   return null;
 }
 const words = (value: unknown) =>
@@ -499,8 +505,11 @@ export interface DocumentRow {
   expectedWarningsRaised: number;
   /** Values the deterministic parser changed after the model answered; null when unknown. */
   parserChangedFields: number | null;
-  /** Whether the score reflects the model alone or the model corrected by the parser. */
-  measures: "model" | "model+parser" | "unknown" | "none";
+  /**
+   * Whether the score reflects the model alone, the model corrected by the
+   * parser, or the layout reader alone (no page went to the model).
+   */
+  measures: "model" | "model+parser" | "parser" | "unknown" | "none";
 }
 export interface Verdict {
   metric: BenchMetric;
@@ -588,7 +597,11 @@ function instrument(llm: BenchLlm, sample: () => Promise<void>) {
   };
   return { client, answers };
 }
-function parserChanges(raw: unknown[], out: StatementReadingOutput) {
+/** Null when unknown; "none" when no page went to the model (all from the layout). */
+function parserChanges(answers: unknown[], out: StatementReadingOutput): number | null | "none" {
+  // Header questions are not page readings.
+  const raw = answers.filter((a) => (a as StatementReadingOutput).pages);
+  if (!raw.length && out.pages.length) return "none";
   if (raw.length !== out.pages.length) return null;
   let changed = 0;
   raw.forEach((answer, i) => {
@@ -687,9 +700,16 @@ export async function runBench(options: BenchOptions, deps: BenchDeps): Promise<
         balances.pagesTied += s.pagesTied;
         balances.pagesUntiedWarned += s.pagesUntiedWarned;
         balances.pagesUntiedSilent += s.pagesUntiedSilent;
-        row.parserChangedFields = parserChanges(answers, reading.output);
+        const changes = parserChanges(answers, reading.output);
+        row.parserChangedFields = changes === "none" ? null : changes;
         row.measures =
-          row.parserChangedFields === null ? "unknown" : row.parserChangedFields ? "model+parser" : "model";
+          changes === "none"
+            ? "parser"
+            : changes === null
+              ? "unknown"
+              : changes
+                ? "model+parser"
+                : "model";
       } else {
         const s = scoreInvoice((entry as InvoiceFixture).expected, reading.output);
         fields = s.fields;

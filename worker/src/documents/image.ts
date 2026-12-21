@@ -33,3 +33,53 @@ export async function fitImage(
   canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
   return new Uint8Array(canvas.toBuffer("image/jpeg", 90));
 }
+
+/** Long side at which sharpness is measured, so photos of any size compare. */
+const SHARPNESS_SIDE = 1000;
+
+/**
+ * Variance of the Laplacian of the image in grey, at SHARPNESS_SIDE px on its
+ * long side: high for crisp print, low for a blurred photo. Measured on the
+ * invented photos (docs/medicion-lectura.md): 690-2110 clean against 4-53
+ * blurred. Null when the image cannot be decoded here or is almost uniform
+ * (lightest and darkest grey within 32 levels), where there is no print to judge.
+ */
+export async function sharpness(bytes: Uint8Array): Promise<number | null> {
+  let image: Awaited<ReturnType<typeof loadImage>>;
+  try {
+    image = await loadImage(Buffer.from(bytes));
+  } catch {
+    return null;
+  }
+  const side = Math.max(image.width, image.height);
+  if (!side) return null;
+  const k = SHARPNESS_SIDE / side;
+  const width = Math.max(3, Math.round(image.width * k));
+  const height = Math.max(3, Math.round(image.height * k));
+  const canvas = createCanvas(width, height);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(image, 0, 0, width, height);
+  const { data } = ctx.getImageData(0, 0, width, height);
+  const grey = new Float64Array(width * height);
+  let lightest = 0;
+  let darkest = 255;
+  for (let i = 0; i < grey.length; i++) {
+    grey[i] = 0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2];
+    lightest = Math.max(lightest, grey[i]);
+    darkest = Math.min(darkest, grey[i]);
+  }
+  // An almost uniform image (blank, or a solid colour) has no print to judge.
+  if (lightest - darkest < 32) return null;
+  let n = 0;
+  let sum = 0;
+  let squares = 0;
+  for (let y = 1; y < height - 1; y++)
+    for (let x = 1; x < width - 1; x++) {
+      const i = y * width + x;
+      const l = grey[i - 1] + grey[i + 1] + grey[i - width] + grey[i + width] - 4 * grey[i];
+      n++;
+      sum += l;
+      squares += l * l;
+    }
+  return squares / n - (sum / n) ** 2;
+}

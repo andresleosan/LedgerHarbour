@@ -2,6 +2,9 @@
 
 Mediciones del 21-12-2026 en el equipo de destino, con los 14 documentos
 **inventados** que genera `lh-reader fixtures` (semilla 20260820) y nada más.
+Los extractos de cuenta corriente con columnas «Paid out / Paid in», el
+extracto inventado E (15.º documento), el presupuesto de tiempo por página y
+la comprobación de fotos borrosas están en el **punto 8**.
 Mismo equipo y motor que en `medicion-motor.md`: RTX 4090 compartida con otros
 programas (uno mantiene el motor 3D al 100 %), ≈21 GB libres antes de cargar,
 `reasoning_effort: "none"` salvo donde se dice. Cada cifra es **medida** salvo
@@ -203,3 +206,164 @@ ajustado la tabla de conceptos a estas filas para no hacer trampa con el banco.
 | `roles.reader.thinkingLowBody` | `{"reasoning_effort": "low"}` | Solo para la relectura de páginas que no cuadran. |
 | `roles.reader.requestTimeoutSeconds` | 600 | La relectura con razonamiento llegó a 235 s; margen para tarjeta ocupada. |
 | `runtime.minFreeVramMb` | 20000 (o más) | Por debajo de ≈21 GB libres la carga se atasca a menudo; subirlo hace esperar más pero evita cargas inútiles. |
+
+## 8. Extractos de cuenta corriente con columnas «Paid out / Paid in» (21-12-2026)
+
+Motor: el `llama-server` del lector (ver `medicion-motor.md`), mismo modelo y
+equipo. Todo con documentos **inventados**; ningún nombre de banco, persona o
+comercio real aparece en el código, los documentos ni este texto.
+
+### Qué falló en la prueba real
+
+Un extracto real de 6 páginas con capa de texto, de la disposición típica de
+la cuenta corriente de la gran banca británica, se leyó en 413 s con 70 filas,
+27 avisos, saldos que no cuadraban y periodo y saldos inicial/final sin leer.
+Rasgos de esa disposición: la fecha solo en el primer movimiento de cada día;
+cada movimiento en 2–6 filas con el importe en la última; saldo solo al final
+de algunos días; importes sin signo en columnas «Paid out» y «Paid in» que el
+texto plano confundía; «D» tras un saldo en descubierto; BALANCE BROUGHT /
+CARRIED FORWARD en cada página; resumen de cuenta en la página 1; fechas
+«DD Mon YY» y periodo «DD Month to DD Month YYYY». Ninguno de los extractos
+inventados tenía esa forma.
+
+### Qué se cambió
+
+| Archivo | Cambio |
+|---|---|
+| `src/fixtures/generate.ts` | Extracto inventado **E** (5 páginas, 66 movimientos): exactamente esa disposición, con «Paid out», «Paid in» y «Balance» en columnas reales alineadas a la derecha, columnas desplazadas 16 pt en las páginas pares (otra plantilla), días con varios movimientos y un solo saldo, detalles de 2 a 6 filas, compras en dólares con tipo de cambio y comisión aparte, contactless «)))» sin fecha, entradas y salidas el mismo día, un tramo en descubierto con «D», un día que cruza de página y el resumen en la página 1. Usa su propio generador aleatorio: los otros documentos no cambian. |
+| `src/documents/pdf.ts`, `src/types.ts` | Además del texto (igual que antes, byte a byte), cada página expone `rows`: por fila, sus celdas con `x` y `right`. Una celda se corta donde el texto ya ponía tres espacios (hueco de más de dos espacios). |
+| `src/pipelines/statement-layouts.ts` (nuevo) | Lector determinista de tablas con columnas de salida y entrada (ver abajo). |
+| `src/pipelines/read.ts` | Las páginas que ese lector entiende **no van al modelo**; al modelo solo se le pregunta una vez por el banco (y la cuenta o el periodo si el lector no los encontró), con la página 1 sin su tabla (≤ 3000 caracteres, ≤ 400 tokens de respuesta). Se comprueba cada saldo de día, cada página (apertura + movimientos = cierre), la continuidad entre páginas y el documento contra el resumen (saldo inicial, entradas, salidas, saldo final). Lo que no cuadra es `balance_mismatch` en su línea o página, nunca rechazo. Las páginas que el lector no entiende siguen como antes (modelo, corrección de signos, relectura) pero con **presupuesto de 45 s por página**: la relectura solo empieza si cabe (queda ≥ 1,5 × lo que tardó la primera lectura) y se corta al agotarse; entonces se queda la primera lectura con sus avisos. |
+| `src/bench.ts` | El modelo simulado contesta la pregunta de cabecera y sabe qué página le piden; `mide` puede ser `parser` (ninguna página fue al modelo); fechas «DD Mon YY» en la comparación. |
+
+### Cómo detecta las columnas
+
+1. **Cabecera**: la primera fila con una celda de fecha (`Date`, `Transaction date`, `Posting date`…), una de salidas y otra de entradas, con la fecha a la izquierda de ambas. Nombres aceptados: salidas `Paid out`, `Money out`, `Payments out`, `Debit(s)`, `Withdrawn`, `Withdrawal(s)`, `Out`; entradas `Paid in`, `Money in`, `Payments in`, `Credit(s)`, `Deposit(s)`, `Received`, `In`; saldo `Balance`, `Running balance`, con o sin «(£)»; detalle `Details`, `Description`, `Payment type and details`, `Particulars`, `Narrative`, `Transaction(s)`. El saldo y el detalle son opcionales.
+2. **Posición**: cada página busca su propia cabecera, así que las columnas pueden moverse entre páginas. Un importe pertenece a la columna de dinero con la que más se solapa (o a la más cercana); el texto que empieza antes de la primera columna de dinero es fecha o detalle según su `x`.
+3. **Movimientos**: las filas sin importe se acumulan como detalle; la fila con importe en salidas o entradas cierra el movimiento. La fecha se hereda del último día impreso (también de la fila BROUGHT FORWARD). El signo es la columna; un saldo con `D`, `OD`, `DR` o `-` (pegado o en su propia celda) es negativo; `CR` es positivo. Un saldo suelto se asigna al movimiento anterior.
+4. **Página y documento**: BROUGHT FORWARD / Opening balance (dentro de la tabla o encima de la cabecera) da la apertura; CARRIED FORWARD / Closing balance / Balance at end of page, el cierre. El resumen se reconoce por sus etiquetas o, si no, por cuatro importes seguidos que **sumen** (inicial + entradas − salidas = final). El periodo «DD Month to DD Month YYYY» completa el año del inicio (el anterior si el mes es mayor). La cuenta, por un número de 6–10 cifras junto a un sort code o tras «account number».
+5. **Si no entiende algo, no adivina**: texto con letras o cifras en una columna de dinero, dos importes de movimiento en una fila, una fecha nueva con detalle pendiente sin importe, o un movimiento sin fecha hacen que esa página vuelva al modelo.
+
+Con esto también se leen sin modelo los extractos inventados B («Paid out/Paid
+in/Balance») y D («Money out/Money in», sin columna de saldo). A y C (una sola
+columna de importe con signo) siguen con el modelo (A con su lector de
+`balances.ts`).
+
+### Extracto E: antes y después (medido)
+
+`readDocument` sobre `statement-E.pdf` (5 páginas, 66 movimientos, 26 saldos de
+día impresos), misma sesión del motor. «Antes» es el código anterior;
+«solo presupuesto» es el código nuevo sin el lector de disposición (lo que le
+pasa ahora a una disposición no reconocida).
+
+| | Antes | Solo presupuesto de 45 s | Ahora |
+|---|---|---|---|
+| Tiempo total | 270 s | 125 s | **1,9 s** |
+| Segundos por página | 54 (las relecturas, más) | 25 | **0,4** |
+| Llamadas al modelo | 9 (5 + 4 relecturas) | 6 (5 + 1) | 1 (cabecera) |
+| Filas leídas / esperadas | 68 / 66 | 67 / 66 | 66 / 66 |
+| Filas idénticas a la verdad | 10 | 11 | **66** |
+| Saldos de día que cuadran | 18 de 33 leídos | 15 de 40 leídos | **26 de 26** |
+| Avisos | 17 | 27 | **0** |
+| Periodo, saldo inicial y final | fin de periodo y saldo inicial mal | igual | bien |
+| Banco (`bench --solo statement-E`): exactos / avisados / silenciosos / omitidos | 189 / 66 / **13** / 15 | — | 280 / 0 / **0** / 0 |
+| Banco: páginas que cuadran | 1 de 5 | — | **5 de 5** |
+
+Es el mismo cuadro que la prueba real (decenas de avisos, saldos que no
+cuadran, periodo y saldos sin leer), ahora reproducido con un documento
+inventado y resuelto.
+
+### Banco completo (medido, 15 documentos, 24 páginas, con E)
+
+Banco con el código final, el motor del lector y las 136 propuestas de línea
+(5 min 44 s en total). Columna «mide»: `parser` = ninguna página fue al
+modelo (solo la pregunta de cabecera).
+
+| Documento | Págs | s/pág | Exactos | Avisados | Silenciosos | Omitidos | Mide |
+|---|---|---|---|---|---|---|---|
+| extracto A (PDF) | 3 | 15,8 | 136 | 0 | 0 | 0 | model |
+| extracto B (PDF) | 1 | 2,1 | 44 | 0 | 0 | 0 | parser |
+| extracto C (PDF) | 1 | 11,5 | 36 | 0 | 0 | 0 | model |
+| extracto D (PDF) | 2 | 1,0 | 102 | 0 | 0 | 0 | parser |
+| **extracto E (PDF)** | 5 | **0,3** | **280** | 0 | **0** | 0 | parser |
+| facturas en PDF (4) | 5 | 5,2–13,3 | 164 | 24 | 0 | 0 | model |
+| extracto B, foto limpia / borrosa | 2 | 25,6 / 25,5 | 44 / 42 | 0 / 2 | 0 / 0 | 0 | model |
+| factura simple, foto limpia / borrosa | 2 | 9,3 / 9,5 | 18 / 14 | 0 / 4 | 0 / 0 | 0 | model |
+| recibo, foto limpia / borrosa | 2 | 11,3 / 11,4 | 26 / 26 | 0 / 0 | 0 / 0 | 0 | model |
+| **Total** | 24 | p50 9,5 · p95 25,6 | **932 (96,9 %)** | 30 | **0** | 0 | |
+
+- Páginas de extracto que cuadran: **14 de 14** (E: 5 de 5; sus 26 saldos de
+  día, todos).
+- Los 24 avisados de facturas en PDF son las 6 líneas de la factura larga por
+  encima del tope de 20 (`too_many_lines`, por diseño).
+- Los 6 avisados de fotos borrosas son valores mal leídos que ahora llegan con
+  `readers_disagree` (punto 6): el número de cuenta y una descripción del
+  extracto, el proveedor, la fecha (el error silencioso conocido) y dos
+  importes de la factura simple.
+- Antes: 1 silencioso en el banco de referencia (`medicion-motor.md`) y 6 en
+  las fotos con el código anterior en esta misma sesión (tabla del punto 6).
+- Propuestas de línea: 128 de 136 (las 66 de E incluidas); clasificación local
+  sin errores silenciosos. La «externa» sigue siendo simulada (10–11 % por
+  diseño de la simulación).
+- RAM y VRAM no se muestrearon en esta pasada (se lanzó con un guion propio
+  que no las mide); el motor y el reparto son los de `medicion-motor.md`.
+
+### Punto 6: una comprobación que no depende del modelo (medido)
+
+El error silencioso conocido era la fecha de una foto muy borrosa leída igual
+de mal por las dos lecturas (mismo modelo: no son independientes). Se midió la
+**nitidez** de cada foto como varianza del laplaciano en gris a 1000 px de lado
+largo (`sharpness` en `src/documents/image.ts`, 12–28 ms por foto):
+
+| Foto | Nitidez |
+|---|---|
+| factura simple / recibo / extracto B, limpias | 687 / 1359 / 2113 |
+| factura simple / recibo / extracto B, degradadas | 4,2 / 53 / 14 |
+
+Umbral elegido: **150** (`BLURRED_BELOW`), con un orden de magnitud de margen
+a cada lado. Una imagen casi uniforme (gris dentro de 32 niveles) no se juzga.
+
+Primera versión (solo fechas de fotos borrosas): la fecha dejó de ser
+silenciosa, pero en esa sesión salieron otros dos silenciosos en fotos
+borrosas, un nombre de proveedor y un número de cuenta, leídos igual de mal
+por las dos lecturas. Versión final: en una foto borrosa se marca
+`readers_disagree` en **todo lo que ninguna suma comprueba** (proveedor,
+números, fechas, moneda, descripciones y cantidades de factura; la página
+entera en un extracto, cuyos importes siguen comprobados por los saldos).
+Además, sin modelo y en cualquier foto: una fecha de vencimiento anterior a la
+de factura, y en extractos una fecha fuera del periodo o descolocada entre sus
+vecinas (`incoherentDates`).
+
+Las 6 fotos, misma sesión, dos pasadas de cada (las cifras se repitieron
+idénticas en las dos pasadas):
+
+| | Antes | Ahora |
+|---|---|---|
+| Silenciosos (de 176 campos) | **6** (fecha de factura, 4 descripciones del recibo, 1 descripción del extracto) | **0** |
+| Avisados | 2 | 8 |
+| Avisos en las 3 fotos limpias | 0 | **0** |
+| Avisos en las fotos borrosas (extracto / factura / recibo) | — | 1 (página) / 11 / 13 |
+| Segundos por página | 9–26 | 9–26 (sin cambio) |
+
+Coste: una foto borrosa llega con casi todo marcado para revisar. Es lo
+honesto: en esa foto la segunda lectura no confirma nada. Las fotos nítidas no
+cambian. Supuesto: el umbral está medido con 3 fotos limpias y 3 borrosas
+inventadas; una foto real de móvil, mayor y con fondo, puede caer en otro
+sitio; si se ven fotos legibles marcadas como borrosas, hay que recalibrarlo.
+
+### Lo que sigue dependiendo del modelo
+
+- Extractos con **una sola columna de importe con signo** («Amount»), con
+  importes «DR/CR» en la misma columna, o con la cabecera partida en dos filas:
+  siguen yendo al modelo página a página (con el presupuesto de 45 s; una
+  página que no cuadra se queda con su primera lectura y sus avisos).
+- Disposiciones en las que el importe va en la **primera** fila del movimiento
+  y el detalle debajo: el lector las rechaza (detalle pendiente al llegar otro
+  día) y van al modelo.
+- Importes con coma decimal («1.234,56»): el lector solo lee libras y peniques;
+  esas páginas van al modelo.
+- Fotos y PDF sin capa de texto: modelo siempre.
+- El nombre del banco: una pregunta corta al modelo; si el nombre solo está en
+  el logotipo (imagen), queda vacío.
+- No hay garantía con documentos reales: E imita la forma descrita, no un
+  documento concreto. La prueba con el extracto real queda para el operador.

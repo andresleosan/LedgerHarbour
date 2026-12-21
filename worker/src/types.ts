@@ -6,11 +6,24 @@ import type {
   InvoiceReading,
   StatementReadingOutput,
 } from "./contract.ts";
+/** A run of text on one row; x and right are PDF units from the left edge. */
+export interface TextCell {
+  x: number;
+  right: number;
+  text: string;
+}
+/** One printed row, top to bottom; cells left to right. */
+export interface TextRow {
+  y: number;
+  cells: TextCell[];
+}
 export interface PdfPage {
   /** From 1. */
   page: number;
   /** Text in reading order with its columns kept, or null when the page has no usable text layer. */
   text: string | null;
+  /** The same text with each cell's horizontal position; null or absent without a usable text layer. */
+  rows?: TextRow[] | null;
   /** The page as a PNG whose long edge is 2000 px. */
   render(): Promise<Uint8Array>;
 }

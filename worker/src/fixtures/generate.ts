@@ -29,7 +29,7 @@ export const PROPOSAL_OPTIONS = [
 ] as const;
 export type ProposalOptionId = (typeof PROPOSAL_OPTIONS)[number]["id"];
 
-export type StatementLayout = "A" | "B" | "C" | "D";
+export type StatementLayout = "A" | "B" | "C" | "D" | "E";
 export type FixtureVariant = "pdf" | "jpeg-clean" | "jpeg-degraded";
 export interface LineLabel {
   /** From 1, as in the reading. */
@@ -54,7 +54,7 @@ interface FixtureBase {
 export interface StatementFixture extends FixtureBase {
   kind: "statement_read";
   layout: StatementLayout;
-  /** Whether balances.ts recognises the printed layout. */
+  /** Whether the movements can be taken from the PDF text without the model (balances.ts or statement-layouts.ts). */
   parserLayout: boolean;
   expected: StatementReadingOutput;
   labels: LineLabel[];
@@ -201,6 +201,7 @@ const BANKS: Record<StatementLayout, string> = {
   B: "Banco Inventado Gaviota (TEST)",
   C: "Kestrelmoor Imaginary Savings (TEST)",
   D: "Puffin Rock Pretend Bank (TEST)",
+  E: "Harbourlight Pretend Bank (TEST)",
 };
 
 async function statement(
@@ -340,6 +341,230 @@ async function statement(
     warnings: [],
   };
   return { bytes: await makePdf([595, 842], draws), expected, labels };
+}
+
+// ---------- statement E: a current-account layout with day groups ----------
+//
+// Paid out, Paid in and Balance in separate columns; the date only on the first
+// movement of a day; each movement over two to six rows with its amount on the
+// last one; a balance only at the end of a day (and not always); D after an
+// overdrawn balance; every page opens with BALANCE BROUGHT FORWARD and closes
+// with BALANCE CARRIED FORWARD; an account summary on page 1. Every name is made up.
+
+interface EMovement {
+  code: string;
+  rows: string[];
+  pence: number;
+  label: Omit<LineLabel, "page" | "line">;
+}
+const SHORT_MONTHS = MONTHS;
+const LONG_MONTHS =
+  "January February March April May June July August September October November December".split(" ");
+const dayText = (day: number, month: number) =>
+  `${String(day).padStart(2, "0")} ${SHORT_MONTHS[month - 1]} 26`;
+
+function eMovement(rng: Rng, kind: string): EMovement[] {
+  const out = (min: number, max: number) => -rng.int(min, max);
+  const ref = () => String(rng.int(1000000, 9999999));
+  switch (kind) {
+    case "contactless": {
+      const shop = rng.pick(["QUILLNOOK CAFE TEST", "GULLHAVEN BAKERY TEST", "FICT NEWSAGENT TEST"]);
+      return [{ code: ")))", rows: [shop, "TESTVILLE"], pence: out(180, 1450), label: { category: "Other expenses", optionId: "cat-other" } }];
+    }
+    case "card":
+      return [{ code: "VIS", rows: [rng.pick(["PRETEND GROCER TEST", "INKWELL FICT PRINTER PAPER"]), "TESTVILLE GB", ref()], pence: out(900, 8900), label: { category: "Office expenses", optionId: "cat-office" } }];
+    case "foreign": {
+      const usd = rng.int(1200, 9900);
+      const rate = 12000 + rng.int(0, 1500); // 1.2000-1.3500
+      const sterling = Math.round((usd * 10000) / rate);
+      const fee = Math.max(1, Math.round(sterling * 0.0299));
+      const rateText = (rate / 10000).toFixed(4);
+      return [
+        {
+          code: "VIS",
+          rows: ["INT'L " + String(rng.int(1000000000, 9999999999)), "FICTOMART*ONLINE TEST", "SHOP.EXAMPLE", `USD ${(usd / 100).toFixed(2)} @ ${rateText}`, "Visa Rate"],
+          pence: -sterling,
+          label: { category: "Office expenses", optionId: "cat-office" },
+        },
+        { code: "", rows: ["Non-Sterling", "Transaction Fee"], pence: -fee, label: { category: "Other expenses", optionId: "cat-other" } },
+      ];
+    }
+    case "direct-debit":
+      return [{ code: "DD", rows: [rng.pick(["GRIDWATT ELECTRICITY FICT", "CLEARSPRING WATER BILL TEST"]), "REF " + ref()], pence: out(2500, 16000), label: { category: "Utilities", optionId: "cat-utilities" } }];
+    case "standing-order":
+      return [{ code: "SO", rows: ["LEDGERLY BOOKKEEPING TEST", "MONTHLY FEE"], pence: out(4000, 12000), label: { category: "Professional services", optionId: "cat-professional" } }];
+    case "bill":
+      return [{ code: "BP", rows: ["BRAMBLE AND QUILL SOLICITORS FICT", "INV " + ref(), "VIA MOBILE - PYMT"], pence: out(9000, 42000), label: { category: "Professional services", optionId: "cat-professional" } }];
+    case "cash":
+      return [{ code: "ATM", rows: ["TESTVILLE HIGH ST", "CASH " + ref()], pence: -rng.pick([2000, 3000, 5000, 10000]), label: { category: "Other expenses", optionId: "cat-other" } }];
+    case "salary":
+      return [{ code: "CR", rows: ["OWNER FUNDS INTRO TEST", "REF " + ref()], pence: rng.int(150000, 320000), label: { category: "unclassified", optionId: "owner-in" } }];
+    default:
+      return [{ code: "TFR", rows: ["TRANSFER FROM FICT SAVINGS", ref()], pence: rng.int(5000, 60000), label: { category: "unclassified", optionId: "transfer" } }];
+  }
+}
+
+async function statementE(rng: Rng): Promise<{ bytes: Buffer; expected: StatementReadingOutput; labels: LineLabel[]; pages: number }> {
+  const bankName = BANKS.E;
+  const accountNumber = String(rng.int(10000000, 99999999));
+  const sortCode = `99-${rng.int(10, 99)}-${rng.int(10, 99)}`;
+  const sheet = String(rng.int(10, 99)).padStart(3, "0");
+  const month = 11;
+  const pageCount = 5;
+  const perPage = Array.from({ length: pageCount }, () => rng.int(12, 15));
+  const total = perPage.reduce((a, b) => a + b, 0);
+  // Days with one to four movements; the first day mixes money in and out, the
+  // second has a foreign purchase with its fee, pay arrives in week two.
+  type Day = { day: number; month: number; moves: EMovement[]; showBalance: boolean };
+  const days: Day[] = [];
+  let count = 0;
+  let date = 3;
+  const kinds = ["contactless", "contactless", "card", "direct-debit", "standing-order", "bill", "cash", "transfer", "foreign"];
+  for (let d = 0; count < total; d++) {
+    const plan =
+      d === 0
+        ? ["contactless", "transfer", "card"]
+        : d === 1
+          ? ["foreign", "contactless"]
+          : d === 5
+            ? ["salary", "direct-debit"]
+            : Array.from({ length: rng.int(1, 3) }, () => rng.pick(kinds));
+    const moves = plan.flatMap((k) => eMovement(rng, k)).slice(0, total - count);
+    count += moves.length;
+    // November has 30 days; later days fall in December.
+    const m = date > 30 ? month + 1 : month;
+    days.push({ day: date > 30 ? date - 30 : date, month: m, moves, showBalance: d === 0 || rng.next() > 0.15 });
+    date += rng.int(1, 2);
+  }
+  const opening = -rng.int(12000, 60000);
+  // Flatten to movements with their day and whether a balance follows.
+  const flat = days.flatMap((day) =>
+    day.moves.map((move, i) => ({ ...move, day, dayStart: i === 0, dayEnd: i === day.moves.length - 1 })),
+  );
+  const money = (pence: number) => formatPence(Math.abs(pence));
+  const signedText = (pence: number) => formatPence(pence);
+  const pages: StatementReadingOutput["pages"] = [];
+  const labels: LineLabel[] = [];
+  const draws: ((doc: PDFKit.PDFDocument) => void)[] = [];
+  let balance = opening;
+  let paidIn = 0;
+  let paidOut = 0;
+  let at = 0;
+  type PageRow = { date: string; code: string; text: string; amount?: { pence: number }; balance?: number; dot?: boolean };
+  const pageRows: { rows: PageRow[]; opening: number; closing: number }[] = [];
+  for (let p = 1; p <= pageCount; p++) {
+    const slice = flat.slice(at, at + perPage[p - 1]);
+    at += slice.length;
+    const pageOpening = balance;
+    const rows: PageRow[] = [];
+    const lines: StatementReadingOutput["pages"][number]["lines"] = [];
+    // The brought-forward row carries the date of the first movement on the page.
+    rows.push({ date: dayText(slice[0].day.day, slice[0].day.month), code: "", text: "BALANCE BROUGHT FORWARD", balance: pageOpening, dot: true });
+    slice.forEach((move, i) => {
+      balance += move.pence;
+      if (move.pence > 0) paidIn += move.pence;
+      else paidOut -= move.pence;
+      const printBalance = move.dayEnd && move.day.showBalance;
+      const dateText = dayText(move.day.day, move.day.month);
+      move.rows.forEach((text, r) => {
+        const last = r === move.rows.length - 1;
+        rows.push({
+          // A day's date only on its first movement; a day carried over from
+          // the previous page takes the brought-forward row's date.
+          date: r === 0 && move.dayStart ? dateText : "",
+          code: r === 0 ? move.code : "",
+          text,
+          ...(last ? { amount: { pence: move.pence } } : {}),
+          ...(last && printBalance ? { balance } : {}),
+        });
+      });
+      lines.push({
+        date: dateText,
+        description: [move.code, ...move.rows].filter(Boolean).join(" "),
+        amount: signedText(move.pence),
+        balance: printBalance ? signedText(balance) : "",
+      });
+      labels.push({ page: p, line: i, ...move.label });
+    });
+    rows.push({ date: "", code: "", text: "BALANCE CARRIED FORWARD", balance });
+    pages.push({ page: p, openingBalance: signedText(pageOpening), closingBalance: signedText(balance), lines });
+    pageRows.push({ rows, opening: pageOpening, closing: balance });
+  }
+  const lastDay = days.at(-1)!;
+  const periodStart = `03 ${LONG_MONTHS[month - 1]}`;
+  const periodEnd = `${String(lastDay.day).padStart(2, "0")} ${LONG_MONTHS[lastDay.month - 1]} 2026`;
+  pageRows.forEach((_, index) => {
+    const p = index + 1;
+    draws.push((doc) => {
+      doc.fontSize(8);
+      const right = (text: string, edge: number, y: number) => put(doc, text, edge - doc.widthOfString(text), y);
+      // Another template on even pages: the money columns sit further left.
+      const shift = p % 2 === 0 ? -16 : 0;
+      const col = { date: 40, code: 92, details: 118, out: 410 + shift, in: 470 + shift, balance: 535 + shift };
+      const amount = (pence: number, edge: number, y: number, marker: boolean) => {
+        right(money(pence), edge, y);
+        if (marker && pence < 0) put(doc, "D", edge + 8, y);
+      };
+      put(doc, bankName, 40, 30);
+      put(doc, "Telephone banking 0300 000 0000 (fictional)", 40, 41);
+      put(doc, `Sheet ${sheet} · Page ${p} of ${pageCount}`, 430, 30);
+      let y = 60;
+      if (p === 1) {
+        const left = ["Invented Holder (TEST)", "Flat 0, 1 Pretend Terrace", "Testville", "FX9 9ZZ"];
+        const summary: [string, number, boolean][] = [
+          ["Opening balance", opening, true],
+          ["Payments in", paidIn, false],
+          ["Payments out", paidOut, false],
+          ["Closing balance", pageRows.at(-1)!.closing, true],
+        ];
+        put(doc, "Your account summary", 330, y);
+        left.forEach((line, i) => {
+          put(doc, line, 40, y + 12 + i * 11);
+          const [label, value, marker] = summary[i];
+          put(doc, label, 330, y + 12 + i * 11);
+          amount(value, 500, y + 12 + i * 11, marker);
+        });
+        y += 70;
+        put(doc, `${periodStart} to ${periodEnd}`, 40, y);
+        y += 12;
+      }
+      put(doc, "Sort code, account, sheet", 40, y);
+      put(doc, sortCode, 170, y);
+      put(doc, accountNumber, 230, y);
+      put(doc, sheet, 290, y);
+      y += 12;
+      put(doc, "Your TEST account", 40, y);
+      put(doc, "details", 140, y);
+      y += 16;
+      put(doc, "Date", col.date, y);
+      put(doc, "Payment type and details", col.code, y);
+      right("Paid out", col.out, y);
+      right("Paid in", col.in, y);
+      right("Balance", col.balance, y);
+      for (const row of pageRows[index].rows) {
+        y += 11;
+        if (row.date) put(doc, row.date, col.date, y);
+        if (row.code) put(doc, row.code, col.code, y);
+        put(doc, row.text, col.details, y);
+        if (row.dot) put(doc, ".", col.in - 30, y);
+        if (row.amount) amount(row.amount.pence, row.amount.pence < 0 ? col.out : col.in, y, false);
+        if (row.balance !== undefined) amount(row.balance, col.balance, y, true);
+      }
+      y += 24;
+      put(doc, "12-14 Imaginary Quay, Testville FX1 0AA. Harbourlight Pretend Bank (TEST) is not a real bank.", 40, Math.max(y, 790));
+    });
+  });
+  const expected: StatementReadingOutput = {
+    bankName,
+    accountNumber,
+    periodStart: `${periodStart} 2026`,
+    periodEnd,
+    openingBalance: formatPence(opening),
+    closingBalance: pages.at(-1)!.closingBalance,
+    pages,
+    warnings: [],
+  };
+  return { bytes: await makePdf([595, 842], draws), expected, labels, pages: pageCount };
 }
 
 // ---------- invoices ----------
@@ -515,11 +740,35 @@ export async function generateFixtures(
         kind: "statement_read",
         docType: id,
         layout,
-        parserLayout: layout === "A",
+        // A by its own layout in balances.ts; B and D by their money columns.
+        parserLayout: layout !== "C",
         variant: "pdf",
         mimeType: "application/pdf",
         file: id + ".pdf",
         pages,
+        expectedWarnings: [],
+        expected: made.expected,
+        labels: made.labels,
+      },
+      made.bytes,
+    );
+  }
+  {
+    // Its own random stream, so the other documents stay as they were.
+    const made = await statementE(prng(seed + 5));
+    const id = "statement-E";
+    pdfs.set(id, made.bytes);
+    await add(
+      {
+        id,
+        kind: "statement_read",
+        docType: id,
+        layout: "E",
+        parserLayout: true,
+        variant: "pdf",
+        mimeType: "application/pdf",
+        file: id + ".pdf",
+        pages: made.pages,
         expectedWarnings: [],
         expected: made.expected,
         labels: made.labels,

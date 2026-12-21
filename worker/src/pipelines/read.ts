@@ -9,7 +9,7 @@ import {
   INVOICE_WARNING_CODES,
   STATEMENT_WARNING_CODES,
 } from "../contract.ts";
-import { fitImage } from "../documents/image.ts";
+import { fitImage, sharpness } from "../documents/image.ts";
 import { loadPdf } from "../documents/pdf.ts";
 import {
   LlmError,
@@ -32,9 +32,11 @@ import {
   identifierInEvidence,
   dateInEvidence,
   detectDecimalMark,
+  parseDate,
   type DecimalMark,
   type ValueKind,
 } from "./evidence.ts";
+import { readStatementLayout, type StatementLayout } from "./statement-layouts.ts";
 import {
   modelSecondReader,
   READING_SYSTEM,
@@ -65,12 +67,59 @@ export interface ReadOptions {
    * lets waiting interactive jobs run.
    */
   onStep?(step: number, steps: number): Promise<void> | void;
+  /**
+   * Longest a statement page read by the model may take, rereading included
+   * (default PAGE_BUDGET_MS). A rereading that cannot finish in what is left
+   * is not started, and one still running when it runs out is stopped: the
+   * first reading and its warnings are kept.
+   */
+  pageBudgetMs?: number;
 }
 
 /** Contract caps. Warnings beyond them are dropped in a fixed order. */
 export const MAX_INVOICE_LINES = 20;
 export const MAX_INVOICE_WARNINGS = 50;
 export const MAX_STATEMENT_WARNINGS = 200;
+/**
+ * A photo whose sharpness (variance of the Laplacian, documents/image.ts) is
+ * below this is blurred: what no sum or balance checks is flagged even when
+ * both readings agree, because two readings by the same model share its
+ * mistakes (measured: a blurred "01/08/2026" read "01/09/2026" twice; names,
+ * account numbers and descriptions misread the same way). Clean invented
+ * photos measure 690-2110 and blurred ones 4-53.
+ */
+export const BLURRED_BELOW = 150;
+async function blurred(image: Uint8Array) {
+  const value = await sharpness(image);
+  return value !== null && value < BLURRED_BELOW;
+}
+
+/**
+ * Line dates that do not fit the others: outside the statement period, or a
+ * single date out of order between its neighbours. Dates that cannot be
+ * parsed are left alone. Needs no model.
+ */
+export function incoherentDates(dates: string[], periodStart = "", periodEnd = ""): number[] {
+  const parsed = dates.map((d) => (d.trim() ? parseDate(d) : null));
+  const start = periodStart.trim() ? parseDate(periodStart) : null;
+  const end = periodEnd.trim() ? parseDate(periodEnd) : null;
+  const known = parsed.filter((d): d is string => d !== null);
+  const descending = known.length > 1 && known[0] > known.at(-1)!;
+  const out: number[] = [];
+  parsed.forEach((d, i) => {
+    if (d === null) return;
+    if ((start && end && start <= end && (d < start || d > end))) return void out.push(i);
+    const before = parsed.slice(0, i).findLast((x) => x !== null);
+    const after = parsed.slice(i + 1).find((x) => x !== null);
+    if (!before || !after) return;
+    const [lo, hi] = descending ? [after, before] : [before, after];
+    if (lo <= hi && (d < lo || d > hi)) out.push(i);
+  });
+  return out;
+}
+
+/** See ReadOptions.pageBudgetMs. */
+export const PAGE_BUDGET_MS = 45_000;
 /** Page text per call. The model has 8192 tokens of context and answers in up to 4096. */
 export const BLOCK_CHARS = 6000;
 const MAX_TOKENS = 4096;
@@ -149,6 +198,7 @@ async function extract<T>(
   options: ReadOptions,
   thinking: "off" | "low" = "off",
   schema: Record<string, unknown> = z.toJSONSchema(parse, { target: "draft-7" }),
+  maxTokens = MAX_TOKENS,
 ) {
   options.signal?.throwIfAborted();
   const images = block.image ? [await block.image.render()] : [];
@@ -158,7 +208,7 @@ async function extract<T>(
     images,
     parse,
     schema,
-    maxTokens: MAX_TOKENS,
+    maxTokens,
     thinking,
     signal: options.signal,
   });
@@ -527,6 +577,26 @@ async function readInvoice(
         mark,
       ),
     );
+    // Checks that need no model. A due date before the invoice date cannot be
+    // right. On a blurred photo both readings may share the same mistake, so
+    // their agreement proves nothing: every value that no sum checks (dates,
+    // numbers, names, descriptions, quantities) is flagged.
+    const issued = fields.invoiceDate ? parseDate(fields.invoiceDate) : null;
+    const due = fields.dueDate ? parseDate(fields.dueDate) : null;
+    if (issued !== null && due !== null && due < issued)
+      for (const key of ["invoiceDate", "dueDate"] as const)
+        if (mine.includes(key)) warnings.push({ field: key, code: "readers_disagree" });
+    if (await blurred(image)) {
+      for (const key of mine) {
+        const value = key === "supplierGstNumber" ? supplierGstNumber : fields[key];
+        if (FIELD_KIND[key] !== "amount" && value?.trim())
+          warnings.push({ field: key, code: "readers_disagree" });
+      }
+      for (const { line, global } of myLines) {
+        if (line.description?.trim()) warnings.push({ field: lineField(global, "description"), code: "readers_disagree" });
+        if (line.quantity !== null) warnings.push({ field: lineField(global, "quantity"), code: "readers_disagree" });
+      }
+    }
   }
   const read = lines.map((l) => l.line);
   warnings.push(...invoiceSumWarnings(fields, read, mark));
@@ -599,13 +669,91 @@ const PAGE_INSTRUCTION =
   "Read one bank statement page. Return exactly one pages entry. Copy all movement rows, negative for money out. Missing strings are empty. Do not include balance rows as transactions.";
 const REREAD_INSTRUCTION =
   " A first reading of this page did not match the page: read every row and balance again, carefully, exactly as printed.";
+const HEADER_INSTRUCTION =
+  "This is the top of a bank statement without its movements. Copy the bank's name, the account number and the statement period's first and last dates, exactly as printed. Missing strings are empty.";
+const statementHeaderSchema = z.strictObject({
+  bankName: z.string().max(200),
+  accountNumber: z.string().max(60),
+  periodStart: z.string().max(40),
+  periodEnd: z.string().max(40),
+});
+type StatementHeader = z.infer<typeof statementHeaderSchema>;
 
 /**
- * One call per page. A page whose balance only fails because of signs is fixed
- * from its printed balances (repairSignsFromBalances). A page whose values are
- * not on it or whose balance still does not tie is read once more with low
- * thinking and the second reading is kept; if that second reading fails, the
- * first is kept.
+ * When the movements were read from the page layout, the model is only asked
+ * for what the layout cannot say (the bank's name, and the account number or
+ * period when they were not found): one short call on page 1 without its
+ * table. A failed call leaves those values empty.
+ */
+async function readStatementHeader(
+  llm: LlmClient,
+  layout: StatementLayout,
+  options: ReadOptions,
+): Promise<StatementHeader | null> {
+  if (!layout.headerText.trim()) return null;
+  try {
+    return await extract(
+      llm,
+      { text: "Page 1\n" + layout.headerText, image: null },
+      statementHeaderSchema,
+      HEADER_INSTRUCTION,
+      options,
+      "off",
+      undefined,
+      400,
+    );
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    if (error instanceof LlmError) return null;
+    throw error;
+  }
+}
+
+const pence = (value: string | null | undefined, mark: DecimalMark) =>
+  value?.trim() ? parseAmount(value, mark) : null;
+
+/**
+ * The account summary against the movements read: opening balance = page 1's
+ * brought forward, closing balance = the last page's carried forward, money
+ * in = sum of positive movements, money out = sum of negative ones. Returns
+ * whether each one disagrees.
+ */
+export function summaryMismatches(
+  summary: NonNullable<StatementLayout["summary"]>,
+  pages: StatementPart["pages"],
+  mark: DecimalMark = ".",
+) {
+  let paidIn = 0n;
+  let paidOut = 0n;
+  for (const line of pages.flatMap((p) => p.lines)) {
+    const value = pence(line.amount, mark);
+    if (value === null) continue;
+    if (value > 0n) paidIn += value;
+    else paidOut -= value;
+  }
+  const abs = (v: bigint) => (v < 0n ? -v : v);
+  const differs = (printed: string | null, read: bigint | null, absolute = false) => {
+    const value = pence(printed, mark);
+    if (value === null) return false;
+    return read === null || (absolute ? abs(value) !== abs(read) : value !== read);
+  };
+  return {
+    opening: differs(summary.opening, pence(pages[0]?.openingBalance, mark)),
+    closing: differs(summary.closing, pence(pages.at(-1)?.closingBalance, mark)),
+    paidIn: differs(summary.paidIn, paidIn, true),
+    paidOut: differs(summary.paidOut, paidOut, true),
+  };
+}
+
+/**
+ * Pages whose movement table the layout reader understands (separate money
+ * out / money in columns, see statement-layouts.ts) are taken from the PDF
+ * text without the model. Every other page takes one model call. A model page
+ * that only fails because of signs is fixed from its printed balances
+ * (repairSignsFromBalances). A model page whose values are not on it or whose
+ * balance still does not tie is read once more with low thinking, within the
+ * page's time budget, and the second reading is kept; if that second reading
+ * fails or runs out of time, the first is kept.
  * What still does not match becomes a warning; the document is only rejected
  * when it cannot be read at all.
  */
@@ -624,46 +772,75 @@ async function readStatement(
   let mark: DecimalMark | null = pages.some((p) => p.text !== null)
     ? detectDecimalMark(...pages.map((p) => p.text))
     : null;
-  for (const page of pages) {
+  const layout = readStatementLayout(pages);
+  const header = layout ? await readStatementHeader(llm, layout, options) : null;
+  const budgetMs = options.pageBudgetMs ?? PAGE_BUDGET_MS;
+  for (const [index, page] of pages.entries()) {
     await options.onStep?.(page.page, pages.length);
     const block =
       page.text === null
         ? { text: null, image: page }
         : { text: "Page " + page.page + "\n" + page.text, image: null };
-    const read = async (again: boolean) => {
+    const read = async (again: boolean, signal?: AbortSignal) => {
       const part = await extract(
         llm,
         block,
         statementTranscriptSchema,
         PAGE_INSTRUCTION + (again ? REREAD_INSTRUCTION : ""),
-        options,
+        signal
+          ? { ...options, signal: options.signal ? AbortSignal.any([options.signal, signal]) : signal }
+          : options,
         again ? "low" : "off",
       );
       // An empty or malformed answer is not a reading of the page.
       if (part.pages.length !== 1) throw new UnreadableDocumentError();
       return part;
     };
-    let part = await read(false);
-    mark ??= detectDecimalMark(
-      [part.openingBalance, part.closingBalance, ...part.pages[0].lines.flatMap((l) => [l.amount, l.balance])].join("\n"),
-    );
-    let checked = checkStatementPage(part, page.text, { mark });
-    // A page that only fails because of signs is fixed from its own balances.
-    if (checked.issues.length && !checked.fromText && repairSignsFromBalances(part.pages[0], mark))
+    const fromLayout = layout?.pages[index];
+    let part: StatementPart;
+    let checked: ReturnType<typeof checkStatementPage>;
+    if (fromLayout) {
+      part = {
+        bankName: "",
+        accountNumber: "",
+        periodStart: "",
+        periodEnd: "",
+        openingBalance: fromLayout.openingBalance,
+        closingBalance: fromLayout.closingBalance,
+        pages: [{ page: 1, ...structuredClone(fromLayout) }],
+      };
+      // The layout reads amounts written in pounds and pence only.
+      mark ??= ".";
+      checked = checkStatementPage(part, page.text, { mark: "." });
+    } else {
+      const started = Date.now();
+      part = await read(false);
+      mark ??= detectDecimalMark(
+        [part.openingBalance, part.closingBalance, ...part.pages[0].lines.flatMap((l) => [l.amount, l.balance])].join("\n"),
+      );
       checked = checkStatementPage(part, page.text, { mark });
-    if (checked.issues.length && !checked.fromText) {
-      // A second reading that fails (cut off, malformed) leaves the first one
-      // and its warnings: the owner still gets the page, flagged.
-      const again = await read(true).catch((error) => {
-        options.signal?.throwIfAborted();
-        if (error instanceof LlmError) return null;
-        throw error;
-      });
-      if (again) {
-        part = again;
+      // A page that only fails because of signs is fixed from its own balances.
+      if (checked.issues.length && !checked.fromText && repairSignsFromBalances(part.pages[0], mark))
         checked = checkStatementPage(part, page.text, { mark });
-        if (checked.issues.length && !checked.fromText && repairSignsFromBalances(part.pages[0], mark))
+      const firstMs = Date.now() - started;
+      const left = budgetMs - firstMs;
+      // A rereading with thinking takes longer than the first reading: one
+      // that cannot finish within the page's budget is not started.
+      if (checked.issues.length && !checked.fromText && left >= firstMs * 1.5) {
+        // A second reading that fails (cut off, malformed, out of time) leaves
+        // the first one and its warnings: the owner still gets the page, flagged.
+        const deadline = AbortSignal.timeout(left);
+        const again = await read(true, deadline).catch((error) => {
+          options.signal?.throwIfAborted();
+          if (error instanceof LlmError || deadline.aborted) return null;
+          throw error;
+        });
+        if (again) {
+          part = again;
           checked = checkStatementPage(part, page.text, { mark });
+          if (checked.issues.length && !checked.fromText && repairSignsFromBalances(part.pages[0], mark))
+            checked = checkStatementPage(part, page.text, { mark });
+        }
       }
     }
     for (const issue of checked.issues) add(page.page, issue.line, issue.code);
@@ -686,6 +863,13 @@ async function readStatement(
       else
         for (const line of compareStatementPage(current, check, mark))
           add(page.page, line, "readers_disagree");
+      // Without the model: line dates that do not fit the others; and a
+      // blurred photo, where both readings may share the same mistake, is
+      // flagged as a whole (its balances are still checked).
+      const dates = current.lines.map((l) => l.date);
+      for (const line of incoherentDates(dates, part.periodStart || merged?.periodStart, part.periodEnd || merged?.periodEnd))
+        add(page.page, line, "readers_disagree");
+      if (await blurred(image)) add(page.page, null, "readers_disagree");
     }
 
     // Continuity: a page opens where the previous one closed.
@@ -718,6 +902,41 @@ async function readStatement(
   }
   if (!merged || !merged.pages.some((page) => page.lines.length))
     throw new UnreadableDocumentError();
+  if (layout) {
+    mark ??= ".";
+    // Values found in the layout come from the text itself; those the model
+    // gave for the header are checked against page 1 like any other.
+    const page1 = pages[0].text;
+    const evidence = page1 !== null ? pageEvidence(page1, mark) : null;
+    const fromModel = (value: string | undefined, kind: "identifier" | "date") => {
+      if (!value?.trim()) return "";
+      if (
+        evidence &&
+        !(kind === "identifier" ? identifierInEvidence(evidence, value) : dateInEvidence(evidence, value))
+      )
+        add(pages[0].page, null, "not_in_document");
+      return value;
+    };
+    merged.bankName ||= header?.bankName.trim() ?? "";
+    merged.accountNumber =
+      layout.accountNumber || merged.accountNumber || fromModel(header?.accountNumber, "identifier");
+    if (layout.periodStart) {
+      merged.periodStart = layout.periodStart;
+      merged.periodEnd = layout.periodEnd;
+    } else {
+      merged.periodStart ||= fromModel(header?.periodStart, "date");
+      merged.periodEnd ||= fromModel(header?.periodEnd, "date");
+    }
+    const { summary } = layout;
+    if (summary) {
+      merged.openingBalance = summary.opening ?? merged.openingBalance;
+      merged.closingBalance = summary.closing ?? merged.closingBalance;
+      const wrong = summaryMismatches(summary, merged.pages, mark);
+      if (wrong.opening || wrong.paidIn || wrong.paidOut)
+        add(summary.page, null, "balance_mismatch");
+      if (wrong.closing) add(merged.pages.at(-1)!.page, null, "balance_mismatch");
+    }
+  }
   return statementReadingSchema.parse({
     ...merged,
     warnings: capStatementWarnings(warnings),

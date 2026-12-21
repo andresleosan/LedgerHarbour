@@ -5,7 +5,12 @@ import {
   type PDFPageProxy,
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { WORKER_MAX_PAGES } from "../contract.ts";
-import { UnreadableDocumentError, type PdfPage } from "../types.ts";
+import {
+  UnreadableDocumentError,
+  type PdfPage,
+  type TextCell,
+  type TextRow,
+} from "../types.ts";
 import { IMAGE_LONG_SIDE } from "./image.ts";
 
 async function withDocument<T>(
@@ -26,7 +31,12 @@ async function withDocument<T>(
     await task.destroy();
   }
 }
-async function pageText(page: PDFPageProxy) {
+/**
+ * Rows of text from top to bottom. Fragments closer than about two spaces are
+ * joined into one cell; a wider gap starts a new cell, so each cell keeps its
+ * horizontal position (columns such as "Paid out" and "Paid in" stay apart).
+ */
+async function pageRows(page: PDFPageProxy): Promise<TextRow[] | null> {
   if (page.rotate !== 0) return null;
   const { items } = await page.getTextContent();
   const parts = items
@@ -44,35 +54,35 @@ async function pageText(page: PDFPageProxy) {
       ];
     })
     .sort((a, b) => b.y - a.y);
-  const rows: (typeof parts)[] = [];
+  const groups: (typeof parts)[] = [];
   for (const part of parts) {
-    const row = rows.at(-1);
+    const row = groups.at(-1);
     if (row && row[0].y - part.y < 2) row.push(part);
-    else rows.push([part]);
+    else groups.push([part]);
   }
-  const text = rows
-    .map((row) =>
-      row
-        .sort((a, b) => a.x - b.x)
-        .map((part, i) => {
-          if (!i) return part.text;
-          const previous = row[i - 1];
-          const gap = part.x - previous.x - previous.width;
-          const separator =
-            gap > 2 * previous.space
-              ? "   "
-              : gap > previous.space * 0.35
-                ? " "
-                : "";
-          return separator + part.text;
-        })
-        .join(""),
-    )
-    .join("\n");
-  return text.replace(/\s/g, "").length >= 50 &&
-    text.replace(/\D/g, "").length >= 10
-    ? text
-    : null;
+  return groups.map((row) => {
+    const cells: TextCell[] = [];
+    row
+      .sort((a, b) => a.x - b.x)
+      .forEach((part, i) => {
+        const previous = row[i - 1];
+        const gap = previous ? part.x - previous.x - previous.width : Infinity;
+        const cell = cells.at(-1);
+        if (cell && gap <= 2 * previous.space) {
+          cell.text += (gap > previous.space * 0.35 ? " " : "") + part.text;
+          cell.right = Math.max(cell.right, part.x + part.width);
+        } else
+          cells.push({ x: part.x, right: part.x + part.width, text: part.text });
+      });
+    return { y: row[0].y, cells };
+  });
+}
+/** The rows as text: cells joined by three spaces, rows by a line break. */
+export function rowsText(rows: TextRow[]) {
+  return rows.map((row) => row.cells.map((c) => c.text).join("   ")).join("\n");
+}
+function usable(text: string) {
+  return text.replace(/\s/g, "").length >= 50 && text.replace(/\D/g, "").length >= 10;
 }
 async function render(page: PDFPageProxy) {
   const size = page.getViewport({ scale: 1 });
@@ -103,12 +113,15 @@ export async function loadPdf(
     const pages: PdfPage[] = [];
     for (let page = 1; page <= pdf.numPages; page++) {
       const current = await pdf.getPage(page);
-      const text = await pageText(current);
+      const found = await pageRows(current);
       current.cleanup();
+      const text = found && rowsText(found);
+      const rows = text && usable(text) ? found : null;
       // Reopen only for image requests so idle pages hold no PDF worker or canvas.
       pages.push({
         page,
-        text,
+        text: rows && text,
+        rows,
         render: () =>
           withDocument(source, async (doc) => render(await doc.getPage(page))),
       });

@@ -38,6 +38,7 @@ it("has the planned variety", () => {
       "statement-B",
       "statement-C",
       "statement-D",
+      "statement-E",
       "invoice-simple",
       "invoice-gst",
       "invoice-long",
@@ -81,6 +82,29 @@ it("every statement ties on every page and across pages", () => {
     }
     expect(entry.labels.length).toBe(entry.expected.pages.reduce((s, p) => s + p.lines.length, 0));
   }
+});
+
+it("statement E has the current-account layout: days, multi-row details, overdraft, summary", async () => {
+  const entry = corpus.entries.find((e) => e.id === "statement-E")!;
+  if (entry.kind !== "statement_read") throw new Error("not a statement");
+  expect(entry.pages).toBeGreaterThanOrEqual(4);
+  expect(entry.pages).toBeLessThanOrEqual(6);
+  const lines = entry.expected.pages.flatMap((p) => p.lines);
+  // Several movements share a day and a single printed balance.
+  expect(lines.some((l, i) => i > 0 && l.date === lines[i - 1].date && !lines[i - 1].balance)).toBe(true);
+  expect(lines.some((l) => l.amount.startsWith("-")) && lines.some((l) => !l.amount.startsWith("-"))).toBe(true);
+  expect(lines.some((l) => l.balance.startsWith("-"))).toBe(true);
+  expect(lines.some((l) => / @ \d\.\d{4} /.test(l.description))).toBe(true);
+  expect(entry.expected.openingBalance.startsWith("-")).toBe(true);
+  expect(entry.expected.periodStart).toMatch(/^\d{2} [A-Z][a-z]+ \d{4}$/);
+  const pages = await loadPdf(await readFile(join(corpus.outDir, entry.file)));
+  // Paid out, Paid in and Balance are separate cells at different positions.
+  const header = pages[0].rows!.find((r) => r.cells.some((c) => c.text === "Paid out"))!;
+  const xs = ["Paid out", "Paid in", "Balance"].map((t) => header.cells.find((c) => c.text === t)!.x);
+  expect(xs[0]).toBeLessThan(xs[1]);
+  expect(xs[1]).toBeLessThan(xs[2]);
+  expect(pages[0].text).toMatch(/^Opening balance|   Opening balance   [\d,.]+   D$/m);
+  expect(pages.every((p) => /BALANCE BROUGHT FORWARD/.test(p.text!) && /BALANCE CARRIED FORWARD/.test(p.text!))).toBe(true);
 });
 
 it("invoice totals add up", () => {
