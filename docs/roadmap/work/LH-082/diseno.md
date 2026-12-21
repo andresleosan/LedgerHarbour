@@ -64,7 +64,7 @@ Dueño ──► App (VPS, Alemania) ──► worker_jobs (PostgreSQL)
 - **Los tres usos:**
   - Extractos: al subir el PDF, la lectura entra en la cola. El resultado pasa por el mismo camino que hoy: cifrado del número, D9 y auditoría.
   - «Por revisar»: la petición espera hasta 40 segundos a que el PC responda.
-  - Facturas: la petición espera hasta 30 segundos; si no hay respuesta, lee Tesseract con el tiempo que quede. La lectura entera no dura más que hoy (90 segundos).
+  - Facturas: ~~la petición espera hasta 30 segundos~~. Cambiado el 21-dic-2026, tras el ensayo en Chrome: el lector real tarda de 1 a 3 minutos por factura en imagen, así que la espera síncrona caía siempre a Tesseract. Ahora, con el lector encendido, subir la factura la pone en la cola y responde al momento; la pantalla consulta `GET /api/documents/{id}/reading` (en cola, leyendo, lista, falló) y el resultado se asienta al llegar (`worker/settle.ts`). La factura espera como mucho `INVOICE_READ_TIMEOUT_SECONDS` (15 minutos por defecto); después falla limpia con «el lector no terminó a tiempo» y el dueño elige: volver a intentarlo, rellenarla a mano o el lector básico si el equipo lo tiene. Descartarla mientras se lee cancela el trabajo y un resultado tardío no la resucita. Con el lector apagado al subir, lee Tesseract como antes; si no está instalado, el dueño lo lee en palabras claras.
 - **Lo que no cambia:** los límites (10 lecturas y 200 preguntas por negocio y día, 20 páginas), D9, la lista cerrada de opciones y la confirmación del dueño.
 
 ### En el PC

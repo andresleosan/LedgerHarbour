@@ -1246,6 +1246,7 @@
     "errors": {
       "text": "Write what it is, in up to 200 characters.",
       "aiUnavailable": "No suggestion this time. Choose by hand.",
+      "aiTimeout": "The reader on your computer took too long to answer (over 40 seconds). Ask again or choose by hand.",
       "aiLimit": "This business has used today's suggestions. Choose by hand.",
       "ruleText": "The text must appear in the line and have at least 5 letters or numbers.",
       "notWaiting": "This line is already filed.",
@@ -1283,6 +1284,7 @@
       "attempts": "The reading stopped three times.",
       "limit": "This business has used its 10 statement readings for today.",
       "reader_off": "Reading PDFs is switched off.",
+      "unreadable": "It cannot be made out well enough to read: upload a PDF from the bank or a sharper photo.",
       "unavailable": "The reader could not read this statement."
     },
     "failedHint": "Discard it and import your bank's CSV below instead.",

@@ -17,7 +17,7 @@ const BAD_REQUEST = new Set<BankErrorCode>([
   BANK_ERROR_CODES.INVALID_TEXT, BANK_ERROR_CODES.INVALID_CHOICE, BANK_ERROR_CODES.PDF_PAGES, BANK_ERROR_CODES.INVALID_CORRECTION,
 ]);
 // The AI cap answers 429 and an AI that gave no usable answer 503: the owner can still choose by hand.
-const OTHER_STATUS: Partial<Record<BankErrorCode, number>> = { [BANK_ERROR_CODES.AI_LIMIT]: 429, [BANK_ERROR_CODES.AI_UNAVAILABLE]: 503, [BANK_ERROR_CODES.READING_LIMIT]: 429 };
+const OTHER_STATUS: Partial<Record<BankErrorCode, number>> = { [BANK_ERROR_CODES.AI_LIMIT]: 429, [BANK_ERROR_CODES.AI_UNAVAILABLE]: 503, [BANK_ERROR_CODES.AI_TIMEOUT]: 503, [BANK_ERROR_CODES.READING_LIMIT]: 429 };
 
 /** The runtime repositories for the bank routes: the money ones plus the bank rows, documents and profile. */
 export function bankDependencies(): BankDependencies & MoneyDependencies {

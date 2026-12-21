@@ -4,7 +4,10 @@ import { z } from "zod";
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { asJobError, JobError, JOB_ERROR_CODES, queueOcr } from "../../../../../modules/jobs/job-service";
 import { processOcrJob } from "../../../../../modules/jobs/ocr-worker";
+import { failInvoiceReading, invoicesUseReader, startInvoiceReading } from "../../../../../modules/invoices/invoice-reading";
+import { LocalOcrProvider } from "../../../../../modules/invoices/local-ocr-provider";
 import type { DocumentId } from "../../../../../modules/invoices/ocr-provider";
+import { basicReaderAvailable } from "../../../../../modules/invoices/tool-probe";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import { enforceAuthenticatedRateLimit } from "../../../../../modules/security/authenticated-rate-limit";
 import {
@@ -15,7 +18,8 @@ import {
 } from "../../../../../modules/security/rate-limit-errors";
 
 type RouteContext = { params: Promise<{ documentId: string }> };
-const requestSchema = z.object({}).strict();
+/** LH-082: with the local reader, `{ "reader": "basic" }` asks for the basic reader (Tesseract) instead. */
+const requestSchema = z.object({ reader: z.literal("basic").optional() }).strict();
 
 function errorResponse(unknownError: unknown): NextResponse {
   const error = asJobError(unknownError);
@@ -49,15 +53,19 @@ export async function POST(request: Request, context: RouteContext) {
   } catch {
     return NextResponse.json({ error: { code: JOB_ERROR_CODES.INVALID_JOB_REQUEST, message: "The OCR job request is invalid." } }, { status: 400 });
   }
-  if (!requestSchema.safeParse(body).success) {
+  const parsed = requestSchema.safeParse(body);
+  // Only the local reader has a basic reader to choose instead; every other reader takes `{}` as before.
+  if (!parsed.success || (parsed.data.reader !== undefined && !invoicesUseReader())) {
     return NextResponse.json({ error: { code: JOB_ERROR_CODES.INVALID_JOB_REQUEST, message: "The OCR job request is invalid." } }, { status: 400 });
   }
+  const askedForBasic = parsed.data.reader === "basic";
 
   try {
     const { documentId } = await context.params;
     const persistence = getPersistenceContext();
     // A stored paper that is not a purchase document (a loan agreement…) is never read.
-    if ((await persistence.documentRepository.findById(documentId))?.documentType) {
+    const document = await persistence.documentRepository.findById(documentId);
+    if (document?.documentType) {
       return NextResponse.json({ error: { code: "NOT_A_PURCHASE_DOCUMENT", message: "This document is stored for reference and is not read." } }, { status: 400 });
     }
     const job = await queueOcr(documentId as DocumentId, identity, {
@@ -69,7 +77,34 @@ export async function POST(request: Request, context: RouteContext) {
     if (job.status === "processing") {
       return errorResponse(new JobError(JOB_ERROR_CODES.OCR_JOB_CONFLICT));
     }
+    let ocrProvider: LocalOcrProvider | undefined;
+    if (invoicesUseReader() && document) {
+      const readingDependencies = {
+        tenancyRepository: persistence.tenancyRepository,
+        documentRepository: persistence.documentRepository,
+        invoices: persistence.invoiceRepository,
+        jobs: persistence.jobRepository,
+        storage: persistence.storage,
+        workerQueue: persistence.workerQueue,
+      };
+      // LH-082: with the reader on, the paper waits in its queue and this request answers now; the screen asks
+      // GET /api/documents/{id}/reading until it is read.
+      const start = askedForBasic ? "now" : await startInvoiceReading(job, document, readingDependencies);
+      if (start === "queued") {
+        return NextResponse.json({ job: await persistence.jobRepository.findById(job.id), reading: { state: "queued" } }, { status: 202 });
+      }
+      if (start === "photo_needs_converter") {
+        return NextResponse.json({ error: { code: "PHOTO_NEEDS_CONVERTER", message: "This photo cannot be prepared for the reader on this server." } }, { status: 422 });
+      }
+      // The reader is off (or the owner asked for the basic reader): Tesseract reads it now, if this machine has it.
+      if (!(await basicReaderAvailable(document.originalMimeType))) {
+        await failInvoiceReading(job, document.id, "basic_reader_missing", readingDependencies);
+        return NextResponse.json({ error: { code: "BASIC_READER_MISSING", message: "The local reader is off and the basic reader is not installed here." } }, { status: 503 });
+      }
+      ocrProvider = new LocalOcrProvider();
+    }
     await processOcrJob(job.id, {
+      ...(ocrProvider ? { ocrProvider } : {}),
       tenancyRepository: persistence.tenancyRepository,
       documentRepository: persistence.documentRepository,
       jobs: persistence.jobRepository,

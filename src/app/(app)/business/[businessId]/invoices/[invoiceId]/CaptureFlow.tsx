@@ -19,7 +19,7 @@ import { ReviewFieldCard } from "./ReviewFieldCard";
 import styles from "./capture.module.css";
 import {
   accountsFor, answerFromStored, blockingFields, cardsFor, confirmableFields, isPending, isRequired, manualSteps, paperWarnings, paymentFrom, problemWith,
-  proposedPayment, rememberRecent, resumeIndex, warningsFor, type InvoicePaper, type PaymentAnswer, type ReaderWarning, type StepId,
+  proposedPayment, rememberRecent, resumeIndex, warningText as warningTextFor, type InvoicePaper, type PaymentAnswer, type ReaderWarning, type StepId,
 } from "./capture-shared";
 import {
   codingMessageFor, gstMessageFor, ISO_DAY, messageForError, paymentMessageFor, penceOf, type ApprovalReason, type FieldKey, type Invoice, type Kind, type MoneyAccount, type ReviewPayload,
@@ -339,11 +339,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     if (field === "currencyReference") return (capture.currency as Record<string, string>)[text] ?? text;
     return text;
   };
-  const warningText = (field: FieldKey): string | undefined => {
-    const found = warningsFor(field, warnings);
-    if (found.length === 0) return undefined;
-    return [...new Set(found.map((warning) => warning.code === "sum_mismatch" && field === "total" ? capture.warnings.sum_mismatch_total : (capture.warnings as Record<string, string>)[warning.code] ?? capture.warnings.document))].join(". ");
-  };
+  const warningText = (field: FieldKey): string | undefined => warningTextFor(field, warnings, capture.warnings);
   const paperNotes = [...new Set(paperWarnings(warnings).map((warning) => warning.field === "document" ? capture.warnings.document : capture.warnings.lines))];
   // The lines the reader found, as a clue for the category: "2 × A4 paper, 1 × Toner".
   const linesText = readLines.slice(0, 4).map((line) => `${line.quantity && line.quantity !== 1 ? `${line.quantity} × ` : ""}${line.description ?? ""}`.trim()).filter(Boolean).join(", ");

@@ -7,15 +7,16 @@ import { messages } from "@/i18n/config";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 import { Button, ButtonLink, ChoiceCards, Field, Notice, PageHeader, ReaderStatus, TextInput } from "@/ui/primitives";
 
-import { cardsFor, isPending, type InvoicePaper } from "../invoices/[invoiceId]/capture-shared";
-import type { ReviewPayload } from "../invoices/[invoiceId]/review-shared";
+import type { InvoicePaper } from "../invoices/[invoiceId]/capture-shared";
+import { detailsToCheck, InvoiceReading } from "../invoices/InvoiceReading";
 
 import styles from "../_money/money.module.css";
 import { useIsWide } from "../_money/useIsWide";
 import uploadStyles from "./upload.module.css";
 
 type SafeDocument = { id: string; originalFileName: string; status: string };
-type UploadState = "queued" | "uploading" | "reading" | "done" | "failed";
+/** "tracked": LH-082, the paper waits for the local reader; <InvoiceReading> follows it from here. */
+type UploadState = "queued" | "uploading" | "reading" | "tracked" | "done" | "failed";
 type UploadItem = {
   key: number; file: File; previewUrl: string | null; state: UploadState; documentId?: string; invoiceId?: string; errorCode?: string; retryAt?: number;
   other?: { type: string; year: string };
@@ -33,7 +34,9 @@ const LAST_PAPER_KEY = "lh-upload-paper";
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 const ACCEPTED_FILES = ".pdf,.jpg,.jpeg,.png,.heic,.tif,.tiff,application/pdf,image/jpeg,image/png,image/heic,image/tiff";
 const RATE_LIMIT_WAIT_MS = 60_000;
-const stepValue: Record<UploadState, number> = { queued: 0, uploading: 1, reading: 2, done: 3, failed: 3 };
+const stepValue: Record<UploadState, number> = { queued: 0, uploading: 1, reading: 2, tracked: 2, done: 3, failed: 3 };
+/** LH-082: refusals that the paper's own reading state explains better (the reader's way out of each). */
+const READER_REFUSALS = new Set(["PHOTO_NEEDS_CONVERTER", "BASIC_READER_MISSING"]);
 
 const documentErrorMessageKeys = {
   INVALID_UPLOAD: "invalidUploadError",
@@ -72,21 +75,10 @@ const TIP_ICONS = {
   one: "M7 3h7l5 5v13H7zM14 3v5h5",
 } as const;
 
-/** How many details of a paper just read still need the owner's look ("Ready for review: check 4 details"). */
-async function detailsToCheck(invoiceId: string, paper: InvoicePaper): Promise<number | undefined> {
-  try {
-    const response = await fetch(`/api/invoices/${invoiceId}/review`);
-    if (!response.ok) return undefined;
-    const review = await response.json() as ReviewPayload;
-    const values = Object.fromEntries(Object.entries(review.invoice).map(([key, value]) => [key, typeof value === "string" ? value : ""]));
-    return cardsFor(paper, values, review.invoice.confidenceData, review.warnings ?? []).filter((card) => isPending(card.status)).length;
-  } catch {
-    return undefined;
-  }
-}
-
 const isBusy = (item: UploadItem) => item.state === "queued" || item.state === "uploading" || item.state === "reading";
 const fileNameHint = (name: string) => <span className="sr-only"> {name}</span>;
+/** A PDF cannot be photographed again: only a photo is offered "Take another photo". */
+const isPhoto = (file: File) => file.type !== "application/pdf" && !/\.pdf$/i.test(file.name);
 
 export default function UploadPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = use(params);
@@ -193,9 +185,13 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
       const processed = await fetch(`/api/documents/${documentId}/process`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       if (!processed.ok) {
         const code = await errorCodeOf(processed, "OCR_PROCESSING_FAILED");
+        if (READER_REFUSALS.has(code)) { update(key, { state: "tracked" }); return; }
         fail(key, code === "RATE_LIMITED" ? code : "OCR_PROCESSING_FAILED");
         return;
       }
+      // LH-082: the local reader took it; it is read while the owner does something else.
+      const answer = await processed.json().catch(() => null) as { reading?: unknown } | null;
+      if (answer?.reading) { update(key, { state: "tracked" }); return; }
       // The job does not carry the invoice it produced; the document list does.
       const listed = await fetch(`/api/businesses/${businessId}/documents`).then((response) => (response.ok ? response.json() : null)).catch(() => null) as
         { documents?: { id: string; invoiceId: string | null }[] } | null;
@@ -342,6 +338,16 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
                     <p className={styles.rowTitle}>{item.file.name}</p>
                     {(item.state === "queued" || item.state === "uploading") && <progress className={uploadStyles.progress} max={3} value={stepValue[item.state]} aria-hidden="true" />}
                     {item.state === "failed" ? <Notice tone="error">{messageForError(item.errorCode, copy)}</Notice>
+                      : item.state === "tracked" && item.documentId ? (
+                        <InvoiceReading
+                          businessId={businessId}
+                          documentId={item.documentId}
+                          fileName={item.file.name}
+                          paper={item.paper}
+                          onDiscarded={() => remove(item)}
+                          onTakeAnother={!wide && isPhoto(item.file) ? () => { remove(item); cameraInputRef.current?.click(); } : undefined}
+                        />
+                      )
                       : item.state === "reading" ? <ReaderStatus state="reading" fallback={readerOff ? "tesseract" : undefined} />
                         : item.state === "done" && !item.other ? (
                           <ReaderStatus
@@ -360,7 +366,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
                       {item.state === "failed" && item.documentId && item.errorCode === "OCR_PROCESSING_FAILED" && (
                         <Button variant="primary" busy={creating === item.key} busyLabel={messages[locale].documentList.creating} onClick={() => void fillByHand(item)}>{capture.upload.fillByHand}{fileNameHint(item.file.name)}</Button>
                       )}
-                      {item.state === "failed" && item.errorCode === "OCR_PROCESSING_FAILED" && !wide && (
+                      {item.state === "failed" && item.errorCode === "OCR_PROCESSING_FAILED" && !wide && isPhoto(item.file) && (
                         <Button variant="secondary" onClick={() => { remove(item); cameraInputRef.current?.click(); }}>{capture.upload.takeAnother}</Button>
                       )}
                       {item.state === "failed" && <Button variant="quiet" onClick={() => remove(item)}>{copy.remove}{fileNameHint(item.file.name)}</Button>}

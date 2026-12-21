@@ -24,6 +24,13 @@ export function warningsFor(field: string, warnings: readonly ReaderWarning[]): 
   return warnings.filter((warning) => warning.field === field);
 }
 
+/** The reader's warnings on one field in words (the phone cards and the full form say the same), or undefined. */
+export function warningText(field: string, warnings: readonly ReaderWarning[], texts: Record<string, string> & { document: string; sum_mismatch_total: string }): string | undefined {
+  const found = warningsFor(field, warnings);
+  if (found.length === 0) return undefined;
+  return [...new Set(found.map((warning) => warning.code === "sum_mismatch" && field === "total" ? texts.sum_mismatch_total : texts[warning.code] ?? texts.document))].join(". ");
+}
+
 /** The warnings about the whole paper (the lines, or the document itself). */
 export function paperWarnings(warnings: readonly ReaderWarning[]): ReaderWarning[] {
   return warnings.filter((warning) => !isField(warning.field));

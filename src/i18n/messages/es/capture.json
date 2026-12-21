@@ -76,10 +76,24 @@
       "invalid_answer": "La lectura llegó desordenada. Rellénalo a mano",
       "model_unavailable": "El lector no está listo en tu ordenador. Rellénalo a mano o prueba más tarde",
       "unreadable": "No se distingue el texto. Haz otra foto o rellénalo a mano",
-      "internal": "Algo falló al leer. Rellénalo a mano o prueba más tarde"
+      "internal": "Algo falló al leer. Rellénalo a mano o prueba más tarde",
+      "reader_offline": "El lector de tu ordenador no terminó a tiempo: se apagó o no respondió. Vuelve a intentarlo o rellénalo a mano",
+      "attempts": "El lector lo intentó tres veces sin conseguirlo. Rellénalo a mano o vuelve a intentarlo más tarde",
+      "cancelled": "Paraste la lectura. Puedes volver a intentarlo o rellenarlo a mano",
+      "basic_reader_missing": "El lector de tu ordenador está apagado y este equipo no tiene el lector básico instalado. Rellénalo a mano o vuelve a intentarlo cuando el lector esté encendido",
+      "photo_needs_converter": "Esta foto no se puede preparar para el lector en este equipo: es muy grande o de un formato que necesita un conversor de imágenes que no está instalado. Súbela en JPEG o en PDF, o rellénala a mano",
+      "lost": "La lectura se perdió por el camino. Vuelve a intentarlo o rellénalo a mano",
+      "unavailable": "Algo falló al leer. Vuelve a intentarlo o rellénalo a mano"
     },
     "review": "Revisar",
-    "progressLabel": "Cuánto lleva leído"
+    "progressLabel": "Cuánto lleva leído",
+    "retry": "Volver a intentarlo",
+    "basicReader": "Leer con el lector básico",
+    "discard": "Descartar",
+    "discarding": "Descartando…",
+    "working": "Un momento…",
+    "actionFailed": "No se pudo hacer. Inténtalo de nuevo.",
+    "readingNow": "Leyendo ahora"
   },
   "review": {
     "counter": "Te faltan {n} de {total}",

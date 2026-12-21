@@ -76,10 +76,24 @@
       "invalid_answer": "The reading came back garbled. Fill it in by hand",
       "model_unavailable": "The reader is not ready on your computer. Fill it in by hand, or try later",
       "unreadable": "We could not make out the text. Take another photo or fill it in by hand",
-      "internal": "Something went wrong while reading. Fill it in by hand, or try later"
+      "internal": "Something went wrong while reading. Fill it in by hand, or try later",
+      "reader_offline": "The reader on your computer did not finish in time: it went off or stopped answering. Try again or fill it in by hand",
+      "attempts": "The reader tried three times without success. Fill it in by hand or try again later",
+      "cancelled": "You stopped the reading. You can try again or fill it in by hand",
+      "basic_reader_missing": "The reader on your computer is off and this machine does not have the basic reader installed. Fill it in by hand, or try again when the reader is on",
+      "photo_needs_converter": "This photo cannot be prepared for the reader on this machine: it is too large, or in a format that needs an image converter that is not installed. Upload it as a JPEG or a PDF, or fill it in by hand",
+      "lost": "The reading was lost on the way. Try again or fill it in by hand",
+      "unavailable": "Something went wrong while reading. Try again or fill it in by hand"
     },
     "review": "Check it",
-    "progressLabel": "How far the reading is"
+    "progressLabel": "How far the reading is",
+    "retry": "Try again",
+    "basicReader": "Read with the basic reader",
+    "discard": "Discard",
+    "discarding": "Discarding…",
+    "working": "One moment…",
+    "actionFailed": "That did not work. Try again.",
+    "readingNow": "Being read now"
   },
   "review": {
     "counter": "{n} of {total} left to check",

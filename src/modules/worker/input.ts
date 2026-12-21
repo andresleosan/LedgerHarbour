@@ -9,9 +9,13 @@ import type { Document } from "../documents/document-service";
 import { MAX_UPLOAD_SIZE_BYTES } from "../documents/file-validation";
 // The same limits, time and formats as the Tesseract reader.
 import { CONVERT_LIMITS, IMAGE_FORMATS, MAX_EDGE, TIME_LIMIT_MS } from "../invoices/local-ocr-provider";
+import { imageConverterAvailable, imageMagickCommand } from "../invoices/tool-probe";
 import type { PersistenceContext } from "../persistence/repository-factory";
 import type { BusinessId } from "../tenancy/types";
+import { jpegInfo, stripJpegMetadata } from "./jpeg";
 import type { WorkerJob } from "./queue";
+
+export { imageMagickCommand };
 
 /** LH-082: what the local reader downloads for a statement or an invoice job. Photos always arrive as JPEG. */
 export type WorkerFileType = "application/pdf" | "image/jpeg";
@@ -40,10 +44,13 @@ export function persistenceInputSources(
   };
 }
 
-/** "missing": the document is gone or no longer belongs to the job. "unreadable": it is there but cannot be handed over. */
+/**
+ * "missing": the document is gone or no longer belongs to the job. "unreadable": it is there but cannot be handed over.
+ * "converter_missing": the photo needs ImageMagick to be handed over (it is not a JPEG, or is too big) and there is none.
+ */
 export class WorkerInputError extends Error {
   readonly name = "WorkerInputError";
-  constructor(readonly code: "missing" | "unreadable") {
+  constructor(readonly code: "missing" | "unreadable" | "converter_missing") {
     super(code);
   }
 }
@@ -74,12 +81,54 @@ export async function workerInputType(job: WorkerJob, sources: WorkerInputSource
 
 export type ImageToJpeg = (bytes: Uint8Array, mimeType: string) => Promise<Uint8Array>;
 
-/** The file of a statement or invoice job: a PDF as stored, a photo turned upright and into a JPEG. */
-export async function workerInput(job: WorkerJob, sources: WorkerInputSources, toJpeg: ImageToJpeg = imageToJpeg): Promise<WorkerFile> {
+/** The longest edge of a photo handed over as it is: the same as the converter gives (MAX_EDGE). */
+export const PASS_THROUGH_MAX_EDGE = Number(MAX_EDGE);
+
+/**
+ * A photo that is already a JPEG the reader can take as it is: its markers hold together, it is within the upload size
+ * and its longest edge is at most PASS_THROUGH_MAX_EDGE. Read from the header alone, in JavaScript.
+ */
+export function isPassThroughJpeg(bytes: Uint8Array, mimeType: string): boolean {
+  if (mimeType !== "image/jpeg" || bytes.byteLength < 4 || bytes.byteLength > MAX_UPLOAD_SIZE_BYTES) return false;
+  const info = jpegInfo(bytes);
+  return info !== null && Math.max(info.width, info.height) <= PASS_THROUGH_MAX_EDGE;
+}
+
+/**
+ * Whether this app can hand the paper to the reader: a PDF always; a JPEG within the limits always; any other photo
+ * (HEIC, PNG, TIFF, or a JPEG too big) only with ImageMagick installed. Checked before a job is queued, so the owner
+ * hears it at once instead of after a wait.
+ */
+export async function workerCanPrepare(bytes: Uint8Array, mimeType: string, converter: () => Promise<boolean> = imageConverterAvailable): Promise<boolean> {
+  if (mimeType === "application/pdf") return true;
+  if (!IMAGE_FORMATS.has(mimeType)) return false;
+  return isPassThroughJpeg(bytes, mimeType) || converter();
+}
+
+/**
+ * The file of a statement or invoice job: a PDF as stored; a JPEG within the limits as it is, only without its
+ * metadata (stripJpegMetadata: the place and camera data go, the orientation stays); any other photo, or a JPEG with an
+ * orientation to apply, turned upright and into a JPEG by ImageMagick when it is installed.
+ */
+export async function workerInput(
+  job: WorkerJob,
+  sources: WorkerInputSources,
+  toJpeg: ImageToJpeg = imageToJpeg,
+  converter: () => Promise<boolean> = imageConverterAvailable,
+): Promise<WorkerFile> {
   const document = await sourceOf(job, sources);
   const bytes = await sources.bytes(document.privateObjectKey);
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_UPLOAD_SIZE_BYTES) throw new WorkerInputError("unreadable");
   if (document.originalMimeType === "application/pdf") return { bytes, mimeType: "application/pdf" };
+  const canConvert = await converter();
+  if (isPassThroughJpeg(bytes, document.originalMimeType)) {
+    // Upright already, or no converter to turn it: it goes as it is, its orientation tag telling the reader how to turn it.
+    if (jpegInfo(bytes)!.orientation === 1 || !canConvert) {
+      const stripped = stripJpegMetadata(bytes);
+      if (stripped) return { bytes: stripped, mimeType: "image/jpeg" };
+    }
+  }
+  if (!canConvert) throw new WorkerInputError("converter_missing");
   let jpeg: Uint8Array;
   try {
     jpeg = await toJpeg(bytes, document.originalMimeType);
@@ -91,11 +140,6 @@ export async function workerInput(job: WorkerJob, sources: WorkerInputSources, t
 }
 
 const runFile = promisify(execFile);
-
-/** ImageMagick 6 on the server is `convert`; on Windows `convert` is a system tool, and ImageMagick 7 is `magick`. */
-export function imageMagickCommand(platform: NodeJS.Platform = process.platform): string {
-  return platform === "win32" ? "magick" : "convert";
-}
 
 /** A photo (JPEG, PNG, HEIC or TIFF) upright, at most 2400 px on its long edge, as a JPEG of quality 90 without metadata. */
 export async function imageToJpeg(bytes: Uint8Array, mimeType: string): Promise<Uint8Array> {

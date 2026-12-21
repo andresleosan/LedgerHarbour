@@ -26,7 +26,7 @@
 .divider { border: 0; border-top: 1px solid var(--lh-border); margin: var(--lh-space-2) 0; width: 100%; }
 
 .reviewGrid { display: grid; gap: var(--lh-space-4); }
-.preview { display: grid; gap: var(--lh-space-3); }
+.preview { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); }
 .previewImage { display: block; max-width: 100%; max-height: 70dvh; object-fit: contain; }
 .previewObject { display: block; width: 100%; height: min(80dvh, 56rem); }
 .codingLine { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-3) 0; border-top: 1px solid var(--lh-border); }

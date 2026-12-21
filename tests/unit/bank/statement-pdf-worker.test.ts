@@ -101,6 +101,14 @@ describe("reading a statement pdf through the local reader's queue", () => {
     expect(await look(started.id)).toMatchObject({ status: "failed", failure: "reader_offline", progress: null });
   });
 
+  it("a statement the reader cannot make out fails as unreadable, with its own words (LH-082)", async () => {
+    const { start, look, take, queue } = await setup();
+    const started = await start();
+    const job = (await take())!;
+    expect(await queue.fail(job.id, "pc-1", "unreadable")).toBe("ok");
+    expect(await look(started.id)).toMatchObject({ status: "failed", failure: "unreadable", proposal: null });
+  });
+
   it("three lost leases fail the reading with attempts", async () => {
     const { start, look, advance, take, readings, w } = await setup();
     const started = await start();

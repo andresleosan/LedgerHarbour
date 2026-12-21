@@ -22,14 +22,17 @@ const testEnvironment: Record<string, string> = {
 
 /**
  * LH-082: tests/e2e/reader drives the local reader's queue with a reader simulated by the test. Its server reads statements
- * through the queue (invoices stay with the fake reader) and opens the reader's routes on this host, behind a token made at
- * random for the run (LH_E2E_WORKER_TOKEN, set by playwright.config.ts); only the token's hash reaches the server.
+ * and invoices through the queue and opens the reader's routes on this host, behind a token made at random for the run
+ * (LH_E2E_WORKER_TOKEN, set by playwright.config.ts); only the token's hash reaches the server. A queued invoice waits 45
+ * seconds at most, so the spec can watch one run out of time.
  */
 function readerEnvironment(environment: NodeJS.ProcessEnv): Record<string, string> {
   const token = environment.LH_E2E_WORKER_TOKEN;
   if (environment.LH_E2E_READER !== "worker" || !token) return {};
   return {
     STATEMENT_READER: "worker",
+    OCR_PROVIDER: "worker",
+    INVOICE_READ_TIMEOUT_SECONDS: "45",
     WORKER_HOST: "127.0.0.1:3100",
     WORKER_TOKEN_SHA256: createHash("sha256").update(token, "utf8").digest("hex"),
     READER_HYBRID_ALLOWED: "true",

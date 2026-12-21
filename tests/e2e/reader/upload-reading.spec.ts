@@ -1,0 +1,145 @@
+import type { APIRequestContext, Page } from "@playwright/test";
+
+import { inventedJpeg } from "../../unit/worker/jpeg-fixture";
+import { expect, test } from "../fixtures";
+import { createApprovedBusiness } from "../helpers/business";
+import { ceiling, upTo } from "../helpers/ceilings";
+import { signIn } from "../helpers/session";
+
+// LH-082: an invoice photo read by the local reader without the upload waiting for it: queued, being read, ready with the
+// reader's warnings in words on the phone and on the full form; a reader that never answers; and a paper discarded while it
+// waits. The reader is simulated with HTTP requests to /api/worker/v1/*; the server lets a queued invoice wait 45 s
+// (scripts/playwright-server.ts). The supplier, numbers and amounts are invented.
+const firstCompile = { timeout: 90_000 };
+const token = process.env.LH_E2E_WORKER_TOKEN ?? "";
+const workerId = "e2e-invoice-reader";
+
+test.skip(process.env.LH_E2E_READER !== "worker" || !token, "Runs only as its own folder: corepack pnpm test:e2e tests/e2e/reader/");
+
+const reading = {
+  fields: {
+    supplier: "Invented Quay Stationers", invoiceNumber: "IQ-2207", invoiceDate: "2026-11-18", dueDate: "2026-12-18",
+    subtotal: "40.00", taxAmount: "2.00", total: "42.00", currencyReference: "GBP",
+  },
+  supplierGstNumber: null,
+  lines: [],
+  textLayer: false,
+  warnings: [{ field: "dueDate", code: "not_in_document" }],
+};
+
+function reader(request: APIRequestContext) {
+  const headers = { Authorization: `Bearer ${token}`, "X-Worker-Id": workerId };
+  return {
+    claim: async (kinds: string[]) => {
+      const response = await request.post("/api/worker/v1/claim", { headers, data: { contractVersion: 1, workerId, kinds, waitMs: 0 }, timeout: 90_000 });
+      expect(response.status()).toBe(200);
+      return (await response.json() as { job: { id: string; kind: string; input: { mimeType: string } } | null }).job;
+    },
+    input: (jobId: string) => request.get(`/api/worker/v1/jobs/${jobId}/input`, { headers, timeout: 90_000 }),
+    heartbeat: (jobId: string) => request.post(`/api/worker/v1/jobs/${jobId}/heartbeat`, { headers, data: {}, timeout: 90_000 }),
+    result: (jobId: string, output: unknown) => request.post(`/api/worker/v1/jobs/${jobId}/result`, { headers, data: { ok: true, output }, timeout: 90_000 }),
+  };
+}
+
+async function uploadPhoto(page: Page, name: string, comment: string) {
+  await page.locator('input[type="file"][multiple]').setInputFiles({ name, mimeType: "image/jpeg", buffer: Buffer.from(inventedJpeg({ width: 1600, height: 1200, comment })) });
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), "no horizontal overflow").toBe(true);
+}
+
+test("LH-082: a photo waits in the reader's queue, is read, and arrives with the reader's warnings in words", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s300, ceiling.s180));
+  const suffix = Date.now().toString();
+  const pc = reader(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `invoice-reader-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Facturas al lector ${suffix}`);
+
+  // The reader is on (it asks for proposals only, so the photo stays queued).
+  expect(await pc.claim(["line_proposal"])).toBeNull();
+  await page.goto(`/business/${businessId}/upload?locale=es`);
+  await expect(page.getByRole("radio", { name: /^Factura/ })).toBeChecked(firstCompile);
+  await uploadPhoto(page, "factura-inventada.jpg", `ready ${suffix}`);
+  const item = page.getByRole("listitem").filter({ hasText: "factura-inventada.jpg" });
+  await expect(item).toContainText("En cola. Es el siguiente", firstCompile);
+  await expect(item).toContainText("Puedes salir: seguirá leyendo");
+  await expect(item.getByRole("button", { name: /^Descartar/ })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  // The invoices list shows it too, while it is read.
+  await page.goto(`/business/${businessId}/invoices?locale=es`);
+  const beingRead = page.getByTestId("invoices-being-read");
+  await expect(beingRead).toContainText("factura-inventada.jpg", firstCompile);
+  await expect(beingRead).toContainText("En cola. Es el siguiente");
+
+  // The reader takes it: the photo arrives as a JPEG without ImageMagick on the server.
+  const job = await pc.claim(["invoice_read"]);
+  expect(job).toMatchObject({ kind: "invoice_read", input: { mimeType: "image/jpeg" } });
+  const file = await pc.input(job!.id);
+  expect(file.status()).toBe(200);
+  expect(file.headers()["content-type"]).toBe("image/jpeg");
+  expect((await file.body()).toString("latin1")).not.toContain(`ready ${suffix}`);
+  expect((await pc.heartbeat(job!.id)).status()).toBe(200);
+  await expect(beingRead).toContainText("Leyendo…", firstCompile);
+
+  // It delivers: ready, with what is left to check, and the review link.
+  expect((await pc.result(job!.id, reading)).status()).toBe(200);
+  await expect(beingRead).toContainText(/Listo para revisar/, firstCompile);
+  await beingRead.getByRole("link", { name: /^Revisar/ }).click();
+
+  // On the phone the guided review says the reader's warning in words.
+  await expect(page.getByText("No encontramos este dato en el papel").first()).toBeVisible(firstCompile);
+  await expectNoHorizontalOverflow(page);
+
+  // The full form at 1280 says it beside the field, and «Notas», which no reader reads, is not marked.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto(page.url().replace(/([?&])view=[^&]*/, "$1") + "&view=form");
+  const due = page.getByLabel("Fecha de vencimiento", { exact: true });
+  await expect(due).toBeVisible(firstCompile);
+  await expect(page.getByText("No encontramos este dato en el papel.")).toBeVisible();
+  await expect(page.getByText("Confianza baja (0%). Revísalo.")).toHaveCount(0);
+  const notes = page.getByLabel("Notas", { exact: true });
+  await expect(notes).not.toHaveAttribute("aria-describedby", /.+/);
+  // The box beside the fields is never empty: the photo itself, or a link to open it.
+  const original = page.getByRole("region", { name: "Documento original" });
+  await expect(original.getByRole("img").or(original.getByRole("link", { name: "Abrir el documento original" })).first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
+test("LH-082: a reader that never answers runs out of time, and the owner gets the way out", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s300, ceiling.s180));
+  const suffix = Date.now().toString();
+  const pc = reader(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `invoice-silent-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Lector callado ${suffix}`);
+
+  expect(await pc.claim(["line_proposal"])).toBeNull();
+  await page.goto(`/business/${businessId}/upload?locale=es`);
+  await expect(page.getByRole("radio", { name: /^Factura/ })).toBeChecked(firstCompile);
+
+  // A paper discarded while it waits goes away, and the reader finds nothing to take for it.
+  await uploadPhoto(page, "descartada.jpg", `discard ${suffix}`);
+  const discarded = page.getByRole("listitem").filter({ hasText: "descartada.jpg" });
+  await expect(discarded).toContainText("En cola", firstCompile);
+  await discarded.getByRole("button", { name: /^Descartar/ }).click();
+  await expect(discarded).toHaveCount(0);
+
+  // This one is queued and the reader never takes it: after 45 s it says so and offers the ways out.
+  await uploadPhoto(page, "sin-respuesta.jpg", `silent ${suffix}`);
+  const item = page.getByRole("listitem").filter({ hasText: "sin-respuesta.jpg" });
+  await expect(item).toContainText("En cola", firstCompile);
+  await expect(item).toContainText("no terminó a tiempo", { timeout: 120_000 });
+  await expect(item.getByRole("button", { name: /^Volver a intentarlo/ })).toBeVisible();
+  await expect(item.getByRole("button", { name: /^Rellenar a mano/ })).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+
+  // The discarded paper's job was cancelled: there is nothing for the reader to take.
+  expect(await pc.claim(["invoice_read"])).toBeNull();
+
+  // Filling it in by hand opens the guided entry.
+  await item.getByRole("button", { name: /^Rellenar a mano/ }).click();
+  await expect(page).toHaveURL(/mode=manual/, firstCompile);
+});

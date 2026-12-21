@@ -268,10 +268,10 @@ describe("production configuration gate", () => {
   it("opens the reader's queue to the web server only for the reader's folder, with the hash of the run's token", () => {
     const token = "made-up-token-for-this-test-only-0000000000";
     const reader = createPlaywrightServerEnv({ NODE_ENV: "test", PATH: "test-path", LH_E2E_READER: "worker", LH_E2E_WORKER_TOKEN: token });
-    expect(reader).toMatchObject({ STATEMENT_READER: "worker", OCR_PROVIDER: "fake", WORKER_HOST: "127.0.0.1:3100", READER_HYBRID_ALLOWED: "true" });
+    expect(reader).toMatchObject({ STATEMENT_READER: "worker", OCR_PROVIDER: "worker", INVOICE_READ_TIMEOUT_SECONDS: "45", WORKER_HOST: "127.0.0.1:3100", READER_HYBRID_ALLOWED: "true" });
     expect(reader.WORKER_TOKEN_SHA256).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(reader)).not.toContain(token);
-    expect(createPlaywrightServerEnv({ NODE_ENV: "test", PATH: "test-path", LH_E2E_READER: "worker" })).toMatchObject({ STATEMENT_READER: "fake" });
+    expect(createPlaywrightServerEnv({ NODE_ENV: "test", PATH: "test-path", LH_E2E_READER: "worker" })).toMatchObject({ STATEMENT_READER: "fake", OCR_PROVIDER: "fake" });
     expect(createPlaywrightServerEnv({ NODE_ENV: "test", PATH: "test-path", LH_E2E_WORKER_TOKEN: token })).not.toHaveProperty("WORKER_HOST");
   });
 

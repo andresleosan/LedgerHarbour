@@ -3,13 +3,18 @@
 #
 #   scripts/dev-reader.sh <file with the token's SHA-256> [port]
 #
-# next dev on 127.0.0.1 (port 3000 by default), development sign-in, data in memory, uploaded files kept OUTSIDE the
+# next dev on 127.0.0.1 (port 3000 by default), the deterministic test sign-in that the browser specs use (any address
+# signs in, no password; scripts/playwright-server.ts), data in memory, uploaded files kept OUTSIDE the
 # repository (%LOCALAPPDATA%\LedgerHarbour\dev-storage on Windows, ~/.local/share/LedgerHarbour/dev-storage elsewhere),
 # statements and invoices read through the reader's queue, and the hybrid privacy mode allowed. The reader reaches the
 # app at 127.0.0.1:<port>.
 #
-# The reader's token never comes here: only its SHA-256 (64 lowercase hex characters), read from the file given. The
-# development session secret is made at random on every start. Nothing in this script is a secret. Stop with Ctrl+C.
+# The reader's token never comes here: only its SHA-256 (64 lowercase hex characters), read from the file given. Nothing
+# in this script is a secret. Stop with Ctrl+C.
+#
+# Why NODE_ENV=test and not development: the platform administrator can approve a business only with a verified
+# Firebase sign-in outside LEDGERHARBOUR_TEST_MODE (platform-service.ts). The test sign-in is that, made up on this
+# machine, and NODE_ENV=test can never be production, so production keeps its rule untouched.
 set -euo pipefail
 
 hash_file="${1:-}"
@@ -39,11 +44,15 @@ mkdir -p "$storage"
 repository="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repository"
 
-export NODE_ENV=development
-export LEDGERHARBOUR_TEST_MODE=true
-export AUTH_MODE=development
-DEV_SESSION_SECRET="$(node -e 'process.stdout.write(require("node:crypto").randomBytes(32).toString("base64url"))')"
-export DEV_SESSION_SECRET
+export NODE_ENV=test
+unset LEDGERHARBOUR_TEST_MODE DEV_SESSION_SECRET
+export AUTH_MODE=firebase
+# Invented, public-shaped values: with the test adapter the browser never calls Firebase.
+export NEXT_PUBLIC_FIREBASE_TEST_ADAPTER=true
+export NEXT_PUBLIC_FIREBASE_API_KEY=dev-reader-public-api-key
+export NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=dev-reader.firebaseapp.com
+export NEXT_PUBLIC_FIREBASE_PROJECT_ID=dev-reader-project
+export NEXT_PUBLIC_FIREBASE_APP_ID=1:1234567890:web:devreaderapp
 export PERSISTENCE_MODE=memory
 export RATE_LIMIT_MODE=memory
 export STORAGE_MODE=local

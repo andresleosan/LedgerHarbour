@@ -41,6 +41,11 @@ describe("readingMessage", () => {
     expect(es.statementPdf.failures.reader_offline).toMatch(/24 horas/);
   });
 
+  it("a statement that cannot be made out says what to bring instead", () => {
+    expect(en.statementPdf.failures.unreadable).toMatch(/PDF from the bank or a sharper photo/);
+    expect(es.statementPdf.failures.unreadable).toMatch(/PDF del banco o una foto más nítida/);
+  });
+
   it("both languages have the new keys, with the same placeholders", () => {
     for (const messages of [en, es]) {
       const pdf = messages.statementPdf;

@@ -87,6 +87,7 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
   const errorText = async (response: Response) => {
     const code = (await response.json().catch(() => null) as { error?: { code?: string } } | null)?.error?.code;
     if (code === "AI_LIMIT") return copy.errors.aiLimit;
+    if (code === "AI_TIMEOUT") return copy.errors.aiTimeout;
     if (code === "AI_UNAVAILABLE" || code === "AI_OFF") return copy.errors.aiUnavailable;
     if (code === "INVALID_TEXT") return copy.errors.text;
     if (code === "INVALID_RULE") return copy.errors.ruleText;
@@ -323,7 +324,11 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
                 </div>
               )}
             </details>
-            {state.error && <Notice tone="error">{state.error}</Notice>}
+            {state.error && (
+              <Notice tone="error" action={state.error === copy.errors.aiTimeout && aiEnabled ? <Button variant="secondary" busy={busy === id} busyLabel={copy.proposing} disabled={disabled} onClick={() => void propose(id)}>{copy.askAgain}{context}</Button> : undefined}>
+                {state.error}
+              </Notice>
+            )}
           </div>
         )}
       </li>

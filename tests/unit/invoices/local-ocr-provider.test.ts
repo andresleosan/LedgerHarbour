@@ -4,6 +4,8 @@ import { basename, join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const calls: { command: string; args: string[] }[] = [];
+// ImageMagick is `convert` on Linux and `magick` on Windows (tool-probe.ts).
+const IM = process.platform === "win32" ? "magick" : "convert";
 let readings: Record<string, string> = {};
 let failEnlarging = false;
 let pageHeader = "";
@@ -17,9 +19,9 @@ vi.mock("node:child_process", () => ({
     callback: (error: Error | null, result: { stdout: string }) => void,
   ) => {
     calls.push({ command, args });
-    const enlarging = command === "convert" && args.includes("2240x2240<");
+    const enlarging = command === IM && args.includes("2240x2240<");
     if (enlarging && failEnlarging) return callback(new Error("convert failed"), { stdout: "" });
-    if (command === "convert") writeFileSync(join(options.cwd, enlarging ? "large-00.pgm" : "page-00.pgm"), enlarging ? "" : pageHeader);
+    if (command === IM) writeFileSync(join(options.cwd, enlarging ? "large-00.pgm" : "page-00.pgm"), enlarging ? "" : pageHeader);
     if (command === "pdfinfo") return callback(null, { stdout: "Pages: 1\n" });
     if (command === "pdftotext") {
       return pdfText instanceof Error ? callback(pdfText, { stdout: "" }) : callback(null, { stdout: pdfText });
@@ -51,7 +53,7 @@ describe("local OCR provider", () => {
   it("stretches the contrast of a grey photo before Tesseract reads it", async () => {
     await extract();
 
-    const convert = calls.find((call) => call.command === "convert")!.args;
+    const convert = calls.find((call) => call.command === IM)!.args;
     const gray = convert.indexOf("gray");
     expect(convert.slice(gray + 1, gray + 2)).toEqual(["-normalize"]);
   });
@@ -59,19 +61,19 @@ describe("local OCR provider", () => {
   it("reads an enlarged copy of a small photo for the date only when no labelled date was found", async () => {
     const result = await extract();
 
-    expect(calls.map((call) => call.command)).toEqual(["convert", "tesseract", "convert", "tesseract"]);
+    expect(calls.map((call) => call.command)).toEqual([IM, "tesseract", IM, "tesseract"]);
     expect(result.fields).toMatchObject({ invoiceDate: "17/08/2026", total: "£120.60" });
 
     calls.length = 0;
     readings["page-00.pgm"] = "Invoice date: 16/08/2026\nTotal £120.60";
     expect((await extract()).fields.invoiceDate).toBe("16/08/2026");
-    expect(calls.map((call) => call.command)).toEqual(["convert", "tesseract"]);
+    expect(calls.map((call) => call.command)).toEqual([IM, "tesseract"]);
   });
 
   it("does not read again a photo that is already 2240 px or more on its longest edge", async () => {
     pageHeader = "P5\n1600 2240\n255\n";
     expect((await extract()).fields.invoiceDate).toBeNull();
-    expect(calls.map((call) => call.command)).toEqual(["convert", "tesseract"]);
+    expect(calls.map((call) => call.command)).toEqual([IM, "tesseract"]);
 
     calls.length = 0;
     pageHeader = "P5\n1260 2239\n255\n";

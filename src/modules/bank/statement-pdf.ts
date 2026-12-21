@@ -63,7 +63,7 @@ export interface StatementReadingView {
   status: ReadingStatus;
   /**
    * A fixed code ("refused", "cut_off", "unavailable", "attempts", "limit", "reader_off", and with the local reader
-   * "reader_offline"), never the statement's content.
+   * "reader_offline" and "unreadable"), never the statement's content.
    */
   failure: string | null;
   /** The warnings are the lines to check by hand; they do not stop a reading that ties from being confirmed. */
@@ -427,6 +427,8 @@ export async function correctStatementReading(businessId: BusinessId, readingId:
 function workerFailureOf(failure: string): string {
   if (failure === "refused" || failure === "cut_off" || failure === "attempts") return failure;
   if (failure === "worker_offline" || failure === "expired") return "reader_offline";
+  // The page cannot be made out: the owner is told to bring a sharper copy, and nothing of the statement goes with it.
+  if (failure === "unreadable") return "unreadable";
   return "unavailable";
 }
 

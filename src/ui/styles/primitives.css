@@ -59,7 +59,8 @@ select.lh-input { appearance: none; padding-right: 2.5rem; background-image: url
 /* The text keeps a readable width: on a phone a long action goes to the next line instead of squeezing it. */
 .lh-notice-body { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .lh-notice-title { display: block; font-weight: 700; }
-.lh-notice-action { flex: none; }
+/* Several actions in a narrow column (the review form's 28rem side at 1280 px) go one under the other instead of past its edge. */
+.lh-notice-action { flex: none; display: flex; flex-wrap: wrap; gap: var(--lh-space-2); max-width: 100%; }
 .lh-notice-error { border-color: var(--lh-danger); background: var(--lh-danger-soft); color: var(--lh-danger-strong); }
 .lh-notice-success { border-color: var(--lh-brand); background: var(--lh-brand-soft); color: var(--lh-brand-strong); }
 .lh-notice-warning { border-color: var(--lh-warning-ink); background: var(--lh-warning-soft); color: var(--lh-warning-ink); }

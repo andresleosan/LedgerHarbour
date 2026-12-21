@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { MAX_UPLOAD_SIZE_BYTES } from "../documents/file-validation";
 import { extractLocalOcrFields } from "./local-ocr-fields";
 import { OcrProviderError, type OcrInput, type OcrProvider, type OcrResult } from "./ocr-provider";
+import { imageMagickCommand } from "./tool-probe";
 
 const runFile = promisify(execFile);
 const MAX_PAGES = 15;
@@ -66,7 +67,8 @@ async function preparePages(
     const format = IMAGE_FORMATS.get(mimeType);
     if (!format) throw new OcrProviderError(false);
     const frame = format === "tiff" ? "" : "[0]";
-    await run("convert", [
+    // `convert` on Linux; on Windows that name is a system tool and ImageMagick 7 is `magick`.
+    await run(imageMagickCommand(), [
       ...CONVERT_LIMITS,
       `${format}:${inputFile}${frame}`,
       "-auto-orient", "-resize", `${MAX_EDGE}x${MAX_EDGE}>`,

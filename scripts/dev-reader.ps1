@@ -3,12 +3,17 @@
   LH-082: starts the app in development for a real test with the local reader on this PC.
 
 .DESCRIPTION
-  next dev on 127.0.0.1 (port 3000 by default), development sign-in, data in memory, uploaded files kept OUTSIDE the
+  next dev on 127.0.0.1 (port 3000 by default), the deterministic test sign-in the browser specs use (any address
+  signs in, no password; scripts/playwright-server.ts), data in memory, uploaded files kept OUTSIDE the
   repository in %LOCALAPPDATA%\LedgerHarbour\dev-storage, statements and invoices read through the reader's queue, and
   the hybrid privacy mode allowed. The reader reaches the app at 127.0.0.1:<port>.
 
   The reader's token never comes here: only its SHA-256 (64 lowercase hex characters), read from the file you pass.
-  The development session secret is made at random on every start. Nothing in this script is a secret.
+  Nothing in this script is a secret.
+
+  Why NODE_ENV=test and not development: the platform administrator can approve a business only with a verified
+  Firebase sign-in outside LEDGERHARBOUR_TEST_MODE (platform-service.ts). The test sign-in is that, made up on this
+  machine, and NODE_ENV=test can never be production, so production keeps its rule untouched.
   Stop the server with Ctrl+C.
 
 .EXAMPLE
@@ -30,14 +35,16 @@ if (-not $env:LOCALAPPDATA) { throw "LOCALAPPDATA is not set." }
 $storage = Join-Path $env:LOCALAPPDATA 'LedgerHarbour\dev-storage'
 New-Item -ItemType Directory -Force -Path $storage | Out-Null
 
-$bytes = New-Object byte[] 32
-$random = [System.Security.Cryptography.RandomNumberGenerator]::Create()
-try { $random.GetBytes($bytes) } finally { $random.Dispose() }
-
-$env:NODE_ENV = 'development'
-$env:LEDGERHARBOUR_TEST_MODE = 'true'
-$env:AUTH_MODE = 'development'
-$env:DEV_SESSION_SECRET = [Convert]::ToBase64String($bytes)
+$env:NODE_ENV = 'test'
+Remove-Item Env:LEDGERHARBOUR_TEST_MODE -ErrorAction SilentlyContinue
+Remove-Item Env:DEV_SESSION_SECRET -ErrorAction SilentlyContinue
+$env:AUTH_MODE = 'firebase'
+# Invented, public-shaped values: with the test adapter the browser never calls Firebase.
+$env:NEXT_PUBLIC_FIREBASE_TEST_ADAPTER = 'true'
+$env:NEXT_PUBLIC_FIREBASE_API_KEY = 'dev-reader-public-api-key'
+$env:NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN = 'dev-reader.firebaseapp.com'
+$env:NEXT_PUBLIC_FIREBASE_PROJECT_ID = 'dev-reader-project'
+$env:NEXT_PUBLIC_FIREBASE_APP_ID = '1:1234567890:web:devreaderapp'
 $env:PERSISTENCE_MODE = 'memory'
 $env:RATE_LIMIT_MODE = 'memory'
 $env:STORAGE_MODE = 'local'

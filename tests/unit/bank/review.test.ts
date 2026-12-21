@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createTestDatabase } from "../../../src/db/test-database";
 import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
-import type { LineProposal, LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
+import { StatementAiUnavailableError, type LineProposal, type LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
 import { updateTransfer } from "../../../src/modules/accounting/money-service";
 import { codeStatementMovement, importStatement } from "../../../src/modules/accounting/statement-import-service";
 import { createLoan } from "../../../src/modules/bank/loans";
@@ -54,6 +54,14 @@ describe.each<BankMode>(["memory", "postgres"])("statement review: «Por revisar
     const ai = scripted((request) => ({ optionId: request.options.find((option) => option.kind === "category" && option.label.startsWith("Fuel"))!.id, reason: "Fuel.", ruleText: "ISLAND", source: "external", externalPending: true }));
     const proposal = await proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, deps(w, { ai }));
     expect(proposal).toMatchObject({ label: "Fuel", source: "external", externalPending: true });
+  });
+
+  it("tells a reader that took too long (AI_TIMEOUT, ask again) from one that gave no answer (LH-082)", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-02-04", "TPV 4471 ISLAND FUEL NORTH", "-20.00");
+    const failing = (reason: string) => scripted(() => { throw new StatementAiUnavailableError(reason); });
+    await expect(proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, deps(w, { ai: failing("expired") }))).rejects.toMatchObject({ code: "AI_TIMEOUT" });
+    await expect(proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, deps(w, { ai: failing("worker_offline") }))).rejects.toMatchObject({ code: "AI_UNAVAILABLE" });
   });
 
   it("refuses whatever the AI answers outside the list: another business's category, an unsuggested invoice, an unknown id", async () => {

@@ -15,7 +15,7 @@ import moneyStyles from "../../_money/money.module.css";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
 import { CaptureFlow, type FlowView } from "./CaptureFlow";
-import { isPaperParam, type InvoicePaper } from "./capture-shared";
+import { isPaperParam, paperWarnings, type InvoicePaper } from "./capture-shared";
 import { CodingBlock } from "./CodingBlock";
 import { DocumentPreview } from "./DocumentPreview";
 import { PaymentStep } from "./PaymentStep";
@@ -411,8 +411,12 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
             <form ref={formRef} className={moneyStyles.stack} noValidate onSubmit={(event) => event.preventDefault()}>
               <h2 className={moneyStyles.sectionTitle} id="fields-title">{copy.extractedFields}</h2>
               {voided ? <Notice tone="warning">{copy.voidedBanner}</Notice> : approved ? <Notice tone="info">{copy.approvedNotice}</Notice> : null}
+              {/* LH-082: what the reader noted about the paper as a whole (its lines, or the document), as on the phone. */}
+              {!approved && paperWarnings(payload.warnings ?? []).length > 0 ? (
+                <Notice tone="warning">{[...new Set(paperWarnings(payload.warnings ?? []).map((warning) => warning.field === "document" ? messages[locale].capture.warnings.document : messages[locale].capture.warnings.lines))].join(". ")}</Notice>
+              ) : null}
               <ReviewFields
-                copy={copy} kind={kind} onKind={setKind} values={values} onValue={changeValue} confidence={payload.invoice.confidenceData}
+                copy={copy} kind={kind} onKind={setKind} values={values} onValue={changeValue} confidence={payload.invoice.confidenceData} warnings={payload.warnings ?? []}
                 fieldErrors={fieldErrors} disabled={locked} suppliersHref={hrefFor(`/business/${businessId}/contacts`)}
               />
               <CodingBlock

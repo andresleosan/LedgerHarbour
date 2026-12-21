@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   accountsFor, answerFromStored, blockingFields, cardStatus, cardsFor, confirmableFields, manualSteps, paperWarnings, paymentFrom, problemWith, proposedPayment, proposedSubtotal,
-  rememberRecent, resumeIndex,
+  rememberRecent, resumeIndex, warningText,
 } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/capture-shared";
 import type { MoneyAccount } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/review-shared";
 
@@ -36,6 +36,18 @@ describe("LH-082 card status", () => {
   it("keeps warnings about the lines or the document for the paper, not for a field card", () => {
     const warnings = [{ field: "lines[2].net", code: "sum_mismatch" }, { field: "document", code: "readers_disagree" }, { field: "supplier", code: "not_in_document" }];
     expect(paperWarnings(warnings).map((warning) => warning.field)).toEqual(["lines[2].net", "document"]);
+  });
+});
+
+describe("LH-082 warning words", () => {
+  const texts = { not_in_document: "Not on the paper", sum_mismatch: "Does not add up", sum_mismatch_total: "Total is not subtotal + GST", document: "A note on the paper" };
+
+  it("says each field's warnings in words, once each, the same on the phone and on the full form", () => {
+    const warnings = [{ field: "total", code: "sum_mismatch" }, { field: "dueDate", code: "not_in_document" }, { field: "dueDate", code: "not_in_document" }, { field: "supplier", code: "new_code" }];
+    expect(warningText("total", warnings, texts)).toBe("Total is not subtotal + GST");
+    expect(warningText("dueDate", warnings, texts)).toBe("Not on the paper");
+    expect(warningText("supplier", warnings, texts)).toBe("A note on the paper");
+    expect(warningText("notes", warnings, texts)).toBeUndefined();
   });
 });
 

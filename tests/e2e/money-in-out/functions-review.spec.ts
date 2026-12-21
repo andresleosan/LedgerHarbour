@@ -127,14 +127,9 @@ function registerInvoiceReview(viewport: GateViewport) {
       await expect(page.getByLabel("Invoice date", { exact: true })).toHaveAttribute("type", "date");
       await expect(page.getByRole("link", { name: "Download original document" })).toHaveAttribute("href", /\/api\/documents\/[^/]+\/download$/);
 
-      if (wide) {
-        const embed = page.locator('object[type="application/pdf"]');
-        await expect(embed).toHaveCount(1);
-        expect(await embed.getAttribute("data")).toMatch(/\/download\?inline=1$/);
-      } else {
-        await expect(page.locator("object")).toHaveCount(0);
-        await expect(page.getByRole("link", { name: "Open the original document" })).toHaveAttribute("href", /\/download\?inline=1$/);
-      }
+      // LH-082: a link at every width. Chrome draws an embedded, sandboxed PDF blank, which left the box empty at 1280 px.
+      await expect(page.locator("object")).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Open the original document" })).toHaveAttribute("href", /\/download\?inline=1$/);
 
       // The route answers inline only for the flag, and says how it is sandboxed.
       const { documentDownloadUrl } = await reviewOf(page, seed.invoices.preview);

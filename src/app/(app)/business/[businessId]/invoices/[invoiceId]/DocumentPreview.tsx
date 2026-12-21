@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { ButtonLink } from "@/ui/primitives";
 
@@ -22,15 +22,27 @@ export function DocumentPreview({ copy, fileName, mimeType, downloadUrl }: Docum
   const wide = useIsWide();
   const inlineUrl = `${downloadUrl}${downloadUrl.includes("?") ? "&" : "?"}inline=1`;
   const alt = fill(copy.originalAlt, { name: fileName });
+  const [imageBroken, setImageBroken] = useState(false);
+  const imageRef = useRef<HTMLImageElement>(null);
+  // An image that failed before the page came alive fired its error event before React listened: check it once here.
+  useEffect(() => {
+    const image = imageRef.current;
+    if (image && image.complete && image.naturalWidth === 0) setImageBroken(true);
+  }, [wide]);
+  const openLink = <ButtonLink href={inlineUrl} external>{copy.openOriginal}</ButtonLink>;
 
   let body: ReactNode;
-  if (IMAGE_TYPES.includes(mimeType)) {
-    const image = <img className={moneyStyles.previewImage} src={inlineUrl} alt={alt} />;
+  if (IMAGE_TYPES.includes(mimeType) && imageBroken) {
+    // The picture would not show (an odd file, a dropped connection): a link instead of an empty box.
+    body = <div>{openLink}</div>;
+  } else if (IMAGE_TYPES.includes(mimeType)) {
+    const image = <img ref={imageRef} className={moneyStyles.previewImage} src={inlineUrl} alt={alt} onError={() => setImageBroken(true)} />;
     body = wide ? image : <details className="lh-disclosure" open><summary>{copy.seeOriginal}</summary>{image}</details>;
   } else if (mimeType === "application/pdf") {
-    // Phone browsers do not show a PDF inside a page reliably, so a phone gets a link to open it in its own tab.
-    const openLink = <ButtonLink href={inlineUrl} external>{copy.openOriginal}</ButtonLink>;
-    body = wide ? <object className={moneyStyles.previewObject} data={inlineUrl} type="application/pdf" aria-label={alt}><div>{openLink}</div></object> : <div>{openLink}</div>;
+    // A link to open it in its own tab, at every width: phone browsers do not show a PDF inside a page reliably, and
+    // Chrome draws an embedded PDF blank, because the file is served sandboxed (download/route.ts) and its viewer
+    // refuses a sandboxed frame. An empty box beside the fields helped nobody.
+    body = <div>{openLink}</div>;
   } else {
     body = <p className={moneyStyles.line}>{copy.cannotShowFile}</p>;
   }

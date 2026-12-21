@@ -205,7 +205,8 @@ export async function proposeForLine(businessId: BusinessId, movementId: string,
     if (!(error instanceof StatementAiUnavailableError)) throw error;
     // Only the reason (a stop reason or an HTTP status), never the line or the owner's words.
     console.warn("statement AI gave no usable answer", error.reason);
-    throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);
+    // LH-082: the local reader took longer than the wait: the page says so and offers to ask again.
+    throw new BankError(error.reason === "expired" ? BANK_ERROR_CODES.AI_TIMEOUT : BANK_ERROR_CODES.AI_UNAVAILABLE);
   }
   const target = targets.find((candidate) => candidate.option.id === answer.optionId);
   if (!target) throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);

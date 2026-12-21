@@ -8,9 +8,12 @@ import { AUTHORIZATION_ERROR_CODES, AuthorizationError } from "@/modules/permiss
 import { formatDate, formatMoney } from "@/ui/format";
 import { Badge, ButtonLink, EmptyState, Notice, PageHeader, ReaderStatus } from "@/ui/primitives";
 import { workerConfigured } from "@/modules/config/production-gate";
+import { listDocuments } from "@/modules/documents/document-list-service";
+import { invoicesUseReader } from "@/modules/invoices/invoice-reading";
 
 import styles from "../_money/money.module.css";
 import InvoiceFilters from "./InvoiceFilters";
+import { InvoiceReading } from "./InvoiceReading";
 
 type Filter = "all" | "needs_review" | "approved" | "unpaid" | "failed";
 const FILTERS: Filter[] = ["all", "needs_review", "approved", "unpaid", "failed"];
@@ -77,6 +80,22 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   // The local reader is set up but not answering: invoices are read with the basic reader meanwhile (L11).
   let readerOff = false;
   try { readerOff = workerConfigured() && !getPersistenceContext().workerQueue.online(); } catch { readerOff = false; }
+  // LH-082: papers the local reader has not finished yet have no invoice; they are listed here, each following its reading.
+  let beingRead: { id: string; originalFileName: string }[] = [];
+  if (identity && !listError && invoicesUseReader()) {
+    try {
+      const persistence = getPersistenceContext();
+      const documents = await listDocuments(businessId as BusinessId, identity, {
+        tenancyRepository: persistence.tenancyRepository,
+        documentRepository: persistence.documentRepository,
+        invoices: persistence.invoiceRepository,
+        jobs: persistence.jobRepository,
+      });
+      beingRead = documents.filter((document) => document.status === "processing" && !document.invoiceId);
+    } catch {
+      beingRead = [];
+    }
+  }
   const rowTitle = (invoice: InvoiceListItem) => invoice.supplier ?? (invoice.invoiceNumber ? copy.rowTitleNumber.replace("{number}", invoice.invoiceNumber) : copy.rowTitleUnknown);
   const rowMeta = (invoice: InvoiceListItem) => [totalText(invoice), invoice.invoiceDate ? formatDate(invoice.invoiceDate, locale) : null, invoice.supplier ? invoice.invoiceNumber : null].filter(Boolean).join(" · ");
   const settingsQuery = `locale=${locale}`;
@@ -92,6 +111,23 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
     <div className={styles.page}>
       <PageHeader title={copy.listTitle} description={copy.listDescription} />
       {readerOff ? <ReaderStatus state="off" fallback="tesseract" live="none" /> : null}
+      {beingRead.length > 0 ? (
+        <section className="lh-card" aria-labelledby="being-read-title" data-testid="invoices-being-read">
+          <div className={styles.stackTight}>
+            <h2 className={styles.sectionTitle} id="being-read-title">{captureCopy.reader.readingNow}</h2>
+            <ul className={styles.queue}>
+              {beingRead.map((document) => (
+                <li className={styles.queueItem} key={document.id}>
+                  <div className={styles.stackTight}>
+                    <p className={styles.rowTitle}>{document.originalFileName}</p>
+                    <InvoiceReading businessId={businessId} documentId={document.id} fileName={document.originalFileName} paper="invoice" />
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
       <InvoiceFilters label={copy.filterLabel} options={options} value={filter} />
       {listError ? (
         <Notice tone="error" action={<ButtonLink variant="secondary" href={`/business/${businessId}/invoices?${preservedQuery.toString()}`}>{copy.tryAgain}</ButtonLink>}>{copy.loadError}</Notice>
