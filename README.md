@@ -39,6 +39,12 @@ La landing publica tambien enlaza directamente a `/login` y `/register`.
 
 La cuenta sintetica, los adapters locales y las URLs `localhost` del demo son exclusivamente para desarrollo y no representan activacion productiva.
 
+## Lector local (LH-082)
+
+`worker/` contiene un programa de Windows, el **lector local**, que lee extractos, facturas y propuestas de «Por revisar» con un modelo que corre en el propio PC (LM Studio en `127.0.0.1`) y entrega el resultado a la app por una cola. Tiene sus propias dependencias (Node 24 y npm) y su guía en [worker/README.md](worker/README.md).
+
+Está construido y probado solo en local, con documentos inventados: **no está encendido en producción**. Para probarlo en un PC, `scripts/dev-reader.ps1` (o `.sh`) arranca la app en desarrollo con el lector; los pasos están en [docs/roadmap/work/LH-082/prueba-local.md](docs/roadmap/work/LH-082/prueba-local.md). Las variables que lo activan (`WORKER_TOKEN_SHA256`, `WORKER_HOST`, `STATEMENT_READER=worker`, `OCR_PROVIDER=worker`, `INVOICE_READ_TIMEOUT_SECONDS`, `READER_HYBRID_ALLOWED`) están en `docs/STACK.md`; sin ellas la app funciona como siempre. Lo que pide encenderlo en producción, paso a paso y con el «sí» del operador, está en [docs/roadmap/work/LH-082/encendido.md](docs/roadmap/work/LH-082/encendido.md).
+
 ## Verificación
 
 ```powershell

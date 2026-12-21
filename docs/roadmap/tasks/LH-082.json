@@ -1,7 +1,7 @@
 {
   "id": "LH-082",
   "titulo": "Elegir modelos de IA locales para leer PDF, fotos y voz",
-  "estado": "pendiente",
+  "estado": "parcial",
   "responsable": "operador",
   "criterio": [
     "Hay un modelo local elegido para cada tarea (PDF, foto, voz), con la máquina donde corre, lo que tarda y lo bien que acierta, medido sobre documentos sintéticos.",
@@ -13,14 +13,17 @@
     "LH-081"
   ],
   "recursos": [],
-  "hecho": "Primer lote en Windows. Contrato compartido, configuración, registro filtrado, lectura de PDF con pdfjs-dist y canvas, cliente local con validación Zod y propuestas limitadas a las opciones de la app. Lector de facturas y extractos con Qwen4 IQ3_S en LM Studio. El lanzador de Windows permite elegir lectura local o clasificación manual con ChatGPT por referencias temporales y conceptos cerrados. Cada resultado es un borrador local.",
-  "falta": "Validar más formatos y volúmenes de documentos, evaluar los lectores especializados, integrar la cola y la revisión de borradores en la app.",
-  "bloqueo": "PaddleOCR y NuExtract descargados. Windows bloquea una biblioteca de PyTorch. Qwen funciona con LM Studio.",
-  "siguiente": "Medir exactitud, memoria y tiempos con el banco de pruebas sintético.",
+  "hecho": "Construido y probado solo en local, con documentos inventados; nada encendido en producción. App: la cola worker_jobs en PostgreSQL (migración 0027, solo PGlite), las rutas /api/worker/v1/* con token y host del tailnet (404 sin WORKER_TOKEN_SHA256 y WORKER_HOST), extractos y «Por revisar» por el lector (STATEMENT_READER=worker) y facturas por la cola sin espera (OCR_PROVIDER=worker, INVOICE_READ_TIMEOUT_SECONDS, Tesseract con el lector apagado). La pantalla dice en palabras si un papel está en cola (con cuántos trabajos van delante, solo el número), leyendo, listo o por qué falló; los papeles que fallan siguen en la lista de facturas con sus salidas. En el móvil, subida y revisión guiadas dato a dato con los avisos del lector en palabras (inglés y español; un código desconocido cae a un texto general). Ajustes › Lector muestra si el PC está encendido y deja a cada negocio elegir «Local privado» o «Híbrido» (READER_HYBRID_ALLOWED). Un JPEG de hasta 10 MB y 50 megapíxeles llega al lector sin ImageMagick y sin metadatos. Programa del PC (worker/): run, status, token, pause, diagnose, fixtures y bench; LM Studio con Qwen4 35B A3B IQ3_S; comprobación de cada valor contra la página y segunda lectura; modo híbrido por carpeta de intercambio con aprobación. Medido en el PC con 14 documentos inventados: 96,3 % de valores exactos, 0 errores silenciosos, mediana 57 s y p95 105 s por página, clasificación 67 de 70 (worker/docs/medicion-*.md).",
+  "falta": "Que el motor cargue de forma fiable en el PC (de 11 cargas medidas, 3 terminaron con la tarjeta compartida) o elegir un modelo que quepa entero; acordar los umbrales del banco; la prueba con documentos reales autorizados; dónde está el PC (SEC-4); y el encendido en producción paso a paso, cada paso con su «sí» (docs/roadmap/work/LH-082/encendido.md). La voz y los otros papeles quedan fuera.",
+  "bloqueo": "La carga del modelo en LM Studio se atasca a menudo cuando otros programas usan la tarjeta. El encendido espera al operador: país del PC, migración 0027, red del tailnet y variables.",
+  "siguiente": "Decidir con el operador el motor o modelo para el PC y repetir lh-reader bench con él; después, la lista de encendido.md.",
   "evidencia": [
+    "2026-12-21 · Windows, Node 26.12.1, app: corepack pnpm exec tsc --noEmit y corepack pnpm lint limpios; vitest run --no-file-parallelism: 296 archivos pasados, 6 fallidos y 2 omitidos; 2971 pruebas pasadas, 7 fallidas y 8 omitidas: solo los 7 fallos previos por rutas de Windows (experience/roles, self-service-forbidden-words, self-service-rule-literals, unit/experience/owner-words, retention-scan ×2, terms).",
+    "2026-12-21 · Playwright por carpetas, un servidor cada una en el puerto 3100: reader 3, capture 4, invoices 7, experience 43, year 2, money-in-out 175 (accounts-without-workbook 4, functions-bank 20, functions-movements 18, functions-papers 34, functions-review 12, gates-390 29, gates-1280 21, gates-412 21), todo pasado. functions-review fallaba 6 de 6 a 390 px desde la revisión guiada en el móvil: ahora abre el formulario con view=form y comprueba que sin él el móvil abre la revisión guiada.",
+    "2026-12-21 · Decisiones: tope de 50 megapíxeles para pasar un JPEG tal cual (unos 200 MB al decodificarlo en el lector); la posición en la cola cuenta los trabajos tomados y los que van antes en el orden de toma, de cualquier negocio, y solo se muestra el número.",
     "2026-12-20 · Windows, Node 24, worker: npm run check con 24 pruebas. Prueba real de Qwen4 IQ3_S con factura PDF/JPEG y extracto PDF sintéticos. Respuesta externa simulada en orden inverso, saldos y rutas comprobados. Sin datos reales ni servicios externos de inferencia.",
     "2026-12-20 · Windows, Node 24, worker: npm run check pasó con 16 pruebas, npm audit sin vulnerabilidades. El ejecutable detectó 2 páginas y 1 con texto en un PDF inventado. Modelo simulado.",
     "2026-12-17 · El operador: «un modelo de ia local bueno para pdf, otro para foto, otro para voz etc. eso lo vamos a investigar para instalar los modelos mas aptos para la pc»."
   ],
-  "actualizado": "2026-12-20"
+  "actualizado": "2026-12-21"
 }

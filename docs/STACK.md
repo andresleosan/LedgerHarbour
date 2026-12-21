@@ -24,6 +24,21 @@ Prototipo local/no comercial. El objetivo de la siguiente fase es una prueba des
 - Storage privado: Cloudflare R2 Standard.
 - OCR: adapter Google Document AI Invoice Parser implementado; el processor Invoice Parser esta habilitado en `us` y el rol IAM minimo fue observado. La alerta de billing esta bloqueada porque el proyecto no tiene cuenta de billing vinculada. Fake OCR se conserva solo para desarrollo y pruebas deterministas.
 - Rate limiting: adapter PostgreSQL distribuido sobre Neon; la memoria local queda limitada a desarrollo y pruebas.
+- Lector local (LH-082, **construido y probado solo en local; no está encendido en producción**): un programa de Windows en `worker/` (Node 24 y npm, fuera del workspace de pnpm y de la imagen de Docker) que pide trabajo a la app y lee extractos, facturas y propuestas de «Por revisar» con un modelo local servido por LM Studio en `127.0.0.1`. La app guarda la cola en PostgreSQL (`worker_jobs`, migración `0027`, solo probada en PGlite) y la ofrece bajo `/api/worker/v1/`. Ver [encendido.md](roadmap/work/LH-082/encendido.md) y [prueba-local.md](roadmap/work/LH-082/prueba-local.md).
+
+### Variables del lector local
+
+Ninguna está puesta en producción. Sin las dos primeras, las rutas del lector responden 404 y nada cambia.
+
+| Variable | Valor | Efecto |
+|---|---|---|
+| `WORKER_TOKEN_SHA256` | SHA-256 del token del lector (64 hex en minúsculas) | Solo quien trae el token usa las rutas `/api/worker/v1/*`. La app nunca guarda el token. |
+| `WORKER_HOST` | Host exacto por el que llega el lector (el nombre del tailnet, con `:puerto` si no es el de por defecto) | Las rutas solo responden a ese `Host`; un proxy delante tiene que conservarlo intacto. |
+| `STATEMENT_READER` | `worker` (o `vertex`, nunca los dos) | Extractos en PDF y propuestas de «Por revisar» por el lector. |
+| `OCR_PROVIDER` | `worker` | Facturas por la cola del lector; con el lector apagado al subir, Tesseract. |
+| `INVOICE_READ_TIMEOUT_SECONDS` | 10 a 86400; 900 por defecto | Cuánto espera una factura al lector antes de fallar con salida para el dueño. |
+| `READER_HYBRID_ALLOWED` | `true` o sin poner | Permite que un negocio elija el modo híbrido (una consulta enmascarada sobre una línea dudosa). Sin poner, todo se queda en el PC. |
+| `LOCAL_STORAGE_DIR` | Carpeta | Solo desarrollo: guarda los archivos subidos fuera del repositorio. Producción usa R2. |
 
 ### Estado documentado
 
@@ -86,7 +101,7 @@ El storage de documentos dispone de `STORAGE_MODE=local|r2`. `local` es el valor
 - Rate limiting sigue siendo obligatorio antes de exposición pública; activar `RATE_LIMIT_MODE=postgres` en staging con la migración `0007_rate_limit_windows` aplicada y `RATE_LIMIT_KEY_SECRET` server-only.
 - Las migraciones productivas requieren backup verificado, rollback probado y confirmacion explicita.
 - R2/Firebase/Neon tienen adapters implementados y pruebas locales; Neon además tiene `0007_rate_limit_windows` aplicado y verificado en el branch `production` de staging. El runtime productivo no se considera activado hasta completar el despliegue aprobado en `docs/production-activation.md`. El OCR real requiere configuración runtime, IAM y alerta de billing verificada.
-- El production gate en `src/modules/config/production-gate.ts` exige `AUTH_MODE=firebase`, `OCR_PROVIDER=local-tesseract` en la VPS (o `google-document-ai` con su configuración específica), `PERSISTENCE_MODE=postgres`, `STORAGE_MODE=r2`, `RATE_LIMIT_MODE=postgres`, `DATABASE_URL`, `RATE_LIMIT_KEY_SECRET` y las demás variables privadas/públicas documentadas. Dev auth, fake OCR, memoria y storage local no son defaults de producción.
+- El production gate en `src/modules/config/production-gate.ts` exige `AUTH_MODE=firebase`, `OCR_PROVIDER=local-tesseract` en la VPS (o `google-document-ai` con su configuración específica, o `worker` con `WORKER_TOKEN_SHA256` y `WORKER_HOST` bien formados; lo mismo para `STATEMENT_READER=worker`), `PERSISTENCE_MODE=postgres`, `STORAGE_MODE=r2`, `RATE_LIMIT_MODE=postgres`, `DATABASE_URL`, `RATE_LIMIT_KEY_SECRET` y las demás variables privadas/públicas documentadas. Dev auth, fake OCR, memoria y storage local no son defaults de producción.
 - `corepack pnpm audit --json` queda en cero vulnerabilidades conocidas tras fijar `sharp@0.35.0` y `postcss@8.5.23` bajo Next; debe repetirse en cada release.
 - Este documento no autoriza despliegue, migraciones, billing, OCR pago ni gasto.
 
