@@ -1,0 +1,19 @@
+{
+  "$comment": "Umbrales iniciales prudentes, POR ACORDAR con el operador antes de desplegar. Se leen y se fijan por huella antes de cada medición; no se cambian después de ver resultados.",
+  "status": "por acordar",
+  "declared": "2026-12-20",
+  "limits": {
+    "reading.silentErrorRate": { "max": 0.005 },
+    "reading.fieldAccuracy": { "min": 0.95 },
+    "reading.omittedRate": { "max": 0.05 },
+    "reading.failedDocumentRate": { "max": 0.1 },
+    "reading.statementPagesTied": { "min": 0.9 },
+    "reading.expectedWarningsRaised": { "min": 1 },
+    "speed.secondsPerPageP95": { "max": 90 },
+    "memory.peakRamMb": { "max": 96000 },
+    "memory.peakVramMb": { "max": 22500 },
+    "proposal.accuracy": { "min": 0.8 },
+    "proposal.silentRate": { "max": 0.2 },
+    "classification.silentRate": { "max": 0.02 }
+  }
+}

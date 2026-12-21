@@ -1,0 +1,125 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, expect, it } from "vitest";
+import { invoiceReadingSchema, statementReadingSchema } from "../src/contract.ts";
+import { loadPdf } from "../src/documents/pdf.ts";
+import {
+  generateFixtures,
+  loadFixtures,
+  type GeneratedCorpus,
+} from "../src/fixtures/generate.ts";
+
+let dir: string;
+let corpus: GeneratedCorpus;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "lh-fixtures-test-"));
+  corpus = await generateFixtures({ outDir: join(dir, "a") });
+}, 120000);
+afterAll(() => rm(dir, { recursive: true, force: true }));
+
+const pence = (s: string) => {
+  const n = Number(s.replace(/,/g, ""));
+  return Math.round(n * 100);
+};
+
+it("the same seed gives the same files, another seed does not", async () => {
+  const again = await generateFixtures({ outDir: join(dir, "b") });
+  expect(again.hashes).toEqual(corpus.hashes);
+  const other = await generateFixtures({ outDir: join(dir, "c"), seed: 7, images: false });
+  expect(other.hashes["statement-A.pdf"]).not.toBe(corpus.hashes["statement-A.pdf"]);
+}, 120000);
+
+it("has the planned variety", () => {
+  const ids = corpus.entries.map((e) => e.id);
+  expect(ids).toEqual(
+    expect.arrayContaining([
+      "statement-A",
+      "statement-B",
+      "statement-C",
+      "statement-D",
+      "invoice-simple",
+      "invoice-gst",
+      "invoice-long",
+      "invoice-receipt",
+    ]),
+  );
+  expect(corpus.entries.some((e) => e.kind === "statement_read" && e.pages > 1)).toBe(true);
+  const long = corpus.entries.find((e) => e.id === "invoice-long")!;
+  expect(long.kind).toBe("invoice_read");
+  expect(long.pages).toBeGreaterThan(1);
+  expect((long.expected as { lines: unknown[] }).lines.length).toBeGreaterThan(20);
+  expect(long.expectedWarnings).toEqual(["too_many_lines"]);
+  const jpegs = corpus.entries.filter((e) => e.mimeType === "image/jpeg");
+  expect(jpegs.map((e) => e.variant).sort()).toEqual([
+    ...Array(3).fill("jpeg-clean"),
+    ...Array(3).fill("jpeg-degraded"),
+  ]);
+});
+
+it("every truth follows the contract, except lines beyond the limit", () => {
+  for (const entry of corpus.entries) {
+    if (entry.kind === "statement_read") statementReadingSchema.parse(entry.expected);
+    else {
+      const capped = { ...entry.expected, lines: entry.expected.lines.slice(0, 20) };
+      invoiceReadingSchema.parse(capped);
+      expect(entry.expected.textLayer).toBe(entry.mimeType === "application/pdf");
+    }
+  }
+});
+
+it("every statement ties on every page and across pages", () => {
+  for (const entry of corpus.entries) {
+    if (entry.kind !== "statement_read") continue;
+    let previous: number | null = null;
+    for (const page of entry.expected.pages) {
+      const sum = page.lines.reduce((s, l) => s + pence(l.amount), 0);
+      const opening = page.openingBalance ? pence(page.openingBalance) : previous!;
+      expect(opening + sum).toBe(pence(page.closingBalance));
+      if (previous !== null && page.openingBalance) expect(opening).toBe(previous);
+      previous = pence(page.closingBalance);
+    }
+    expect(entry.labels.length).toBe(entry.expected.pages.reduce((s, p) => s + p.lines.length, 0));
+  }
+});
+
+it("invoice totals add up", () => {
+  for (const entry of corpus.entries) {
+    if (entry.kind !== "invoice_read") continue;
+    const f = entry.expected.fields;
+    const net = entry.expected.lines.reduce((s, l) => s + pence(l.net!), 0);
+    expect(net).toBe(pence(f.subtotal!));
+    expect(pence(f.subtotal!) + (f.taxAmount ? pence(f.taxAmount) : 0)).toBe(pence(f.total!));
+  }
+});
+
+it("PDFs keep a usable text layer and JPEGs are real images", async () => {
+  for (const entry of corpus.entries) {
+    const bytes = await readFile(join(corpus.outDir, entry.file));
+    if (entry.mimeType === "image/jpeg") {
+      expect(bytes.subarray(0, 3).toString("hex")).toBe("ffd8ff");
+      continue;
+    }
+    const pages = await loadPdf(bytes);
+    expect(pages.length).toBe(entry.pages);
+    expect(pages.every((p) => p.text !== null)).toBe(true);
+  }
+  const [a] = await loadPdf(await readFile(join(corpus.outDir, "statement-A.pdf")));
+  expect(a.text).toMatch(/^Date\s+Description\s+Amount\s+Balance$/m);
+});
+
+it("writes each truth next to its document and reads the corpus back", async () => {
+  const loaded = await loadFixtures(corpus.outDir);
+  expect(loaded.entries).toEqual(corpus.entries);
+  for (const entry of corpus.entries)
+    expect(JSON.parse(await readFile(join(corpus.outDir, entry.id + ".truth.json"), "utf8")).id).toBe(entry.id);
+});
+
+it("uses only invented names", () => {
+  const text = JSON.stringify(corpus.entries);
+  for (const entry of corpus.entries) {
+    const name = entry.kind === "statement_read" ? entry.expected.bankName : entry.expected.fields.supplier!;
+    expect(name).toMatch(/TEST/);
+  }
+  expect(text).not.toMatch(/\b(barclays|hsbc|lloyds|natwest|santander|rbs|jersey)\b/i);
+});
