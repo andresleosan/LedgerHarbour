@@ -108,6 +108,8 @@ function Write-Log([string]$evento, [string]$detalle = '') {
 $Defaults = [ordered]@{
   appLocal    = $true
   puerto      = 3000
+  # Página que abre «Abrir LedgerHarbour»; vacío = la app local en este puerto.
+  urlApp      = ''
   config      = '%LOCALAPPDATA%\LedgerHarbour\config.json'
   huellaToken = '%LOCALAPPDATA%\LedgerHarbour\reader-token.sha256'
   nodeLector  = '%USERPROFILE%\LedgerHarbour-Models\node.exe'
@@ -128,6 +130,7 @@ $Expand = { param($t) [Environment]::ExpandEnvironmentVariables([string]$t) }
 $Config = & $Expand $A.config
 $Huella = & $Expand $A.huellaToken
 $Puerto = [int]$A.puerto
+$UrlApp = if ([string]$A.urlApp -match '^https://') { [string]$A.urlApp } else { "http://127.0.0.1:$Puerto" }
 $Node = & $Expand $A.nodeLector
 if (-not (Test-Path -LiteralPath $Node)) {
   $n = Get-Command node -ErrorAction SilentlyContinue
@@ -503,7 +506,7 @@ $Menu.add_Opening({
   })
 $miPausa.add_Click({ Invoke-Seguro { Switch-Pausa } })
 $miEstado.add_Click({ Invoke-Seguro { Show-Estado } })
-$miAbrir.add_Click({ Invoke-Seguro { Start-Process "http://127.0.0.1:$Puerto" } })
+$miAbrir.add_Click({ Invoke-Seguro { Start-Process $UrlApp } })
 $miApp.add_Click({ Invoke-Seguro { if ($S.App -and -not $S.App.HasExited) { Stop-App; Show-Globo 'App local parada.' } else { Start-App $true } } })
 $miInicio.add_Click({ Invoke-Seguro { Switch-Inicio } })
 $miCarpeta.add_Click({ Invoke-Seguro { Start-Process -FilePath (Join-Path $env:SystemRoot 'explorer.exe') -ArgumentList "`"$Base`"" } })
