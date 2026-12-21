@@ -1,0 +1,71 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+import { isAllowedServerUrl, loadConfig } from "../src/config.ts";
+import { createLogger } from "../src/log.ts";
+
+function withFile(value: unknown, check: (path: string) => void) {
+  const dir = mkdtempSync(join(tmpdir(), "lh-"));
+  try {
+    const file = join(dir, "config.json");
+    writeFileSync(file, JSON.stringify(value));
+    check(file);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
+}
+const example = loadConfig("config.example.json");
+
+it("loads the example config with its LM Studio runtime", () => {
+  expect(example.runtime).toMatchObject({
+    manage: true,
+    minFreeVramMb: 9000,
+    fullGpuFreeVramMb: 21500,
+    allowCpu: false,
+    lmstudio: { quantization: "IQ3_S" },
+  });
+});
+it("allows plain http to the app only on this machine", () => {
+  expect(isAllowedServerUrl("http://127.0.0.1:3000")).toBe(true);
+  expect(isAllowedServerUrl("http://localhost:3000")).toBe(true);
+  expect(isAllowedServerUrl("https://reader.example.ts.net")).toBe(true);
+  expect(isAllowedServerUrl("http://reader.example.ts.net")).toBe(false);
+  expect(isAllowedServerUrl("http://localhost.example.org")).toBe(false);
+  expect(isAllowedServerUrl("https://reader.example.ts.net/x")).toBe(false);
+  withFile({ ...example, serverUrl: "http://127.0.0.1:3000" }, (path) =>
+    expect(loadConfig(path).serverUrl).toBe("http://127.0.0.1:3000"),
+  );
+});
+it("defaults to no CPU fallback", () => {
+  const runtime: Record<string, unknown> = { ...example.runtime };
+  delete runtime.allowCpu;
+  delete runtime.gpuOffload;
+  withFile({ ...example, runtime }, (path) => {
+    expect(loadConfig(path).runtime.allowCpu).toBe(false);
+    expect(loadConfig(path).runtime.gpuOffload).toEqual({ partial: 0.15, full: 0.8 });
+  });
+});
+it("refuses inconsistent runtime settings", () => {
+  for (const runtime of [
+    { ...example.runtime, fullGpuFreeVramMb: 100 },
+    { ...example.runtime, lmstudio: undefined },
+    { ...example.runtime, allowCpu: "yes" },
+    { ...example.runtime, gpuOffload: { partial: 0, full: 2 } },
+  ])
+    withFile({ ...example, runtime }, (path) => expect(() => loadConfig(path)).toThrow());
+});
+it("logs a runtime reason without content", () => {
+  const lines: string[] = [];
+  createLogger((l) => lines.push(l), () => new Date(0)).warn("runtime_waiting", {
+    failure: "vram",
+    freeVramMb: 4000,
+  });
+  expect(JSON.parse(lines[0])).toEqual({
+    time: "1970-01-01T00:00:00.000Z",
+    level: "warn",
+    event: "runtime_waiting",
+    failure: "vram",
+    freeVramMb: 4000,
+  });
+});

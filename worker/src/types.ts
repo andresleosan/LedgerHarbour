@@ -116,3 +116,26 @@ export type LogFields = Partial<
     string | number
   >
 >;
+/** LM Studio model this reader loads under its own random identifier. */
+export interface LmStudioModelConfig {
+  modelKey: string;
+  publisher: string;
+  /** Quantization name LM Studio reports, e.g. "IQ3_S". */
+  quantization: string;
+  contextLength: number;
+  /** LM Studio unloads the instance after this idle time. */
+  ttlSeconds: number;
+}
+/** RuntimeConfig plus the settings the managed LM Studio runtime needs. */
+export interface ManagedRuntimeConfig extends RuntimeConfig {
+  /** Free VRAM from which the model is loaded with `gpuOffload.full`; below it and at or over `minFreeVramMb`, with `gpuOffload.partial`. Defaults to `minFreeVramMb`. */
+  fullGpuFreeVramMb?: number;
+  /** CPU only when this is true. Otherwise a busy card means waiting. */
+  allowCpu: boolean;
+  gpuOffload: { partial: number; full: number };
+  /** Required when `manage` is true. */
+  lmstudio?: LmStudioModelConfig;
+}
+export interface ReaderConfig extends WorkerConfig {
+  runtime: ManagedRuntimeConfig;
+}

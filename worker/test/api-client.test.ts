@@ -1,0 +1,169 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  ContractMismatchError,
+  MAX_INPUT_BYTES,
+  ServerError,
+  createServerClient,
+} from "../src/api-client.ts";
+
+const TOKEN = "t".repeat(43);
+const config = { serverUrl: "https://reader.example.ts.net", workerId: "reader-01" };
+const json = (status: number, value: unknown) =>
+  new Response(JSON.stringify(value), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+function fake(...answers: (Response | Error)[]) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  const impl = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(url), init: init ?? {} });
+    const next = answers.shift();
+    if (!next) throw new Error("no answer");
+    if (next instanceof Error) throw next;
+    return next;
+  });
+  return { impl: impl as unknown as typeof fetch, calls };
+}
+const job = {
+  id: "job-1",
+  kind: "invoice_read",
+  attempt: 1,
+  leaseMs: 120000,
+  input: { mimeType: "application/pdf" },
+};
+
+describe("server client", () => {
+  it("sends the bearer token and the worker id, and refuses redirects", async () => {
+    const f = fake(json(200, { job }));
+    const client = createServerClient(config, TOKEN, f.impl);
+    expect(await client.claim(["invoice_read"], 25000)).toEqual(job);
+    const { url, init } = f.calls[0];
+    expect(url).toBe("https://reader.example.ts.net/api/worker/v1/claim");
+    const headers = init.headers as Record<string, string>;
+    expect(headers.Authorization).toBe(`Bearer ${TOKEN}`);
+    expect(headers["X-Worker-Id"]).toBe("reader-01");
+    expect(init.redirect).toBe("error");
+    expect(JSON.parse(String(init.body))).toEqual({
+      contractVersion: 1,
+      workerId: "reader-01",
+      kinds: ["invoice_read"],
+      waitMs: 25000,
+    });
+  });
+  it("accepts https or plain http only on this machine", () => {
+    for (const serverUrl of [
+      "http://reader.example.ts.net",
+      "http://127.0.0.1.example.org",
+      "ftp://127.0.0.1",
+      "https://reader.example.ts.net/path",
+    ])
+      expect(() => createServerClient({ ...config, serverUrl }, TOKEN)).toThrow();
+    for (const serverUrl of ["http://127.0.0.1:3000", "http://localhost:3000"])
+      expect(() =>
+        createServerClient({ ...config, serverUrl }, TOKEN),
+      ).not.toThrow();
+  });
+  it("never puts the token in an error", async () => {
+    const f = fake(json(500, { error: "x" }));
+    const client = createServerClient(config, TOKEN, f.impl);
+    const error = await client.claim(["invoice_read"], 0).catch((e) => e);
+    expect(error).toBeInstanceOf(ServerError);
+    expect(String(error.message)).not.toContain(TOKEN);
+  });
+  it("a 426 raises ContractMismatchError", async () => {
+    const f = fake(new Response(null, { status: 426 }));
+    const client = createServerClient(config, TOKEN, f.impl);
+    await expect(client.claim(["line_proposal"], 0)).rejects.toBeInstanceOf(
+      ContractMismatchError,
+    );
+  });
+  it("ping checks the contract version", async () => {
+    const ok = createServerClient(config, TOKEN, fake(json(200, { contractVersion: 1 })).impl);
+    await expect(ok.ping()).resolves.toBeUndefined();
+    const old = createServerClient(config, TOKEN, fake(json(200, { contractVersion: 2 })).impl);
+    await expect(old.ping()).rejects.toBeInstanceOf(ContractMismatchError);
+  });
+  it("a claim answer outside the contract is refused", async () => {
+    const f = fake(json(200, { job: { ...job, kind: "shell" } }));
+    const client = createServerClient(config, TOKEN, f.impl);
+    await expect(client.claim(["invoice_read"], 0)).rejects.toMatchObject({
+      status: 502,
+    });
+  });
+  it("returns the input bytes and type", async () => {
+    const bytes = new TextEncoder().encode("%PDF-1.7 synthetic");
+    const f = fake(
+      new Response(bytes, { headers: { "Content-Type": "application/pdf" } }),
+    );
+    const client = createServerClient(config, TOKEN, f.impl);
+    const file = await client.input("job/1");
+    expect(f.calls[0].url).toBe(
+      "https://reader.example.ts.net/api/worker/v1/jobs/job%2F1/input",
+    );
+    expect(file.mimeType).toBe("application/pdf");
+    expect(Array.from(file.bytes)).toEqual(Array.from(bytes));
+  });
+  it("an input over 10 MB is refused", async () => {
+    const big = new Uint8Array(MAX_INPUT_BYTES + 1);
+    const client = createServerClient(
+      config,
+      TOKEN,
+      fake(new Response(big, { headers: { "Content-Type": "image/jpeg" } })).impl,
+    );
+    await expect(client.input("job-1")).rejects.toMatchObject({ status: 413 });
+    const declared = createServerClient(
+      config,
+      TOKEN,
+      fake(
+        new Response("x", {
+          headers: {
+            "Content-Type": "image/jpeg",
+            "Content-Length": String(MAX_INPUT_BYTES + 1),
+          },
+        }),
+      ).impl,
+    );
+    await expect(declared.input("job-1")).rejects.toMatchObject({ status: 413 });
+  });
+  it("an input of another type is refused", async () => {
+    const client = createServerClient(
+      config,
+      TOKEN,
+      fake(new Response("x", { headers: { "Content-Type": "text/html" } })).impl,
+    );
+    await expect(client.input("job-1")).rejects.toMatchObject({ status: 502 });
+  });
+  it("a heartbeat for a lost lease answers false and sends the page", async () => {
+    const f = fake(json(200, { leaseMs: 120000 }), json(409, { error: "LEASE_LOST" }));
+    const client = createServerClient(config, TOKEN, f.impl);
+    expect(await client.heartbeat("job-1", { page: 2, pages: 5 })).toBe(true);
+    expect(JSON.parse(String(f.calls[0].init.body))).toEqual({
+      progress: { page: 2, pages: 5 },
+    });
+    expect(await client.heartbeat("job-1")).toBe(false);
+  });
+  it("a result the app could not save is delivered again", async () => {
+    const sleep = vi.fn(async (ms: number) => void ms);
+    const f = fake(json(500, {}), json(500, {}), json(200, {}));
+    const client = createServerClient(config, TOKEN, f.impl, { sleep });
+    expect(await client.result("job-1", { ok: false, failure: "refused" })).toBe("ok");
+    expect(f.calls).toHaveLength(3);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000]);
+  });
+  it("gives up after three retries", async () => {
+    const sleep = vi.fn(async (ms: number) => void ms);
+    const f = fake(new TypeError("net"), json(503, {}), json(503, {}), json(503, {}));
+    const client = createServerClient(config, TOKEN, f.impl, { sleep });
+    await expect(
+      client.result("job-1", { ok: false, failure: "internal" }),
+    ).rejects.toMatchObject({ status: 503 });
+    expect(f.calls).toHaveLength(4);
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1000, 2000, 4000]);
+  });
+  it("maps 409 and 422 on a result", async () => {
+    const f = fake(json(409, {}), json(422, {}));
+    const client = createServerClient(config, TOKEN, f.impl);
+    expect(await client.result("job-1", { ok: true, output: {} })).toBe("lease_lost");
+    expect(await client.result("job-1", { ok: true, output: {} })).toBe("invalid_output");
+  });
+});

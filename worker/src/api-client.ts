@@ -1,0 +1,230 @@
+import { z } from "zod";
+import {
+  CLAIM_WAIT_MAX_MS,
+  WORKER_CONTRACT_VERSION,
+  claimResponseSchema,
+  heartbeatRequestSchema,
+  heartbeatResponseSchema,
+  resultRequestSchema,
+  type ClaimedJob,
+  type ResultRequest,
+  type WorkerJobKind,
+} from "./contract.ts";
+import { isAllowedServerUrl } from "./config.ts";
+import type { JobFile, WorkerConfig } from "./types.ts";
+
+export class ServerError extends Error {
+  readonly name = "ServerError";
+  constructor(readonly status: number) {
+    super(`server ${status}`);
+  }
+}
+export class ContractMismatchError extends Error {
+  readonly name = "ContractMismatchError";
+  constructor() {
+    super("contract mismatch");
+  }
+}
+export interface ServerClient {
+  ping(): Promise<void>;
+  claim(
+    kinds: readonly WorkerJobKind[],
+    waitMs: number,
+    signal?: AbortSignal,
+  ): Promise<ClaimedJob | null>;
+  input(jobId: string, signal?: AbortSignal): Promise<JobFile>;
+  heartbeat(
+    jobId: string,
+    progress?: { page: number; pages: number },
+  ): Promise<boolean>;
+  result(
+    jobId: string,
+    body: ResultRequest,
+  ): Promise<"ok" | "lease_lost" | "invalid_output">;
+}
+export interface ServerClientOptions {
+  sleep?(ms: number): Promise<void>;
+  /** Added to the claim wait; also the limit for every other request. */
+  requestTimeoutMs?: number;
+}
+export const MAX_INPUT_BYTES = 10 * 1024 * 1024;
+const RESULT_RETRY_MS = [1000, 2000, 4000];
+const pingSchema = z.object({ contractVersion: z.int() });
+const emptySchema = z.object({});
+
+export function createServerClient(
+  config: Pick<WorkerConfig, "serverUrl" | "workerId">,
+  token: string,
+  fetchImpl: typeof fetch = fetch,
+  options: ServerClientOptions = {},
+): ServerClient {
+  if (!isAllowedServerUrl(config.serverUrl))
+    throw new Error("Server url must be https");
+  const base = config.serverUrl.replace(/\/$/, "") + "/api/worker/v1/";
+  const sleep =
+    options.sleep ??
+    ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
+  const timeoutMs = options.requestTimeoutMs ?? 30_000;
+  const job = (id: string, action: string) =>
+    `jobs/${encodeURIComponent(id)}/${action}`;
+
+  async function call(
+    path: string,
+    init: { method: "GET" | "POST"; body?: unknown; signal?: AbortSignal },
+    limitMs = timeoutMs,
+  ) {
+    const timeout = AbortSignal.timeout(limitMs);
+    const response = await fetchImpl(base + path, {
+      method: init.method,
+      redirect: "error",
+      cache: "no-store",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "X-Worker-Id": config.workerId,
+        ...(init.body === undefined
+          ? {}
+          : { "Content-Type": "application/json" }),
+      },
+      body: init.body === undefined ? undefined : JSON.stringify(init.body),
+      signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
+    });
+    if (response.status === 426) {
+      await response.body?.cancel();
+      throw new ContractMismatchError();
+    }
+    return response;
+  }
+  async function json<T>(response: Response, schema: z.ZodType<T>) {
+    let value: unknown;
+    try {
+      value = await response.json();
+    } catch {
+      throw new ServerError(502);
+    }
+    const parsed = schema.safeParse(value);
+    if (!parsed.success) throw new ServerError(502);
+    return parsed.data;
+  }
+  async function fail(response: Response): Promise<never> {
+    await response.body?.cancel().catch(() => undefined);
+    throw new ServerError(response.status);
+  }
+  async function readLimited(response: Response) {
+    const declared = Number(response.headers.get("content-length"));
+    if (declared > MAX_INPUT_BYTES) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new ServerError(413);
+    }
+    if (!response.body) return new Uint8Array();
+    const reader = response.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_INPUT_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new ServerError(413);
+      }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    return bytes;
+  }
+
+  return {
+    async ping() {
+      const response = await call("ping", { method: "GET" });
+      if (!response.ok) await fail(response);
+      const { contractVersion } = await json(response, pingSchema);
+      if (contractVersion !== WORKER_CONTRACT_VERSION)
+        throw new ContractMismatchError();
+    },
+    async claim(kinds, waitMs, signal) {
+      const wait = Math.max(0, Math.min(CLAIM_WAIT_MAX_MS, Math.floor(waitMs)));
+      const response = await call(
+        "claim",
+        {
+          method: "POST",
+          signal,
+          body: {
+            contractVersion: WORKER_CONTRACT_VERSION,
+            workerId: config.workerId,
+            kinds: [...kinds],
+            waitMs: wait,
+          },
+        },
+        wait + timeoutMs,
+      );
+      if (!response.ok) await fail(response);
+      return (await json(response, claimResponseSchema)).job;
+    },
+    async input(jobId, signal) {
+      const response = await call(job(jobId, "input"), {
+        method: "GET",
+        signal,
+      });
+      if (!response.ok) await fail(response);
+      const mimeType = (response.headers.get("content-type") ?? "")
+        .split(";")[0]
+        .trim()
+        .toLowerCase();
+      if (mimeType !== "application/pdf" && mimeType !== "image/jpeg") {
+        await response.body?.cancel().catch(() => undefined);
+        throw new ServerError(502);
+      }
+      return { bytes: await readLimited(response), mimeType };
+    },
+    async heartbeat(jobId, progress) {
+      const body = heartbeatRequestSchema.safeParse(
+        progress ? { progress } : {},
+      );
+      const response = await call(job(jobId, "heartbeat"), {
+        method: "POST",
+        body: body.success ? body.data : {},
+      });
+      if (response.status === 409) {
+        await response.body?.cancel().catch(() => undefined);
+        return false;
+      }
+      if (!response.ok) await fail(response);
+      await json(response, heartbeatResponseSchema);
+      return true;
+    },
+    async result(jobId, body) {
+      const payload = resultRequestSchema.parse(body);
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const response = await call(job(jobId, "result"), {
+            method: "POST",
+            body: payload,
+          });
+          if (response.status === 409) {
+            await response.body?.cancel().catch(() => undefined);
+            return "lease_lost";
+          }
+          if (response.status === 422) {
+            await response.body?.cancel().catch(() => undefined);
+            return "invalid_output";
+          }
+          if (!response.ok) await fail(response);
+          await json(response, emptySchema);
+          return "ok";
+        } catch (error) {
+          const retry =
+            !(error instanceof ContractMismatchError) &&
+            (!(error instanceof ServerError) || error.status >= 500) &&
+            attempt < RESULT_RETRY_MS.length;
+          if (!retry) throw error;
+          await sleep(RESULT_RETRY_MS[attempt]);
+        }
+      }
+    },
+  };
+}

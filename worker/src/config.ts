@@ -2,19 +2,64 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
 import { claimRequestSchema } from "./contract.ts";
-import type { WorkerConfig } from "./types.ts";
+import type { ReaderConfig, WorkerConfig } from "./types.ts";
 const name = z.string().trim().min(1);
 const body = z.record(z.string(), z.unknown());
+const loopback = /^(localhost|127\.0\.0\.1)$/;
 const local = z
-  .url({ protocol: /^https?$/, hostname: /^(localhost|127\.0\.0\.1)$/ })
+  .url({ protocol: /^https?$/, hostname: loopback })
   .refine((value) => {
     const url = new URL(value);
     return !url.username && !url.password && !url.search && !url.hash;
   });
+/** https, or plain http only to this machine for local tests. */
+export function isAllowedServerUrl(value: string) {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return (
+    (url.protocol === "https:" ||
+      (url.protocol === "http:" && loopback.test(url.hostname))) &&
+    url.origin === value.replace(/\/$/, "")
+  );
+}
+const ratio = z.number().gt(0).max(1);
+const runtime = z
+  .strictObject({
+    manage: z.boolean(),
+    command: name,
+    args: z.array(z.string()),
+    healthUrl: local,
+    minFreeVramMb: z.int().nonnegative(),
+    fullGpuFreeVramMb: z.int().nonnegative().optional(),
+    allowCpu: z.boolean().default(false),
+    gpuOffload: z
+      .strictObject({ partial: ratio, full: ratio })
+      .default({ partial: 0.15, full: 0.8 }),
+    minTokensPerSecond: z.number().nonnegative(),
+    startTimeoutSeconds: z.int().positive(),
+    lmstudio: z
+      .strictObject({
+        modelKey: name,
+        publisher: name,
+        quantization: name,
+        contextLength: z.int().min(512).default(8192),
+        ttlSeconds: z.int().positive().default(600),
+      })
+      .optional(),
+  })
+  .refine(
+    (r) =>
+      r.fullGpuFreeVramMb === undefined ||
+      r.fullGpuFreeVramMb >= r.minFreeVramMb,
+    "fullGpuFreeVramMb below minFreeVramMb",
+  )
+  .refine((r) => !r.manage || r.lmstudio, "manage needs lmstudio");
 const schema = z.strictObject({
-  serverUrl: z
-    .url({ protocol: /^https$/ })
-    .refine((value) => new URL(value).origin === value.replace(/\/$/, "")),
+  serverUrl: z.string().refine(isAllowedServerUrl),
   workerId: claimRequestSchema.shape.workerId,
   kinds: claimRequestSchema.shape.kinds,
   tokenFile: name,
@@ -28,17 +73,9 @@ const schema = z.strictObject({
       thinkingLowBody: body,
     }),
   }),
-  runtime: z.strictObject({
-    manage: z.boolean(),
-    command: name,
-    args: z.array(z.string()),
-    healthUrl: local,
-    minFreeVramMb: z.int().nonnegative(),
-    minTokensPerSecond: z.number().nonnegative(),
-    startTimeoutSeconds: z.int().positive(),
-  }),
+  runtime,
 });
-export function loadConfig(path: string): WorkerConfig {
+export function loadConfig(path: string): ReaderConfig {
   const config = schema.parse(
     JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, "")),
   );
@@ -48,7 +85,8 @@ export function loadConfig(path: string): WorkerConfig {
     dataDir: resolve(dirname(path), config.dataDir),
   };
 }
-export function readToken(config: WorkerConfig) {
+/** The token is never logged nor put in an error message. */
+export function readToken(config: Pick<WorkerConfig, "tokenFile">) {
   const token = readFileSync(config.tokenFile, "utf8").trim();
   if (!/^\S{43,}$/.test(token)) throw new Error("Invalid reader token");
   return token;

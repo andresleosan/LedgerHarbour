@@ -10,13 +10,11 @@
   ],
   "roles": {
     "reader": {
-      "baseUrl": "http://127.0.0.1:8080/v1",
+      "baseUrl": "http://127.0.0.1:1234/v1",
       "model": "reader",
       "images": true,
       "extraBody": {
-        "chat_template_kwargs": {
-          "enable_thinking": false
-        }
+        "reasoning_effort": "none"
       },
       "thinkingLowBody": {
         "reasoning_effort": "low"
@@ -24,12 +22,25 @@
     }
   },
   "runtime": {
-    "manage": false,
-    "command": "llama-server",
+    "manage": true,
+    "command": "lms",
     "args": [],
-    "healthUrl": "http://127.0.0.1:8080/health",
-    "minFreeVramMb": 0,
+    "healthUrl": "http://127.0.0.1:1234/v1/models",
+    "minFreeVramMb": 9000,
+    "fullGpuFreeVramMb": 21500,
+    "allowCpu": false,
+    "gpuOffload": {
+      "partial": 0.15,
+      "full": 0.8
+    },
     "minTokensPerSecond": 0,
-    "startTimeoutSeconds": 120
+    "startTimeoutSeconds": 240,
+    "lmstudio": {
+      "modelKey": "qwen4-35b-a3b-uncensored",
+      "publisher": "AtomicChat",
+      "quantization": "IQ3_S",
+      "contextLength": 8192,
+      "ttlSeconds": 600
+    }
   }
 }
