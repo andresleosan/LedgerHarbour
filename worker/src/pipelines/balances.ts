@@ -5,6 +5,7 @@ import {
   dateInEvidence,
   pageEvidence,
   parseAmount,
+  type DecimalMark,
 } from "./evidence.ts";
 
 export type StatementPart = Omit<StatementReadingOutput, "warnings">;
@@ -60,8 +61,8 @@ function takeKnownLayout(part: StatementPart, rows: string[]) {
   return true;
 }
 
-function amountOrNull(value: string) {
-  return value.trim() ? parseAmount(value) : null;
+function amountOrNull(value: string, mark: DecimalMark = ".") {
+  return value.trim() ? parseAmount(value, mark) : null;
 }
 
 /**
@@ -73,13 +74,14 @@ function amountOrNull(value: string) {
 export function balanceBreaks(
   page: StatementPart["pages"][number],
   lineBalances = true,
+  mark: DecimalMark = ".",
 ): (number | null)[] {
-  const amounts = page.lines.map((l) => amountOrNull(l.amount));
+  const amounts = page.lines.map((l) => amountOrNull(l.amount, mark));
   const balances = page.lines.map((l) =>
-    lineBalances ? amountOrNull(l.balance) : null,
+    lineBalances ? amountOrNull(l.balance, mark) : null,
   );
-  const opening = amountOrNull(page.openingBalance);
-  const closing = amountOrNull(page.closingBalance);
+  const opening = amountOrNull(page.openingBalance, mark);
+  const closing = amountOrNull(page.closingBalance, mark);
   const breaks: (number | null)[] = [];
   let running = opening;
   amounts.forEach((amount, i) => {
@@ -112,11 +114,13 @@ export function balanceBreaks(
 export function checkStatementPage(
   part: StatementPart,
   text: string | null,
-  options: { lineBalances?: boolean } = {},
+  options: { lineBalances?: boolean; mark?: DecimalMark } = {},
 ): PageCheck {
   const page = part.pages[0];
   const fromText = text !== null && takeKnownLayout(part, text.split("\n"));
-  const evidence = text !== null && !fromText ? pageEvidence(text) : null;
+  // Rows taken from a recognised layout are always written in pounds and pence.
+  const mark = fromText ? "." : (options.mark ?? ".");
+  const evidence = text !== null && !fromText ? pageEvidence(text, mark) : null;
   const issues: PageIssue[] = [];
   const flag = (line: number | null, code: PageIssue["code"]) => {
     if (!issues.some((i) => i.line === line && i.code === code))
@@ -124,7 +128,7 @@ export function checkStatementPage(
   };
   const money = (value: string, required = false) =>
     value.trim()
-      ? parseAmount(value) !== null &&
+      ? parseAmount(value, mark) !== null &&
         (!evidence || amountInEvidence(evidence, value))
       : !required;
   for (const value of [
@@ -143,7 +147,7 @@ export function checkStatementPage(
       flag(i, "not_in_document");
   });
   // Rows taken from the text always carry their balances, so those always count.
-  for (const line of balanceBreaks(page, fromText || (options.lineBalances ?? true)))
+  for (const line of balanceBreaks(page, fromText || (options.lineBalances ?? true), mark))
     flag(line, "balance_mismatch");
   return { issues, fromText };
 }

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { z } from "zod";
 import { claimRequestSchema } from "./contract.ts";
+import { egressConfigSchema, parseEgressConfig } from "./egress/config.ts";
 import type { ReaderConfig, WorkerConfig } from "./types.ts";
 const name = z.string().trim().min(1);
 const body = z.record(z.string(), z.unknown());
@@ -74,15 +75,26 @@ const schema = z.strictObject({
     }),
   }),
   runtime,
+  /** What may leave this PC. Absent means local only. */
+  egress: egressConfigSchema.optional(),
 });
-export function loadConfig(path: string): ReaderConfig {
+/**
+ * Reads and checks the reader's single configuration file. Relative paths
+ * (token, data, exchange and state folders) start at the file's folder.
+ */
+export function loadConfig(
+  path: string,
+  env: NodeJS.ProcessEnv = process.env,
+): ReaderConfig {
   const config = schema.parse(
     JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, "")),
   );
+  const base = dirname(resolve(path));
   return {
     ...config,
-    tokenFile: resolve(dirname(path), config.tokenFile),
-    dataDir: resolve(dirname(path), config.dataDir),
+    tokenFile: resolve(base, config.tokenFile),
+    dataDir: resolve(base, config.dataDir),
+    egress: parseEgressConfig(config.egress, base, env),
   };
 }
 /** The token is never logged nor put in an error message. */

@@ -4,7 +4,12 @@
 // - Amounts compare as absolute integer pence. Currency symbols (£ $ € ¥), a
 //   three-letter code (GBP, NZD…) or NZ$-style prefixes, signs, brackets,
 //   trailing CR/DR/minus and thousands separators (comma, apostrophe, plain,
-//   non-breaking or thin space) are ignored. The decimal mark is always ".".
+//   non-breaking or thin space) are ignored. The decimal mark is "." by
+//   default; a document whose amounts are written the European way
+//   ("1.250,00", "263,88 €") is read with "," (see detectDecimalMark). In one
+//   mode the other mark is only accepted when it cannot be a thousands
+//   separator: "263,88" is read in "." mode, but "1,250" is 1250.00 in "."
+//   mode and 1.25 in "," mode, never the same value.
 //   On the page a number counts as an amount when it has decimals, thousands
 //   separators or a currency marker right before it; bare integers such as
 //   page numbers or quantities do not. A number is taken whole, never as part
@@ -110,8 +115,34 @@ function parseMonthDay(value: string): string | null {
   return null;
 }
 
+export type DecimalMark = "." | ",";
+const GROUPED: Record<DecimalMark, RegExp> = {
+  ".": /^(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?: \d{3})+|\d{1,3}(?:'\d{3})+|\d+)(?:\.\d+)?$/,
+  ",": /^(?:\d{1,3}(?:\.\d{3})+|\d{1,3}(?: \d{3})+|\d{1,3}(?:'\d{3})+|\d+)(?:,\d+)?$/,
+};
+// The other mark, only where it cannot be a thousands separator ("263,88", "12.5").
+const OTHER: Record<DecimalMark, RegExp> = {
+  ".": /^\d+,\d{1,2}$/,
+  ",": /^\d+\.\d{1,2}$/,
+};
+const DECIMALS: Record<DecimalMark, RegExp> = {
+  ".": /(?<![\d.,'])(?:\d{1,3}(?:[, ']\d{3})+|\d+)\.\d{2}(?!\d|[.,]\d)/g,
+  ",": /(?<![\d.,'])(?:\d{1,3}(?:[. ']\d{3})+|\d+),\d{2}(?!\d|[.,]\d)/g,
+};
+
+/**
+ * The decimal mark a document uses: "," when more of its two-decimal amounts
+ * are written "1.250,00" / "263,88" than "1,250.00" / "263.88"; "." otherwise.
+ * Give it the page texts and, for pages without text, the values read from them.
+ */
+export function detectDecimalMark(...texts: (string | null | undefined)[]): DecimalMark {
+  const text = texts.filter((t): t is string => !!t).join("\n").replace(THIN_SPACES, " ");
+  const count = (mark: DecimalMark) => [...text.matchAll(DECIMALS[mark])].length;
+  return count(",") > count(".") ? "," : ".";
+}
+
 /** An amount as signed integer pence, or null when it is not an amount. */
-export function parseAmount(value: string): bigint | null {
+export function parseAmount(value: string, mark: DecimalMark = "."): bigint | null {
   let v = value.replace(THIN_SPACES, " ").trim();
   if (!v) return null;
   let negative = false;
@@ -121,7 +152,7 @@ export function parseAmount(value: string): bigint | null {
   }
   for (;;) {
     const before = v;
-    const suffix = /\s*(CR|DR|-|[A-Z]{3})$/i.exec(v);
+    const suffix = /\s*(CR|DR|-|[A-Z]{3}|[£$€¥])$/i.exec(v);
     if (suffix && /\d/.test(v.slice(0, suffix.index).slice(-1))) {
       if (/^(DR|-)$/i.test(suffix[1])) negative = !negative;
       v = v.slice(0, suffix.index).trim();
@@ -133,19 +164,21 @@ export function parseAmount(value: string): bigint | null {
     }
     if (v === before) break;
   }
-  if (
-    !/^(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?: \d{3})+|\d{1,3}(?:'\d{3})+|\d+)(?:\.\d+)?$/.test(v)
-  )
-    return null;
-  const [whole, fraction = ""] = v.replace(/[, ']/g, "").split(".");
+  let decimal: DecimalMark = mark;
+  if (!GROUPED[mark].test(v)) {
+    if (!OTHER[mark].test(v)) return null;
+    decimal = mark === "." ? "," : ".";
+  }
+  const thousands = decimal === "." ? /[, ']/g : /[. ']/g;
+  const [whole, fraction = ""] = v.replace(thousands, "").split(decimal);
   if (/[^0]/.test(fraction.slice(2))) return null;
   const pence = BigInt(whole) * 100n + BigInt(fraction.slice(0, 2).padEnd(2, "0"));
   return negative ? -pence : pence;
 }
 
 /** An amount as a plain signed decimal with two places ("-1250.00"), or null. */
-export function canonicalAmount(value: string): string | null {
-  const pence = parseAmount(value);
+export function canonicalAmount(value: string, mark: DecimalMark = "."): string | null {
+  const pence = parseAmount(value, mark);
   if (pence === null) return null;
   const abs = pence < 0n ? -pence : pence;
   const text = String(abs).padStart(3, "0");
@@ -171,27 +204,35 @@ export interface PageEvidence {
   monthDays: Set<string>;
   /** Normalised words of each printed row. */
   rows: string[][];
+  /** How the amounts on the page, and the values checked against it, are written. */
+  mark: DecimalMark;
 }
 
-export function pageEvidence(text: string): PageEvidence {
+const PAGE_NUMBER: Record<DecimalMark, RegExp> = {
+  ".": /(?<![\d.,'])(\d{1,3}(?:,\d{3})+|\d{1,3}(?:'\d{3})+|\d+)(?:\.(\d{1,2}))?(?!\d|[.,']\d)/g,
+  ",": /(?<![\d.,'])(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:'\d{3})+|\d+)(?:,(\d{1,2}))?(?!\d|[.,']\d)/g,
+};
+const SPACED: Record<DecimalMark, RegExp> = {
+  ".": /(?<![\d.,'])\d{1,3}(?: \d{3})+\.\d{2}(?!\d|[.,']\d)/g,
+  ",": /(?<![\d.,'])\d{1,3}(?: \d{3})+,\d{2}(?!\d|[.,']\d)/g,
+};
+
+/** `mark` defaults to what the page itself uses; pass the document's when known. */
+export function pageEvidence(text: string, mark: DecimalMark = detectDecimalMark(text)): PageEvidence {
   const clean = text.replace(THIN_SPACES, " ");
   const amounts = new Set<bigint>();
-  const number =
-    /(?<![\d.,'])(\d{1,3}(?:,\d{3})+|\d{1,3}(?:'\d{3})+|\d+)(?:\.(\d{1,2}))?(?!\d|[.,']\d)/g;
-  for (const m of clean.matchAll(number)) {
-    const separated = /[,']/.test(m[1]);
+  for (const m of clean.matchAll(PAGE_NUMBER[mark])) {
+    const separated = (mark === "." ? /[,']/ : /[.']/).test(m[1]);
     const currency = CURRENCY_BEFORE.test(
       clean.slice(Math.max(0, m.index - 5), m.index),
     );
     if (m[2] === undefined && !separated && !currency) continue;
-    const pence = parseAmount(m[0]);
+    const pence = parseAmount(m[0], mark);
     if (pence !== null) amounts.add(pence < 0n ? -pence : pence);
   }
   // "1 250.00": also keep the joined value; the separate pieces stay too.
-  for (const m of clean.matchAll(
-    /(?<![\d.,'])\d{1,3}(?: \d{3})+\.\d{2}(?!\d|[.,']\d)/g,
-  )) {
-    const pence = parseAmount(m[0]);
+  for (const m of clean.matchAll(SPACED[mark])) {
+    const pence = parseAmount(m[0], mark);
     if (pence !== null) amounts.add(pence);
   }
   const dates = new Set<string>();
@@ -211,7 +252,7 @@ export function pageEvidence(text: string): PageEvidence {
     const bare = words.map((w) => /^[A-Z]{1,4}\.(.+)$/.exec(w)?.[1] ?? w);
     if (bare.some((w, i) => w !== words[i])) rows.push(bare);
   }
-  return { amounts, dates, monthDays, rows };
+  return { amounts, dates, monthDays, rows, mark };
 }
 
 /** Joins the evidence of several pages. */
@@ -221,6 +262,7 @@ export function mergeEvidence(pages: PageEvidence[]): PageEvidence {
     dates: new Set(pages.flatMap((p) => [...p.dates])),
     monthDays: new Set(pages.flatMap((p) => [...p.monthDays])),
     rows: pages.flatMap((p) => p.rows),
+    mark: pages[0]?.mark ?? ".",
   };
 }
 
@@ -240,7 +282,7 @@ export function identifierInEvidence(ev: PageEvidence, value: string) {
 }
 
 export function amountInEvidence(ev: PageEvidence, value: string) {
-  const pence = parseAmount(value);
+  const pence = parseAmount(value, ev.mark);
   if (pence === null) return identifierInEvidence(ev, value);
   return ev.amounts.has(pence < 0n ? -pence : pence);
 }
@@ -267,13 +309,13 @@ function blank(value: unknown) {
 }
 
 /** Whether two readings of one field agree once normalised. */
-export function sameValue(kind: ValueKind, a: unknown, b: unknown) {
+export function sameValue(kind: ValueKind, a: unknown, b: unknown, mark: DecimalMark = ".") {
   if (blank(a) || blank(b)) return blank(a) && blank(b);
   const x = String(a);
   const y = String(b);
   if (kind === "amount") {
-    const p = parseAmount(x);
-    const q = parseAmount(y);
+    const p = parseAmount(x, mark);
+    const q = parseAmount(y, mark);
     if (p !== null && q !== null) return p === q;
   }
   if (kind === "date") {

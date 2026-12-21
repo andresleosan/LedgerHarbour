@@ -54,3 +54,30 @@ it("only the sign of the amount leaves", () => {
   expect(directionOf(-1)).toBe("out");
   expect(directionOf(2500)).toBe("in");
 });
+
+it("masks a person's name after TO, FROM, A, DE or PAGO A, but keeps a merchant", () => {
+  const people: [string, RegExp[]][] = [
+    ["CARD PAYMENT TO JOHN SMITH", [/JOHN/, /SMITH/]],
+    ["Payment from Olwen Tremayne thanks", [/Olwen/, /Tremayne/]],
+    ["PAGO A MARIA LOPEZ GARCIA 30,00", [/MARIA/, /LOPEZ/, /GARCIA/]],
+    ["RECIBO DE Ottoline Varga Pérez", [/Ottoline/, /Varga/, /Pérez/]],
+    ["FASTER PAYMENT TO J SMITH ON 12/03", [/SMITH/]],
+    // A name that only looks like a shop is still masked: in doubt, mask.
+    ["TO ALBERIC NOUWEN FLOWERS monthly", [/ALBERIC/, /NOUWEN/]],
+  ];
+  for (const [text, forbidden] of people) {
+    const masked = maskDescription(text);
+    expect(masked, text).not.toBeNull();
+    expect(masked, text).toContain("[PROVEEDOR]");
+    for (const pattern of forbidden) expect(masked, text).not.toMatch(pattern);
+  }
+  expect(maskDescription("CARD PAYMENT TO TESCO STORES 3456")).toBe("CARD PAYMENT TO TESCO STORES [REF]");
+  expect(maskDescription("PAGO A MERCADONA SA")).toBe("PAGO A MERCADONA SA");
+  expect(maskDescription("DD TO GULLHAVEN GARAGE LTD")).toBe("DD TO GULLHAVEN GARAGE LTD");
+  expect(maskDescription("TO JOHN SMITH LTD invoice")).toBe("TO JOHN SMITH LTD invoice");
+  expect(maskDescription("COMPRA DE Material Oficina Talleres S.L.")).toBe(
+    "COMPRA DE Material Oficina Talleres S.L.",
+  );
+  // A single word after the marker is not taken for a name.
+  expect(maskDescription("PAYMENT TO AMAZON")).toBe("PAYMENT TO AMAZON");
+});

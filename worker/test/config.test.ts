@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { expect, it } from "vitest";
 import { isAllowedServerUrl, loadConfig } from "../src/config.ts";
 import { createLogger } from "../src/log.ts";
@@ -16,6 +16,7 @@ function withFile(value: unknown, check: (path: string) => void) {
   }
 }
 const example = loadConfig("config.example.json");
+const raw = JSON.parse(readFileSync("config.example.json", "utf8"));
 
 it("loads the example config with its LM Studio runtime", () => {
   expect(example.runtime).toMatchObject({
@@ -33,7 +34,7 @@ it("allows plain http to the app only on this machine", () => {
   expect(isAllowedServerUrl("http://reader.example.ts.net")).toBe(false);
   expect(isAllowedServerUrl("http://localhost.example.org")).toBe(false);
   expect(isAllowedServerUrl("https://reader.example.ts.net/x")).toBe(false);
-  withFile({ ...example, serverUrl: "http://127.0.0.1:3000" }, (path) =>
+  withFile({ ...raw, serverUrl: "http://127.0.0.1:3000" }, (path) =>
     expect(loadConfig(path).serverUrl).toBe("http://127.0.0.1:3000"),
   );
 });
@@ -41,7 +42,7 @@ it("defaults to no CPU fallback", () => {
   const runtime: Record<string, unknown> = { ...example.runtime };
   delete runtime.allowCpu;
   delete runtime.gpuOffload;
-  withFile({ ...example, runtime }, (path) => {
+  withFile({ ...raw, runtime }, (path) => {
     expect(loadConfig(path).runtime.allowCpu).toBe(false);
     expect(loadConfig(path).runtime.gpuOffload).toEqual({ partial: 0.15, full: 0.8 });
   });
@@ -53,7 +54,7 @@ it("refuses inconsistent runtime settings", () => {
     { ...example.runtime, allowCpu: "yes" },
     { ...example.runtime, gpuOffload: { partial: 0, full: 2 } },
   ])
-    withFile({ ...example, runtime }, (path) => expect(() => loadConfig(path)).toThrow());
+    withFile({ ...raw, runtime }, (path) => expect(() => loadConfig(path)).toThrow());
 });
 it("logs a runtime reason without content", () => {
   const lines: string[] = [];
@@ -68,4 +69,24 @@ it("logs a runtime reason without content", () => {
     failure: "vram",
     freeVramMb: 4000,
   });
+});
+
+it("one file carries the egress settings, local by default", () => {
+  expect(example.egress).toMatchObject({ mode: "local", approval: "each", privateNames: [] });
+  const { egress: _drop, ...noEgress } = raw;
+  void _drop;
+  withFile(noEgress, (path) => expect(loadConfig(path).egress.mode).toBe("local"));
+  withFile({ ...raw, egress: { mode: "hybrid", exchangeDir: "Intercambio", stateDir: "Salida" } }, (path) => {
+    const config = loadConfig(path);
+    expect(config.egress.mode).toBe("hybrid");
+    expect(config.egress.exchangeDir).toBe(join(dirname(path), "Intercambio"));
+    expect(config.egress.stateDir).toBe(join(dirname(path), "Salida"));
+  });
+  for (const egress of [
+    { mode: "hybrid", exchangeDir: "x", stateDir: "x" },
+    { mode: "hybrid", exchangeDir: "x", stateDir: join("x", "y") },
+    { mode: "cloud" },
+    { mode: "local", other: true },
+  ])
+    withFile({ ...raw, egress }, (path) => expect(() => loadConfig(path)).toThrow());
 });

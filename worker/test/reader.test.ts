@@ -560,3 +560,71 @@ it("caps warnings at the contract limits in a fixed order", () => {
   expect(capStatementWarnings([...statement].reverse())).toEqual(capped);
   expect(capped[0]).toEqual({ page: 1, line: null, code: "not_in_document" });
 });
+
+it("twenty lines that stop short of the subtotal are flagged as too many lines", async () => {
+  const lines = Array.from({ length: 20 }, (_, i) => ({
+    description: "Item " + i,
+    quantity: 1,
+    net: "10.00",
+    gst: null,
+  }));
+  const reply = {
+    ...invoiceReply,
+    fields: { ...invoiceReply.fields, subtotal: "260.00", taxAmount: null, total: "260.00" },
+    lines,
+  };
+  const agree = {
+    readInvoice: async () => ({}),
+    readStatementPage: async () => ({}),
+  };
+  const cut = (await readDocument("invoice_read", jpeg, scripted([reply]).llm, {
+    secondReader: agree,
+  })) as { output: contract.InvoiceReading };
+  expect(cut.output.lines).toHaveLength(20);
+  expect(cut.output.warnings).toContainEqual({ field: "lines", code: "too_many_lines" });
+  // Exactly twenty lines that add up are a complete invoice.
+  const whole = structuredClone(reply);
+  whole.fields.subtotal = whole.fields.total = "200.00";
+  const full = (await readDocument("invoice_read", jpeg, scripted([whole]).llm, {
+    secondReader: agree,
+  })) as { output: contract.InvoiceReading };
+  expect(full.output.warnings).toEqual([]);
+});
+
+it("a euro invoice written with decimal commas is checked against its page", async () => {
+  const page = [
+    "TALLERES INVENTADOS SL   Factura: F-2026-77",
+    "Fecha: 12/03/2026",
+    "Revisión anual   1   1.250,00 €   262,50 €",
+    "Base imponible   1.250,00 €",
+    "IVA 21%   262,50 €",
+    "Total   1.512,50 €",
+  ];
+  const reply = {
+    fields: {
+      supplier: "TALLERES INVENTADOS SL",
+      invoiceNumber: "F-2026-77",
+      invoiceDate: "12/03/2026",
+      dueDate: null,
+      subtotal: "1.250,00",
+      taxAmount: "262,50",
+      total: "1.512,50 €",
+      currencyReference: "EUR",
+    },
+    supplierGstNumber: null,
+    lines: [{ description: "Revisión anual", quantity: 1, net: "1.250,00", gst: "262,50" }],
+    textLayer: false,
+  };
+  const ok = (await readDocument("invoice_read", await textPdf([page]), scripted([reply]).llm)) as {
+    output: contract.InvoiceReading;
+  };
+  expect(ok.output.warnings).toEqual([]);
+  // "1,250" in a comma document is 1.25 euros: not on the page and not adding up.
+  const wrong = structuredClone(reply);
+  wrong.lines[0].net = "1,250";
+  const bad = (await readDocument("invoice_read", await textPdf([page]), scripted([wrong]).llm)) as {
+    output: contract.InvoiceReading;
+  };
+  expect(bad.output.warnings).toContainEqual({ field: "lines[0].net", code: "not_in_document" });
+  expect(bad.output.warnings).toContainEqual({ field: "lines", code: "sum_mismatch" });
+});

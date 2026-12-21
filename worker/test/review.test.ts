@@ -4,7 +4,6 @@ import {
   classifyLocally,
   conceptOf,
   DEFAULT_DRAFT_OPTIONS,
-  prepareReview,
   tableMatch,
 } from "../src/pipelines/review.ts";
 import type { LlmClient, LlmRequest } from "../src/types.ts";
@@ -65,10 +64,20 @@ const file = {
 };
 it("local reading preserves raw fields and never initiates a review", async () => {
   const { llm, calls } = model({ ...invoice, textLayer: true });
-  // Los avisos dependen del segundo lector (read.ts); aquí solo importa que los campos lleguen intactos.
-  const result = await readDocument("invoice_read", file, llm);
-  expect(result).toMatchObject({ kind: "invoice_read", output: invoice });
-  expect(calls.length).toBeGreaterThanOrEqual(1);
+  // A second reader that agrees on every value it checks: the reading comes back exactly
+  // as copied, with no warnings, and the model is called once.
+  const agrees = {
+    readInvoice: async () => ({
+      invoiceDate: invoice.fields.invoiceDate,
+      subtotal: invoice.fields.subtotal,
+      total: invoice.fields.total,
+      lines: invoice.lines.map((line) => ({ net: line.net, gst: line.gst })),
+    }),
+    readStatementPage: async () => ({}),
+  };
+  const result = await readDocument("invoice_read", file, llm, { secondReader: agrees });
+  expect(result).toEqual({ kind: "invoice_read", output: { ...invoice, textLayer: false, warnings: [] } });
+  expect(calls).toHaveLength(1);
   expect(calls[0].images).toEqual([file.bytes]);
 });
 it("drafts classify by the local table first and send the model only the closed option ids", async () => {
@@ -109,11 +118,10 @@ it("drafts use the options they are given and reject answers outside them", asyn
   }
 });
 it("the old ChatGPT concept package is gone", async () => {
-  const { llm, calls } = model();
-  await expect(
-    prepareReview({ kind: "invoice_read", output: { ...invoice, warnings: [] } }, llm),
-  ).rejects.toThrow();
-  expect(calls).toHaveLength(0);
+  const review = await import("../src/pipelines/review.ts");
+  expect("prepareReview" in review).toBe(false);
+  const main = await import("../src/main.ts");
+  expect(main.HELP).not.toMatch(/chatgpt/i);
 });
 it("the concept table is unambiguous or silent", () => {
   expect(conceptOf("Train ticket")).toBe("transport");

@@ -1,0 +1,199 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import {
+  formatStatus,
+  modelChecks,
+  pauseCommand,
+  statusCommand,
+  tokenCommand,
+  waitForEngine,
+  type Io,
+} from "../src/commands.ts";
+import { loadConfig, readToken } from "../src/config.ts";
+import { HELP, main } from "../src/main.ts";
+import { RuntimeError } from "../src/model/runtime.ts";
+import { acquireLock, isPausedSync, writeStatus, type ReaderStatus } from "../src/state.ts";
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "lh-cmd-"));
+});
+afterEach(() => rm(root, { recursive: true, force: true }));
+
+function capture() {
+  const out: string[] = [];
+  const err: string[] = [];
+  const io: Io = { out: (t) => out.push(t), err: (t) => err.push(t) };
+  return { io, out, err };
+}
+
+it("token writes a 43-character secret and prints only its sha-256", async () => {
+  const file = join(root, "reader.token");
+  const { io, out, err } = capture();
+  expect(await tokenCommand(file, false, io, { randomBytes: (n) => Buffer.alloc(n, 7), restrict: async () => true })).toBe(0);
+  const token = (await readFile(file, "utf8")).trim();
+  expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  expect(out).toEqual([createHash("sha256").update(token).digest("hex")]);
+  expect([...out, ...err].join("\n")).not.toContain(token);
+  expect(readToken({ tokenFile: file })).toBe(token);
+  if (process.platform !== "win32") expect((await stat(file)).mode & 0o077).toBe(0);
+});
+
+it("token refuses to replace an existing file unless asked to rotate", async () => {
+  const file = join(root, "reader.token");
+  await writeFile(file, "x".repeat(43));
+  const { io, out } = capture();
+  const deps = { randomBytes: (n: number) => Buffer.alloc(n, 9), restrict: async () => true };
+  expect(await tokenCommand(file, false, io, deps)).toBe(1);
+  expect(await readFile(file, "utf8")).toBe("x".repeat(43));
+  expect(out).toEqual([]);
+  expect(await tokenCommand(file, true, io, deps)).toBe(0);
+  expect((await readFile(file, "utf8")).trim()).toBe(Buffer.alloc(32, 9).toString("base64url"));
+  expect(out).toHaveLength(1);
+});
+
+it("pause and resume create and remove the flag", async () => {
+  const { io } = capture();
+  await pauseCommand({ dataDir: root }, true, io);
+  expect(isPausedSync(root)).toBe(true);
+  await pauseCommand({ dataDir: root }, false, io);
+  expect(isPausedSync(root)).toBe(false);
+});
+
+const status: ReaderStatus = {
+  schema: "lh-reader-status/1",
+  pid: 4242,
+  startedAt: "2026-12-21T10:00:00.000Z",
+  updatedAt: "2026-12-21T10:05:00.000Z",
+  stoppedAt: null,
+  paused: false,
+  engine: { state: "stopped", reason: "vram", device: null },
+  app: { lastContactAt: "2026-12-21T10:04:58.000Z", ok: true, failure: null },
+  jobs: [{ kind: "statement_read", page: 3, pages: 12 }],
+  privacy: { mode: "hybrid", approval: "each" },
+  external: { awaitingApproval: 2, sent: 1 },
+};
+
+it("status explains a busy card, the page in progress and the privacy mode", async () => {
+  const text = formatStatus(status, true, Date.parse("2026-12-21T10:05:01.000Z"));
+  expect(text).toContain("En marcha: sí (proceso 4242");
+  expect(text).toContain("memoria libre suficiente");
+  expect(text).toContain("extracto, página 3 de 12");
+  expect(text).toContain("híbrido");
+  expect(text).toContain("2 por aprobar, 1 enviadas");
+  await writeStatus(root, status);
+  const { io, out } = capture();
+  expect(await statusCommand({ dataDir: root }, io, { alive: () => true, now: Date.now })).toBe(0);
+  expect(out[0]).toContain("página 3 de 12");
+  // Its process is gone: not running, exit 1.
+  expect(await statusCommand({ dataDir: root }, io, { alive: () => false, now: Date.now })).toBe(1);
+});
+
+it("status exits 1 when the reader never ran", async () => {
+  const { io, out } = capture();
+  expect(await statusCommand({ dataDir: root }, io)).toBe(1);
+  expect(out[0]).toContain("En marcha: no");
+});
+
+it("the lock lets one reader in and takes over a stale one", async () => {
+  const release = await acquireLock(root, 100, () => true);
+  await expect(acquireLock(root, 200, () => true)).rejects.toMatchObject({ name: "AlreadyRunningError", pid: 100 });
+  // The process that held it is gone.
+  const second = await acquireLock(root, 200, () => false);
+  await release(); // not its lock any more: left alone
+  expect(existsSync(join(root, "lector.lock"))).toBe(true);
+  await second();
+  expect(existsSync(join(root, "lector.lock"))).toBe(false);
+});
+
+it("a busy card means waiting with the reason, never the CPU", async () => {
+  let tries = 0;
+  const { io, err } = capture();
+  const sleeps: number[] = [];
+  await waitForEngine(
+    {
+      async ensureReady() {
+        if (++tries < 3) throw new RuntimeError("vram");
+      },
+    },
+    io,
+    { sleep: async (ms) => void sleeps.push(ms), waitMs: 5 },
+  );
+  expect(tries).toBe(3);
+  expect(sleeps).toEqual([5, 5]);
+  expect(err.filter((l) => l.includes("memoria libre"))).toHaveLength(1);
+  // Anything else is not a wait: it fails at once.
+  await expect(
+    waitForEngine({ ensureReady: async () => Promise.reject(new RuntimeError("load")) }, io, { sleep: async () => undefined }),
+  ).rejects.toMatchObject({ reason: "load" });
+});
+
+it("diagnose loads only the configured model, checks it on an invented invoice and unloads it", async () => {
+  const config = loadConfig("config.example.json");
+  const events: string[] = [];
+  const checks = modelChecks(
+    config,
+    () => ({
+      identifier: "lh-test",
+      ensureReady: async () => void events.push("load"),
+      stop: async () => void events.push("unload"),
+    }),
+    (role) => ({
+      supportsImages: role.images,
+      async completeJson(request) {
+        events.push("ask " + role.model);
+        return request.parse.parse({
+          fields: { supplier: "x", invoiceNumber: null, invoiceDate: null, dueDate: null, subtotal: "48.00", taxAmount: null, total: "48.00", currencyReference: "GBP" },
+          supplierGstNumber: null,
+          lines: [{ description: "Test widget", quantity: 2, net: "48.00", gst: null }],
+          textLayer: false,
+        });
+      },
+    }),
+  );
+  await expect(checks.checkLoad("numind/NuExtract3")).rejects.toMatchObject({ reason: "not_configured" });
+  await checks.checkLoad("AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF");
+  await checks.checkInference("AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF");
+  await checks.release();
+  expect(events).toEqual(["load", "ask lh-test", "unload"]);
+}, 30000);
+
+it("--help lists every command in Spanish; unknown arguments exit 2", async () => {
+  const { io, out } = capture();
+  expect(await main(["--help"], io)).toBe(0);
+  for (const command of ["run", "status", "pause", "resume", "token", "diagnose", "fixtures", "bench", "pending", "approve", "reject", "egress-log", "simulate-responder", "read", "show-draft", "inspect", "check-config"])
+    expect(out[0]).toContain(command);
+  expect(out[0]).toBe(HELP);
+  const bad = capture();
+  expect(await main(["read", "invoice", "config.example.json", "x.pdf", "out", "--chatgpt"], bad.io)).toBe(2);
+  expect(await main(["nope"], bad.io)).toBe(2);
+});
+
+it("check-config accepts the example and reports local privacy", async () => {
+  const { io, out, err } = capture();
+  expect(await main(["check-config", "config.example.json"], io)).toBe(0);
+  expect(out).toEqual(["Configuración válida"]);
+  expect(err.join("\n")).toContain("solo local");
+});
+
+it("pending, approve and reject refuse politely in local mode", async () => {
+  const { io, err } = capture();
+  expect(await main(["pending", "config.example.json"], io)).toBe(0);
+  expect(await main(["approve", "config.example.json", "6f1c2a4e-8d0b-4c3e-9a51-2b7d9e0f4a11"], io)).toBe(1);
+  expect(err.join("\n")).toContain("modo local");
+});
+
+it("bench --simulado writes its JSON report where --salida says", async () => {
+  const { io, out } = capture();
+  const report = join(root, "informe.json");
+  const code = await main(["bench", "config.example.json", join(root, "fx"), "--simulado", "--salida", report], io);
+  expect(out.join("\n")).toContain("[simulado]");
+  const json = JSON.parse(await readFile(report, "utf8"));
+  expect(json).toMatchObject({ schema: "lh-bench/1", provenance: "simulated" });
+  // The exit code is the verdict (the simulated external answer is wrong on purpose every 9th row).
+  expect(code).toBe(json.verdict === "pass" ? 0 : 1);
+}, 120000);

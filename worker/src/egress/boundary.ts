@@ -45,6 +45,8 @@ export interface EgressBoundary {
   collect(): Promise<{ accepted: number; rejected: AnswerRejection[]; expired: number }>;
   /** Vista previa: paquetes exactos que esperan aprobación. */
   listPending(): Promise<QueryPacket[]>;
+  /** Cuántas consultas esperan aprobación y cuántas salieron sin respuesta aún. Sin contenido. */
+  counts(): Promise<{ awaitingApproval: number; sent: number }>;
   approve(id: string): Promise<void>;
   reject(id: string): Promise<void>;
   listEgress(): ReturnType<ReturnType<typeof createEgressLedger>["list"]>;
@@ -339,6 +341,16 @@ export function createEgressBoundary(
         if (parsed.success) out.push(parsed.data);
       }
       return out;
+    },
+    async counts() {
+      if (!configAllows()) return { awaitingApproval: 0, sent: 0 };
+      const live = (await records()).filter(
+        (record) => Date.parse(record.expiresAt) > now().getTime(),
+      );
+      return {
+        awaitingApproval: live.filter((r) => r.state === "awaiting_approval").length,
+        sent: live.filter((r) => r.state === "sent").length,
+      };
     },
     async approve(id) {
       if (!configAllows()) throw new Error("Egress disabled by local configuration");

@@ -25,6 +25,8 @@ import {
   sameValue,
   identifierInEvidence,
   dateInEvidence,
+  detectDecimalMark,
+  type DecimalMark,
   type ValueKind,
 } from "./evidence.ts";
 import {
@@ -50,6 +52,12 @@ export interface ReadOptions {
   signal?: AbortSignal;
   /** Page text per invoice call; defaults to BLOCK_CHARS. */
   blockChars?: number;
+  /**
+   * Called before each statement page and each invoice block, with its number
+   * (from 1) and how many there are. The job loop reports progress here and
+   * lets waiting interactive jobs run.
+   */
+  onStep?(step: number, steps: number): Promise<void> | void;
 }
 
 /** Contract caps. Warnings beyond them are dropped in a fixed order. */
@@ -270,8 +278,9 @@ export function capInvoiceWarnings(warnings: InvoiceWarning[]) {
 export function invoiceSumWarnings(
   fields: Pick<InvoiceReading["fields"], "subtotal" | "taxAmount" | "total">,
   lines: { net: string | null }[],
+  mark: DecimalMark = ".",
 ): InvoiceWarning[] {
-  const amount = (v: string | null) => (v && v.trim() ? parseAmount(v) : null);
+  const amount = (v: string | null) => (v && v.trim() ? parseAmount(v, mark) : null);
   const subtotal = amount(fields.subtotal);
   const tax = amount(fields.taxAmount);
   const total = amount(fields.total);
@@ -279,7 +288,7 @@ export function invoiceSumWarnings(
   if (subtotal !== null && tax !== null && total !== null && subtotal + tax !== total)
     for (const field of TOTAL_FIELDS) out.push({ field, code: "sum_mismatch" });
   const nets = lines.filter((l) => l.net !== null && l.net.trim());
-  const values = nets.map((l) => parseAmount(l.net!));
+  const values = nets.map((l) => parseAmount(l.net!, mark));
   const target =
     subtotal !== null
       ? (["subtotal", subtotal] as const)
@@ -299,11 +308,48 @@ export function invoiceSumWarnings(
   return out;
 }
 
+/**
+ * A model may stop copying lines at the contract's limit even though the
+ * transcript allows more. Exactly MAX_INVOICE_LINES lines whose nets add up
+ * to less than the subtotal (or the total, without tax) mean lines are missing.
+ */
+export function linesCutAtLimit(
+  fields: Pick<InvoiceReading["fields"], "subtotal" | "taxAmount" | "total">,
+  lines: { net: string | null }[],
+  mark: DecimalMark = ".",
+) {
+  if (lines.length !== MAX_INVOICE_LINES) return false;
+  const amount = (v: string | null) => (v && v.trim() ? parseAmount(v, mark) : null);
+  const target =
+    amount(fields.subtotal) ??
+    (!fields.taxAmount?.trim() ? amount(fields.total) : null);
+  if (target === null) return false;
+  let sum = 0n;
+  for (const line of lines) {
+    if (!line.net?.trim()) continue;
+    const net = amount(line.net);
+    if (net === null) return false;
+    sum += net;
+  }
+  const abs = (v: bigint) => (v < 0n ? -v : v);
+  return abs(sum) < abs(target);
+}
+
+function amountValues(part: InvoiceTranscript) {
+  return [
+    part.fields.subtotal,
+    part.fields.taxAmount,
+    part.fields.total,
+    ...part.lines.flatMap((l) => [l.net, l.gst]),
+  ].join("\n");
+}
+
 function compareInvoice(
   reading: InvoiceTranscript,
   check: InvoiceCheck,
   fields: FieldKey[],
   lines: { local: number; global: number }[],
+  mark: DecimalMark,
 ): InvoiceWarning[] {
   const out: InvoiceWarning[] = [];
   const disagree = (field: string) =>
@@ -312,7 +358,7 @@ function compareInvoice(
     if (!(key in check)) continue;
     const mine =
       key === "supplierGstNumber" ? reading.supplierGstNumber : reading.fields[key];
-    if (!sameValue(FIELD_KIND[key], mine, check[key])) disagree(key);
+    if (!sameValue(FIELD_KIND[key], mine, check[key], mark)) disagree(key);
   }
   if (check.lines) {
     if (check.lines.length !== reading.lines.length) disagree("lines");
@@ -320,7 +366,7 @@ function compareInvoice(
       const other = check.lines[local];
       if (!other) continue;
       for (const key of Object.keys(LINE_KIND) as (keyof typeof LINE_KIND)[])
-        if (key in other && !sameValue(LINE_KIND[key], reading.lines[local][key], other[key]))
+        if (key in other && !sameValue(LINE_KIND[key], reading.lines[local][key], other[key], mark))
           disagree(lineField(global, key));
     }
   }
@@ -335,7 +381,8 @@ async function readInvoice(
 ): Promise<InvoiceReading> {
   const blocks = invoiceBlocks(pages, options.blockChars);
   const parts: InvoiceTranscript[] = [];
-  for (const [i, block] of blocks.entries())
+  for (const [i, block] of blocks.entries()) {
+    await options.onStep?.(i + 1, blocks.length);
     parts.push(
       await extract(
         llm,
@@ -352,6 +399,12 @@ async function readInvoice(
         options,
       ),
     );
+  }
+  // Amounts are compared the way this document writes them ("1,250.00" or "1.250,00").
+  const mark = detectDecimalMark(
+    ...pages.map((p) => p.text),
+    ...parts.map(amountValues),
+  );
   // Header from the first part that prints it, totals from the last one.
   const fields = { ...parts[0].fields };
   const source = {} as Record<FieldKey, number>;
@@ -381,7 +434,7 @@ async function readInvoice(
       .map((l, global) => ({ ...l, global }))
       .filter((l) => l.block === b && l.global < MAX_INVOICE_LINES);
     if (block.text !== null) {
-      const evidence = pageEvidence(block.text);
+      const evidence = pageEvidence(block.text, mark);
       for (const key of mine.filter((k) => EVIDENCE_FIELDS.includes(k))) {
         const value = key === "supplierGstNumber" ? supplierGstNumber : fields[key];
         if (value && !inEvidence(evidence, FIELD_KIND[key], value))
@@ -410,11 +463,15 @@ async function readInvoice(
         check,
         mine,
         myLines.map(({ local, global }) => ({ local, global })),
+        mark,
       ),
     );
   }
-  warnings.push(...invoiceSumWarnings(fields, lines.map((l) => l.line)));
-  if (lines.length > MAX_INVOICE_LINES)
+  const read = lines.map((l) => l.line);
+  warnings.push(...invoiceSumWarnings(fields, read, mark));
+  // More lines than the contract keeps, or a list that stopped at the limit
+  // short of the subtotal: either way the owner must know lines are missing.
+  if (read.length > MAX_INVOICE_LINES || linesCutAtLimit(fields, read, mark))
     warnings.push({ field: "lines", code: "too_many_lines" });
 
   return invoiceReadingSchema.parse({
@@ -451,10 +508,11 @@ export function capStatementWarnings(warnings: StatementWarning[]) {
 function compareStatementPage(
   page: StatementPart["pages"][number],
   check: StatementPageCheck,
+  mark: DecimalMark,
 ): (number | null)[] {
   const out: (number | null)[] = [];
   for (const key of ["openingBalance", "closingBalance"] as const)
-    if (key in check && !sameValue("amount", page[key], check[key]))
+    if (key in check && !sameValue("amount", page[key], check[key], mark))
       out.push(null);
   if (!check.lines) return out;
   if (check.lines.length !== page.lines.length) out.push(null);
@@ -468,7 +526,7 @@ function compareStatementPage(
       balance: "amount",
     } as const;
     for (const key of Object.keys(kinds) as (keyof typeof kinds)[])
-      if (key in other && !sameValue(kinds[key], line[key], other[key])) {
+      if (key in other && !sameValue(kinds[key], line[key], other[key], mark)) {
         out.push(i);
         return;
       }
@@ -498,7 +556,12 @@ async function readStatement(
   const add = (page: number, line: number | null, code: StatementWarning["code"]) =>
     warnings.push({ page, line, code });
   let previousClosing: string | null = null;
+  // The document's decimal mark: from its text, or from the first image page read.
+  let mark: DecimalMark | null = pages.some((p) => p.text !== null)
+    ? detectDecimalMark(...pages.map((p) => p.text))
+    : null;
   for (const page of pages) {
+    await options.onStep?.(page.page, pages.length);
     const block =
       page.text === null
         ? { text: null, image: page }
@@ -517,16 +580,19 @@ async function readStatement(
       return part;
     };
     let part = await read(false);
-    let checked = checkStatementPage(part, page.text);
+    mark ??= detectDecimalMark(
+      [part.openingBalance, part.closingBalance, ...part.pages[0].lines.flatMap((l) => [l.amount, l.balance])].join("\n"),
+    );
+    let checked = checkStatementPage(part, page.text, { mark });
     if (checked.issues.length && !checked.fromText) {
       part = await read(true);
-      checked = checkStatementPage(part, page.text);
+      checked = checkStatementPage(part, page.text, { mark });
     }
     for (const issue of checked.issues) add(page.page, issue.line, issue.code);
     const current = { ...part.pages[0], page: page.page };
 
     if (page.text !== null) {
-      const evidence = pageEvidence(page.text);
+      const evidence = pageEvidence(page.text, mark);
       if (part.accountNumber.trim() && !identifierInEvidence(evidence, part.accountNumber))
         add(page.page, null, "not_in_document");
       for (const date of [part.periodStart, part.periodEnd])
@@ -540,7 +606,7 @@ async function readStatement(
       );
       if (!check) add(page.page, null, "readers_disagree");
       else
-        for (const line of compareStatementPage(current, check))
+        for (const line of compareStatementPage(current, check, mark))
           add(page.page, line, "readers_disagree");
     }
 
@@ -548,7 +614,7 @@ async function readStatement(
     if (
       previousClosing !== null &&
       current.openingBalance.trim() &&
-      parseAmount(current.openingBalance) !== parseAmount(previousClosing)
+      parseAmount(current.openingBalance, mark) !== parseAmount(previousClosing, mark)
     )
       add(page.page, null, "balance_mismatch");
     if (current.closingBalance.trim()) previousClosing = current.closingBalance;

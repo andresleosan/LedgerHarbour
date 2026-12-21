@@ -42,5 +42,15 @@
       "contextLength": 8192,
       "ttlSeconds": 600
     }
+  },
+  "egress": {
+    "mode": "local",
+    "approval": "each",
+    "exchangeDir": "Intercambio",
+    "stateDir": "Salida",
+    "privateNames": [],
+    "queryTtlHours": 24,
+    "cacheTtlDays": 90,
+    "draftTtlDays": 30
   }
 }

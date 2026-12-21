@@ -1,3 +1,4 @@
+import type { EgressConfig } from "./egress/config.ts";
 import type {
   WorkerJobKind,
   LineProposalInput,
@@ -138,4 +139,6 @@ export interface ManagedRuntimeConfig extends RuntimeConfig {
 }
 export interface ReaderConfig extends WorkerConfig {
   runtime: ManagedRuntimeConfig;
+  /** What may leave this PC; local only unless the file says "hybrid". */
+  egress: EgressConfig;
 }

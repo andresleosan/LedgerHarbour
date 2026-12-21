@@ -229,21 +229,3 @@ export async function classifyLocally<O extends Option = DefaultOption>(
   }
   return { ...doc, proposals };
 }
-
-/**
- * @deprecated El intercambio manual de conceptos con ChatGPT se retiró: lo que sale
- * del PC pasa por src/egress/boundary.ts. Se conserva la firma para que cli.ts compile
- * hasta que el integrador retire `--chatgpt`; siempre rechaza.
- */
-export async function prepareReview(
-  doc: Reading,
-  llm: LlmClient,
-): Promise<{
-  prompt: string;
-  refs: string[];
-  finish(value: unknown): Awaited<ReturnType<typeof classifyLocally>>;
-}> {
-  void doc;
-  void llm;
-  throw new Error("The ChatGPT concept review was replaced by the egress boundary");
-}

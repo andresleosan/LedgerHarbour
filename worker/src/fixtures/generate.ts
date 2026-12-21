@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import PDFDocument from "pdfkit";
 import type { InvoiceReading, StatementReadingOutput } from "../contract.ts";
 import { degradeToJpeg, renderFirstPage } from "./images.ts";
 
@@ -135,6 +134,9 @@ async function makePdf(
   size: [number, number],
   pages: ((doc: PDFKit.PDFDocument) => void)[],
 ) {
+  // pdfkit is a development dependency: loaded only when documents are generated,
+  // so the other commands run without it.
+  const { default: PDFDocument } = await import("pdfkit");
   const doc = new PDFDocument({
     size,
     margin: 24,

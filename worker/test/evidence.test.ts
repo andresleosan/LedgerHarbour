@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   amountInEvidence,
   canonicalAmount,
+  detectDecimalMark,
   dateInEvidence,
   identifierInEvidence,
   normaliseIdentifier,
@@ -213,5 +214,57 @@ describe("statement pages", () => {
         { line: null, code: "balance_mismatch" },
       ],
     });
+  });
+});
+
+describe("decimal commas", () => {
+  it.each([
+    ["263,88 €", ",", 26388n],
+    ["1.250,00", ",", 125000n],
+    ["€ 1.250,00", ",", 125000n],
+    ["1 250,00 EUR", ",", 125000n],
+    ["-12,40", ",", -1240n],
+    ["1.250", ",", 125000n],
+    ["1,250", ",", 125n],
+    ["1,250", ".", 125000n],
+    ["1.250", ".", 125n],
+    // The other mark only where it cannot be a thousands separator.
+    ["263,88", ".", 26388n],
+    ["263.88", ",", 26388n],
+  ] as const)("%s with %s is %d pence", (value, mark, pence) => {
+    expect(parseAmount(value, mark)).toBe(pence);
+  });
+  it("1,250 and 1.250 are never the same amount", () => {
+    for (const mark of [".", ","] as const)
+      expect(sameValue("amount", "1,250", "1.250", mark)).toBe(false);
+    expect(sameValue("amount", "1.250,00", "1250,00", ",")).toBe(true);
+    expect(sameValue("amount", "1,250.00", "1250.00", ".")).toBe(true);
+  });
+  it.each(["1.250,00,5", "12,345,67", "1.25.0,00"])("%s is not an amount with a comma", (value) =>
+    expect(parseAmount(value, ",")).toBeNull(),
+  );
+  it("the document decides the mark", () => {
+    expect(detectDecimalMark("Base 1.250,00 €\nIVA 262,50 €\nTotal 1.512,50 €")).toBe(",");
+    expect(detectDecimalMark("Subtotal £1,250.00\nVAT 250.00\nPage 1 of 2")).toBe(".");
+    expect(detectDecimalMark("Invoice 12/12/2025 page 3")).toBe(".");
+    expect(detectDecimalMark(null, "263,88")).toBe(",");
+  });
+  it("finds comma amounts whole on a comma page, never as part of a longer number", () => {
+    const ev = pageEvidence("Total 1.512,50 €\nIVA 262,50\nRef 11,00 y 1,005\nPágina 2");
+    expect(ev.mark).toBe(",");
+    expect(amountInEvidence(ev, "1.512,50")).toBe(true);
+    expect(amountInEvidence(ev, "1512,50 €")).toBe(true);
+    expect(amountInEvidence(ev, "262,50")).toBe(true);
+    expect(amountInEvidence(ev, "11,00")).toBe(true);
+    expect(amountInEvidence(ev, "1,00")).toBe(false);
+    expect(amountInEvidence(ev, "2,00")).toBe(false);
+    expect(amountInEvidence(ev, "512,50")).toBe(false);
+  });
+  it("an English page keeps its rules", () => {
+    const ev = pageEvidence("Total £1,250.00\nShipping 11.00");
+    expect(ev.mark).toBe(".");
+    expect(amountInEvidence(ev, "1250.00")).toBe(true);
+    expect(amountInEvidence(ev, "1.00")).toBe(false);
+    expect(amountInEvidence(ev, "1.250,00")).toBe(false);
   });
 });

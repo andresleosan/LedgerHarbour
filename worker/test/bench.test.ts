@@ -74,11 +74,12 @@ it("a perfect simulated reading passes, every figure is marked simulated", async
   // The real cascade answers some lines from the concept table and the rest with the model.
   expect(report.proposals!.bySource.table.lines + report.proposals!.bySource.local.lines).toBe(lines);
   expect(report.proposals!.bySource.table.lines).toBeGreaterThan(0);
-  // The long invoice loses its lines beyond the contract limit; without a warning they count as omitted.
+  // The long invoice loses its lines beyond the contract limit. The model stopped at 20 lines short of the
+  // subtotal, so the reader says so with too_many_lines and the missing lines count as warned, not omitted.
   const long = report.documents.find((d) => d.id === "invoice-long")!;
   expect(long.missingLines).toBe(6);
-  expect(long.expectedWarningsRaised).toBe(0);
-  expect(report.byField["invoice-long/pdf"]["line.net"].omitted).toBe(6);
+  expect(long.expectedWarningsRaised).toBe(1);
+  expect(report.byField["invoice-long/pdf"]["line.net"]).toMatchObject({ omitted: 0, warned: 6 });
   expect(report.verdicts.find((v) => v.metric === "reading.silentErrorRate")).toMatchObject({ verdict: "pass", provenance: "simulated" });
   const text = formatBenchReport(report);
   expect(text).toContain("[simulado]");

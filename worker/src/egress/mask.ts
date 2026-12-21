@@ -56,6 +56,45 @@ const HONORIFIC =
 const TRANSFER =
   /\b(tfr|fpo|fpi|bgc|so|faster payments?(?: to| from)?|transfer(?:encia)?(?: to| from| a| de)?|bizum(?: a| de)?)\s+((?:(?!\[)[\p{L}'.&-]+\s?){1,3})/giu;
 
+// Tras «TO/FROM/A/DE/PAGO A» suele ir quien cobra o paga. Dos o más palabras con
+// mayúscula inicial o en mayúsculas se tratan como nombre de persona y se enmascaran,
+// salvo que una de ellas sea un sufijo de comercio (LTD, SL, STORES, GARAGE…): el
+// comercio es la pista para clasificar. Ante la duda se enmascara.
+const PAYEE_MARKERS = new Set(["to", "from", "a", "de"]);
+const PAYEE_WORD = /^(?:\p{Lu}[\p{Ll}'’-]+|\p{Lu}[\p{Lu}'’&-]+|\p{Lu}\.?)$/u;
+const MERCHANT_SUFFIXES = new Set(
+  [
+    "ltd", "limited", "plc", "llp", "llc", "inc", "co", "corp", "company", "sl", "slu", "sa", "sau",
+    "sc", "cb", "sll", "gmbh", "ag", "bv", "nv", "srl", "spa", "sarl", "stores", "store", "shop",
+    "shops", "garage", "motors", "supermarket", "supermarkets", "supermercado", "supermercados",
+    "market", "mktplace", "marketplace", "pharmacy", "farmacia", "chemist", "chemists", "hotel",
+    "hotels", "restaurant", "restaurante", "cafe", "café", "bar", "pub", "services", "servicios",
+    "supplies", "suministros", "trading", "group", "grupo", "holdings", "industries", "bakery",
+    "panaderia", "panadería", "petrol", "station", "gasolinera", "airways", "airlines", "rail",
+    "railways", "taxis", "taxi", "insurance", "seguros", "bank", "banco", "council", "electricity",
+    "water", "telecom", "energy", "energia", "energía", "online", "com", "uk", "es", "stationery",
+    "papeleria", "papelería", "solicitors", "abogados", "accountants", "asesores", "gestoria",
+    "gestoría", "printing", "imprenta", "parking", "cinema",
+  ],
+);
+
+function maskPayeeNames(text: string) {
+  const words = text.split(/\s+/).filter(Boolean);
+  for (let i = 0; i < words.length; i++) {
+    if (!PAYEE_MARKERS.has(words[i].toLowerCase())) continue;
+    let end = i + 1;
+    while (end < words.length && end - i <= 4 && PAYEE_WORD.test(words[end])) end++;
+    const name = words.slice(i + 1, end);
+    if (name.length < 2) continue;
+    const merchant = [...name, words[end] ?? ""].some((word) =>
+      MERCHANT_SUFFIXES.has(word.toLowerCase().replace(/[.,]/g, "")),
+    );
+    if (merchant) continue;
+    words.splice(i + 1, name.length, "[PROVEEDOR]");
+  }
+  return words.join(" ");
+}
+
 function strip(text: string) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 }
@@ -99,6 +138,7 @@ export function maskDescription(text: string, options: MaskOptions = {}) {
   }
   out = out.replace(HONORIFIC, "[PROVEEDOR] ");
   out = out.replace(TRANSFER, (_, marker: string) => `${marker} [PROVEEDOR] `);
+  out = maskPayeeNames(out);
   for (const [pattern, token] of RULES) out = out.replace(pattern, token);
   // Ningún dígito sale: cualquier token que aún tenga uno pasa a [REF].
   out = out
