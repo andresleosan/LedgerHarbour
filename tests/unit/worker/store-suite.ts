@@ -90,6 +90,38 @@ export function storeSuite(name: string, create: () => WorkerJobStore | Promise<
       expect(await store.findActive("statement_read", job.subjectId)).toBeNull();
     });
 
+    it("refuses an update when another hand holds the job (a different workerId)", async () => {
+      const store = await create();
+      const job = await store.insert(makeJob());
+      const claimed = (await store.claimNext(["statement_read"], "reader-1", at(1_000), 120_000))!;
+      const settling = { ...claimed, workerId: "app:settle:one" };
+      expect(await store.update(settling, claimed)).toMatchObject({ workerId: "app:settle:one" });
+      // Same status, attempts and updatedAt, but the job is no longer the reader's: a second end loses.
+      expect(await store.update({ ...claimed, workerId: "app:settle:two" }, claimed)).toBeNull();
+      expect((await store.find(job.id))?.workerId).toBe("app:settle:one");
+    });
+
+    it("keeps the readers' last signal, never moving it back", async () => {
+      const store = await create();
+      await store.markSeen("reader-x", at(1_000));
+      await store.markSeen("reader-y", at(3_000));
+      await store.markSeen("reader-x", at(2_000));
+      const last = await store.lastSeen();
+      expect(last && last.getTime() >= at(3_000).getTime()).toBe(true);
+    });
+
+    it("keeps a proposal's answer on its ended job until it is dropped", async () => {
+      const store = await create();
+      const job = await store.insert(makeJob({ kind: "line_proposal", payload: { note: "invented" } }));
+      const ended = await store.update({ ...job, status: "done", payload: null, result: { optionId: "o-1" }, updatedAt: at(10).toISOString() }, job);
+      expect(ended?.result).toEqual({ optionId: "o-1" });
+      expect((await store.find(job.id))?.result).toEqual({ optionId: "o-1" });
+      await store.dropResults(at(10));
+      expect((await store.find(job.id))?.result).toEqual({ optionId: "o-1" });
+      await store.dropResults(at(11));
+      expect((await store.find(job.id))?.result ?? null).toBeNull();
+    });
+
     it("counts the jobs taken before a queued one, and nothing else", async () => {
       const store = await create();
       await store.insert(makeJob({ kind: "statement_read" }));

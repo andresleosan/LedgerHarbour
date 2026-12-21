@@ -11,6 +11,7 @@ import { createMemoryStatementReadingRepository } from "../../../src/modules/ban
 import { createDocumentRepository, type Document } from "../../../src/modules/documents/document-service";
 import type { StorageAdapter } from "../../../src/modules/documents/storage-adapter";
 import type { PersistenceContext } from "../../../src/modules/persistence/repository-factory";
+import { WORKER_MAX_RESULT_BYTES } from "../../../src/modules/worker/contract";
 import { imageMagickCommand } from "../../../src/modules/worker/input";
 import { createMemoryWorkerJobStore, createWorkerQueue, type WorkerQueue } from "../../../src/modules/worker/queue";
 import type { BusinessId, UserId } from "../../../src/modules/tenancy/types";
@@ -233,10 +234,10 @@ describe("worker routes", () => {
     expect((await queue.activeFor("statement_read", job.subjectId))?.status).toBe("claimed");
   });
 
-  it("a result over 2 MB is refused", async () => {
+  it("a result larger than the contract's cap plus its envelope is refused", async () => {
     const job = await queueStatement();
     await claimAs("pc-test");
-    const big = JSON.stringify({ ok: true, output: { padding: "x".repeat(2 * 1024 * 1024) } });
+    const big = JSON.stringify({ ok: true, output: { padding: "x".repeat(WORKER_MAX_RESULT_BYTES + 64 * 1024) } });
     const answer = await result(job.id, "pc-test", big);
     expect(answer.status).toBe(413);
     expect((await queue.activeFor("statement_read", job.subjectId))?.status).toBe("claimed");

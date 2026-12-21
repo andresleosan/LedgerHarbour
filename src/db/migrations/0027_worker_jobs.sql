@@ -1,7 +1,9 @@
 BEGIN;
 
 -- LH-082: the queue of the local reader (a PC with a graphics card that reads statements and invoices and proposes
--- where a line goes). A job holds identifiers, times, pages and fixed codes; never the document's content.
+-- where a line goes). A job holds identifiers, times, pages and fixed codes. `payload` holds the input of a line proposal
+-- (the line's date, description and amount, the owner's note and the options to choose from) while the job is active,
+-- and is emptied when it ends; invoices and statements never put their document here.
 CREATE TABLE worker_jobs (
   id text PRIMARY KEY,
   business_id text NOT NULL REFERENCES businesses(id),

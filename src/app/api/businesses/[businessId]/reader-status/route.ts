@@ -20,7 +20,7 @@ export async function GET(_request: Request, context: RouteContext) {
   try {
     await authorizeBank(businessId, identity, bankDependencies(), "read_finance");
     const enabled = workerConfigured();
-    const online = enabled && getPersistenceContext().workerQueue.online();
+    const online = enabled && (await getPersistenceContext().workerQueue.online());
     return NextResponse.json({ enabled, online }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     return bankErrorResponse(error);

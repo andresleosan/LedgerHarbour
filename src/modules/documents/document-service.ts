@@ -97,6 +97,8 @@ export interface DocumentRepository {
   findById(documentId: string): Promise<Document | null>;
   getStatus(documentId: string): Promise<Document["status"] | null>;
   setStatus(documentId: string, status: Document["status"]): Promise<Document | null>;
+  /** LH-082: moves the document from `from` to `to` in one step; null (and nothing changed) when it is not in `from`. */
+  setStatusIf(documentId: string, from: Document["status"], to: Document["status"]): Promise<Document | null>;
   listByBusinessId(businessId: BusinessId): Promise<Document[]>;
 }
 
@@ -162,6 +164,14 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
     const document = this.documents.get(documentId);
     if (!document) return null;
     const updated = { ...document, status };
+    this.documents.set(documentId, updated);
+    return { ...updated };
+  }
+
+  async setStatusIf(documentId: string, from: Document["status"], to: Document["status"]): Promise<Document | null> {
+    const document = this.documents.get(documentId);
+    if (document?.status !== from) return null;
+    const updated = { ...document, status: to };
     this.documents.set(documentId, updated);
     return { ...updated };
   }

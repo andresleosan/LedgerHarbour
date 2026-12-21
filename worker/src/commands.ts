@@ -233,9 +233,34 @@ export interface PipelineOptions {
   onJob?(kind: WorkerJobKind): JobHandle;
 }
 
+/** The closed text added when the masked external answer and the local model disagree. */
+const DISAGREE = {
+  es: (external: string) => `La consulta externa enmascarada proponía «${external}»; se mantiene la propuesta local.`,
+  en: (external: string) => `The masked external query suggested "${external}"; the local proposal stands.`,
+};
+
+/**
+ * One line proposal through the boundary scoped to its request. An external answer from the cache never replaces the
+ * local model: the local proposal runs too, and when they differ the local one is returned (the more prudent: it saw
+ * the whole description) with the external one named in a closed sentence. When they agree, the answer says external.
+ */
+export function proposeWithEgress(egress: EgressBoundary, log?: Logger): Pipelines["line_proposal"] {
+  const local = createProposalPipeline({ logger: log });
+  return async (input, deps) => {
+    const scoped = egress.forRequest(input);
+    const answer = await createProposalPipeline({ egress: scoped, logger: log })(input, deps);
+    if (answer.source !== "external") return answer;
+    const own = await local(input, deps);
+    if (own.optionId === answer.optionId) return answer;
+    const label = input.options.find((option) => option.id === answer.optionId)?.label.slice(0, 80) ?? "?";
+    const reason = `${own.reason} ${DISAGREE[input.locale](label)}`;
+    return { ...own, reason: reason.length <= 300 ? reason : DISAGREE[input.locale](label).slice(0, 300) };
+  };
+}
+
 /** The real pipelines: one egress boundary, the local readers and the proposal cascade. */
 export function createPipelines({ egress, log, read = readDocument, onJob }: PipelineOptions): Pipelines {
-  const propose = createProposalPipeline({ egress, logger: log });
+  const propose = proposeWithEgress(egress, log);
   const none: JobHandle = { step() {}, done() {} };
   const track = async <T>(kind: WorkerJobKind, work: (job: JobHandle) => Promise<T>) => {
     const job = onJob?.(kind) ?? none;
@@ -249,7 +274,7 @@ export function createPipelines({ egress, log, read = readDocument, onJob }: Pip
     line_proposal: (input, deps) =>
       track("line_proposal", async () => {
         // Answers that arrived since the last look are picked up before deciding.
-        if (egress.allows(input.privacy))
+        if (egress.enabled() && input.privacy === "hybrid")
           await egress.collect().catch(() => log.warn("egress_unavailable", { kind: "line_proposal" }));
         return propose(input, deps);
       }),
@@ -365,6 +390,12 @@ export async function runReader(d: RunDeps): Promise<number> {
   };
   const timers: NodeJS.Timeout[] = [];
   try {
+    // Back in local mode: what had been sent is withdrawn from outbox/ (and logged in the egress ledger).
+    const retired = await egress.retireIfLocal().catch(() => {
+      log.warn("egress_withdraw_failed");
+      return 0;
+    });
+    if (retired) io.err(`Modo local: se retiraron ${retired} consultas externas que seguían en la carpeta de intercambio.`);
     if (d.draftsDir)
       await purgeExpiredDrafts(d.draftsDir, { ttlMs: config.egress.draftTtlMs }).catch(() =>
         log.warn("draft_purge_failed"),
@@ -521,6 +552,10 @@ export async function egressLogCommand(egress: EgressBoundary, io: Io) {
   for (const entry of entries) {
     if ("damaged" in entry) {
       io.out(`--- Línea ${entry.line} del registro DAÑADA o modificada`);
+      continue;
+    }
+    if (entry.reason === "withdrawn_local") {
+      io.out(`--- ${entry.at} · consulta ${entry.id} · retirada de ${entry.transport} al volver a modo local`);
       continue;
     }
     io.out(`--- ${entry.at} · consulta ${entry.id} · ${entry.transport} · aprobación ${entry.approval === "each" ? "manual" : "automática"} · sha256 ${entry.sha256}`);

@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import * as fsp from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, win32 } from "node:path";
 import { z } from "zod";
 
 // Borradores cifrados con DPAPI del usuario actual de Windows: solo esa cuenta, en
@@ -27,10 +27,19 @@ export class DpapiUnavailableError extends Error {
 
 type Runner = (script: string, input: string) => Promise<string>;
 
+/**
+ * PowerShell de Windows por su ruta absoluta (%SystemRoot%), nunca por PATH: un
+ * powershell.exe en otra carpeta del PATH vería el borrador en claro.
+ */
+export function powershellPath(env: NodeJS.ProcessEnv = process.env) {
+  const root = env.SystemRoot ?? env.SYSTEMROOT ?? "C:\\Windows";
+  return win32.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+}
+
 function powershell(script: string, input: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(
-      "powershell.exe",
+      powershellPath(),
       ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
       { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] },
     );

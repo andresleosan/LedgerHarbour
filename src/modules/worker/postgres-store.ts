@@ -1,7 +1,7 @@
-import { and, asc, count, eq, gt, inArray, isNotNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, max, ne, or, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
-import { workerJobs } from "../../db/schema";
+import { workerJobs, workerReaders } from "../../db/schema";
 import { databaseForOperation } from "../../db/transaction-scope";
 import { WORKER_JOB_KINDS, type WorkerJobKind } from "./contract";
 import { WorkerJobConflictError, type WorkerJob, type WorkerJobStatus, type WorkerJobStore } from "./queue";
@@ -26,6 +26,7 @@ function fromRow(row: Row): WorkerJob {
     leaseUntil: iso(row.leaseUntil),
     progressPage: row.progressPage,
     progressPages: row.progressPages,
+    result: row.result ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     expiresAt: row.expiresAt.toISOString(),
@@ -42,6 +43,7 @@ function columns(job: WorkerJob) {
     leaseUntil: date(job.leaseUntil),
     progressPage: job.progressPage,
     progressPages: job.progressPages,
+    result: job.result ?? null,
     updatedAt: new Date(job.updatedAt),
     expiresAt: new Date(job.expiresAt),
   };
@@ -54,7 +56,11 @@ function isUniqueViolation(error: unknown): boolean {
   return false;
 }
 
-/** The queue in PostgreSQL (migration 0027): the same contract as the memory store, safe with several app processes. */
+/**
+ * The queue in PostgreSQL (migrations 0027 and 0028): the same contract as the memory store. Several app processes may
+ * share it: a claim takes a row under lock, every change is a conditional write, the reader's last signal is in
+ * `worker_readers` and a proposal's answer waits in `result` for the request that waits for it, whichever process that is.
+ */
 export function createPostgresWorkerJobStore(database: Database): WorkerJobStore {
   const db = () => databaseForOperation(database);
   const priority = sql`array_position(ARRAY[${sql.join(WORKER_JOB_KINDS.map((kind) => sql`${kind}`), sql`, `)}]::text[], ${workerJobs.kind})`;
@@ -95,6 +101,7 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
         eq(workerJobs.status, expected.status),
         eq(workerJobs.attempts, expected.attempts),
         eq(workerJobs.updatedAt, new Date(expected.updatedAt)),
+        expected.workerId === null ? isNull(workerJobs.workerId) : eq(workerJobs.workerId, expected.workerId),
       )).returning();
       return row ? fromRow(row) : null;
     },
@@ -132,6 +139,19 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
         ),
       ));
       return Number(row?.value ?? 0);
+    },
+    async markSeen(workerId, at) {
+      await db().insert(workerReaders).values({ workerId, lastSeenAt: at }).onConflictDoUpdate({
+        target: workerReaders.workerId,
+        set: { lastSeenAt: sql`GREATEST(${workerReaders.lastSeenAt}, excluded.last_seen_at)` },
+      });
+    },
+    async lastSeen() {
+      const [row] = await db().select({ value: max(workerReaders.lastSeenAt) }).from(workerReaders);
+      return row?.value ? new Date(row.value) : null;
+    },
+    async dropResults(before) {
+      await db().update(workerJobs).set({ result: null }).where(and(isNotNull(workerJobs.result), lt(workerJobs.updatedAt, before)));
     },
   };
 }

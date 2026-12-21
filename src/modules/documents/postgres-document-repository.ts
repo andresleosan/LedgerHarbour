@@ -176,6 +176,17 @@ function createRepository(database: Database): DocumentRepository {
       }
     },
 
+    async setStatusIf(documentId, from, to) {
+      const db = databaseForOperation(database);
+      try {
+        const [row] = await db.update(documents).set({ status: to, updatedAt: new Date() })
+          .where(and(eq(documents.id, documentId), eq(documents.status, from))).returning();
+        return row ? mapDocument(row) : null;
+      } catch (error) {
+        return preserveOrMap(error);
+      }
+    },
+
     async listByBusinessId(businessId) {
       const db = databaseForOperation(database);
       try {

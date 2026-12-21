@@ -107,7 +107,10 @@ type PersistenceInput = {
 const runtimeContexts = new Map<string, PersistenceContext>();
 let runtimeContextKey: string | null = null;
 
-/** LH-082: the jobs live in memory or in PostgreSQL; waits and the reader's last signal are per process either way. */
+/**
+ * LH-082: the jobs live in memory or in PostgreSQL. With PostgreSQL several app processes share the queue: the reader's
+ * last signal and a proposal's answer are in the database too, and this process's memory only answers sooner.
+ */
 function workerQueueOver(store: WorkerJobStore): WorkerQueue {
   return createWorkerQueue(store, {
     onEnd: settleWorkerJob,

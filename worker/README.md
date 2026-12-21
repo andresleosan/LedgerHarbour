@@ -39,7 +39,7 @@ Copia `config.example.json` (o usa `scripts\windows\instalar.ps1`, que lo copia 
 - Listo = `/health` correcto + 1 token por la API con la clave (+ medición de velocidad si `minTokensPerSecond > 0`; por debajo, espera 5 min con el motivo «slow»).
 - Su salida se lee línea a línea solo para reconocer códigos (puerto ocupado, sin memoria, fallo de carga); no se guarda ni se registra ninguna línea.
 - Sin huérfanos: el proceso es hijo del lector y se mata si el lector sale; si el lector muere de golpe, el siguiente arranque lo encuentra por su archivo en `%LOCALAPPDATA%\LedgerHarbour\Motor\` y lo mata solo si el lector que lo lanzó ya no existe y el proceso tiene la misma ruta de programa **y** la misma hora de creación. Nunca toca otros procesos (tampoco los `llama-server` del propio LM Studio).
-- `runtime.args` añade opciones de velocidad (p. ej. `--load-mode none`); las que cambian dónde escucha, qué expone o escribe, o el modelo y el reparto se rechazan al cargar la configuración.
+- `runtime.args` solo admite opciones de velocidad de una **lista permitida** (hilos, lotes, `-fa`, tipos de caché, `--mlock`, `--no-mmap`, `--load-mode`…), con valores cortos sin rutas ni direcciones; cualquier otra (`--rpc`, `--host`, el modelo, el reparto, registros) se rechaza al cargar la configuración.
 
 `runtime.llamaServer`: `executable`, `libraryDirs`, `model` (primera parte GGUF), `mmproj` (proyector de visión), `contextLength` (16384), `expertLayers` (40), `vramBaseMb` (4700), `vramPerLayerMb` (370), `vramMarginMb` (2500). Las rutas pueden empezar por `~/` (tu carpeta de usuario). Mediciones y por qué de cada valor: [docs/medicion-motor.md](docs/medicion-motor.md).
 
@@ -48,9 +48,9 @@ Copia `config.example.json` (o usa `scripts\windows\instalar.ps1`, que lo copia 
 ## Privacidad: modo local y modo híbrido
 
 - **Local** (`egress.mode: "local"`, por defecto): nada sale del PC. Lectura, validación y clasificación se hacen con la tabla local de conceptos y el modelo local. No se crea ningún archivo en la carpeta de intercambio.
-- **Híbrido** (`egress.mode: "hybrid"`): solo para la propuesta de una línea de extracto, solo si la petición de la app también dice `privacy: "hybrid"` (doble llave) y solo cuando la respuesta local es dudosa. Sale una consulta **enmascarada** (sin cifras, sin nombres, sin cuentas, sin fechas) a la carpeta de intercambio `outbox/`; la respuesta se lee de `inbox/`. Con `approval: "each"` (por defecto) cada paquete espera a que lo apruebes con `approve`. Todo lo que sale queda en el registro de salida (`egress-log`). Leer documentos es **siempre** local.
+- **Híbrido** (`egress.mode: "hybrid"`): solo para la propuesta de una línea de extracto, solo si la petición de la app también dice `privacy: "hybrid"` (doble llave) y solo cuando la respuesta local es dudosa. Además, la app debe mandar el ámbito opaco del negocio (`scope`): sin él no sale nada, y la caché de respuestas se separa por negocio. Sale una consulta **enmascarada** a la carpeta de intercambio `outbox/`; la respuesta se lee de `inbox/`. Ninguna cifra sale; de una transferencia solo sale el tipo de operación; de un pago con tarjeta se conserva el comercio. El enmascarado **reduce, no elimina**, el riesgo de que salga un nombre de persona (límites en [docs/intercambio.md](docs/intercambio.md)). Con `approval: "each"` (por defecto) cada paquete espera a que lo apruebes con `approve`; `"auto"` exige al menos un `privateNames`. La respuesta externa nunca sustituye al modelo local: si no coinciden, se devuelve la local mencionando la externa. Todo lo que sale queda en el registro de salida (`egress-log`). Al volver a `local`, `run` retira de `outbox/` lo que seguía allí y lo anota en ese registro. Leer documentos es **siempre** local.
 
-Detalles, formatos, enmascarado y el texto para la tarea programada externa: [docs/intercambio.md](docs/intercambio.md). Rellena `egress.privateNames` con el nombre del negocio, del dueño, familiares, clientes y proveedores sensibles.
+Detalles, formatos, enmascarado y el texto para la tarea programada externa: [docs/intercambio.md](docs/intercambio.md). Rellena `egress.privateNames` con el nombre del negocio, del dueño, familiares, clientes y proveedores sensibles; la app añade por su cuenta el nombre del negocio, de sus miembros (según su correo) y de sus contactos que parecen personas.
 
 ## Órdenes
 
@@ -100,7 +100,7 @@ Para probar el modo híbrido sin ningún servicio externo: pon `egress.mode: "hy
 
 ## Instalar y desinstalar en Windows
 
-`scripts\windows\instalar.ps1` crea, para el usuario actual y sin permisos de administrador, la carpeta de datos, la configuración a partir del ejemplo y, con `-TareaInicio`, una tarea programada que ejecuta `run` al iniciar sesión. Anota lo que crea en `instalacion.json`. `scripts\windows\desinstalar.ps1` quita solo eso; el token, los borradores y el registro de salida se conservan salvo con `-BorrarTodo`. Ninguno toca Defender, el cortafuegos ni otros programas. Los dos aceptan `-WhatIf`:
+`scripts\windows\instalar.ps1` crea, para el usuario actual y sin permisos de administrador, la carpeta de datos, la configuración a partir del ejemplo y, con `-TareaInicio`, una tarea programada que ejecuta `run` al iniciar sesión. Anota lo que crea en `instalacion.json`. `scripts\windows\desinstalar.ps1` quita solo eso; el token, los borradores y el registro de salida se conservan salvo con `-BorrarTodo`, que además lee `config.json` para borrar la carpeta de salida (`egress.stateDir`) y las subcarpetas `outbox\` e `inbox\` de la de intercambio (`egress.exchangeDir`) aunque estén fuera de la carpeta de datos. Ninguno toca Defender, el cortafuegos ni otros programas. Los dos aceptan `-WhatIf`:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\instalar.ps1 -WhatIf
@@ -113,5 +113,5 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\instalar.ps1
 ## Lo que no hace
 
 - No sube documentos a ningún proveedor de IA. El modelo trabaja sin herramientas ni acceso externo y el contenido del documento se trata como dato no fiable.
-- No escribe contenido de documentos (textos, importes, nombres, respuestas del modelo) en registros ni en `estado.json`: solo identificadores, tiempos, páginas y códigos.
+- No escribe contenido de documentos (textos, importes, nombres, respuestas del modelo) en registros ni en `estado.json`: solo identificadores, tiempos, páginas y códigos. Sí guarda, a propósito: los borradores cifrados de `read` y, en modo híbrido y en la carpeta privada `stateDir`, las consultas enmascaradas, la caché de respuestas externas y el registro de salida.
 - No cambia el modo de privacidad por un error o por falta de memoria: un fallo se entrega como fallo.

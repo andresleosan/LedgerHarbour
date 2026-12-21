@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createStatementAi } from "../../../src/modules/ai/statement-ai";
 import { StatementAiConfigurationError, StatementAiUnavailableError, type LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
 import { WorkerStatementAi } from "../../../src/modules/ai/worker-statement-ai";
-import { PROPOSAL_WAIT_MS } from "../../../src/modules/worker/contract";
+import { PROPOSAL_WAIT_MS, lineProposalInputSchema } from "../../../src/modules/worker/contract";
+import { readerScope } from "../../../src/modules/worker/private-names";
 import type { PrivacyMode } from "../../../src/modules/worker/contract";
 import { createMemoryWorkerJobStore, createWorkerQueue } from "../../../src/modules/worker/queue";
 
@@ -74,6 +75,28 @@ describe("WorkerStatementAi", () => {
     expect(businesses).toEqual(["business-1"]);
     await queue.complete(job.id, "pc-1", { ...answer, source: "external", externalPending: true });
     expect(await pending).toMatchObject({ source: "external", externalPending: true });
+  });
+
+  it("in hybrid, sends an opaque scope of the business and its private names; in local, neither", async () => {
+    const queue = createWorkerQueue(createMemoryWorkerJobStore());
+    const ai = new WorkerStatementAi(queue, async () => "hybrid", async () => ["Harbourlight Teas", "Odile Penhallow", "x", "y".repeat(121)]);
+    await queue.claim({ workerId: "pc-1", kinds: ["line_proposal"], waitMs: 0 });
+    const pending = ai.proposeForLine(request(), scope);
+    const job = (await queue.claim({ workerId: "pc-1", kinds: ["line_proposal"], waitMs: 5_000 }))!;
+    expect(job.payload).toMatchObject({ privacy: "hybrid", scope: readerScope("business-1"), privateNames: ["Harbourlight Teas", "Odile Penhallow"] });
+    expect(JSON.stringify(job.payload)).not.toContain("business-1");
+    expect(lineProposalInputSchema.safeParse(job.payload).success).toBe(true);
+    await queue.complete(job.id, "pc-1", answer);
+    await pending;
+
+    const names = vi.fn(async () => ["Odile Penhallow"]);
+    const local = new WorkerStatementAi(queue, async () => "local", names);
+    const second = local.proposeForLine(request(), scope);
+    const localJob = (await queue.claim({ workerId: "pc-1", kinds: ["line_proposal"], waitMs: 5_000 }))!;
+    expect(localJob.payload).toEqual({ ...request(), privacy: "local" });
+    expect(names).not.toHaveBeenCalled();
+    await queue.complete(localJob.id, "pc-1", answer);
+    await second;
   });
 
   it("an option outside the list is refused", async () => {

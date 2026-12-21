@@ -55,7 +55,7 @@ const INVOICE_CODINGS_ROLLBACK_FILE = new URL("./migrations/rollback/0011_invoic
 const INVOICE_PAYMENTS_ROLLBACK_FILE = new URL("./migrations/rollback/0012_invoice_payments_down.sql", import.meta.url);
 
 /**
- * A migration after 0012 described as data: the apply, rollback and check functions of 0013 to 0027 share one
+ * A migration after 0012 described as data: the apply, rollback and check functions of 0013 to 0028 share one
  * implementation. `requiredTableCount` of a check is the number of its tables, added columns and enum values found.
  */
 type MigrationStep = {
@@ -247,6 +247,17 @@ const WORKER_JOBS_STEP: MigrationStep = {
   tables: ["worker_jobs"],
   columns: [],
 };
+/** LH-082: the reader's last signal and a proposal's answer, kept where every app process sees them. */
+const WORKER_READER_SIGNALS_STEP: MigrationStep = {
+  version: "0028_worker_reader_signals",
+  label: "worker reader signals",
+  previousVersion: WORKER_JOBS_STEP.version,
+  previousLabel: "Worker jobs",
+  file: migrationFile("0028_worker_reader_signals"),
+  rollbackFile: migrationRollbackFile("0028_worker_reader_signals"),
+  tables: ["worker_readers"],
+  columns: [["worker_jobs", "result"]],
+};
 
 function stepObjectTotal(step: MigrationStep): number {
   return step.tables.length + step.columns.length + (step.enumValues?.values.length ?? 0);
@@ -313,6 +324,7 @@ export type MigrationSequence<T> = {
   moneyAccountSheetOptional: T;
   statementReadings: T;
   workerJobs: T;
+  workerReaderSignals: T;
 };
 
 export function assertRequiredMigrations(
@@ -343,6 +355,7 @@ export function assertRequiredMigrations(
   moneyAccountSheetOptional?: MigrationCheck,
   statementReadings?: MigrationCheck,
   workerJobs?: MigrationCheck,
+  workerReaderSignals?: MigrationCheck,
 ): void {
   if (
     initial.version !== MIGRATION_VERSION
@@ -408,6 +421,7 @@ export function assertRequiredMigrations(
     [moneyAccountSheetOptional, MONEY_ACCOUNT_SHEET_OPTIONAL_STEP],
     [statementReadings, STATEMENT_READINGS_STEP],
     [workerJobs, WORKER_JOBS_STEP],
+    [workerReaderSignals, WORKER_READER_SIGNALS_STEP],
   ];
   for (const [check, step] of laterChecks) {
     if (check && (!check.applied || check.version !== step.version || check.requiredTableCount !== stepObjectTotal(step))) {
@@ -1502,6 +1516,9 @@ export const checkStatementReadingsMigration = (config: MigrationConfig, clientF
 export const applyWorkerJobsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(WORKER_JOBS_STEP, config, clientFactory);
 export const rollbackWorkerJobsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(WORKER_JOBS_STEP, config, clientFactory);
 export const checkWorkerJobsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(WORKER_JOBS_STEP, config, clientFactory);
+export const applyWorkerReaderSignalsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(WORKER_READER_SIGNALS_STEP, config, clientFactory);
+export const rollbackWorkerReaderSignalsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(WORKER_READER_SIGNALS_STEP, config, clientFactory);
+export const checkWorkerReaderSignalsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(WORKER_READER_SIGNALS_STEP, config, clientFactory);
 
 export async function applyAllMigrations(
   config: MigrationConfig,
@@ -1534,9 +1551,10 @@ export async function applyAllMigrations(
   const moneyAccountSheetOptional = await applyMoneyAccountSheetOptionalMigration(config, clientFactory);
   const statementReadings = await applyStatementReadingsMigration(config, clientFactory);
   const workerJobs = await applyWorkerJobsMigration(config, clientFactory);
+  const workerReaderSignals = await applyWorkerReaderSignalsMigration(config, clientFactory);
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings, workerJobs,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings, workerJobs, workerReaderSignals,
   };
 }
 
@@ -1571,12 +1589,13 @@ export async function checkAllMigrations(
   const moneyAccountSheetOptional = await checkMoneyAccountSheetOptionalMigration(config, clientFactory);
   const statementReadings = await checkStatementReadingsMigration(config, clientFactory);
   const workerJobs = await checkWorkerJobsMigration(config, clientFactory);
+  const workerReaderSignals = await checkWorkerReaderSignalsMigration(config, clientFactory);
   assertRequiredMigrations(
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings, workerJobs,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings, workerJobs, workerReaderSignals,
   );
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings, workerJobs,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings, workerJobs, workerReaderSignals,
   };
 }

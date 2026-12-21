@@ -2,6 +2,8 @@
 
 **Guía de relevo para diseño e implementación · 20 de diciembre de 2026 · LH-082**
 
+> **Nota del 21-dic-2026 (revisión de seguridad).** Esta guía describe el punto de partida. Lo construido después cambia varias afirmaciones de abajo, que se corrigen en su sitio: el motor es un `llama-server` que el lector arranca por su cuenta (el ejecutable se toma de la instalación de LM Studio; LM Studio queda como alternativa), los borradores se guardan **cifrados** con DPAPI, la respuesta externa debe venir **en el mismo orden** que las filas, y el modo híbrido envía la descripción **enmascarada** de una fila (no solo conceptos de una lista cerrada). Lo vigente: [worker/README.md](worker/README.md) y [worker/docs/intercambio.md](worker/docs/intercambio.md).
+
 Abre en el editor la carpeta **LedgerHarbour-avanzar** del escritorio. Aquí están el lector de Windows y sus pruebas. La copia hermana `LedgerHarbour` corresponde a `main`. El punto de partida de esta guía es el commit local `b852fd1` sobre `eefb6c0`, en HEAD separado. Conserva esta copia y sus commits.
 
 **Primer encargo para el agente.** Reproduce el lector con datos sintéticos y construye un diagnóstico de capacidades y un banco de pruebas. Mide Qwen antes de cambiar el recorrido de un documento. El primer hito debe funcionar sin servidor de LedgerHarbour, sin ChatGPT y sin obligar a instalar otro modelo.
@@ -13,11 +15,11 @@ El usuario elige cómo procesar cada documento, revisa las propuestas y confirma
 | Componente | Situación comprobada en esta PC | Trabajo pendiente |
 | --- | --- | --- |
 | Entrada | [Lector.cmd](worker/Lector.cmd) y [CLI](worker/src/cli.ts) para PDF y JPEG. PDF de hasta 10 MiB y 20 páginas. | Diagnóstico, errores claros, cola y panel. |
-| Qwen4 35B A3B | AtomicChat AD-IQ3_S v6 con proyector de visión F16, vía LM Studio local. Se probaron factura PDF/JPEG y extracto PDF sintéticos. El adaptador Repair LoRA está descargado e inactivo. | Medir tiempos, memoria y exactitud. La propuesta Q4_K_M de L5 del diseño inicial quedó desactualizada para esta instalación. |
+| Qwen4 35B A3B | AtomicChat AD-IQ3_S v6 con proyector de visión F16; hoy lo sirve un `llama-server` que arranca el lector (ejecutable tomado de LM Studio), con LM Studio como alternativa. Se probaron factura PDF/JPEG y extracto PDF sintéticos. El adaptador Repair LoRA está descargado e inactivo. | Medir tiempos, memoria y exactitud. La propuesta Q4_K_M de L5 del diseño inicial quedó desactualizada para esta instalación. |
 | PaddleOCR-VL 1.8 y PP-DocLayoutV4 | Archivos descargados. | Validar ejecución local, tablas, escaneos y disposición de página. |
 | NuExtract3 4B | Archivos descargados. | Validar extracción a JSON y comparar campo por campo con Qwen. |
 | Revisión en ChatGPT | Intercambio manual de conceptos y referencias. Se probó con respuesta simulada. | Vista previa y controles de privacidad. No hay integración automática con la suscripción. |
-| Resultados | Borrador JSON local en texto claro, estado `pending_review`. Se comprueban algunos formatos de extracto y saldos. | Protección en disco, validación más amplia y revisión en la app. |
+| Resultados | Borrador local cifrado con DPAPI del usuario (antes JSON en texto claro), estado `pending_review`. Se comprueban algunos formatos de extracto y saldos. | Protección en disco, validación más amplia y revisión en la app. |
 | Integración | [Contrato v1](src/modules/worker/contract.ts) y configuración del lector disponibles. | API, cola persistente en la app, conector, panel, recuperación e instalación. |
 
 **Entorno observado.** Windows, Ryzen 9 5950X, 128 GB de RAM y RTX 4090 de 24 GB compartida con otras aplicaciones. Modelos en `%USERPROFILE%\LedgerHarbour-Models`, con inventario en `manifest.json`. LM Studio escucha localmente en `127.0.0.1:1234` cuando se usa el lanzador. La memoria libre varía durante el día.
@@ -62,18 +64,18 @@ Distinguir el origen del documento del lugar de inferencia. Con un archivo abier
 | Modo | Qué puede salir hacia ChatGPT | Qué conserva el lector |
 | --- | --- | --- |
 | Local privado, predeterminado | Nada. | Lectura completa y clasificación local. |
-| Híbrido estricto, manual disponible | Instrucciones fijas, conceptos de lista cerrada y UUID aleatorios por fila. Se revela también el número y orden de filas. | Originales y vínculo temporal entre cada referencia y su fila. |
+| Híbrido estricto, manual disponible | Instrucciones fijas, etiquetas de categoría que no necesitan enmascarado, UUID aleatorios por fila, el sentido del importe y la descripción **enmascarada** de la fila (en transferencias, solo el tipo de operación; ver `worker/docs/intercambio.md`). El enmascarado reduce, no elimina, el riesgo de que salga un dato personal. | Originales y vínculo temporal entre cada referencia y su fila. |
 | Híbrido avanzado, propuesta desactivada | Solo atributos derivados aprobados para una tarea concreta, tras revisar el paquete exacto. | Datos originales y vínculo local. Definir primero el beneficio y el riesgo de identificación. |
 
 **El intercambio actual se limita a clasificar gastos.** Admite cinco categorías y `unclassified`. El modelo externo carece de originales para verificar cifras, transcribir o reconstruir documentos. Incluso un concepto general puede ser sensible. Ante dudas, elegir local.
 
 1. Construir el mensaje desde cero con una lista permitida. Excluir imágenes, OCR, texto libre, nombres, cuentas, identificadores fiscales, importes, fechas, metadatos y rutas. Un modelo puede sugerir conceptos, pero la validación determinista decide qué puede salir. Bloquear cualquier campo inesperado.
 2. Mostrar el mensaje exacto. Solo el usuario decide si lo copia a ChatGPT y pega la respuesta. Mantener separado cualquier futuro proyecto de API con autorización y coste propios. No reutilizar cookies ni credenciales de la suscripción.
-3. Reutilizar [review.ts](worker/src/pipelines/review.ts). Asociar cada UUID con la ruta de la fila del borrador local. Aceptar una respuesta por referencia y rechazar el lote entero si faltan filas, hay duplicados, referencias ajenas o campos adicionales. El orden de la respuesta puede cambiar. La categoría se añade como propuesta. Nunca sustituir importes o datos identificativos con valores del chat.
+3. Reutilizar [review.ts](worker/src/pipelines/review.ts). Asociar cada UUID con la ruta de la fila del borrador local. Aceptar una respuesta por referencia y rechazar el lote entero si faltan filas, hay duplicados, referencias ajenas o campos adicionales. ~~El orden de la respuesta puede cambiar.~~ Lo construido exige el mismo orden que las filas y rechaza la respuesta entera si no. La categoría se añade como propuesta. Nunca sustituir importes o datos identificativos con valores del chat.
 4. Ejemplo sintético: la segunda línea se vincula a un UUID y al concepto `power`. Si ChatGPT la devuelve primero como `Utilities`, se añade esa propuesta a la segunda línea. El nombre del proveedor y el total se recuperan de la lectura local. El vínculo actual vive en memoria y se pierde al cerrar.
 5. Para una futura reanudación, diseñar una bóveda local opcional que proteja el borrador y la tabla de referencias con cifrado autenticado y claves protegidas por Windows. Vincular negocio, documento, versión, sesión, ruta, tipo y caducidad. Invalidar al consumir, cancelar, editar el documento o vencer. Si falla la integridad o falta la clave, detener la importación. Probar usuarios distintos, reinicio, manipulación y eliminación por caducidad.
 
-**Diferenciar seudonimización y cifrado.** Los UUID son referencias temporales. Hoy el lanzador guarda borradores legibles en `%LOCALAPPDATA%\LedgerHarbour\Borradores`. Evitar documentos reales durante el desarrollo. Para trabajos de servidor, aplicar L13 del diseño de LH-082 y procesar en memoria sin copias persistentes. Reservar la bóveda para el uso interactivo que requiera reanudación. Revisar también los registros y temporales del motor. No incluir contenido, rutas sensibles ni secretos en telemetría.
+**Diferenciar seudonimización y cifrado.** Los UUID son referencias temporales. ~~Hoy el lanzador guarda borradores legibles~~ El lanzador guarda los borradores cifrados con DPAPI del usuario en `%LOCALAPPDATA%\LedgerHarbour\Borradores` y los borra a los `draftTtlDays` días. Evitar documentos reales durante el desarrollo. Para trabajos de servidor, aplicar L13 del diseño de LH-082 y procesar en memoria sin copias persistentes. Reservar la bóveda para el uso interactivo que requiera reanudación. Revisar también los registros y temporales del motor. No incluir contenido, rutas sensibles ni secretos en telemetría.
 
 ## 4. Controles contables y revisión
 

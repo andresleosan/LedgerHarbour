@@ -1,10 +1,11 @@
-import { resultRequestSchema } from "../../../../../../../modules/worker/contract";
+import { WORKER_MAX_RESULT_BYTES, resultRequestSchema } from "../../../../../../../modules/worker/contract";
 import { isWorkerJobId, logWorkerRoute, readWorkerBody, workerError, workerGate, workerIdOf, workerJson } from "../../../../../../../modules/worker/auth";
 import { getPersistenceContext } from "../../../../../../../modules/persistence/repository-factory";
 
 type RouteContext = { params: Promise<{ jobId: string }> };
 
-const MAX_RESULT_BYTES = 2 * 1024 * 1024;
+/** The largest valid output (the contract caps a statement's JSON at WORKER_MAX_RESULT_BYTES) plus its envelope. */
+const MAX_RESULT_BYTES = WORKER_MAX_RESULT_BYTES + 64 * 1024;
 
 /**
  * LH-082: the reader delivers what it read, or why it could not. What it sends is untrusted: the queue checks it against the

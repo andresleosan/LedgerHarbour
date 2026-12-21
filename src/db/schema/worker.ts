@@ -14,6 +14,8 @@ export const workerJobs = pgTable(
     status: text("status").notNull().default("queued"),
     attempts: integer("attempts").notNull().default(0),
     payload: jsonb("payload"),
+    /** Migration 0028: a line proposal's answer (option, reason, rule, source), until the waiting request reads it. */
+    result: jsonb("result"),
     failure: text("failure"),
     workerId: text("worker_id"),
     leaseUntil: timestamp("lease_until", { withTimezone: true }),
@@ -30,5 +32,12 @@ export const workerJobs = pgTable(
     check("worker_jobs_status_check", sql`${table.status} IN ('queued', 'claimed', 'done', 'failed')`),
     check("worker_jobs_attempts_check", sql`${table.attempts} BETWEEN 0 AND 3`),
     check("worker_jobs_payload_check", sql`${table.payload} IS NULL OR ${table.status} IN ('queued', 'claimed')`),
+    check("worker_jobs_result_check", sql`${table.result} IS NULL OR (${table.kind} = 'line_proposal' AND ${table.status} = 'done')`),
   ],
 );
+
+/** LH-082 (migration 0028): when each reader last spoke to the app, so every app process sees it on or off. */
+export const workerReaders = pgTable("worker_readers", {
+  workerId: text("worker_id").primaryKey(),
+  lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull(),
+});

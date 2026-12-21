@@ -14,7 +14,7 @@ import { createInvoiceFromOcr, InvoiceError, setDocumentState, type InvoiceRepos
 import { IMAGE_FORMATS } from "./local-ocr-provider";
 import type { DocumentId } from "./ocr-provider";
 import { basicReaderAvailable } from "./tool-probe";
-import { ocrResultFromReading } from "./worker-ocr-provider";
+import { ocrResultFromReading } from "./reader-result";
 
 /**
  * LH-082: an invoice read by the local reader without the owner's request waiting for it.
@@ -95,12 +95,26 @@ export interface InvoiceReadingDependencies {
   workerQueue: WorkerQueue;
 }
 
-/** Marks the paper failed with its reason, so the owner can try again or fill it in by hand. */
-export async function failInvoiceReading(job: Job | null, documentId: string, failure: InvoiceReadingFailure, dependencies: Pick<InvoiceReadingDependencies, "documentRepository" | "jobs">): Promise<void> {
-  await setDocumentState(dependencies.documentRepository, documentId as DocumentId, "failed");
-  if (!job) return;
+/**
+ * Marks the paper failed with its reason, so the owner can try again or fill it in by hand. With `from`, only a paper
+ * still in that state is failed, in one conditional step: false (and nothing changed) when something else moved it first.
+ */
+export async function failInvoiceReading(
+  job: Job | null,
+  documentId: string,
+  failure: InvoiceReadingFailure,
+  dependencies: Pick<InvoiceReadingDependencies, "documentRepository" | "jobs">,
+  from?: Document["status"],
+): Promise<boolean> {
+  if (from) {
+    if (!(await dependencies.documentRepository.setStatusIf(documentId, from, "failed"))) return false;
+  } else {
+    await setDocumentState(dependencies.documentRepository, documentId as DocumentId, "failed");
+  }
+  if (!job) return true;
   const retryCount = FREE_FAILURES.includes(failure) ? job.retryCount : Math.min(MAX_RETRY_COUNT, job.retryCount + 1);
   await dependencies.jobs.update({ ...job, status: "failed", retryCount, errorSummary: `${SUMMARY_PREFIX}${failure}`, updatedAt: new Date().toISOString() });
+  return true;
 }
 
 async function bytesOf(storage: StorageAdapter, key: string): Promise<Uint8Array> {
@@ -118,7 +132,7 @@ export async function startInvoiceReading(
   dependencies: InvoiceReadingDependencies,
   options: { canPrepare?: typeof workerCanPrepare } = {},
 ): Promise<"queued" | "now" | "photo_needs_converter"> {
-  if (!invoicesUseReader() || !dependencies.workerQueue.online()) return "now";
+  if (!invoicesUseReader() || !(await dependencies.workerQueue.online())) return "now";
   const mimeType = document.originalMimeType;
   if (mimeType !== "application/pdf" && !IMAGE_FORMATS.has(mimeType)) return "now";
   const bytes = mimeType === "application/pdf" ? new Uint8Array() : await bytesOf(dependencies.storage, document.privateObjectKey);
@@ -142,47 +156,54 @@ export async function startInvoiceReading(
 }
 
 /**
- * LH-082: what an invoice_read job's end does to its paper, before the queue closes the job. A paper no longer being read
- * (the owner stopped it, or it was read another way) is left as it is: a late answer brings nothing back. A write that
- * fails throws, so the job stays taken and the answer is not lost.
+ * LH-082: what an invoice_read job's end does to its paper, before the queue closes the job (the queue lets only one end
+ * of a job get here). A paper no longer being read (the owner stopped it, or it was read another way) is left as it is: a
+ * late answer brings nothing back. Every change to the paper is conditional on its state, so the owner's «stop» and this
+ * end cannot both win: the paper leaves "processing" once, to "failed" or to "needs_review" before its invoice is written,
+ * and from then on it can no longer be stopped. A write that fails throws, so the job stays taken and the answer is not lost.
  */
 export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOutcome, dependencies: Omit<InvoiceReadingDependencies, "storage" | "workerQueue">): Promise<void> {
   if (job.kind !== "invoice_read") return;
-  const document = await dependencies.documentRepository.findById(job.subjectId);
+  const documents = dependencies.documentRepository;
+  const document = await documents.findById(job.subjectId);
   if (!document || document.businessId !== job.businessId || document.status !== "processing") return;
   if (await dependencies.invoices.findByDocumentId(document.id as DocumentId)) return;
   const ocrJob = await dependencies.jobs.findByDocumentId(document.id as DocumentId);
   if (!outcome.ok) {
     // Only the code, never the paper.
     console.warn("local reader gave no invoice reading", outcome.failure);
-    await failInvoiceReading(ocrJob, document.id, invoiceFailureOf(outcome.failure), dependencies);
+    await failInvoiceReading(ocrJob, document.id, invoiceFailureOf(outcome.failure), dependencies, "processing");
     return;
   }
   try {
     await requireBusinessOperational(dependencies.tenancyRepository, document.businessId);
   } catch (error) {
     if (!(error instanceof BusinessLifecycleError)) throw error;
-    await failInvoiceReading(ocrJob, document.id, "unavailable", dependencies);
+    await failInvoiceReading(ocrJob, document.id, "unavailable", dependencies, "processing");
     return;
   }
-  // The owner may have stopped it while the business was checked.
-  if ((await dependencies.documentRepository.getStatus(document.id)) !== "processing") return;
+  // Taken from the owner's hands before anything is written: when the owner stopped it first, this finds it moved.
+  if (!(await documents.setStatusIf(document.id, "processing", "needs_review"))) return;
   let invoiceState: "approved" | "needs_review";
   try {
     // The queue has checked the output against the contract.
     const invoice = await createInvoiceFromOcr(document.businessId, document.id as DocumentId, ocrResultFromReading(outcome.output as InvoiceReading), {
       tenancyRepository: dependencies.tenancyRepository,
-      documentRepository: dependencies.documentRepository,
+      documentRepository: documents,
       invoices: dependencies.invoices,
     });
     invoiceState = invoice.reviewState === "approved" ? "approved" : "needs_review";
   } catch (error) {
     // A reading the invoice rules refuse will be refused the same way next time.
-    if (!(error instanceof InvoiceError)) throw error;
-    await failInvoiceReading(ocrJob, document.id, "unavailable", dependencies);
-    return;
+    if (error instanceof InvoiceError) {
+      await failInvoiceReading(ocrJob, document.id, "unavailable", dependencies, "needs_review");
+      return;
+    }
+    // Given back as it was, so the job can be settled again.
+    await documents.setStatusIf(document.id, "needs_review", "processing").catch(() => null);
+    throw error;
   }
-  await setDocumentState(dependencies.documentRepository, document.id as DocumentId, invoiceState);
+  if (invoiceState === "approved") await documents.setStatusIf(document.id, "needs_review", "approved");
   if (ocrJob) await dependencies.jobs.update({ ...ocrJob, status: "completed", errorSummary: null, updatedAt: new Date().toISOString() });
 }
 
@@ -243,7 +264,7 @@ const LOST_AFTER_MS = OCR_TOTAL_BUDGET_MS + 60_000;
 
 async function viewOf(document: Document, dependencies: InvoiceReadingDependencies, probe: typeof basicReaderAvailable): Promise<InvoiceReadingView> {
   const queue = dependencies.workerQueue;
-  const readerOnline = invoicesUseReader() && queue.online();
+  const readerOnline = invoicesUseReader() && (await queue.online());
   const base = { readerOnline, invoiceId: null, failure: null, canRetry: false, basicReader: false, expiresAt: null, ahead: null };
   const invoice = await dependencies.invoices.findByDocumentId(document.id as DocumentId);
   if (invoice) return { ...base, state: "ready", invoiceId: invoice.id };
@@ -254,7 +275,7 @@ async function viewOf(document: Document, dependencies: InvoiceReadingDependenci
   let status = document.status;
   if (status === "processing") {
     if (!job || job.status !== "processing" || Date.now() - Date.parse(job.updatedAt) < LOST_AFTER_MS) return { ...base, state: "basic" };
-    await failInvoiceReading(job, document.id, "lost", dependencies);
+    await failInvoiceReading(job, document.id, "lost", dependencies, "processing");
     job = await dependencies.jobs.findByDocumentId(document.id as DocumentId);
     status = "failed";
   }
@@ -277,15 +298,19 @@ export async function getInvoiceReading(documentId: string, actor: OnboardingAct
 }
 
 /**
- * The owner stops a paper waiting for, or being read by, the local reader. The paper is marked failed first, so an
- * answer the reader delivers afterwards finds it no longer being read and brings nothing back; then its job is cancelled.
+ * The owner stops a paper waiting for, or being read by, the local reader. The paper is marked failed first, in one
+ * conditional step from "processing", so an answer the reader delivers afterwards finds it no longer being read and brings
+ * nothing back; then its job is cancelled. When the answer got there first (the paper already left "processing"), the
+ * paper is no longer the owner's to stop.
  */
 export async function cancelInvoiceReading(documentId: string, actor: OnboardingActor, dependencies: InvoiceReadingDependencies, probe: typeof basicReaderAvailable = basicReaderAvailable): Promise<InvoiceReadingView> {
   const document = await authorizedDocument(documentId, actor, "edit_finance", dependencies);
   const active = invoicesUseReader() ? await dependencies.workerQueue.activeFor("invoice_read", document.id) : null;
   if (!active || document.status !== "processing") throw new InvoiceReadingError(INVOICE_READING_ERROR_CODES.READING_NOT_CANCELLABLE);
   const job = await dependencies.jobs.findByDocumentId(document.id as DocumentId);
-  await failInvoiceReading(job, document.id, "cancelled", dependencies);
+  if (!(await failInvoiceReading(job, document.id, "cancelled", dependencies, "processing"))) {
+    throw new InvoiceReadingError(INVOICE_READING_ERROR_CODES.READING_NOT_CANCELLABLE);
+  }
   await dependencies.workerQueue.cancel("invoice_read", document.id);
   return viewOf((await dependencies.documentRepository.findById(document.id)) ?? document, dependencies, probe);
 }

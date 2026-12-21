@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
+  powershellPath,
   DpapiUnavailableError,
   DraftExpiredError,
   dpapiProtector,
@@ -96,3 +97,10 @@ it.runIf(process.platform === "win32")(
   },
   30000,
 );
+
+it("calls Windows PowerShell by its full path under SystemRoot, never through PATH", () => {
+  expect(powershellPath({ SystemRoot: "D:\\Win" })).toBe(
+    "D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+  );
+  expect(powershellPath({})).toBe("C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe");
+});

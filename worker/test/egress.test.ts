@@ -7,7 +7,7 @@ import { createEgressBoundary, type BoundaryDeps } from "../src/egress/boundary.
 import { parseEgressConfig, type EgressConfig } from "../src/egress/config.ts";
 import type { EgressFs } from "../src/egress/fs.ts";
 import { checkAnswer } from "../src/egress/inbox.ts";
-import { queryPacketSchema, type QueryRecord } from "../src/egress/packet.ts";
+import { EXCHANGE_VERSION, queryPacketSchema, type QueryRecord } from "../src/egress/packet.ts";
 import { respondOnce, type ResponderVariant } from "../src/egress/simulated-responder.ts";
 import { createProposalPipeline } from "../src/pipelines/proposal.ts";
 import type { LlmClient, PipelineDeps } from "../src/types.ts";
@@ -29,6 +29,7 @@ const input: LineProposalInput = {
   options,
   locale: "es",
   privacy: "hybrid",
+  scope: "a1b2c3d4e5f60718293a4b5c",
 };
 const decoys = ["Señuelo Bakery Ltd", "Zarzamora Pérez"];
 
@@ -86,7 +87,7 @@ it("with either key in local, nothing is built, written or read and no transport
       createTransport,
     } as BoundaryDeps);
     const { deps } = model();
-    const answer = await createProposalPipeline({ egress })({ ...input, privacy }, deps);
+    const answer = await createProposalPipeline({ egress: egress.forRequest(input) })({ ...input, privacy }, deps);
     expect(answer).toMatchObject({ source: "local", externalPending: false });
     expect(egress.allows(privacy)).toBe(false);
     if (mode === "local") {
@@ -103,7 +104,7 @@ it("with either key in local, nothing is built, written or read and no transport
 it("full circuit: masked query leaves, the simulated responder answers, the cache serves it", async () => {
   const cfg = config();
   const egress = createEgressBoundary(cfg);
-  const propose = createProposalPipeline({ egress });
+  const propose = createProposalPipeline({ egress: egress.forRequest(input) });
   const first = model();
   expect(await propose(input, first.deps)).toMatchObject({
     optionId: "c-other",
@@ -154,7 +155,7 @@ it("full circuit: masked query leaves, the simulated responder answers, the cach
 it("approval each: the exact packet waits in pending until approved or rejected", async () => {
   const cfg = config({ approval: "each" });
   const egress = createEgressBoundary(cfg);
-  const propose = createProposalPipeline({ egress });
+  const propose = createProposalPipeline({ egress: egress.forRequest(input) });
   expect(await propose(input, model().deps)).toMatchObject({ externalPending: true });
   expect(await files(join(cfg.exchangeDir, "outbox"))).toEqual([]);
   expect(await egress.listEgress()).toEqual([]);
@@ -190,7 +191,7 @@ it("malicious or malformed answers are moved to rejected and change nothing", as
   ];
   const cfg = config();
   const egress = createEgressBoundary(cfg);
-  const propose = createProposalPipeline({ egress });
+  const propose = createProposalPipeline({ egress: egress.forRequest(input) });
   await propose(input, model().deps);
   for (const [variant, code] of variants) {
     await respondOnce(cfg.exchangeDir, variant);
@@ -215,7 +216,7 @@ it("queries expire: the outbox is withdrawn and a late answer is rejected", asyn
   let now = new Date("2026-03-12T10:00:00Z");
   const cfg = config();
   const egress = createEgressBoundary(cfg, { now: () => now });
-  await createProposalPipeline({ egress })(input, model().deps);
+  await createProposalPipeline({ egress: egress.forRequest(input) })(input, model().deps);
   const outbox = join(cfg.exchangeDir, "outbox");
   const [name] = await files(outbox);
   const body = await readFile(join(outbox, name), "utf8");
@@ -241,7 +242,7 @@ it("an answer must match the sent rows in order, once each", () => {
   const check = (decisions: unknown, over: Partial<QueryRecord> = {}) =>
     checkAnswer(
       id + ".json",
-      JSON.stringify({ schema: "ledgerharbour.exchange.answer", version: 1, id, decisions }),
+      JSON.stringify({ schema: "ledgerharbour.exchange.answer", version: EXCHANGE_VERSION, id, decisions }),
       { ...record, ...over },
       { now: new Date("2026-03-12T12:00:00Z"), maxBytes: 4096 },
     );
@@ -267,7 +268,7 @@ it("an answer must match the sent rows in order, once each", () => {
 it("a stable confident local answer stays local; an unstable one asks outside", async () => {
   const cfg = config();
   const egress = createEgressBoundary(cfg);
-  const propose = createProposalPipeline({ egress });
+  const propose = createProposalPipeline({ egress: egress.forRequest(input) });
   const stable = model("c-ads");
   expect(await propose(input, stable.deps)).toMatchObject({ externalPending: false });
   expect(stable.completeJson).toHaveBeenCalledTimes(2);
@@ -285,7 +286,7 @@ it("a stable confident local answer stays local; an unstable one asks outside", 
 it("rows that mask to nothing or offer no real choice never leave", async () => {
   const cfg = config();
   const egress = createEgressBoundary(cfg);
-  const propose = createProposalPipeline({ egress });
+  const propose = createProposalPipeline({ egress: egress.forRequest(input) });
   const bare = { ...input, line: { ...input.line, description: "12345678 12/03/2026" } };
   expect(await propose(bare, model().deps)).toMatchObject({ externalPending: false });
   const one = { ...input, options: [options[2], options[3]] };

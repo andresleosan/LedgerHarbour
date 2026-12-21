@@ -26,3 +26,21 @@ export function inventedJpeg(options: { width: number; height: number; orientati
   const scan = [0x12, 0x34, 0xff, 0x00, 0x56, 0x78];
   return new Uint8Array([0xff, 0xd8, ...jfif, ...app1, ...comment, ...dqt, ...sof, ...dht, ...sos, ...scan, 0xff, 0xd9]);
 }
+
+/**
+ * A phone-style JPEG (review B5): an ICC colour profile and an MPF index in APP2, and after the main picture's end a
+ * second picture (MPF's secondary image) with its own EXIF, made-up place and maker text included.
+ */
+export function inventedMpfJpeg(): Uint8Array {
+  const main = inventedJpeg({ width: 640, height: 480 });
+  const icc = segment(0xe2, [...Array.from("ICC_PROFILE\0", (c) => c.charCodeAt(0)), 0x01, 0x01, ...Array.from("INVENTED-ICC", (c) => c.charCodeAt(0))]);
+  const mpf = segment(0xe2, [...Array.from("MPF\0", (c) => c.charCodeAt(0)), ...Array.from("INVENTED-MPF-INDEX", (c) => c.charCodeAt(0))]);
+  const secondary = [
+    0xff, 0xd8,
+    ...segment(0xe1, [...Array.from("Exif\0\0", (c) => c.charCodeAt(0)), ...Array.from("SECONDARY-GPS-INVENTED", (c) => c.charCodeAt(0))]),
+    0xff, 0xd9,
+  ];
+  // The main picture's SOI and JFIF, then the two APP2 blocks, then the rest of the main picture, then the secondary one.
+  const head = Array.from(main.subarray(0, 2 + 18));
+  return new Uint8Array([...head, ...icc, ...mpf, ...Array.from(main.subarray(20)), ...secondary]);
+}

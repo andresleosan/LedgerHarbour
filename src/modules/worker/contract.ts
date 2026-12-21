@@ -23,7 +23,8 @@ export const LEASE_MS = 120000,
   INVOICE_WAIT_MS = 30000,
   OCR_TOTAL_BUDGET_MS = 90000,
   STATEMENT_TTL_MS = 86400000,
-  LOCAL_READ_CONFIDENCE = 0.79;
+  LOCAL_READ_CONFIDENCE = 0.79,
+  WORKER_MAX_RESULT_BYTES = 4194304;
 export const PRIVACY_MODES = ["local", "hybrid"] as const;
 export const PROPOSAL_SOURCES = ["table", "local", "external"] as const;
 export const INVOICE_WARNING_CODES = [
@@ -70,6 +71,11 @@ export const lineProposalInputSchema = z.strictObject({
     .max(200),
   locale: z.enum(["en", "es"]),
   privacy: z.enum(PRIVACY_MODES),
+  privateNames: z.array(z.string().min(2).max(120)).max(50).optional(),
+  scope: z
+    .string()
+    .regex(/^[a-f0-9]{16,64}$/)
+    .optional(),
 });
 export const lineProposalOutputSchema = z.strictObject({
   optionId: z.string(),
@@ -186,11 +192,14 @@ export const resultRequestSchema = z.discriminatedUnion("ok", [
   }),
   z.strictObject({ ok: z.literal(false), failure: z.enum(WORKER_FAILURES) }),
 ]);
+const fitsResult = (value: unknown) =>
+  new TextEncoder().encode(JSON.stringify(value)).length <=
+  WORKER_MAX_RESULT_BYTES;
 export function outputSchemaFor(kind: WorkerJobKind): z.ZodType {
   return {
     invoice_read: invoiceReadingSchema,
     line_proposal: lineProposalOutputSchema,
-    statement_read: statementReadingSchema,
+    statement_read: statementReadingSchema.refine(fitsResult),
   }[kind];
 }
 export type LineProposalInput = z.infer<typeof lineProposalInputSchema>;

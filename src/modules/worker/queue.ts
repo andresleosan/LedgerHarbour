@@ -31,6 +31,12 @@ export interface WorkerJob {
   leaseUntil: string | null;
   progressPage: number | null;
   progressPages: number | null;
+  /**
+   * Migration 0028: a line proposal's answer (option, reason, rule text, source), kept from the end of the job until the
+   * request that waits for it reads it, or RESULT_KEEP_MS at most, so a request in another app process gets it too.
+   * Never set for invoices or statements: their answer is settled into the app before the job ends.
+   */
+  result?: unknown | null;
   createdAt: string;
   updatedAt: string;
   expiresAt: string;
@@ -41,7 +47,8 @@ export interface WorkerJobStore {
   insert(job: WorkerJob): Promise<WorkerJob>;
   /** Atomic. The oldest queued, unexpired job among `kinds`, in WORKER_JOB_KINDS order, then by createdAt. */
   claimNext(kinds: readonly WorkerJobKind[], workerId: string, now: Date, leaseMs: number): Promise<WorkerJob | null>;
-  update(next: WorkerJob, expected: Pick<WorkerJob, "status" | "attempts" | "updatedAt">): Promise<WorkerJob | null>;
+  /** Writes `next` only while the job still has the expected status, attempts, updatedAt and workerId. */
+  update(next: WorkerJob, expected: Pick<WorkerJob, "status" | "attempts" | "updatedAt" | "workerId">): Promise<WorkerJob | null>;
   find(id: string): Promise<WorkerJob | null>;
   findActive(kind: WorkerJobKind, subjectId: string): Promise<WorkerJob | null>;
   /** Claimed with a lease that ran out, or active past expiresAt. */
@@ -51,6 +58,12 @@ export interface WorkerJobStore {
    * queued, unexpired ones that come first in claim order. Only a number leaves the store, never whose they are.
    */
   countAhead(job: WorkerJob, now: Date): Promise<number>;
+  /** Notes that the reader `workerId` spoke to the app at `at` (an earlier time never moves it back). */
+  markSeen(workerId: string, at: Date): Promise<void>;
+  /** When any reader last spoke to any app process; null when none ever did. */
+  lastSeen(): Promise<Date | null>;
+  /** Empties the kept results of jobs that ended before `before` (nobody came for them). */
+  dropResults(before: Date): Promise<void>;
 }
 
 export type WorkerJobOutcome = { ok: true; output: unknown } | { ok: false; failure: string };
@@ -69,7 +82,8 @@ export interface WorkerQueue {
   activeFor(kind: WorkerJobKind, subjectId: string): Promise<WorkerJob | null>;
   /** How many jobs go before a queued one (0 when it is not queued). A count only: nothing of other businesses. */
   aheadOf(job: WorkerJob): Promise<number>;
-  online(): boolean;
+  /** Whether a reader spoke to the app, through this process or another, in the last ONLINE_WINDOW_MS. */
+  online(): Promise<boolean>;
   sweep(): Promise<void>;
 }
 
@@ -79,22 +93,42 @@ export class WorkerJobConflictError extends Error {
 }
 
 /**
- * What one app process remembers about the queue outside the store: who waits for which job, idle claims to wake,
- * and when the reader last spoke. The persistence context keeps one per process in `sharedMemory`.
+ * What one app process keeps about the queue besides the store, only to answer sooner: who waits here for which job,
+ * idle claims to wake, when the reader last spoke here, and when this process last wrote that down or swept. The truth
+ * is in the store, which every process shares: a wait also looks at the store, `online()` falls back to the store's last
+ * signal, and an idle claim looks at the store every CLAIM_LOOK_MS. The persistence context keeps one per process in
+ * `sharedMemory`.
  */
 export interface WorkerQueueState {
   lastSeenMs: number | null;
+  lastSeenWrittenMs?: number | null;
+  lastSweepMs?: number | null;
   waiters: Map<string, Set<(outcome: WorkerJobOutcome) => void>>;
   idleClaims: Set<() => void>;
 }
 
 export function createWorkerQueueState(): WorkerQueueState {
-  return { lastSeenMs: null, waiters: new Map(), idleClaims: new Set() };
+  return { lastSeenMs: null, lastSeenWrittenMs: null, lastSweepMs: null, waiters: new Map(), idleClaims: new Set() };
 }
 
 const ACTIVE: readonly WorkerJobStatus[] = ["queued", "claimed"];
 const FINAL_FAILURES: readonly WorkerFailure[] = ["refused", "unreadable"];
 const CLAIM_LOOK_MS = 5_000;
+/** How often a waiting request looks at the store, for an end another app process wrote. */
+export const WAIT_POLL_MS = 1_000;
+/** A claim sweeps at most this often per process (the reader claims again and again). */
+export const SWEEP_EVERY_MS = 5_000;
+/** The reader's signal is written to the store at most this often per process. */
+export const SEEN_WRITE_MS = 10_000;
+/** How long a proposal's answer waits in the store for the request in another process. */
+export const RESULT_KEEP_MS = 120_000;
+/** How long an app process may take to settle a job's end before another may end it instead. */
+export const SETTLE_LEASE_MS = 60_000;
+/**
+ * The worker id an app process writes on a job while it settles its end: the lock that lets exactly one end win. It
+ * cannot be a reader's (those are [a-z0-9-]), so the reader holding the job loses it the moment its end is taken.
+ */
+const SETTLE_PREFIX = "app:settle:";
 
 function isActive(job: WorkerJob): boolean {
   return ACTIVE.includes(job.status);
@@ -102,6 +136,11 @@ function isActive(job: WorkerJob): boolean {
 
 function copy(job: WorkerJob): WorkerJob {
   return { ...job };
+}
+
+/** An app process is settling this job's end, and its time to do so has not run out. */
+function settling(job: WorkerJob, at: number): boolean {
+  return job.status === "claimed" && (job.workerId?.startsWith(SETTLE_PREFIX) ?? false) && job.leaseUntil !== null && Date.parse(job.leaseUntil) > at;
 }
 
 /** Claim order: kind priority, then age, then id. Negative when `a` is taken before `b`. */
@@ -115,6 +154,7 @@ function claimOrder(a: WorkerJob, b: WorkerJob): number {
 
 export function createMemoryWorkerJobStore(): WorkerJobStore {
   const jobs = new Map<string, WorkerJob>();
+  const seen = new Map<string, number>();
   const activeOf = (kind: WorkerJobKind, subjectId: string) =>
     [...jobs.values()].find((job) => job.kind === kind && job.subjectId === subjectId && isActive(job)) ?? null;
   return {
@@ -150,7 +190,8 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
         !current ||
         current.status !== expected.status ||
         current.attempts !== expected.attempts ||
-        current.updatedAt !== expected.updatedAt
+        current.updatedAt !== expected.updatedAt ||
+        current.workerId !== expected.workerId
       ) {
         return null;
       }
@@ -183,6 +224,17 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
         return other.status === "queued" && claimOrder(other, job) < 0;
       }).length;
     },
+    async markSeen(workerId, at) {
+      seen.set(workerId, Math.max(seen.get(workerId) ?? 0, at.getTime()));
+    },
+    async lastSeen() {
+      return seen.size === 0 ? null : new Date(Math.max(...seen.values()));
+    },
+    async dropResults(before) {
+      for (const job of jobs.values()) {
+        if (job.result != null && Date.parse(job.updatedAt) < before.getTime()) jobs.set(job.id, { ...job, result: null });
+      }
+    },
   };
 }
 
@@ -204,21 +256,38 @@ function cancellableSleep(ms: number): { promise: Promise<void>; cancel(): void 
 
 export function createWorkerQueue(
   store: WorkerJobStore,
-  options: { onEnd?: WorkerJobEnd; now?: () => Date; state?: WorkerQueueState } = {},
+  options: { onEnd?: WorkerJobEnd; now?: () => Date; state?: WorkerQueueState; waitPollMs?: number } = {},
 ): WorkerQueue {
   const now = options.now ?? (() => new Date());
   const onEnd = options.onEnd ?? (async () => {});
   const state = options.state ?? createWorkerQueueState();
+  const waitPollMs = options.waitPollMs ?? WAIT_POLL_MS;
 
-  const seen = () => {
-    state.lastSeenMs = now().getTime();
-  };
+  /** Within `windowMs` of `since` (a clock that went back counts as not within). */
+  const within = (since: number | null | undefined, at: number, windowMs: number) =>
+    since !== null && since !== undefined && at >= since && at - since < windowMs;
 
-  const resolveWaiters = (jobId: string, outcome: WorkerJobOutcome) => {
+  /** The reader spoke: noted here at once, and in the store (for the other processes) at most every SEEN_WRITE_MS. */
+  async function seen(workerId: string): Promise<void> {
+    const at = now().getTime();
+    state.lastSeenMs = at;
+    if (within(state.lastSeenWrittenMs, at, SEEN_WRITE_MS)) return;
+    state.lastSeenWrittenMs = at;
+    try {
+      await store.markSeen(workerId, new Date(at));
+    } catch {
+      // Only a signal: the next call writes it again.
+      state.lastSeenWrittenMs = null;
+    }
+  }
+
+  /** Tells the waiters in this process; true when there was one. */
+  const resolveWaiters = (jobId: string, outcome: WorkerJobOutcome): boolean => {
     const waiters = state.waiters.get(jobId);
-    if (!waiters) return;
+    if (!waiters) return false;
     state.waiters.delete(jobId);
     for (const resolve of waiters) resolve(outcome);
+    return waiters.size > 0;
   };
 
   const wakeIdleClaims = () => {
@@ -227,7 +296,7 @@ export function createWorkerQueue(
     for (const wake of claims) wake();
   };
 
-  const expectedOf = (job: WorkerJob) => ({ status: job.status, attempts: job.attempts, updatedAt: job.updatedAt });
+  const expectedOf = (job: WorkerJob) => ({ status: job.status, attempts: job.attempts, updatedAt: job.updatedAt, workerId: job.workerId });
 
   /**
    * Writes `mutate(job)` with an optimistic check. When only `updatedAt` moved (a heartbeat in between), the job is read
@@ -247,21 +316,69 @@ export function createWorkerQueue(
     return null;
   }
 
-  /** onEnd first; only when it does not throw, the job ends, its payload is dropped and waiters hear the outcome. */
+  /**
+   * Ends a job, once. First the end is taken with a conditional write (the job gets this process's settling id and a
+   * short lease), so of two ends at once (the reader's answer, the sweep, a wait that timed out, in this process or
+   * another) only one goes on; the other finds the job changed and gives up without calling onEnd. Then onEnd; when it
+   * throws, the job goes back as it was and the error goes up (the reader tries again, or the sweep). Only then the job
+   * ends, its payload is dropped, a proposal's answer is kept for a waiter in another process, and waiters here hear it.
+   */
   async function end(job: WorkerJob, outcome: WorkerJobOutcome): Promise<boolean> {
-    await onEnd(job, outcome);
-    const at = now().toISOString();
-    const ended = await transition(job, (current) => ({
-      ...current,
-      status: outcome.ok ? "done" : "failed",
-      failure: outcome.ok ? null : outcome.failure,
-      payload: null,
-      leaseUntil: null,
-      updatedAt: at,
-    }));
+    const token = `${SETTLE_PREFIX}${randomUUID()}`;
+    const takenAt = now();
+    let before = job;
+    const taken = await transition(job, (current) => {
+      before = current;
+      return {
+        ...current,
+        status: "claimed",
+        workerId: token,
+        leaseUntil: new Date(takenAt.getTime() + SETTLE_LEASE_MS).toISOString(),
+        updatedAt: takenAt.toISOString(),
+      };
+    });
+    if (!taken) return false;
+    try {
+      await onEnd(before, outcome);
+    } catch (error) {
+      await store
+        .update({ ...taken, status: before.status, workerId: before.workerId, leaseUntil: before.leaseUntil, updatedAt: now().toISOString() }, expectedOf(taken))
+        .catch(() => null);
+      throw error;
+    }
+    const keep = outcome.ok && job.kind === "line_proposal";
+    const ended = await store.update(
+      {
+        ...taken,
+        status: outcome.ok ? "done" : "failed",
+        failure: outcome.ok ? null : outcome.failure,
+        payload: null,
+        result: keep ? outcome.output : null,
+        workerId: before.workerId,
+        leaseUntil: null,
+        updatedAt: now().toISOString(),
+      },
+      expectedOf(taken),
+    );
     if (!ended) return false;
-    resolveWaiters(job.id, outcome);
+    // Heard here: the answer need not wait in the store.
+    if (resolveWaiters(job.id, outcome) && keep) await store.update({ ...ended, result: null }, expectedOf(ended)).catch(() => null);
     return true;
+  }
+
+  /** How an ended job ended, for a waiter. A proposal's answer is handed over once and leaves the store. */
+  async function outcomeOf(job: WorkerJob): Promise<WorkerJobOutcome> {
+    if (job.status !== "done") return { ok: false, failure: job.failure ?? "missing" };
+    if (job.result === null || job.result === undefined) return { ok: false, failure: "missing" };
+    const handed = await store.update({ ...job, result: null }, expectedOf(job));
+    return handed ? { ok: true, output: job.result } : { ok: false, failure: "missing" };
+  }
+
+  async function sweepNowAndThen(): Promise<void> {
+    const at = now().getTime();
+    if (within(state.lastSweepMs, at, SWEEP_EVERY_MS)) return;
+    state.lastSweepMs = at;
+    await sweep();
   }
 
   async function requeue(job: WorkerJob): Promise<boolean> {
@@ -299,8 +416,11 @@ export function createWorkerQueue(
 
   async function sweep(): Promise<void> {
     const at = now().getTime();
+    await store.dropResults(new Date(at - RESULT_KEEP_MS)).catch(() => {});
     for (const job of await store.listStale(now())) {
       try {
+        // Another end is being settled: it is that one's to finish.
+        if (settling(job, at)) continue;
         if (isActive(job) && Date.parse(job.expiresAt) <= at) {
           await end(job, { ok: false, failure: job.attempts === 0 ? "worker_offline" : "expired" });
         } else if (job.status === "claimed") {
@@ -336,10 +456,10 @@ export function createWorkerQueue(
       return job;
     },
 
-    // ponytail: one app process; with several, poll the store every second.
+    // An enqueue in this process wakes the claim at once; one in another process is found at the next look (CLAIM_LOOK_MS).
     async claim({ workerId, kinds, waitMs }) {
-      seen();
-      await sweep();
+      await seen(workerId);
+      await sweepNowAndThen();
       let timedOut = waitMs <= 0;
       const deadline = cancellableSleep(Math.max(0, waitMs));
       void deadline.promise.then(() => {
@@ -349,7 +469,7 @@ export function createWorkerQueue(
         for (;;) {
           const job = await store.claimNext(kinds, workerId, now(), LEASE_MS);
           if (job) {
-            seen();
+            await seen(workerId);
             return job;
           }
           if (timedOut) return null;
@@ -362,7 +482,7 @@ export function createWorkerQueue(
           await Promise.race([woken, look.promise, deadline.promise]);
           state.idleClaims.delete(wake);
           look.cancel();
-          seen();
+          await seen(workerId);
         }
       } finally {
         deadline.cancel();
@@ -372,7 +492,7 @@ export function createWorkerQueue(
     held,
 
     async heartbeat(jobId, workerId, progress) {
-      seen();
+      await seen(workerId);
       const job = await held(jobId, workerId);
       if (!job) return false;
       const at = now();
@@ -387,7 +507,7 @@ export function createWorkerQueue(
     },
 
     async complete(jobId, workerId, output) {
-      seen();
+      await seen(workerId);
       const job = await held(jobId, workerId);
       if (!job) return "lease_lost";
       const parsed = outputSchemaFor(job.kind).safeParse(output);
@@ -398,7 +518,7 @@ export function createWorkerQueue(
     },
 
     async fail(jobId, workerId, failure) {
-      seen();
+      await seen(workerId);
       const job = await held(jobId, workerId);
       if (!job) return "lease_lost";
       return (await failHeld(job, failure)) ? "ok" : "lease_lost";
@@ -407,7 +527,8 @@ export function createWorkerQueue(
     async cancel(kind, subjectId) {
       for (let tries = 0; tries < 3; tries += 1) {
         const job = await store.findActive(kind, subjectId);
-        if (!job) return;
+        // Nothing to stop, or its end is being settled: the subject's own state (checked by onEnd) decides then.
+        if (!job || settling(job, now().getTime())) return;
         const cancelled = await store.update(
           { ...job, status: "failed", failure: "cancelled", payload: null, leaseUntil: null, updatedAt: now().toISOString() },
           expectedOf(job),
@@ -422,24 +543,49 @@ export function createWorkerQueue(
     async waitFor(jobId, timeoutMs) {
       const job = await store.find(jobId);
       if (!job) return { ok: false, failure: "missing" };
-      // The queue keeps no result: a job that already ended can only say how it failed.
-      if (!isActive(job)) return { ok: false, failure: job.failure ?? "missing" };
+      if (!isActive(job)) return outcomeOf(job);
       return new Promise<WorkerJobOutcome>((resolve) => {
         let settled = false;
-        const waiter = (outcome: WorkerJobOutcome) => {
+        const finish = (outcome: WorkerJobOutcome) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          clearInterval(poll);
+          state.waiters.get(jobId)?.delete(waiter);
           resolve(outcome);
         };
-        const timer = setTimeout(() => {
-          state.waiters.get(jobId)?.delete(waiter);
+        const waiter = (outcome: WorkerJobOutcome) => finish(outcome);
+        // The job may end in another app process: its end is in the store.
+        let looking = false;
+        const poll = setInterval(() => {
+          if (looking || settled) return;
+          looking = true;
           void (async () => {
             const current = await store.find(jobId);
-            if (current && isActive(current)) await end(current, { ok: false, failure: "expired" });
+            if (settled) return;
+            if (!current) finish({ ok: false, failure: "missing" });
+            else if (!isActive(current)) finish(await outcomeOf(current));
           })()
             .catch(() => {})
-            .finally(() => waiter({ ok: false, failure: "expired" }));
+            .finally(() => {
+              looking = false;
+            });
+        }, waitPollMs);
+        const timer = setTimeout(() => {
+          clearInterval(poll);
+          state.waiters.get(jobId)?.delete(waiter);
+          const expired: WorkerJobOutcome = { ok: false, failure: "expired" };
+          void (async (): Promise<WorkerJobOutcome> => {
+            const current = await store.find(jobId);
+            if (!current) return { ok: false, failure: "missing" };
+            if (!isActive(current)) return outcomeOf(current);
+            if (!settling(current, now().getTime()) && (await end(current, expired))) return expired;
+            // Ended meanwhile by someone else: that end is the answer.
+            const after = await store.find(jobId);
+            return after && !isActive(after) ? outcomeOf(after) : expired;
+          })()
+            .catch(() => expired)
+            .then(finish);
         }, timeoutMs);
         const waiters = state.waiters.get(jobId) ?? new Set();
         waiters.add(waiter);
@@ -456,8 +602,12 @@ export function createWorkerQueue(
       return store.countAhead(job, now());
     },
 
-    online() {
-      return state.lastSeenMs !== null && now().getTime() - state.lastSeenMs < ONLINE_WINDOW_MS;
+    async online() {
+      const at = now().getTime();
+      if (state.lastSeenMs !== null && at - state.lastSeenMs < ONLINE_WINDOW_MS) return true;
+      // Heard by another app process.
+      const last = await store.lastSeen().catch(() => null);
+      return last !== null && at - last.getTime() < ONLINE_WINDOW_MS;
     },
 
     sweep,

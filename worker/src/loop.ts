@@ -2,6 +2,7 @@ import {
   CLAIM_WAIT_MAX_MS,
   LEASE_MS,
   type ClaimedJob,
+  outputSchemaFor,
   type ResultRequest,
   type WorkerFailure,
 } from "./contract.ts";
@@ -92,7 +93,13 @@ export async function runLoop(
   const nextBackoff = () =>
     (backoff = Math.min(MAX_BACKOFF_MS, backoff ? backoff * 2 : 1000));
 
-  async function deliver(job: ClaimedJob, body: ResultRequest, started: number) {
+  async function deliver(job: ClaimedJob, result: ResultRequest, started: number) {
+    // What the app would refuse (shape, or larger than the contract allows) is sent as a
+    // failure straight away, never posted and posted again.
+    const body: ResultRequest =
+      result.ok && !outputSchemaFor(job.kind).safeParse(result.output).success
+        ? { ok: false, failure: "invalid_answer" }
+        : result;
     const deadline = deps.now() + LEASE_MS;
     let delay = 0;
     for (;;) {

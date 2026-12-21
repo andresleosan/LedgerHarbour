@@ -72,6 +72,7 @@ describe("PostgreSQL initial migration", () => {
         "takings",
         "users",
         "worker_jobs",
+        "worker_readers",
         "year_end_answers",
       ]);
 

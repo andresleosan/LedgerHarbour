@@ -3,9 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createMemoryWorkerJobStore,
   createWorkerQueue,
+  createWorkerQueueState,
+  PROPOSAL_WAIT_MS,
+  RESULT_KEEP_MS,
+  SETTLE_LEASE_MS,
   STATEMENT_TTL_MS,
+  SWEEP_EVERY_MS,
   type WorkerJobEnd,
   type WorkerJobOutcome,
+  type WorkerJobStore,
 } from "@/modules/worker/queue";
 import type { StatementReadingOutput } from "@/modules/worker/contract";
 
@@ -214,12 +220,12 @@ describe("worker queue", () => {
 
   it("online is true for 60 s after a claim", async () => {
     const t = setup();
-    expect(t.queue.online()).toBe(false);
+    expect(await t.queue.online()).toBe(false);
     await t.claim();
     t.advance(59_000);
-    expect(t.queue.online()).toBe(true);
+    expect(await t.queue.online()).toBe(true);
     t.advance(2_000);
-    expect(t.queue.online()).toBe(false);
+    expect(await t.queue.online()).toBe(false);
   });
 
   it("a heartbeat keeps the reader online", async () => {
@@ -230,7 +236,7 @@ describe("worker queue", () => {
     expect(await t.queue.heartbeat(job.id, "reader-1", { page: 2, pages: 5 })).toBe(true);
     expect(await t.store.find(job.id)).toMatchObject({ progressPage: 2, progressPages: 5 });
     t.advance(41_000);
-    expect(t.queue.online()).toBe(true);
+    expect(await t.queue.online()).toBe(true);
     t.advance(60_000);
     await t.queue.sweep();
     expect((await t.store.find(job.id))?.status).toBe("claimed");
@@ -284,5 +290,159 @@ describe("worker queue", () => {
     const t = setup();
     await t.enqueue("statement_read", "subject-dup");
     await expect(t.enqueue("statement_read", "subject-dup")).rejects.toThrow();
+  });
+
+  it("of an answer and an expiry at the same time, only one end runs onEnd (review M5)", async () => {
+    let release: () => void = () => {};
+    const ends: WorkerJobOutcome[] = [];
+    const t = setup(async (_job, outcome) => {
+      ends.push(outcome);
+      if (outcome.ok) await new Promise<void>((resolve) => { release = resolve; });
+    });
+    const job = await t.queue.enqueue({ businessId: "business-test", kind: "statement_read", subjectId: "subject-race", ttlMs: 10_000 });
+    await t.claim();
+    const completing = t.queue.complete(job.id, "reader-1", reading);
+    await vi.waitFor(() => expect(ends).toHaveLength(1));
+    // While the answer is being settled the job runs past its time: the sweep and a timed-out wait leave it alone.
+    t.advance(11_000);
+    await t.queue.sweep();
+    expect(await t.queue.waitFor(job.id, 5)).toEqual({ ok: false, failure: "expired" });
+    await t.queue.cancel("statement_read", "subject-race");
+    release();
+    expect(await completing).toBe("ok");
+    expect(ends).toEqual([{ ok: true, output: reading }]);
+    expect(await t.store.find(job.id)).toMatchObject({ status: "done", failure: null, workerId: "reader-1" });
+  });
+
+  it("of an expiry and a late answer, the answer finds the job taken and onEnd runs once (review M5)", async () => {
+    let release: () => void = () => {};
+    const ends: WorkerJobOutcome[] = [];
+    const t = setup(async (_job, outcome) => {
+      ends.push(outcome);
+      if (!outcome.ok) await new Promise<void>((resolve) => { release = resolve; });
+    });
+    const job = await t.queue.enqueue({ businessId: "business-test", kind: "statement_read", subjectId: "subject-late", ttlMs: 60_000 });
+    await t.claim();
+    t.advance(60_000);
+    const sweeping = t.queue.sweep();
+    await vi.waitFor(() => expect(ends).toHaveLength(1));
+    expect(await t.queue.complete(job.id, "reader-1", reading)).toBe("lease_lost");
+    release();
+    await sweeping;
+    expect(ends).toEqual([{ ok: false, failure: "expired" }]);
+    expect(await t.store.find(job.id)).toMatchObject({ status: "failed", failure: "expired" });
+  });
+
+  it("an end left half way by a process that stopped can be ended again once its settling time runs out", async () => {
+    const t = setup(async () => {
+      throw new Error("settle failed");
+    });
+    const job = await t.queue.enqueue({ businessId: "business-test", kind: "statement_read", subjectId: "subject-crash", ttlMs: STATEMENT_TTL_MS });
+    // As if a process took the end and stopped: the job carries a settling id the reader cannot have.
+    const taken = await t.store.update(
+      { ...job, status: "claimed", workerId: "app:settle:gone", leaseUntil: new Date(Date.parse(job.createdAt) + SETTLE_LEASE_MS).toISOString(), updatedAt: new Date(Date.parse(job.createdAt) + 1).toISOString() },
+      job,
+    );
+    expect(taken).not.toBeNull();
+    t.advance(SETTLE_LEASE_MS - 1);
+    await t.queue.sweep();
+    expect((await t.store.find(job.id))?.workerId).toBe("app:settle:gone");
+    t.advance(1);
+    await t.queue.sweep();
+    expect(await t.store.find(job.id)).toMatchObject({ status: "queued", workerId: null });
+  });
+
+  it("a claim sweeps at most once every few seconds (review B7)", async () => {
+    let clock = Date.parse("2026-12-01T09:00:00.000Z");
+    const store = createMemoryWorkerJobStore();
+    let sweeps = 0;
+    const counted: WorkerJobStore = { ...store, listStale: (at) => { sweeps += 1; return store.listStale(at); } };
+    const queue = createWorkerQueue(counted, { now: () => new Date(clock) });
+    const claim = () => queue.claim({ workerId: "reader-1", kinds: ["statement_read"], waitMs: 0 });
+    await claim();
+    await claim();
+    clock += SWEEP_EVERY_MS - 1;
+    await claim();
+    expect(sweeps).toBe(1);
+    clock += 1;
+    await claim();
+    expect(sweeps).toBe(2);
+    // Asked for directly (the invoice screen), it always sweeps.
+    await queue.sweep();
+    expect(sweeps).toBe(3);
+  });
+
+  describe("two app processes over one store (review M4)", () => {
+    function twoProcesses() {
+      let clock = Date.parse("2026-12-01T09:00:00.000Z");
+      const store = createMemoryWorkerJobStore();
+      const options = { now: () => new Date(clock), waitPollMs: 5 };
+      return {
+        store,
+        // Each with its own memory, as two processes have.
+        a: createWorkerQueue(store, { ...options, state: createWorkerQueueState() }),
+        b: createWorkerQueue(store, { ...options, state: createWorkerQueueState() }),
+        advance(ms: number) {
+          clock += ms;
+        },
+      };
+    }
+    const proposal = { optionId: "heading-1", reason: "Invented reason", ruleText: "", source: "local" as const, externalPending: false };
+
+    it("the reader heard by one process is online in the other", async () => {
+      const p = twoProcesses();
+      expect(await p.b.online()).toBe(false);
+      await p.a.claim({ workerId: "reader-1", kinds: ["line_proposal"], waitMs: 0 });
+      expect(await p.b.online()).toBe(true);
+      p.advance(60_000);
+      expect(await p.b.online()).toBe(false);
+    });
+
+    it("a proposal answered through one process reaches the request waiting in the other, once", async () => {
+      const p = twoProcesses();
+      const job = await p.b.enqueue({ businessId: "business-test", kind: "line_proposal", subjectId: "line-1", payload: { note: "made up" }, ttlMs: PROPOSAL_WAIT_MS });
+      const waiting = p.b.waitFor(job.id, 10_000);
+      const claimed = await p.a.claim({ workerId: "reader-1", kinds: ["line_proposal"], waitMs: 0 });
+      expect(claimed?.id).toBe(job.id);
+      expect(await p.a.complete(job.id, "reader-1", proposal)).toBe("ok");
+      const outcome = await waiting;
+      expect(outcome.ok).toBe(true);
+      expect(outcome.ok && outcome.output).toMatchObject({ optionId: "heading-1", source: "local" });
+      // Handed over once: the answer leaves the store.
+      expect(await p.store.find(job.id)).toMatchObject({ status: "done", payload: null, result: null });
+      expect(await p.b.waitFor(job.id, 10)).toEqual({ ok: false, failure: "missing" });
+    });
+
+    it("a wait that times out in one process does not end a job the other one completed", async () => {
+      const p = twoProcesses();
+      const job = await p.b.enqueue({ businessId: "business-test", kind: "line_proposal", subjectId: "line-2", payload: { note: "made up" }, ttlMs: PROPOSAL_WAIT_MS });
+      await p.a.claim({ workerId: "reader-1", kinds: ["line_proposal"], waitMs: 0 });
+      expect(await p.a.complete(job.id, "reader-1", proposal)).toBe("ok");
+      // B's wait starts after the end: it reads the answer from the store instead of calling the job expired.
+      const outcome = await p.b.waitFor(job.id, 5);
+      expect(outcome.ok).toBe(true);
+      expect((await p.store.find(job.id))?.status).toBe("done");
+    });
+
+    it("an answer nobody comes for leaves the store after a short while", async () => {
+      const p = twoProcesses();
+      const job = await p.b.enqueue({ businessId: "business-test", kind: "line_proposal", subjectId: "line-3", payload: { note: "made up" }, ttlMs: PROPOSAL_WAIT_MS });
+      await p.a.claim({ workerId: "reader-1", kinds: ["line_proposal"], waitMs: 0 });
+      await p.a.complete(job.id, "reader-1", proposal);
+      expect((await p.store.find(job.id))?.result).toMatchObject({ optionId: "heading-1" });
+      p.advance(RESULT_KEEP_MS + 1);
+      await p.b.sweep();
+      expect((await p.store.find(job.id))?.result).toBeNull();
+    });
+
+    it("an invoice or statement answer is never kept in the store", async () => {
+      const p = twoProcesses();
+      const job = await p.b.enqueue({ businessId: "business-test", kind: "statement_read", subjectId: "statement-1", ttlMs: STATEMENT_TTL_MS });
+      await p.a.claim({ workerId: "reader-1", kinds: ["statement_read"], waitMs: 0 });
+      expect(await p.a.complete(job.id, "reader-1", reading)).toBe("ok");
+      const row = await p.store.find(job.id);
+      expect(row?.result ?? null).toBeNull();
+      expect(JSON.stringify(row)).not.toContain("Test shop");
+    });
   });
 });

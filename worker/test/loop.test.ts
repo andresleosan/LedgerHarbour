@@ -270,3 +270,20 @@ it("retries a delivery that fails on the network", async () => {
   expect(h.sleeps).toEqual([1000]);
   expect(h.delivered).toEqual([["p1", { ok: true, output: proposalOutput }]]);
 });
+
+it("an output the app would refuse (too large for the contract) is delivered as a failure, not posted", async () => {
+  const line = { date: "2026-01-01", description: "D".repeat(500), amount: "1.00", balance: "1.00" };
+  const huge = {
+    bankName: "", accountNumber: "", periodStart: "", periodEnd: "", openingBalance: "", closingBalance: "",
+    pages: Array.from({ length: 20 }, (_, i) => ({
+      page: i + 1, openingBalance: "", closingBalance: "", lines: Array.from({ length: 500 }, () => line),
+    })),
+    warnings: [],
+  };
+  const h = harness({
+    jobs: [file("s1", "statement_read")],
+    pipelines: { statement_read: async () => huge },
+  });
+  await h.run();
+  expect(h.delivered).toEqual([["s1", { ok: false, failure: "invalid_answer" }]]);
+});

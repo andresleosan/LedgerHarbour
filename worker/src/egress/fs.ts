@@ -9,6 +9,8 @@ export interface EgressFs {
   readFile(path: string): Promise<string>;
   readdir(path: string): Promise<string[]>;
   size(path: string): Promise<number>;
+  /** Sin seguir enlaces: solo "file" es un archivo normal. */
+  kind(path: string): Promise<"file" | "other" | "missing">;
   rm(path: string): Promise<void>;
 }
 
@@ -38,6 +40,14 @@ export const nodeEgressFs: EgressFs = {
   },
   async size(path) {
     return (await fsp.stat(path)).size;
+  },
+  async kind(path) {
+    try {
+      return (await fsp.lstat(path)).isFile() ? "file" : "other";
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing";
+      throw error;
+    }
   },
   async rm(path) {
     await fsp.rm(path, { force: true });

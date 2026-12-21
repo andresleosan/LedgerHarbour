@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { getInvoiceReview, updateInvoiceDraft } from "../../../src/modules/invoices/invoice-review-service";
 import { createInvoiceFromOcr } from "../../../src/modules/invoices/invoice-service";
 import type { DocumentId } from "../../../src/modules/invoices/ocr-provider";
-import { ocrResultFromReading } from "../../../src/modules/invoices/worker-ocr-provider";
+import { ocrResultFromReading } from "../../../src/modules/invoices/reader-result";
 import { purchasesFixture, type PersistenceModeName, type PurchasesFixture } from "../../helpers/synthetic/purchases";
 
 // LH-082: the local reader's warnings reach the invoice review and go once the owner deals with the field. Invented supplier.

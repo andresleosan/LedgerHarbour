@@ -7,7 +7,8 @@
   «LedgerHarbour Lector», la configuración y la carpeta de estado. El token, los
   borradores cifrados y las carpetas de intercambio y de salida (con el registro de
   lo que salió) se conservan, salvo con -BorrarTodo, que borra la carpeta de datos
-  entera.
+  entera y, si config.json las sitúa fuera de ella, la carpeta de salida (stateDir)
+  y las subcarpetas outbox\ e inbox\ de la de intercambio (exchangeDir).
 
   No toca Microsoft Defender, el cortafuegos, el registro ni otros programas, ni el
   código del lector. Acepta -WhatIf para ver qué haría sin hacerlo.
@@ -59,7 +60,50 @@ if (Test-Path -LiteralPath $lock) {
   }
 }
 
+# Carpetas de salida e intercambio fuera de la carpeta de datos: se leen de config.json
+# (egress.stateDir / egress.exchangeDir; relativas a la carpeta de la configuración).
+function Get-EgressFolders {
+  $config = Join-Path $Carpeta 'config.json'
+  if (-not (Test-Path -LiteralPath $config)) { return @() }
+  try {
+    $egress = (Get-Content -LiteralPath $config -Raw | ConvertFrom-Json).egress
+  } catch {
+    Write-Warning 'No se pudo leer config.json: solo se borra la carpeta de datos.'
+    return @()
+  }
+  if ($null -eq $egress) { return @() }
+  $found = @()
+  foreach ($key in 'stateDir', 'exchangeDir') {
+    if (-not ($egress.PSObject.Properties.Name -contains $key) -or -not $egress.$key) { continue }
+    $path = [string]$egress.$key
+    if (-not [System.IO.Path]::IsPathRooted($path)) { $path = Join-Path $Carpeta $path }
+    $full = [System.IO.Path]::GetFullPath($path)
+    $inside = $full.StartsWith([System.IO.Path]::GetFullPath($Carpeta).TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)
+    # Nunca la raíz de una unidad ni algo que ya está dentro de la carpeta de datos.
+    if ($inside -or $full.TrimEnd('\') -eq [System.IO.Path]::GetPathRoot($full).TrimEnd('\')) { continue }
+    $found += [pscustomobject]@{ Key = $key; Path = $full }
+  }
+  return $found
+}
+
 if ($BorrarTodo) {
+  foreach ($folder in Get-EgressFolders) {
+    if (-not (Test-Path -LiteralPath $folder.Path)) { continue }
+    if ($folder.Key -eq 'stateDir') {
+      # La carpeta privada de salida es solo del lector: entera.
+      if ($PSCmdlet.ShouldProcess($folder.Path, 'Borrar la carpeta de salida (pendientes, caché, registro de salida)')) {
+        Remove-Item -LiteralPath $folder.Path -Recurse -Force
+      }
+    } else {
+      # La de intercambio puede ser una carpeta compartida o sincronizada: solo outbox\ e inbox\.
+      foreach ($sub in 'outbox', 'inbox') {
+        $path = Join-Path $folder.Path $sub
+        if ((Test-Path -LiteralPath $path) -and $PSCmdlet.ShouldProcess($path, 'Borrar la carpeta de intercambio')) {
+          Remove-Item -LiteralPath $path -Recurse -Force
+        }
+      }
+    }
+  }
   if ((Test-Path -LiteralPath $Carpeta) -and
       $PSCmdlet.ShouldProcess($Carpeta, 'Borrar la carpeta de datos ENTERA (token, borradores, registro de salida)')) {
     Remove-Item -LiteralPath $Carpeta -Recurse -Force

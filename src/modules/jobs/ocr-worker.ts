@@ -10,7 +10,6 @@ import {
 } from "../invoices/invoice-service";
 import type { DocumentRepository } from "../documents/document-service";
 import type { StorageAdapter } from "../documents/storage-adapter";
-import type { WorkerQueue } from "../worker/queue";
 import { defaultOnboardingRepository, type OnboardingRepository } from "../tenancy/business-service";
 import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { createTenantContext } from "../tenancy/tenant-context";
@@ -33,17 +32,11 @@ export interface OcrWorkerDependencies extends JobServiceDependencies {
   jobs?: JobRepository;
   storage?: StorageAdapter;
   ocrProvider?: OcrProvider;
-  /** LH-082: the local reader's queue, for OCR_PROVIDER=worker; the runtime context's when left out. */
-  workerQueue?: WorkerQueue;
 }
 
-/** The configured reader; the queue is looked up only when the local reader is the one configured. */
+/** The configured reader. LH-082: with OCR_PROVIDER=worker, a reading in the request is the basic reader (never the queue). */
 async function providerFor(input: OcrWorkerDependencies): Promise<OcrProvider> {
-  if (input.ocrProvider) return input.ocrProvider;
-  if (process.env.OCR_PROVIDER !== "worker") return createOcrProvider(process.env);
-  // Loaded here, as the invoice service does: the persistence context imports the invoice modules.
-  const queue = input.workerQueue ?? (await import("../persistence/repository-factory")).getPersistenceContext().workerQueue;
-  return createOcrProvider(process.env, queue);
+  return input.ocrProvider ?? createOcrProvider(process.env);
 }
 
 function bytesFrom(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {

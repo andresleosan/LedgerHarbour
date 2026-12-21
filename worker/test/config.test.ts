@@ -48,10 +48,23 @@ it("never lets extra llama-server arguments open it up, log content or override 
     ["--n-cpu-moe", "0"],
     ["--fit", "on"],
     ["-c", "131072"],
+    // Not on the allow list: --rpc sends the work to another machine.
+    ["--rpc", "192.0.2.10:50052"],
+    ["--rpc=192.0.2.10:50052"],
+    ["-md", "draft.gguf"],
+    ["--chat-template-file", "x.jinja"],
+    ["--threads", "../x"],
+    ["--mlock=1"],
+    ["-t"],
+    ["stray"],
   ])
     withFile({ ...raw, runtime: { ...raw.runtime, args } }, (path) => expect(() => loadConfig(path)).toThrow());
   withFile({ ...raw, runtime: { ...raw.runtime, args: ["--load-mode", "none", "-fa", "on"] } }, (path) =>
     expect(loadConfig(path).runtime.args).toEqual(["--load-mode", "none", "-fa", "on"]),
+  );
+  const tuned = ["-t", "8", "--batch-size=512", "--mlock", "-ctk", "q8_0"];
+  withFile({ ...raw, runtime: { ...raw.runtime, args: tuned } }, (path) =>
+    expect(loadConfig(path).runtime.args).toEqual(tuned),
   );
 });
 it("allows plain http to the app only on this machine", () => {

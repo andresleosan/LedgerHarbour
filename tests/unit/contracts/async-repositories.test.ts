@@ -11,6 +11,7 @@ const emptyDocumentRepository: DocumentRepository = {
   findById: async () => null,
   getStatus: async () => null,
   setStatus: async () => null,
+  setStatusIf: async () => null,
   listByBusinessId: async () => [],
 };
 

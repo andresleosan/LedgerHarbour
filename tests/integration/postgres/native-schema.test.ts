@@ -4,9 +4,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   applyAllMigrations,
   checkAllMigrations,
-  applyWorkerJobsMigration,
-  checkWorkerJobsMigration,
-  rollbackWorkerJobsMigration,
+  applyWorkerReaderSignalsMigration,
+  checkWorkerReaderSignalsMigration,
+  rollbackWorkerReaderSignalsMigration,
   type MigrationConfig,
 } from "../../../src/db/migration-runner";
 
@@ -88,6 +88,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       "0025_money_account_sheet_optional",
       "0026_statement_readings",
       "0027_worker_jobs",
+      "0028_worker_reader_signals",
     ]);
     expect(Object.values(applied).every((migration) => migration.applied)).toBe(true);
     expect(checked).toMatchObject({
@@ -186,6 +187,7 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
       "takings",
       "users",
       "worker_jobs",
+      "worker_readers",
       "year_end_answers",
     ]));
 
@@ -257,20 +259,20 @@ describe.skipIf(!databaseUrl)("native PostgreSQL migration gate", () => {
   }, 30_000);
 
   it("rolls back and reapplies the latest migration with ledger parity", async () => {
-    // 0027 is the latest migration; 0026, 0025, 0024, 0023 and 0022 follow it (0022 only adds enum values, so it has no real rollback).
-    await expect(rollbackWorkerJobsMigration(config)).resolves.toEqual({
-      version: "0027_worker_jobs",
+    // 0028 is the latest migration; 0027, 0026, 0025, 0024, 0023 and 0022 follow it (0022 only adds enum values, so it has no real rollback).
+    await expect(rollbackWorkerReaderSignalsMigration(config)).resolves.toEqual({
+      version: "0028_worker_reader_signals",
       applied: true,
     });
-    await expect(checkWorkerJobsMigration(config)).resolves.toMatchObject({
+    await expect(checkWorkerReaderSignalsMigration(config)).resolves.toMatchObject({
       applied: false,
       ledgerRecordPresent: false,
     });
-    await expect(applyWorkerJobsMigration(config)).resolves.toEqual({
-      version: "0027_worker_jobs",
+    await expect(applyWorkerReaderSignalsMigration(config)).resolves.toEqual({
+      version: "0028_worker_reader_signals",
       applied: true,
     });
-    await expect(checkWorkerJobsMigration(config)).resolves.toMatchObject({
+    await expect(checkWorkerReaderSignalsMigration(config)).resolves.toMatchObject({
       applied: true,
       ledgerRecordPresent: true,
     });

@@ -21,22 +21,35 @@ El operador dice el país y se anota como fila nueva en `docs/roadmap/work/self-
 
 En el PC: disco cifrado con BitLocker, una cuenta de Windows para el lector y el token en un archivo que solo esa cuenta lee (lo crea `lh-reader token`).
 
+Lo que el PC guarda (por eso el cifrado): el token; en la carpeta de datos, `estado.json`, el bloqueo de instancia, la bandera de pausa y un registro sin contenido (identificadores, tiempos, páginas y códigos); los borradores de `read` (lecturas completas, cifradas con DPAPI de esa cuenta, caducan a los 30 días); y, solo en modo híbrido, el registro de salida y las carpetas `outbox/` e `inbox/`. Los documentos que llegan de la app se leen en memoria y no se escriben en el disco del PC; lo que el PC conserva de ellos es solo lo de los borradores de `read`, que son lecturas hechas a mano en el propio PC.
+
 ### 2. El tope de 20 páginas · «sí» del operador
 
 El tope de 20 páginas por PDF tiene que estar blindado antes de encender cualquier lector (pendiente de LH-080). Se comprueba que está en `main`.
 
-### 3. Publicar el código · «sí» del operador
+### 3. Migraciones 0027 y 0028 en la base de producción · «sí» del operador
 
-`main` en verde con la verificación de lote. Con las variables de los pasos 6 y 7 sin poner, nada cambia para quien usa la app: las rutas `/api/worker/v1/*` responden 404 y la pantalla «Lector» de Ajustes dice «Sin configurar».
+Van **antes** de publicar el código, como pide [production-activation.md](../../../production-activation.md#migraciones-y-rollback): el código de LH-082 lee y escribe estas tablas y `db:check` (`checkAllMigrations`) falla mientras falte alguna. Las dos solo añaden: la versión publicada de la app funciona igual con ellas aplicadas.
 
-### 4. Migración 0027 en la base de producción · «sí» del operador
+1. Copia de la base y ensayo de las dos migraciones sobre la copia.
+2. Aplicar, en orden y con el runner (`pnpm db:migrate`) o con su SQL y su fila de `ledgerharbour_schema_migrations` en la misma transacción:
+   - `src/db/migrations/0027_worker_jobs.sql`: la tabla `worker_jobs` (la cola). Vuelta atrás: `src/db/migrations/rollback/0027_worker_jobs_down.sql`.
+   - `src/db/migrations/0028_worker_reader_signals.sql`: la columna `worker_jobs.result` y la tabla `worker_readers`, para que varios procesos de la app vean lo mismo. Vuelta atrás: `src/db/migrations/rollback/0028_worker_reader_signals_down.sql` (se deshace antes que 0027).
+3. Dar al rol con el que corre la app `SELECT`, `INSERT` y `UPDATE` sobre `worker_jobs` y `worker_readers`. No `DELETE`: la app nunca borra filas.
+4. Comprobar con `pnpm db:check` que las dos están registradas, con sus tablas, la columna y el índice único de trabajo activo.
 
-1. Copia de la base y ensayo de la migración sobre la copia.
-2. Aplicar `src/db/migrations/0027_worker_jobs.sql` (solo añade la tabla `worker_jobs`; su vuelta atrás está en `src/db/migrations/rollback/0027_worker_jobs_down.sql`).
-3. Dar al rol con el que corre la app `SELECT`, `INSERT` y `UPDATE` sobre `worker_jobs`. No `DELETE`: la app nunca borra trabajos.
-4. Comprobar que la tabla y su índice único de trabajo activo existen.
+Qué guardan:
 
-La tabla no guarda documentos ni resultados: tipo de trabajo, a qué se refiere, estado, intentos, plazo y página.
+- `worker_jobs`: tipo de trabajo, a qué se refiere, estado, intentos, plazo y página, y un código fijo cuando falla. Mientras un trabajo de **propuesta de línea** está activo (40 s como mucho), `payload` lleva su entrada: fecha, descripción e importe de la línea del extracto, la nota del dueño y las opciones entre las que elegir; se vacía al terminar. `result` lleva la respuesta de esa propuesta (la opción, un motivo corto, el texto de la regla y de dónde salió) desde que termina hasta que la petición que la espera la recoge, dos minutos como mucho. Facturas y extractos nunca dejan su documento ni su lectura en la tabla.
+- `worker_readers`: el identificador de cada lector y la última vez que habló con la app.
+
+### 4. Publicar el código · «sí» del operador
+
+Solo con el paso 3 hecho. `main` en verde con la verificación de lote. Con las variables de los pasos 6 y 7 sin poner, nada cambia para quien usa la app: las rutas `/api/worker/v1/*` responden 404 y la pantalla «Lector» de Ajustes dice «Sin configurar».
+
+**El lector se actualiza junto con la app.** El contrato gana dos campos opcionales en la entrada de una propuesta de línea (`privateNames` y `scope` en `lineProposalInputSchema`): un lector anterior no los conoce y rechaza esas propuestas. Un lector nuevo acepta también los trabajos de la app anterior, así que el orden seguro es actualizar el programa del PC (paso 6) antes de publicar, o en la misma ventana con el lector en pausa (`lh-reader pause`) hasta que la app nueva esté arriba.
+
+Varios procesos de la app (más de una instancia de `next start` sobre la misma base) pueden compartir la cola con PostgreSQL: el estado del lector, las esperas de «Por revisar» y los finales de cada trabajo se apoyan en la base (0028), y de dos finales a la vez solo uno escribe. Con `PERSISTENCE_MODE=memory` (solo desarrollo) todo vive en un proceso.
 
 ### 5. La red · «sí» del operador
 
@@ -50,7 +63,7 @@ La tabla no guarda documentos ni resultados: tipo de trabajo, a qué se refiere,
 
 En el PC, desde `worker/` ([README](../../../../worker/README.md)):
 
-1. `npm ci` y `npm run check`.
+1. `npm ci` y `npm run check`. El lector arranca y para su propio `llama-server` en `127.0.0.1` (`runtime.engine: "llama-server"`, el del ejemplo; usa el ejecutable firmado que trae LM Studio, sin abrir LM Studio). LM Studio con `runtime.engine: "lmstudio"` queda como alternativa. Detalles en el README del lector («Motor local»).
 2. `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\instalar.ps1 -WhatIf`, y después sin `-WhatIf` (con `-TareaInicio` si debe arrancar con la sesión).
 3. En `%LOCALAPPDATA%\LedgerHarbour\config.json`: `serverUrl` con `https://reader.example.ts.net` (el nombre real del paso 5), un `workerId` y `egress.mode: "local"`. Comprobar con `node dist/lh-reader.mjs check-config <config.json>`.
 4. `node dist/lh-reader.mjs token <config.json>`: crea el token en el PC e imprime **solo** su SHA-256. Esa huella es lo único que viaja a la app.
@@ -91,4 +104,4 @@ A 390 px y a 1280 px, con el lector apagado, en cola y leyendo: «Importar extra
 
 ## Cómo se apaga
 
-Quitar `STATEMENT_READER=worker` y `OCR_PROVIDER=worker` (o volver a `local-tesseract`) y reiniciar la app: las facturas vuelven a Tesseract y los extractos en PDF se ocultan como antes. Quitar además `WORKER_TOKEN_SHA256` y `WORKER_HOST` cierra las rutas (404). En el PC, `lh-reader pause` deja de tomar trabajo y descarga el modelo; `scripts\windows\desinstalar.ps1` quita lo instalado. La tabla `worker_jobs` puede quedarse: no guarda contenido.
+Quitar `STATEMENT_READER=worker` y `OCR_PROVIDER=worker` (o volver a `local-tesseract`) y reiniciar la app: las facturas vuelven a Tesseract y los extractos en PDF se ocultan como antes. Quitar además `WORKER_TOKEN_SHA256` y `WORKER_HOST` cierra las rutas (404). En el PC, `lh-reader pause` deja de tomar trabajo y descarga el modelo; `scripts\windows\desinstalar.ps1` quita lo instalado (el token, los borradores y el registro de salida se quedan salvo con `-BorrarTodo`). Las tablas `worker_jobs` y `worker_readers` pueden quedarse: con todos los trabajos terminados, `payload` está vacío y `result` se vacía en dos minutos, así que solo quedan identificadores, tiempos y códigos.

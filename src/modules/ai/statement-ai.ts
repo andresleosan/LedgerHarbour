@@ -17,11 +17,24 @@ export function createStatementAi(env: NodeJS.ProcessEnv = process.env, queue?: 
   if (reader === "vertex") return createVertexStatementAi(env);
   if (reader === "worker") {
     if (!queue) throw new StatementAiConfigurationError();
-    return new WorkerStatementAi(queue, async (businessId) => {
-      // Loaded here: the profile modules need the persistence context, which builds this queue.
-      const [{ businessReaderPrivacy }, { getPersistenceContext }] = await Promise.all([import("../worker/privacy"), import("../persistence/repository-factory")]);
-      return businessReaderPrivacy(businessId, getPersistenceContext().profileRepository, env);
-    });
+    return new WorkerStatementAi(
+      queue,
+      async (businessId) => {
+        // Loaded here: the profile modules need the persistence context, which builds this queue.
+        const [{ businessReaderPrivacy }, { getPersistenceContext }] = await Promise.all([import("../worker/privacy"), import("../persistence/repository-factory")]);
+        return businessReaderPrivacy(businessId, getPersistenceContext().profileRepository, env);
+      },
+      async (businessId) => {
+        const [{ businessPrivateNames }, { getPersistenceContext }] = await Promise.all([import("../worker/private-names"), import("../persistence/repository-factory")]);
+        const { tenancyRepository, purchasesRepository } = getPersistenceContext();
+        return businessPrivateNames(businessId, {
+          findBusiness: (id) => tenancyRepository.findBusiness(id),
+          listMemberships: (id) => tenancyRepository.listMemberships(id),
+          findUserById: tenancyRepository.findUserById ? (id) => tenancyRepository.findUserById!(id) : undefined,
+          listContacts: (id) => purchasesRepository.listContacts(id),
+        });
+      },
+    );
   }
   throw new StatementAiConfigurationError();
 }

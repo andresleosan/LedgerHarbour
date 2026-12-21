@@ -213,6 +213,18 @@ export function createServerClient(
             await response.body?.cancel().catch(() => undefined);
             return "invalid_output";
           }
+          if (response.status === 413) {
+            // Too large is final: sending it again would be refused again. The job is told it
+            // failed instead, once, so the app can give it back without waiting for the lease.
+            await response.body?.cancel().catch(() => undefined);
+            if (!payload.ok) throw new ServerError(413);
+            const failed = await call(job(jobId, "result"), {
+              method: "POST",
+              body: { ok: false, failure: "invalid_answer" },
+            });
+            await failed.body?.cancel().catch(() => undefined);
+            return failed.status === 409 ? "lease_lost" : "invalid_output";
+          }
           if (!response.ok) await fail(response);
           await json(response, emptySchema);
           return "ok";

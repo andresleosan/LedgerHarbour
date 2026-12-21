@@ -29,11 +29,35 @@ export function isAllowedServerUrl(value: string) {
 }
 const ratio = z.number().gt(0).max(1);
 /**
- * Extra llama-server arguments may tune speed, never where it listens, what it
- * exposes, or what it writes: those stay fixed by the reader.
+ * Extra llama-server arguments may only tune speed: a short ALLOW list, never a
+ * deny list (new engine versions add flags such as --rpc that would send work or
+ * data elsewhere). Where it listens, what it exposes or writes, the model and the
+ * memory placement stay fixed by the reader. Values are short plain words or
+ * numbers: never paths or addresses.
  */
-const FORBIDDEN_SERVER_ARGS =
-  /^--?(host|port|api-key|api-key-file|log-file|log-prompts-dir|slot-save-path|cache-disk|path|api-prefix|ui|webui|webui-config|ui-config|webui-config-file|ui-config-file|webui-mcp-proxy|ui-mcp-proxy|agent|ag|connect|connect-code|props|metrics|slots|media-path|media-allow-private-urls|models-dir|models-preset|service-sock|ssl-key-file|ssl-cert-file|cors-origins|lora|lora-scaled|v|verbose|log-verbose|lv|verbosity|log-verbosity|reuse-port|m|model|mm|mmproj|mmu|mmproj-url|hf|hf-repo|hfr|hff|hf-file|mu|model-url|np|parallel|c|ctx-size|ngl|gpu-layers|n-gpu-layers|cmoe|cpu-moe|ncmoe|n-cpu-moe|fit|dev|device)(=.*)?$/;
+const ALLOWED_SERVER_ARGS: Record<string, boolean> = {
+  // flag: takes a value
+  "-t": true, "--threads": true, "-tb": true, "--threads-batch": true,
+  "-b": true, "--batch-size": true, "-ub": true, "--ubatch-size": true,
+  "-fa": true, "--flash-attn": true, "--load-mode": true,
+  "-ctk": true, "--cache-type-k": true, "-ctv": true, "--cache-type-v": true,
+  "--prio": true, "--poll": true, "--numa": true,
+  "--mlock": false, "--no-mmap": false, "-nkvo": false, "--no-kv-offload": false,
+};
+const SERVER_ARG_VALUE = /^[A-Za-z0-9_.-]{1,32}$/;
+export function allowedServerArgs(args: readonly string[]) {
+  for (let i = 0; i < args.length; i++) {
+    const [flag, inline] = args[i].split(/=(.*)/s, 2);
+    if (!(flag in ALLOWED_SERVER_ARGS)) return false;
+    if (!ALLOWED_SERVER_ARGS[flag]) {
+      if (inline !== undefined) return false;
+      continue;
+    }
+    const value = inline ?? args[++i];
+    if (value === undefined || !SERVER_ARG_VALUE.test(value)) return false;
+  }
+  return true;
+}
 const llamaServer = z.strictObject({
   executable: name,
   libraryDirs: z.array(name).default([]),
@@ -82,8 +106,8 @@ const runtime = z
     "manage needs the engine's settings (lmstudio or llamaServer)",
   )
   .refine(
-    (r) => r.engine !== "llama-server" || r.args.every((a) => !FORBIDDEN_SERVER_ARGS.test(a)),
-    "args may not change where llama-server listens, what it exposes or writes, or the model and memory it uses",
+    (r) => r.engine !== "llama-server" || allowedServerArgs(r.args),
+    "llama-server args may only be speed settings (threads, batch, flash-attn, cache types, mlock/mmap): never where it listens, what it exposes or writes, or the model and memory it uses",
   );
 const schema = z.strictObject({
   serverUrl: z.string().refine(isAllowedServerUrl),

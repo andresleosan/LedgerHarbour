@@ -12,7 +12,9 @@ const entrySchema = z.strictObject({
   at: z.iso.datetime(),
   id: z.uuid(),
   transport: z.literal("folder"),
-  reason: z.enum(["doubtful_local"]),
+  // doubtful_local: salió una consulta. withdrawn_local: al volver a local se retiró de outbox/
+  // (packet vacío).
+  reason: z.enum(["doubtful_local", "withdrawn_local"]),
   approval: z.enum(["each", "auto"]),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   packet: z.string(),

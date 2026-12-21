@@ -80,7 +80,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   const halfDone = (invoice: InvoiceListItem) => invoice.reviewState !== "approved" && invoice.documentStatus !== "failed" && Object.values(invoice.confidenceData ?? {}).some((score) => score >= 1);
   // The local reader is set up but not answering: invoices are read with the basic reader meanwhile (L11).
   let readerOff = false;
-  try { readerOff = workerConfigured() && !getPersistenceContext().workerQueue.online(); } catch { readerOff = false; }
+  try { readerOff = workerConfigured() && !(await getPersistenceContext().workerQueue.online()); } catch { readerOff = false; }
   // LH-082: papers the local reader has not finished yet have no invoice; they are listed here, each following its reading.
   // A paper whose reading failed has no invoice either: it stays listed, with its reason and its ways out, until the owner
   // fills it in or it is read. One the owner discarded while it was being read is left out (it stays in Documents).

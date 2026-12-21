@@ -202,6 +202,44 @@ describe("LH-082 invoice reading through the local reader's queue", () => {
     await expect(cancelInvoiceReading(documentId, user("member"), deps, noBasicReader)).rejects.toMatchObject({ code: "READING_NOT_CANCELLABLE" });
   });
 
+  it("the owner cannot stop a paper whose answer is already being written, so it never comes back from the dead (review M5)", async () => {
+    await readerOn();
+    const { job } = await start();
+    const claimed = await queue.claim({ workerId, kinds: ["invoice_read"], waitMs: 0 });
+    // The owner presses «stop» while the invoice is being created from the answer.
+    let stopped: unknown = null;
+    const create = invoices.create.bind(invoices);
+    invoices.create = async (invoice) => {
+      stopped = await cancelInvoiceReading(documentId, user("member"), deps, noBasicReader).catch((error: unknown) => error);
+      return create(invoice);
+    };
+    expect(await queue.complete(claimed!.id, workerId, reading)).toBe("ok");
+    expect(stopped).toMatchObject({ code: "READING_NOT_CANCELLABLE" });
+    expect(await invoices.findByDocumentId(documentId)).not.toBeNull();
+    expect(await documentRepository.getStatus(documentId)).toBe("needs_review");
+    expect((await jobs.findById(job.id))?.status).toBe("completed");
+  });
+
+  it("a paper stopped just before its answer is written stays stopped, with no invoice (review M5)", async () => {
+    await readerOn();
+    const { job } = await start();
+    const claimed = await queue.claim({ workerId, kinds: ["invoice_read"], waitMs: 0 });
+    // The owner's stop lands after the settle has looked at the paper and before it writes anything.
+    const findJob = jobs.findByDocumentId.bind(jobs);
+    let once = true;
+    jobs.findByDocumentId = async (id) => {
+      if (once) {
+        once = false;
+        await cancelInvoiceReading(documentId, user("member"), deps, noBasicReader);
+      }
+      return findJob(id);
+    };
+    expect(await queue.complete(claimed!.id, workerId, reading)).toBe("ok");
+    expect(await invoices.findByDocumentId(documentId)).toBeNull();
+    expect(await documentRepository.getStatus(documentId)).toBe("failed");
+    expect(await jobs.findById(job.id)).toMatchObject({ status: "failed", errorSummary: "reader:cancelled" });
+  });
+
   it("a photo that cannot reach the reader here fails at once, saying why, without spending a reading", async () => {
     await readerOn();
     const job = await createJobService({ tenancyRepository: tenancy, documentRepository, jobs, invoices }).queueOcr(documentId, user("member"));

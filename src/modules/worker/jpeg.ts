@@ -117,8 +117,47 @@ export function jpegInfo(bytes: Uint8Array): JpegInfo | null {
   return { ...size, orientation: orientation ?? 1 };
 }
 
-/** APP0 (JFIF), APP2 (the colour profile) and APP14 (Adobe's colour transform) say how to draw the picture: they stay. */
-const KEPT_APP_MARKERS = new Set([0xe0, 0xe2, 0xee]);
+/**
+ * Where the main picture ends: just after the EOI that closes its image data, walked from `scanStart` (stuffed 0xFF00,
+ * restart markers, and the tables and scans of a progressive picture are passed over). What a phone writes after it (the
+ * secondary pictures of MPF, with their own metadata) is not part of it. Null when the data does not reach an EOI.
+ */
+function mainPictureEnd(bytes: Uint8Array, scanStart: number): number | null {
+  let at = scanStart;
+  while (at + 1 < bytes.byteLength) {
+    if (bytes[at] !== 0xff) {
+      at += 1;
+      continue;
+    }
+    const marker = bytes[at + 1];
+    if (marker === EOI) return at + 2;
+    // Stuffed byte, fill byte or restart marker: still image data.
+    if (marker === 0x00 || marker === 0xff || standsAlone(marker)) {
+      at += marker === 0xff ? 1 : 2;
+      continue;
+    }
+    if (marker === SOI) return null;
+    // A segment between scans (a table, or the next scan's header): skip it by its length.
+    if (at + 3 >= bytes.byteLength) return null;
+    const length = (bytes[at + 2] << 8) | bytes[at + 3];
+    if (length < 2) return null;
+    at += 2 + length;
+  }
+  return null;
+}
+
+const ICC_PROFILE = [0x49, 0x43, 0x43, 0x5f, 0x50, 0x52, 0x4f, 0x46, 0x49, 0x4c, 0x45, 0x00];
+
+/**
+ * APP0 (JFIF), APP14 (Adobe's colour transform) and the colour profile in APP2 say how to draw the picture: they stay.
+ * Any other APP2 block (MPF, which indexes the secondary pictures, or FlashPix) goes.
+ */
+function keptApp(bytes: Uint8Array, segment: Segment): boolean {
+  if (segment.marker === 0xe0 || segment.marker === 0xee) return true;
+  if (segment.marker !== 0xe2) return false;
+  const body = segment.start + 4;
+  return segment.end - body >= ICC_PROFILE.length && ICC_PROFILE.every((value, index) => bytes[body + index] === value);
+}
 
 /** A minimal EXIF block with only the orientation tag (big-endian TIFF, one IFD entry). */
 function orientationSegment(orientation: number): Uint8Array {
@@ -134,14 +173,17 @@ function orientationSegment(orientation: number): Uint8Array {
 }
 
 /**
- * The same JPEG without its metadata: the camera, the place (GPS), the comments and the thumbnails go; the picture's
- * bytes are copied unchanged. Only the orientation is kept, in a minimal EXIF block of its own, so that the reader can
- * still turn the photo upright. Null when the markers do not hold together.
+ * The same JPEG without its metadata: the camera, the place (GPS), the comments, the thumbnails and whatever follows the
+ * main picture (MPF's secondary pictures and their metadata) go; the main picture's bytes are copied unchanged. Only the
+ * orientation is kept, in a minimal EXIF block of its own, so that the reader can still turn the photo upright. Null when
+ * the markers do not hold together.
  */
 export function stripJpegMetadata(bytes: Uint8Array): Uint8Array | null {
   const parsed = segmentsOf(bytes);
   const info = jpegInfo(bytes);
   if (!parsed || !info) return null;
+  const end = mainPictureEnd(bytes, parsed.scanStart);
+  if (end === null) return null;
   const kept: Uint8Array[] = [new Uint8Array([0xff, SOI])];
   let orientationWritten = false;
   const writeOrientation = () => {
@@ -151,14 +193,14 @@ export function stripJpegMetadata(bytes: Uint8Array): Uint8Array | null {
   };
   for (const segment of parsed.segments) {
     const isApp = segment.marker >= 0xe0 && segment.marker <= 0xef;
-    // Comments (COM) and every other application block (EXIF, XMP, IPTC, maker notes…) are dropped.
-    if (segment.marker === 0xfe || (isApp && !KEPT_APP_MARKERS.has(segment.marker))) continue;
+    // Comments (COM) and every other application block (EXIF, XMP, IPTC, MPF, maker notes…) are dropped.
+    if (segment.marker === 0xfe || (isApp && !keptApp(bytes, segment))) continue;
     // EXIF goes after JFIF, as the format expects.
     if (segment.marker !== 0xe0) writeOrientation();
     kept.push(bytes.subarray(segment.start, segment.end));
   }
   writeOrientation();
-  kept.push(bytes.subarray(parsed.scanStart));
+  kept.push(bytes.subarray(parsed.scanStart, end));
   const total = kept.reduce((sum, part) => sum + part.byteLength, 0);
   const out = new Uint8Array(total);
   let at = 0;

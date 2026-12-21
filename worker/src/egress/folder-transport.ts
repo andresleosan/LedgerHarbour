@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { nodeEgressFs, type EgressFs } from "./fs.ts";
+import { ANSWER_FILE } from "./inbox.ts";
 
 /**
  * Transporte por carpeta de intercambio. Solo conoce dos subcarpetas:
@@ -13,8 +14,13 @@ export interface EgressTransport {
   send(id: string, body: string): Promise<void>;
   /** Retira una consulta de outbox/ (respondida, rechazada o caducada). */
   withdraw(id: string): Promise<void>;
-  /** Nombres de archivo presentes en inbox/ (sin los temporales a medio escribir). */
+  /**
+   * Respuestas presentes en inbox/: solo archivos normales llamados `<uuid>.json`. Lo demás
+   * (temporales, desktop.ini, carpetas, enlaces) no se lista ni se toca: la carpeta es compartida.
+   */
   listAnswers(): Promise<string[]>;
+  /** Consultas presentes en outbox/ (`<uuid>.json`), para retirarlas al volver a local. */
+  listSent(): Promise<string[]>;
   answerSize(fileName: string): Promise<number>;
   readAnswer(fileName: string): Promise<string>;
   removeAnswer(fileName: string): Promise<void>;
@@ -46,9 +52,15 @@ export function createFolderTransport(
       await fs.rm(join(outbox, `${id}.json`));
     },
     async listAnswers() {
-      return (await fs.readdir(inbox)).filter(
-        (name) => !name.startsWith(".") && !name.endsWith(".tmp"),
-      );
+      const out: string[] = [];
+      for (const name of await fs.readdir(inbox)) {
+        if (!ANSWER_FILE.test(name)) continue;
+        if ((await fs.kind(join(inbox, name)).catch(() => "other")) === "file") out.push(name);
+      }
+      return out;
+    },
+    async listSent() {
+      return (await fs.readdir(outbox)).filter((name) => ANSWER_FILE.test(name));
     },
     answerSize: (fileName) => fs.size(join(inbox, fileName)),
     readAnswer: (fileName) => fs.readFile(join(inbox, fileName)),

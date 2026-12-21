@@ -238,7 +238,7 @@ async function queued(queue: WorkerQueue, record: StatementReadingRecord): Promi
     state: job?.status === "claimed" ? "reading" : "queued",
     page: job?.status === "claimed" ? job.progressPage : null,
     pages: job?.status === "claimed" ? job.progressPages : null,
-    readerOnline: queue.online(),
+    readerOnline: await queue.online(),
   };
 }
 

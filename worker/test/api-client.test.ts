@@ -166,4 +166,13 @@ describe("server client", () => {
     expect(await client.result("job-1", { ok: true, output: {} })).toBe("lease_lost");
     expect(await client.result("job-1", { ok: true, output: {} })).toBe("invalid_output");
   });
+  it("a result too large is not sent again: the job is told it failed, once", async () => {
+    const sleep = vi.fn(async (ms: number) => void ms);
+    const f = fake(json(413, {}), json(200, {}));
+    const client = createServerClient(config, TOKEN, f.impl, { sleep });
+    expect(await client.result("job-1", { ok: true, output: {} })).toBe("invalid_output");
+    expect(f.calls).toHaveLength(2);
+    expect(JSON.parse(String(f.calls[1].init.body))).toEqual({ ok: false, failure: "invalid_answer" });
+    expect(sleep).not.toHaveBeenCalled();
+  });
 });
