@@ -364,6 +364,37 @@
     "loadError": "No pudimos cargar las categorías.",
     "retry": "Reintentar"
   },
+  "readerSettings": {
+    "title": "Lector",
+    "description": "El lector local lee extractos, facturas y las líneas por revisar en un PC del negocio, no en un servicio externo.",
+    "statusTitle": "Lector",
+    "statusLoading": "Preguntando si el lector está encendido…",
+    "status": {
+      "notSetUp": "Sin configurar",
+      "online": "Encendido",
+      "offline": "Apagado"
+    },
+    "statusText": {
+      "notSetUp": "Esta app no usa el lector local. Los extractos y las facturas se leen como hasta ahora.",
+      "online": "El PC del lector está encendido y aceptando trabajo.",
+      "offline": "El PC del lector está apagado u ocupado. Los extractos lo esperan hasta 24 horas, las facturas las lee el lector básico y en «Por revisar» eliges tú."
+    },
+    "statusError": "La app no pudo saber si el lector está encendido.",
+    "checkAgain": "Comprobar otra vez",
+    "privacyTitle": "Privacidad del lector",
+    "privacyLegend": "Dónde puede preguntar el lector por una línea dudosa",
+    "local": "Local privado",
+    "localHelp": "Todo se queda en el PC del lector. No sale nada.",
+    "hybrid": "Híbrido",
+    "hybridHelp": "Cuando el lector duda de una línea por revisar, puede preguntar a un modelo externo. Del PC del lector solo sale una descripción enmascarada de esa línea: nunca el documento, ni nombres ni números de cuenta. El PC del lector tiene la última palabra: si allí está en local, no sale nada.",
+    "hybridNotAllowed": "El modo híbrido está desactivado en este servidor, así que el lector lo guarda todo en su PC.",
+    "readOnly": "Solo quien puede cambiar los ajustes de este negocio puede cambiar esto.",
+    "saved": "Privacidad del lector guardada.",
+    "saveError": "No se pudo guardar el ajuste. Inténtalo otra vez.",
+    "loadError": "No se pudieron cargar los ajustes del lector.",
+    "loadErrorBody": "Revisa la conexión e inténtalo otra vez.",
+    "retry": "Reintentar"
+  },
   "currencies": {
     "brand": "LedgerHarbour",
     "eyebrow": "Configuración financiera",
@@ -1161,6 +1192,13 @@
     "propose": "Proponer dónde va",
     "proposing": "Pensando…",
     "proposalTitle": "Propuesta",
+    "proposalSource": {
+      "table": "De la tabla de pagos conocidos del lector",
+      "local": "Del modelo del lector, en su PC",
+      "external": "Con ayuda externa, a partir de una descripción enmascarada de la línea"
+    },
+    "externalPending": "Se pidió una segunda opinión externa. Puede tardar unos minutos; vuelve a preguntar para ver si ya llegó.",
+    "askAgain": "Volver a preguntar",
     "ruleWillKeep": "Al confirmar se guarda una regla: las próximas que contengan «{text}» irán a {heading}.",
     "kinds": {
       "category": "Categoría",
@@ -1226,7 +1264,20 @@
     "fileHelp": "Hasta 10 MB y 20 páginas, un extracto por archivo.",
     "chooseFile": "Elegir el PDF",
     "reading": "Leyendo el extracto… Puede tardar un par de minutos. Puedes salir de esta página: la lectura sigue y aquí la encontrarás.",
+    "queued": "En cola para leerlo…",
+    "readingPage": "Leyendo el extracto: página {page} de {pages}.",
+    "readerOffline": "El lector está apagado. El extracto se leerá cuando vuelva, durante un máximo de 24 horas. Puedes salir de esta página.",
+    "readerOffNow": "El lector está apagado ahora mismo. Puedes subir el PDF igualmente: se leerá cuando vuelva, durante un máximo de 24 horas. Si no puedes esperar, importa abajo el CSV de tu banco.",
+    "canLeave": "Puedes salir de esta página: la lectura sigue y aquí la encontrarás.",
+    "warningsTitle": "El lector no estaba seguro de algunas líneas. Compruébalas con el extracto; puedes confirmar igualmente.",
+    "warningPage": "Página {page}: {text}",
+    "warnings": {
+      "not_in_document": "No aparece así en la página: compruébalo",
+      "balance_mismatch": "Aquí el saldo no cuadra: compruébalo",
+      "readers_disagree": "Dos lecturas no coinciden: compruébalo"
+    },
     "failures": {
+      "reader_offline": "El lector no volvió en 24 horas. Sube el extracto otra vez o importa el CSV.",
       "refused": "El lector no quiso leer este extracto.",
       "cut_off": "El extracto era demasiado largo para leerlo de una vez.",
       "attempts": "La lectura se cortó tres veces.",

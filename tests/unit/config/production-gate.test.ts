@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   assertProductionConfiguration,
-  hasWorkerConfiguration,
+  workerConfigured,
   ProductionConfigurationError,
 } from "../../../src/modules/config/production-gate";
 import { createPlaywrightServerEnv } from "../../../scripts/playwright-server";
@@ -87,7 +87,7 @@ describe("production configuration gate", () => {
     it("worker is accepted with its token hash and host", () => {
       expect(() => assertProductionConfiguration(withWorker("STATEMENT_READER"))).not.toThrow();
       expect(() => assertProductionConfiguration(withWorker("OCR_PROVIDER"))).not.toThrow();
-      expect(hasWorkerConfiguration({ NODE_ENV: "production", WORKER_TOKEN_SHA256: "0123456789abcdef".repeat(4), WORKER_HOST: "reader.example.ts.net" })).toBe(true);
+      expect(workerConfigured({ NODE_ENV: "production", WORKER_TOKEN_SHA256: "0123456789abcdef".repeat(4), WORKER_HOST: "reader.example.ts.net" })).toBe(true);
     });
 
     it("worker is refused without them", () => {
@@ -108,7 +108,7 @@ describe("production configuration gate", () => {
           expect(() => assertProductionConfiguration(environment)).toThrow(ProductionConfigurationError);
         }
       }
-      expect(hasWorkerConfiguration({ NODE_ENV: "production", WORKER_TOKEN_SHA256: "a".repeat(64), WORKER_HOST: "https://reader.example.ts.net" })).toBe(false);
+      expect(workerConfigured({ NODE_ENV: "production", WORKER_TOKEN_SHA256: "a".repeat(64), WORKER_HOST: "https://reader.example.ts.net" })).toBe(false);
     });
   });
 
@@ -262,6 +262,17 @@ describe("production configuration gate", () => {
     expect(effective).not.toHaveProperty("R2_SECRET_ACCESS_KEY");
     expect(effective).not.toHaveProperty("RATE_LIMIT_KEY_SECRET");
     expect(effective).not.toHaveProperty("FIREBASE_PRIVATE_KEY");
+    expect(effective).not.toHaveProperty("WORKER_TOKEN_SHA256");
+  });
+
+  it("opens the reader's queue to the web server only for the reader's folder, with the hash of the run's token", () => {
+    const token = "made-up-token-for-this-test-only-0000000000";
+    const reader = createPlaywrightServerEnv({ NODE_ENV: "test", PATH: "test-path", LH_E2E_READER: "worker", LH_E2E_WORKER_TOKEN: token });
+    expect(reader).toMatchObject({ STATEMENT_READER: "worker", OCR_PROVIDER: "fake", WORKER_HOST: "127.0.0.1:3100", READER_HYBRID_ALLOWED: "true" });
+    expect(reader.WORKER_TOKEN_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(reader)).not.toContain(token);
+    expect(createPlaywrightServerEnv({ NODE_ENV: "test", PATH: "test-path", LH_E2E_READER: "worker" })).toMatchObject({ STATEMENT_READER: "fake" });
+    expect(createPlaywrightServerEnv({ NODE_ENV: "test", PATH: "test-path", LH_E2E_WORKER_TOKEN: token })).not.toHaveProperty("WORKER_HOST");
   });
 
   it.skipIf(!existsSync(new URL("../../../.github/workflows/ci.yml", import.meta.url)))

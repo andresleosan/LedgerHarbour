@@ -1,5 +1,4 @@
 import { resultRequestSchema } from "../../../../../../../modules/worker/contract";
-import { claimedKind, forgetClaim } from "../../../../../../../modules/worker/input";
 import { isWorkerJobId, logWorkerRoute, readWorkerBody, workerError, workerGate, workerIdOf, workerJson } from "../../../../../../../modules/worker/auth";
 import { getPersistenceContext } from "../../../../../../../modules/persistence/repository-factory";
 
@@ -17,7 +16,9 @@ export async function POST(request: Request, context: RouteContext) {
   const { jobId } = await context.params;
   const workerId = workerIdOf(request);
   if (!workerId || !isWorkerJobId(jobId)) return workerError("INVALID_REQUEST", 400);
-  const kind = claimedKind(jobId);
+  const queue = getPersistenceContext().workerQueue;
+  // Only for the log line: which kind of job this is, while this worker holds it.
+  const kind = (await queue.held(jobId, workerId).catch(() => null))?.kind;
   const body = await readWorkerBody(request, MAX_RESULT_BYTES);
   if (!body.ok) {
     const status = body.reason === "too_large" ? 413 : 400;
@@ -29,10 +30,8 @@ export async function POST(request: Request, context: RouteContext) {
     logWorkerRoute("result", { jobId, kind, status: 400 });
     return workerError("INVALID_REQUEST", 400);
   }
-  const queue = getPersistenceContext().workerQueue;
   try {
     const answer = parsed.data.ok ? await queue.complete(jobId, workerId, parsed.data.output) : await queue.fail(jobId, workerId, parsed.data.failure);
-    forgetClaim(jobId);
     const status = answer === "ok" ? 200 : answer === "lease_lost" ? 409 : 422;
     logWorkerRoute("result", { jobId, kind, status });
     if (answer === "ok") return workerJson({});

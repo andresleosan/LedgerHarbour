@@ -1,6 +1,6 @@
 import { claimRequestSchema, claimResponseSchema, LEASE_MS, WORKER_CONTRACT_VERSION, type ClaimedJob } from "../../../../../modules/worker/contract";
 import { logWorkerRoute, readWorkerBody, workerError, workerGate, workerJson } from "../../../../../modules/worker/auth";
-import { persistenceInputSources, rememberClaim, workerInputType } from "../../../../../modules/worker/input";
+import { persistenceInputSources, workerInputType } from "../../../../../modules/worker/input";
 import type { WorkerJob } from "../../../../../modules/worker/queue";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 
@@ -43,7 +43,6 @@ export async function POST(request: Request) {
       logWorkerRoute("claim", { jobId: job.id, kind: job.kind, status: 200 });
       return workerJson({ job: null });
     }
-    rememberClaim(job);
     logWorkerRoute("claim", { jobId: job.id, kind: job.kind, status: 200 });
     return workerJson({ job: claimed });
   } catch {

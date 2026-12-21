@@ -13,10 +13,11 @@ const TABS = [
   { path: "categories", key: "categories" },
   { path: "chart", key: "chart" },
   { path: "currencies", key: "currencies" },
+  { path: "reader", key: "reader" },
   { path: "danger-zone", key: "dangerZone" },
 ] as const;
 
-/** The seven settings pages as tabs; on a phone one row that scrolls sideways inside its own box. */
+/** The settings pages as tabs; on a phone one row that scrolls sideways inside its own box. */
 export default function SettingsNav({ state }: { state: ShellState }) {
   const copy = messages[state.locale].ui.shell;
   const list = useRef<HTMLElement>(null);

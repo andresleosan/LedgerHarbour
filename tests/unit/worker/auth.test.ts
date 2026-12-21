@@ -2,7 +2,8 @@ import { createHash, randomBytes } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import { workerAccess, workerConfigured, workerGate } from "../../../src/modules/worker/auth";
+import { workerConfigured } from "../../../src/modules/config/production-gate";
+import { workerAccess, workerGate } from "../../../src/modules/worker/auth";
 
 // LH-082: an invented token and an example host; nothing here is a real secret.
 const token = randomBytes(32).toString("base64url");
@@ -48,7 +49,9 @@ describe("workerAccess", () => {
 
   it("ok with the token and the host", () => {
     expect(workerAccess(request({ host, authorization: `Bearer ${token}` }), env)).toBe("ok");
-    expect(workerAccess(request({ host: host.toUpperCase(), authorization: `Bearer ${token}` }), { ...env, WORKER_TOKEN_SHA256: env.WORKER_TOKEN_SHA256!.toUpperCase() })).toBe("ok");
+    expect(workerAccess(request({ host: host.toUpperCase(), authorization: `Bearer ${token}` }), env)).toBe("ok");
+    // One check for the routes and the production gate: an uppercase hash is malformed for both.
+    expect(workerAccess(request({ host, authorization: `Bearer ${token}` }), { ...env, WORKER_TOKEN_SHA256: env.WORKER_TOKEN_SHA256!.toUpperCase() })).toBe("off");
     expect(workerConfigured(env)).toBe(true);
   });
 

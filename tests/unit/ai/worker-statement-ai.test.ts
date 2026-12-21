@@ -4,7 +4,7 @@ import { createStatementAi } from "../../../src/modules/ai/statement-ai";
 import { StatementAiConfigurationError, StatementAiUnavailableError, type LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
 import { WorkerStatementAi } from "../../../src/modules/ai/worker-statement-ai";
 import { PROPOSAL_WAIT_MS } from "../../../src/modules/worker/contract";
-import { readerPrivacyMode } from "../../../src/modules/worker/privacy";
+import type { PrivacyMode } from "../../../src/modules/worker/contract";
 import { createMemoryWorkerJobStore, createWorkerQueue } from "../../../src/modules/worker/queue";
 
 // LH-082: «Por revisar» answered by the local reader through the queue. The line and the names are invented.
@@ -23,14 +23,18 @@ const env = (values: Record<string, string> = {}): NodeJS.ProcessEnv => ({ NODE_
 
 const answer = { optionId: "c3", reason: "Rent.", ruleText: "LIBERTY WHARF", source: "local" as const, externalPending: false };
 
-function world(environment: NodeJS.ProcessEnv = env()) {
+function world(privacy: PrivacyMode = "local") {
   const store = createMemoryWorkerJobStore();
   const queue = createWorkerQueue(store);
-  const ai = new WorkerStatementAi(queue, environment);
+  const businesses: string[] = [];
+  const ai = new WorkerStatementAi(queue, async (businessId) => {
+    businesses.push(businessId);
+    return privacy;
+  });
   /** The reader says it is there, then takes the next proposal. */
   const online = () => queue.claim({ workerId: "pc-1", kinds: ["line_proposal"], waitMs: 0 });
   const take = () => queue.claim({ workerId: "pc-1", kinds: ["line_proposal"], waitMs: 5_000 });
-  return { store, queue, ai, online, take };
+  return { store, queue, ai, online, take, businesses };
 }
 
 afterEach(() => {
@@ -61,15 +65,13 @@ describe("WorkerStatementAi", () => {
     expect(await pending).toEqual(answer);
   });
 
-  it("sends the privacy mode, hybrid only when asked for", async () => {
-    expect(readerPrivacyMode(env())).toBe("local");
-    expect(readerPrivacyMode(env({ READER_PRIVACY_MODE: "external" }))).toBe("local");
-    expect(readerPrivacyMode(env({ READER_PRIVACY_MODE: "hybrid" }))).toBe("hybrid");
-    const { ai, online, take, queue } = world(env({ READER_PRIVACY_MODE: "hybrid" }));
+  it("sends the business's privacy mode", async () => {
+    const { ai, online, take, queue, businesses } = world("hybrid");
     await online();
     const pending = ai.proposeForLine(request(), scope);
     const job = (await take())!;
     expect(job.payload).toMatchObject({ privacy: "hybrid" });
+    expect(businesses).toEqual(["business-1"]);
     await queue.complete(job.id, "pc-1", { ...answer, source: "external", externalPending: true });
     expect(await pending).toMatchObject({ source: "external", externalPending: true });
   });

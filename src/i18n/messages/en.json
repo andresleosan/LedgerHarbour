@@ -364,6 +364,37 @@
     "loadError": "We could not load the categories.",
     "retry": "Try again"
   },
+  "readerSettings": {
+    "title": "Reader",
+    "description": "The local reader reads statements, invoices and the lines to review on a PC of the business, not on an outside service.",
+    "statusTitle": "Reader",
+    "statusLoading": "Asking whether the reader is on…",
+    "status": {
+      "notSetUp": "Not set up",
+      "online": "Switched on",
+      "offline": "Switched off"
+    },
+    "statusText": {
+      "notSetUp": "This app does not use the local reader. Statements and invoices are read as before.",
+      "online": "The reader's PC is on and taking work.",
+      "offline": "The reader's PC is off or busy. Statements wait for it for up to 24 hours, invoices are read by the basic reader, and in «To review» you choose by hand."
+    },
+    "statusError": "The app could not say whether the reader is on.",
+    "checkAgain": "Check again",
+    "privacyTitle": "Privacy of the reader",
+    "privacyLegend": "Where the reader may ask about a doubtful line",
+    "local": "Private local",
+    "localHelp": "Everything stays on the reader's PC. Nothing leaves it.",
+    "hybrid": "Hybrid",
+    "hybridHelp": "When the reader is unsure of a line to review, it may ask an outside model. Only a masked description of that line leaves the reader's PC: never the document, never names or account numbers. The reader's PC has the last word: if it is set to local, nothing leaves.",
+    "hybridNotAllowed": "Hybrid is switched off on this server, so the reader keeps everything on its PC.",
+    "readOnly": "Only someone who can change this business's settings can change this.",
+    "saved": "Reader privacy saved.",
+    "saveError": "The setting could not be saved. Please try again.",
+    "loadError": "The reader's settings could not be loaded.",
+    "loadErrorBody": "Check your connection and try again.",
+    "retry": "Try again"
+  },
   "currencies": {
     "brand": "LedgerHarbour",
     "eyebrow": "Finance configuration",
@@ -1161,6 +1192,13 @@
     "propose": "Suggest where it goes",
     "proposing": "Thinking…",
     "proposalTitle": "Suggestion",
+    "proposalSource": {
+      "table": "From the reader's table of known payments",
+      "local": "From the reader's own model, on its PC",
+      "external": "With outside help, from a masked description of the line"
+    },
+    "externalPending": "A second opinion was asked from an outside model. It can take a few minutes; ask again to see whether it has arrived.",
+    "askAgain": "Ask again",
     "ruleWillKeep": "On confirming, a rule is kept: next lines that contain “{text}” will go to {heading}.",
     "kinds": {
       "category": "Category",
@@ -1226,7 +1264,20 @@
     "fileHelp": "Up to 10 MB and 20 pages, one statement per file.",
     "chooseFile": "Choose the PDF",
     "reading": "Reading the statement… This can take a couple of minutes. You can leave this page: the reading carries on and you will find it here.",
+    "queued": "Waiting for the reader…",
+    "readingPage": "Reading the statement: page {page} of {pages}.",
+    "readerOffline": "The reader is switched off. The statement will be read when it is back, for up to 24 hours. You can leave this page.",
+    "readerOffNow": "The reader is switched off right now. You can still upload the PDF: it will be read when the reader is back, for up to 24 hours. If you cannot wait, import your bank's CSV below.",
+    "canLeave": "You can leave this page: the reading carries on and you will find it here.",
+    "warningsTitle": "The reader was not sure of some lines. Check them against the statement; you can still confirm.",
+    "warningPage": "Page {page}: {text}",
+    "warnings": {
+      "not_in_document": "Not found as printed on the page: check it",
+      "balance_mismatch": "The balance does not match here: check it",
+      "readers_disagree": "Two readings differ: check it"
+    },
     "failures": {
+      "reader_offline": "The reader did not come back in 24 hours. Upload the statement again, or import the CSV.",
       "refused": "The reader would not read this statement.",
       "cut_off": "The statement was too long to read in one go.",
       "attempts": "The reading stopped three times.",

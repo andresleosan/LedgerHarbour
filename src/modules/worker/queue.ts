@@ -54,6 +54,8 @@ export type WorkerJobEnd = (job: WorkerJob, outcome: WorkerJobOutcome) => Promis
 export interface WorkerQueue {
   enqueue(input: { businessId: string; kind: WorkerJobKind; subjectId: string; payload?: unknown; ttlMs: number }): Promise<WorkerJob>;
   claim(input: { workerId: string; kinds: readonly WorkerJobKind[]; waitMs: number }): Promise<WorkerJob | null>;
+  /** The job, while `workerId` holds it (claimed, by this worker, lease not run out); null otherwise. */
+  held(jobId: string, workerId: string): Promise<WorkerJob | null>;
   heartbeat(jobId: string, workerId: string, progress?: { page: number; pages: number }): Promise<boolean>;
   complete(jobId: string, workerId: string, output: unknown): Promise<"ok" | "lease_lost" | "invalid_output">;
   fail(jobId: string, workerId: string, failure: WorkerFailure): Promise<"ok" | "lease_lost">;
@@ -347,6 +349,8 @@ export function createWorkerQueue(
         deadline.cancel();
       }
     },
+
+    held,
 
     async heartbeat(jobId, workerId, progress) {
       seen();

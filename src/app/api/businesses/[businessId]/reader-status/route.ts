@@ -5,7 +5,7 @@ import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { authorizeBank } from "../../../../../modules/bank/context";
 import { bankDependencies, bankErrorResponse } from "../../../../../modules/bank/route-support";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
-import { workerConfigured } from "../../../../../modules/worker/auth";
+import { workerConfigured } from "../../../../../modules/config/production-gate";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 

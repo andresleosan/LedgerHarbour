@@ -167,6 +167,7 @@ const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "POST payroll/imports": ({ label }) => ({ body: { period: "2026-04", runDate: "2026-04-30", csv: `employee,gross,itis,primary,secondary,net\nAlex ${label},3000.00,600.00,150.00,150.00,2250.00\n` } }),
   "POST payroll/runs": ({ ids }) => ({ body: { period: "2026-05", runDate: "2026-05-31", lines: [{ employeeId: ids.employeeId }] } }),
   "PUT profile": () => ({ body: { answers: [{ key: "gst_registered", value: "false", effectiveFrom: "2026-01-01" }] } }),
+  "PUT reader-privacy": () => ({ body: { mode: "local" } }),
   "POST projects": () => ({ body: { name: "Second project" } }),
   "POST projects/[projectId]/members": ({ ids }) => ({ body: { userId: ids.memberUserId, role: "member" } }),
   "POST sales/invoices": () => ({ body: { customerName: "Another Customer Ltd", issueDate: "2026-03-20", lines: [{ description: "Work", netPence: 10000 }] } }),

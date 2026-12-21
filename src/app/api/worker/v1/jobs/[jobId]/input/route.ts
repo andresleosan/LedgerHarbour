@@ -1,5 +1,5 @@
 import { isWorkerJobId, logWorkerRoute, workerError, workerGate, workerIdOf } from "../../../../../../../modules/worker/auth";
-import { heldJob, persistenceInputSources, WorkerInputError, workerInput } from "../../../../../../../modules/worker/input";
+import { persistenceInputSources, WorkerInputError, workerInput } from "../../../../../../../modules/worker/input";
 import { getPersistenceContext } from "../../../../../../../modules/persistence/repository-factory";
 
 type RouteContext = { params: Promise<{ jobId: string }> };
@@ -13,7 +13,7 @@ export async function GET(request: Request, context: RouteContext) {
   if (!workerId || !isWorkerJobId(jobId)) return workerError("INVALID_REQUEST", 400);
   const persistence = getPersistenceContext();
   try {
-    const job = await heldJob(persistence.workerQueue, jobId, workerId);
+    const job = await persistence.workerQueue.held(jobId, workerId);
     if (!job) {
       logWorkerRoute("input", { jobId, status: 409 });
       return workerError("LEASE_LOST", 409);

@@ -11,6 +11,7 @@ import { Badge, Button, ButtonLink, DataTable, Field, Notice, Select, TextInput 
 import styles from "../../_money/money.module.css";
 import local from "./import.module.css";
 import { fill, pick } from "./import-shared";
+import { readingMessage, readingStage } from "./reading-message";
 
 type Copy = (typeof messages)["en"]["statementPdf"];
 type Locale = "en" | "es";
@@ -67,6 +68,17 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
   const [newName, setNewName] = useState("");
   const [edit, setEdit] = useState<Edit | null>(null);
   const [retries, setRetries] = useState(0);
+  // LH-082: whether the local reader is set up and switched on; null until known, or when the app cannot say.
+  const [reader, setReader] = useState<{ enabled: boolean; online: boolean } | null>(null);
+
+  useEffect(() => {
+    let live = true;
+    void fetch(`${api}/reader-status`, { cache: "no-store" })
+      .then(async (response) => (response.ok ? (await response.json()) as { enabled: boolean; online: boolean } : null))
+      .catch(() => null)
+      .then((status) => { if (live) setReader(status); });
+    return () => { live = false; };
+  }, [api]);
 
   // While the server reads, ask again every few seconds; a failed ask is simply asked again.
   useEffect(() => {
@@ -155,6 +167,15 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
 
   const proposal = view?.status === "ready" ? view.proposal : null;
   const corrected = new Set(view?.corrections.map((item) => `${item.page}:${item.line}`) ?? []);
+  // LH-082: the lines the reader was not sure of, marked in their row; they never stop a confirmation.
+  const warned = new Map<string, string[]>();
+  for (const warning of proposal?.warnings ?? []) {
+    if (warning.line === null) continue;
+    const key = `${warning.page}:${warning.line}`;
+    warned.set(key, [...(warned.get(key) ?? []), copy.warnings[warning.code]]);
+  }
+  const pageWarnings = (proposal?.warnings ?? []).filter((warning) => warning.line === null);
+  const stage = view?.status === "reading" ? readingStage(view) : null;
   const canConfirm = proposal?.ok === true && (target === NEW ? newName.trim().length > 0 : target !== "");
   const locked = busy || disabled || view?.status === "reading";
   const columns = [
@@ -162,7 +183,13 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
     { key: "date", header: copy.date, cell: (row: ReadingRow) => (ISO.test(row.date) ? formatDate(row.date, locale) : row.date || copy.notRead) },
     {
       key: "description", header: copy.description, primary: true,
-      cell: (row: ReadingRow) => <>{row.description || copy.notRead}{corrected.has(`${row.page}:${row.line}`) ? <> <Badge tone="neutral">{copy.corrected}</Badge></> : null}</>,
+      cell: (row: ReadingRow) => (
+        <>
+          {row.description || copy.notRead}
+          {corrected.has(`${row.page}:${row.line}`) ? <> <Badge tone="neutral">{copy.corrected}</Badge></> : null}
+          {(warned.get(`${row.page}:${row.line}`) ?? []).map((text) => <span key={text}> <Badge tone="warning">{text}</Badge></span>)}
+        </>
+      ),
     },
     { key: "amount", header: copy.amount, align: "end" as const, cell: (row: ReadingRow) => money(row.amountPence, copy) },
   ];
@@ -183,7 +210,14 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
         {error && <Notice tone="error">{error}</Notice>}
         {done && <Notice tone="success" action={<ButtonLink variant="quiet" href={reviewHref}>{copy.toReview}</ButtonLink>}>{done}</Notice>}
         {discarded && <Notice tone="info">{copy.discarded}</Notice>}
-        {view?.status === "reading" && <Notice tone="info">{copy.reading}</Notice>}
+        {!view && reader?.enabled && !reader.online && <Notice tone="warning">{copy.readerOffNow}</Notice>}
+        {/* LH-082: where the reading stands in the reader's queue. The capture work's ReaderStatus card can take this place once it lands. */}
+        {view?.status === "reading" && (
+          <Notice tone={stage === "readerOffline" ? "warning" : "info"}>
+            <p className={styles.line}>{readingMessage(view, copy)}</p>
+            {stage === "queued" || stage === "readingPage" ? <p className={styles.line}>{copy.canLeave}</p> : null}
+          </Notice>
+        )}
         {view?.status === "confirming" && <Notice tone="info">{copy.confirming}</Notice>}
         {view?.status === "confirmed" && <Notice tone="info" action={<ButtonLink variant="quiet" href={reviewHref}>{copy.toReview}</ButtonLink>}>{copy.alreadyConfirmed}</Notice>}
         {view?.status === "failed" && (
@@ -203,6 +237,11 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
               <div><dt>{copy.opening}</dt><dd>{money(proposal.openingPence, copy)}</dd></div>
               <div><dt>{copy.closing}</dt><dd>{money(proposal.closingPence, copy)}</dd></div>
             </dl>
+            {proposal.warnings.length > 0 && (
+              <Notice tone="warning" title={copy.warningsTitle}>
+                {pageWarnings.length > 0 && <ul className={local.summary}>{pageWarnings.map((warning, index) => <li key={index}>{fill(copy.warningPage, { page: warning.page, text: copy.warnings[warning.code] })}</li>)}</ul>}
+              </Notice>
+            )}
             {proposal.ok ? <Notice tone="success">{copy.ties}</Notice> : (
               <Notice tone="warning" title={copy.problemsTitle}>
                 <ul className={local.summary}>{proposal.problems.map((problem, index) => <li key={index}>{problemText(problem, copy)}</li>)}</ul>

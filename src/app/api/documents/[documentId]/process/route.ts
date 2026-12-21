@@ -75,6 +75,8 @@ export async function POST(request: Request, context: RouteContext) {
       jobs: persistence.jobRepository,
       invoices: persistence.invoiceRepository,
       storage: persistence.storage,
+      // LH-082: with OCR_PROVIDER=worker the invoice goes through this context's reader queue.
+      workerQueue: persistence.workerQueue,
     });
     const finalJob = await persistence.jobRepository.findById(job.id);
     if (!finalJob) return errorResponse(new JobError(JOB_ERROR_CODES.JOB_NOT_FOUND));

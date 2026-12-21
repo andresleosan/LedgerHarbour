@@ -60,7 +60,8 @@
       "categories": "Categorías de facturas",
       "chart": "Categorías de los libros",
       "currencies": "Monedas",
-      "dangerZone": "Zona de peligro"
+      "dangerZone": "Zona de peligro",
+      "reader": "Lector"
     }
   },
   "platform": {

@@ -262,6 +262,13 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
               <div className={local.proposal}>
                 <p><Badge tone="neutral">{copy.proposalTitle}</Badge> <strong>{copy.kinds[proposal.choice.kind]}{proposal.label ? `: ${proposal.label}` : ""}</strong></p>
                 <p className={styles.muted}>{proposal.reason}</p>
+                {/* LH-082: who answered, when the local reader did. */}
+                {proposal.source && <p className={styles.muted}>{copy.proposalSource[proposal.source]}</p>}
+                {proposal.externalPending && (
+                  <Notice tone="info" action={<Button variant="secondary" busy={busy === id} busyLabel={copy.proposing} disabled={disabled} onClick={() => void propose(id)}>{copy.askAgain}{context}</Button>}>
+                    {copy.externalPending}
+                  </Notice>
+                )}
                 {proposal.choice.kind === "category" && (proposal.ruleText ?? line.narrative) && (
                   <p className={styles.muted}>{fill(copy.ruleWillKeep, { text: proposal.ruleText ?? line.narrative, heading: proposal.label })}</p>
                 )}

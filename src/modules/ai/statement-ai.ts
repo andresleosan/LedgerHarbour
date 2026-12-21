@@ -17,7 +17,11 @@ export function createStatementAi(env: NodeJS.ProcessEnv = process.env, queue?: 
   if (reader === "vertex") return createVertexStatementAi(env);
   if (reader === "worker") {
     if (!queue) throw new StatementAiConfigurationError();
-    return new WorkerStatementAi(queue, env);
+    return new WorkerStatementAi(queue, async (businessId) => {
+      // Loaded here: the profile modules need the persistence context, which builds this queue.
+      const [{ businessReaderPrivacy }, { getPersistenceContext }] = await Promise.all([import("../worker/privacy"), import("../persistence/repository-factory")]);
+      return businessReaderPrivacy(businessId, getPersistenceContext().profileRepository, env);
+    });
   }
   throw new StatementAiConfigurationError();
 }

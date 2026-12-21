@@ -1,4 +1,11 @@
+import { randomBytes } from "node:crypto";
+
 import { defineConfig, devices } from "@playwright/test";
+
+// LH-082: a run of tests/e2e/reader starts its server with the local reader's queue (scripts/playwright-server.ts) and a
+// reader token made for this run. The workers inherit both from this process; no other folder changes.
+if (!process.env.LH_E2E_READER && process.argv.some((argument) => /tests[\\/]e2e[\\/]reader/.test(argument))) process.env.LH_E2E_READER = "worker";
+if (process.env.LH_E2E_READER === "worker" && !process.env.LH_E2E_WORKER_TOKEN) process.env.LH_E2E_WORKER_TOKEN = randomBytes(32).toString("base64url");
 
 export default defineConfig({
   testDir: "./tests/e2e",

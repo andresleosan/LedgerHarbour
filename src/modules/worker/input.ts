@@ -7,11 +7,11 @@ import { promisify } from "node:util";
 import type { StatementReadingRecord } from "../bank/reading-repository";
 import type { Document } from "../documents/document-service";
 import { MAX_UPLOAD_SIZE_BYTES } from "../documents/file-validation";
+// The same limits, time and formats as the Tesseract reader.
+import { CONVERT_LIMITS, IMAGE_FORMATS, MAX_EDGE, TIME_LIMIT_MS } from "../invoices/local-ocr-provider";
 import type { PersistenceContext } from "../persistence/repository-factory";
-import { sharedMemory } from "../shared/shared-memory";
 import type { BusinessId } from "../tenancy/types";
-import type { WorkerJobKind } from "./contract";
-import type { WorkerJob, WorkerQueue } from "./queue";
+import type { WorkerJob } from "./queue";
 
 /** LH-082: what the local reader downloads for a statement or an invoice job. Photos always arrive as JPEG. */
 export type WorkerFileType = "application/pdf" | "image/jpeg";
@@ -47,13 +47,6 @@ export class WorkerInputError extends Error {
     super(code);
   }
 }
-
-const IMAGE_FORMATS = new Map([
-  ["image/jpeg", "jpeg"],
-  ["image/png", "png"],
-  ["image/heic", "heic"],
-  ["image/tiff", "tiff"],
-]);
 
 async function sourceOf(job: WorkerJob, sources: WorkerInputSources) {
   if (job.kind === "line_proposal") throw new WorkerInputError("missing");
@@ -98,18 +91,6 @@ export async function workerInput(job: WorkerJob, sources: WorkerInputSources, t
 }
 
 const runFile = promisify(execFile);
-// The same limits, time and environment as the Tesseract reader (local-ocr-provider.ts), which keeps them private.
-const TIME_LIMIT_MS = 90_000;
-const MAX_EDGE = "2400";
-const CONVERT_LIMITS = [
-  "-limit", "thread", "1",
-  "-limit", "width", "12000",
-  "-limit", "height", "12000",
-  "-limit", "memory", "128MiB",
-  "-limit", "map", "256MiB",
-  "-limit", "disk", "128MiB",
-  "-limit", "list-length", "16",
-];
 
 /** ImageMagick 6 on the server is `convert`; on Windows `convert` is a system tool, and ImageMagick 7 is `magick`. */
 export function imageMagickCommand(platform: NodeJS.Platform = process.platform): string {
@@ -154,40 +135,4 @@ export async function imageToJpeg(bytes: Uint8Array, mimeType: string): Promise<
   } finally {
     await rm(directory, { recursive: true, force: true }).catch(() => undefined);
   }
-}
-
-/**
- * Which job a job id names, for the routes that only get the id. The queue answers by kind and subject, so each claim is
- * remembered here (per process, like the queue's own waits) and the queue then says whether this worker still holds it.
- * ponytail: once the queue can find a job by its id, `heldJob` asks it directly and this index goes.
- */
-interface ClaimIndex {
-  jobs: Map<string, { kind: WorkerJobKind; subjectId: string }>;
-}
-const MAX_REMEMBERED = 1_000;
-const claimIndex = () => sharedMemory<ClaimIndex>("workerClaimIndex", () => ({ jobs: new Map() }));
-
-export function rememberClaim(job: Pick<WorkerJob, "id" | "kind" | "subjectId">): void {
-  const { jobs } = claimIndex();
-  jobs.delete(job.id);
-  jobs.set(job.id, { kind: job.kind, subjectId: job.subjectId });
-  while (jobs.size > MAX_REMEMBERED) jobs.delete(jobs.keys().next().value as string);
-}
-
-export function forgetClaim(jobId: string): void {
-  claimIndex().jobs.delete(jobId);
-}
-
-export function claimedKind(jobId: string): WorkerJobKind | undefined {
-  return claimIndex().jobs.get(jobId)?.kind;
-}
-
-/** The job, while `workerId` holds it with a lease that has not run out; null otherwise. */
-export async function heldJob(queue: WorkerQueue, jobId: string, workerId: string, now: () => Date = () => new Date()): Promise<WorkerJob | null> {
-  const remembered = claimIndex().jobs.get(jobId);
-  if (!remembered) return null;
-  const job = await queue.activeFor(remembered.kind, remembered.subjectId);
-  if (!job || job.id !== jobId || job.status !== "claimed" || job.workerId !== workerId) return null;
-  if (job.leaseUntil === null || Date.parse(job.leaseUntil) <= now().getTime()) return null;
-  return job;
 }

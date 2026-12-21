@@ -60,7 +60,8 @@
       "categories": "Invoice categories",
       "chart": "Book categories",
       "currencies": "Currencies",
-      "dangerZone": "Danger zone"
+      "dangerZone": "Danger zone",
+      "reader": "Reader"
     }
   },
   "platform": {

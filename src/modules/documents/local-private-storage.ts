@@ -14,8 +14,13 @@ function safeObjectKey(objectKey: string): boolean {
 export class LocalPrivateStorage implements StorageAdapter {
   readonly baseDirectory: string;
 
-  constructor(rootDirectory = process.cwd()) {
-    this.baseDirectory = resolve(rootDirectory, PRIVATE_DIRECTORY);
+  /**
+   * Under `rootDirectory` (the working directory by default), in storage/.private. Without a root given, LOCAL_STORAGE_DIR
+   * names the private directory itself, so a development server can keep its files outside the repository.
+   */
+  constructor(rootDirectory?: string, env: Readonly<Record<string, string | undefined>> = process.env) {
+    const configured = rootDirectory === undefined ? env.LOCAL_STORAGE_DIR?.trim() : undefined;
+    this.baseDirectory = configured ? resolve(configured) : resolve(rootDirectory ?? process.cwd(), PRIVATE_DIRECTORY);
   }
 
   private pathFor(objectKey: string): string {

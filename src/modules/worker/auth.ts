@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
+import { workerConfiguration } from "../config/production-gate";
 import type { WorkerJobKind } from "./contract";
 
 /**
@@ -13,26 +14,11 @@ export type WorkerAccess = "ok" | "off" | "denied";
 /** The two values the gate reads; `process.env` by default. */
 export type WorkerEnv = Readonly<Record<string, string | undefined>>;
 
-const HASH = /^[0-9a-f]{64}$/;
-// A host name with an optional port; anything else (a path, credentials, spaces) never equals a Host header.
-const HOST = /^[a-z0-9.-]+(:\d{2,5})?$/;
 // The reader's token is 32 random bytes in base64url (43 characters); a little room either side, never an unbounded hash input.
 const TOKEN = /^[A-Za-z0-9_-]{32,128}$/;
 
-function configured(env: WorkerEnv): { hash: string; host: string } | null {
-  const hash = env.WORKER_TOKEN_SHA256?.trim().toLowerCase() ?? "";
-  const host = env.WORKER_HOST?.trim().toLowerCase() ?? "";
-  if (!HASH.test(hash) || !HOST.test(host)) return null;
-  return { hash, host };
-}
-
-/** True when the reader's token hash and host are both set and well formed. */
-export function workerConfigured(env: WorkerEnv = process.env): boolean {
-  return configured(env) !== null;
-}
-
 export function workerAccess(request: Request, env: WorkerEnv = process.env): WorkerAccess {
-  const config = configured(env);
+  const config = workerConfiguration(env);
   if (!config) return "off";
   // Only the Host the request came in by: a forwarded host header is whatever the caller wrote.
   const host = request.headers.get("host")?.trim().toLowerCase() ?? "";

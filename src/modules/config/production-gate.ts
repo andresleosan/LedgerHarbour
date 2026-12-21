@@ -166,11 +166,20 @@ function hasGoogleConfiguration(environment: NodeJS.ProcessEnv, firebaseProjectI
 const WORKER_TOKEN_SHA256_PATTERN = /^[0-9a-f]{64}$/;
 const WORKER_HOST_PATTERN = /^[a-z0-9.-]+(:\d{2,5})?$/;
 
-/** LH-082: the local reader's token, kept only as its SHA-256, and the tailnet host its requests must come to. */
-export function hasWorkerConfiguration(environment: NodeJS.ProcessEnv): boolean {
+/**
+ * LH-082: the local reader's token, kept only as its SHA-256 (lowercase hex), and the tailnet host its requests must come to
+ * (lowercase, with its port when it is not the default). The one check of these two values: the production gate and the
+ * reader's routes (worker/auth.ts) both use it. Null when either is missing or malformed.
+ */
+export function workerConfiguration(environment: Readonly<Record<string, string | undefined>> = process.env): { hash: string; host: string } | null {
   const hash = environment.WORKER_TOKEN_SHA256 ?? "";
   const host = environment.WORKER_HOST ?? "";
-  return WORKER_TOKEN_SHA256_PATTERN.test(hash) && WORKER_HOST_PATTERN.test(host);
+  return WORKER_TOKEN_SHA256_PATTERN.test(hash) && WORKER_HOST_PATTERN.test(host) ? { hash, host } : null;
+}
+
+/** True when the reader's token hash and host are both set and well formed. */
+export function workerConfigured(environment: Readonly<Record<string, string | undefined>> = process.env): boolean {
+  return workerConfiguration(environment) !== null;
 }
 
 /** LH-081: the statement AI is Claude Opus 5.5 on Vertex AI in the EU (D8), with its own project and service account. */
@@ -216,13 +225,13 @@ export function parseProductionConfiguration(
   // LH-082: "worker" reads invoices on the local reader, with Tesseract when it is away; only with the reader's settings.
   if (ocrProvider !== "local-tesseract" &&
       (ocrProvider !== "google-document-ai" || !hasGoogleConfiguration(environment, firebaseProjectId)) &&
-      (ocrProvider !== "worker" || !hasWorkerConfiguration(environment))) return null;
+      (ocrProvider !== "worker" || !workerConfigured(environment))) return null;
   // Unset keeps the statement AI off and the app works without it; set, it must be the complete EU Vertex reader.
   // Read raw: requiredValue would treat "fake" or "test" as a placeholder, and so as unset.
   const statementReader = environment.STATEMENT_READER?.trim() ?? "";
   if (statementReader !== "" &&
       (statementReader !== "vertex" || !hasVertexConfiguration(environment)) &&
-      (statementReader !== "worker" || !hasWorkerConfiguration(environment))) return null;
+      (statementReader !== "worker" || !workerConfigured(environment))) return null;
 
   return {
     authMode: "firebase",

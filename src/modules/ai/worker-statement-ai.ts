@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import type { LineProposalInput, LineProposalOutput } from "../worker/contract";
-import { readerPrivacyMode } from "../worker/privacy";
+import type { LineProposalInput, LineProposalOutput, PrivacyMode } from "../worker/contract";
 import { PROPOSAL_WAIT_MS, type WorkerQueue } from "../worker/queue";
 import {
   StatementAiConfigurationError,
@@ -20,7 +19,8 @@ import {
 export class WorkerStatementAi implements StatementAi {
   constructor(
     private readonly queue: WorkerQueue,
-    private readonly env: NodeJS.ProcessEnv = process.env,
+    /** LH-082: the business's reader privacy (worker/privacy.ts); "local" unless told otherwise. */
+    private readonly privacyOf: (businessId: string) => Promise<PrivacyMode> = async () => "local",
   ) {}
 
   async proposeForLine(request: LineProposalRequest, scope?: LineProposalScope): Promise<LineProposal> {
@@ -32,7 +32,7 @@ export class WorkerStatementAi implements StatementAi {
       ownerText: request.ownerText.slice(0, 500),
       options: request.options.slice(0, 200).map(({ id, kind, label }) => ({ id, kind, label: label.slice(0, 200) })),
       locale: request.locale,
-      privacy: readerPrivacyMode(this.env),
+      privacy: await this.privacyOf(scope.businessId),
     };
     const job = await this.queue.enqueue({ businessId: scope.businessId, kind: "line_proposal", subjectId: randomUUID(), payload, ttlMs: PROPOSAL_WAIT_MS });
     const outcome = await this.queue.waitFor(job.id, PROPOSAL_WAIT_MS);

@@ -164,6 +164,22 @@ describe("worker queue", () => {
     expect((await t.store.find(job.id))?.status).toBe("claimed");
   });
 
+  it("held finds a job by its id only while this worker holds its lease", async () => {
+    const t = setup();
+    const job = await t.enqueue();
+    expect(await t.queue.held(job.id, "reader-1")).toBeNull();
+    await t.claim("reader-1");
+    expect(await t.queue.held(job.id, "reader-1")).toMatchObject({ id: job.id, kind: "statement_read", status: "claimed" });
+    expect(await t.queue.held(job.id, "reader-2")).toBeNull();
+    expect(await t.queue.held("00000000-0000-0000-0000-000000000000", "reader-1")).toBeNull();
+    t.advance(120_000);
+    expect(await t.queue.held(job.id, "reader-1")).toBeNull();
+    // Taken again and finished: an ended job is held by nobody.
+    await t.claim("reader-1");
+    expect(await t.queue.complete(job.id, "reader-1", reading)).toBe("ok");
+    expect(await t.queue.held(job.id, "reader-1")).toBeNull();
+  });
+
   it("waitFor resolves with the output and the queue keeps none", async () => {
     const t = setup();
     const job = await t.enqueue();

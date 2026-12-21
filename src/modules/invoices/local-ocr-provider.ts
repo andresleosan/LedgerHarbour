@@ -10,11 +10,12 @@ import { OcrProviderError, type OcrInput, type OcrProvider, type OcrResult } fro
 
 const runFile = promisify(execFile);
 const MAX_PAGES = 15;
-const MAX_EDGE = "2400";
+/** Shared with the local reader's photo conversion (worker/input.ts). */
+export const MAX_EDGE = "2400";
 // LH-040: a small photo read again at up to 2240 px (175 % of a 1280 px phone photo) gets its date digits right far more often.
 const ENLARGED_EDGE = "2240";
-const TIME_LIMIT_MS = 90_000;
-const imageFormats = new Map([
+export const TIME_LIMIT_MS = 90_000;
+export const IMAGE_FORMATS: ReadonlyMap<string, string> = new Map([
   ["image/jpeg", "jpeg"],
   ["image/png", "png"],
   ["image/heic", "heic"],
@@ -42,7 +43,7 @@ async function run(command: string, args: string[], directory: string, deadline:
   return stdout;
 }
 
-const convertLimits = [
+export const CONVERT_LIMITS: readonly string[] = [
   "-limit", "thread", "1",
   "-limit", "width", "12000",
   "-limit", "height", "12000",
@@ -62,11 +63,11 @@ async function preparePages(
     if (!Number.isInteger(pages) || pages < 1 || pages > MAX_PAGES) throw new OcrProviderError(false);
     await run("pdftoppm", ["-scale-to", MAX_EDGE, "-gray", inputFile, join(directory, "page")], directory, deadline);
   } else {
-    const format = imageFormats.get(mimeType);
+    const format = IMAGE_FORMATS.get(mimeType);
     if (!format) throw new OcrProviderError(false);
     const frame = format === "tiff" ? "" : "[0]";
     await run("convert", [
-      ...convertLimits,
+      ...CONVERT_LIMITS,
       `${format}:${inputFile}${frame}`,
       "-auto-orient", "-resize", `${MAX_EDGE}x${MAX_EDGE}>`,
       // Enlarged from the photo itself: enlarging the contrast-stretched page misread digits in a real receipt.
@@ -85,7 +86,7 @@ export class LocalOcrProvider implements OcrProvider {
   async extract(input: OcrInput): Promise<OcrResult> {
     if (
       input.data.length < 1 || input.data.length > MAX_UPLOAD_SIZE_BYTES ||
-      (input.mimeType !== "application/pdf" && !imageFormats.has(input.mimeType))
+      (input.mimeType !== "application/pdf" && !IMAGE_FORMATS.has(input.mimeType))
     ) throw new OcrProviderError(false);
 
     let directory: string | undefined;
