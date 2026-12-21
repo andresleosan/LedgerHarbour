@@ -60,6 +60,8 @@ import {
   rollbackMoneyAccountSheetOptionalMigration,
   applyStatementReadingsMigration,
   rollbackStatementReadingsMigration,
+  applyWorkerJobsMigration,
+  rollbackWorkerJobsMigration,
   applyMemberInvitationsMigration,
   rollbackIdempotencyKeysMigration,
   rollbackMemberInvitationsMigration,
@@ -71,10 +73,11 @@ import {
  * 0013 to 0021, 0023 and 0024 hang off the tables of 0008 to 0012 (headings, money accounts, movements, invoices, codings),
  * so a test that rolls back one of those older migrations first rolls the later ones back, newest first.
  * 0022 only adds enum values: its rollback is a no-op and it stays applied. 0023 needs 0022, so it goes first, and 0024 (a client key column on five tables) goes before that.
- * 0025 (a money account's sheet becomes optional) comes next, and 0026 (statement readings and bank details) is the newest, so it goes first of all.
+ * 0025 (a money account's sheet becomes optional) and 0026 (statement readings and bank details) come next, and 0027 (the local reader's job queue) is the newest, so it goes first of all.
  */
 async function rollbackLaterMigrations(config: MigrationConfig, clientFactory: MigrationClientFactory): Promise<void> {
   for (const rollback of [
+    rollbackWorkerJobsMigration,
     rollbackStatementReadingsMigration,
     rollbackMoneyAccountSheetOptionalMigration,
     rollbackIdempotencyKeysMigration,
@@ -108,6 +111,7 @@ const LATER_VERSIONS = [
   "0024_idempotency_keys",
   "0025_money_account_sheet_optional",
   "0026_statement_readings",
+  "0027_worker_jobs",
 ];
 const EARLY_VERSIONS = [
   "0001_initial",
@@ -617,7 +621,7 @@ describe("PGlite test database migrations", () => {
     }
   }, 30_000);
 
-  it("applies 0013 to 0026 after 0012, rolls back 0026 to 0023 and 0021 to 0013 in reverse, and reapplies", async () => {
+  it("applies 0013 to 0027 after 0012, rolls back 0027 to 0023 and 0021 to 0013 in reverse, and reapplies", async () => {
     const client = new PGlite();
     const clientFactory: MigrationClientFactory = async () => ({
       query: async <Row = Record<string, unknown>>(text: string, values?: readonly unknown[]) => {
@@ -705,6 +709,8 @@ describe("PGlite test database migrations", () => {
       expect(await sheetNullable()).toBe("YES");
       await expect(applyStatementReadingsMigration(config, clientFactory)).resolves.toEqual({ version: "0026_statement_readings", applied: true });
       await expect(applyStatementReadingsMigration(config, clientFactory)).resolves.toEqual({ version: "0026_statement_readings", applied: false });
+      await expect(applyWorkerJobsMigration(config, clientFactory)).resolves.toEqual({ version: "0027_worker_jobs", applied: true });
+      await expect(applyWorkerJobsMigration(config, clientFactory)).resolves.toEqual({ version: "0027_worker_jobs", applied: false });
 
       const allVersions = await ledger();
       expect(allVersions).toEqual([...EARLY_VERSIONS, ...LATER_VERSIONS]);
@@ -725,8 +731,9 @@ describe("PGlite test database migrations", () => {
         idempotencyKeys: { version: "0024_idempotency_keys", applied: true, requiredTableCount: 5, ledgerRecordPresent: true },
         moneyAccountSheetOptional: { version: "0025_money_account_sheet_optional", applied: true, requiredTableCount: 0, ledgerRecordPresent: true },
         statementReadings: { version: "0026_statement_readings", applied: true, requiredTableCount: 3, ledgerRecordPresent: true },
+        workerJobs: { version: "0027_worker_jobs", applied: true, requiredTableCount: 1, ledgerRecordPresent: true },
       });
-      expect(withAll).toEqual(expect.arrayContaining(["rules", "journal_lines", "journal_lines_one_side_check", "journal_entries_posting_key_unique", "invoices.contact_id", "movements.kind", "filing_packs", "distributions", "member_invitations", "sales_invoices_business_client_key_unique", "takings_business_client_key_unique", "gst_adjustments_business_client_key_unique", "employees_business_client_key_unique", "pay_runs_business_client_key_unique", "statement_readings", "statement_readings_live_file_unique", "money_accounts_bank_name_check"]));
+      expect(withAll).toEqual(expect.arrayContaining(["rules", "journal_lines", "journal_lines_one_side_check", "journal_entries_posting_key_unique", "invoices.contact_id", "movements.kind", "filing_packs", "distributions", "member_invitations", "sales_invoices_business_client_key_unique", "takings_business_client_key_unique", "gst_adjustments_business_client_key_unique", "employees_business_client_key_unique", "pay_runs_business_client_key_unique", "statement_readings", "statement_readings_live_file_unique", "money_accounts_bank_name_check", "worker_jobs", "worker_jobs_active_unique", "worker_jobs_payload_check"]));
 
       // An account without a sheet keeps 0025 in place: its rollback fails and loses nothing.
       await client.exec("INSERT INTO businesses (id, name, normalized_search_name, status, is_active) VALUES ('business-0025', 'Sheetless', 'sheetless', 'pending', false)");
@@ -755,6 +762,7 @@ describe("PGlite test database migrations", () => {
       await expect(applyIdempotencyKeysMigration(config, clientFactory)).resolves.toEqual({ version: "0024_idempotency_keys", applied: true });
       await expect(applyMoneyAccountSheetOptionalMigration(config, clientFactory)).resolves.toEqual({ version: "0025_money_account_sheet_optional", applied: true });
       await expect(applyStatementReadingsMigration(config, clientFactory)).resolves.toEqual({ version: "0026_statement_readings", applied: true });
+      await expect(applyWorkerJobsMigration(config, clientFactory)).resolves.toEqual({ version: "0027_worker_jobs", applied: true });
       expect(await ledger()).toEqual(allVersions);
       expect(await schemaObjects()).toEqual(withAll);
       await expect(checkAllMigrations(config, clientFactory)).resolves.toEqual(checkedAll);

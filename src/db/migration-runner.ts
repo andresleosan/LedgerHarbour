@@ -55,7 +55,7 @@ const INVOICE_CODINGS_ROLLBACK_FILE = new URL("./migrations/rollback/0011_invoic
 const INVOICE_PAYMENTS_ROLLBACK_FILE = new URL("./migrations/rollback/0012_invoice_payments_down.sql", import.meta.url);
 
 /**
- * A migration after 0012 described as data: the apply, rollback and check functions of 0013 to 0025 share one
+ * A migration after 0012 described as data: the apply, rollback and check functions of 0013 to 0027 share one
  * implementation. `requiredTableCount` of a check is the number of its tables, added columns and enum values found.
  */
 type MigrationStep = {
@@ -236,6 +236,17 @@ const STATEMENT_READINGS_STEP: MigrationStep = {
   tables: ["statement_readings"],
   columns: [["money_accounts", "bank_name"], ["money_accounts", "account_number_encrypted"]],
 };
+/** LH-082: the local reader's job queue. */
+const WORKER_JOBS_STEP: MigrationStep = {
+  version: "0027_worker_jobs",
+  label: "worker jobs",
+  previousVersion: STATEMENT_READINGS_STEP.version,
+  previousLabel: "Statement readings",
+  file: migrationFile("0027_worker_jobs"),
+  rollbackFile: migrationRollbackFile("0027_worker_jobs"),
+  tables: ["worker_jobs"],
+  columns: [],
+};
 
 function stepObjectTotal(step: MigrationStep): number {
   return step.tables.length + step.columns.length + (step.enumValues?.values.length ?? 0);
@@ -301,6 +312,7 @@ export type MigrationSequence<T> = {
   idempotencyKeys: T;
   moneyAccountSheetOptional: T;
   statementReadings: T;
+  workerJobs: T;
 };
 
 export function assertRequiredMigrations(
@@ -330,6 +342,7 @@ export function assertRequiredMigrations(
   idempotencyKeys?: MigrationCheck,
   moneyAccountSheetOptional?: MigrationCheck,
   statementReadings?: MigrationCheck,
+  workerJobs?: MigrationCheck,
 ): void {
   if (
     initial.version !== MIGRATION_VERSION
@@ -394,6 +407,7 @@ export function assertRequiredMigrations(
     [idempotencyKeys, IDEMPOTENCY_KEYS_STEP],
     [moneyAccountSheetOptional, MONEY_ACCOUNT_SHEET_OPTIONAL_STEP],
     [statementReadings, STATEMENT_READINGS_STEP],
+    [workerJobs, WORKER_JOBS_STEP],
   ];
   for (const [check, step] of laterChecks) {
     if (check && (!check.applied || check.version !== step.version || check.requiredTableCount !== stepObjectTotal(step))) {
@@ -1485,6 +1499,9 @@ export const checkMoneyAccountSheetOptionalMigration = (config: MigrationConfig,
 export const applyStatementReadingsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(STATEMENT_READINGS_STEP, config, clientFactory);
 export const rollbackStatementReadingsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(STATEMENT_READINGS_STEP, config, clientFactory);
 export const checkStatementReadingsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(STATEMENT_READINGS_STEP, config, clientFactory);
+export const applyWorkerJobsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => applyStep(WORKER_JOBS_STEP, config, clientFactory);
+export const rollbackWorkerJobsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationResult> => rollbackStep(WORKER_JOBS_STEP, config, clientFactory);
+export const checkWorkerJobsMigration = (config: MigrationConfig, clientFactory: MigrationClientFactory = connect): Promise<MigrationCheck> => checkStep(WORKER_JOBS_STEP, config, clientFactory);
 
 export async function applyAllMigrations(
   config: MigrationConfig,
@@ -1516,9 +1533,10 @@ export async function applyAllMigrations(
   const idempotencyKeys = await applyIdempotencyKeysMigration(config, clientFactory);
   const moneyAccountSheetOptional = await applyMoneyAccountSheetOptionalMigration(config, clientFactory);
   const statementReadings = await applyStatementReadingsMigration(config, clientFactory);
+  const workerJobs = await applyWorkerJobsMigration(config, clientFactory);
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings, workerJobs,
   };
 }
 
@@ -1552,12 +1570,13 @@ export async function checkAllMigrations(
   const idempotencyKeys = await checkIdempotencyKeysMigration(config, clientFactory);
   const moneyAccountSheetOptional = await checkMoneyAccountSheetOptionalMigration(config, clientFactory);
   const statementReadings = await checkStatementReadingsMigration(config, clientFactory);
+  const workerJobs = await checkWorkerJobsMigration(config, clientFactory);
   assertRequiredMigrations(
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings, workerJobs,
   );
   return {
     initial, platform, lifecycle, membershipLifecycle, projects, businessRequestAudit, rateLimit, accountHeadings, businessTemplates, moneyMovements, invoiceCodings, invoicePayments,
-    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings,
+    rulesProfile, ledger, purchases, bank, sales, gst, yearEnd, payroll, filings, roles, memberInvitations, idempotencyKeys, moneyAccountSheetOptional, statementReadings, workerJobs,
   };
 }

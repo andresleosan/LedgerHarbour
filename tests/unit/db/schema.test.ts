@@ -162,6 +162,7 @@ describe("relational domain schema", () => {
       "filingPacks",
       "distributions",
       "memberInvitations",
+      "workerJobs",
     ]);
     expect([
       users,

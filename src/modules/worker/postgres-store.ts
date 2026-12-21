@@ -1,0 +1,119 @@
+import { and, asc, eq, gt, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
+
+import type { Database } from "../../db/client";
+import { workerJobs } from "../../db/schema";
+import { databaseForOperation } from "../../db/transaction-scope";
+import { WORKER_JOB_KINDS, type WorkerJobKind } from "./contract";
+import { WorkerJobConflictError, type WorkerJob, type WorkerJobStatus, type WorkerJobStore } from "./queue";
+
+type Row = typeof workerJobs.$inferSelect;
+
+const ACTIVE: WorkerJobStatus[] = ["queued", "claimed"];
+const iso = (value: Date | null) => (value === null ? null : value.toISOString());
+const date = (value: string | null) => (value === null ? null : new Date(value));
+
+function fromRow(row: Row): WorkerJob {
+  return {
+    id: row.id,
+    businessId: row.businessId,
+    kind: row.kind as WorkerJobKind,
+    subjectId: row.subjectId,
+    status: row.status as WorkerJobStatus,
+    attempts: row.attempts,
+    payload: row.payload ?? null,
+    failure: row.failure,
+    workerId: row.workerId,
+    leaseUntil: iso(row.leaseUntil),
+    progressPage: row.progressPage,
+    progressPages: row.progressPages,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    expiresAt: row.expiresAt.toISOString(),
+  };
+}
+
+function columns(job: WorkerJob) {
+  return {
+    status: job.status,
+    attempts: job.attempts,
+    payload: job.payload ?? null,
+    failure: job.failure,
+    workerId: job.workerId,
+    leaseUntil: date(job.leaseUntil),
+    progressPage: job.progressPage,
+    progressPages: job.progressPages,
+    updatedAt: new Date(job.updatedAt),
+    expiresAt: new Date(job.expiresAt),
+  };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  for (let current = error; typeof current === "object" && current !== null; current = (current as { cause?: unknown }).cause) {
+    if ((current as { code?: unknown }).code === "23505") return true;
+  }
+  return false;
+}
+
+/** The queue in PostgreSQL (migration 0027): the same contract as the memory store, safe with several app processes. */
+export function createPostgresWorkerJobStore(database: Database): WorkerJobStore {
+  const db = () => databaseForOperation(database);
+  const priority = sql`array_position(ARRAY[${sql.join(WORKER_JOB_KINDS.map((kind) => sql`${kind}`), sql`, `)}]::text[], ${workerJobs.kind})`;
+  return {
+    async insert(job) {
+      try {
+        const [row] = await db().insert(workerJobs).values({
+          id: job.id, businessId: job.businessId, kind: job.kind, subjectId: job.subjectId, createdAt: new Date(job.createdAt), ...columns(job),
+        }).returning();
+        return fromRow(row);
+      } catch (error) {
+        if (isUniqueViolation(error)) throw new WorkerJobConflictError("An active worker job already exists for this subject.");
+        throw error;
+      }
+    },
+    async claimNext(kinds, workerId, now, leaseMs) {
+      if (kinds.length === 0) return null;
+      // One statement: the row is locked while it is picked, and a second claim skips it instead of waiting.
+      const next = db().select({ id: workerJobs.id }).from(workerJobs)
+        .where(and(eq(workerJobs.status, "queued"), inArray(workerJobs.kind, [...kinds]), gt(workerJobs.expiresAt, now)))
+        .orderBy(priority, asc(workerJobs.createdAt), asc(workerJobs.id))
+        .limit(1)
+        .for("update", { skipLocked: true });
+      const [row] = await db().update(workerJobs).set({
+        status: "claimed",
+        attempts: sql`${workerJobs.attempts} + 1`,
+        workerId,
+        leaseUntil: new Date(now.getTime() + leaseMs),
+        progressPage: null,
+        progressPages: null,
+        updatedAt: now,
+      }).where(eq(workerJobs.id, sql`(${next})`)).returning();
+      return row ? fromRow(row) : null;
+    },
+    async update(next, expected) {
+      const [row] = await db().update(workerJobs).set(columns(next)).where(and(
+        eq(workerJobs.id, next.id),
+        eq(workerJobs.status, expected.status),
+        eq(workerJobs.attempts, expected.attempts),
+        eq(workerJobs.updatedAt, new Date(expected.updatedAt)),
+      )).returning();
+      return row ? fromRow(row) : null;
+    },
+    async find(id) {
+      const [row] = await db().select().from(workerJobs).where(eq(workerJobs.id, id)).limit(1);
+      return row ? fromRow(row) : null;
+    },
+    async findActive(kind, subjectId) {
+      const [row] = await db().select().from(workerJobs)
+        .where(and(eq(workerJobs.kind, kind), eq(workerJobs.subjectId, subjectId), inArray(workerJobs.status, ACTIVE)))
+        .limit(1);
+      return row ? fromRow(row) : null;
+    },
+    async listStale(now) {
+      const rows = await db().select().from(workerJobs).where(or(
+        and(eq(workerJobs.status, "claimed"), isNotNull(workerJobs.leaseUntil), lte(workerJobs.leaseUntil, now)),
+        and(inArray(workerJobs.status, ACTIVE), lte(workerJobs.expiresAt, now)),
+      )).orderBy(asc(workerJobs.createdAt), asc(workerJobs.id));
+      return rows.map(fromRow);
+    },
+  };
+}

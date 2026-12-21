@@ -49,7 +49,8 @@ import { createMemoryGstRepository, createPostgresGstRepository, type GstReposit
 import { createMemoryYearEndRepository, createPostgresYearEndRepository, type YearEndRepository } from "../yearend/repository";
 import { createMemoryPayrollRepository, createPostgresPayrollRepository, type PayrollRepository } from "../payroll/repository";
 import { createMemoryFilingRepository, createPostgresFilingRepository, type FilingRepository } from "../filings/repository";
-import { createMemoryWorkerJobStore, createWorkerQueue, createWorkerQueueState, type WorkerQueue } from "../worker/queue";
+import { createPostgresWorkerJobStore } from "../worker/postgres-store";
+import { createMemoryWorkerJobStore, createWorkerQueue, createWorkerQueueState, type WorkerJobStore, type WorkerQueue } from "../worker/queue";
 import { settleWorkerJob } from "../worker/settle";
 
 export type PersistenceMode = "memory" | "postgres";
@@ -106,12 +107,16 @@ type PersistenceInput = {
 const runtimeContexts = new Map<string, PersistenceContext>();
 let runtimeContextKey: string | null = null;
 
-/** LH-082: in memory in both modes until the PostgreSQL store lands; waits and the reader's last signal are per process. */
-function memoryWorkerQueue(): WorkerQueue {
-  return createWorkerQueue(sharedMemory("workerJobs", createMemoryWorkerJobStore), {
+/** LH-082: the jobs live in memory or in PostgreSQL; waits and the reader's last signal are per process either way. */
+function workerQueueOver(store: WorkerJobStore): WorkerQueue {
+  return createWorkerQueue(store, {
     onEnd: settleWorkerJob,
     state: sharedMemory("workerQueueState", createWorkerQueueState),
   });
+}
+
+function memoryWorkerQueue(): WorkerQueue {
+  return workerQueueOver(sharedMemory("workerJobs", createMemoryWorkerJobStore));
 }
 
 function configurationError(message: string): PersistenceConfigurationError {
@@ -230,7 +235,7 @@ function postgresContext(database: Database, pool: Pool | undefined, storage: St
     yearEndRepository: createPostgresYearEndRepository(database),
     payrollRepository: createPostgresPayrollRepository(database),
     filingRepository: createPostgresFilingRepository(database),
-    workerQueue: memoryWorkerQueue(),
+    workerQueue: workerQueueOver(createPostgresWorkerJobStore(database)),
     storage,
     database,
     transaction: async (operation) => {
