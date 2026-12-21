@@ -48,6 +48,14 @@ describe.each<BankMode>(["memory", "postgres"])("statement review: «Por revisar
     expect(sent.options.filter((option) => option.kind === "transfer").map((option) => option.label)).toEqual(["Transfer to the owner's own account Till"]);
   });
 
+  it("passes on who answered and whether an outside answer is still to come, when the local reader says so (LH-082)", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-02-03", "TPV 4471 ISLAND FUEL NORTH", "-62.30");
+    const ai = scripted((request) => ({ optionId: request.options.find((option) => option.kind === "category" && option.label.startsWith("Fuel"))!.id, reason: "Fuel.", ruleText: "ISLAND", source: "external", externalPending: true }));
+    const proposal = await proposeForLine(w.businessId, line.id, "fuel", "en", w.identity, deps(w, { ai }));
+    expect(proposal).toMatchObject({ label: "Fuel", source: "external", externalPending: true });
+  });
+
   it("refuses whatever the AI answers outside the list: another business's category, an unsuggested invoice, an unknown id", async () => {
     const w = await world();
     const other = await world();

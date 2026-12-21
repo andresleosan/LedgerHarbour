@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { StatementImportError } from "../../../../../modules/accounting/statement-import-service";
 import { createStatementAi } from "../../../../../modules/ai/statement-ai";
+import { statementReaderMode } from "../../../../../modules/ai/statement-ai-contract";
 import { bankDependencies, bankErrorResponse } from "../../../../../modules/bank/route-support";
 import type { StatementPdfDependencies } from "../../../../../modules/bank/statement-pdf";
 import { DocumentError, DOCUMENT_ERROR_CODES } from "../../../../../modules/documents/document-service";
@@ -9,7 +10,10 @@ import { UploadValidationError, UPLOAD_ERROR_CODES } from "../../../../../module
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import { statementErrorResponse } from "../statement-imports/support";
 
-/** LH-080: the runtime stores and the configured statement reader (STATEMENT_READER; unset means off). */
+/**
+ * LH-080: the runtime stores and the configured statement reader (STATEMENT_READER; unset means off). LH-082: with
+ * "worker", statements go through the local reader's queue.
+ */
 export function statementPdfDependencies(): StatementPdfDependencies {
   const persistence = getPersistenceContext();
   return {
@@ -18,7 +22,8 @@ export function statementPdfDependencies(): StatementPdfDependencies {
     accountDetails: persistence.accountDetailsRepository,
     documentRepository: persistence.documentRepository,
     storage: persistence.storage,
-    ai: createStatementAi(),
+    ai: createStatementAi(process.env, persistence.workerQueue),
+    workerQueue: statementReaderMode() === "worker" ? persistence.workerQueue : null,
   };
 }
 

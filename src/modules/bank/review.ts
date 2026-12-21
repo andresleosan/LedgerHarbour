@@ -4,7 +4,7 @@ import type { Movement } from "../accounting/money-repository";
 import { formatPence } from "../accounting/money";
 import { deleteTransfer, linkStatementTransfer, suggestTransferHeading, type Transfer } from "../accounting/money-service";
 import { STATEMENT_DEFAULT_NARRATIVE, codeStatementMovement, normaliseDescription } from "../accounting/statement-import-service";
-import { StatementAiUnavailableError, type LineOption, type StatementAi } from "../ai/statement-ai-contract";
+import { StatementAiUnavailableError, type LineOption, type LineProposal, type StatementAi } from "../ai/statement-ai-contract";
 import { statementQuestions, type StatementQuestion } from "../experience/questions";
 import type { OpenItemSource } from "../registry/contract";
 import { createReviewAiRateLimiter, type RateLimiter } from "../security/rate-limit";
@@ -42,6 +42,10 @@ export interface ReviewProposal {
   reason: string;
   /** Already checked against the line; null when the AI gave none that fits. */
   ruleText: string | null;
+  /** LH-082: who answered, when the local reader did (its table, its model or an outside model). */
+  source?: LineProposal["source"];
+  /** LH-082: the local reader asked an outside model and that answer is still to come. */
+  externalPending?: boolean;
 }
 
 export interface ReviewDependencies extends BankDependencies {
@@ -196,7 +200,7 @@ export async function proposeForLine(businessId: BusinessId, movementId: string,
       ownerText: text,
       options: targets.map((target) => target.option),
       locale,
-    });
+    }, { businessId: context.businessId });
   } catch (error) {
     if (!(error instanceof StatementAiUnavailableError)) throw error;
     // Only the reason (a stop reason or an HTTP status), never the line or the owner's words.
@@ -206,7 +210,11 @@ export async function proposeForLine(businessId: BusinessId, movementId: string,
   const target = targets.find((candidate) => candidate.option.id === answer.optionId);
   if (!target) throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);
   const ruleText = target.choice.kind === "category" && line.narrative !== STATEMENT_DEFAULT_NARRATIVE ? acceptedRuleText(answer.ruleText, line.narrative) : null;
-  return { choice: target.choice, label: target.label, reason: answer.reason, ruleText };
+  return {
+    choice: target.choice, label: target.label, reason: answer.reason, ruleText,
+    ...(answer.source === undefined ? {} : { source: answer.source }),
+    ...(answer.externalPending === undefined ? {} : { externalPending: answer.externalPending }),
+  };
 }
 
 const keptRule = (rule: CodingRule): KeptRule => ({ id: rule.id, descriptionContains: rule.descriptionContains, headingId: rule.headingId! });

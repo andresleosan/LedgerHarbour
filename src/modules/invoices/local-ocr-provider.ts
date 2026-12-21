@@ -92,7 +92,8 @@ export class LocalOcrProvider implements OcrProvider {
     try {
       directory = await mkdtemp(join(tmpdir(), "ledgerharbour-ocr-"));
       const inputFile = join(directory, "input");
-      const deadline = Date.now() + TIME_LIMIT_MS;
+      // LH-082: after a wait for the local reader, only what is left of the whole reading's budget.
+      const deadline = Math.min(Date.now() + TIME_LIMIT_MS, input.deadlineAt ?? Number.POSITIVE_INFINITY);
       await writeFile(inputFile, input.data, { mode: 0o600 });
       const pages = await preparePages(inputFile, directory, input.mimeType, deadline);
       const read = (page: string) => run("tesseract", [join(directory!, page), "stdout", "-l", "eng", "--psm", "6"], directory!, deadline);

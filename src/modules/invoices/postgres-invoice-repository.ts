@@ -17,6 +17,7 @@ import type { InvoiceDraft } from "./invoice-parser";
 import type { BusinessId } from "../tenancy/types";
 import type { DocumentId, InvoiceId } from "./ocr-provider";
 import { OCR_FIELD_NAMES, type OcrConfidenceData } from "./ocr-provider";
+import { invoiceReadingSchema, type InvoiceWarning } from "../worker/contract";
 
 function id<T extends string>(value: string): T {
   return value as T;
@@ -75,6 +76,16 @@ function confidenceData(value: unknown): OcrConfidenceData {
     result[field] = fieldValue;
   }
   return result;
+}
+
+/**
+ * LH-082: the local reader's warnings ride in the confidence_data JSON under their own key, so they need no column; a
+ * value that is not a list of warnings reads as none.
+ */
+function readerWarnings(value: unknown): InvoiceWarning[] {
+  if (!isRecord(value)) return [];
+  const parsed = invoiceReadingSchema.shape.warnings.safeParse(value.readerWarnings);
+  return parsed.success ? parsed.data : [];
 }
 
 function dateValue(value: string | null): string | null {
@@ -145,6 +156,7 @@ async function mapInvoice(database: Database, row: typeof invoices.$inferSelect)
     expenseCategoryReference: await categoryReferenceFor(database, row.businessId, row.categoryId),
     notes: row.notes,
     confidenceData: confidenceData(row.confidenceData),
+    ...(readerWarnings(row.confidenceData).length > 0 ? { readerWarnings: readerWarnings(row.confidenceData) } : {}),
     reviewState: row.reviewState,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -174,7 +186,7 @@ async function valuesFor(database: Database, invoice: Invoice) {
     total: invoice.total,
     currencyId: await currencyIdFor(database, invoice.businessId, invoice.currencyReference),
     categoryId: await categoryIdFor(database, invoice.businessId, invoice.expenseCategoryReference),
-    confidenceData: invoice.confidenceData,
+    confidenceData: invoice.readerWarnings?.length ? { ...invoice.confidenceData, readerWarnings: invoice.readerWarnings } : invoice.confidenceData,
     notes: invoice.notes,
     reviewState: invoice.reviewState,
     createdAt: new Date(invoice.createdAt),

@@ -1,16 +1,23 @@
 import { isDeterministicTestEnvironment } from "../auth/runtime-mode";
+import type { WorkerQueue } from "../worker/queue";
 import { FakeStatementAi } from "./fake-statement-ai";
 import { StatementAiConfigurationError, type StatementAi } from "./statement-ai-contract";
 import { createVertexStatementAi } from "./vertex-statement-ai";
+import { WorkerStatementAi } from "./worker-statement-ai";
 
 /**
  * STATEMENT_READER picks the AI: unset means off (the app works without it), "fake" only in test runtimes,
- * "vertex" is Claude Opus 5.5 on Vertex AI in the EU (D8). Anything else is refused.
+ * "vertex" is Claude Opus 5.5 on Vertex AI in the EU (D8), "worker" the local reader through `queue` (LH-082).
+ * Anything else is refused.
  */
-export function createStatementAi(env: NodeJS.ProcessEnv = process.env): StatementAi | null {
+export function createStatementAi(env: NodeJS.ProcessEnv = process.env, queue?: WorkerQueue): StatementAi | null {
   const reader = env.STATEMENT_READER?.trim() ?? "";
   if (reader === "") return null;
   if (reader === "fake" && isDeterministicTestEnvironment(env)) return new FakeStatementAi();
   if (reader === "vertex") return createVertexStatementAi(env);
+  if (reader === "worker") {
+    if (!queue) throw new StatementAiConfigurationError();
+    return new WorkerStatementAi(queue, env);
+  }
   throw new StatementAiConfigurationError();
 }

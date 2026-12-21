@@ -5,6 +5,8 @@ import {
   type GoogleDocumentAiClient,
 } from "./google-document-ai-provider";
 import { LocalOcrProvider } from "./local-ocr-provider";
+import { WorkerOcrProvider } from "./worker-ocr-provider";
+import type { WorkerQueue } from "../worker/queue";
 import { FakeOcrProvider } from "./fake-ocr-provider";
 import type { OcrProvider } from "./ocr-provider";
 import { isDeterministicTestEnvironment } from "../auth/runtime-mode";
@@ -138,7 +140,8 @@ function createGoogleProvider(env: NodeJS.ProcessEnv): OcrProvider {
   }
 }
 
-export function createOcrProvider(env: NodeJS.ProcessEnv = process.env): OcrProvider {
+/** OCR_PROVIDER picks the reader; LH-082: "worker" is the local reader through `queue`, with Tesseract as its fallback. */
+export function createOcrProvider(env: NodeJS.ProcessEnv = process.env, queue?: WorkerQueue): OcrProvider {
   const provider = env.OCR_PROVIDER;
 
   if (provider === "fake") {
@@ -146,6 +149,10 @@ export function createOcrProvider(env: NodeJS.ProcessEnv = process.env): OcrProv
     return new FakeOcrProvider();
   }
   if (provider === "local-tesseract") return new LocalOcrProvider();
+  if (provider === "worker") {
+    if (!queue) throw new OcrConfigurationError();
+    return new WorkerOcrProvider(queue, new LocalOcrProvider());
+  }
   if (provider === "google-document-ai") return createGoogleProvider(env);
 
   throw new OcrConfigurationError();

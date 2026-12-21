@@ -1,4 +1,5 @@
 import { isDeterministicTestEnvironment } from "../auth/runtime-mode";
+import type { ProposalSource, StatementWarning } from "../worker/contract";
 
 /** What a statement line can be filed as. The AI only ever picks one of the options the server built for that line. */
 export type LineOptionKind = "category" | "invoice" | "owner_in" | "owner_out" | "loan" | "transfer";
@@ -26,6 +27,15 @@ export interface LineProposal {
   reason: string;
   /** For a category, the part of the description a rule should look for; "" otherwise. Checked by the server. */
   ruleText: string;
+  /** LH-082: who gave the answer (the local reader's table, its model or an outside model); absent from the other AIs. */
+  source?: ProposalSource;
+  /** LH-082: the local reader asked an outside model and its answer is still to come. */
+  externalPending?: boolean;
+}
+
+/** LH-082: which business a line belongs to, for an AI that queues the question for that business. */
+export interface LineProposalScope {
+  businessId: string;
 }
 
 /** LH-080: one transaction as printed. Amounts are plain decimals with a dot: "-12.40" for money out, "1250.00" in. */
@@ -59,6 +69,11 @@ export interface StatementReading {
   openingBalance: string;
   closingBalance: string;
   pages: ReadingPage[];
+  /**
+   * LH-082: what the local reader found doubtful, by page and line (`line` counts from 0 within the page; null is the page
+   * as a whole). A warning marks the line for the owner to check; it never fails the reading. Absent from the other AIs.
+   */
+  warnings?: StatementWarning[];
 }
 
 export interface StatementReadRequest {
@@ -70,7 +85,7 @@ export const MAX_READ_PAGES = 20;
 
 /** The swappable AI behind statement review (LH-081) and statement reading (LH-080). */
 export interface StatementAi {
-  proposeForLine(request: LineProposalRequest): Promise<LineProposal>;
+  proposeForLine(request: LineProposalRequest, scope?: LineProposalScope): Promise<LineProposal>;
   readStatement(request: StatementReadRequest): Promise<StatementReading>;
 }
 
@@ -91,8 +106,21 @@ export class StatementAiConfigurationError extends Error {
   }
 }
 
+export type StatementReaderMode = "off" | "fake" | "vertex" | "worker";
+
+/**
+ * STATEMENT_READER as a mode: unset is "off", "fake" only in test runtimes, "vertex" the EU Vertex reader and "worker" the
+ * local reader through the job queue (LH-082). Anything else is null: a misconfiguration.
+ */
+export function statementReaderMode(env: NodeJS.ProcessEnv = process.env): StatementReaderMode | null {
+  const reader = env.STATEMENT_READER?.trim() ?? "";
+  if (reader === "") return "off";
+  if (reader === "fake") return isDeterministicTestEnvironment(env) ? "fake" : null;
+  return reader === "vertex" || reader === "worker" ? reader : null;
+}
+
 /** Whether STATEMENT_READER names a usable AI, without loading any AI client (the list route only needs to know). */
 export function statementAiConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  const reader = env.STATEMENT_READER?.trim() ?? "";
-  return reader === "vertex" || (reader === "fake" && isDeterministicTestEnvironment(env));
+  const mode = statementReaderMode(env);
+  return mode !== null && mode !== "off";
 }

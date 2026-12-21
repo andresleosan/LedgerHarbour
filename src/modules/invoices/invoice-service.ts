@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { InvoiceWarning } from "../worker/contract";
 
 import {
   defaultOnboardingRepository,
@@ -148,6 +149,8 @@ export interface Invoice extends InvoiceDraft {
   paidOn?: string | null;
   amountDebited?: string | null;
   voidedAt?: string | null;
+  /** LH-082: what the local reader found doubtful, by field, while the invoice is reviewed; absent when it found nothing. */
+  readerWarnings?: InvoiceWarning[];
   /** The supplier as a contact (CON-1); read through `survivingContact` because contacts can be merged. */
   contactId?: string | null;
   /** The supplier's own GST number as printed on the document (AUT-1); once approved, the number the approval relied on. */
@@ -493,7 +496,10 @@ export async function createInvoiceFromOcr(
     const { purchases, profileReader, codings: runtimeCodings, headings: runtimeHeadings } = await resolvePurchases(input);
     const codings = input.codings ?? runtimeCodings ?? resolved.codings;
     const headings = input.headings ?? runtimeHeadings ?? resolved.headings;
-    const base: Invoice = { ...draft, id: randomUUID() as InvoiceId, businessId, documentId, createdAt: now, updatedAt: now };
+    const base: Invoice = {
+      ...draft, id: randomUUID() as InvoiceId, businessId, documentId, createdAt: now, updatedAt: now,
+      ...(result.warnings?.length ? { readerWarnings: result.warnings.map(({ field, code }) => ({ field, code })) } : {}),
+    };
     if (!purchases) return resolved.invoices.create(base);
 
     // Contact, lines and supplier memory (AUT-1, AUT-2, CON-1). The owner still approves everything.

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   assertProductionConfiguration,
+  hasWorkerConfiguration,
   ProductionConfigurationError,
 } from "../../../src/modules/config/production-gate";
 import { createPlaywrightServerEnv } from "../../../scripts/playwright-server";
@@ -71,6 +72,44 @@ describe("production configuration gate", () => {
 
     environment.VERTEX_PROJECT_ID = "otro-proyecto";
     expect(() => assertProductionConfiguration(environment)).toThrow(ProductionConfigurationError);
+  });
+
+  describe("the local reader (LH-082)", () => {
+    // An invented hash and host; the real ones never enter the repository.
+    const withWorker = (setting: "STATEMENT_READER" | "OCR_PROVIDER") => {
+      const environment = validProductionEnvironment();
+      environment[setting] = "worker";
+      environment.WORKER_TOKEN_SHA256 = "a".repeat(64);
+      environment.WORKER_HOST = "reader.example.ts.net:443";
+      return environment;
+    };
+
+    it("worker is accepted with its token hash and host", () => {
+      expect(() => assertProductionConfiguration(withWorker("STATEMENT_READER"))).not.toThrow();
+      expect(() => assertProductionConfiguration(withWorker("OCR_PROVIDER"))).not.toThrow();
+      expect(hasWorkerConfiguration({ NODE_ENV: "production", WORKER_TOKEN_SHA256: "0123456789abcdef".repeat(4), WORKER_HOST: "reader.example.ts.net" })).toBe(true);
+    });
+
+    it("worker is refused without them", () => {
+      for (const setting of ["STATEMENT_READER", "OCR_PROVIDER"] as const) {
+        for (const missing of ["WORKER_TOKEN_SHA256", "WORKER_HOST"]) {
+          const environment = withWorker(setting);
+          delete environment[missing];
+          expect(() => assertProductionConfiguration(environment)).toThrow(ProductionConfigurationError);
+        }
+      }
+    });
+
+    it("worker is refused with a malformed hash", () => {
+      for (const hash of ["A".repeat(64), "a".repeat(63), "g".repeat(64), `${"a".repeat(64)}\n`]) {
+        for (const setting of ["STATEMENT_READER", "OCR_PROVIDER"] as const) {
+          const environment = withWorker(setting);
+          environment.WORKER_TOKEN_SHA256 = hash;
+          expect(() => assertProductionConfiguration(environment)).toThrow(ProductionConfigurationError);
+        }
+      }
+      expect(hasWorkerConfiguration({ NODE_ENV: "production", WORKER_TOKEN_SHA256: "a".repeat(64), WORKER_HOST: "https://reader.example.ts.net" })).toBe(false);
+    });
   });
 
   it("fails closed with a generic error when a required value is missing", () => {

@@ -1,5 +1,6 @@
 import { createInvoiceRepository, getInvoice, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
-import type { InvoiceId } from "./ocr-provider";
+import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
+import type { InvoiceWarning } from "../worker/contract";
 import type { Document } from "../documents/document-service";
 import type { BusinessId } from "../tenancy/types";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
@@ -27,6 +28,16 @@ export interface InvoiceReview {
   voidedAt: string | null;
   document: Omit<Document, "privateObjectKey">;
   documentDownloadUrl: string;
+  /** LH-082: the local reader's warnings on fields the owner has not yet confirmed or changed; the screen translates `code`. */
+  warnings: InvoiceWarning[];
+}
+
+/** A field the owner confirmed or changed has confidence 1: its warning has been dealt with. */
+function openWarnings(invoice: Invoice): InvoiceWarning[] {
+  return (invoice.readerWarnings ?? []).filter((warning) => {
+    const field = warning.field as OcrFieldName;
+    return !(OCR_FIELD_NAMES.includes(field) && invoice.confidenceData[field] >= 1);
+  });
 }
 
 export type InvoiceListItem = Invoice & { documentStatus: Document["status"] };
@@ -74,7 +85,7 @@ export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingAc
   const safeDocument = { ...document };
   Reflect.deleteProperty(safeDocument, "privateObjectKey");
   const payment = { status: invoice.paymentStatus ?? null, accountId: invoice.paidAccountId ?? null, paidOn: invoice.paidOn ?? null, amountDebited: invoice.amountDebited ?? null };
-  return { invoice, coding, suggestedHeadingId, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download` };
+  return { invoice, coding, suggestedHeadingId, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: openWarnings(invoice) };
 }
 
 export async function listInvoices(businessId: BusinessId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceListItem[]> {

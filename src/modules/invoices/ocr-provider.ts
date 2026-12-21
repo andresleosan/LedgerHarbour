@@ -1,4 +1,5 @@
 import type { ReadLine } from "../purchases/lines";
+import type { InvoiceWarning } from "../worker/contract";
 
 export const OCR_FIELD_NAMES = [
   "supplier",
@@ -38,6 +39,10 @@ export interface OcrInput {
   fileName: string;
   mimeType: string;
   data: Uint8Array;
+  /** LH-082: the document's business, for a provider that queues the reading for that business. */
+  businessId?: string;
+  /** LH-082: epoch ms by which the reading must be done; a provider stops sooner if its own limit comes first. */
+  deadlineAt?: number;
 }
 
 export interface OcrResult {
@@ -47,6 +52,8 @@ export interface OcrResult {
   lines?: ReadLine[];
   /** The supplier's GST number as printed, with its own confidence and the place it was read from. */
   supplierGstNumber?: { value: string | null; confidence: number; place?: { page: number; box?: [number, number, number, number] } };
+  /** LH-082: what the local reader found doubtful, by field; the fields named here come with confidence 0. */
+  warnings?: InvoiceWarning[];
 }
 
 export interface OcrProvider {

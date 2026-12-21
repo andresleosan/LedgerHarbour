@@ -33,7 +33,7 @@ const requiredProductionValues = [
 
 export type ProductionConfiguration = {
   readonly authMode: "firebase";
-  readonly ocrProvider: "google-document-ai" | "local-tesseract";
+  readonly ocrProvider: "google-document-ai" | "local-tesseract" | "worker";
   readonly persistenceMode: "postgres";
   readonly storageMode: "r2";
   readonly rateLimitMode: "postgres";
@@ -163,6 +163,16 @@ function hasGoogleConfiguration(environment: NodeJS.ProcessEnv, firebaseProjectI
     isValidServiceAccount(serviceAccount, googleProjectId);
 }
 
+const WORKER_TOKEN_SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const WORKER_HOST_PATTERN = /^[a-z0-9.-]+(:\d{2,5})?$/;
+
+/** LH-082: the local reader's token, kept only as its SHA-256, and the tailnet host its requests must come to. */
+export function hasWorkerConfiguration(environment: NodeJS.ProcessEnv): boolean {
+  const hash = environment.WORKER_TOKEN_SHA256 ?? "";
+  const host = environment.WORKER_HOST ?? "";
+  return WORKER_TOKEN_SHA256_PATTERN.test(hash) && WORKER_HOST_PATTERN.test(host);
+}
+
 /** LH-081: the statement AI is Claude Opus 5.5 on Vertex AI in the EU (D8), with its own project and service account. */
 function hasVertexConfiguration(environment: NodeJS.ProcessEnv): boolean {
   const projectId = requiredValue(environment, "VERTEX_PROJECT_ID");
@@ -203,12 +213,16 @@ export function parseProductionConfiguration(
   ) return null;
 
   const ocrProvider = environment.OCR_PROVIDER;
+  // LH-082: "worker" reads invoices on the local reader, with Tesseract when it is away; only with the reader's settings.
   if (ocrProvider !== "local-tesseract" &&
-      (ocrProvider !== "google-document-ai" || !hasGoogleConfiguration(environment, firebaseProjectId))) return null;
+      (ocrProvider !== "google-document-ai" || !hasGoogleConfiguration(environment, firebaseProjectId)) &&
+      (ocrProvider !== "worker" || !hasWorkerConfiguration(environment))) return null;
   // Unset keeps the statement AI off and the app works without it; set, it must be the complete EU Vertex reader.
   // Read raw: requiredValue would treat "fake" or "test" as a placeholder, and so as unset.
   const statementReader = environment.STATEMENT_READER?.trim() ?? "";
-  if (statementReader !== "" && (statementReader !== "vertex" || !hasVertexConfiguration(environment))) return null;
+  if (statementReader !== "" &&
+      (statementReader !== "vertex" || !hasVertexConfiguration(environment)) &&
+      (statementReader !== "worker" || !hasWorkerConfiguration(environment))) return null;
 
   return {
     authMode: "firebase",

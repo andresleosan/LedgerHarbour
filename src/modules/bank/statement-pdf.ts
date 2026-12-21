@@ -12,7 +12,9 @@ import type { StorageAdapter } from "../documents/storage-adapter";
 import { decryptIdentifier, encryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
 import { createStatementReadingRateLimiter, type RateLimiter } from "../security/rate-limit";
 import { sharedMemory } from "../shared/shared-memory";
-import type { OnboardingActor } from "../tenancy/business-service";
+import { defaultOnboardingRepository, type OnboardingActor } from "../tenancy/business-service";
+import type { StatementReadingOutput, StatementWarningCode } from "../worker/contract";
+import { STATEMENT_TTL_MS, WorkerJobConflictError, type WorkerJob, type WorkerJobOutcome, type WorkerQueue } from "../worker/queue";
 import type { BusinessId } from "../tenancy/types";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, type BankContext, type BankDependencies } from "./context";
 import { createMemoryAccountDetailsRepository, type AccountDetailsRepository } from "./account-details";
@@ -36,19 +38,42 @@ export interface StatementPdfDependencies extends BankDependencies {
   readLimiter?: RateLimiter;
   /** Runs a read after the request has answered; tests pass one they can wait on. */
   background?: (work: () => Promise<void>) => void;
+  /** LH-082: the local reader's queue. With it, a statement is read by the reader through the queue and `ai` is not used. */
+  workerQueue?: WorkerQueue | null;
+}
+
+/** LH-082: where a reading by the local reader stands. */
+export interface StatementReadingProgress {
+  state: "queued" | "reading";
+  page: number | null;
+  pages: number | null;
+  readerOnline: boolean;
+}
+
+/** LH-082: a line (or a page, with `line` null) the local reader found doubtful. Lines count from 1, as the rows do. */
+export interface StatementReadingWarning {
+  page: number;
+  line: number | null;
+  code: StatementWarningCode;
 }
 
 /** What the screen shows of a reading: never the account number, only its mask. */
 export interface StatementReadingView {
   id: string;
   status: ReadingStatus;
-  /** A fixed code ("refused", "cut_off", "unavailable", "attempts", "limit", "reader_off"), never the statement's content. */
+  /**
+   * A fixed code ("refused", "cut_off", "unavailable", "attempts", "limit", "reader_off", and with the local reader
+   * "reader_offline"), never the statement's content.
+   */
   failure: string | null;
-  proposal: (Omit<ReadingResult, "accountNumber"> & { accountNumberMasked: string }) | null;
+  /** The warnings are the lines to check by hand; they do not stop a reading that ties from being confirmed. */
+  proposal: (Omit<ReadingResult, "accountNumber"> & { accountNumberMasked: string; warnings: StatementReadingWarning[] }) | null;
   /** The account that already has the statement's number, chosen for the owner; null when none has it. */
   matchedAccountId: string | null;
   /** The lines the owner corrected, with what the reader had copied. */
   corrections: Array<Pick<ReadingCorrection, "page" | "line" | "field" | "from" | "to">>;
+  /** LH-082: only with the local reader's queue while the reading is "reading"; null otherwise. */
+  progress: StatementReadingProgress | null;
 }
 
 const readingsOf = (dependencies: StatementPdfDependencies) => dependencies.readings ?? sharedMemory("statementReadings", createMemoryStatementReadingRepository);
@@ -77,18 +102,25 @@ function failureOf(error: unknown): string {
   return error.reason === "refusal" ? "refused" : error.reason === "max_tokens" ? "cut_off" : "unavailable";
 }
 
-export function readingView(record: StatementReadingRecord, matchedAccountId: string | null = null): StatementReadingView {
+/** The reader's warnings, by row number; a line the owner has corrected is checked, so its warning goes. */
+function warningsOf(record: StatementReadingRecord): StatementReadingWarning[] {
+  return (record.reading?.warnings ?? [])
+    .map((warning) => ({ page: warning.page, line: warning.line === null ? null : warning.line + 1, code: warning.code }))
+    .filter((warning) => warning.line === null || !record.corrections.some((entry) => entry.page === warning.page && entry.line === warning.line));
+}
+
+export function readingView(record: StatementReadingRecord, matchedAccountId: string | null = null, progress: StatementReadingProgress | null = null): StatementReadingView {
   const corrections = record.corrections.map(({ page, line, field, from, to }) => ({ page, line, field, from, to }));
-  if (!record.reading) return { id: record.id, status: record.status, failure: record.failure, proposal: null, matchedAccountId: null, corrections };
+  if (!record.reading) return { id: record.id, status: record.status, failure: record.failure, proposal: null, matchedAccountId: null, corrections, progress };
   const result = readingResult(record.reading);
   // Field by field: the screen gets the mask of the account number and nothing else of it.
   const proposal = {
     bankName: result.bankName,
     accountNumberMasked: record.accountNumberEncrypted ? maskIdentifier(decryptIdentifier(record.accountNumberEncrypted)) : "",
     periodStart: result.periodStart, periodEnd: result.periodEnd, openingPence: result.openingPence, closingPence: result.closingPence,
-    rows: result.rows, problems: result.problems, ok: result.ok,
+    rows: result.rows, problems: result.problems, ok: result.ok, warnings: warningsOf(record),
   };
-  return { id: record.id, status: record.status, failure: record.failure, proposal, matchedAccountId, corrections };
+  return { id: record.id, status: record.status, failure: record.failure, proposal, matchedAccountId, corrections, progress };
 }
 
 const numberOf = (encrypted: string | null) => (encrypted ? decryptIdentifier(encrypted) : "");
@@ -109,8 +141,12 @@ async function holderOf(context: BankContext, dependencies: StatementPdfDependen
   return (await detailsOf(dependencies).list(context.businessId)).find((entry) => sameAccountNumber(numberOf(entry.accountNumberEncrypted), number));
 }
 
-const viewWithMatch = async (context: BankContext, dependencies: StatementPdfDependencies, record: StatementReadingRecord) =>
-  readingView(record, record.status === "ready" ? (await holderOf(context, dependencies, numberOf(record.accountNumberEncrypted)))?.accountId ?? null : null);
+const viewWithMatch = async (context: BankContext, dependencies: StatementPdfDependencies, record: StatementReadingRecord, queue: WorkerQueue | null = null) =>
+  readingView(
+    record,
+    record.status === "ready" ? (await holderOf(context, dependencies, numberOf(record.accountNumberEncrypted)))?.accountId ?? null : null,
+    queue && record.status === "reading" ? await queued(queue, record) : null,
+  );
 
 /** One read of the claimed attempt; its result is saved only while that attempt is still the reading's latest. */
 async function read(context: BankContext, dependencies: StatementPdfDependencies, ai: StatementAi, claimed: StatementReadingRecord): Promise<void> {
@@ -144,14 +180,15 @@ async function read(context: BankContext, dependencies: StatementPdfDependencies
  */
 export async function startStatementReading(businessId: BusinessId, upload: ValidatedUpload, actor: OnboardingActor, dependencies: StatementPdfDependencies = {}): Promise<StatementReadingView> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
+  const queue = dependencies.workerQueue ?? null;
   const ai = dependencies.ai ?? null;
-  if (!ai) throw new BankError(BANK_ERROR_CODES.READER_OFF);
+  if (!ai && !queue) throw new BankError(BANK_ERROR_CODES.READER_OFF);
   if (upload?.originalMimeType !== "application/pdf") throw new BankError(BANK_ERROR_CODES.DOCUMENT_NOT_PDF);
   const pages = countPdfPages(upload.data);
   if (pages === null || pages < 1 || pages > MAX_READ_PAGES) throw new BankError(BANK_ERROR_CODES.PDF_PAGES);
   const readings = readingsOf(dependencies);
   const live = await readings.findLiveByHash(context.businessId, upload.checksum);
-  if (live) return viewWithMatch(context, dependencies, live);
+  if (live) return viewWithMatch(context, dependencies, live, queue);
   // The same file was read before and then discarded: what was read, with its corrections, comes back without a new read.
   const earlier = await readings.findLatestByHash(context.businessId, upload.checksum);
   if (earlier?.reading) {
@@ -172,16 +209,37 @@ export async function startStatementReading(businessId: BusinessId, upload: Vali
     }));
   const now = new Date().toISOString();
   const id = randomUUID();
+  // With the queue the reader counts its own attempts: none is spent until it takes the job.
   const record = await createOrLive(context, readings, upload.checksum, {
-    id, businessId: context.businessId, documentId: document.id, sha256: upload.checksum, status: "reading", attempts: 1, reading: null,
+    id, businessId: context.businessId, documentId: document.id, sha256: upload.checksum, status: "reading", attempts: queue ? 0 : 1, reading: null,
     accountNumberEncrypted: null, corrections: [], failure: null, moneyAccountId: null, statementPeriodId: null, createdBy: context.actorId,
-    startedAt: now, createdAt: now, updatedAt: now,
+    startedAt: queue ? null : now, createdAt: now, updatedAt: now,
   });
   // Another request created the reading of this file first: it is already being read.
-  if (record.id !== id) return viewWithMatch(context, dependencies, record);
+  if (record.id !== id) return viewWithMatch(context, dependencies, record, queue);
+  if (queue) return readingView(record, null, await queued(queue, record));
   running().add(attemptKey(record));
-  schedule(dependencies, () => read(context, dependencies, ai, record));
+  schedule(dependencies, () => read(context, dependencies, ai!, record));
   return readingView(record);
+}
+
+/** LH-082: puts the reading in the reader's queue, unless a job for it is already there, and says where it stands. */
+async function queued(queue: WorkerQueue, record: StatementReadingRecord): Promise<StatementReadingProgress> {
+  let job = await queue.activeFor("statement_read", record.id);
+  if (!job) {
+    try {
+      job = await queue.enqueue({ businessId: record.businessId, kind: "statement_read", subjectId: record.id, ttlMs: STATEMENT_TTL_MS });
+    } catch (error) {
+      if (!(error instanceof WorkerJobConflictError)) throw error;
+      job = await queue.activeFor("statement_read", record.id);
+    }
+  }
+  return {
+    state: job?.status === "claimed" ? "reading" : "queued",
+    page: job?.status === "claimed" ? job.progressPage : null,
+    pages: job?.status === "claimed" ? job.progressPages : null,
+    readerOnline: queue.online(),
+  };
 }
 
 /** Creates the reading; when the same file was sent twice at once, the other request's live reading answers both. */
@@ -206,6 +264,13 @@ export async function getStatementReading(businessId: BusinessId, readingId: str
   if (!record) throw new BankError(BANK_ERROR_CODES.READING_NOT_FOUND);
   if (record.status === "confirming" && Date.now() - Date.parse(record.updatedAt) > CONFIRM_STALE_MS) {
     record = (await readings.update({ ...record, status: "ready", updatedAt: after(record) }, record)) ?? (await readings.find(context.businessId, record.id))!;
+  }
+  const queue = dependencies.workerQueue ?? null;
+  if (queue && record.status === "reading") {
+    // Ends the jobs whose lease or day ran out, which may settle this reading; a reading left without a job is queued again.
+    await queue.sweep();
+    record = (await readings.find(context.businessId, record.id)) ?? record;
+    return viewWithMatch(context, dependencies, record, queue);
   }
   if (record.status !== "reading" || running().has(attemptKey(record))) return viewWithMatch(context, dependencies, record);
 
@@ -323,6 +388,8 @@ export async function discardStatementReading(businessId: BusinessId, readingId:
   if (!record) throw new BankError(BANK_ERROR_CODES.READING_NOT_FOUND);
   const saved = ["reading", "ready", "failed"].includes(record.status) ? await readings.update({ ...record, status: "discarded", updatedAt: after(record) }, record) : null;
   if (!saved) throw new BankError(BANK_ERROR_CODES.READING_NOT_READY);
+  // A result the reader delivers later finds the job gone and the reading no longer "reading": nothing comes back.
+  await dependencies.workerQueue?.cancel("statement_read", saved.id);
   await appendAudit(context, { type: "statement_reading_discarded", entityId: saved.id, metadata: {} });
   return readingView(saved);
 }
@@ -354,4 +421,45 @@ export async function correctStatementReading(businessId: BusinessId, readingId:
   // Which line and field only: the values stay in the reading.
   await appendAudit(context, { type: "statement_reading_corrected", entityId: saved.id, metadata: { page: entry.page, line: entry.line, field } });
   return viewWithMatch(context, dependencies, saved);
+}
+
+/** LH-082: the reader's failure as the screen's fixed code. */
+function workerFailureOf(failure: string): string {
+  if (failure === "refused" || failure === "cut_off" || failure === "attempts") return failure;
+  if (failure === "worker_offline" || failure === "expired") return "reader_offline";
+  return "unavailable";
+}
+
+/**
+ * LH-082: what a statement_read job's end does to its reading, before the queue closes the job. A reading no longer
+ * "reading" (discarded, say) is left as it is. A write that fails throws, so the job stays taken and the result is not lost.
+ */
+export async function settleStatementReading(job: WorkerJob, outcome: WorkerJobOutcome, dependencies: StatementPdfDependencies = {}): Promise<void> {
+  if (job.kind !== "statement_read") return;
+  const readings = readingsOf(dependencies);
+  const record = await readings.find(job.businessId as BusinessId, job.subjectId);
+  if (record?.status !== "reading") return;
+  const attempts = Math.max(1, job.attempts);
+  let next: StatementReadingRecord;
+  if (outcome.ok) {
+    // The queue has checked the output against the contract.
+    const output = outcome.output as StatementReadingOutput;
+    const number = output.accountNumber.replace(/\s+/g, "");
+    next = { ...record, status: "ready", attempts, reading: { ...output, accountNumber: "" }, accountNumberEncrypted: number ? encryptIdentifier(number) : null, failure: null, updatedAt: after(record) };
+  } else {
+    // Only the code, never the statement.
+    console.warn("statement reading gave nothing", outcome.failure);
+    next = { ...record, status: "failed", attempts, failure: workerFailureOf(outcome.failure), updatedAt: after(record) };
+  }
+  const saved = await readings.update(next, record);
+  if (!saved) {
+    // Moved on meanwhile: when it is still being read, the job must not end without it.
+    if ((await readings.find(record.businessId, record.id))?.status === "reading") throw new Error("statement reading moved while settling");
+    return;
+  }
+  if (saved.status === "ready") {
+    const lines = saved.reading!.pages.reduce((total, page) => total + page.lines.length, 0);
+    const tenancy = dependencies.tenancyRepository ?? defaultOnboardingRepository;
+    await appendAudit({ tenancy, businessId: saved.businessId, actorId: saved.createdBy }, { type: "statement_read", entityId: saved.id, metadata: { lines } });
+  }
 }
