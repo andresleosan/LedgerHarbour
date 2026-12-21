@@ -149,6 +149,7 @@ try {
 } catch { Write-Log 'config_ilegible' }
 $PausaFile = Join-Path $DataDir 'paused'
 $EstadoLector = Join-Path $DataDir 'estado.json'
+$PanelFile = Join-Path $DataDir 'panel.json'
 
 # --------------------------------------------------------------------- estado
 $S = @{
@@ -421,6 +422,28 @@ function Show-Estado {
   $tb.SelectionLength = 0
 }
 
+function Get-UrlPanel {
+  # Dirección de la página local que sirve el lector en marcha, o $null. Lleva una clave: no se registra.
+  if (-not $S.Lector -or $S.Lector.HasExited) { return $null }
+  try {
+    $panel = Get-Content -LiteralPath $PanelFile -Raw -Encoding UTF8 | ConvertFrom-Json
+    $url = [string]$panel.url
+    # Solo este equipo y solo la forma exacta que escribe el lector.
+    if ($url -cnotmatch '\Ahttp://127\.0\.0\.1:[0-9]{2,5}/\?k=[A-Za-z0-9_-]{43}\z') { return $null }
+    # Un lector que terminó mal pudo dejar el archivo.
+    if (-not (Get-Process -Id ([int]$panel.pid) -ErrorAction SilentlyContinue)) { return $null }
+    return $url
+  } catch { return $null }
+}
+function Open-Panel {
+  $url = Get-UrlPanel
+  if (-not $url) {
+    Show-Globo 'El historial no está disponible: el lector está parado o todavía arranca. Prueba en unos segundos.' 'Warning'
+    return
+  }
+  Start-Process $url
+}
+
 function Start-Salir {
   if ($S.Saliendo) { return }
   $S.Saliendo = $true
@@ -484,6 +507,7 @@ $miTitulo = $Menu.Items.Add('LedgerHarbour · Lector local'); $miTitulo.Enabled 
 [void]$Menu.Items.Add('-')
 $miPausa = $Menu.Items.Add('Pausar lector')
 $miEstado = $Menu.Items.Add('Estado…')
+$miPanel = $Menu.Items.Add('Historial y modelos…')
 $miAbrir = $Menu.Items.Add('Abrir LedgerHarbour')
 [void]$Menu.Items.Add('-')
 $miApp = $Menu.Items.Add('Arrancar la app local')
@@ -501,11 +525,12 @@ $Menu.add_Opening({
       $miApp.Text = if ($nuestra) { 'Parar la app local' } else { 'Arrancar la app local' }
       $t = Get-Tarea
       $miInicio.Checked = ($null -ne $t -and $t.State -ne 'Disabled')
-      foreach ($i in @($miPausa, $miApp, $miInicio, $miEstado)) { $i.Enabled = -not $S.Saliendo }
+      foreach ($i in @($miPausa, $miApp, $miInicio, $miEstado, $miPanel)) { $i.Enabled = -not $S.Saliendo }
     }
   })
 $miPausa.add_Click({ Invoke-Seguro { Switch-Pausa } })
 $miEstado.add_Click({ Invoke-Seguro { Show-Estado } })
+$miPanel.add_Click({ Invoke-Seguro { Open-Panel } })
 $miAbrir.add_Click({ Invoke-Seguro { Start-Process $UrlApp } })
 $miApp.add_Click({ Invoke-Seguro { if ($S.App -and -not $S.App.HasExited) { Stop-App; Show-Globo 'App local parada.' } else { Start-App $true } } })
 $miInicio.add_Click({ Invoke-Seguro { Switch-Inicio } })
