@@ -104,7 +104,17 @@ it("statement E has the current-account layout: days, multi-row details, overdra
   expect(xs[0]).toBeLessThan(xs[1]);
   expect(xs[1]).toBeLessThan(xs[2]);
   expect(pages[0].text).toMatch(/^Opening balance|   Opening balance   [\d,.]+   D$/m);
-  expect(pages.every((p) => /BALANCE BROUGHT FORWARD/.test(p.text!) && /BALANCE CARRIED FORWARD/.test(p.text!))).toBe(true);
+  const tables = pages.slice(0, entry.expected.pages.length);
+  expect(tables.every((p) => /BALANCE BROUGHT FORWARD/.test(p.text!) && /BALANCE CARRIED FORWARD/.test(p.text!))).toBe(true);
+  // What a real statement of this kind showed: a heading with its letters spaced
+  // apart, a lone mark under it on page 1, a day running on to pages 2 and 4
+  // (undated BROUGHT FORWARD), and a last page of terms without a table or amounts.
+  expect(pages[0].text).toContain("Pay m e nt t y pe and de t ails");
+  const below = pages[0].rows!.findIndex((r) => r.cells.some((c) => c.text === "Paid out")) + 1;
+  expect(pages[0].rows![below].cells.map((c) => c.text)).toEqual(["v"]);
+  for (const p of [1, 3]) expect(pages[p].text).toMatch(/^BALANCE BROUGHT FORWARD/m);
+  expect(pages).toHaveLength(entry.expected.pages.length + 1);
+  expect(pages.at(-1)!.text).not.toMatch(/FORWARD|\d\.\d\d/);
 });
 
 it("invoice totals add up", () => {

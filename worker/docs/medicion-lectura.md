@@ -238,11 +238,11 @@ inventados tenía esa forma.
 
 ### Cómo detecta las columnas
 
-1. **Cabecera**: la primera fila con una celda de fecha (`Date`, `Transaction date`, `Posting date`…), una de salidas y otra de entradas, con la fecha a la izquierda de ambas. Nombres aceptados: salidas `Paid out`, `Money out`, `Payments out`, `Debit(s)`, `Withdrawn`, `Withdrawal(s)`, `Out`; entradas `Paid in`, `Money in`, `Payments in`, `Credit(s)`, `Deposit(s)`, `Received`, `In`; saldo `Balance`, `Running balance`, con o sin «(£)»; detalle `Details`, `Description`, `Payment type and details`, `Particulars`, `Narrative`, `Transaction(s)`. El saldo y el detalle son opcionales.
+1. **Cabecera**: la primera fila con una celda de fecha (`Date`, `Transaction date`, `Posting date`…), una de salidas y otra de entradas, con la fecha a la izquierda de ambas. Nombres aceptados: salidas `Paid out`, `Money out`, `Payments out`, `Debit(s)`, `Withdrawn`, `Withdrawal(s)`, `Out`; entradas `Paid in`, `Money in`, `Payments in`, `Credit(s)`, `Deposit(s)`, `Received`, `In`; saldo `Balance`, `Running balance`, con o sin «(£)»; detalle `Details`, `Description`, `Payment type and details`, `Particulars`, `Narrative`, `Transaction(s)`. El saldo y el detalle son opcionales. Un nombre que sale del PDF con las letras separadas («Pay m e nt t y pe and de t ails») se reconoce también, comparándolo sin espacios.
 2. **Posición**: cada página busca su propia cabecera, así que las columnas pueden moverse entre páginas. Un importe pertenece a la columna de dinero con la que más se solapa (o a la más cercana); el texto que empieza antes de la primera columna de dinero es fecha o detalle según su `x`.
 3. **Movimientos**: las filas sin importe se acumulan como detalle; la fila con importe en salidas o entradas cierra el movimiento. La fecha se hereda del último día impreso (también de la fila BROUGHT FORWARD). El signo es la columna; un saldo con `D`, `OD`, `DR` o `-` (pegado o en su propia celda) es negativo; `CR` es positivo. Un saldo suelto se asigna al movimiento anterior.
 4. **Página y documento**: BROUGHT FORWARD / Opening balance (dentro de la tabla o encima de la cabecera) da la apertura; CARRIED FORWARD / Closing balance / Balance at end of page, el cierre. El resumen se reconoce por sus etiquetas o, si no, por cuatro importes seguidos que **sumen** (inicial + entradas − salidas = final). El periodo «DD Month to DD Month YYYY» completa el año del inicio (el anterior si el mes es mayor). La cuenta, por un número de 6–10 cifras junto a un sort code o tras «account number».
-5. **Si no entiende algo, no adivina**: texto con letras o cifras en una columna de dinero, dos importes de movimiento en una fila, una fecha nueva con detalle pendiente sin importe, o un movimiento sin fecha hacen que esa página vuelva al modelo.
+5. **Si no entiende algo, no adivina**: texto con letras o cifras en una columna de dinero, dos importes de movimiento en una fila, una fecha nueva con detalle pendiente sin importe, o un movimiento sin fecha hacen que esa página —solo esa— vuelva al modelo. Excepciones prudentes: una marca suelta (como mucho una letra o cifra, o solo puntuación) sin importe en su fila se descarta; un movimiento sin fecha al principio de una página toma el último día de la página anterior **si esa página la entendió el lector**; y una página sin cabecera de tabla y sin nada con forma de importe (`d.dd`, salvo porcentajes) se deja fuera cuando el saldo de antes (CARRIED FORWARD de la página anterior, o el inicial del resumen) es igual al de después (BROUGHT FORWARD de la siguiente, o el final del resumen).
 
 Con esto también se leen sin modelo los extractos inventados B («Paid out/Paid
 in/Balance») y D («Money out/Money in», sin columna de saldo). A y C (una sola
@@ -350,6 +350,39 @@ honesto: en esa foto la segunda lectura no confirma nada. Las fotos nítidas no
 cambian. Supuesto: el umbral está medido con 3 fotos limpias y 3 borrosas
 inventadas; una foto real de móvil, mayor y con fondo, puede caer en otro
 sitio; si se ven fotos legibles marcadas como borrosas, hay que recalibrarlo.
+
+### Segunda prueba real: tres formas que devolvían páginas al modelo (21-12-2026)
+
+Con el extracto real de 6 páginas solo las páginas 3 y 5 salieron del lector;
+las otras cuatro fueron al modelo (170 s, 117 filas, 37 avisos, saldos sin
+cuadrar). Volcando solo la forma de las filas (letras → a, cifras → 9) se
+vieron tres causas, y las tres están ahora en el extracto inventado E:
+
+| Caso | Forma | Antes | Ahora |
+|---|---|---|---|
+| Página 1 | Una celda de una sola letra en la columna de fecha justo bajo la cabecera (cuya celda de detalle sale con las letras separadas) | Quedaba como detalle pendiente y, al llegar la fila con fecha, la página se abandonaba | Se descarta: sin importe en su fila y con como mucho un carácter alfanumérico. Dos letras o más («CR») siguen abandonando la página |
+| Páginas 2 y 4 | El día sigue desde la página anterior: BROUGHT FORWARD sin fecha y movimientos sin fecha | Movimiento sin fecha → página abandonada | Hereda el último día de la página anterior, solo si el lector entendió esa página; en la primera página, o tras una página que fue al modelo, sigue siendo «no entendido» |
+| Página 6 | Información legal a dos columnas, sin cabecera ni importes | Página sin tabla → al modelo | Se deja fuera (cero filas, sin aviso) si no tiene nada con forma de importe y los saldos de las páginas vecinas (o del resumen) cuadran sin ella |
+
+La degradación ya era **por página** en `read.ts`: una página que el lector no
+entiende va sola al modelo y las demás conservan sus filas deterministas; la
+continuidad de saldos entre páginas se sigue comprobando y un salto sale como
+`balance_mismatch` en la página, no como rechazo (ahora con prueba propia).
+Lo que hacía que «todo» fuera al modelo eran los tres casos de arriba.
+
+Comprobación con E regenerado (6 páginas: 5 con tabla y una de condiciones),
+`bench --simulado --solo statement-E`: **mide `parser`**, 280 / 280 exactos,
+0 avisados, 0 silenciosos, 0 omitidos, 0 filas inventadas, 5 de 5 páginas que
+cuadran; la página de condiciones no añade filas ni avisos. Leídas cada una
+por separado (sin la fecha heredada), las páginas 2 y 4 de E siguen sin
+entenderse, igual que en el real: la herencia entre páginas es la que las
+resuelve. El banco cuenta ahora como páginas esperadas las que tienen
+movimientos en la verdad, no las del PDF.
+
+Lo que aún mandaría una página al modelo, visto en estas formas: una página
+de condiciones con **menos de 10 cifras** en total (el PDF la da sin texto y
+se trata como imagen), o con algo como «2.50» en la prosa; una marca suelta de
+dos o más caracteres; y un día que sigue desde una página que ya fue al modelo.
 
 ### Lo que sigue dependiendo del modelo
 

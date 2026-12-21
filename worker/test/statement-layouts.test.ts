@@ -358,3 +358,128 @@ it("on a blurred photo flags what no sum checks even when both readings agree, a
     { field: "lines[0].quantity", code: "readers_disagree" },
   ]);
 });
+
+// ---------------------------------------------------------------- shapes seen on a real statement (invented values)
+
+// A page that opens in the middle of the previous page's last day: an undated
+// BROUGHT FORWARD and a movement without a date.
+const runsOn = (opening = "64.50", amount = "10.00", closing = "74.50", date = ""): Cells[] => [
+  HEADER,
+  [[118, "BALANCE BROUGHT FORWARD"], R(opening, 530), [536, "D"]],
+  [...(date ? [[40, date] as [number, string]] : []), [92, ")))"], [118, "FICT KIOSK TEST"]],
+  [[118, "TESTVILLE"], R(amount, 400), R(closing + " D", 530)],
+  [[118, "BALANCE CARRIED FORWARD"], R(closing, 530), [536, "D"]],
+];
+// Two columns of terms: no heading row and nothing shaped like an amount.
+const terms = (extra = ""): Cells[] =>
+  Array.from({ length: 30 }, (_, i) => [
+    [35, `Invented term number ${i + 1} about this pretend account ${i === 3 ? extra : ""}`.trim()],
+    [298, `Call 0300 000 000${i % 10} about invented term ${i + 1}, open 8am to 8pm`],
+  ]);
+
+it("drops a lone mark with no amount on its row, but not text that could be a movement", () => {
+  const spaced = sample();
+  spaced[1] = [[40, "Date"], [92, "Pay m e nt t y pe and de t ails"], R("Paid out", 400), R("Paid in", 460), R("Balance", 530)];
+  for (const mark of ["v", "*", "• •"]) {
+    const rows = [...spaced.slice(0, 2), [[42, mark]] as Cells, ...spaced.slice(2)];
+    expect(readLayoutPage(page(rows))?.lines).toEqual(readLayoutPage(page(sample()))!.lines);
+  }
+  // Two letters or more before a new day may be a movement: the page goes to the model.
+  for (const text of ["CR", "FICT"]) {
+    const rows = [...sample().slice(0, 2), [[118, text]] as Cells, ...sample().slice(2)];
+    expect(readLayoutPage(page(rows))).toBeNull();
+  }
+  // Text in a money column is never a stray mark.
+  const inMoney = [...sample().slice(0, 2), [[440, "x"]] as Cells, ...sample().slice(2)];
+  expect(readLayoutPage(page(inMoney))).toBeNull();
+});
+
+it("a day that runs on to the next page takes the previous page's last date, only when that page was read", () => {
+  expect(readLayoutPage(page(runsOn()))).toBeNull();
+  expect(readLayoutPage(page(runsOn()), "03 Mar 26")!.lines).toEqual([
+    { date: "03 Mar 26", description: "))) FICT KIOSK TEST TESTVILLE", amount: "-10.00", balance: "-74.50" },
+  ]);
+  const layout = readStatementLayout([
+    { page: 1, rows: page(sample()) },
+    { page: 2, rows: page(runsOn()) },
+  ])!;
+  expect(layout.pages[1]!.lines[0].date).toBe("03 Mar 26");
+  // The first page, or a page after one that was not understood, has no day to take.
+  const unknown = sample();
+  unknown[4] = [[118, "TESTVILLE"], R("4.50", 400), [440, "see note"]];
+  expect(readStatementLayout([{ page: 1, rows: page(runsOn()) }, { page: 2, rows: page(sample()) }])!.pages[0]).toBeNull();
+  expect(readStatementLayout([{ page: 1, rows: page(unknown) }, { page: 2, rows: page(runsOn()) }])).toBeNull();
+});
+
+it("leaves out a page of terms only when it has no amounts and the balances tie without it", () => {
+  const first = page([...top, ...sample().slice(1)]); // summary closing 64.50 D
+  const skip = (...rest: Cells[][]) =>
+    readStatementLayout([{ page: 1, rows: first }, ...rest.map((rows, i) => ({ page: i + 2, rows: page(rows) }))])!.skip;
+  expect(skip(terms())).toEqual([false, true]);
+  // Something shaped like an amount: it may hold movements.
+  expect(skip(terms("charge 12.50"))).toEqual([false, false]);
+  // A rate is not an amount.
+  expect(skip(terms("at 1.25% a year"))).toEqual([false, true]);
+  // Between two tables, the pages on either side must run on.
+  expect(skip(terms(), runsOn("64.50", "10.00", "74.50", "05 Mar 26"))).toEqual([false, true, false]);
+  expect(skip(terms(), runsOn("70.00", "10.00", "80.00", "05 Mar 26"))).toEqual([false, false, false]);
+  // At the end, the last table must close on the summary's closing balance.
+  const offSummary = page([...top, ...sample().slice(1, -2), [[118, "BALANCE CARRIED FORWARD"], R("60.00", 530), [536, "D"]]]);
+  expect(readStatementLayout([{ page: 1, rows: offSummary }, { page: 2, rows: page(terms()) }])!.skip).toEqual([false, false]);
+});
+
+it("a page it does not understand goes to the model alone; the others keep their reading and pages still run on", async () => {
+  const head: Cells[] = [[[40, "Test Pretend Bank"]], [[40, "02 March to 31 March 2026"]]];
+  const second: Cells[] = [
+    HEADER,
+    [[40, "04 Mar 26"], [118, "BALANCE BROUGHT FORWARD"], R("64.50", 530), [536, "D"]],
+    [[40, "04 Mar 26"], [92, "SO"], [118, "LEDGERLY TEST"], R("10.00", 400), [440, "see note"]],
+    [[118, "BALANCE CARRIED FORWARD"], R("74.50", 530), [536, "D"]],
+  ];
+  const third = (opening: string, closing: string): Cells[] => [
+    HEADER,
+    [[40, "05 Mar 26"], [118, "BALANCE BROUGHT FORWARD"], R(opening, 530), [536, "D"]],
+    [[40, "05 Mar 26"], [92, "DD"], [118, "GRIDWATT FICT"], R("10.00", 400), R(closing + " D", 530)],
+    [[118, "BALANCE CARRIED FORWARD"], R(closing, 530), [536, "D"]],
+  ];
+  const modelPage = {
+    bankName: "",
+    accountNumber: "",
+    periodStart: "",
+    periodEnd: "",
+    openingBalance: "-64.50",
+    closingBalance: "-74.50",
+    pages: [{ page: 1, openingBalance: "-64.50", closingBalance: "-74.50", lines: [{ date: "04 Mar 26", description: "SO LEDGERLY TEST", amount: "-10.00", balance: "" }] }],
+  };
+  const run = async (pages: Cells[][]) => {
+    const users: string[] = [];
+    const llm: LlmClient = {
+      supportsImages: true,
+      async completeJson<T>(r: LlmRequest<T>) {
+        users.push(r.user);
+        return r.parse.parse(r.user.includes("Page 2\n") ? modelPage : { bankName: "Test Pretend Bank", accountNumber: "", periodStart: "", periodEnd: "" });
+      },
+    };
+    const { output } = (await readDocument("statement_read", await cellPdf(pages), llm)) as { output: StatementReadingOutput };
+    return { output, users };
+  };
+  // The summary lets the terms page be left out: the last table closes on its closing balance.
+  const summary: Cells[] = [
+    [[330, "Opening balance"], R("100.00", 500), [506, "D"]],
+    [[330, "Payments in"], R("250.00", 500)],
+    [[330, "Payments out"], R("234.50", 500)],
+    [[330, "Closing balance"], R("84.50", 500), [506, "D"]],
+  ];
+  const { output, users } = await run([[...head, ...summary, ...sample().slice(1)], second, third("74.50", "84.50"), terms()]);
+  // One header question and page 2; pages 1 and 3 from the layout, page 4 (terms) left out.
+  expect(users).toHaveLength(2);
+  expect(users.filter((u) => u.includes("Page 2\n"))).toHaveLength(1);
+  expect(output.pages.map((p) => [p.page, p.lines.length])).toEqual([[1, 4], [2, 1], [3, 1]]);
+  expect(output.pages[2].lines[0]).toEqual({ date: "05 Mar 26", description: "DD GRIDWATT FICT", amount: "-10.00", balance: "-84.50" });
+  expect([output.openingBalance, output.closingBalance]).toEqual(["-100.00", "-84.50"]);
+  expect(output.warnings).toEqual([]);
+  // A break between pages is flagged on the page, not a rejection.
+  const broken = await run([[...head, ...sample().slice(1)], second, third("80.00", "90.00")]);
+  expect(broken.output.pages).toHaveLength(3);
+  expect(broken.output.warnings).toEqual([{ page: 3, line: null, code: "balance_mismatch" }]);
+});

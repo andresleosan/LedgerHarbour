@@ -748,7 +748,9 @@ export function summaryMismatches(
 /**
  * Pages whose movement table the layout reader understands (separate money
  * out / money in columns, see statement-layouts.ts) are taken from the PDF
- * text without the model. Every other page takes one model call. A model page
+ * text without the model, page by page: a page it does not understand is read
+ * by the model on its own and the others keep their reading. Every other page
+ * takes one model call; the balances still have to run on from page to page. A model page
  * that only fails because of signs is fixed from its printed balances
  * (repairSignsFromBalances). A model page whose values are not on it or whose
  * balance still does not tie is read once more with low thinking, within the
@@ -777,6 +779,9 @@ async function readStatement(
   const budgetMs = options.pageBudgetMs ?? PAGE_BUDGET_MS;
   for (const [index, page] of pages.entries()) {
     await options.onStep?.(page.page, pages.length);
+    // A page without a table whose neighbours' balances tie without it (see
+    // statement-layouts.ts) has no movements: it adds no lines and no warning.
+    if (layout?.skip[index]) continue;
     const block =
       page.text === null
         ? { text: null, image: page }

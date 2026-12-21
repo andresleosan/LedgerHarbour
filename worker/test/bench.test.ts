@@ -126,10 +126,11 @@ it("a layout with money-out and money-in columns is read without the model, whic
     expect(row.measures).toBe("parser");
     expect(row.counts.silent).toBe(0);
     expect(row.counts.warned).toBe(0);
-    expect(row.pagesTied).toBe(row.pages);
+    expect(row.pagesTied).toBe(row.id === "statement-E" ? 5 : row.pages);
   }
   const e = report.documents.find((d) => d.id === "statement-E")!;
-  expect(e.pages).toBe(5);
+  // Five pages of movements and a last page of terms that adds no rows.
+  expect(e.pages).toBe(6);
   expect(e.counts.correct).toBe(e.counts.total);
   expect(e.missingLines + e.inventedLines).toBe(0);
 });

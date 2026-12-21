@@ -686,7 +686,8 @@ export async function runBench(options: BenchOptions, deps: BenchDeps): Promise<
       parserChangedFields: null,
       measures: "none",
     };
-    if (entry.kind === "statement_read") balances.pagesExpected += entry.pages;
+    // Pages with movements: a page of terms without a table has none to tie.
+    if (entry.kind === "statement_read") balances.pagesExpected += entry.expected.pages.length;
     if (reading && reading.kind === entry.kind) {
       const codes = new Set((reading.output.warnings as AnyWarning[]).map((w) => w.code));
       row.expectedWarningsRaised = entry.expectedWarnings.filter((c) => codes.has(c)).length;

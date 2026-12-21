@@ -13,9 +13,15 @@
 //
 // Anything the reader does not understand on a page (text in a money column,
 // a movement without a date, two amounts in one row, rows left over before a
-// new day) makes it give the page up: the caller then reads that page with
-// the model, as before. Nothing here decides whether the figures tie; that is
-// checked afterwards from what was read.
+// new day) makes it give that page up: the caller then reads that page alone
+// with the model, and keeps the other pages as read here. A lone mark (one
+// character, or punctuation only) with no amount on its row is not a movement
+// and is dropped. A page that opens in the middle of a day takes the date of
+// the last day on the previous page, when that page was read here. A page
+// without a table and without anything shaped like an amount (terms and
+// conditions, say) is left out when the balances on either side of it tie.
+// Nothing else here decides whether the figures tie; that is checked
+// afterwards from what was read.
 
 import type { TextCell, TextRow } from "../types.ts";
 
@@ -42,6 +48,12 @@ export interface LayoutSummary {
 export interface StatementLayout {
   /** One entry per page given; null where the page was not understood. */
   pages: (LayoutPage | null)[];
+  /**
+   * One entry per page given; true for a page with no movement table and no
+   * amounts whose neighbours' balances tie without it: it has no movements
+   * and is left out of the reading.
+   */
+  skip: boolean[];
   periodStart: string;
   periodEnd: string;
   accountNumber: string;
@@ -72,13 +84,20 @@ const HEADER_NAMES: Record<Column, RegExp> = {
   balance: /^(?:running )?balance$/,
 };
 
+// The same names with their spaces taken out, for headings whose letters come
+// out of the PDF spaced apart ("Pay m e nt t y pe and de t ails").
+const SQUASHED_NAMES = Object.fromEntries(
+  Object.entries(HEADER_NAMES).map(([column, pattern]) => [column, new RegExp(pattern.source.replace(/ /g, ""))]),
+) as Record<Column, RegExp>;
+
 function findHeader(rows: TextRow[]): Header | null {
   for (const [row, { cells }] of rows.entries()) {
     const at: Header["at"] = {};
     for (const cell of cells) {
       const name = norm(cell.text);
+      const squashed = name.replace(/ /g, "");
       for (const column of Object.keys(HEADER_NAMES) as Column[])
-        if (!at[column] && HEADER_NAMES[column].test(name)) {
+        if (!at[column] && (HEADER_NAMES[column].test(name) || SQUASHED_NAMES[column].test(squashed))) {
           at[column] = cell;
           break;
         }
@@ -153,8 +172,19 @@ interface Placed {
   money: Money | null;
 }
 
-/** Reads the movement table of one page; null when the page is not understood. */
-export function readLayoutPage(rows: TextRow[]): LayoutPage | null {
+/** Text waiting for an amount that is only a stray mark: at most one letter or digit. */
+const strayMark = (pending: string[]) => pending.join("").replace(/[^a-z0-9]/gi, "").length <= 1;
+
+/**
+ * Reads the movement table of one page; null when the page is not understood.
+ * `carriedDate` is the last day of the previous page, for movements printed
+ * before this page's first date; without it such a movement is not understood.
+ */
+export function readLayoutPage(rows: TextRow[], carriedDate = ""): LayoutPage | null {
+  return readPage(rows, carriedDate)?.page ?? null;
+}
+
+function readPage(rows: TextRow[], carriedDate: string): { page: LayoutPage; lastDate: string } | null {
   const header = findHeader(rows);
   if (!header) return null;
   const { at } = header;
@@ -162,7 +192,7 @@ export function readLayoutPage(rows: TextRow[]): LayoutPage | null {
   const moneyStart = Math.min(...money.map((c) => at[c]!.x));
   const detailsStart = at.details?.x ?? at.date!.right + 2;
   const page: LayoutPage = { openingBalance: "", closingBalance: "", lines: [] };
-  let date = "";
+  let date = carriedDate;
   let pending: string[] = [];
   const columnOf = (cell: TextCell) => {
     // An amount belongs to the money column it overlaps most, or else the nearest.
@@ -219,8 +249,10 @@ export function readLayoutPage(rows: TextRow[]): LayoutPage | null {
     }
     const words = norm(text.join(" "));
     if (rowDate) {
-      // A new day: whatever was waiting for an amount was not a movement.
-      if (pending.length) return null;
+      // A new day: whatever was waiting for an amount was not a movement. A
+      // stray mark is dropped; anything longer is not understood.
+      if (pending.length && !strayMark(pending)) return null;
+      pending = [];
       date = rowDate;
     }
     const flows = amounts.filter((a) => a.column !== "balance");
@@ -228,10 +260,11 @@ export function readLayoutPage(rows: TextRow[]): LayoutPage | null {
     if (OPENING.test(words) || CLOSING.test(words)) {
       // The balance is in its own column, or else the last amount on the row.
       const value = (balances.at(-1) ?? amounts.at(-1))?.money;
+      if (pending.length && strayMark(pending)) pending = [];
       if (!value || pending.length || amounts.length > 1) return null;
       if (CLOSING.test(words)) {
         page.closingBalance = signed(value);
-        return withOpening(page, rows.slice(0, header.row));
+        return { page: withOpening(page, rows.slice(0, header.row)), lastDate: date };
       }
       if (page.lines.length || page.openingBalance) return null;
       page.openingBalance = signed(value);
@@ -258,7 +291,7 @@ export function readLayoutPage(rows: TextRow[]): LayoutPage | null {
   }
   // No closing row: rows after the last amount (a footer) are not movements.
   return page.lines.length || page.openingBalance
-    ? withOpening(page, rows.slice(0, header.row))
+    ? { page: withOpening(page, rows.slice(0, header.row)), lastDate: date }
     : null;
 }
 
@@ -362,6 +395,41 @@ function findAccount(rows: TextRow[]) {
   return "";
 }
 
+// Anything that could be an amount: digits with pence, not a percentage.
+const AMOUNT_LIKE = /(?<![\d.,])\d[\d,]*\.\d{2}(?![\d%])/;
+
+/** A page with text but no movement table and nothing shaped like an amount. */
+function withoutTable(rows: TextRow[] | null | undefined) {
+  return Boolean(
+    rows?.length && !findHeader(rows) && !rows.some((r) => r.cells.some((c) => AMOUNT_LIKE.test(c.text))),
+  );
+}
+
+/**
+ * Pages without a table to leave out: each one only when the balance before
+ * it (the previous page's carried forward, or the summary's opening balance)
+ * equals the balance after it (the next page's brought forward, or the
+ * summary's closing balance), both read here.
+ */
+function pagesToSkip(
+  pages: { rows?: TextRow[] | null }[],
+  read: (LayoutPage | null)[],
+  summary: LayoutSummary | null,
+): boolean[] {
+  const candidate = pages.map((p, i) => !read[i] && withoutTable(p.rows));
+  const pence = (text: string | null | undefined) => (text?.trim() ? (readMoney(text)?.pence ?? null) : null);
+  return candidate.map((is, i) => {
+    if (!is) return false;
+    let before = i - 1;
+    while (before >= 0 && candidate[before]) before--;
+    let after = i + 1;
+    while (after < pages.length && candidate[after]) after++;
+    const from = before >= 0 ? (read[before] ? pence(read[before]!.closingBalance) : null) : pence(summary?.opening);
+    const to = after < pages.length ? (read[after] ? pence(read[after]!.openingBalance) : null) : pence(summary?.closing);
+    return from !== null && from === to;
+  });
+}
+
 /**
  * Reads every page it can. Null when no page has a recognised table: the
  * document is then read by the model as before.
@@ -369,7 +437,13 @@ function findAccount(rows: TextRow[]) {
 export function readStatementLayout(
   pages: { page: number; rows?: TextRow[] | null }[],
 ): StatementLayout | null {
-  const read = pages.map((p) => (p.rows ? readLayoutPage(p.rows) : null));
+  // A day may run on from one page to the next, when the previous page was read.
+  let carried = "";
+  const read = pages.map((p) => {
+    const found = p.rows ? readPage(p.rows, carried) : null;
+    carried = found?.lastDate ?? "";
+    return found?.page ?? null;
+  });
   if (!read.some(Boolean)) return null;
   // Rows before the first table on the first page that has one.
   const first = read.findIndex(Boolean);
@@ -385,12 +459,14 @@ export function readStatementLayout(
     first === 0
       ? [...before, ...(tableEnd >= 0 ? firstRows.slice(tableEnd + 1) : [])]
       : page1;
+  const summary = findSummary(before, pages[first].page);
   return {
     pages: read,
+    skip: pagesToSkip(pages, read, summary),
     periodStart: period?.start ?? "",
     periodEnd: period?.end ?? "",
     accountNumber: findAccount(page1) || findAccount(firstRows),
-    summary: findSummary(before, pages[first].page),
+    summary,
     headerText: outside
       .map((r) => r.cells.map((c) => c.text).join("   "))
       .join("\n")

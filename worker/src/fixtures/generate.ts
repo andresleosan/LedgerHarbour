@@ -350,6 +350,11 @@ async function statement(
 // last one; a balance only at the end of a day (and not always); D after an
 // overdrawn balance; every page opens with BALANCE BROUGHT FORWARD and closes
 // with BALANCE CARRIED FORWARD; an account summary on page 1. Every name is made up.
+// Also what a real statement of this kind showed: the details heading comes out
+// of the PDF with its letters spaced apart; a lone one-letter mark sits under
+// the heading on page 1; on pages 2 and 4 a day runs on from the previous page,
+// so they open with an undated BROUGHT FORWARD and movements without a date;
+// and a last page of terms in two columns has no table and no amounts.
 
 interface EMovement {
   code: string;
@@ -404,6 +409,23 @@ function eMovement(rng: Rng, kind: string): EMovement[] {
   }
 }
 
+const E_TERMS = [
+  "Important information about this test account",
+  "This statement is invented for testing and describes no real account.",
+  "Please check the entries on this statement and tell us about any you do",
+  "not recognise. Pretend charges are shown on the pretend schedule that",
+  "comes with these fictional terms and conditions.",
+  "Overdrafts are arranged in advance on invented terms. An unarranged",
+  "overdraft may lead to returned payments in this imaginary scheme.",
+  "Card payments made abroad carry a non-sterling transaction fee, shown",
+  "as its own entry on the day the payment is taken.",
+  "How we use your information: see the made-up privacy notice.",
+  "Complaints: write to the invented address printed on each page.",
+  "Large print and braille copies are available on pretend request.",
+  "Call 0300 000 0000 (fictional), lines open 8am to 8pm, 7 days a week.",
+  "Write to 12-14 Imaginary Quay, Testville FX1 0AA (not a real address).",
+];
+
 async function statementE(rng: Rng): Promise<{ bytes: Buffer; expected: StatementReadingOutput; labels: LineLabel[]; pages: number }> {
   const bankName = BANKS.E;
   const accountNumber = String(rng.int(10000000, 99999999));
@@ -411,6 +433,8 @@ async function statementE(rng: Rng): Promise<{ bytes: Buffer; expected: Statemen
   const sheet = String(rng.int(10, 99)).padStart(3, "0");
   const month = 11;
   const pageCount = 5;
+  // Plus a last page of terms without a table.
+  const printedPages = pageCount + 1;
   const perPage = Array.from({ length: pageCount }, () => rng.int(12, 15));
   const total = perPage.reduce((a, b) => a + b, 0);
   // Days with one to four movements; the first day mixes money in and out, the
@@ -452,14 +476,29 @@ async function statementE(rng: Rng): Promise<{ bytes: Buffer; expected: Statemen
   let at = 0;
   type PageRow = { date: string; code: string; text: string; amount?: { pence: number }; balance?: number; dot?: boolean };
   const pageRows: { rows: PageRow[]; opening: number; closing: number }[] = [];
+  // Pages 2 and 4 start in the middle of a day: their first movement is not the day's first.
+  const ends: number[] = [];
+  for (let p = 1, end = 0; p <= pageCount; p++) {
+    end = p === pageCount ? flat.length : end + perPage[p - 1];
+    if (p === 1 || p === 3) while (end < flat.length - 1 && flat[end].dayStart) end++;
+    ends.push(end);
+  }
   for (let p = 1; p <= pageCount; p++) {
-    const slice = flat.slice(at, at + perPage[p - 1]);
+    const slice = flat.slice(at, ends[p - 1]);
     at += slice.length;
+    const runsOn = !slice[0].dayStart && p % 2 === 0;
     const pageOpening = balance;
     const rows: PageRow[] = [];
     const lines: StatementReadingOutput["pages"][number]["lines"] = [];
-    // The brought-forward row carries the date of the first movement on the page.
-    rows.push({ date: dayText(slice[0].day.day, slice[0].day.month), code: "", text: "BALANCE BROUGHT FORWARD", balance: pageOpening, dot: true });
+    // The brought-forward row carries the date of the first movement on the
+    // page, except where the day runs on from the previous page.
+    rows.push({
+      date: runsOn ? "" : dayText(slice[0].day.day, slice[0].day.month),
+      code: "",
+      text: "BALANCE BROUGHT FORWARD",
+      balance: pageOpening,
+      dot: !runsOn,
+    });
     slice.forEach((move, i) => {
       balance += move.pence;
       if (move.pence > 0) paidIn += move.pence;
@@ -470,7 +509,8 @@ async function statementE(rng: Rng): Promise<{ bytes: Buffer; expected: Statemen
         const last = r === move.rows.length - 1;
         rows.push({
           // A day's date only on its first movement; a day carried over from
-          // the previous page takes the brought-forward row's date.
+          // the previous page takes the brought-forward row's date, or that
+          // page's last date when the brought-forward row has none.
           date: r === 0 && move.dayStart ? dateText : "",
           code: r === 0 ? move.code : "",
           text,
@@ -507,7 +547,7 @@ async function statementE(rng: Rng): Promise<{ bytes: Buffer; expected: Statemen
       };
       put(doc, bankName, 40, 30);
       put(doc, "Telephone banking 0300 000 0000 (fictional)", 40, 41);
-      put(doc, `Sheet ${sheet} · Page ${p} of ${pageCount}`, 430, 30);
+      put(doc, `Sheet ${sheet} · Page ${p} of ${printedPages}`, 430, 30);
       let y = 60;
       if (p === 1) {
         const left = ["Invented Holder (TEST)", "Flat 0, 1 Pretend Terrace", "Testville", "FX9 9ZZ"];
@@ -537,10 +577,13 @@ async function statementE(rng: Rng): Promise<{ bytes: Buffer; expected: Statemen
       put(doc, "details", 140, y);
       y += 16;
       put(doc, "Date", col.date, y);
-      put(doc, "Payment type and details", col.code, y);
+      // As a real PDF gave it: the heading's letters spaced apart.
+      put(doc, "Pay m e nt t y pe and de t ails", col.code, y);
       right("Paid out", col.out, y);
       right("Paid in", col.in, y);
       right("Balance", col.balance, y);
+      // A lone mark under the heading of page 1, with nothing else on its row.
+      if (p === 1) put(doc, "v", col.date + 2, (y += 11));
       for (const row of pageRows[index].rows) {
         y += 11;
         if (row.date) put(doc, row.date, col.date, y);
@@ -554,6 +597,15 @@ async function statementE(rng: Rng): Promise<{ bytes: Buffer; expected: Statemen
       put(doc, "12-14 Imaginary Quay, Testville FX1 0AA. Harbourlight Pretend Bank (TEST) is not a real bank.", 40, Math.max(y, 790));
     });
   });
+  // The terms: two columns of prose, no heading row, no amounts.
+  draws.push((doc) => {
+    doc.fontSize(7);
+    for (let i = 0; i < 70; i++) {
+      const y = 40 + i * 10.5;
+      put(doc, E_TERMS[i % E_TERMS.length], 35, y);
+      put(doc, E_TERMS[(i + 5) % E_TERMS.length], 298, y);
+    }
+  });
   const expected: StatementReadingOutput = {
     bankName,
     accountNumber,
@@ -564,7 +616,8 @@ async function statementE(rng: Rng): Promise<{ bytes: Buffer; expected: Statemen
     pages,
     warnings: [],
   };
-  return { bytes: await makePdf([595, 842], draws), expected, labels, pages: pageCount };
+  // The terms page has no movements: the reading leaves it out.
+  return { bytes: await makePdf([595, 842], draws), expected, labels, pages: printedPages };
 }
 
 // ---------- invoices ----------
