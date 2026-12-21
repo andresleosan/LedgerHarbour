@@ -29,7 +29,7 @@ test("workspace navigation is a sidebar on desktop and a bottom tab bar with a M
 
   await page.goto(`/business/${businessId}/settings/workbook?locale=en`);
   const settings = page.getByRole("navigation", { name: "Settings" });
-  await expect(settings.getByRole("link")).toHaveCount(7, firstCompile);
+  await expect(settings.getByRole("link")).toHaveCount(8, firstCompile);
   await expect(settings.getByRole("link", { name: "Workbook" })).toHaveAttribute("aria-current", "page");
   await expect(workspace.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
   await settings.getByRole("link", { name: "Book categories" }).click();

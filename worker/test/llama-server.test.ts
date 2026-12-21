@@ -1,3 +1,4 @@
+import { basename, join } from "node:path";
 import { expect, it } from "vitest";
 import {
   classifyLine,
@@ -11,7 +12,9 @@ import { runLoop } from "../src/loop.ts";
 import { createLlmClient } from "../src/model/llm-client.ts";
 import type { LlamaServerConfig, LogFields, ManagedRuntimeConfig } from "../src/types.ts";
 
-const EXE = "C:\\Engine\\llama-server.exe";
+// Built with this platform's path rules, like the runtime builds them, so the suite also runs on Linux.
+const EXE = join("C:\\Engine", "llama-server.exe");
+const STATE = "C:\\State";
 const server: LlamaServerConfig = {
   executable: EXE,
   libraryDirs: ["C:\\Engine\\cuda"],
@@ -62,7 +65,7 @@ function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}
   let nextPid = 9000;
   let nextPort = 40001;
   const processes = machine.processes ?? new Map<number, { path: string; startedMs: number }>();
-  const files = new Map<string, string>(Object.entries(machine.pidFiles ?? {}).map(([k, v]) => ["C:\\State\\" + k, v]));
+  const files = new Map<string, string>(Object.entries(machine.pidFiles ?? {}).map(([k, v]) => [join(STATE, k), v]));
   const starts: { args: string[]; env: Record<string, string>; pid: number; port: number }[] = [];
   const killedPids: number[] = [];
   const chats: { url: string; body: Record<string, unknown>; auth: string | null }[] = [];
@@ -130,9 +133,9 @@ function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}
       else processes.delete(pid);
     },
     exists: async () => true,
-    pidDir: "C:\\State",
+    pidDir: STATE,
     files: {
-      list: async () => [...files.keys()].map((k) => k.slice("C:\\State\\".length)),
+      list: async () => [...files.keys()].map((k) => basename(k)),
       read: async (path) => {
         const text = files.get(path);
         if (text === undefined) throw new Error("missing");
@@ -386,7 +389,7 @@ it("stops an orphan of a reader that died, and nothing that is not provably its 
   expect(s.killedPids).toEqual([700]);
   expect(processes.has(700)).toBe(false);
   expect(processes.has(701) && processes.has(702) && processes.has(703)).toBe(true);
-  const left = [...s.files.keys()].map((k) => k.slice("C:\\State\\".length)).sort();
+  const left = [...s.files.keys()].map((k) => basename(k)).sort();
   expect(left).toEqual([expect.stringMatching(/^llama-server-4242-/), "llama-server-800-bb.json", "notes.json"]);
   expect(s.events).toContainEqual(["warn", "orphan_stopped", undefined]);
 });

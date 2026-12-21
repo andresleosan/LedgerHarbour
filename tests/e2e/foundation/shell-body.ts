@@ -119,13 +119,13 @@ export function registerShellGate(viewport: GateViewport) {
         });
       }
 
-      test("the seven settings tabs are all reached", async ({ browserWithDiagnostics: browser }) => {
+      test("the eight settings tabs are all reached", async ({ browserWithDiagnostics: browser }) => {
         test.setTimeout(upTo(ceiling.s120));
         const { context, page } = await open(browser);
         await page.goto(biz("/settings/members", locale), { timeout: 90_000 });
         const nav = page.locator(".settings-nav");
-        await expect(nav.getByRole("link")).toHaveCount(7, firstCompile);
-        for (const path of ["accounts", "workbook", "categories", "chart", "currencies", "danger-zone", "members"]) {
+        await expect(nav.getByRole("link")).toHaveCount(8, firstCompile);
+        for (const path of ["accounts", "workbook", "categories", "chart", "currencies", "reader", "danger-zone", "members"]) {
           const link = nav.locator(`a[href*="/settings/${path}?"]`);
           await link.scrollIntoViewIfNeeded();
           await link.click();

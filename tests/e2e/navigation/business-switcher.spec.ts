@@ -83,7 +83,7 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   });
   await page.goto(`/business/${secondId}/upload?locale=es&source=review`);
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "invoice.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
-  await expect(page.getByRole("status")).toContainText("Lista para revisar");
+  await expect(page.getByRole("status")).toContainText("Listo para revisar");
   await page.getByRole("link", { name: "Revisar facturas" }).click();
   await expect(page).toHaveURL(`/business/${secondId}/invoices?locale=es&source=review`);
   // The dark hero and its links gave way to the set-up card: its four links show the keyboard focus ring.

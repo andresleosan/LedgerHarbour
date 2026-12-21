@@ -107,6 +107,12 @@ jobs:
             paths: tests/e2e/group-f/
           - name: sales, payroll
             paths: tests/e2e/sales/ tests/e2e/payroll/
+          - name: capture
+            paths: tests/e2e/capture/
+          # Alone on purpose: with tests/e2e/reader in the arguments, playwright.config.ts starts the server with the
+          # local reader's queue, which would change every other folder that shared it.
+          - name: local reader queue
+            paths: tests/e2e/reader/
     name: browser (${{ matrix.name }})
 
     steps:
