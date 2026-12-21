@@ -1,0 +1,217 @@
+import { describe, expect, it } from "vitest";
+import {
+  amountInEvidence,
+  canonicalAmount,
+  dateInEvidence,
+  identifierInEvidence,
+  normaliseIdentifier,
+  pageEvidence,
+  parseAmount,
+  parseDate,
+  sameValue,
+} from "../src/pipelines/evidence.ts";
+import {
+  balanceBreaks,
+  checkStatementPage,
+} from "../src/pipelines/balances.ts";
+
+describe("amounts", () => {
+  it.each([
+    ["£1,250.00", 125000n],
+    ["1250", 125000n],
+    ["GBP 1 250.00", 125000n],
+    ["1\u00a0250.00", 125000n],
+    ["1'250.00", 125000n],
+    ["NZ$5", 500n],
+    ["-£3.5", -350n],
+    ["£-3.50", -350n],
+    ["(12.40)", -1240n],
+    ["12.40 DR", -1240n],
+    ["12.40-", -1240n],
+    ["12.40 CR", 1240n],
+    ["12.40 GBP", 1240n],
+    ["\u221212.40", -1240n],
+    ["12.500", 1250n],
+  ])("%s is %d pence", (value, pence) => {
+    expect(parseAmount(value)).toBe(pence);
+  });
+  it.each(["", "abc", ",300.00", ",", "1.005", "1,25.00", "12/12/2025", "1.2.3"])(
+    "%s is not an amount",
+    (value) => expect(parseAmount(value)).toBeNull(),
+  );
+  it("writes a plain signed amount", () => {
+    expect(canonicalAmount("(£1,250.5)")).toBe("-1250.50");
+    expect(canonicalAmount("0.07")).toBe("0.07");
+    expect(canonicalAmount("x")).toBeNull();
+  });
+});
+
+describe("dates", () => {
+  it.each([
+    "2025-12-12",
+    "2025/12/12",
+    "12/12/25",
+    "12/12/2025",
+    "12-12-2025",
+    "12.12.2025",
+    "12 Dec 2025",
+    "12th December 2025",
+    "12-Dec-25",
+    "Dec 12, 2025",
+    "December 12 2025",
+  ])("%s is 2025-12-12", (value) => expect(parseDate(value)).toBe("2025-12-12"));
+  it("reads the day first and rejects impossible days", () => {
+    expect(parseDate("03/04/2026")).toBe("2026-04-03");
+    expect(parseDate("31/02/2025")).toBeNull();
+    expect(parseDate("29/02/2024")).toBe("2024-02-29");
+    expect(parseDate("13/13/2025")).toBeNull();
+    expect(parseDate("soon")).toBeNull();
+  });
+});
+
+describe("evidence on the page", () => {
+  it("never finds an amount inside a longer number", () => {
+    const ev = pageEvidence("Total 11.00\nRate 1.005\nRef 21.004");
+    expect(amountInEvidence(ev, "11.00")).toBe(true);
+    expect(amountInEvidence(ev, "£11")).toBe(true);
+    expect(amountInEvidence(ev, "-11.00")).toBe(true);
+    expect(amountInEvidence(ev, "1.00")).toBe(false);
+    expect(amountInEvidence(ev, "1.01")).toBe(false);
+    expect(amountInEvidence(ev, "21.00")).toBe(false);
+  });
+  it("ignores bare integers unless they carry a currency or separators", () => {
+    const ev = pageEvidence("Page 2 of 3\nQty 4\nFee £250\nRent 1,250\nNet GBP 75");
+    expect(amountInEvidence(ev, "2.00")).toBe(false);
+    expect(amountInEvidence(ev, "4.00")).toBe(false);
+    expect(amountInEvidence(ev, "250.00")).toBe(true);
+    expect(amountInEvidence(ev, "1250.00")).toBe(true);
+    expect(amountInEvidence(ev, "75.00")).toBe(true);
+  });
+  it("joins space separated thousands and keeps the pieces", () => {
+    const ev = pageEvidence("Total due 1 250.00");
+    expect(amountInEvidence(ev, "£1,250.00")).toBe(true);
+    expect(amountInEvidence(ev, "250.00")).toBe(true);
+  });
+  it("matches dates in any accepted form, never another year", () => {
+    const ev = pageEvidence("Invoice date: 12/12/25   Due 9 January 2026");
+    expect(dateInEvidence(ev, "2025-12-12")).toBe(true);
+    expect(dateInEvidence(ev, "12 Dec 2025")).toBe(true);
+    expect(dateInEvidence(ev, "2024-12-12")).toBe(false);
+    expect(dateInEvidence(ev, "2026-01-09")).toBe(true);
+    expect(dateInEvidence(ev, "2026-09-01")).toBe(false);
+  });
+  it("accepts a page date printed without a year", () => {
+    const ev = pageEvidence("01 Mar   Coffee   3.50\n02 Mar 12.40\n05/03   Bus   2.00");
+    expect(dateInEvidence(ev, "2026-03-01")).toBe(true);
+    expect(dateInEvidence(ev, "2026-03-02")).toBe(true);
+    expect(dateInEvidence(ev, "2026-03-05")).toBe(true);
+    expect(dateInEvidence(ev, "2026-03-04")).toBe(false);
+    expect(amountInEvidence(ev, "12.40")).toBe(true);
+    expect(ev.dates.has("2012-03-02")).toBe(false);
+  });
+  it("matches identifiers without spaces or dashes, whole words only", () => {
+    const ev = pageEvidence(
+      "GST No: 123-456-789\nRef INV/2025/001\nInvoice No.4471\nAccount 12 34 56 7890",
+    );
+    expect(identifierInEvidence(ev, "123456789")).toBe(true);
+    expect(identifierInEvidence(ev, "123 456 789")).toBe(true);
+    expect(identifierInEvidence(ev, "12345678")).toBe(false);
+    expect(identifierInEvidence(ev, "INV/2025/001")).toBe(true);
+    expect(identifierInEvidence(ev, "inv/2025/001")).toBe(true);
+    expect(identifierInEvidence(ev, "001")).toBe(false);
+    expect(identifierInEvidence(ev, "4471")).toBe(true);
+    expect(identifierInEvidence(ev, "#4471")).toBe(true);
+    expect(identifierInEvidence(ev, "1234567890")).toBe(true);
+    expect(identifierInEvidence(ev, "4567890")).toBe(false);
+    expect(normaliseIdentifier(" ab\u2013 12 ")).toBe("AB12");
+  });
+  it("compares two readings once normalised", () => {
+    expect(sameValue("amount", "£1,250.00", "1250")).toBe(true);
+    expect(sameValue("amount", "12.40", "-12.40")).toBe(false);
+    expect(sameValue("date", "12/12/25", "2025-12-12")).toBe(true);
+    expect(sameValue("identifier", "AB-12", "ab 12")).toBe(true);
+    expect(sameValue("text", "Acme  Ltd", "acme ltd")).toBe(true);
+    expect(sameValue("amount", null, "")).toBe(true);
+    expect(sameValue("amount", null, "1.00")).toBe(false);
+  });
+});
+
+describe("statement pages", () => {
+  const page = (lines: [string, string, string][], opening = "100.00", closing = "") => ({
+    page: 1,
+    openingBalance: opening,
+    closingBalance: closing,
+    lines: lines.map(([date, amount, balance]) => ({
+      date,
+      description: "x",
+      amount,
+      balance,
+    })),
+  });
+  it("reports the line where the balance stops tying and the closing", () => {
+    expect(
+      balanceBreaks(
+        page(
+          [
+            ["01/03/2026", "-10.00", "90.00"],
+            ["02/03/2026", "-10.00", "81.00"],
+            ["03/03/2026", "-1.00", "80.00"],
+          ],
+          "100.00",
+          "80.00",
+        ),
+      ),
+    ).toEqual([1]);
+    expect(
+      balanceBreaks(page([["01/03/2026", "-10.00", ""]], "100.00", "91.00")),
+    ).toEqual([null]);
+  });
+  it("accepts a page printed newest first when it ties that way", () => {
+    expect(
+      balanceBreaks(
+        page(
+          [
+            ["03/03/2026", "-5.00", "85.00"],
+            ["02/03/2026", "-10.00", "90.00"],
+          ],
+          "100.00",
+          "85.00",
+        ),
+      ),
+    ).toEqual([]);
+  });
+  it("flags a row that is not on the page instead of rejecting it", () => {
+    const text = [
+      "Statement   Account 12345678",
+      "Date   Details   Paid out   Paid in   Balance",
+      "Brought forward   100.00",
+      "01/03/2026   Train   20.00      80.00",
+      "Carried forward   80.00",
+    ].join("\n");
+    const part = {
+      bankName: "",
+      accountNumber: "12345678",
+      periodStart: "",
+      periodEnd: "",
+      openingBalance: "",
+      closingBalance: "",
+      pages: [
+        page(
+          [
+            ["2026-03-01", "-20.00", "80.00"],
+            ["2026-03-02", "-7.77", "72.23"],
+          ],
+          "100.00",
+          "80.00",
+        ),
+      ],
+    };
+    expect(checkStatementPage(part, text)).toEqual({
+      fromText: false,
+      issues: [
+        { line: 1, code: "not_in_document" },
+        { line: null, code: "balance_mismatch" },
+      ],
+    });
+  });
+});

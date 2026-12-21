@@ -1,0 +1,291 @@
+// Evidence checks: does a value the model copied appear literally on the page?
+//
+// Normalisation rules (tested in test/evidence.test.ts):
+// - Amounts compare as absolute integer pence. Currency symbols (£ $ € ¥), a
+//   three-letter code (GBP, NZD…) or NZ$-style prefixes, signs, brackets,
+//   trailing CR/DR/minus and thousands separators (comma, apostrophe, plain,
+//   non-breaking or thin space) are ignored. The decimal mark is always ".".
+//   On the page a number counts as an amount when it has decimals, thousands
+//   separators or a currency marker right before it; bare integers such as
+//   page numbers or quantities do not. A number is taken whole, never as part
+//   of a longer one: "1.00" is not found in "11.00" nor in "1.005".
+// - Dates compare as YYYY-MM-DD. Accepted forms: 2025-12-12, 2025/12/12,
+//   12/12/25, 12-12-2025, 12.12.2025 (always day first), 12 Dec 2025,
+//   12th December 2025, 12-Dec-25, Dec 12, 2025. Two-digit years are 20YY.
+//   A page date printed without a year (12 Dec, 12/12) matches any value with
+//   that day and month; a full printed date never matches another year.
+// - Identifiers (invoice, GST and account numbers) compare in upper case
+//   without spaces or dashes, against one to six consecutive words of a
+//   single printed row. A word keeps its inner punctuation, so "001" is not
+//   found inside "INV/2025/001"; only a short "No." style prefix is dropped.
+
+const MONTHS: Record<string, number> = {
+  jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
+  jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12,
+};
+const MONTH =
+  "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])";
+const ORD = "(?:st|nd|rd|th)?";
+const YEAR_END = "(?!\\d|[.,]\\d)";
+const DASHES = /[-\u2010-\u2015\u2212]/g;
+const CURRENCY_BEFORE = /(?:[£$€¥]|\b(?:GBP|NZD|AUD|USD|EUR|CAD|JEP|GGP))\s?$/;
+const THIN_SPACES = /[\u00a0\u2009\u202f]/g;
+
+type DateParts = { y: number | null; m: number; d: number };
+const DATE_PATTERNS: { source: string; build(m: RegExpExecArray): DateParts }[] =
+  [
+    {
+      source: "(?<!\\d)(\\d{4})[-/.](\\d{1,2})[-/.](\\d{1,2})(?!\\d)",
+      build: (m) => ({ y: +m[1], m: +m[2], d: +m[3] }),
+    },
+    {
+      source: "(?<![\\d.])(\\d{1,2})[-/.](\\d{1,2})[-/.](\\d{4}|\\d{2})" + YEAR_END,
+      build: (m) => ({ y: year(m[3]), m: +m[2], d: +m[1] }),
+    },
+    {
+      source:
+        "(?<![\\da-z])(\\d{1,2})" + ORD + "[\\s\\-/.]*" + MONTH + "\\.?,?[\\s\\-/.]*(\\d{4}|\\d{2})" + YEAR_END,
+      build: (m) => ({ y: year(m[3]), m: month(m[2]), d: +m[1] }),
+    },
+    {
+      source: "(?<![a-z])" + MONTH + "\\.?\\s*(\\d{1,2})" + ORD + ",?\\s*(\\d{4})(?!\\d)",
+      build: (m) => ({ y: +m[3], m: month(m[1]), d: +m[2] }),
+    },
+  ];
+// Printed without a year: only ever used on the page side.
+const YEARLESS_PATTERNS: { source: string; build(m: RegExpExecArray): DateParts }[] =
+  [
+    {
+      source:
+        "(?<![\\da-z])(\\d{1,2})" + ORD + "[\\s\\-]*" + MONTH +
+        "(?!\\.?,?[\\s\\-/.]*(?:\\d{4}|\\d{2})" + YEAR_END + ")",
+      build: (m) => ({ y: null, m: month(m[2]), d: +m[1] }),
+    },
+    {
+      source: "(?<![\\d/.])(\\d{1,2})/(\\d{1,2})(?![\\d/])",
+      build: (m) => ({ y: null, m: +m[2], d: +m[1] }),
+    },
+  ];
+function year(text: string) {
+  return text.length === 2 ? 2000 + +text : +text;
+}
+function month(text: string) {
+  return MONTHS[text.slice(0, 3).toLowerCase()];
+}
+function iso(parts: DateParts): string | null {
+  const { y, m, d } = parts;
+  if (!(m >= 1 && m <= 12 && d >= 1)) return null;
+  const days = new Date(Date.UTC(y ?? 2024, m, 0)).getUTCDate();
+  if (d > days) return null;
+  const md = String(m).padStart(2, "0") + "-" + String(d).padStart(2, "0");
+  return y === null ? md : String(y).padStart(4, "0") + "-" + md;
+}
+function scan(
+  text: string,
+  patterns: typeof DATE_PATTERNS,
+  into: Set<string>,
+) {
+  for (const p of patterns)
+    for (const m of text.matchAll(new RegExp(p.source, "gi"))) {
+      const value = iso(p.build(m));
+      if (value) into.add(value);
+    }
+}
+
+/** A date written in any accepted form as YYYY-MM-DD, or null. */
+export function parseDate(value: string): string | null {
+  const text = value.trim();
+  for (const p of DATE_PATTERNS) {
+    const m = new RegExp("^(?:" + p.source + ")\\.?$", "i").exec(text);
+    if (m) return iso(p.build(m));
+  }
+  return null;
+}
+function parseMonthDay(value: string): string | null {
+  const text = value.trim();
+  for (const p of YEARLESS_PATTERNS) {
+    const m = new RegExp("^(?:" + p.source + ")\\.?$", "i").exec(text);
+    if (m) return iso(p.build(m));
+  }
+  return null;
+}
+
+/** An amount as signed integer pence, or null when it is not an amount. */
+export function parseAmount(value: string): bigint | null {
+  let v = value.replace(THIN_SPACES, " ").trim();
+  if (!v) return null;
+  let negative = false;
+  if (/^\(.*\)$/.test(v)) {
+    negative = true;
+    v = v.slice(1, -1).trim();
+  }
+  for (;;) {
+    const before = v;
+    const suffix = /\s*(CR|DR|-|[A-Z]{3})$/i.exec(v);
+    if (suffix && /\d/.test(v.slice(0, suffix.index).slice(-1))) {
+      if (/^(DR|-)$/i.test(suffix[1])) negative = !negative;
+      v = v.slice(0, suffix.index).trim();
+    }
+    const prefix = /^(?:[£$€¥]|[A-Z]{2}\$|[A-Z]{3}(?![A-Z])|[+\-\u2212\u2013])\s*/i.exec(v);
+    if (prefix) {
+      if (/^[-\u2212\u2013]/.test(prefix[0])) negative = !negative;
+      v = v.slice(prefix[0].length);
+    }
+    if (v === before) break;
+  }
+  if (
+    !/^(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?: \d{3})+|\d{1,3}(?:'\d{3})+|\d+)(?:\.\d+)?$/.test(v)
+  )
+    return null;
+  const [whole, fraction = ""] = v.replace(/[, ']/g, "").split(".");
+  if (/[^0]/.test(fraction.slice(2))) return null;
+  const pence = BigInt(whole) * 100n + BigInt(fraction.slice(0, 2).padEnd(2, "0"));
+  return negative ? -pence : pence;
+}
+
+/** An amount as a plain signed decimal with two places ("-1250.00"), or null. */
+export function canonicalAmount(value: string): string | null {
+  const pence = parseAmount(value);
+  if (pence === null) return null;
+  const abs = pence < 0n ? -pence : pence;
+  const text = String(abs).padStart(3, "0");
+  return (pence < 0n ? "-" : "") + text.slice(0, -2) + "." + text.slice(-2);
+}
+
+/** Upper case, without spaces, dashes or a leading "#". */
+export function normaliseIdentifier(value: string): string {
+  return value
+    .replace(THIN_SPACES, " ")
+    .replace(/\s+/g, "")
+    .replace(DASHES, "")
+    .replace(/^#/, "")
+    .toUpperCase();
+}
+
+export interface PageEvidence {
+  /** Absolute pence of every amount printed. */
+  amounts: Set<bigint>;
+  /** YYYY-MM-DD of every full date printed. */
+  dates: Set<string>;
+  /** MM-DD of every date printed without a year. */
+  monthDays: Set<string>;
+  /** Normalised words of each printed row. */
+  rows: string[][];
+}
+
+export function pageEvidence(text: string): PageEvidence {
+  const clean = text.replace(THIN_SPACES, " ");
+  const amounts = new Set<bigint>();
+  const number =
+    /(?<![\d.,'])(\d{1,3}(?:,\d{3})+|\d{1,3}(?:'\d{3})+|\d+)(?:\.(\d{1,2}))?(?!\d|[.,']\d)/g;
+  for (const m of clean.matchAll(number)) {
+    const separated = /[,']/.test(m[1]);
+    const currency = CURRENCY_BEFORE.test(
+      clean.slice(Math.max(0, m.index - 5), m.index),
+    );
+    if (m[2] === undefined && !separated && !currency) continue;
+    const pence = parseAmount(m[0]);
+    if (pence !== null) amounts.add(pence < 0n ? -pence : pence);
+  }
+  // "1 250.00": also keep the joined value; the separate pieces stay too.
+  for (const m of clean.matchAll(
+    /(?<![\d.,'])\d{1,3}(?: \d{3})+\.\d{2}(?!\d|[.,']\d)/g,
+  )) {
+    const pence = parseAmount(m[0]);
+    if (pence !== null) amounts.add(pence);
+  }
+  const dates = new Set<string>();
+  const monthDays = new Set<string>();
+  scan(clean, DATE_PATTERNS, dates);
+  scan(clean, YEARLESS_PATTERNS, monthDays);
+  const rows: string[][] = [];
+  for (const row of clean.split("\n")) {
+    const words = row
+      .split(/[\s:]+/)
+      .map((word) =>
+        normaliseIdentifier(word.replace(/^[([{"'#,;]+|[)\]}"',;.]+$/g, "")),
+      )
+      .filter(Boolean);
+    rows.push(words);
+    // "No.123" also counts as "123", in a row of its own so the two never join.
+    const bare = words.map((w) => /^[A-Z]{1,4}\.(.+)$/.exec(w)?.[1] ?? w);
+    if (bare.some((w, i) => w !== words[i])) rows.push(bare);
+  }
+  return { amounts, dates, monthDays, rows };
+}
+
+/** Joins the evidence of several pages. */
+export function mergeEvidence(pages: PageEvidence[]): PageEvidence {
+  return {
+    amounts: new Set(pages.flatMap((p) => [...p.amounts])),
+    dates: new Set(pages.flatMap((p) => [...p.dates])),
+    monthDays: new Set(pages.flatMap((p) => [...p.monthDays])),
+    rows: pages.flatMap((p) => p.rows),
+  };
+}
+
+export function identifierInEvidence(ev: PageEvidence, value: string) {
+  const target = normaliseIdentifier(value);
+  if (!target) return true;
+  for (const row of ev.rows)
+    for (let i = 0; i < row.length; i++) {
+      let joined = "";
+      for (let j = i; j < Math.min(row.length, i + 6); j++) {
+        joined += row[j];
+        if (joined === target) return true;
+        if (joined.length >= target.length) break;
+      }
+    }
+  return false;
+}
+
+export function amountInEvidence(ev: PageEvidence, value: string) {
+  const pence = parseAmount(value);
+  if (pence === null) return identifierInEvidence(ev, value);
+  return ev.amounts.has(pence < 0n ? -pence : pence);
+}
+
+export function dateInEvidence(ev: PageEvidence, value: string) {
+  const full = parseDate(value);
+  if (full) return ev.dates.has(full) || ev.monthDays.has(full.slice(5));
+  const md = parseMonthDay(value);
+  if (md)
+    return ev.monthDays.has(md) || [...ev.dates].some((d) => d.endsWith(md));
+  return identifierInEvidence(ev, value);
+}
+
+export type ValueKind = "amount" | "date" | "identifier" | "text" | "number";
+
+export function inEvidence(ev: PageEvidence, kind: ValueKind, value: string) {
+  if (kind === "amount") return amountInEvidence(ev, value);
+  if (kind === "date") return dateInEvidence(ev, value);
+  return identifierInEvidence(ev, value);
+}
+
+function blank(value: unknown) {
+  return value === null || value === undefined || String(value).trim() === "";
+}
+
+/** Whether two readings of one field agree once normalised. */
+export function sameValue(kind: ValueKind, a: unknown, b: unknown) {
+  if (blank(a) || blank(b)) return blank(a) && blank(b);
+  const x = String(a);
+  const y = String(b);
+  if (kind === "amount") {
+    const p = parseAmount(x);
+    const q = parseAmount(y);
+    if (p !== null && q !== null) return p === q;
+  }
+  if (kind === "date") {
+    const p = parseDate(x) ?? parseMonthDay(x);
+    const q = parseDate(y) ?? parseMonthDay(y);
+    if (p !== null && q !== null) return p === q;
+  }
+  if (kind === "number") return Number(x) === Number(y);
+  if (kind === "text")
+    return (
+      x.replace(/\s+/g, " ").trim().toLowerCase() ===
+      y.replace(/\s+/g, " ").trim().toLowerCase()
+    );
+  return normaliseIdentifier(x) === normaliseIdentifier(y);
+}

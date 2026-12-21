@@ -170,3 +170,393 @@ it("reports a dropped response stream as unavailable", async () => {
     ),
   ).rejects.toMatchObject({ reason: "model_unavailable" });
 });
+
+// ---- Reading with evidence: everything below is invented data and a scripted model.
+import PDFDocument from "pdfkit";
+import {
+  readDocument,
+  capInvoiceWarnings,
+  capStatementWarnings,
+  specialistSecondReader,
+} from "../src/pipelines/read.ts";
+import {
+  UnreadableDocumentError,
+  type LlmClient,
+  type LlmRequest,
+} from "../src/types.ts";
+
+async function textPdf(pages: string[][]) {
+  const doc = new PDFDocument({ autoFirstPage: false });
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk) => chunks.push(chunk));
+  const done = new Promise<void>((resolve) => doc.on("end", resolve));
+  for (const rows of pages) {
+    doc.addPage();
+    rows.forEach((row, i) =>
+      doc.text(row, 50, 50 + i * 16, { lineBreak: false }),
+    );
+  }
+  doc.end();
+  await done;
+  return {
+    mimeType: "application/pdf" as const,
+    bytes: new Uint8Array(Buffer.concat(chunks)),
+  };
+}
+type Reply = unknown | ((request: LlmRequest<unknown>) => unknown);
+function scripted(replies: Reply[], supportsImages = true) {
+  const calls: LlmRequest<unknown>[] = [];
+  const llm: LlmClient = {
+    supportsImages,
+    async completeJson<T>(r: LlmRequest<T>) {
+      calls.push(r as LlmRequest<unknown>);
+      const next = replies.shift();
+      return r.parse.parse(
+        typeof next === "function" ? next(r as LlmRequest<unknown>) : next,
+      );
+    },
+  };
+  return { calls, llm };
+}
+const jpeg = {
+  mimeType: "image/jpeg" as const,
+  bytes: new Uint8Array([255, 216, 255, 217]),
+};
+const invoiceReply = {
+  fields: {
+    supplier: "ACME TOOLS LTD",
+    invoiceNumber: "INV-0042",
+    invoiceDate: "2025-12-12",
+    dueDate: null,
+    subtotal: "100.00",
+    taxAmount: "15.00",
+    total: "115.00",
+    currencyReference: "GBP",
+  },
+  supplierGstNumber: "123456789",
+  lines: [{ description: "Widget", quantity: 2, net: "100.00", gst: "15.00" }],
+  textLayer: false,
+};
+const invoicePage = [
+  "ACME TOOLS LTD   Invoice No: INV-0042",
+  "Invoice date: 12/12/25   GST No: 123-456-789",
+  "Widget   2   100.00   15.00",
+  "Subtotal   100.00",
+  "GST   15.00",
+  "Total   115.00",
+];
+
+it("an invoice copied correctly from its text has no warnings", async () => {
+  const { llm, calls } = scripted([invoiceReply]);
+  const { output } = (await readDocument(
+    "invoice_read",
+    await textPdf([invoicePage]),
+    llm,
+  )) as { output: contract.InvoiceReading };
+  expect(output.warnings).toEqual([]);
+  expect(output.textLayer).toBe(true);
+  expect(calls).toHaveLength(1);
+  expect(calls[0].images).toEqual([]);
+});
+
+it("a mistyped total is kept, flagged as not in the document and as not adding up", async () => {
+  const reply = structuredClone(invoiceReply);
+  reply.fields.total = "151.00";
+  const { llm } = scripted([reply]);
+  const { output } = (await readDocument(
+    "invoice_read",
+    await textPdf([invoicePage]),
+    llm,
+  )) as { output: contract.InvoiceReading };
+  expect(output.fields.total).toBe("151.00");
+  expect(output.warnings).toEqual([
+    { field: "subtotal", code: "sum_mismatch" },
+    { field: "taxAmount", code: "sum_mismatch" },
+    { field: "total", code: "not_in_document" },
+    { field: "total", code: "sum_mismatch" },
+  ]);
+});
+
+it("lines that do not add up to the subtotal are flagged", async () => {
+  const reply = structuredClone(invoiceReply);
+  reply.lines[0].net = "10.00";
+  const { llm } = scripted([reply]);
+  const { output } = (await readDocument(
+    "invoice_read",
+    await textPdf([invoicePage]),
+    llm,
+  )) as { output: contract.InvoiceReading };
+  expect(output.warnings).toEqual([
+    { field: "subtotal", code: "sum_mismatch" },
+    { field: "lines", code: "sum_mismatch" },
+    { field: "lines[0].net", code: "not_in_document" },
+  ]);
+});
+
+it("a three page invoice with 25 lines is read in parts, keeps 20 lines and says so", async () => {
+  const item = (n: number) =>
+    "Item " + String(n).padStart(2, "0") + "   1   10.00   1.50";
+  const pages = [
+    [
+      "ACME TOOLS LTD   Invoice No: INV-0042",
+      "Invoice date: 12/12/25   GST No: 123-456-789",
+      ...Array.from({ length: 9 }, (_, i) => item(i + 1)),
+    ],
+    [
+      ...Array.from({ length: 9 }, (_, i) => item(i + 10)),
+      "Subtotal carried forward   180.00",
+    ],
+    [
+      ...Array.from({ length: 7 }, (_, i) => item(i + 19)),
+      "Subtotal   250.00",
+      "GST   37.50",
+      "Total   287.50",
+    ],
+  ];
+  // The model copies only what each part shows.
+  const part = (r: LlmRequest<unknown>) => {
+    const has = (re: RegExp) => re.exec(r.user)?.[1] ?? null;
+    return {
+      fields: {
+        supplier: has(/(ACME TOOLS LTD)/),
+        invoiceNumber: has(/Invoice No: (\S+)/),
+        invoiceDate: has(/Invoice date: (\S+)/),
+        dueDate: null,
+        subtotal: has(/Subtotal\s+(?:carried forward\s+)?([\d.]+)/),
+        taxAmount: has(/GST\s+([\d.]+)/),
+        total: has(/Total\s+([\d.]+)/),
+        currencyReference: null,
+      },
+      supplierGstNumber: has(/GST No: (\S+)/),
+      lines: [...r.user.matchAll(/Item (\d+)/g)].map((m) => ({
+        description: "Item " + m[1],
+        quantity: 1,
+        net: "10.00",
+        gst: "1.50",
+      })),
+      textLayer: false,
+    };
+  };
+  const { llm, calls } = scripted(Array(10).fill(part));
+  const { output } = (await readDocument(
+    "invoice_read",
+    await textPdf(pages),
+    llm,
+    { blockChars: 400 },
+  )) as { output: contract.InvoiceReading };
+  expect(calls.length).toBeGreaterThanOrEqual(3);
+  for (const call of calls) expect(call.user.length).toBeLessThanOrEqual(400);
+  expect(calls[0].system).toContain("part 1 of " + calls.length);
+  expect(output.fields).toMatchObject({
+    supplier: "ACME TOOLS LTD",
+    invoiceNumber: "INV-0042",
+    subtotal: "250.00",
+    taxAmount: "37.50",
+    total: "287.50",
+  });
+  expect(output.supplierGstNumber).toBe("123-456-789");
+  expect(output.lines).toHaveLength(20);
+  expect(output.lines.at(-1)?.description).toBe("Item 20");
+  expect(output.warnings).toEqual([{ field: "lines", code: "too_many_lines" }]);
+});
+
+const statementPage = [
+  "NORTHWIND BANK   Account 12345678",
+  "Statement 01/03/2026 to 31/03/2026",
+  "Date   Details   Paid out   Paid in   Balance",
+  "Brought forward   300.00",
+  "01/03/2026   Train   20.00      280.00",
+  "02/03/2026   Power   50.00      230.00",
+  "Carried forward   230.00",
+];
+const statementLine = (date: string, amount: string, balance: string) => ({
+  date,
+  description: "x",
+  amount,
+  balance,
+});
+function statementReply(extra: ReturnType<typeof statementLine>[] = []) {
+  return {
+    bankName: "NORTHWIND BANK",
+    accountNumber: "12345678",
+    periodStart: "2026-03-01",
+    periodEnd: "2026-03-31",
+    openingBalance: "300.00",
+    closingBalance: "230.00",
+    pages: [
+      {
+        page: 1,
+        openingBalance: "300.00",
+        closingBalance: "230.00",
+        lines: [
+          statementLine("01/03/2026", "-20.00", "280.00"),
+          statementLine("02/03/2026", "-50.00", "230.00"),
+          ...extra,
+        ],
+      },
+    ],
+  };
+}
+const invented = statementLine("03/03/2026", "99.99", "329.99");
+
+it("a statement line the model invented is flagged after one rereading, not rejected", async () => {
+  const { llm, calls } = scripted([
+    statementReply([invented]),
+    statementReply([invented]),
+  ]);
+  const { output } = (await readDocument(
+    "statement_read",
+    await textPdf([statementPage]),
+    llm,
+  )) as { output: contract.StatementReadingOutput };
+  expect(calls).toHaveLength(2);
+  expect(calls.map((c) => c.thinking)).toEqual(["off", "low"]);
+  expect(output.pages[0].lines).toHaveLength(3);
+  expect(output.warnings).toEqual([
+    { page: 1, line: null, code: "balance_mismatch" },
+    { page: 1, line: 2, code: "not_in_document" },
+  ]);
+});
+
+it("a rereading that matches the page replaces the first one", async () => {
+  const { llm, calls } = scripted([
+    statementReply([invented]),
+    statementReply(),
+  ]);
+  const { output } = (await readDocument(
+    "statement_read",
+    await textPdf([statementPage]),
+    llm,
+  )) as { output: contract.StatementReadingOutput };
+  expect(calls).toHaveLength(2);
+  expect(output.pages[0].lines).toHaveLength(2);
+  expect(output.warnings).toEqual([]);
+});
+
+it("a page that matches is read once", async () => {
+  const { llm, calls } = scripted([statementReply()]);
+  const { output } = (await readDocument(
+    "statement_read",
+    await textPdf([statementPage]),
+    llm,
+  )) as { output: contract.StatementReadingOutput };
+  expect(calls).toHaveLength(1);
+  expect(output.warnings).toEqual([]);
+});
+
+it("a different account number on another page is unreadable", async () => {
+  const other = statementReply();
+  other.accountNumber = "87654321";
+  const { llm } = scripted([statementReply(), other]);
+  await expect(
+    readDocument(
+      "statement_read",
+      await textPdf([statementPage, statementPage]),
+      llm,
+    ),
+  ).rejects.toBeInstanceOf(UnreadableDocumentError);
+});
+
+it("a photo with a model that cannot see is unreadable without calling it", async () => {
+  const { llm, calls } = scripted([], false);
+  await expect(readDocument("invoice_read", jpeg, llm)).rejects.toBeInstanceOf(
+    UnreadableDocumentError,
+  );
+  expect(calls).toHaveLength(0);
+});
+
+it("on a photo, fields where a second reader differs are flagged", async () => {
+  const { llm, calls } = scripted([invoiceReply]);
+  const { output } = (await readDocument("invoice_read", jpeg, llm, {
+    secondReader: {
+      readInvoice: async () => ({
+        total: "116.00",
+        invoiceNumber: "inv 0042",
+        lines: [{ net: "100.00" }],
+      }),
+      readStatementPage: async () => ({}),
+    },
+  })) as { output: contract.InvoiceReading };
+  expect(calls).toHaveLength(1);
+  expect(output.textLayer).toBe(false);
+  expect(output.warnings).toEqual([{ field: "total", code: "readers_disagree" }]);
+});
+
+it("without a second reader the model reads amounts and dates of a photo again", async () => {
+  const { llm, calls } = scripted([
+    invoiceReply,
+    {
+      invoiceDate: "12/12/25",
+      dueDate: null,
+      subtotal: "100.00",
+      taxAmount: "15.00",
+      total: "£115.00",
+      lines: [{ net: "10.00", gst: "15.00" }],
+    },
+  ]);
+  const { output } = (await readDocument("invoice_read", jpeg, llm)) as {
+    output: contract.InvoiceReading;
+  };
+  expect(calls).toHaveLength(2);
+  expect(calls[1].images).toEqual([jpeg.bytes]);
+  expect(calls[1].system).toContain("Read only these values");
+  expect(output.warnings).toEqual([
+    { field: "lines[0].net", code: "readers_disagree" },
+  ]);
+});
+
+it("a statement photo flags the row where the two readings differ", async () => {
+  const { llm, calls } = scripted([
+    statementReply(),
+    {
+      openingBalance: "300.00",
+      closingBalance: "230.00",
+      lines: [
+        { date: "1 Mar 2026", amount: "-20.00", balance: "280.00" },
+        { date: "02/03/2026", amount: "-5.00", balance: "230.00" },
+      ],
+    },
+  ]);
+  const { output } = (await readDocument("statement_read", jpeg, llm)) as {
+    output: contract.StatementReadingOutput;
+  };
+  expect(calls).toHaveLength(2);
+  expect(output.warnings).toEqual([
+    { page: 1, line: 1, code: "readers_disagree" },
+  ]);
+});
+
+it("an empty specialist adapter leaves the photo unconfirmed instead of failing", async () => {
+  const { llm } = scripted([invoiceReply]);
+  const { output } = (await readDocument("invoice_read", jpeg, llm, {
+    secondReader: specialistSecondReader(),
+  })) as { output: contract.InvoiceReading };
+  expect(output.warnings).toEqual([
+    { field: "document", code: "readers_disagree" },
+  ]);
+});
+
+it("caps warnings at the contract limits in a fixed order", () => {
+  const invoice = Array.from({ length: 30 }, (_, i) => [
+    { field: "lines[" + (29 - i) + "].net", code: "not_in_document" as const },
+    { field: "lines[" + (29 - i) + "].gst", code: "readers_disagree" as const },
+  ]).flat();
+  invoice.push({ field: "total", code: "not_in_document" });
+  const first = capInvoiceWarnings(invoice);
+  expect(first).toHaveLength(50);
+  expect(first[0]).toEqual({ field: "total", code: "not_in_document" });
+  expect(first[1]).toEqual({ field: "lines[0].net", code: "not_in_document" });
+  expect(capInvoiceWarnings([...invoice].reverse())).toEqual(first);
+  expect(
+    contract.invoiceReadingSchema.shape.warnings.safeParse(first).success,
+  ).toBe(true);
+  const statement = Array.from({ length: 260 }, (_, i) => ({
+    page: (i % 3) + 1,
+    line: i % 7 ? i : null,
+    code: "not_in_document" as const,
+  }));
+  const capped = capStatementWarnings(statement);
+  expect(capped).toHaveLength(200);
+  expect(capStatementWarnings([...statement].reverse())).toEqual(capped);
+  expect(capped[0]).toEqual({ page: 1, line: null, code: "not_in_document" });
+});

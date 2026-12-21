@@ -1,20 +1,29 @@
 import type { StatementReadingOutput } from "../contract.ts";
 import { UnreadableDocumentError } from "../types.ts";
+import {
+  amountInEvidence,
+  dateInEvidence,
+  pageEvidence,
+  parseAmount,
+} from "./evidence.ts";
 
-const pounds = /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/;
-function pence(text: string) {
-  if (!pounds.test(text)) throw new UnreadableDocumentError();
-  return BigInt(text.replace(/[,.]/g, ""));
+export type StatementPart = Omit<StatementReadingOutput, "warnings">;
+/** `line` is the index in the page's lines; null means the page itself. */
+export interface PageIssue {
+  line: number | null;
+  code: "not_in_document" | "balance_mismatch";
+}
+export interface PageCheck {
+  issues: PageIssue[];
+  /** True when the rows were taken from the PDF text instead of the model. */
+  fromText: boolean;
 }
 
+const pounds = /^[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)\.\d{2}$/;
+
 // Prefer the literal PDF columns only for layouts we can identify unambiguously.
-// For other layouts never turn punctuation or a bare sign into a monetary value.
-export function verifyStatementPage(
-  part: Omit<StatementReadingOutput, "warnings">,
-  text: string | null,
-) {
+function takeKnownLayout(part: StatementPart, rows: string[]) {
   const page = part.pages[0];
-  const rows = text?.split("\n") ?? [];
   const header = rows.findIndex((r) =>
     /^date\s+description\s+amount\s+balance$/i.test(r),
   );
@@ -25,57 +34,122 @@ export function verifyStatementPage(
   const end = rows.findIndex((r) =>
     /^closing balance\s+(?:GBP\s+)?[+\d-]/i.test(r),
   );
-  if (header >= 0 && start && end > header) {
-    const lines = rows
-      .slice(header + 1, end)
-      .map((r) => r.trim().split(/\s{2,}/));
-    if (
-      lines.length &&
-      lines.every(
-        (c) => c.length === 4 && /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(c[0]),
-      )
-    ) {
-      let balance = pence(start);
-      const closing = rows[end].trim().split(/\s+/).at(-1)!;
-      page.lines = lines.map(([date, description, amount, printed]) => {
-        balance += pence(amount);
-        if (balance !== pence(printed)) throw new UnreadableDocumentError();
-        return { date, description, amount, balance: printed };
-      });
-      if (balance !== pence(closing)) throw new UnreadableDocumentError();
-      part.openingBalance = page.openingBalance = start;
-      part.closingBalance = page.closingBalance = closing;
-    }
-  }
-  const money = [
+  if (header < 0 || !start || end <= header || !pounds.test(start)) return false;
+  const closing = rows[end].trim().split(/\s+/).at(-1)!;
+  const lines = rows.slice(header + 1, end).map((r) => r.trim().split(/\s{2,}/));
+  if (
+    !pounds.test(closing) ||
+    !lines.length ||
+    !lines.every(
+      (c) =>
+        c.length === 4 &&
+        /^\d{1,2}\/\d{1,2}\/\d{4}$/.test(c[0]) &&
+        pounds.test(c[2]) &&
+        pounds.test(c[3]),
+    )
+  )
+    return false;
+  page.lines = lines.map(([date, description, amount, balance]) => ({
+    date,
+    description,
+    amount,
+    balance,
+  }));
+  part.openingBalance = page.openingBalance = start;
+  part.closingBalance = page.closingBalance = closing;
+  return true;
+}
+
+function amountOrNull(value: string) {
+  return value.trim() ? parseAmount(value) : null;
+}
+
+/**
+ * Running balance in integer pence. Returns where it stops tying: the line
+ * whose printed balance differs, or null for the page's closing balance.
+ * After a break the printed balance is taken as the new start, so each break
+ * is reported once. Newest-first pages that tie in that order are accepted.
+ */
+export function balanceBreaks(
+  page: StatementPart["pages"][number],
+  lineBalances = true,
+): (number | null)[] {
+  const amounts = page.lines.map((l) => amountOrNull(l.amount));
+  const balances = page.lines.map((l) =>
+    lineBalances ? amountOrNull(l.balance) : null,
+  );
+  const opening = amountOrNull(page.openingBalance);
+  const closing = amountOrNull(page.closingBalance);
+  const breaks: (number | null)[] = [];
+  let running = opening;
+  amounts.forEach((amount, i) => {
+    const printed = balances[i];
+    const expected = running !== null && amount !== null ? running + amount : null;
+    if (expected !== null && printed !== null && expected !== printed)
+      breaks.push(i);
+    running = printed ?? expected;
+  });
+  if (closing !== null && running !== null && running !== closing)
+    breaks.push(null);
+  if (!breaks.length || balances.some((b) => b === null) || amounts.length < 2)
+    return breaks;
+  const n = amounts.length;
+  const reversed =
+    amounts.every(
+      (amount, i) => i === n - 1 || balances[i + 1]! + amount! === balances[i],
+    ) &&
+    (opening === null || balances[n - 1]! - amounts[n - 1]! === opening) &&
+    (closing === null || balances[0] === closing);
+  return reversed ? [] : breaks;
+}
+
+/**
+ * Checks one page read by the model. Rows of a recognised text layout replace
+ * the model's rows. Values that are not amounts, or that are missing from the
+ * page text, give `not_in_document`; a running balance that stops tying gives
+ * `balance_mismatch`. Nothing here rejects the document.
+ */
+export function checkStatementPage(
+  part: StatementPart,
+  text: string | null,
+  options: { lineBalances?: boolean } = {},
+): PageCheck {
+  const page = part.pages[0];
+  const fromText = text !== null && takeKnownLayout(part, text.split("\n"));
+  const evidence = text !== null && !fromText ? pageEvidence(text) : null;
+  const issues: PageIssue[] = [];
+  const flag = (line: number | null, code: PageIssue["code"]) => {
+    if (!issues.some((i) => i.line === line && i.code === code))
+      issues.push({ line, code });
+  };
+  const money = (value: string, required = false) =>
+    value.trim()
+      ? parseAmount(value) !== null &&
+        (!evidence || amountInEvidence(evidence, value))
+      : !required;
+  for (const value of [
     part.openingBalance,
     part.closingBalance,
     page.openingBalance,
     page.closingBalance,
-    ...page.lines.flatMap((l) => [l.amount, l.balance]),
-  ];
-  if (
-    money.some(
-      (v) =>
-        v !== "" &&
-        !/^(?:[+\-−]?\s*[£$€]?\s*|\()[0-9]+(?:[., '\u00a0][0-9]+)*(?:\)|\s*(?:CR|DR))?$/i.test(
-          v.trim(),
-        ),
-    ) ||
-    page.lines.some((l) => !l.amount.trim())
-  )
+  ])
+    if (!money(value)) flag(null, "not_in_document");
+  page.lines.forEach((line, i) => {
+    if (
+      !money(line.amount, true) ||
+      !money(line.balance) ||
+      (evidence && line.date.trim() && !dateInEvidence(evidence, line.date))
+    )
+      flag(i, "not_in_document");
+  });
+  // Rows taken from the text always carry their balances, so those always count.
+  for (const line of balanceBreaks(page, fromText || (options.lineBalances ?? true)))
+    flag(line, "balance_mismatch");
+  return { issues, fromText };
+}
+
+/** The strict form: any finding, without per-line balances, rejects the page. */
+export function verifyStatementPage(part: StatementPart, text: string | null) {
+  if (checkStatementPage(part, text, { lineBalances: false }).issues.length)
     throw new UnreadableDocumentError();
-  if (
-    pounds.test(page.openingBalance) &&
-    pounds.test(page.closingBalance) &&
-    page.lines.length &&
-    page.lines.every((l) => pounds.test(l.amount))
-  ) {
-    const total = page.lines.reduce(
-      (sum, line) => sum + pence(line.amount),
-      pence(page.openingBalance),
-    );
-    if (total !== pence(page.closingBalance))
-      throw new UnreadableDocumentError();
-  }
 }
