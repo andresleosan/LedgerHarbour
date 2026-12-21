@@ -430,7 +430,7 @@ const JS = String.raw`
       list.loaded = true;
       list.failed = false;
       drawList();
-    }, function () {
+    }, function (error) {
       if (seq !== list.seq) return;
       // What was read stays on screen; the notice above already says the reader is gone.
       if (restart || !list.loaded) { say($("list-problem"), error && error.code === "history_key" ? problem(error.code) : "No se pudo cargar el historial."); list.failed = true; list.loaded = false; list.rows = []; list.next = null; }

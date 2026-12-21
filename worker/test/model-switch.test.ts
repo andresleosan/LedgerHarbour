@@ -9,7 +9,12 @@ import type { LlmRequest, LogFields } from "../src/types.ts";
 
 let dir: string;
 beforeEach(async () => void (dir = await mkdtemp(join(tmpdir(), "lh-switch-"))));
-afterEach(() => rm(dir, { recursive: true, force: true }));
+const opened: ReturnType<typeof createModelSwitch>[] = [];
+afterEach(async () => {
+  // stop() waits for the file being written; one test leaves an engine that will not stop.
+  await Promise.allSettled(opened.splice(0).map((s) => s.stop()));
+  await rm(dir, { recursive: true, force: true });
+});
 
 const settings = (name: string, images: boolean): ModelSettings => ({
   runtime: {
@@ -72,8 +77,8 @@ function setup() {
       },
     };
   };
-  const open = () =>
-    createModelSwitch({
+  const open = () => {
+    const made = createModelSwitch({
       config: { ...settings("qwen", true), kinds: ["line_proposal", "invoice_read", "statement_read"], dataDir: dir },
       makeRuntime,
       makeLlm: (role, runtime) => ({
@@ -87,6 +92,9 @@ function setup() {
       now: () => clock,
       scan: async () => world.models,
     });
+    opened.push(made);
+    return made;
+  };
   return { open, alive, trace, served, events, failures, holds, stuck, world, tick: (ms: number) => void (clock += ms) };
 }
 const testOf = async (s: ReturnType<ReturnType<typeof setup>["open"]>, id: string) => (await s.view()).models.find((m) => m.id === id)!.test;

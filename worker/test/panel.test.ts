@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { Script } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { PAGE_HTML, PAGE_SCRIPT } from "../src/panel/page.ts";
+import { HistoryKeyError } from "../src/panel/history.ts";
 import { PANEL_FILE, startPanel, type Panel } from "../src/panel/server.ts";
 import type { HistoryDetail, HistoryEntry, PanelBackend } from "../src/panel/types.ts";
 
@@ -267,21 +268,30 @@ const browser = [
   process.env["ProgramFiles"] + "\\Google\\Chrome\\Application\\chrome.exe",
   process.env["ProgramFiles(x86)"] + "\\Microsoft\\Edge\\Application\\msedge.exe",
 ].find((path) => existsSync(path));
-it.skipIf(!browser)("shows document text with HTML and scripts as plain text in a browser", { timeout: 60_000 }, async () => {
+/** The page as a real browser leaves it, with a profile of its own. */
+async function rendered(route: string) {
   const profile = await mkdtemp(join(tmpdir(), "lh-panel-browser-"));
   try {
     const { stdout } = await promisify(execFile)(
       browser!,
-      ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--user-data-dir=" + profile, "--virtual-time-budget=4000", "--dump-dom", panel.url + "#/historial/r1"],
+      ["--headless=new", "--disable-gpu", "--no-first-run", "--disable-extensions", "--user-data-dir=" + profile, "--virtual-time-budget=4000", "--dump-dom", panel.url + route],
       { timeout: 45_000, maxBuffer: 10_000_000, windowsHide: true },
     );
-    expect(backend.history.get).toHaveBeenCalledWith("r1");
-    expect(stdout).toContain("&lt;img src=x onerror=");
-    expect(stdout).toContain("No aparece así en el documento");
-    expect(stdout).not.toMatch(/<img|<title>HACKED/);
+    return stdout;
   } finally {
     await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
+}
+it.skipIf(!browser)("shows document text with HTML and scripts as plain text in a browser", { timeout: 60_000 }, async () => {
+  const html = await rendered("#/historial/r1");
+  expect(backend.history.get).toHaveBeenCalledWith("r1");
+  expect(html).toContain("&lt;img src=x onerror=");
+  expect(html).toContain("No aparece así en el documento");
+  expect(html).not.toMatch(/<img|<title>HACKED/);
+});
+it.skipIf(!browser)("says that the history's key cannot be opened", { timeout: 60_000 }, async () => {
+  vi.mocked(backend.history.list).mockRejectedValue(new HistoryKeyError("unusable"));
+  expect(await rendered("#/historial")).toMatch(/<div id="list-error"(?![^>]*hidden)[^>]*><div id="list-problem">No se puede abrir la clave del historial/);
 });
 
 it.skipIf(process.platform !== "win32")("the tray script parses in Windows PowerShell and keeps its encoding", { timeout: 30_000 }, async () => {
