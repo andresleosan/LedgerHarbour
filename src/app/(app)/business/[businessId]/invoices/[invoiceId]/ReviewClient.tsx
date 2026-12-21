@@ -1,17 +1,21 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { formatPence } from "@/modules/accounting/money";
 import { formatDate, formatMoney } from "@/ui/format";
 import { Badge, Button, ErrorState, LoadingState, Notice, PageHeader, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
+import { useIsWide } from "../../_money/useIsWide";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import moneyStyles from "../../_money/money.module.css";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
+import { CaptureFlow, type FlowView } from "./CaptureFlow";
+import { isPaperParam, type InvoicePaper } from "./capture-shared";
 import { CodingBlock } from "./CodingBlock";
 import { DocumentPreview } from "./DocumentPreview";
 import { PaymentStep } from "./PaymentStep";
@@ -67,6 +71,20 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const [reasons, setReasons] = useState<ApprovalReason[]>([]);
   const [reasonsVersion, setReasonsVersion] = useState(0);
 
+  // LH-082: on a phone the review is the guided one (cards, step by step, check and approve); "?view=form" keeps this
+  // full form, which a desktop shows by default. "?mode=manual" asks one question per screen on any width.
+  const wide = useIsWide();
+  const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const viewParam = searchParams?.get("view") ?? null;
+  const modeParam = searchParams?.get("mode") ?? null;
+  const paperParam = searchParams?.get("paper") ?? null;
+  const [storedPaper, setStoredPaper] = useState<InvoicePaper | null>(null);
+  const [flowApproved, setFlowApproved] = useState(false);
+  useEffect(() => {
+    try { const stored = window.localStorage.getItem(`lh-paper:${invoiceId}`); if (isPaperParam(stored)) setStoredPaper(stored); } catch { /* private mode */ }
+  }, [invoiceId]);
   const formRef = useRef<HTMLFormElement>(null);
   const errorRef = useRef<HTMLDivElement>(null);
   const focusAfterRender = useRef<string | null>(null);
@@ -135,6 +153,20 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const approved = payload?.invoice.reviewState === "approved";
   const voided = Boolean(payload?.invoice.voidedAt);
   const locked = approved || voided || readOnly;
+  const flowWanted = modeParam === "manual" || viewParam === "check" || viewParam === "cards" || (!wide && viewParam !== "form");
+  const flowActive = Boolean(payload) && !readOnly && !voided && (!approved || flowApproved) && flowWanted;
+  // Leaving the guided review for the full form reads the invoice again, so the form shows what the flow saved.
+  const wasFlow = useRef(false);
+  const flowSaved = useRef(false);
+  useEffect(() => {
+    if (wasFlow.current && !flowActive && flowSaved.current) { flowSaved.current = false; setReloadKey((key) => key + 1); }
+    wasFlow.current = flowActive;
+  }, [flowActive]);
+  const urlWith = (changes: Record<string, string | null>) => {
+    const next = new URLSearchParams(searchParams?.toString() ?? "");
+    for (const [key, value] of Object.entries(changes)) { if (value === null) next.delete(key); else next.set(key, value); }
+    return `${pathname}?${next.toString()}`;
+  };
 
   // Leaving the page with changes that were never saved asks first.
   useEffect(() => {
@@ -340,11 +372,30 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const stateBadge = voided ? <Badge tone="neutral">{copy.badgeVoided}</Badge> : approved ? <Badge tone="positive">{copy.badgeApproved}</Badge> : <Badge tone="warning">{copy.badgeNeedsReview}</Badge>;
   const anyBusy = busy !== null;
 
+  if (flowActive && payload) {
+    return (
+      <CaptureFlow
+        key={invoiceId}
+        businessId={businessId} invoiceId={invoiceId} payload={payload} headings={headings} accounts={accounts} hasOpenYear={hasOpenYear} locale={locale} hrefFor={hrefFor}
+        initialPaper={isPaperParam(paperParam) ? paperParam : storedPaper ?? "invoice"}
+        initialView={(modeParam === "manual" ? "manual" : viewParam === "check" ? "check" : "cards") satisfies FlowView}
+        onInvoice={(next) => { flowSaved.current = true; setPayload((previous) => previous && { ...previous, invoice: next }); }}
+        onApproved={(next) => { setFlowApproved(true); setPayload((previous) => previous && { ...previous, invoice: next }); }}
+        onOpenForm={() => { setFlowApproved(false); router.replace(urlWith({ view: "form", mode: null })); }}
+      />
+    );
+  }
+
+  const guidedLink = !readOnly && !locked && payload ? (
+    <Button variant="quiet" onClick={() => router.replace(urlWith(wide ? { view: null, mode: "manual" } : { view: null, mode: null }))}>{wide ? messages[locale].capture.review.fillStart : messages[locale].capture.review.guided}</Button>
+  ) : null;
+
   return (
     <div className={moneyStyles.page}>
       <PageHeader title={title} description={invoice ? invoiceDescription(invoice, locale) || undefined : undefined} back={{ href: hrefFor(`/business/${businessId}/invoices`), label: copy.backToList }} />
       {invoice ? <div className={moneyStyles.badges} data-testid="review-state">{stateBadge}</div> : null}
       {readOnly ? <Notice tone="info">{copy.readOnly}</Notice> : null}
+      {guidedLink ? <div>{guidedLink}</div> : null}
       {loadErrorCode ? (
         <ErrorState
           title={copy.loadErrorTitle}

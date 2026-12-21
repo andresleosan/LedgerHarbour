@@ -14,6 +14,8 @@ export type ReviewPayload = {
   kind: Kind;
   document: { originalFileName: string; originalMimeType: string };
   documentDownloadUrl: string;
+  /** LH-082: the reader's open warnings, by field (`document`, `lines` or `lines[i].net` are about the whole paper). */
+  warnings?: { field: string; code: string }[];
   error?: { code?: string };
 };
 export type MoneyAccount = { id: string; name: string; kind: "bank" | "cash"; isActive: boolean };

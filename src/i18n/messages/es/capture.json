@@ -1,0 +1,451 @@
+{
+  "common": {
+    "back": "Atrás",
+    "continue": "Continuar",
+    "saving": "Guardando…",
+    "later": "Seguir luego",
+    "step": "Paso {n} de {total}",
+    "whereToFind": "¿Dónde lo encuentro?",
+    "notOnPaper": "No aparece",
+    "notGiven": "No indicado",
+    "change": "Cambiar",
+    "changeLabel": "Cambiar {field}",
+    "fillIn": "Rellenar",
+    "fillInLabel": "Rellenar {field}",
+    "looksRight": "Está bien",
+    "looksRightLabel": "{field} está bien",
+    "save": "Guardar",
+    "cancel": "Cancelar",
+    "saved": "Guardado"
+  },
+  "papers": {
+    "invoice": "Factura",
+    "receipt": "Ticket o recibo",
+    "bank_statement": "Extracto del banco (PDF)",
+    "other": "Otro papel…",
+    "invoiceHint": "De un proveedor, con número y fecha",
+    "receiptHint": "De una caja o de un datáfono",
+    "bank_statementHint": "El PDF que te da tu banco",
+    "otherHint": "Préstamos, licencias, nóminas y más: los guardamos a salvo",
+    "a": {
+      "invoice": "una factura",
+      "receipt": "un ticket de caja",
+      "bank_statement": "un extracto del banco"
+    }
+  },
+  "zones": {
+    "top-left": "la esquina de arriba a la izquierda",
+    "top-right": "la esquina de arriba a la derecha",
+    "header-centre": "la primera línea, en el centro",
+    "table": "la tabla de líneas",
+    "bottom-right": "los totales, abajo a la derecha",
+    "footer": "el final del papel",
+    "right-margin": "la columna de la derecha",
+    "whole-page": "toda la hoja"
+  },
+  "sketch": "Dibujo de {paper} con {zone} marcada",
+  "upload": {
+    "question": "¿Qué vas a subir?",
+    "lead": "Lo leemos por ti. Después solo tienes que revisarlo",
+    "tipsTitle": "Para una foto que se pueda leer",
+    "tipFlat": "Sobre una mesa, sin sombras",
+    "tipEdges": "Que se vean los cuatro bordes",
+    "tipOne": "Una foto por papel",
+    "otherQuestion": "¿Qué papel es?",
+    "statementTitle": "Los extractos se leen en la página del banco",
+    "statementBody": "Elige allí el PDF: lo leemos, compruebas los saldos y las líneas pasan a tu lista para ordenarlas.",
+    "statementAction": "Importar un extracto",
+    "takeAnother": "Hacer otra foto",
+    "fillByHand": "Rellenar a mano",
+    "readerOffNote": "El lector de tu ordenador está apagado. Leemos con el lector básico: puede que tengas que revisar más datos."
+  },
+  "reader": {
+    "off": "El lector está apagado. Se leerá cuando vuelva; puedes rellenarlo tú ahora",
+    "offBasic": "Leyendo con el lector básico…",
+    "queued": "En cola. Hay {n} delante",
+    "queuedNone": "En cola. Es el siguiente",
+    "reading": "Leyendo…",
+    "readingPages": "Leyendo… página {page} de {pages}",
+    "canLeave": "Puedes salir: seguirá leyendo",
+    "ready": "Listo para revisar: comprueba {n} datos",
+    "readyNone": "Listo para revisar: se leyó todo",
+    "failed": "No pudimos leer este papel. Los datos que sí se leyeron ya están puestos",
+    "failures": {
+      "refused": "El lector no quiso leer este papel. Rellénalo a mano",
+      "cut_off": "La lectura se cortó a la mitad. Lo que se leyó ya está puesto",
+      "invalid_answer": "La lectura llegó desordenada. Rellénalo a mano",
+      "model_unavailable": "El lector no está listo en tu ordenador. Rellénalo a mano o prueba más tarde",
+      "unreadable": "No se distingue el texto. Haz otra foto o rellénalo a mano",
+      "internal": "Algo falló al leer. Rellénalo a mano o prueba más tarde"
+    },
+    "review": "Revisar",
+    "progressLabel": "Cuánto lleva leído"
+  },
+  "review": {
+    "counter": "Te faltan {n} de {total}",
+    "allChecked": "Todos los datos comprobados",
+    "filterLabel": "Mostrar",
+    "filterPending": "Por revisar",
+    "filterAll": "Todos",
+    "tapHint": "Confirma cada dato o cámbialo. «¿Dónde lo encuentro?» te enseña dónde está en el papel",
+    "status": {
+      "check": "Revísalo",
+      "ok": "Bien",
+      "empty": "Vacío",
+      "unread": "No se pudo leer"
+    },
+    "confirmAll": "Confirmar los {n} que están bien",
+    "next": "Ir al siguiente",
+    "paperQuestion": "¿Qué papel es?",
+    "documentTitle": "El papel",
+    "showPaper": "Ver el papel",
+    "fullForm": "Ver todo en un formulario",
+    "guided": "Volver a la revisión guiada",
+    "saveError": "No se pudo guardar {field}. Tu respuesta sigue aquí: prueba otra vez",
+    "nothingLeft": "No queda nada por revisar aquí",
+    "allFilter": "Ver todos los datos",
+    "fillStart": "Rellenarlo paso a paso",
+    "fillStartHint": "Faltan algunos datos: te los pedimos de uno en uno",
+    "titleReceipt": "Ticket de {supplier}",
+    "titleReceiptUnknown": "Ticket por revisar"
+  },
+  "warnings": {
+    "not_in_document": "No encontramos este dato en el papel",
+    "sum_mismatch": "No cuadra con los otros importes",
+    "sum_mismatch_total": "El total no coincide con subtotal + GST",
+    "readers_disagree": "Las dos lecturas dieron respuestas distintas",
+    "too_many_lines": "El papel tiene más líneas de las que podemos leer",
+    "document": "El lector dejó una nota sobre este papel: revisa todos los datos",
+    "lines": "Las líneas del papel no suman el total"
+  },
+  "fields": {
+    "invoice": {
+      "kind": {
+        "label": "Tipo",
+        "question": "¿Qué tipo de papel es?",
+        "hint": "Casi todos son facturas",
+        "where": "Un abono dice «Nota de crédito» o «Abono» arriba, y los importes suelen ir con signo menos"
+      },
+      "supplier": {
+        "label": "Proveedor",
+        "question": "¿De quién es la factura?",
+        "hint": "El negocio que te vendió",
+        "where": "El nombre grande arriba, casi siempre con el logotipo. No es tu nombre: el tuyo va en «Facturar a»"
+      },
+      "invoiceNumber": {
+        "label": "Número de factura",
+        "question": "¿Cuál es el número de la factura?",
+        "hint": "Letras y números, tal como aparecen",
+        "where": "Busca «Factura nº», «Invoice no.» o «Ref.»: suele estar arriba a la derecha, junto a la fecha"
+      },
+      "invoiceDate": {
+        "label": "Fecha de la factura",
+        "question": "¿Qué fecha tiene la factura?",
+        "hint": "El día en que se emitió",
+        "where": "Junto al número, arriba a la derecha. Si hay varias fechas, es la de emisión («Fecha», «Invoice date»), no la de entrega"
+      },
+      "dueDate": {
+        "label": "Vencimiento",
+        "question": "¿Cuándo hay que pagarla?",
+        "hint": "Solo si la factura lo dice",
+        "where": "Dice «Vence», «Due date» o «Pagar antes de». A veces solo pone «30 días»: entonces toca «+30 días»"
+      },
+      "currencyReference": {
+        "label": "Moneda",
+        "question": "¿En qué moneda está?",
+        "hint": "Casi todas van en libras",
+        "where": "Mira el símbolo junto al total: £, € o $"
+      },
+      "total": {
+        "label": "Total",
+        "question": "¿Cuál es el total?",
+        "hint": "Lo que pagas, con impuestos",
+        "where": "El importe más grande abajo a la derecha: «Total», «Total a pagar», «Amount due». Es lo que pagas, con impuestos"
+      },
+      "taxAmount": {
+        "label": "GST cobrado",
+        "question": "¿Cuánto GST cobra?",
+        "hint": "Solo la línea del GST",
+        "where": "La línea «GST» o «Tax» justo encima del total. Si no aparece, toca «No lleva GST»"
+      },
+      "subtotal": {
+        "label": "Subtotal",
+        "question": "¿Cuál es el subtotal?",
+        "hint": "El precio sin impuestos",
+        "where": "La línea encima del GST: «Subtotal» o «Net». Es el precio sin impuestos"
+      },
+      "notes": {
+        "label": "Notas",
+        "question": "¿Algo que apuntar?",
+        "hint": "Solo para ti",
+        "where": "Lo que quieras recordar de este papel"
+      },
+      "category": {
+        "label": "Categoría",
+        "question": "¿Qué compraste?",
+        "hint": "Elige para qué era",
+        "where": "No está en la factura: piensa en qué es lo que compraste. Las líneas de la tabla te dan la pista"
+      },
+      "gstTreatment": {
+        "label": "GST",
+        "question": "¿Llevaba GST?",
+        "hint": "Elige lo que dice el papel",
+        "where": "Si la factura trae un «GST no.» del proveedor y una línea de GST, es tarifa estándar"
+      },
+      "payment": {
+        "label": "Pago",
+        "question": "¿Cómo se pagó?",
+        "hint": "Así tus cuentas saben de dónde salió el dinero",
+        "where": "Mira si pone «Pagado», «Paid» o el final de una tarjeta («**** 1234»). Si no, compruébalo en tu extracto"
+      }
+    },
+    "receipt": {
+      "supplier": {
+        "label": "Comercio",
+        "question": "¿De qué comercio es?",
+        "hint": "El nombre de la tienda o del negocio",
+        "where": "El nombre en la primera línea, muchas veces en mayúsculas. Si solo hay una dirección, usa el nombre de la tienda"
+      },
+      "invoiceDate": {
+        "label": "Fecha",
+        "question": "¿Qué fecha tiene el ticket?",
+        "hint": "El día en que pagaste",
+        "where": "Arriba o abajo, junto a la hora (por ejemplo 14/03 10:42)"
+      },
+      "total": {
+        "label": "Total",
+        "question": "¿Cuál es el total?",
+        "hint": "Lo que pagaste",
+        "where": "La línea «TOTAL», la más destacada. No la confundas con «Entregado» o «Cambio»"
+      },
+      "taxAmount": {
+        "label": "GST",
+        "question": "¿Cuánto GST lleva?",
+        "hint": "Muchos tickets no lo muestran",
+        "where": "Abajo, a veces en una tabla pequeña «GST 5 %». En muchos tickets no aparece"
+      },
+      "invoiceNumber": {
+        "label": "Número del ticket",
+        "question": "¿Cuál es el número del ticket?",
+        "hint": "Si no tiene, toca «Sin número»",
+        "where": "Busca «Ticket», «Receipt no.», «Trans.» u «Op.»: suele estar al final"
+      },
+      "currencyReference": {
+        "label": "Moneda",
+        "question": "¿En qué moneda está?",
+        "hint": "Casi todos van en libras",
+        "where": "Mira el símbolo junto al total: £, € o $"
+      },
+      "dueDate": {
+        "label": "Vencimiento",
+        "question": "¿Cuándo hay que pagarlo?",
+        "hint": "Los tickets suelen estar ya pagados",
+        "where": "Los tickets casi nunca lo traen"
+      },
+      "subtotal": {
+        "label": "Subtotal",
+        "question": "¿Cuál es el subtotal?",
+        "hint": "El precio sin impuestos",
+        "where": "La línea encima del GST, si la hay"
+      },
+      "notes": {
+        "label": "Notas",
+        "question": "¿Algo que apuntar?",
+        "hint": "Solo para ti",
+        "where": "Lo que quieras recordar de este papel"
+      },
+      "category": {
+        "label": "Categoría",
+        "question": "¿Qué compraste?",
+        "hint": "Elige para qué era",
+        "where": "No está en el ticket: piensa en qué es lo que compraste. Las líneas te dan la pista"
+      },
+      "gstTreatment": {
+        "label": "GST",
+        "question": "¿Llevaba GST?",
+        "hint": "Elige lo que dice el ticket",
+        "where": "Si el ticket trae un número de GST y una línea de GST, es tarifa estándar"
+      },
+      "payment": {
+        "label": "Pago",
+        "question": "¿Cómo pagaste?",
+        "hint": "Así tus cuentas saben de dónde salió el dinero",
+        "where": "Un ticket de tarjeta pone «VISA», «Contactless» o «**** 1234» al final"
+      }
+    },
+    "bank_statement": {
+      "bankName": {
+        "label": "Banco",
+        "question": "¿De qué banco es?",
+        "hint": "Como en el logotipo",
+        "where": "El logotipo arriba a la izquierda de la primera página"
+      },
+      "accountNumber": {
+        "label": "Número de cuenta",
+        "question": "¿Cuál es el número de cuenta?",
+        "hint": "Solo mostramos las últimas cifras",
+        "where": "Arriba, «Account number» o «Cuenta nº», 8 cifras; también verás el «sort code» de 6 cifras"
+      },
+      "periodStart": {
+        "label": "Desde",
+        "question": "¿Cuándo empieza el extracto?",
+        "hint": "El primer día que cubre",
+        "where": "Arriba en la primera página: «Statement period» o «Del … al …»"
+      },
+      "periodEnd": {
+        "label": "Hasta",
+        "question": "¿Cuándo termina el extracto?",
+        "hint": "El último día que cubre",
+        "where": "Arriba en la primera página: «Statement period» o «Del … al …»"
+      },
+      "openingBalance": {
+        "label": "Saldo inicial",
+        "question": "¿Cuál era el saldo inicial?",
+        "hint": "Lo que había en la cuenta el primer día",
+        "where": "La primera línea de la tabla: «Balance brought forward» o «Saldo anterior»"
+      },
+      "closingBalance": {
+        "label": "Saldo final",
+        "question": "¿Cuál era el saldo final?",
+        "hint": "Lo que había en la cuenta el último día",
+        "where": "La última línea de la tabla de la última página: «Balance carried forward» o «Saldo final»"
+      },
+      "targetAccount": {
+        "label": "Cuenta",
+        "question": "¿A qué cuenta va?",
+        "hint": "La cuenta en tus libros",
+        "where": "Compara el número de cuenta de arriba con tus cuentas"
+      },
+      "pages": {
+        "label": "Movimientos",
+        "question": "¿Coinciden las líneas con el papel?",
+        "hint": "Toca una línea para corregirla",
+        "where": "Compara con la fila de la misma página; el importe sale en la columna «Paid out»/«Pagos» o «Paid in»/«Ingresos»"
+      }
+    }
+  },
+  "bought": {
+    "title": "¿Qué compraste?",
+    "linesSay": "El papel dice: {lines}",
+    "suggested": "Sugerida",
+    "recent": "Usadas hace poco",
+    "seeAll": "Ver todas las categorías",
+    "sheetTitle": "Elige una categoría",
+    "search": "Buscar categorías",
+    "noMatch": "Ninguna categoría coincide con «{q}»",
+    "chosen": "Elegida: {name}",
+    "none": "Todavía sin categoría",
+    "gstQuestion": "¿Llevaba GST?",
+    "otherCases": "Otros casos",
+    "split": "Repartir entre varias categorías",
+    "splitHint": "El reparto se hace en el formulario completo"
+  },
+  "paid": {
+    "title": "¿Cómo se pagó?",
+    "receiptCard": "Con la tarjeta del negocio",
+    "receiptCash": "En efectivo del negocio",
+    "receiptOwn": "Con mi dinero",
+    "accountQuestion": "¿Desde qué cuenta?",
+    "cashQuestion": "¿De qué caja?",
+    "dateLabel": "Fecha de pago",
+    "amountLabel": "Importe cobrado",
+    "proposed": "Pagado el {date}, {amount}",
+    "proposedHint": "Lo hemos puesto a partir del papel. Cámbialo solo si no coincide",
+    "changeProposal": "Cambiar la fecha o el importe",
+    "noAccounts": "Añade antes una cuenta para pagar desde ella",
+    "addAccount": "Añadir una cuenta",
+    "noCash": "Todavía no hay caja: añádela como cuenta de tipo efectivo"
+  },
+  "dates": {
+    "today": "Hoy",
+    "yesterday": "Ayer",
+    "sameAsInvoice": "Igual que la factura",
+    "plus30": "+30 días",
+    "shortcuts": "Fechas rápidas",
+    "orChoose": "O elige una fecha"
+  },
+  "amounts": {
+    "noTax": "No lleva GST",
+    "proposal": "{total} − {tax} = {result}",
+    "useProposal": "Usar {amount}"
+  },
+  "currency": {
+    "GBP": "£ GBP",
+    "EUR": "€ EUR",
+    "USD": "$ USD",
+    "other": "Otra…",
+    "otherLabel": "Código de tres letras",
+    "otherHint": "Por ejemplo CHF o JPY"
+  },
+  "receiptNumber": {
+    "none": "Sin número",
+    "noneHint": "Le pondremos uno: {number}"
+  },
+  "errors": {
+    "required": "Falta este dato: {field}",
+    "choose": "Elige una opción",
+    "amount": "{field} tiene que ser un importe, como 84,00",
+    "date": "La fecha tiene que existir, como 14/03/2026",
+    "currency": "Usa tres letras, como EUR",
+    "offline": "No hay conexión. Lo guardamos en este teléfono y lo enviamos al volver",
+    "sentLater": "Ya se envió lo que estaba guardado en este teléfono",
+    "category": "Elige una categoría"
+  },
+  "check": {
+    "title": "Revisa y aprueba",
+    "lead": "Comprueba tus respuestas. Al aprobar, este papel entra en tus cuentas",
+    "groups": {
+      "paper": "El papel",
+      "bought": "Qué compraste",
+      "paid": "Cómo se pagó",
+      "more": "Más datos"
+    },
+    "approve": "Aprobar",
+    "saveOnly": "Guardar sin aprobar",
+    "savedOnly": "Guardado. Puedes aprobarlo más tarde",
+    "approvedTitle": "Aprobado",
+    "approvedBody": "Ya está en tus cuentas. No hay que hacer nada más con este papel",
+    "uploadAnother": "Subir otro",
+    "seeList": "Ver tus facturas",
+    "seeDetails": "Ver sus datos",
+    "toFix": "Antes de aprobar, arregla esto:"
+  },
+  "list": {
+    "halfDone": "A medias",
+    "fillByHand": "Rellenar a mano"
+  },
+  "viewer": {
+    "label": "El papel que subiste",
+    "zoomIn": "Acercar",
+    "zoomOut": "Alejar",
+    "zoomLevel": "{n} %",
+    "expand": "Ampliar",
+    "close": "Cerrar",
+    "page": "Página {n} de {total}",
+    "previous": "Página anterior",
+    "next": "Página siguiente",
+    "open": "Abrir el original",
+    "regionMarked": "Zona de {field} marcada en la página {page}",
+    "cannotShow": "Este archivo no se puede mostrar aquí. Ábrelo para verlo",
+    "pdfNote": "Tu teléfono abre el PDF en su propia pestaña"
+  },
+  "kit": {
+    "title": "Captura",
+    "choiceCards": "Tarjetas de opción",
+    "dateQuick": "Fecha con atajos",
+    "whereToFind": "¿Dónde lo encuentro?",
+    "paperSketch": "Dibujos de papeles",
+    "readerStatus": "Estado del lector",
+    "viewer": "Visor del documento",
+    "guidedStep": "Una pregunta por pantalla",
+    "stickyActions": "Barra de acción",
+    "categoryPicker": "Selector de categoría",
+    "checkAnswers": "Comprueba tus respuestas",
+    "fieldCard": "Tarjeta de dato",
+    "sampleChoice": "¿Cómo se pagó?",
+    "sampleDate": "Fecha de la factura",
+    "sampleQuestion": "¿Cuál es el total?",
+    "sampleHint": "Lo que pagas, con impuestos",
+    "sampleSupplier": "Papelería Ejemplo Ltd"
+  }
+}

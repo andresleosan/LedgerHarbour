@@ -1,0 +1,124 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  accountsFor, answerFromStored, blockingFields, cardStatus, cardsFor, confirmableFields, manualSteps, paperWarnings, paymentFrom, problemWith, proposedPayment, proposedSubtotal,
+  rememberRecent, resumeIndex,
+} from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/capture-shared";
+import type { MoneyAccount } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/review-shared";
+
+// Invented values only (LH-082 examples): Example Stationery Ltd, INV-00123, 84.00.
+const read = { supplier: "Example Stationery Ltd", invoiceNumber: "INV-00123", invoiceDate: "2026-03-14", dueDate: "", subtotal: "80.00", taxAmount: "4.00", total: "84.00", currencyReference: "GBP", notes: "" };
+const local = { supplier: 0.79, invoiceNumber: 0.79, invoiceDate: 0.79, dueDate: 0.79, subtotal: 0.79, taxAmount: 0.79, total: 0.79, currencyReference: 0.79, notes: 0.79 };
+const accounts: MoneyAccount[] = [
+  { id: "bank-1", name: "Main bank", kind: "bank", isActive: true },
+  { id: "cash-1", name: "Till", kind: "cash", isActive: true },
+  { id: "bank-old", name: "Old bank", kind: "bank", isActive: false },
+];
+
+describe("LH-082 card status", () => {
+  it("says Check this for every local reading (0.79 is under the 0.8 the server needs)", () => {
+    expect(cardStatus("total", "84.00", local, [])).toBe("check");
+  });
+
+  it("says OK once the owner confirmed it (confidence 1)", () => {
+    expect(cardStatus("total", "84.00", { ...local, total: 1 }, [])).toBe("ok");
+  });
+
+  it("always says Check this when the reader warned about the field, even at full confidence", () => {
+    expect(cardStatus("total", "84.00", { ...local, total: 1 }, [{ field: "total", code: "sum_mismatch" }])).toBe("check");
+  });
+
+  it("tells an empty required field (could not be read) from an empty optional one", () => {
+    expect(cardStatus("invoiceNumber", "", local, [])).toBe("unread");
+    expect(cardStatus("dueDate", "", local, [])).toBe("empty");
+  });
+
+  it("keeps warnings about the lines or the document for the paper, not for a field card", () => {
+    const warnings = [{ field: "lines[2].net", code: "sum_mismatch" }, { field: "document", code: "readers_disagree" }, { field: "supplier", code: "not_in_document" }];
+    expect(paperWarnings(warnings).map((warning) => warning.field)).toEqual(["lines[2].net", "document"]);
+  });
+});
+
+describe("LH-082 confirming", () => {
+  it("confirms in one go only the filled, unwarned fields still waiting", () => {
+    const warnings = [{ field: "total", code: "sum_mismatch" }];
+    expect(confirmableFields("invoice", { ...read, invoiceNumber: "" }, local, warnings)).toEqual(["supplier", "invoiceDate", "currencyReference", "taxAmount", "subtotal"]);
+  });
+
+  it("blocks approval while a required field is empty, warned or unconfirmed", () => {
+    expect(blockingFields(read, local, [])).toEqual(["supplier", "invoiceNumber", "invoiceDate", "total", "currencyReference"]);
+    const confirmed = { ...local, supplier: 1, invoiceNumber: 1, invoiceDate: 1, total: 1, currencyReference: 1 };
+    expect(blockingFields(read, confirmed, [])).toEqual([]);
+    expect(blockingFields(read, confirmed, [{ field: "total", code: "readers_disagree" }])).toEqual(["total"]);
+  });
+
+  it("shows a receipt's cards in the receipt's order, plus its currency while that still blocks approval", () => {
+    expect(cardsFor("receipt", read, local, []).map((card) => card.field)).toEqual(["supplier", "invoiceDate", "total", "taxAmount", "invoiceNumber", "currencyReference"]);
+    expect(cardsFor("receipt", read, { ...local, currencyReference: 0.95 }, []).map((card) => card.field)).toEqual(["supplier", "invoiceDate", "total", "taxAmount", "invoiceNumber"]);
+  });
+});
+
+describe("LH-082 step-by-step entry", () => {
+  const nothing = { supplier: "", invoiceNumber: "", invoiceDate: "", dueDate: "", subtotal: "", taxAmount: "", total: "", currencyReference: "", notes: "" };
+  const unanswered = { category: false, gstTreatment: false, payment: false };
+
+  it("asks only what is missing or warned, then the category, GST and payment", () => {
+    expect(manualSteps("receipt", nothing, [], unanswered)).toEqual(["supplier", "invoiceDate", "total", "taxAmount", "invoiceNumber", "category", "gstTreatment", "payment"]);
+    expect(manualSteps("invoice", read, [{ field: "total", code: "sum_mismatch" }], { category: true, gstTreatment: true, payment: false })).toEqual(["dueDate", "total", "payment"]);
+  });
+
+  it("resumes at the first question still unanswered after a reload", () => {
+    const steps = manualSteps("receipt", nothing, [], unanswered);
+    expect(resumeIndex(steps, nothing, unanswered)).toBe(0);
+    expect(resumeIndex(steps, { ...nothing, supplier: "Example Café", invoiceDate: "2026-03-14" }, unanswered)).toBe(2);
+    // An optional question answered "not on the paper" is not asked again.
+    expect(resumeIndex(steps, { ...nothing, supplier: "Example Café", invoiceDate: "2026-03-14", total: "8.40" }, unanswered, new Set(["taxAmount"]))).toBe(4);
+    const all = { ...nothing, supplier: "A", invoiceDate: "2026-03-14", total: "8.40", taxAmount: "0.00", invoiceNumber: "T-1" };
+    expect(resumeIndex(steps, all, { category: true, gstTreatment: true, payment: true })).toBe(steps.length);
+  });
+
+  it("checks each answer the way the server will read it", () => {
+    expect(problemWith("total", "")).toBe("required");
+    expect(problemWith("taxAmount", "")).toBeNull();
+    expect(problemWith("total", "84,00")).toBe("amount");
+    expect(problemWith("total", "84.00")).toBeNull();
+    expect(problemWith("invoiceDate", "2026-02-30")).toBe("date");
+    expect(problemWith("invoiceDate", "2026-02-28")).toBeNull();
+    expect(problemWith("currencyReference", "eu")).toBe("currency");
+    expect(problemWith("currencyReference", "EUR")).toBeNull();
+  });
+
+  it("proposes the subtotal from the total and the GST", () => {
+    expect(proposedSubtotal("84.00", "4.00")).toBe("80.00");
+    expect(proposedSubtotal("84.00", "")).toBeNull();
+    expect(proposedSubtotal("4.00", "84.00")).toBeNull();
+  });
+});
+
+describe("LH-082 payment answers", () => {
+  it("proposes the paper's date, its total in pounds and the only account of the kind", () => {
+    expect(proposedPayment(read, accountsFor("cash", "receipt", accounts))).toEqual({ accountId: "cash-1", paidOn: "2026-03-14", amount: "84.00" });
+    expect(proposedPayment({ ...read, currencyReference: "EUR" }, accountsFor("account", "invoice", accounts))).toEqual({ accountId: "", paidOn: "2026-03-14", amount: "" });
+  });
+
+  it("pays a receipt's card from a bank account and its cash from a cash box", () => {
+    expect(accountsFor("account", "receipt", accounts).map((account) => account.id)).toEqual(["bank-1"]);
+    expect(accountsFor("cash", "receipt", accounts).map((account) => account.id)).toEqual(["cash-1"]);
+    expect(accountsFor("account", "invoice", accounts).map((account) => account.id)).toEqual(["bank-1", "cash-1"]);
+  });
+
+  it("builds the payment the server is sent, or says why it cannot yet", () => {
+    expect(paymentFrom("", "", "", "")).toBe("choose");
+    expect(paymentFrom("unpaid", "", "", "")).toEqual({ status: "unpaid" });
+    expect(paymentFrom("own", "", "", "")).toEqual({ status: "paid_privately" });
+    expect(paymentFrom("cash", "cash-1", "2026-03-14", "")).toBe("invalid");
+    expect(paymentFrom("cash", "cash-1", "2026-03-14", "84")).toEqual({ status: "paid", accountId: "cash-1", paidOn: "2026-03-14", amountDebited: "84.00" });
+    expect(answerFromStored("paid", accounts[1])).toBe("cash");
+    expect(answerFromStored("paid_privately", undefined)).toBe("own");
+  });
+
+  it("keeps the categories used lately at the front, without repeats", () => {
+    expect(rememberRecent(["a", "b", "c"], "b")).toEqual(["b", "a", "c"]);
+    expect(rememberRecent(["a", "b", "c", "d", "e", "f"], "g")).toEqual(["g", "a", "b", "c", "d", "e"]);
+  });
+});

@@ -142,7 +142,9 @@ export function registerMoneyGates(viewport: GateViewport) {
     await expect(page.getByRole("listitem").filter({ hasText: "gate-empty.pdf" }).getByRole("alert")).toBeVisible({ timeout: 60_000 });
   });
   stateGate("invoice review, the payment step open", async (page) => {
-    await go(page, `/invoices/${ids.invoiceId}`);
+    // The full form (LH-082: a phone opens the guided review unless "view=form" asks for this one).
+    await page.goto(`${url(ids.A, `/invoices/${ids.invoiceId}`, "en")}&view=form`, { timeout: 90_000 });
+    await expect(page.locator("h1")).toHaveCount(1, firstCompile);
     await page.getByRole("button", { name: "Approve invoice" }).click({ timeout: 90_000 });
     await expect(page.getByRole("radio", { name: "Not paid yet" })).toBeVisible();
   });

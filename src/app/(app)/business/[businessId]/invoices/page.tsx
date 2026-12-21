@@ -6,7 +6,8 @@ import { getPersistenceContext } from "@/modules/persistence/repository-factory"
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES } from "@/modules/tenancy/business-lifecycle-service";
 import { AUTHORIZATION_ERROR_CODES, AuthorizationError } from "@/modules/permissions/authorize";
 import { formatDate, formatMoney } from "@/ui/format";
-import { Badge, ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
+import { Badge, ButtonLink, EmptyState, Notice, PageHeader, ReaderStatus } from "@/ui/primitives";
+import { workerConfigured } from "@/modules/config/production-gate";
 
 import styles from "../_money/money.module.css";
 import InvoiceFilters from "./InvoiceFilters";
@@ -32,6 +33,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   const preservedQuery = new URLSearchParams({ locale });
   if (query?.status) preservedQuery.set("status", query.status);
   const copy = messages[locale].invoices;
+  const captureCopy = messages[locale].capture;
   let invoices: InvoiceListItem[] = [];
   let listError: "business_unavailable" | null = null;
   const identity = await getCurrentIdentity();
@@ -70,6 +72,11 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
     : invoice.paymentStatus === "paid" ? { tone: "positive", text: copy.statePaid } : invoice.paymentStatus === "unpaid" ? { tone: "warning", text: copy.stateUnpaid } : invoice.paymentStatus === "paid_privately" ? { tone: "neutral", text: copy.statePaidPrivately } : null;
   const status = (invoice: InvoiceListItem): { tone: "warning" | "positive" | "negative" | "neutral"; text: string } => invoice.documentStatus === "failed" ? { tone: "negative", text: copy.failed }
     : invoice.reviewState === "approved" ? { tone: "positive", text: copy.approvedFilter } : { tone: "warning", text: copy.needsReview };
+  // LH-082: a paper the owner started checking (a detail confirmed or changed) and left for later.
+  const halfDone = (invoice: InvoiceListItem) => invoice.reviewState !== "approved" && invoice.documentStatus !== "failed" && Object.values(invoice.confidenceData ?? {}).some((score) => score >= 1);
+  // The local reader is set up but not answering: invoices are read with the basic reader meanwhile (L11).
+  let readerOff = false;
+  try { readerOff = workerConfigured() && !getPersistenceContext().workerQueue.online(); } catch { readerOff = false; }
   const rowTitle = (invoice: InvoiceListItem) => invoice.supplier ?? (invoice.invoiceNumber ? copy.rowTitleNumber.replace("{number}", invoice.invoiceNumber) : copy.rowTitleUnknown);
   const rowMeta = (invoice: InvoiceListItem) => [totalText(invoice), invoice.invoiceDate ? formatDate(invoice.invoiceDate, locale) : null, invoice.supplier ? invoice.invoiceNumber : null].filter(Boolean).join(" · ");
   const settingsQuery = `locale=${locale}`;
@@ -84,6 +91,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   return (
     <div className={styles.page}>
       <PageHeader title={copy.listTitle} description={copy.listDescription} />
+      {readerOff ? <ReaderStatus state="off" fallback="tesseract" live="none" /> : null}
       <InvoiceFilters label={copy.filterLabel} options={options} value={filter} />
       {listError ? (
         <Notice tone="error" action={<ButtonLink variant="secondary" href={`/business/${businessId}/invoices?${preservedQuery.toString()}`}>{copy.tryAgain}</ButtonLink>}>{copy.loadError}</Notice>
@@ -106,10 +114,14 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
                     <div className={styles.badges}>
                       <Badge tone={state.tone}>{state.text}</Badge>
                       {paid ? <span data-testid="invoice-payment"><Badge tone={paid.tone}>{paid.text}</Badge></span> : null}
+                      {halfDone(invoice) ? <span data-testid="invoice-half-done"><Badge tone="neutral">{captureCopy.list.halfDone}</Badge></span> : null}
                     </div>
                   </div>
                   <div className="lh-row-actions">
                     <ButtonLink variant="secondary" href={`/business/${businessId}/invoices/${invoice.id}?${preservedQuery.toString()}`}>{copy.openReview}<span className="sr-only"> {rowTitle(invoice)}</span></ButtonLink>
+                    {invoice.documentStatus === "failed" && invoice.reviewState !== "approved" ? (
+                      <ButtonLink variant="primary" href={`/business/${businessId}/invoices/${invoice.id}?locale=${locale}&mode=manual`}>{captureCopy.list.fillByHand}<span className="sr-only"> {rowTitle(invoice)}</span></ButtonLink>
+                    ) : null}
                   </div>
                 </article>
               );

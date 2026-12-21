@@ -10,6 +10,8 @@ import {
 } from "@/ui/primitives";
 import { useUiText } from "@/ui/primitives/use-ui-text";
 
+import { CaptureKit } from "./CaptureKit";
+
 interface SampleRow { id: string; supplier: string; reference: string; issued: string; due: string; net: number; gst: number; total: number; status: string }
 
 const SAMPLE_ROWS: SampleRow[] = Array.from({ length: 12 }, (_, index) => {
@@ -213,6 +215,7 @@ export default function UiKitGallery() {
           <li>{humanLabel("accountKey", "bank:00000000-0000-0000-0000-000000000000", locale)} · {humanLabel("closeCheck", "bank_reconciled", locale)} · {actorLabel("user-1", locale)}</li>
         </ul>
       </section>
+      <CaptureKit />
     </div>
   );
 }

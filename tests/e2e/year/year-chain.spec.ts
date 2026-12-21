@@ -40,7 +40,8 @@ async function addUnpaidInvoice(page: Page, businessId: string) {
   });
   await expect(page.getByRole("listitem").filter({ hasText: "year-unpaid.pdf" }).getByRole("status")).toContainText("Ready for review", firstCompile);
   await page.goto(`/business/${businessId}/invoices?status=needs_review&locale=en`);
-  await page.getByRole("link", { name: "Open review" }).click();
+  // On a phone the review opens guided (LH-082); "view=form" is the full form this helper fills in.
+  await page.goto(`${await page.getByRole("link", { name: "Open review" }).getAttribute("href")}&view=form`);
   await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
   await page.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
   await page.getByRole("button", { name: "Save correction" }).click();

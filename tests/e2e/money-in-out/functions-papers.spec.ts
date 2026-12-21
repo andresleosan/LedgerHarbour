@@ -145,7 +145,8 @@ for (const viewport of VIEWPORTS) {
       await page.goto(url(world.uploadId, "/upload"), NAV);
       // A pick made before the page is hydrated snaps back, so repeat it until the year field appears.
       await expect(async () => {
-        await page.getByLabel("What is this paper?").selectOption({ label: "A loan agreement" });
+        await page.getByRole("radio", { name: /Another paper/ }).check();
+        await page.getByRole("radio", { name: "A loan agreement" }).check();
         await expect(page.getByLabel("Which year is it for?")).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 30_000 });
       await page.getByLabel("Which year is it for?").fill("2025", { timeout: 10_000 });

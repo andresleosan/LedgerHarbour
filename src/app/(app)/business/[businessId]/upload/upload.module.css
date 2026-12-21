@@ -2,3 +2,10 @@
 .progress { width: 100%; height: var(--lh-space-2); }
 .itemBody { display: grid; gap: var(--lh-space-2); min-width: 0; }
 .limit { margin: var(--lh-space-3) 0 0; }
+.actions { margin-top: var(--lh-space-4); }
+.tips { display: grid; gap: var(--lh-space-2); }
+.tipsTitle { margin: 0; font-weight: 600; }
+.tipList { display: grid; gap: var(--lh-space-2); margin: 0; padding: 0; list-style: none; }
+.tip { display: flex; align-items: center; gap: var(--lh-space-3); }
+.tipIcon { flex: none; width: 1.5rem; height: 1.5rem; color: var(--lh-brand-strong); }
+@media (min-width: 640px) { .tipList { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

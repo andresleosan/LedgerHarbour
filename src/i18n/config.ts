@@ -24,6 +24,8 @@ import esReports from "./messages/es/reports.json";
 import esPayroll from "./messages/es/payroll.json";
 import esFilings from "./messages/es/filings.json";
 import esExperience from "./messages/es/experience.json";
+import enCapture from "./messages/en/capture.json";
+import esCapture from "./messages/es/capture.json";
 
 export type SupportedLocale = "en" | "es";
 
@@ -46,6 +48,7 @@ export const messages = {
     filings: enFilings,
     experience: enExperience,
     ui: enUi,
+    capture: enCapture,
   },
   es: {
     ...esMessages,
@@ -61,6 +64,7 @@ export const messages = {
     filings: esFilings,
     experience: esExperience,
     ui: esUi,
+    capture: esCapture,
   },
 } as const;
 

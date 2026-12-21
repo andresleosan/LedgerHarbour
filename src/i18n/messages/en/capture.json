@@ -1,0 +1,451 @@
+{
+  "common": {
+    "back": "Back",
+    "continue": "Continue",
+    "saving": "Saving…",
+    "later": "Finish later",
+    "step": "Step {n} of {total}",
+    "whereToFind": "Where do I find it?",
+    "notOnPaper": "Not on the paper",
+    "notGiven": "Not given",
+    "change": "Change",
+    "changeLabel": "Change {field}",
+    "fillIn": "Fill in",
+    "fillInLabel": "Fill in {field}",
+    "looksRight": "Looks right",
+    "looksRightLabel": "{field} looks right",
+    "save": "Save",
+    "cancel": "Cancel",
+    "saved": "Saved"
+  },
+  "papers": {
+    "invoice": "Invoice",
+    "receipt": "Receipt",
+    "bank_statement": "Bank statement (PDF)",
+    "other": "Another paper…",
+    "invoiceHint": "From a supplier, with a number and a date",
+    "receiptHint": "From a till or a card machine",
+    "bank_statementHint": "The PDF your bank gives you",
+    "otherHint": "Loans, licences, payroll and more: we keep them safe",
+    "a": {
+      "invoice": "an invoice",
+      "receipt": "a till receipt",
+      "bank_statement": "a bank statement"
+    }
+  },
+  "zones": {
+    "top-left": "the top left corner",
+    "top-right": "the top right corner",
+    "header-centre": "the top line, in the middle",
+    "table": "the table of lines",
+    "bottom-right": "the totals, bottom right",
+    "footer": "the bottom of the paper",
+    "right-margin": "the column on the right",
+    "whole-page": "the whole page"
+  },
+  "sketch": "Drawing of {paper} with {zone} marked",
+  "upload": {
+    "question": "What are you uploading?",
+    "lead": "We read it for you. Then you just check it",
+    "tipsTitle": "For a photo we can read",
+    "tipFlat": "On a flat surface, no shadows",
+    "tipEdges": "All four edges in view",
+    "tipOne": "One photo per paper",
+    "otherQuestion": "Which paper is it?",
+    "statementTitle": "Bank statements are read on the bank page",
+    "statementBody": "Choose the PDF there: we read it, you check the balances, and the lines go to your list to sort.",
+    "statementAction": "Import a statement",
+    "takeAnother": "Take another photo",
+    "fillByHand": "Fill in by hand",
+    "readerOffNote": "The reader on your computer is off. We read with the basic reader: you may need to check more details."
+  },
+  "reader": {
+    "off": "The reader is off. It will be read when it is back; you can fill it in yourself now",
+    "offBasic": "Reading with the basic reader…",
+    "queued": "Queued. {n} ahead",
+    "queuedNone": "Queued. It is next",
+    "reading": "Reading…",
+    "readingPages": "Reading… page {page} of {pages}",
+    "canLeave": "You can leave: reading carries on",
+    "ready": "Ready for review: check {n} details",
+    "readyNone": "Ready for review: everything was read",
+    "failed": "We could not read this paper. What we could read is already filled in",
+    "failures": {
+      "refused": "The reader would not read this paper. Fill it in by hand",
+      "cut_off": "The reading stopped halfway. What we could read is already filled in",
+      "invalid_answer": "The reading came back garbled. Fill it in by hand",
+      "model_unavailable": "The reader is not ready on your computer. Fill it in by hand, or try later",
+      "unreadable": "We could not make out the text. Take another photo or fill it in by hand",
+      "internal": "Something went wrong while reading. Fill it in by hand, or try later"
+    },
+    "review": "Check it",
+    "progressLabel": "How far the reading is"
+  },
+  "review": {
+    "counter": "{n} of {total} left to check",
+    "allChecked": "All details checked",
+    "filterLabel": "Show",
+    "filterPending": "To check",
+    "filterAll": "All",
+    "tapHint": "Confirm each detail or change it. “Where do I find it?” shows where it is on the paper",
+    "status": {
+      "check": "Check this",
+      "ok": "OK",
+      "empty": "Empty",
+      "unread": "Could not be read"
+    },
+    "confirmAll": "Confirm the {n} that look right",
+    "next": "Go to the next one",
+    "paperQuestion": "What paper is it?",
+    "documentTitle": "The paper",
+    "showPaper": "See the paper",
+    "fullForm": "See everything in one form",
+    "guided": "Back to the guided check",
+    "saveError": "{field} could not be saved. Your answer is still here: try again",
+    "nothingLeft": "Nothing left to check here",
+    "allFilter": "Show all details",
+    "fillStart": "Fill it in step by step",
+    "fillStartHint": "A few details are missing: we ask them one at a time",
+    "titleReceipt": "Receipt from {supplier}",
+    "titleReceiptUnknown": "Receipt to check"
+  },
+  "warnings": {
+    "not_in_document": "We could not find this on the paper",
+    "sum_mismatch": "It does not add up with the other amounts",
+    "sum_mismatch_total": "The total does not match subtotal + GST",
+    "readers_disagree": "The two readings gave different answers",
+    "too_many_lines": "The paper has more lines than we can read",
+    "document": "The reader left a note on this paper: check every detail",
+    "lines": "The lines on the paper do not add up to the total"
+  },
+  "fields": {
+    "invoice": {
+      "kind": {
+        "label": "Type",
+        "question": "What type of paper is it?",
+        "hint": "Most papers are invoices",
+        "where": "A refund note says so at the top, and its amounts often carry a minus sign"
+      },
+      "supplier": {
+        "label": "Supplier",
+        "question": "Who is the invoice from?",
+        "hint": "The business that sold to you",
+        "where": "The big name at the top, usually with the logo. It is not your name: yours is under “Bill to”"
+      },
+      "invoiceNumber": {
+        "label": "Invoice number",
+        "question": "What is the invoice number?",
+        "hint": "Letters and numbers, as written",
+        "where": "Look for “Invoice no.”, “Factura nº” or “Ref.”: usually at the top right, next to the date"
+      },
+      "invoiceDate": {
+        "label": "Invoice date",
+        "question": "What is the date of the invoice?",
+        "hint": "The day it was issued",
+        "where": "Next to the number, top right. If there are several dates, it is the issue date (“Date”, “Invoice date”), not the delivery date"
+      },
+      "dueDate": {
+        "label": "Due date",
+        "question": "When does it have to be paid?",
+        "hint": "Only if the invoice says it",
+        "where": "It says “Due date”, “Pay by” or “Vence”. Sometimes it only says “30 days”: then tap “+30 days”"
+      },
+      "currencyReference": {
+        "label": "Currency",
+        "question": "Which currency is it in?",
+        "hint": "Most invoices are in pounds",
+        "where": "Look at the symbol next to the total: £, € or $"
+      },
+      "total": {
+        "label": "Total",
+        "question": "What is the total?",
+        "hint": "What you pay, tax included",
+        "where": "The biggest amount, bottom right: “Total”, “Total to pay”, “Amount due”. It is what you pay, with tax"
+      },
+      "taxAmount": {
+        "label": "GST charged",
+        "question": "How much GST does it charge?",
+        "hint": "Only the GST line",
+        "where": "The “GST” or “Tax” line just above the total. If there is none, tap “No GST on it”"
+      },
+      "subtotal": {
+        "label": "Subtotal",
+        "question": "What is the subtotal?",
+        "hint": "The price before tax",
+        "where": "The line above the GST: “Subtotal” or “Net”. It is the price without tax"
+      },
+      "notes": {
+        "label": "Notes",
+        "question": "Anything to note?",
+        "hint": "Only for you",
+        "where": "Anything on the paper you want to remember"
+      },
+      "category": {
+        "label": "Category",
+        "question": "What did you buy?",
+        "hint": "Pick what it was for",
+        "where": "It is not on the invoice: think of what you bought. The lines of the table give you a clue"
+      },
+      "gstTreatment": {
+        "label": "GST",
+        "question": "Did it carry GST?",
+        "hint": "Pick the one that fits the paper",
+        "where": "If the invoice shows the supplier's “GST no.” and a GST line, it is the standard rate"
+      },
+      "payment": {
+        "label": "Payment",
+        "question": "How was it paid?",
+        "hint": "It tells your books where the money came from",
+        "where": "Look for “Paid” or the end of a card number (“**** 1234”). If not, check your bank statement"
+      }
+    },
+    "receipt": {
+      "supplier": {
+        "label": "Shop",
+        "question": "Which shop is it from?",
+        "hint": "The name of the shop or business",
+        "where": "The name on the first line, often in capitals. If there is only an address, use the shop's name"
+      },
+      "invoiceDate": {
+        "label": "Date",
+        "question": "What is the date of the receipt?",
+        "hint": "The day you paid",
+        "where": "At the top or bottom, next to the time (for example 14/03 10:42)"
+      },
+      "total": {
+        "label": "Total",
+        "question": "What is the total?",
+        "hint": "What you paid",
+        "where": "The “TOTAL” line, the one that stands out. Do not mix it up with “Tendered” or “Change”"
+      },
+      "taxAmount": {
+        "label": "GST",
+        "question": "How much GST is on it?",
+        "hint": "Many receipts do not show it",
+        "where": "Near the bottom, sometimes in a small table “GST 5%”. Many receipts do not show it"
+      },
+      "invoiceNumber": {
+        "label": "Receipt number",
+        "question": "What is the receipt number?",
+        "hint": "If there is none, tap “No number”",
+        "where": "Look for “Receipt no.”, “Ticket”, “Trans.” or “Op.”: usually at the bottom"
+      },
+      "currencyReference": {
+        "label": "Currency",
+        "question": "Which currency is it in?",
+        "hint": "Most receipts are in pounds",
+        "where": "Look at the symbol next to the total: £, € or $"
+      },
+      "dueDate": {
+        "label": "Due date",
+        "question": "When does it have to be paid?",
+        "hint": "Receipts are usually paid already",
+        "where": "Receipts rarely have one"
+      },
+      "subtotal": {
+        "label": "Subtotal",
+        "question": "What is the subtotal?",
+        "hint": "The price before tax",
+        "where": "The line above the GST, if there is one"
+      },
+      "notes": {
+        "label": "Notes",
+        "question": "Anything to note?",
+        "hint": "Only for you",
+        "where": "Anything on the paper you want to remember"
+      },
+      "category": {
+        "label": "Category",
+        "question": "What did you buy?",
+        "hint": "Pick what it was for",
+        "where": "It is not on the receipt: think of what you bought. The lines give you a clue"
+      },
+      "gstTreatment": {
+        "label": "GST",
+        "question": "Did it carry GST?",
+        "hint": "Pick the one that fits the receipt",
+        "where": "If the receipt shows a GST number and a GST line, it is the standard rate"
+      },
+      "payment": {
+        "label": "Payment",
+        "question": "How did you pay?",
+        "hint": "It tells your books where the money came from",
+        "where": "A card receipt says “VISA”, “Contactless” or “**** 1234” at the bottom"
+      }
+    },
+    "bank_statement": {
+      "bankName": {
+        "label": "Bank",
+        "question": "Which bank is it?",
+        "hint": "As on the logo",
+        "where": "The logo at the top left of the first page"
+      },
+      "accountNumber": {
+        "label": "Account number",
+        "question": "What is the account number?",
+        "hint": "We only show the last digits",
+        "where": "At the top: “Account number”, 8 digits; you will also see the 6-digit “sort code”"
+      },
+      "periodStart": {
+        "label": "From",
+        "question": "When does the statement start?",
+        "hint": "The first day it covers",
+        "where": "At the top of the first page: “Statement period” or “From … to …”"
+      },
+      "periodEnd": {
+        "label": "To",
+        "question": "When does the statement end?",
+        "hint": "The last day it covers",
+        "where": "At the top of the first page: “Statement period” or “From … to …”"
+      },
+      "openingBalance": {
+        "label": "Opening balance",
+        "question": "What was the opening balance?",
+        "hint": "What was in the account on the first day",
+        "where": "The first line of the table: “Balance brought forward” or “Opening balance”"
+      },
+      "closingBalance": {
+        "label": "Closing balance",
+        "question": "What was the closing balance?",
+        "hint": "What was in the account on the last day",
+        "where": "The last line of the table on the last page: “Balance carried forward” or “Closing balance”"
+      },
+      "targetAccount": {
+        "label": "Account",
+        "question": "Which account is it for?",
+        "hint": "The account in your books",
+        "where": "Compare the account number at the top with your accounts"
+      },
+      "pages": {
+        "label": "Lines",
+        "question": "Do the lines match the paper?",
+        "hint": "Tap a line to correct it",
+        "where": "Compare with the row on the same page; the amount is in the “Paid out” or “Paid in” column"
+      }
+    }
+  },
+  "bought": {
+    "title": "What did you buy?",
+    "linesSay": "The paper says: {lines}",
+    "suggested": "Suggested",
+    "recent": "Used lately",
+    "seeAll": "See all categories",
+    "sheetTitle": "Choose a category",
+    "search": "Search categories",
+    "noMatch": "No category matches “{q}”",
+    "chosen": "Chosen: {name}",
+    "none": "No category yet",
+    "gstQuestion": "Did it carry GST?",
+    "otherCases": "Other cases",
+    "split": "Split between several categories",
+    "splitHint": "Splitting is done in the full form"
+  },
+  "paid": {
+    "title": "How was it paid?",
+    "receiptCard": "With the business card",
+    "receiptCash": "With the business's cash",
+    "receiptOwn": "With my own money",
+    "accountQuestion": "Which account?",
+    "cashQuestion": "Which cash box?",
+    "dateLabel": "Paid on",
+    "amountLabel": "Amount taken",
+    "proposed": "Paid on {date}, {amount}",
+    "proposedHint": "We filled these in from the paper. Change them only if they differ",
+    "changeProposal": "Change date or amount",
+    "noAccounts": "Add an account first to pay from it",
+    "addAccount": "Add an account",
+    "noCash": "No cash box yet: add one as an account of type cash"
+  },
+  "dates": {
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "sameAsInvoice": "Same as the invoice",
+    "plus30": "+30 days",
+    "shortcuts": "Quick dates",
+    "orChoose": "Or choose a date"
+  },
+  "amounts": {
+    "noTax": "No GST on it",
+    "proposal": "{total} − {tax} = {result}",
+    "useProposal": "Use {amount}"
+  },
+  "currency": {
+    "GBP": "£ GBP",
+    "EUR": "€ EUR",
+    "USD": "$ USD",
+    "other": "Another…",
+    "otherLabel": "Three-letter code",
+    "otherHint": "For example CHF or JPY"
+  },
+  "receiptNumber": {
+    "none": "No number",
+    "noneHint": "We will give it one: {number}"
+  },
+  "errors": {
+    "required": "{field} is needed",
+    "choose": "Choose one option",
+    "amount": "{field} must be an amount, like 84.00",
+    "date": "The date must be a real date, like 14/03/2026",
+    "currency": "Use three letters, like EUR",
+    "offline": "No connection. We keep it on this phone and send it when you are back",
+    "sentLater": "What was kept on this phone has been sent",
+    "category": "Choose a category"
+  },
+  "check": {
+    "title": "Check and approve",
+    "lead": "Check your answers. Approving puts this paper in your books",
+    "groups": {
+      "paper": "The paper",
+      "bought": "What you bought",
+      "paid": "How it was paid",
+      "more": "More details"
+    },
+    "approve": "Approve",
+    "saveOnly": "Save without approving",
+    "savedOnly": "Saved. You can approve it later",
+    "approvedTitle": "Approved",
+    "approvedBody": "It is in your books. Nothing more to do with this one",
+    "uploadAnother": "Upload another",
+    "seeList": "See your invoices",
+    "seeDetails": "See its details",
+    "toFix": "Before approving, fix these:"
+  },
+  "list": {
+    "halfDone": "Half done",
+    "fillByHand": "Fill in by hand"
+  },
+  "viewer": {
+    "label": "The paper you uploaded",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "zoomLevel": "{n}%",
+    "expand": "Enlarge",
+    "close": "Close",
+    "page": "Page {n} of {total}",
+    "previous": "Previous page",
+    "next": "Next page",
+    "open": "Open the original",
+    "regionMarked": "Zone of the {field} marked on page {page}",
+    "cannotShow": "This file cannot be shown here. Open it to look at it",
+    "pdfNote": "Your phone opens the PDF in its own tab"
+  },
+  "kit": {
+    "title": "Capture",
+    "choiceCards": "Choice cards",
+    "dateQuick": "Date with shortcuts",
+    "whereToFind": "Where do I find it?",
+    "paperSketch": "Paper sketches",
+    "readerStatus": "Reader status",
+    "viewer": "Document viewer",
+    "guidedStep": "One question per screen",
+    "stickyActions": "Action bar",
+    "categoryPicker": "Category picker",
+    "checkAnswers": "Check answers",
+    "fieldCard": "Field card",
+    "sampleChoice": "How was it paid?",
+    "sampleDate": "Invoice date",
+    "sampleQuestion": "What is the total?",
+    "sampleHint": "What you pay, tax included",
+    "sampleSupplier": "Example Stationery Ltd"
+  }
+}
