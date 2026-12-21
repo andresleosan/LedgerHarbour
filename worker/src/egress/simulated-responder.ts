@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { nodeEgressFs, type EgressFs } from "./fs.ts";
+import { nodeEgressFs, writeAtomic, type EgressFs } from "./fs.ts";
 import {
   ANSWER_SCHEMA,
   EXCHANGE_VERSION,
@@ -88,8 +88,7 @@ export async function respondOnce(
     const packet = queryPacketSchema.parse(JSON.parse(await fs.readFile(join(outbox, name))));
     const target = variant === "foreign_id" ? `${"1".repeat(8)}-1111-4111-8111-${"1".repeat(12)}.json` : name;
     const temp = join(inbox, `.${name}.tmp`);
-    await fs.writeFile(temp, simulatedAnswer(packet, variant));
-    await fs.rename(temp, join(inbox, target));
+    await writeAtomic(fs, temp, join(inbox, target), simulatedAnswer(packet, variant));
     count++;
   }
   return count;

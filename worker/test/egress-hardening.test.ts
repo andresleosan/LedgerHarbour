@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { proposeWithEgress } from "../src/commands.ts";
 import type { LineProposalInput } from "../src/contract.ts";
 import { createEgressBoundary } from "../src/egress/boundary.ts";
+import { createFolderTransport } from "../src/egress/folder-transport.ts";
+import { nodeEgressFs, type EgressFs } from "../src/egress/fs.ts";
 import { parseEgressConfig, type EgressConfig } from "../src/egress/config.ts";
 import { respondOnce } from "../src/egress/simulated-responder.ts";
 import { createProposalPipeline } from "../src/pipelines/proposal.ts";
@@ -99,7 +101,8 @@ it("M1: rejected/ is capped, oldest first", async () => {
   expect(kept).toHaveLength(200);
   expect(kept.some((name) => name.includes("00000000-0000"))).toBe(false);
   expect(kept.some((name) => name.includes("00000204-0000"))).toBe(true);
-});
+  // 205 recogidas sobre disco real: en Windows con antivirus puede pasar de los 5 s por defecto.
+}, 20_000);
 
 // ------------------------------------------------------------------ M2
 
@@ -228,3 +231,43 @@ it("B3: back in local mode, what was sent is withdrawn from outbox/ and logged",
   // In hybrid it does nothing.
   expect(await createEgressBoundary(hybrid).retireIfLocal()).toBe(0);
 });
+
+// ------------------------------------------------------------------ escritura atómica en Windows
+
+/** Sistema de archivos real cuyo renombrado falla `failures` veces con `code` (antivirus, indexador). */
+function flakyRename(failures: number, code = "EPERM"): EgressFs {
+  let left = failures;
+  return {
+    ...nodeEgressFs,
+    async rename(from, to) {
+      if (left-- > 0) throw Object.assign(new Error(code + ": rename"), { code });
+      return nodeEgressFs.rename(from, to);
+    },
+  };
+}
+
+it("send: a briefly busy rename (EPERM/EBUSY/EACCES) is retried and leaves no temporary file", async () => {
+  const exchange = join(root, "Intercambio");
+  for (const code of ["EPERM", "EBUSY", "EACCES"]) {
+    const id = UUID.replace("0f0f0f0f", code === "EPERM" ? "0a0a0a0a" : code === "EBUSY" ? "0b0b0b0b" : "0c0c0c0c");
+    await createFolderTransport(exchange, flakyRename(2, code)).send(id, "{}");
+  }
+  expect((await files(join(exchange, "outbox"))).sort()).toEqual(
+    ["0a0a0a0a", "0b0b0b0b", "0c0c0c0c"].map((p) => UUID.replace("0f0f0f0f", p) + ".json"),
+  );
+});
+
+it("send and the test responder: a rename that keeps failing removes its temporary file", async () => {
+  const exchange = join(root, "Intercambio");
+  await expect(createFolderTransport(exchange, flakyRename(100)).send(UUID, "{}")).rejects.toThrow(/EPERM/);
+  await expect(createFolderTransport(exchange, flakyRename(1, "ENOSPC")).send(UUID, "{}")).rejects.toThrow(/ENOSPC/);
+  expect(await files(join(exchange, "outbox"))).toEqual([]);
+
+  // The simulated responder writes inbox/ the same way.
+  const cfg = config();
+  await createProposalPipeline({ egress: createEgressBoundary(cfg).forRequest(input()) })(input(), model().deps);
+  await expect(respondOnce(cfg.exchangeDir, "valid", flakyRename(100))).rejects.toThrow(/EPERM/);
+  expect(await files(join(cfg.exchangeDir, "inbox"))).toEqual([]);
+  expect(await respondOnce(cfg.exchangeDir, "valid", flakyRename(3))).toBe(1);
+  expect((await files(join(cfg.exchangeDir, "inbox"))).every((name) => !name.endsWith(".tmp"))).toBe(true);
+}, 10_000);

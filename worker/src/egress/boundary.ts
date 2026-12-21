@@ -270,11 +270,15 @@ export function createEgressBoundary(
     );
     // Los nombres empiezan por la hora: el orden alfabético es el de llegada.
     const kept = (await fs.readdir(dirs.rejected)).sort().reverse();
+    // Los tamaños se piden a la vez (no uno tras otro): con cientos de archivos, uno a uno es lento.
+    const sizes = await Promise.all(
+      kept.map((file) => fs.size(join(dirs.rejected, file)).catch(() => 0)),
+    );
     let bytes = 0;
     for (const [i, file] of kept.entries()) {
-      const path = join(dirs.rejected, file);
-      bytes += await fs.size(path).catch(() => 0);
-      if (i >= REJECTED_MAX_FILES || bytes > REJECTED_MAX_BYTES) await fs.rm(path);
+      bytes += sizes[i];
+      if (i >= REJECTED_MAX_FILES || bytes > REJECTED_MAX_BYTES)
+        await fs.rm(join(dirs.rejected, file));
     }
   }
 

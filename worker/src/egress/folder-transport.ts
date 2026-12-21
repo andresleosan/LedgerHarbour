@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
-import { nodeEgressFs, type EgressFs } from "./fs.ts";
+import { nodeEgressFs, writeAtomic, type EgressFs } from "./fs.ts";
 import { ANSWER_FILE } from "./inbox.ts";
 
 /**
@@ -40,13 +40,7 @@ export function createFolderTransport(
     async send(id, body) {
       await prepare();
       const temp = join(outbox, `.${id}.${randomBytes(6).toString("hex")}.tmp`);
-      await fs.writeFile(temp, body, true);
-      try {
-        await fs.rename(temp, join(outbox, `${id}.json`));
-      } catch (error) {
-        await fs.rm(temp);
-        throw error;
-      }
+      await writeAtomic(fs, temp, join(outbox, `${id}.json`), body, true);
     },
     async withdraw(id) {
       await fs.rm(join(outbox, `${id}.json`));
