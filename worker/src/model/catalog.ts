@@ -48,6 +48,8 @@ const SKIP_FOLDERS = /^(\..*|node_modules|site-packages|__pycache__)$/i;
 const SPLIT = /^(.+)-(\d{5})-of-(\d{5})\.gguf$/i;
 /** Encoders, embedders and draft helpers: they do not write text on their own. */
 const NOT_READERS = /bert|embed|encoder|rerank|eagle|draft|assistant/i;
+/** Transcribers (PaddleOCR-VL, olmOCR…): they answer with the page's text, never with the JSON the reader asks for. */
+const TRANSCRIBER = /ocr(?![a-z])/i;
 
 interface ModelFile {
   name: string;
@@ -288,7 +290,13 @@ export async function scanCatalog(base: ModelSettings, options: CatalogOptions =
       }
       if (isConfigured) mainArchitecture = info.architecture;
       else if (info.kind === "projector" && info.vision && set.parts.length === 1) projectors.push({ file: set.parts[0], info });
-      else if (info.kind === "model" && (info.type === null || info.type === "model") && !info.pooling && !NOT_READERS.test(info.architecture))
+      else if (
+        info.kind === "model" &&
+        (info.type === null || info.type === "model") &&
+        !info.pooling &&
+        !NOT_READERS.test(info.architecture) &&
+        ![info.architecture, info.name ?? "", set.name].some((name) => TRANSCRIBER.test(name))
+      )
         models.push({ set, info });
     }
     for (const { set, info } of models) {

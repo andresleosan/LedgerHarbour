@@ -135,6 +135,16 @@ it("leaves out incomplete, unreadable, embedding and too small models", async ()
   expect((await scan()).map((m) => m.name)).toEqual(["main"]);
 });
 
+it("leaves out models that only transcribe, by architecture, name or file, and no others", async () => {
+  await putMain();
+  await put("LedgerHarbour-Models/a/plain.gguf", model("paddleocr"));
+  await put("LedgerHarbour-Models/b/other.gguf", model("qwen2vl", { "general.name": "olmOCR 7B" }));
+  await put("LedgerHarbour-Models/c/GLM-OCR-Q8_0.gguf", model("glm4"));
+  await put("LedgerHarbour-Models/d/Democracy-7B.gguf", model("llama"));
+  const found = await scanCatalog(base(), { home });
+  expect(found.filter((m) => !m.isDefault).map((m) => m.name)).toEqual(["Democracy-7B"]);
+});
+
 it("pairs a projector only with the model it was made for", async () => {
   await putMain();
   await put("LedgerHarbour-Models/x/alpha-Q4.gguf", model("alpha"));
