@@ -11,6 +11,8 @@ export const STATUS_FILE = "estado.json";
 export const LOCK_FILE = "lector.lock";
 export const PAUSE_FILE = "paused";
 export const LOG_FILE = "registro.log";
+/** Folder with the encrypted history of jobs (panel/history.ts). */
+export const HISTORY_DIR = "historial";
 /** Asks a running `run` to end as Ctrl+C would (the tray uses it: a hidden process has no console). */
 export const STOP_FILE = "detener";
 

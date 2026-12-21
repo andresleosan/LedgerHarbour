@@ -290,6 +290,7 @@ const JS = String.raw`
     }).finally(function () { clearTimeout(timer); });
   }
   function problem(code) {
+    if (code === "history_key") return "No se puede abrir la clave del historial, así que no se guarda nada nuevo ni se ve lo anterior. El lector sigue trabajando. No se ha borrado nada: está en la carpeta de datos, en «historial».";
     return code === "lost" ? "El lector no responde." : "No se pudo hacer. Vuelve a intentarlo.";
   }
 
@@ -432,7 +433,7 @@ const JS = String.raw`
     }, function () {
       if (seq !== list.seq) return;
       // What was read stays on screen; the notice above already says the reader is gone.
-      if (restart || !list.loaded) { list.failed = true; list.loaded = false; list.rows = []; list.next = null; }
+      if (restart || !list.loaded) { say($("list-problem"), error && error.code === "history_key" ? problem(error.code) : "No se pudo cargar el historial."); list.failed = true; list.loaded = false; list.rows = []; list.next = null; }
       drawList();
     });
   }
@@ -845,7 +846,7 @@ const HTML = String.raw`<a id="skip" class="skip" href="#main">Ir al contenido</
         <p id="empty-all" class="prose">Todavía no hay trabajos. Aquí aparecerán las facturas, los extractos y las propuestas de categoría que haga este PC.</p>
         <div id="empty-filter"><p>Ningún trabajo coincide con el filtro.</p><p><button id="unfilter" type="button">Quitar el filtro</button></p></div>
       </div>
-      <div id="list-error" class="notice error" role="alert" hidden><div>No se pudo cargar el historial.</div><button id="retry" type="button">Reintentar</button></div>
+      <div id="list-error" class="notice error" role="alert" hidden><div id="list-problem">No se pudo cargar el historial.</div><button id="retry" type="button">Reintentar</button></div>
     </div>
     <button id="more" class="more" type="button" hidden>Cargar más</button>
   </div>
@@ -858,7 +859,8 @@ const HTML = String.raw`<a id="skip" class="skip" href="#main">Ir al contenido</
       <h1 id="models-title" tabindex="-1">Modelos</h1>
       <div>
         <p class="prose">Elige qué modelo hace cada tipo de trabajo. Un modelo nuevo se prueba antes de usarse.</p>
-        <p class="prose muted small">En la tarjeta gráfica solo cabe un modelo a la vez. Si eliges modelos distintos, hay que esperar cada vez que se cambia de uno a otro. LedgerHarbour espera una propuesta de categoría 40 segundos como mucho: si el cambio tarda más, esa propuesta se queda sin respuesta.</p>
+        <p class="prose muted small">En la tarjeta gráfica solo cabe un modelo a la vez. Si eliges modelos distintos, hay que esperar cada vez que se cambia de uno a otro. LedgerHarbour espera una propuesta de categoría 40 segundos como mucho: si el cambio tarda más, esa propuesta se queda sin respuesta. Mientras se lee un extracto largo solo se atienden facturas y propuestas que usen su mismo modelo.</p>
+        <p class="prose muted small">La prueba comprueba que el modelo carga, responde y va a buena velocidad. No comprueba si lee bien: revisa sus primeras lecturas.</p>
         <p class="prose muted small">Las facturas y los extractos pueden llegar en foto o escaneados. Por eso necesitan un modelo que lea imágenes.</p>
       </div>
     </div>

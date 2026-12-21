@@ -19,7 +19,10 @@ import {
 import type { EgressBoundary } from "./egress/boundary.ts";
 import { appDataDir } from "./egress/config.ts";
 import { runLoop } from "./loop.ts";
+import type { ModelSwitch } from "./model/model-switch.ts";
 import { RuntimeError, type LocalRuntime, type RuntimeFailure } from "./model/runtime.ts";
+import { startPanel, type Panel } from "./panel/server.ts";
+import type { HistoryStore } from "./panel/types.ts";
 import { createProposalPipeline } from "./pipelines/proposal.ts";
 import { readDocument, type Reading } from "./pipelines/read.ts";
 import { classifyLocally } from "./pipelines/review.ts";
@@ -345,8 +348,10 @@ export function createPipelines({ egress, log, read = readDocument, onJob }: Pip
 
 export interface RunDeps {
   config: ReaderConfig;
-  runtime: Pick<LocalRuntime, "ensureReady" | "stop" | "state" | "reason" | "device">;
-  llm: LlmClient;
+  /** The local engine, with the model chosen for each kind of job. */
+  models: ModelSwitch;
+  /** Keeps what was read, encrypted, and serves the local page that shows it. Null: neither. */
+  history: HistoryStore | null;
   client: ServerClient;
   egress: EgressBoundary;
   log: Logger;
@@ -364,13 +369,17 @@ export interface RunDeps {
   /** How often `run` looks for a stop request (the `stop` command). */
   stopCheckEveryMs?: number;
 }
+const DAY_MS = 24 * 3600_000;
+/** Longest the reader waits at the end for the last job to reach the history. */
+const HISTORY_WAIT_MS = 15_000;
 
 const failureCode = (error: unknown) =>
   error instanceof ServerError ? String(error.status) : error instanceof ContractMismatchError ? "contract" : "network";
 
 /** Connects to the app and works until `signal` aborts. Resolves with the exit code. */
 export async function runReader(d: RunDeps): Promise<number> {
-  const { config, io, log, egress, runtime } = d;
+  const { config, io, log, egress, history } = d;
+  const runtime = d.models;
   const now = d.now ?? Date.now;
   const pid = d.pid ?? process.pid;
   let release: () => Promise<void>;
@@ -446,7 +455,36 @@ export async function runReader(d: RunDeps): Promise<number> {
   }, d.stopCheckEveryMs ?? 1_000);
   stopWatch.unref?.();
   timers.push(stopWatch);
+  let panel: Panel | null = null;
+  const saving = new Set<Promise<void>>();
+  const historyFailed = (event: string) => (error: unknown) => {
+    const reason = (error as { reason?: unknown } | null)?.reason;
+    log.warn(event, { failure: typeof reason === "string" ? reason : "internal" });
+  };
+  const purgeHistory = () => void history?.purge().catch(historyFailed("history_purge_failed"));
   try {
+    if (history) {
+      purgeHistory();
+      timers.push(setInterval(purgeHistory, DAY_MS));
+      // Only a view of the reader: without it, jobs are done all the same.
+      panel = await startPanel({
+        backend: {
+          status: () => ({
+            paused: isPausedSync(config.dataDir),
+            engine: { state: runtime.state(), reason: runtime.reason() },
+            app: { lastContactAt: status.app.lastContactAt, ok: status.app.ok },
+            jobs: status.jobs,
+          }),
+          history,
+          models: d.models,
+        },
+        dataDir: config.dataDir,
+        log,
+      }).catch(() => {
+        log.warn("panel_not_started");
+        return null;
+      });
+    }
     // Back in local mode: what had been sent is withdrawn from outbox/ (and logged in the egress ledger).
     const retired = await egress.retireIfLocal().catch(() => {
       log.warn("egress_withdraw_failed");
@@ -514,10 +552,17 @@ export async function runReader(d: RunDeps): Promise<number> {
       {
         client,
         pipelines,
-        llm: d.llm,
-        runtime,
+        models: d.models,
         log,
         config,
+        onFinished(job) {
+          if (!history) return;
+          const saved = history
+            .add(job)
+            .catch(historyFailed("history_write_failed"))
+            .finally(() => saving.delete(saved));
+          saving.add(saved);
+        },
         isPaused: () => isPausedSync(config.dataDir),
         sleep: d.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms))),
         now,
@@ -527,12 +572,21 @@ export async function runReader(d: RunDeps): Promise<number> {
     return 0;
   } finally {
     for (const timer of timers) clearInterval(timer);
+    await panel?.close();
     try {
       // Only the instance or server this reader started; nothing else is touched.
       await runtime.stop();
     } catch {
       io.err("No se pudo descargar el modelo del lector. Con LM Studio, lo hará tras su límite de inactividad; con llama-server, el lector lo parará al volver a arrancar.");
     }
+    let limit: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.all(saving),
+      new Promise<void>((done) => {
+        limit = setTimeout(done, HISTORY_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(limit);
     while (writing) await new Promise((done) => setTimeout(done, 10));
     status.jobs = [];
     status.stoppedAt = iso();

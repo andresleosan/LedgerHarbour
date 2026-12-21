@@ -24,7 +24,7 @@ Copia `config.example.json` (o usa `scripts\windows\instalar.ps1`, que lo copia 
 | `serverUrl` | Dirección de la app. `https://…`, o `http://127.0.0.1:<puerto>` / `http://localhost:<puerto>` solo para pruebas en este equipo. Sin ruta. |
 | `workerId` | Nombre del lector ante la app: minúsculas, cifras y guiones (3 a 40). |
 | `tokenFile` | Archivo del token. Lo crea `token`; nunca se imprime ni se registra. |
-| `dataDir` | Estado (`estado.json`), bloqueo de instancia única (`lector.lock`), bandera de pausa (`paused`) y registro sin contenido (`registro.log`). |
+| `dataDir` | Historial cifrado (`historial\`), modelos elegidos (`modelos.json`), dirección de la página local (`panel.json`), estado (`estado.json`), bloqueo de instancia única (`lector.lock`), bandera de pausa (`paused`) y registro sin contenido (`registro.log`). |
 | `kinds` | Tipos de trabajo que acepta: `line_proposal`, `invoice_read`, `statement_read`. |
 | `roles.reader` | Servidor del modelo (solo `127.0.0.1`/`localhost`), nombre del modelo, si ve imágenes y opciones del cuerpo de la petición. |
 | `runtime` | Cómo se gestiona el modelo (ver «Motor local» abajo). `engine: "llama-server"` (el del ejemplo y el recomendado, medido) o `"lmstudio"` (de reserva; es el valor si falta el campo, por compatibilidad). Con `allowCpu: false` (por defecto) una tarjeta ocupada significa **esperar** con el motivo visible, no pasar a la CPU. |
@@ -115,6 +115,17 @@ Para dejarlo siempre encendido con un interruptor en la bandeja, `scripts\window
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\instalar.ps1 -WhatIf
 ```
 
+## Historial y modelos
+
+Mientras `run` está en marcha sirve una página solo para este PC (`127.0.0.1`, puerto libre, con una clave nueva en cada arranque). Se abre desde la bandeja: «Historial y modelos…». Si el lector se reinicia, hay que volver a abrirla desde ahí. Si la página no puede arrancar, el lector trabaja igual.
+
+- **Historial**: qué se procesó, cuándo, con qué modelo, cuánto tardó, cómo acabó y **lo que se leyó**. Son datos de clientes: se guardan en `dataDir\historial\` cifrados con AES-256-GCM, con una clave que DPAPI protege para este usuario de Windows, y se borran solos a los 90 días. Se pueden borrar uno a uno o todos; eso no toca nada en LedgerHarbour. Los trabajos anteriores a esta función salen de `registro.log`, sin contenido. Si se pierde la clave (otro usuario u otra instalación de Windows), el historial guardado no se puede recuperar.
+- **Modelos**: un modelo para facturas, otro para extractos y otro para propuestas. Se ofrecen los `.gguf` completos de `~\LedgerHarbour-Models` y `~\.lmstudio\models`; el de `config.json` es el predeterminado. Solo funciona con `runtime.engine: "llama-server"` y `manage: true`.
+  - Un modelo sin probar se prueba antes, entre dos trabajos; hasta que pasa, sigue el anterior. La prueba mide que carga, responde y su velocidad, **no la calidad**: para eso, `bench` con ese modelo en una copia de la configuración.
+  - Si el elegido no carga, el trabajo se hace con el predeterminado. Si la causa es la tarjeta ocupada, se vuelve a intentar más tarde; si es el modelo, queda marcado como fallido.
+  - En la tarjeta cabe un modelo a la vez: con modelos distintos hay una carga en cada cambio, y la app espera una propuesta 40 s como mucho. Entre las páginas de un extracto solo se atienden trabajos que usen su mismo modelo.
+  - La memoria de los modelos que no son el predeterminado se **estima** por lo alto a partir del archivo (`src/model/catalog.ts`).
+
 ## Bandeja y arranque automático
 
 Para dejar el lector **siempre encendido** en este PC, con un interruptor junto al reloj:
@@ -141,7 +152,7 @@ Requiere lo de «Probar contra la app en este equipo» (configuración, token y 
 | Rojo ✕ | Lector caído (con el código y cuándo reintenta) o detenido |
 
 - **Clic izquierdo**: interruptor. Pausa o reanuda al momento (`pause` / `resume`) con un globo: «Lector en pausa: la tarjeta gráfica queda libre» / «Lector encendido».
-- **Clic derecho**: «Pausar lector» / «Reanudar lector», «Estado…» (la salida de `status` y lo de la bandeja), «Abrir LedgerHarbour» (`http://127.0.0.1:3000`), «Arrancar / Parar la app local», «Arrancar con Windows» (activa o desactiva la tarea), «Abrir carpeta de datos» y «Salir».
+- **Clic derecho**: «Pausar lector» / «Reanudar lector», «Estado…» (la salida de `status` y lo de la bandeja), «Historial y modelos…» (la página local, ver abajo), «Abrir LedgerHarbour» (`http://127.0.0.1:3000`), «Arrancar / Parar la app local», «Arrancar con Windows» (activa o desactiva la tarea), «Abrir carpeta de datos» y «Salir».
 - **Salir** pide `stop` al lector, espera a que descargue **su** modelo (si en 150 s no ha terminado, cierra el árbol de procesos que lanzó la bandeja) y para la app local si la arrancó ella. Nunca toca otros procesos.
 - Desde un script, la misma función que el menú: `bandeja.ps1 -Orden pausar|reanudar|alternar|arrancar-app|parar-app|salir` (deja la orden en `bandeja\orden`, espera a que la bandeja la tome e imprime `bandeja\estado-bandeja.json`).
 
@@ -158,5 +169,5 @@ Registros, en `%LOCALAPPDATA%\LedgerHarbour\bandeja\` (cada uno hasta ~5 MB más
 ## Lo que no hace
 
 - No sube documentos a ningún proveedor de IA. El modelo trabaja sin herramientas ni acceso externo y el contenido del documento se trata como dato no fiable.
-- No escribe contenido de documentos (textos, importes, nombres, respuestas del modelo) en registros ni en `estado.json`: solo identificadores, tiempos, páginas y códigos. Sí guarda, a propósito: los borradores cifrados de `read` y, en modo híbrido y en la carpeta privada `stateDir`, las consultas enmascaradas, la caché de respuestas externas y el registro de salida.
+- No escribe contenido de documentos (textos, importes, nombres, respuestas del modelo) en registros ni en `estado.json`: solo identificadores, tiempos, páginas y códigos. Sí guarda, a propósito: el historial cifrado, los borradores cifrados de `read` y, en modo híbrido y en la carpeta privada `stateDir`, las consultas enmascaradas, la caché de respuestas externas y el registro de salida.
 - No cambia el modo de privacidad por un error o por falta de memoria: un fallo se entrega como fallo.

@@ -50,7 +50,7 @@ const chooseBody = z.strictObject({
 });
 const nothing = z.strictObject({});
 
-type ErrorCode = "bad_request" | "not_found" | "method" | "media_type" | "too_large" | "internal" | ChooseError;
+type ErrorCode = "bad_request" | "not_found" | "method" | "media_type" | "too_large" | "history_key" | "internal" | ChooseError;
 class HttpError extends Error {
   readonly status: number;
   readonly code: ErrorCode;
@@ -243,7 +243,9 @@ export async function startPanel({ backend, dataDir, log }: PanelOptions): Promi
     (request, response) => {
       handle(request, response).catch((error: unknown) => {
         if (response.headersSent || response.destroyed) return void response.destroy();
-        const known = error instanceof HttpError ? error : null;
+        // The history is there but this Windows user cannot open it: the page says so.
+        const locked = error instanceof Error && error.name === "HistoryKeyError";
+        const known = error instanceof HttpError ? error : locked ? new HttpError(409, "history_key") : null;
         // Only the fact: a message could quote a document.
         if (!known) log.warn("panel_request_failed");
         json(response, known?.status ?? 500, { error: known?.code ?? "internal" }, { Connection: "close" });

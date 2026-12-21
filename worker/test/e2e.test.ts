@@ -16,7 +16,11 @@ import { respondOnce } from "../src/egress/simulated-responder.ts";
 import { createLogger } from "../src/log.ts";
 import { readStatus, requestStop, isStopRequestedSync } from "../src/state.ts";
 import type { LlmClient, LlmRequest } from "../src/types.ts";
+import type { ModelSwitch } from "../src/model/model-switch.ts";
+import { createHistoryStore } from "../src/panel/history.ts";
+import type { HistoryStore } from "../src/panel/types.ts";
 import { startFakeApp, type FakeApp } from "./support/fake-app.ts";
+import { singleModel } from "./support/single-model.ts";
 
 async function textPdf(rows: string[]) {
   const doc = new PDFDocument({ autoFirstPage: false });
@@ -142,7 +146,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function start(egress: Record<string, unknown>) {
+async function start(egress: Record<string, unknown>, options: { history?: (dataDir: string) => HistoryStore; models?: ModelSwitch } = {}) {
   const example = JSON.parse(await readFile("config.example.json", "utf8"));
   const file = join(root, "config.json");
   await writeFile(
@@ -166,14 +170,8 @@ async function start(egress: Record<string, unknown>) {
   const controller = new AbortController();
   const done = runReader({
     config,
-    runtime: {
-      ensureReady: async () => undefined,
-      stop: async () => undefined,
-      state: () => "ready",
-      reason: () => null,
-      device: () => "gpu",
-    },
-    llm: model.llm,
+    models: options.models ?? singleModel({ llm: model.llm, config }),
+    history: options.history?.(config.dataDir) ?? null,
     client: createServerClient(config, app.token),
     egress: createEgressBoundary(config.egress, { logger: log }),
     log,
@@ -293,8 +291,8 @@ it("a second reader on the same data folder refuses to start", async () => {
   await new Promise((done) => setTimeout(done, 50));
   const again = await runReader({
     config: reader.config,
-    runtime: { ensureReady: async () => undefined, stop: async () => undefined, state: () => "ready", reason: () => null, device: () => null },
-    llm: scriptedModel().llm,
+    models: singleModel(),
+    history: null,
     client: createServerClient(reader.config, app.token),
     egress: createEgressBoundary(reader.config.egress),
     log: createLogger(() => undefined),
@@ -315,8 +313,8 @@ it("a token the app does not know stops the reader with a clear message", async 
   const screen: string[] = [];
   const code = await runReader({
     config,
-    runtime: { ensureReady: async () => undefined, stop: async () => undefined, state: () => "stopped", reason: () => null, device: () => null },
-    llm: scriptedModel().llm,
+    models: singleModel({ runtime: { state: () => "stopped" } }),
+    history: null,
     client: createServerClient(config, "w".repeat(43)),
     egress: createEgressBoundary(config.egress),
     log: createLogger(() => undefined),
@@ -344,4 +342,66 @@ it("a stop request in the data folder ends run as Ctrl+C would; a stale one is c
   expect(isStopRequestedSync(reader.config.dataDir)).toBe(false);
   expect(existsSync(join(reader.config.dataDir, "lector.lock"))).toBe(false);
   expect((await readStatus(reader.config.dataDir))?.stoppedAt).not.toBeNull();
+});
+
+it("keeps what was read in the encrypted history and shows it in the local page", async () => {
+  const protector = {
+    protect: async (plain: Buffer) => Buffer.from(plain.map((b) => b ^ 0x5a)),
+    unprotect: async (sealed: Buffer) => Buffer.from(sealed.map((b) => b ^ 0x5a)),
+  };
+  const open = (dataDir: string) =>
+    createHistoryStore({ dir: join(dataDir, "historial"), logFile: join(dataDir, "registro.log"), protector });
+  const reader = await start({ mode: "local" }, { history: open });
+  const invoiceId = app.enqueue({ kind: "invoice_read", file: await textPdf(invoicePage) });
+  await app.outcome(invoiceId);
+  const proposalId = app.enqueue({ kind: "line_proposal", input: { ...proposal("local"), privateNames: ["Secret Person"] } });
+  await app.outcome(proposalId);
+
+  const panelFile = join(reader.config.dataDir, "panel.json");
+  const { url } = JSON.parse(await readFile(panelFile, "utf8")) as { url: string };
+  const entry = await fetch(url, { redirect: "manual" });
+  const page = new URL(entry.headers.get("location")!, url).href;
+  const headers = { Cookie: entry.headers.get("set-cookie")!.split(";")[0]! };
+  const list = async () =>
+    (await (await fetch(page + "api/history", { headers })).json()) as Awaited<ReturnType<HistoryStore["list"]>>;
+  await expect.poll(async () => (await list()).total).toBe(2);
+  const { entries } = await list();
+  expect(entries.map((e) => [e.jobId, e.kind, e.result, e.summary?.title, e.summary?.amount])).toEqual([
+    [proposalId, "line_proposal", "ok", proposal("local").line.description, "-£120.00"],
+    [invoiceId, "invoice_read", "ok", "INVENTED TOOLS (TEST) LTD · INV-T-0042", "100.00 GBP"],
+  ]);
+  expect(entries[0]!.model).not.toBe("");
+  expect(await (await fetch(page + "api/status", { headers })).json()).toMatchObject({ paused: false, app: { ok: true }, jobs: [] });
+  expect((await fetch(page + "api/history")).status).toBe(403);
+
+  expect(await reader.stop()).toBe(0);
+  expect(existsSync(panelFile)).toBe(false);
+  const detail = await open(reader.config.dataDir).get(entries[0]!.id);
+  expect(detail!.input).toMatchObject({ line: proposal("local").line });
+  expect(JSON.stringify(detail)).not.toContain("Secret Person");
+  // Nothing of a document is in clear on the disk, and neither is the page's address in the log.
+  for (const name of await readdir(join(reader.config.dataDir, "historial"))) {
+    const raw = (await readFile(join(reader.config.dataDir, "historial", name))).toString("latin1");
+    for (const word of invented) expect(raw).not.toContain(word);
+  }
+  for (const line of reader.lines) for (const word of [...invented, "?k="]) expect(line).not.toContain(word);
+});
+
+it("goes on working when the history cannot be written", async () => {
+  const broken: HistoryStore = {
+    add: async () => { throw Object.assign(new Error("INVENTED"), { reason: "unusable" }); },
+    list: async () => { throw new Error("INVENTED"); },
+    get: async () => null,
+    remove: async () => false,
+    clear: async () => 0,
+    purge: async () => { throw new Error("INVENTED"); },
+  };
+  const reader = await start({ mode: "local" }, { history: () => broken });
+  for (let i = 0; i < 2; i++) {
+    const id = app.enqueue({ kind: "line_proposal", input: proposal("local") });
+    expect(await app.outcome(id)).toMatchObject({ ok: true });
+  }
+  expect(await reader.stop()).toBe(0);
+  expect(reader.lines.filter((l) => l.includes("history_write_failed") && l.includes("unusable"))).toHaveLength(2);
+  for (const line of reader.lines) expect(line).not.toContain("INVENTED");
 });

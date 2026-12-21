@@ -1,4 +1,5 @@
 import { basename, join } from "node:path";
+import { singleModel } from "./support/single-model.ts";
 import { expect, it } from "vitest";
 import {
   classifyLine,
@@ -431,8 +432,7 @@ it("pause through the loop ends this reader's llama-server and frees the card; r
     {
       client,
       pipelines: {} as never,
-      llm: { supportsImages: true, completeJson: async () => ({}) as never },
-      runtime: s.runtime,
+      models: singleModel({ runtime: s.runtime }),
       log: { info() {}, warn() {} },
       config: { kinds: ["line_proposal"] },
       isPaused: () => pausedAt[Math.min(looks++, pausedAt.length - 1)],

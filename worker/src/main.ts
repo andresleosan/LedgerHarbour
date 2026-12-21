@@ -42,9 +42,11 @@ import { defaultFixturesDir, generateFixtures, loadFixtures } from "./fixtures/g
 import { createLogger } from "./log.ts";
 import { createLlmClient } from "./model/llm-client.ts";
 import { createLlamaServerRuntime, llamaServerVersion, realLlamaDeps } from "./model/llama-server.ts";
+import { createModelSwitch } from "./model/model-switch.ts";
 import { createRuntime, defaultTools, execHidden, launchHidden, RuntimeError, type LocalRuntime } from "./model/runtime.ts";
 import { appDataDir } from "./egress/config.ts";
-import { LOG_FILE } from "./state.ts";
+import { createHistoryStore } from "./panel/history.ts";
+import { HISTORY_DIR, LOG_FILE } from "./state.ts";
 import {
   LlmError,
   UnreadableDocumentError,
@@ -190,16 +192,24 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
     return 1;
   }
   const log = readerLogger(config.dataDir);
-  const runtime = makeRuntime(config, log);
-  const llm = readerLlm(config.roles.reader, runtime);
+  const models = createModelSwitch({
+    config,
+    log,
+    makeRuntime: (settings) => makeRuntime(settings, log),
+    makeLlm: readerLlm,
+  });
+  const history = createHistoryStore({
+    dir: join(config.dataDir, HISTORY_DIR),
+    logFile: join(config.dataDir, LOG_FILE),
+  });
   const client = createServerClient(config, token);
   const egress = createEgressBoundary(config.egress, { logger: log });
   const stop = interruptible(io);
   try {
     return await runReader({
       config,
-      runtime,
-      llm,
+      models,
+      history,
       client,
       egress,
       log,

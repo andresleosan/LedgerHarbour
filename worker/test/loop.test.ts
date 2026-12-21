@@ -4,8 +4,8 @@ import {
   ServerError,
   type ServerClient,
 } from "../src/api-client.ts";
-import type { ClaimedJob, ResultRequest } from "../src/contract.ts";
-import { runLoop, type LoopDeps } from "../src/loop.ts";
+import type { ClaimedJob, ResultRequest, WorkerJobKind } from "../src/contract.ts";
+import { runLoop, type FinishedJob, type LoopDeps } from "../src/loop.ts";
 import {
   LlmError,
   UnreadableDocumentError,
@@ -52,6 +52,8 @@ function harness(
     ensureReady?: () => Promise<void>;
     maxSleeps?: number;
     input?: () => Promise<never>;
+    models?: Partial<LoopDeps["models"]>;
+    result?: () => Promise<"ok" | "lease_lost" | "invalid_output">;
   } = {},
 ) {
   const controller = new AbortController();
@@ -60,6 +62,7 @@ function harness(
   const delivered: [string, ResultRequest][] = [];
   const sleeps: number[] = [];
   const events: [string, LogFields | undefined][] = [];
+  const finished: FinishedJob[] = [];
   const claims: { kinds: readonly string[]; waitMs: number }[] = [];
   const client = {
     ping: vi.fn(async () => {}),
@@ -83,13 +86,19 @@ function harness(
     heartbeat: vi.fn(async () => true),
     result: vi.fn(async (id: string, body: ResultRequest) => {
       delivered.push([id, body]);
-      return "ok" as const;
+      return options.result ? options.result() : ("ok" as const);
     }),
   };
   const runtime = {
     ensureReady: vi.fn(options.ensureReady ?? (async () => {})),
     stop: vi.fn(async () => {}),
-    state: () => "ready" as const,
+    readyKinds: (kinds: readonly WorkerJobKind[]) => [...kinds],
+    sameModel: () => true,
+    borrow: vi.fn(),
+    prepare: vi.fn(async () => ({ modelId: "m", name: "pretend", fallback: null })),
+    llmFor: () => ({ supportsImages: true, completeJson: async () => ({}) as never }),
+    modelNameFor: () => "pretend",
+    ...options.models,
   };
   const deps: LoopDeps = {
     client: client as unknown as ServerClient,
@@ -103,8 +112,8 @@ function harness(
       },
       ...options.pipelines,
     } as Pipelines,
-    llm: { supportsImages: true, completeJson: async () => ({}) as never },
-    runtime,
+    models: runtime,
+    onFinished: (job) => finished.push(job),
     log: {
       info: (event, fields) => events.push([event, fields]),
       warn: (event, fields) => events.push([event, fields]),
@@ -126,6 +135,7 @@ function harness(
     sleeps,
     events,
     claims,
+    finished,
   };
 }
 
@@ -286,4 +296,56 @@ it("an output the app would refuse (too large for the contract) is delivered as 
   });
   await h.run();
   expect(h.delivered).toEqual([["s1", { ok: false, failure: "invalid_answer" }]]);
+});
+
+const twoPages: Partial<Pipelines> = {
+  statement_read: async (_file, { ctx }) => {
+    await ctx.betweenSteps();
+    return { synthetic: true } as never;
+  },
+};
+it("loads the model of the job under its lease, and a nested job borrows the one loaded", async () => {
+  const h = harness({ jobs: [file("s1", "statement_read")], interactive: [proposal("p1")], pipelines: twoPages });
+  await h.run();
+  expect(h.runtime.prepare).toHaveBeenCalledTimes(1);
+  expect(h.runtime.prepare).toHaveBeenCalledWith("statement_read", expect.any(AbortSignal));
+  expect(h.runtime.borrow).toHaveBeenCalledTimes(1);
+  expect(h.runtime.borrow).toHaveBeenCalledWith("line_proposal", "statement_read");
+});
+it("between pages only claims the kinds that use the loaded model", async () => {
+  const h = harness({
+    jobs: [file("s1", "statement_read")],
+    pipelines: twoPages,
+    models: { sameModel: (_a, b) => b === "invoice_read" },
+  });
+  await h.run();
+  expect(h.claims[1]).toEqual({ kinds: ["invoice_read"], waitMs: 0 });
+  const none = harness({ jobs: [file("s1", "statement_read")], pipelines: twoPages, models: { sameModel: () => false } });
+  await none.run();
+  expect(none.claims.every((c) => c.waitMs > 0)).toBe(true);
+});
+it("claims nothing while no kind has a model that loads", async () => {
+  const h = harness({ jobs: [proposal("p1")], models: { readyKinds: () => [] }, maxSleeps: 2 });
+  await h.run();
+  expect(h.client.claim).not.toHaveBeenCalled();
+  expect(h.sleeps).toEqual([30000, 30000]);
+});
+it("tells the history how each job ended", async () => {
+  const ok = harness({ jobs: [proposal("p1")] });
+  await ok.run();
+  expect(ok.finished).toMatchObject([
+    { jobId: "p1", attempt: 1, result: "ok", failure: null, model: "pretend", output: proposalOutput, input: proposalInput },
+  ]);
+  const failed = harness({ jobs: [file("i1", "invoice_read")] });
+  await failed.run();
+  expect(failed.finished).toMatchObject([{ jobId: "i1", result: "failed", failure: "internal", output: null, input: null }]);
+  const refused = harness({ jobs: [proposal("p1")], result: async () => "lease_lost" });
+  await refused.run();
+  expect(refused.finished).toMatchObject([{ jobId: "p1", result: "not_delivered" }]);
+  const model = harness({
+    jobs: [proposal("p1")],
+    models: { prepare: async () => { throw new LlmError("model_unavailable"); } },
+  });
+  await model.run();
+  expect(model.finished).toMatchObject([{ result: "failed", failure: "model_unavailable" }]);
 });
