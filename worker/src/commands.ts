@@ -27,8 +27,11 @@ import {
   AlreadyRunningError,
   acquireLock,
   isPausedSync,
+  isStopRequestedSync,
+  lockOwner,
   processAlive,
   readStatus,
+  requestStop,
   setPaused,
   writeStatus,
   type ReaderStatus,
@@ -135,6 +138,44 @@ export async function pauseCommand(config: Pick<ReaderConfig, "dataDir">, paused
       : "Pausa retirada: el lector vuelve a tomar trabajo.",
   );
   return 0;
+}
+
+// -------------------------------------------------------------------- stop
+
+/**
+ * Asks the `run` holding the lock in dataDir to end as Ctrl+C would (finish
+ * cleanly and stop only its own engine) and waits until it has. A process
+ * started hidden, such as the tray's, has no console to send Ctrl+C to.
+ */
+export async function stopCommand(
+  config: Pick<ReaderConfig, "dataDir">,
+  io: Io,
+  deps: { alive(pid: number): boolean; sleep(ms: number): Promise<void>; now(): number; timeoutMs?: number } = {
+    alive: processAlive,
+    sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+    now: Date.now,
+  },
+) {
+  const owner = await lockOwner(config.dataDir);
+  if (owner === null || !deps.alive(owner)) {
+    io.err("No hay ningún lector en marcha con esta configuración.");
+    return 0;
+  }
+  await requestStop(config.dataDir, true);
+  io.err("Deteniendo el lector: termina limpio y descarga solo su modelo…");
+  const deadline = deps.now() + (deps.timeoutMs ?? 120_000);
+  for (;;) {
+    const current = await lockOwner(config.dataDir);
+    if (current !== owner || !deps.alive(owner)) {
+      io.err("Lector detenido.");
+      return 0;
+    }
+    if (deps.now() >= deadline) {
+      io.err("El lector no se ha detenido todavía; lo hará al terminar lo que está haciendo.");
+      return 1;
+    }
+    await deps.sleep(500);
+  }
 }
 
 // ------------------------------------------------------------------ status
@@ -320,6 +361,8 @@ export interface RunDeps {
   draftsDir?: string | null;
   statusEveryMs?: number;
   collectEveryMs?: number;
+  /** How often `run` looks for a stop request (the `stop` command). */
+  stopCheckEveryMs?: number;
 }
 
 const failureCode = (error: unknown) =>
@@ -340,6 +383,12 @@ export async function runReader(d: RunDeps): Promise<number> {
     }
     throw error;
   }
+  // Ctrl+C (d.signal) or a stop request in dataDir (the `stop` command) end it the same way.
+  const stopping = new AbortController();
+  const signal = stopping.signal;
+  if (d.signal.aborted) stopping.abort();
+  else d.signal.addEventListener("abort", () => stopping.abort(), { once: true });
+  await requestStop(config.dataDir, false).catch(() => undefined);
   const iso = () => new Date(now()).toISOString();
   const status: ReaderStatus = {
     schema: "lh-reader-status/1",
@@ -377,7 +426,7 @@ export async function runReader(d: RunDeps): Promise<number> {
         return value;
       },
       (error: unknown) => {
-        if (!d.signal.aborted) status.app = { lastContactAt: iso(), ok: false, failure: failureCode(error) };
+        if (!signal.aborted) status.app = { lastContactAt: iso(), ok: false, failure: failureCode(error) };
         throw error;
       },
     );
@@ -389,6 +438,14 @@ export async function runReader(d: RunDeps): Promise<number> {
     result: (jobId, body) => contact(d.client.result(jobId, body)),
   };
   const timers: NodeJS.Timeout[] = [];
+  const stopWatch = setInterval(() => {
+    if (signal.aborted || !isStopRequestedSync(config.dataDir)) return;
+    io.err("Deteniendo a petición: se termina limpio y se descarga solo el modelo de este lector…");
+    log.info("stop_requested");
+    stopping.abort();
+  }, d.stopCheckEveryMs ?? 1_000);
+  stopWatch.unref?.();
+  timers.push(stopWatch);
   try {
     // Back in local mode: what had been sent is withdrawn from outbox/ (and logged in the egress ledger).
     const retired = await egress.retireIfLocal().catch(() => {
@@ -465,7 +522,7 @@ export async function runReader(d: RunDeps): Promise<number> {
         sleep: d.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms))),
         now,
       },
-      d.signal,
+      signal,
     );
     return 0;
   } finally {
@@ -481,6 +538,7 @@ export async function runReader(d: RunDeps): Promise<number> {
     status.stoppedAt = iso();
     status.engine = { state: runtime.state(), reason: runtime.reason(), device: runtime.device() };
     await writeStatus(config.dataDir, status).catch(() => undefined);
+    await requestStop(config.dataDir, false).catch(() => undefined);
     await release();
   }
 }

@@ -4,7 +4,10 @@
 
 .DESCRIPTION
   Lee instalacion.json y quita solo lo que instalar.ps1 creó: la tarea programada
-  «LedgerHarbour Lector», la configuración y la carpeta de estado. El token, los
+  «LedgerHarbour Lector», la configuración y la carpeta de estado. Si está la bandeja
+  (instalar-bandeja.ps1), primero la cierra (el lector termina limpio y descarga su
+  modelo; la app local que arrancó la bandeja se para) y quita su tarea «LedgerHarbour
+  Bandeja» y sus registros (carpeta bandeja\); bandeja.json se conserva salvo con -BorrarTodo. El token, los
   borradores cifrados y las carpetas de intercambio y de salida (con el registro de
   lo que salió) se conservan, salvo con -BorrarTodo, que borra la carpeta de datos
   entera y, si config.json las sitúa fuera de ella, la carpeta de salida (stateDir)
@@ -39,6 +42,25 @@ if (Test-Path -LiteralPath $Record) {
 }
 function Test-Created([string]$key) {
   return $null -ne $created -and ($created.PSObject.Properties.Name -contains $key) -and [bool]$created.$key
+}
+
+# 0. La bandeja: se cierra (lector limpio, su app local) y se quita su tarea de inicio.
+$TrayTask = 'LedgerHarbour Bandeja'
+$tray = $null
+if ([System.Threading.Mutex]::TryOpenExisting('Local\LedgerHarbourBandeja', [ref]$tray)) {
+  $tray.Dispose()
+  if ($PSCmdlet.ShouldProcess('bandeja', 'Cerrar la bandeja (para el lector de forma limpia y su app local)')) {
+    & (Join-Path $PSScriptRoot 'bandeja.ps1') -Orden salir
+  }
+}
+if (Get-ScheduledTask -TaskName $TrayTask -ErrorAction SilentlyContinue) {
+  if ($PSCmdlet.ShouldProcess($TrayTask, 'Quitar la tarea de inicio de sesión de la bandeja')) {
+    Unregister-ScheduledTask -TaskName $TrayTask -Confirm:$false
+  }
+}
+$TrayLogs = Join-Path $Carpeta 'bandeja'
+if (-not $BorrarTodo -and (Test-Path -LiteralPath $TrayLogs) -and $PSCmdlet.ShouldProcess($TrayLogs, 'Quitar los registros de la bandeja')) {
+  Remove-Item -LiteralPath $TrayLogs -Recurse -Force
 }
 
 # 1. La tarea programada (solo la nuestra, por su nombre exacto).

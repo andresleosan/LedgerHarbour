@@ -6,6 +6,8 @@ import {
   type LlamaDeps,
   type ServerProcess,
 } from "../src/model/llama-server.ts";
+import type { ServerClient } from "../src/api-client.ts";
+import { runLoop } from "../src/loop.ts";
 import { createLlmClient } from "../src/model/llm-client.ts";
 import type { LlamaServerConfig, LogFields, ManagedRuntimeConfig } from "../src/types.ts";
 
@@ -403,4 +405,45 @@ it("reads server output only as codes", () => {
   expect(classifyLine("cudaMalloc failed: out of memory")).toBe("out_of_memory");
   expect(classifyLine("failed to load model 'x'")).toBe("load_failed");
   expect(classifyLine("slot print_timing: id 0 | task 4 | eval time")).toBeNull();
+});
+
+it("pause through the loop ends this reader's llama-server and frees the card; resume starts a fresh one", async () => {
+  const s = setup({ free: 20841 });
+  const controller = new AbortController();
+  // Ready, then paused for two looks, then resumed; the test ends at the next claim after resuming.
+  const pausedAt = [false, true, true, false];
+  let looks = 0;
+  let claims = 0;
+  const seen: { claim: number; running: number; state: string }[] = [];
+  const client = {
+    ping: async () => undefined,
+    claim: async () => {
+      claims++;
+      seen.push({ claim: claims, running: s.running.size, state: s.runtime.state() });
+      if (claims === 2) controller.abort();
+      return null;
+    },
+  } as unknown as ServerClient;
+  await runLoop(
+    {
+      client,
+      pipelines: {} as never,
+      llm: { supportsImages: true, completeJson: async () => ({}) as never },
+      runtime: s.runtime,
+      log: { info() {}, warn() {} },
+      config: { kinds: ["line_proposal"] },
+      isPaused: () => pausedAt[Math.min(looks++, pausedAt.length - 1)],
+      sleep: async () => undefined,
+      now: () => 0,
+    },
+    controller.signal,
+  );
+  // First claim with its own server loaded; then the pause killed it (process gone, card free again).
+  expect(seen[0]).toEqual({ claim: 1, running: 1, state: "ready" });
+  expect(s.processes.has(s.starts[0].pid)).toBe(false);
+  expect(s.events).toContainEqual(["info", "model_unloaded", undefined]);
+  // Resumed: a new server (new process and port) before the next claim.
+  expect(s.starts).toHaveLength(2);
+  expect(s.starts[1].pid).not.toBe(s.starts[0].pid);
+  expect(seen[1]).toEqual({ claim: 2, running: 1, state: "ready" });
 });

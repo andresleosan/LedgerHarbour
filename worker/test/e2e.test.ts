@@ -14,7 +14,7 @@ import type { InvoiceReading, LineProposalInput, StatementReadingOutput } from "
 import { createEgressBoundary } from "../src/egress/boundary.ts";
 import { respondOnce } from "../src/egress/simulated-responder.ts";
 import { createLogger } from "../src/log.ts";
-import { readStatus } from "../src/state.ts";
+import { readStatus, requestStop, isStopRequestedSync } from "../src/state.ts";
 import type { LlmClient, LlmRequest } from "../src/types.ts";
 import { startFakeApp, type FakeApp } from "./support/fake-app.ts";
 
@@ -181,12 +181,14 @@ async function start(egress: Record<string, unknown>) {
     signal: controller.signal,
     draftsDir: null,
     statusEveryMs: 50,
+    stopCheckEveryMs: 50,
   });
   return {
     config,
     lines,
     screen,
     calls: model.calls,
+    done,
     async stop() {
       controller.abort();
       return done;
@@ -325,4 +327,21 @@ it("a token the app does not know stops the reader with a clear message", async 
   expect(code).toBe(1);
   expect(screen.join("\n")).toMatch(/rechazó el token/);
   expect(screen.join("\n")).not.toContain("w".repeat(43));
+});
+
+it("a stop request in the data folder ends run as Ctrl+C would; a stale one is cleared at start", async () => {
+  // Left over from an earlier run: it must not stop the new one.
+  await requestStop(join(root, "datos"), true);
+  const reader = await start({ mode: "local" });
+  await new Promise((done) => setTimeout(done, 200));
+  expect(isStopRequestedSync(reader.config.dataDir)).toBe(false);
+  const proposalId = app.enqueue({ kind: "line_proposal", input: proposal("local") });
+  expect(await app.outcome(proposalId)).toMatchObject({ ok: true });
+  // What `stop` (and the tray's «Salir») does.
+  await requestStop(reader.config.dataDir, true);
+  expect(await reader.done).toBe(0);
+  expect(reader.screen.join("\n")).toContain("Deteniendo a petición");
+  expect(isStopRequestedSync(reader.config.dataDir)).toBe(false);
+  expect(existsSync(join(reader.config.dataDir, "lector.lock"))).toBe(false);
+  expect((await readStatus(reader.config.dataDir))?.stoppedAt).not.toBeNull();
 });

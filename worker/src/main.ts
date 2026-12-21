@@ -26,6 +26,7 @@ import {
   runReader,
   showDraftCommand,
   statusCommand,
+  stopCommand,
   tokenCommand,
   waitForEngine,
   REASON_ES,
@@ -62,6 +63,7 @@ Con la app (cola de trabajo):
   status <config.json>              Estado del lector en marcha: motor, app, trabajo en curso, privacidad.
   pause <config.json>               Deja de tomar trabajo y descarga su modelo.
   resume <config.json>              Vuelve a tomar trabajo.
+  stop <config.json>                Detiene el «run» en marcha como Ctrl+C (limpio, descarga solo su modelo) y espera.
   token <config.json> [--rotar]     Crea el archivo del token e imprime solo su huella SHA-256.
 
 Modo híbrido (carpeta de intercambio):
@@ -420,6 +422,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
       case "pause":
       case "resume":
         if (a && only([], 2)) return await pauseCommand(loadConfig(a), command === "pause", io);
+        break;
+      case "stop":
+        if (a && only([], 2)) return await stopCommand(loadConfig(a), io);
         break;
       case "token":
         if (a && only(["--rotar"], 2)) return await tokenCommand(loadConfig(a).tokenFile, flags.has("--rotar"), io);

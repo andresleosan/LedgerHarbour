@@ -68,7 +68,8 @@ Todas aceptan `--help`. Los mensajes son en español; los resultados que un scri
 | --- | --- |
 | `run <config.json>` | Conecta con la app (comprueba versión y token), purga borradores caducados y trabaja hasta Ctrl+C. Instancia única por `dataDir`. Ctrl+C termina limpio y para solo el motor (o la instancia de LM Studio) del lector. En híbrido recoge respuestas cada 30 s y antes de cada propuesta. |
 | `status <config.json>` | Estado sin contenido: motor (y por qué espera, p. ej. tarjeta ocupada), último contacto con la app, trabajo en curso (tipo y página), modo de privacidad y consultas externas pendientes. Código 1 si no está en marcha o la app no responde. |
-| `pause` / `resume <config.json>` | Crea o quita `dataDir\paused`. En pausa no toma trabajo y descarga su modelo. |
+| `pause` / `resume <config.json>` | Crea o quita `dataDir\paused`. En pausa no toma trabajo y descarga su modelo (con `llama-server`, para su proceso; al reanudar arranca uno nuevo). Si estaba esperando trabajo, la pausa llega al terminar esa espera (como mucho 25 s). |
+| `stop <config.json>` | Detiene el `run` en marcha como Ctrl+C (termina limpio y descarga solo su modelo) creando `dataDir\detener`, y espera a que suelte el bloqueo (hasta 2 min). Para procesos sin consola, como el de la bandeja. |
 | `token <config.json> [--rotar]` | Crea el token (32 bytes aleatorios en base64url) con permisos solo para tu usuario e imprime **solo** su SHA-256: el valor de `WORKER_TOKEN_SHA256` en la app. No sobrescribe uno existente sin `--rotar`. |
 | `pending <config.json>` | Muestra **exactamente** los paquetes enmascarados que esperan aprobación. |
 | `approve` / `reject <config.json> <id>` | Aprueba (sale a `outbox/` y se anota) o rechaza (no sale; no se vuelve a preguntar por esa línea). |
@@ -108,11 +109,47 @@ Para probar el modo híbrido sin ningún servicio externo: pon `egress.mode: "hy
 
 ## Instalar y desinstalar en Windows
 
-`scripts\windows\instalar.ps1` crea, para el usuario actual y sin permisos de administrador, la carpeta de datos, la configuración a partir del ejemplo y, con `-TareaInicio`, una tarea programada que ejecuta `run` al iniciar sesión. Anota lo que crea en `instalacion.json`. `scripts\windows\desinstalar.ps1` quita solo eso; el token, los borradores y el registro de salida se conservan salvo con `-BorrarTodo`, que además lee `config.json` para borrar la carpeta de salida (`egress.stateDir`) y las subcarpetas `outbox\` e `inbox\` de la de intercambio (`egress.exchangeDir`) aunque estén fuera de la carpeta de datos. Ninguno toca Defender, el cortafuegos ni otros programas. Los dos aceptan `-WhatIf`:
+Para dejarlo siempre encendido con un interruptor en la bandeja, `scripts\windows\instalar-bandeja.ps1` (ver «Bandeja y arranque automático»). `scripts\windows\instalar.ps1` crea, para el usuario actual y sin permisos de administrador, la carpeta de datos, la configuración a partir del ejemplo y, con `-TareaInicio`, una tarea programada que ejecuta `run` al iniciar sesión. Anota lo que crea en `instalacion.json`. `scripts\windows\desinstalar.ps1` quita solo eso; el token, los borradores y el registro de salida se conservan salvo con `-BorrarTodo`, que además lee `config.json` para borrar la carpeta de salida (`egress.stateDir`) y las subcarpetas `outbox\` e `inbox\` de la de intercambio (`egress.exchangeDir`) aunque estén fuera de la carpeta de datos. Ninguno toca Defender, el cortafuegos ni otros programas. Los dos aceptan `-WhatIf`:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\instalar.ps1 -WhatIf
 ```
+
+## Bandeja y arranque automático
+
+Para dejar el lector **siempre encendido** en este PC, con un interruptor junto al reloj:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\instalar-bandeja.ps1 [-WhatIf] [-NoArrancar] [-RetrasoSegundos 30]
+```
+
+Requiere lo de «Probar contra la app en este equipo» (configuración, token y su huella en `reader-token.sha256`). Sin administrador, crea:
+
+- `%LOCALAPPDATA%\LedgerHarbour\bandeja.json` (si no existe): `appLocal` (por defecto `true`: la bandeja arranca también la app local), `puerto` (3000), `config`, `huellaToken`, `nodeLector` (Node 24) y `rutaApp` (carpetas que se anteponen al `PATH` de la app: Node 26 y `corepack`). Admite `%VARIABLES%`.
+- La tarea programada **«LedgerHarbour Bandeja»**: al iniciar sesión este usuario, con 30 s de retraso, solo con la sesión iniciada y sin elevación, ejecuta `wscript.exe scripts\windows\bandeja.vbs`, que abre `bandeja.ps1` (PowerShell 5.1 + `NotifyIcon`) **sin ninguna ventana**. Queda anotada en `instalacion.json`.
+- Y abre la bandeja ahora (salvo `-NoArrancar`).
+
+**Qué hace la bandeja.** Una sola por sesión (mutex con nombre). Arranca sin ventana la app local (`scripts\dev-reader.ps1`, solo `127.0.0.1`; si el puerto ya lo usa otro programa no la arranca y lo dice) y, en cuanto la app abre su puerto, el lector (`lh-reader run`). Si uno de los dos se cae, lo vuelve a arrancar con espera creciente (5 s, 10 s… hasta 5 min) y lo dice en el icono. La pausa es la bandera del lector, así que **sobrevive a reinicios**: si lo dejaste en pausa, vuelve en pausa.
+
+| Icono | Estado (tooltip) |
+| --- | --- |
+| Verde ✓ | Encendido: listo para leer |
+| Azul ≡ | Leyendo página n de m (extracto, factura o propuesta) |
+| Gris ‖ | En pausa: la tarjeta gráfica queda libre («liberando…» mientras para su `llama-server`) |
+| Ámbar (reloj) | Arrancando, cargando el modelo o esperando la tarjeta (con el motivo: «la tarjeta gráfica está ocupada»…) |
+| Ámbar ! | Sin conexión con la app (o la app local arrancando) |
+| Rojo ✕ | Lector caído (con el código y cuándo reintenta) o detenido |
+
+- **Clic izquierdo**: interruptor. Pausa o reanuda al momento (`pause` / `resume`) con un globo: «Lector en pausa: la tarjeta gráfica queda libre» / «Lector encendido».
+- **Clic derecho**: «Pausar lector» / «Reanudar lector», «Estado…» (la salida de `status` y lo de la bandeja), «Abrir LedgerHarbour» (`http://127.0.0.1:3000`), «Arrancar / Parar la app local», «Arrancar con Windows» (activa o desactiva la tarea), «Abrir carpeta de datos» y «Salir».
+- **Salir** pide `stop` al lector, espera a que descargue **su** modelo (si en 150 s no ha terminado, cierra el árbol de procesos que lanzó la bandeja) y para la app local si la arrancó ella. Nunca toca otros procesos.
+- Desde un script, la misma función que el menú: `bandeja.ps1 -Orden pausar|reanudar|alternar|arrancar-app|parar-app|salir` (deja la orden en `bandeja\orden`, espera a que la bandeja la tome e imprime `bandeja\estado-bandeja.json`).
+
+Registros, en `%LOCALAPPDATA%\LedgerHarbour\bandeja\` (cada uno hasta ~5 MB más una copia `.1`): `bandeja.log` (hora y código de cada evento), `lector-salida.log` (los mensajes del lector y sus líneas de registro: códigos, tiempos y páginas) y `app-local.log` (la salida de `next dev`: rutas y tiempos). Ninguno lleva contenido de documentos ni el token.
+
+**La app local con `next dev`, no `next build` + `next start`.** `next build` fija `NODE_ENV=production`, y el acceso de prueba de `dev-reader.ps1` solo existe con `NODE_ENV=test`: con un build, no se podría entrar. Medido en este PC: la app responde en ~18 s la primera vez (con la caché de `.next`, menos) y el lector queda «Encendido» unos 20–30 s después de abrir la bandeja; tras iniciar sesión, ~1 min contando el retraso de 30 s. Los datos de la app siguen en memoria: se pierden al pararla (los archivos subidos quedan en `dev-storage`).
+
+**Quitarla**: «Arrancar con Windows» desmarcado solo desactiva la tarea; `scripts\windows\desinstalar.ps1` cierra la bandeja (lector limpio y su app), quita la tarea y los registros; `bandeja.json` se conserva salvo con `-BorrarTodo`.
 
 ## Contrato
 

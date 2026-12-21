@@ -9,6 +9,7 @@ import {
   modelChecks,
   pauseCommand,
   statusCommand,
+  stopCommand,
   tokenCommand,
   waitForEngine,
   type Io,
@@ -16,7 +17,7 @@ import {
 import { loadConfig, readToken } from "../src/config.ts";
 import { HELP, main } from "../src/main.ts";
 import { RuntimeError } from "../src/model/runtime.ts";
-import { acquireLock, isPausedSync, writeStatus, type ReaderStatus } from "../src/state.ts";
+import { acquireLock, isPausedSync, isStopRequestedSync, writeStatus, type ReaderStatus } from "../src/state.ts";
 
 let root: string;
 beforeEach(async () => {
@@ -62,6 +63,45 @@ it("pause and resume create and remove the flag", async () => {
   expect(isPausedSync(root)).toBe(true);
   await pauseCommand({ dataDir: root }, false, io);
   expect(isPausedSync(root)).toBe(false);
+});
+
+it("stop asks the running reader to end and waits until its lock is released", async () => {
+  const { io, err } = capture();
+  // Nothing running: nothing to ask, no flag left behind.
+  expect(await stopCommand({ dataDir: root }, io)).toBe(0);
+  expect(err.join("\n")).toContain("No hay ningún lector en marcha");
+  expect(isStopRequestedSync(root)).toBe(false);
+
+  const release = await acquireLock(root, 4242, () => true);
+  let clock = 0;
+  const seen: boolean[] = [];
+  const code = await stopCommand({ dataDir: root }, io, {
+    alive: () => true,
+    now: () => clock,
+    async sleep(ms) {
+      clock += ms;
+      seen.push(isStopRequestedSync(root));
+      // The reader sees the request on its next look and lets go of its lock.
+      if (seen.length === 2) await release();
+    },
+  });
+  expect(code).toBe(0);
+  expect(seen).toEqual([true, true]);
+  expect(err.at(-1)).toBe("Lector detenido.");
+});
+
+it("stop gives up waiting after its limit and says the reader will end on its own", async () => {
+  const { io, err } = capture();
+  await acquireLock(root, 4242, () => true);
+  let clock = 0;
+  const code = await stopCommand({ dataDir: root }, io, {
+    alive: () => true,
+    now: () => clock,
+    sleep: async (ms) => void (clock += ms),
+    timeoutMs: 2_000,
+  });
+  expect(code).toBe(1);
+  expect(err.at(-1)).toContain("no se ha detenido todavía");
 });
 
 const status: ReaderStatus = {
@@ -166,7 +206,7 @@ it("diagnose loads only the configured model, checks it on an invented invoice a
 it("--help lists every command in Spanish; unknown arguments exit 2", async () => {
   const { io, out } = capture();
   expect(await main(["--help"], io)).toBe(0);
-  for (const command of ["run", "status", "pause", "resume", "token", "diagnose", "fixtures", "bench", "pending", "approve", "reject", "egress-log", "simulate-responder", "read", "show-draft", "inspect", "check-config"])
+  for (const command of ["run", "status", "pause", "resume", "stop", "token", "diagnose", "fixtures", "bench", "pending", "approve", "reject", "egress-log", "simulate-responder", "read", "show-draft", "inspect", "check-config"])
     expect(out[0]).toContain(command);
   expect(out[0]).toBe(HELP);
   const bad = capture();

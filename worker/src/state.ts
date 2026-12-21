@@ -1,5 +1,5 @@
 // Files `run` keeps in dataDir so other commands can see and steer it:
-// the status file, the single-instance lock and the pause flag.
+// the status file, the single-instance lock, the pause flag and the stop request.
 // None of them ever holds document content, amounts, names or the token.
 import { existsSync } from "node:fs";
 import * as fsp from "node:fs/promises";
@@ -11,6 +11,8 @@ export const STATUS_FILE = "estado.json";
 export const LOCK_FILE = "lector.lock";
 export const PAUSE_FILE = "paused";
 export const LOG_FILE = "registro.log";
+/** Asks a running `run` to end as Ctrl+C would (the tray uses it: a hidden process has no console). */
+export const STOP_FILE = "detener";
 
 export const readerStatusSchema = z.strictObject({
   schema: z.literal("lh-reader-status/1"),
@@ -62,6 +64,15 @@ export async function setPaused(dataDir: string, paused: boolean) {
   } else await fsp.rm(pausePath(dataDir), { force: true });
 }
 
+export const stopPath = (dataDir: string) => join(dataDir, STOP_FILE);
+export const isStopRequestedSync = (dataDir: string) => existsSync(stopPath(dataDir));
+export async function requestStop(dataDir: string, requested: boolean) {
+  if (requested) {
+    await fsp.mkdir(dataDir, { recursive: true, mode: 0o700 });
+    await fsp.writeFile(stopPath(dataDir), new Date().toISOString() + "\n", { mode: 0o600 });
+  } else await fsp.rm(stopPath(dataDir), { force: true });
+}
+
 /** Written whole to a temporary file and renamed, so a reader never sees half of it. */
 export async function writeStatus(dataDir: string, status: ReaderStatus) {
   const body = JSON.stringify(readerStatusSchema.parse(status), null, 2) + "\n";
@@ -96,6 +107,12 @@ export class AlreadyRunningError extends Error {
   constructor(readonly pid: number) {
     super("Another reader is running");
   }
+}
+
+/** The process id written in the lock, or null when there is no lock. */
+export async function lockOwner(dataDir: string): Promise<number | null> {
+  const owner = Number((await fsp.readFile(join(dataDir, LOCK_FILE), "utf8").catch(() => "")).trim());
+  return Number.isInteger(owner) && owner > 0 ? owner : null;
 }
 
 /**

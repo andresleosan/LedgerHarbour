@@ -49,6 +49,18 @@ node dist/lh-reader.mjs run $env:LOCALAPPDATA\LedgerHarbour\config.json
 
 Arranca su `llama-server` (unos 11–13 s con el modelo ya en la caché del disco) y tiene que decir «Conectado con LedgerHarbour.». En una tercera ventana, `node dist/lh-reader.mjs status <config.json>` muestra el motor (y por qué espera, p. ej. la tarjeta ocupada), el último contacto con la app y el trabajo en curso con su página. `pause` / `resume` dejan de tomar trabajo y descargan o vuelven a cargar su modelo; Ctrl+C termina limpio.
 
+### Siempre encendido: la bandeja
+
+En vez de los pasos 2 y 3 a mano, `powershell -NoProfile -ExecutionPolicy Bypass -File worker\scripts\windows\instalar-bandeja.ps1` registra la tarea «LedgerHarbour Bandeja» (al iniciar sesión, 30 s de retraso, sin administrador) y abre un icono junto al reloj que arranca sin ventanas la app local y el lector, los vuelve a arrancar si se caen y hace de interruptor: clic izquierdo pausa (el lector para su `llama-server`: la tarjeta queda libre) o reanuda. La pausa se conserva al reiniciar. Detalles, colores del icono, menú y registros: [worker/README.md](../../../../worker/README.md#bandeja-y-arranque-automático).
+
+Comprobado el 21-dic-2026 en el PC de destino:
+
+- Tras `Start-ScheduledTask` (lo mismo que hace el inicio de sesión, sin el retraso): app arrancando a los 2 s, lector a los 6 s, modelo cargando a los 10 s y «Encendido: listo para leer» a los 22 s. `status`: «En marcha: sí», «Motor: listo en tarjeta gráfica (parcial)», «Último contacto con la app: … correcto». `GET /login` 200. Ni la bandeja ni sus hijos tienen ventana.
+- Pausa desde la bandeja: «Pausa: sí», «Motor: parado» y ningún `llama-server.exe` a los 14 s (lo que quedaba de la espera de trabajo en curso). Reanudar: motor listo a los 13 s, con un `llama-server` nuevo hijo del lector.
+- Pausa, Salir y volver a abrir: arranca en pausa y no carga el modelo.
+- Salir: en 12 s, ninguno de los 15 procesos que había lanzado la bandeja sigue vivo, ningún `llama-server.exe`, el puerto 3000 cerrado y el bloqueo del lector liberado.
+- Con el puerto 3000 ocupado por otro programa, «Arrancar la app local» no arranca nada y lo dice.
+
 ## 4. Qué se ve en cada pantalla
 
 Entra con cualquier correo, crea un negocio y apruébalo con `admin@ledgerharbour.test`.
@@ -82,7 +94,7 @@ Lo que quedó medido el 21-dic-2026 en el PC de destino con documentos inventado
 
 ## 8. Recoger
 
-Ctrl+C en el lector (descarga solo su modelo) y en la app. Los datos de la app estaban en memoria; los archivos subidos quedan en `%LOCALAPPDATA%\LedgerHarbour\dev-storage` y se pueden borrar. `scripts\windows\desinstalar.ps1` quita lo que instaló `instalar.ps1`.
+Ctrl+C en el lector (descarga solo su modelo) y en la app; con la bandeja, «Salir» en su menú. Los datos de la app estaban en memoria; los archivos subidos quedan en `%LOCALAPPDATA%\LedgerHarbour\dev-storage` y se pueden borrar. `scripts\windows\desinstalar.ps1` quita lo que instaló `instalar.ps1`.
 
 ## Resultado de la prueba del 21-dic-2026
 
