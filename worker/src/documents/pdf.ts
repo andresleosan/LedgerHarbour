@@ -6,6 +6,7 @@ import {
 } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { WORKER_MAX_PAGES } from "../contract.ts";
 import { UnreadableDocumentError, type PdfPage } from "../types.ts";
+import { IMAGE_LONG_SIDE } from "./image.ts";
 
 async function withDocument<T>(
   bytes: Uint8Array,
@@ -76,7 +77,7 @@ async function pageText(page: PDFPageProxy) {
 async function render(page: PDFPageProxy) {
   const size = page.getViewport({ scale: 1 });
   const viewport = page.getViewport({
-    scale: 2000 / Math.max(size.width, size.height),
+    scale: IMAGE_LONG_SIDE / Math.max(size.width, size.height),
   });
   const canvas = createCanvas(
     Math.round(viewport.width),

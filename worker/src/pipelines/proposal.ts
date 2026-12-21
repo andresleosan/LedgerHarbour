@@ -47,8 +47,10 @@ async function askModel(
       required: ["optionId", "reason", "ruleText"],
       properties: {
         optionId: { type: "string", enum: ids },
-        reason: { type: "string" },
-        ruleText: { type: "string" },
+        // The same limits the answer is checked against: without them a long
+        // reason failed the whole proposal as invalid_answer (measured, once in 46).
+        reason: { type: "string", minLength: 1, maxLength: 300 },
+        ruleText: { type: "string", maxLength: 200 },
       },
     },
     parse: modelAnswerSchema,

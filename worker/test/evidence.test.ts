@@ -14,6 +14,7 @@ import {
 import {
   balanceBreaks,
   checkStatementPage,
+  repairSignsFromBalances,
 } from "../src/pipelines/balances.ts";
 
 describe("amounts", () => {
@@ -266,5 +267,42 @@ describe("decimal commas", () => {
     expect(amountInEvidence(ev, "1250.00")).toBe(true);
     expect(amountInEvidence(ev, "1.00")).toBe(false);
     expect(amountInEvidence(ev, "1.250,00")).toBe(false);
+  });
+});
+
+describe("signs from balances", () => {
+  const page = (amounts: string[], balances: string[], closing = "230.00") => ({
+    page: 1,
+    openingBalance: "200.00",
+    closingBalance: closing,
+    lines: amounts.map((amount, i) => ({ date: "01/03/2026", description: "x", amount, balance: balances[i] })),
+  });
+  it("changes only signs, and only when the whole page then ties", () => {
+    const fixed = page(["-100.00", "70.00"], ["300.00", "230.00"]);
+    expect(repairSignsFromBalances(fixed)).toBe(2);
+    expect(fixed.lines.map((l) => l.amount)).toEqual(["100.00", "-70.00"]);
+    // A balance that no sign explains, or a closing that does not tie: untouched.
+    for (const bad of [
+      page(["-100.00", "70.00"], ["300.00", "231.00"]),
+      page(["-100.00", "70.00"], ["300.00", "230.00"], "999.00"),
+      page(["-100.00", "70.00"], ["300.00", ""]),
+    ]) {
+      const before = bad.lines.map((l) => l.amount);
+      expect(repairSignsFromBalances(bad)).toBe(0);
+      expect(bad.lines.map((l) => l.amount)).toEqual(before);
+    }
+    const right = page(["100.00", "-70.00"], ["300.00", "230.00"]);
+    expect(repairSignsFromBalances(right)).toBe(0);
+  });
+  it("without row balances changes one sign, only when no other sign would do", () => {
+    const one = page(["-100.00", "-70.00"], ["", ""]);
+    expect(repairSignsFromBalances(one)).toBe(1);
+    expect(one.lines.map((l) => l.amount)).toEqual(["100.00", "-70.00"]);
+    // Two rows of the same size: either could be the wrong one, so neither changes.
+    const twin = page(["-15.00", "-15.00"], ["", ""], "200.00");
+    expect(repairSignsFromBalances(twin)).toBe(0);
+    expect(twin.lines.map((l) => l.amount)).toEqual(["-15.00", "-15.00"]);
+    // Nothing explains the gap: untouched.
+    expect(repairSignsFromBalances(page(["-100.00", "-70.00"], ["", ""], "999.00"))).toBe(0);
   });
 });

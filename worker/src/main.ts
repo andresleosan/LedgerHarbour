@@ -79,8 +79,9 @@ En este equipo, sin la app:
   diagnose [config.json] [--solo-tamanos] [--cargar] [--inferir]
                                     Inventario de modelos, tarjeta gráfica, RAM y motor.
   fixtures [carpeta]                Genera los documentos inventados del banco de pruebas.
-  bench <config.json> [carpeta] [--simulado] [--salida informe.json]
-                                    Mide la lectura con los documentos inventados.
+  bench <config.json> [carpeta] [--simulado] [--salida informe.json] [--solo id,id]
+                                    Mide la lectura con los documentos inventados
+                                    (--solo: solo esos documentos, por id o prefijo).
   windows                           Menú de Lector.cmd.
 
 Más detalles en README.md y docs/intercambio.md.`;
@@ -206,7 +207,7 @@ export async function fixturesCommand(folder: string | null, io: Io = consoleIo)
 export async function benchCommand(
   configPath: string,
   folder: string | null,
-  flags: { simulated: boolean; out: string | null },
+  flags: { simulated: boolean; out: string | null; only?: string[] | null },
   io: Io = consoleIo,
 ) {
   const config = loadConfig(configPath);
@@ -218,6 +219,14 @@ export async function benchCommand(
   } catch {
     io.err("Generando los documentos inventados…");
     corpus = await generateFixtures({ outDir: dir });
+  }
+  if (flags.only?.length) {
+    const only = flags.only;
+    corpus = { entries: corpus.entries.filter((e) => only.some((id) => e.id === id || e.id.startsWith(id))) };
+    if (!corpus.entries.length) {
+      io.err("Ningún documento inventado coincide con --solo.");
+      return 2;
+    }
   }
   const common = { readBytes: (p: string) => fsp.readFile(p), now: () => Date.now() };
   let report;
@@ -344,9 +353,12 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
   const flags = new Set(argv.filter((a) => a.startsWith("--")));
   const positional: string[] = [];
   let out: string | null = null;
+  let solo: string | null = null;
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--salida") {
       out = argv[++i] ?? null;
+    } else if (argv[i] === "--solo") {
+      solo = argv[++i] ?? null;
     } else if (!argv[i].startsWith("--")) positional.push(argv[i]);
   }
   const [command, a, b, c, d] = positional;
@@ -425,8 +437,13 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         if (only([], 2)) return await fixturesCommand(a ?? null, io);
         break;
       case "bench":
-        if (a && only(["--simulado", "--salida"], 3) && (!flags.has("--salida") || out))
-          return await benchCommand(a, b ?? null, { simulated: flags.has("--simulado"), out }, io);
+        if (a && only(["--simulado", "--salida", "--solo"], 3) && (!flags.has("--salida") || out) && (!flags.has("--solo") || solo))
+          return await benchCommand(
+            a,
+            b ?? null,
+            { simulated: flags.has("--simulado"), out, only: solo ? solo.split(",").filter(Boolean) : null },
+            io,
+          );
         break;
       case "windows":
         if (only([], 1)) return await (await import("./windows.ts")).windowsMenu(io);

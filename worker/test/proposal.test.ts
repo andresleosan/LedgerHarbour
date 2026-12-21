@@ -33,6 +33,9 @@ it("only proposes a supplied option in the owner's language", async () => {
   });
   const sent = completeJson.mock.calls[0][0];
   expect(sent.schema.properties.optionId.enum).toEqual(["c1"]);
+  // The engine is held to the limits the answer is checked against.
+  expect(sent.schema.properties.reason).toMatchObject({ minLength: 1, maxLength: 300 });
+  expect(sent.schema.properties.ruleText).toMatchObject({ maxLength: 200 });
   expect(sent.system).toMatch(/Write reason in Spanish\.$/);
   expect(sent.user).toContain("c1 | category | Office");
   expect(sent.user).toContain("papel");

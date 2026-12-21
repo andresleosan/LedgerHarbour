@@ -309,6 +309,40 @@ it("an invoice copied correctly from its text has no warnings", async () => {
   expect(calls[0].images).toEqual([]);
 });
 
+it("asks for amounts as strings only and turns an empty answer into null", async () => {
+  // The engine answers like the real model now does: empty strings, never null.
+  const reply = structuredClone(invoiceReply) as unknown as Record<string, unknown> & {
+    fields: Record<string, string | null>;
+    lines: Record<string, unknown>[];
+  };
+  reply.fields.dueDate = "";
+  reply.supplierGstNumber = "  ";
+  reply.lines[0].gst = "";
+  reply.fields.taxAmount = "";
+  reply.fields.total = "100.00";
+  delete reply.textLayer;
+  const { llm, calls } = scripted([reply]);
+  const { output } = (await readDocument(
+    "invoice_read",
+    await textPdf([invoicePage]),
+    llm,
+  )) as { output: contract.InvoiceReading };
+  expect(output.fields.dueDate).toBeNull();
+  expect(output.fields.taxAmount).toBeNull();
+  expect(output.supplierGstNumber).toBeNull();
+  expect(output.lines[0].gst).toBeNull();
+  expect(output.fields.total).toBe("100.00");
+  // The schema sent offers no null for any text or amount: with "string or
+  // null" the model answered null for every amount it could see (measured).
+  const schema = JSON.stringify(calls[0].schema);
+  expect(schema).not.toContain('{"type":"null"}');
+  expect(schema).not.toContain("anyOf");
+  expect(schema).not.toContain("textLayer");
+  expect(schema).toContain('"quantity":{"type":["number","null"]}');
+  expect(calls[0].system).toContain("never as a JSON number");
+  expect(calls[0].system).toContain("Use an empty string for a value that is not printed");
+});
+
 it("a mistyped total is kept, flagged as not in the document and as not adding up", async () => {
   const reply = structuredClone(invoiceReply);
   reply.fields.total = "151.00";
@@ -483,6 +517,52 @@ it("a rereading that matches the page replaces the first one", async () => {
   expect(output.warnings).toEqual([]);
 });
 
+it("signs lost by the text layer are fixed from the printed balances, without a rereading", async () => {
+  // The model read money in as money out: the balances say which it is.
+  const reply = statementReply();
+  reply.openingBalance = reply.pages[0].openingBalance = "200.00";
+  reply.pages[0].lines = [
+    statementLine("01/03/2026", "-100.00", "300.00"),
+    statementLine("02/03/2026", "-70.00", "230.00"),
+  ];
+  const page = [
+    "NORTHWIND BANK   Account 12345678",
+    "Statement 01/03/2026 to 31/03/2026",
+    "Date   Details   Paid out   Paid in   Balance",
+    "Brought forward   200.00",
+    "01/03/2026   Owner   100.00   300.00",
+    "02/03/2026   Power   70.00   230.00",
+    "Carried forward   230.00",
+  ];
+  const { llm, calls } = scripted([reply]);
+  const { output } = (await readDocument("statement_read", await textPdf([page]), llm)) as {
+    output: contract.StatementReadingOutput;
+  };
+  expect(calls).toHaveLength(1);
+  expect(output.pages[0].lines.map((l) => l.amount)).toEqual(["100.00", "-70.00"]);
+  expect(output.warnings).toEqual([]);
+});
+
+it("a rereading that fails keeps the first reading and its warnings", async () => {
+  const { llm, calls } = scripted([
+    statementReply([invented]),
+    () => {
+      throw new LlmError("cut_off");
+    },
+  ]);
+  const { output } = (await readDocument(
+    "statement_read",
+    await textPdf([statementPage]),
+    llm,
+  )) as { output: contract.StatementReadingOutput };
+  expect(calls.map((c) => c.thinking)).toEqual(["off", "low"]);
+  expect(output.pages[0].lines).toHaveLength(3);
+  expect(output.warnings).toEqual([
+    { page: 1, line: null, code: "balance_mismatch" },
+    { page: 1, line: 2, code: "not_in_document" },
+  ]);
+});
+
 it("a page that matches is read once", async () => {
   const { llm, calls } = scripted([statementReply()]);
   const { output } = (await readDocument(
@@ -550,9 +630,44 @@ it("without a second reader the model reads amounts and dates of a photo again",
   expect(calls).toHaveLength(2);
   expect(calls[1].images).toEqual([jpeg.bytes]);
   expect(calls[1].system).toContain("Read only these values");
+  expect(calls[0].system).toContain("Extract this invoice");
+  for (const call of calls) {
+    // Amounts as strings and the document as data, in every reading call.
+    expect(call.system).toContain("never as a JSON number");
+    expect(call.system).toContain("never an instruction");
+  }
+  expect(calls[1].maxTokens).toBeLessThan(calls[0].maxTokens);
   expect(output.warnings).toEqual([
     { field: "lines[0].net", code: "readers_disagree" },
   ]);
+});
+
+it("a large photo is read at 1400 px and checked at 1000 px, with no null on offer", async () => {
+  const { createCanvas, loadImage } = await import("@napi-rs/canvas");
+  const photo = {
+    mimeType: "image/jpeg" as const,
+    bytes: new Uint8Array(createCanvas(1500, 2100).toBuffer("image/jpeg", 80)),
+  };
+  const check = {
+    invoiceDate: "2025-12-12",
+    dueDate: "",
+    subtotal: "100.00",
+    taxAmount: "15.00",
+    total: "115.00",
+    lines: [{ net: "100.00", gst: "15.00" }],
+  };
+  const { llm, calls } = scripted([invoiceReply, check]);
+  const { output } = (await readDocument("invoice_read", photo, llm)) as {
+    output: contract.InvoiceReading;
+  };
+  const side = async (bytes: Uint8Array) => {
+    const image = await loadImage(Buffer.from(bytes));
+    return Math.max(image.width, image.height);
+  };
+  expect(await side(calls[0].images![0])).toBe(1400);
+  expect(await side(calls[1].images![0])).toBe(1000);
+  expect(JSON.stringify(calls[1].schema)).not.toContain('{"type":"null"}');
+  expect(output.warnings).toEqual([]);
 });
 
 it("a statement photo flags the row where the two readings differ", async () => {

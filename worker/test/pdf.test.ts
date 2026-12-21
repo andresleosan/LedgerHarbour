@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import PDFDocument from "pdfkit";
+import { fitImage, IMAGE_LONG_SIDE } from "../src/documents/image.ts";
 import { loadPdf } from "../src/documents/pdf.ts";
 import { UnreadableDocumentError } from "../src/types.ts";
 async function sample(pages = 1, password?: string, rotate = false) {
@@ -27,7 +28,17 @@ it("preserves row and column order and renders a page without text", async () =>
   expect(second.text).toBeNull();
   const png = Buffer.from(await second.render());
   expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
-  expect(Math.max(png.readUInt32BE(16), png.readUInt32BE(20))).toBe(2000);
+  expect(Math.max(png.readUInt32BE(16), png.readUInt32BE(20))).toBe(IMAGE_LONG_SIDE);
+  // A large photo is scaled to the same long side; a small or undecodable one is kept.
+  const { createCanvas } = await import("@napi-rs/canvas");
+  const big = new Uint8Array(createCanvas(1500, 2100).toBuffer("image/jpeg", 80));
+  const { loadImage } = await import("@napi-rs/canvas");
+  const fitted = await loadImage(Buffer.from(await fitImage(big)));
+  expect([fitted.width, fitted.height]).toEqual([1000, IMAGE_LONG_SIDE]);
+  const small = new Uint8Array(createCanvas(300, 400).toBuffer("image/jpeg", 80));
+  expect(await fitImage(small)).toBe(small);
+  const junk = new Uint8Array([255, 216, 255, 217]);
+  expect(await fitImage(junk)).toBe(junk);
 });
 it("rejects oversized, malformed and encrypted input", async () => {
   for (const bytes of [

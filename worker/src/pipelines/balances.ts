@@ -106,6 +106,63 @@ export function balanceBreaks(
 }
 
 /**
+ * A text layer often loses which column an amount sat in ("Paid out" or "Paid
+ * in"), so the model guesses its sign (measured: every movement of a page came
+ * back negative). The printed balances say which it is. With a balance on
+ * every row, signs are changed only when the whole page then ties exactly:
+ * from the opening balance, through every printed row balance, to the closing
+ * balance. Without row balances, one sign is changed only when it is the only
+ * one that makes the opening and closing balances tie. Digits are never
+ * changed. Returns how many signs were changed; 0 leaves the page untouched.
+ */
+export function repairSignsFromBalances(
+  page: StatementPart["pages"][number],
+  mark: DecimalMark = ".",
+): number {
+  const opening = amountOrNull(page.openingBalance, mark);
+  const closing = amountOrNull(page.closingBalance, mark);
+  if (opening === null || !page.lines.length) return 0;
+  const amounts = page.lines.map((l) => amountOrNull(l.amount, mark));
+  if (amounts.some((a) => a === null)) return 0;
+  // Pages without row balances: only the closing balance can say. One sign
+  // is changed, and only when exactly one row's sign explains the difference.
+  if (page.lines.every((l) => !l.balance.trim())) {
+    if (closing === null) return 0;
+    const gap = closing - amounts.reduce((sum, a) => sum! + a!, opening)!;
+    if (gap === 0n) return 0;
+    const fits = amounts.flatMap((a, i) => (-2n * a! === gap ? [i] : []));
+    if (fits.length !== 1) return 0;
+    page.lines[fits[0]].amount = flipSign(page.lines[fits[0]].amount);
+    return 1;
+  }
+  const signed: string[] = [];
+  let running = opening;
+  for (const line of page.lines) {
+    const amount = amountOrNull(line.amount, mark);
+    const balance = amountOrNull(line.balance, mark);
+    if (amount === null || balance === null) return 0;
+    if (running + amount === balance) signed.push(line.amount);
+    else if (running - amount === balance) signed.push(flipSign(line.amount));
+    else return 0;
+    running = balance;
+  }
+  if (closing !== null && running !== closing) return 0;
+  let changed = 0;
+  page.lines.forEach((line, i) => {
+    if (signed[i] !== line.amount) changed++;
+    line.amount = signed[i];
+  });
+  return changed;
+}
+
+function flipSign(value: string) {
+  const v = value.trim();
+  if (v.startsWith("-")) return v.slice(1).trim();
+  if (v.startsWith("+")) return "-" + v.slice(1).trim();
+  return "-" + v;
+}
+
+/**
  * Checks one page read by the model. Rows of a recognised text layout replace
  * the model's rows. Values that are not amounts, or that are missing from the
  * page text, give `not_in_document`; a running balance that stops tying gives
