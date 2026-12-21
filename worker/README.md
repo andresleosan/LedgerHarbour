@@ -27,12 +27,12 @@ Copia `config.example.json` (o usa `scripts\windows\instalar.ps1`, que lo copia 
 | `dataDir` | Estado (`estado.json`), bloqueo de instancia única (`lector.lock`), bandera de pausa (`paused`) y registro sin contenido (`registro.log`). |
 | `kinds` | Tipos de trabajo que acepta: `line_proposal`, `invoice_read`, `statement_read`. |
 | `roles.reader` | Servidor del modelo (solo `127.0.0.1`/`localhost`), nombre del modelo, si ve imágenes y opciones del cuerpo de la petición. |
-| `runtime` | Cómo se gestiona el modelo (ver «Motor local» abajo). `engine: "llama-server"` (el del ejemplo) o `"lmstudio"` (el valor si falta, como antes). Con `allowCpu: false` (por defecto) una tarjeta ocupada significa **esperar** con el motivo visible, no pasar a la CPU. |
+| `runtime` | Cómo se gestiona el modelo (ver «Motor local» abajo). `engine: "llama-server"` (el del ejemplo y el recomendado, medido) o `"lmstudio"` (de reserva; es el valor si falta el campo, por compatibilidad). Con `allowCpu: false` (por defecto) una tarjeta ocupada significa **esperar** con el motivo visible, no pasar a la CPU. |
 | `egress` | Qué puede salir del equipo. Ver abajo. Sin esta sección: solo local. |
 
 ## Motor local
 
-**`llama-server` gestionado por el lector (por defecto, `runtime.engine: "llama-server"`).** El lector arranca su propio proceso `llama-server` y lo para al terminar (`stop`, Ctrl+C, error o pausa). Usa el `llama-server.exe` firmado que trae LM Studio (`runtime.llamaServer.executable`, con sus bibliotecas CUDA en `libraryDirs`): el de `llama-b13552` lo bloquea el control inteligente de aplicaciones de Windows. No hace falta abrir LM Studio. Garantías:
+**`llama-server` gestionado por el lector (el motor de la configuración de ejemplo, `runtime.engine: "llama-server"`).** Medido en el PC de destino: 10 de 10 cargas en 11–13 s frente a 2 de 5 con LM Studio en la misma sesión, y 11,5 s por página de mediana frente a 57 s. El lector arranca su propio proceso `llama-server` y lo para al terminar (`stop`, Ctrl+C, error o pausa). Usa el `llama-server.exe` firmado que trae LM Studio (`runtime.llamaServer.executable`, con sus bibliotecas CUDA en `libraryDirs`): el de `llama-b13552` lo bloquea el control inteligente de aplicaciones de Windows. No hace falta abrir LM Studio. Garantías:
 
 - Escucha solo en `127.0.0.1`, en un puerto libre elegido en cada arranque, con una clave aleatoria por arranque que va en el entorno del proceso (no en la línea de órdenes) y que el cliente envía; nunca se registra. Antes de enviarle nada comprueba que en ese puerto solo escucha **su** proceso y solo en `127.0.0.1`. Sin interfaz web, sin `/slots`, sin caché de indicaciones, sin red (`--offline`), una sola ranura.
 - Reparto **medido**, no automático (`--fit off`): atención y pesos compartidos en la tarjeta (`-ngl all`) y, de los expertos, tantas capas como quepan en la memoria libre medida con `nvidia-smi` menos `vramMarginMb`, a razón de `vramBaseMb` + `vramPerLayerMb` por capa; el resto en RAM (`--n-cpu-moe`). Tras arrancar mide otra vez: si no queda el margen, arranca una vez más con menos capas. Con menos de `vramBaseMb + vramMarginMb` libres (y por debajo de `minFreeVramMb`) espera con el motivo «vram».
@@ -43,7 +43,15 @@ Copia `config.example.json` (o usa `scripts\windows\instalar.ps1`, que lo copia 
 
 `runtime.llamaServer`: `executable`, `libraryDirs`, `model` (primera parte GGUF), `mmproj` (proyector de visión), `contextLength` (16384), `expertLayers` (40), `vramBaseMb` (4700), `vramPerLayerMb` (370), `vramMarginMb` (2500). Las rutas pueden empezar por `~/` (tu carpeta de usuario). Mediciones y por qué de cada valor: [docs/medicion-motor.md](docs/medicion-motor.md).
 
-**LM Studio (alternativa, `runtime.engine: "lmstudio"`).** El lector carga **su propia instancia** con un identificador aleatorio (`runtime.lmstudio`), comprueba que el servidor de LM Studio solo escucha en `127.0.0.1` y la descarga al terminar; nunca descarga otras. Con este motor `minFreeVramMb` debe ser 20000: con menos memoria libre la carga se atasca (medido).
+**LM Studio (de reserva, `runtime.engine: "lmstudio"`).** El lector carga **su propia instancia** con un identificador aleatorio (`runtime.lmstudio`), comprueba que el servidor de LM Studio solo escucha en `127.0.0.1` y la descarga al terminar; nunca descarga otras. Con este motor `minFreeVramMb` debe ser 20000: con menos memoria libre la carga se atasca (medido).
+
+## Cómo lee
+
+- **Facturas y fotos**: el modelo local, con una segunda lectura independiente de los importes y cada valor comprobado contra la página; lo que no está impreso o no cuadra sale con aviso por campo.
+- **Extractos en PDF con capa de texto**: primero el **lector por posiciones** (`src/pipelines/statement-layouts.ts`), sin modelo: lee las columnas de fecha, concepto, pagos, cobros y saldo por la posición de cada palabra, arrastra el día entre páginas, comprueba el saldo de cada día y omite las páginas sin tabla cuyos saldos cierran sin ellas. **El modelo queda de reserva por página**: solo va a él una página que no se entiende así (fotos, PDF sin texto, una sola columna de importe con signo, «DR/CR», coma decimal). El nombre del banco es una pregunta corta al modelo. Medido con un extracto real de 6 páginas: ~10 s, 85 movimientos, 0 avisos y los saldos cuadran al penique (`docs/medicion-lectura.md`).
+- **Salida a la app**: periodo y fechas como `AAAA-MM-DD` e importes y saldos como decimal con punto, sin separadores (la única forma que la app acepta); lo que no se puede interpretar va tal cual, para que la app lo marque.
+
+En la app, la cola es la tabla `worker_jobs` (migración 0027); la 0028 le añade la respuesta de una propuesta de línea (`result`, como mucho dos minutos) y la tabla `worker_readers` (id del lector y última hora de contacto), para que todos los procesos de la app vean lo mismo del lector. Ninguna está aplicada en una base real.
 
 ## Privacidad: modo local y modo híbrido
 

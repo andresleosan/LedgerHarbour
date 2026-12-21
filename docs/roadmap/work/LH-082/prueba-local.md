@@ -1,13 +1,13 @@
 # LH-082 · Repetir la prueba local del lector
 
-Cómo repetir en un PC con Windows el recorrido completo construido en LH-082: la app en desarrollo, el lector local conectado a ella y documentos **inventados**. Nada de esto toca producción ni sale del PC (salvo que se active a mano el modo híbrido de prueba, que usa una carpeta local y un respondedor simulado).
+Cómo repetir en un PC con Windows el recorrido completo construido en LH-082: la app en desarrollo, el lector local conectado a ella y documentos **inventados**. Es el procedimiento que funcionó el 21-dic-2026 (resultado al final). Nada de esto toca producción ni sale del PC (salvo que se active a mano el modo híbrido de prueba, que usa una carpeta local y un respondedor simulado).
 
 Lo medido con el modelo real está en [worker/docs/medicion-motor.md](../../../../worker/docs/medicion-motor.md) (carga, memoria, velocidad) y [worker/docs/medicion-lectura.md](../../../../worker/docs/medicion-lectura.md) (exactitud, tiempos por página, clasificación, límites). El encendido en producción, que no se ha hecho, está en [encendido.md](encendido.md).
 
 ## Qué hace falta
 
 - La copia del repositorio con sus dependencias: Node 26.12.1 y `corepack pnpm install --frozen-lockfile` para la app; Node 24 y `npm ci` en `worker/` para el lector.
-- LM Studio en `127.0.0.1:1234` con un modelo con visión (el medido: Qwen4 35B A3B IQ3_S con su proyector) y su CLI `lms`. Sin modelo se puede probar todo el recorrido salvo la lectura real: el lector espera con el motivo a la vista y la app lo ve apagado.
+- El motor: el lector arranca y para su propio `llama-server` (`runtime.engine: "llama-server"`, el de `config.example.json`), con el `llama-server.exe` firmado y las bibliotecas CUDA que trae la instalación de LM Studio (no hace falta abrir LM Studio), y el modelo con visión medido (Qwen4 35B A3B IQ3_S con su proyector) en `%USERPROFILE%\LedgerHarbour-Models`. LM Studio (`runtime.engine: "lmstudio"`) queda de reserva. Sin modelo se puede probar todo el recorrido salvo la lectura real: el lector espera con el motivo a la vista y la app lo ve apagado.
 - Ningún documento real. `node dist/lh-reader.mjs fixtures <carpeta>` genera facturas y extractos inventados con su respuesta correcta.
 
 ## 1. El token del lector
@@ -47,7 +47,7 @@ En otra ventana, en `worker/`:
 node dist/lh-reader.mjs run $env:LOCALAPPDATA\LedgerHarbour\config.json
 ```
 
-Tiene que decir «Conectado con LedgerHarbour.». En una tercera ventana, `node dist/lh-reader.mjs status <config.json>` muestra el motor (y por qué espera, p. ej. la tarjeta ocupada), el último contacto con la app y el trabajo en curso con su página. `pause` / `resume` dejan de tomar trabajo y descargan o vuelven a cargar su modelo; Ctrl+C termina limpio.
+Arranca su `llama-server` (unos 11–13 s con el modelo ya en la caché del disco) y tiene que decir «Conectado con LedgerHarbour.». En una tercera ventana, `node dist/lh-reader.mjs status <config.json>` muestra el motor (y por qué espera, p. ej. la tarjeta ocupada), el último contacto con la app y el trabajo en curso con su página. `pause` / `resume` dejan de tomar trabajo y descargan o vuelven a cargar su modelo; Ctrl+C termina limpio.
 
 ## 4. Qué se ve en cada pantalla
 
@@ -56,7 +56,7 @@ Entra con cualquier correo, crea un negocio y apruébalo con `admin@ledgerharbou
 | Pantalla | Qué se ve |
 |---|---|
 | Ajustes › Lector (`/business/{id}/settings/reader`) | «Encendido» mientras el lector pide trabajo; «Apagado» si lleva más de un minuto sin hablar con la app. La privacidad del negocio: «Local privado» por defecto o «Híbrido». |
-| Subir (`/business/{id}/upload`) | En el móvil, primero qué papel es (factura, ticket u otro). Cada archivo pasa por «En cola» (con cuántos trabajos van delante, si hay alguno), «Leyendo…» y «Listo para revisar: comprueba n datos». Se puede salir: la lectura sigue. Si falla, el motivo en palabras y las salidas: volver a intentarlo, el lector básico si el equipo tiene Tesseract, rellenar a mano u otra foto. |
+| Subir (`/business/{id}/upload`) | En el móvil, primero qué papel es (factura, ticket u otro). Cada archivo pasa por «En cola» (con cuántos trabajos van delante, si hay alguno), «Leyendo…» y «Listo para revisar: …» con lo que queda: «falta 1 dato y comprueba 3» si un dato obligatorio quedó vacío, «comprueba n datos» si todo se leyó pero hay que mirarlo, y «se leyó todo» solo si no falta nada ni hay avisos. Se puede salir: la lectura sigue. Si falla, el motivo en palabras y las salidas: volver a intentarlo, el lector básico si el equipo tiene Tesseract, rellenar a mano u otra foto. |
 | Facturas (`/business/{id}/invoices`) | «Leyendo ahora» con los papeles que el lector aún no ha terminado, y «No se pudieron leer» con los que fallaron, con su motivo y sus salidas, también tras recargar. Un papel descartado mientras se leía no aparece aquí (sigue en Documentos). Si el lector está apagado, una nota dice que se lee con el lector básico. |
 | Revisión de una factura (`/business/{id}/invoices/{invoiceId}`) | En el móvil, la revisión guiada: tarjetas por dato con «Comprueba esto» donde el lector avisó y el aviso en palabras («No encontramos este dato en el papel», «El total no coincide con subtotal + GST»…). En el ordenador, el formulario completo con los mismos avisos. `&view=form` abre el formulario en el móvil. |
 | Importar extracto (`/business/{id}/movements/import`) | El PDF entra en cola: «Esperando al lector…», «Leyendo el extracto: página n de m», o «El lector está apagado» (espera hasta 24 horas). Al terminar, los saldos y las líneas con sus avisos por línea o por página. |
@@ -66,7 +66,11 @@ Entra con cualquier correo, crea un negocio y apruébalo con `admin@ledgerharbou
 
 En la configuración del lector, `"egress": { "mode": "hybrid", ... }`; en Ajustes › Lector, «Híbrido». En otra ventana, `node dist/lh-reader.mjs simulate-responder <config.json>` hace de tarea externa con una regla fija. Cuando una propuesta local es dudosa, sale un paquete **enmascarado** a la carpeta de intercambio; `pending` lo muestra tal cual y `approve` / `reject` deciden si sale. Formatos y enmascarado: [worker/docs/intercambio.md](../../../../worker/docs/intercambio.md).
 
-## 6. Medir
+## 6. Con papeles propios y un navegador aparte
+
+La prueba del 21-dic-2026 se hizo así: la app con `scripts/dev-reader.ps1`, el token creado con `lh-reader token`, el lector con `lh-reader run` y el motor `llama-server`, y un **guion de Chrome externo** (fuera del repositorio) que entra en la app en un Chrome aparte, sube cada papel, espera a que la pantalla diga «Listo para revisar» y guarda capturas y valores leídos en una carpeta de `%LOCALAPPDATA%`, **fuera del repositorio**. Con documentos reales, esa carpeta y `dev-storage` contienen datos reales: no se copian a ningún sitio, no entran en git y conviene borrarlas al terminar.
+
+## 7. Medir
 
 ```powershell
 node dist/lh-reader.mjs diagnose <config.json> --cargar --inferir   # carga y una lectura inventada
@@ -74,8 +78,20 @@ node dist/lh-reader.mjs fixtures <carpeta>
 node dist/lh-reader.mjs bench <config.json> <carpeta> --salida informe.json
 ```
 
-Lo que quedó medido el 21-dic-2026 en el PC de destino (14 documentos inventados, 18 páginas): 96,3 % de valores exactos, 0 errores silenciosos, el resto avisado u omitido por diseño; mediana de 57 s por página y p95 de 105 s (las fotos de extracto); clasificación 67 de 70. Lo frágil es la carga del modelo con la tarjeta compartida: de 11 cargas, 3 terminaron. Detalle y recomendación en `worker/docs/medicion-*.md`.
+Lo que quedó medido el 21-dic-2026 en el PC de destino con documentos inventados (14 documentos, 18 páginas; `worker/docs/medicion-*.md`): con el motor `llama-server`, 655 campos exactos, 26 avisados y 1 silencioso de 682 (una fecha en una foto muy borrosa que el modelo lee igual dos veces, también con LM Studio: es del modelo, no del motor), 11,5 s por página de mediana y 28,8 s el p95, banco completo en 6 min. La carga dejó de ser lo frágil: 10 de 10 con `llama-server` frente a 2 de 5 con LM Studio en la misma sesión.
 
-## 7. Recoger
+## 8. Recoger
 
 Ctrl+C en el lector (descarga solo su modelo) y en la app. Los datos de la app estaban en memoria; los archivos subidos quedan en `%LOCALAPPDATA%\LedgerHarbour\dev-storage` y se pueden borrar. `scripts\windows\desinstalar.ps1` quita lo que instaló `instalar.ps1`.
+
+## Resultado de la prueba del 21-dic-2026
+
+Con el procedimiento de arriba y papeles reales del operador, solo en modo local. Ningún valor de esos papeles se copia aquí.
+
+- **Cuatro fotos de papeles** (una nota de recogida, una factura y dos tickets): cada una leída en modo local en **15–29 s**, **sin ningún valor incorrecto sin aviso**.
+- Un **total escrito a mano** no se leyó: quedó vacío, para rellenarlo. Aquí apareció el fallo de la pantalla de subida, que decía «Listo para revisar: se leyó todo»; corregido en este lote (ahora dice cuántos datos faltan y cuántos hay que comprobar).
+- Un **papel con dos resguardos** dio como total la suma de ambos, **con aviso**.
+- **Un extracto real de 6 páginas con capa de texto.** Primera pasada: **413 s, 70 filas, 27 avisos y saldos sin cuadrar**. Tras el lector por posiciones y tres rondas de ajuste: **85 movimientos, 0 avisos, saldos que cuadran al penique, periodo y saldos leídos, ~10 s**.
+- **Modo híbrido**: probado **solo con datos inventados** y el respondedor simulado: propuesta local con segunda opinión pendiente → paquete enmascarado aprobado a mano → respuesta → «ayuda externa».
+- **Nada de los documentos reales salió del equipo ni entró en el repositorio.**
+- **Motor**: **10 de 10** cargas con `llama-server` frente a **2 de 5** con LM Studio (`worker/docs/medicion-motor.md`).
