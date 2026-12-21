@@ -21,11 +21,13 @@ const raw = JSON.parse(readFileSync("config.example.json", "utf8"));
 it("loads the example config with its LM Studio runtime", () => {
   expect(example.runtime).toMatchObject({
     manage: true,
-    minFreeVramMb: 9000,
-    fullGpuFreeVramMb: 21500,
+    minFreeVramMb: 20000,
+    fullGpuFreeVramMb: 20000,
+    minTokensPerSecond: 5,
     allowCpu: false,
     lmstudio: { quantization: "IQ3_S" },
   });
+  expect(example.roles.reader.requestTimeoutSeconds).toBe(600);
 });
 it("allows plain http to the app only on this machine", () => {
   expect(isAllowedServerUrl("http://127.0.0.1:3000")).toBe(true);

@@ -66,6 +66,8 @@ export interface RoleConfig {
   extraBody: Record<string, unknown>;
   /** Merged instead of extraBody when a call asks for thinking "low". */
   thinkingLowBody: Record<string, unknown>;
+  /** Longest one request may take before the engine counts as not answering. Default 600. */
+  requestTimeoutSeconds?: number;
 }
 export interface RuntimeConfig {
   manage: boolean;
@@ -113,6 +115,7 @@ export type LogFields = Partial<
     | "failure"
     | "tokensPerSecond"
     | "freeVramMb"
+    | "usedVramMb"
     | "version",
     string | number
   >
@@ -133,6 +136,11 @@ export interface ManagedRuntimeConfig extends RuntimeConfig {
   fullGpuFreeVramMb?: number;
   /** CPU only when this is true. Otherwise a busy card means waiting. */
   allowCpu: boolean;
+  /**
+   * Ratio passed to `lms load --gpu`. LM Studio 0.4 with its llama.cpp engine
+   * 2.89 ignores it (the engine fits the model to the free memory itself), so
+   * where the model runs is measured after loading, never taken from here.
+   */
   gpuOffload: { partial: number; full: number };
   /** Required when `manage` is true. */
   lmstudio?: LmStudioModelConfig;

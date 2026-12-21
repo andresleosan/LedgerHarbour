@@ -170,6 +170,56 @@ it("reports a dropped response stream as unavailable", async () => {
     ),
   ).rejects.toMatchObject({ reason: "model_unavailable" });
 });
+function streamed(events: string[]) {
+  return new Response(events.map((e) => `data: ${e}\n\n`).join(""), {
+    headers: { "Content-Type": "text/event-stream" },
+  });
+}
+it("asks for a stream and joins it into one answer", async () => {
+  const send = vi.fn<typeof fetch>().mockResolvedValue(
+    streamed([
+      JSON.stringify({ choices: [{ delta: { role: "assistant" } }] }),
+      JSON.stringify({ choices: [{ delta: { content: "4" } }] }),
+      JSON.stringify({ choices: [{ delta: { content: "2" }, finish_reason: "stop" }] }),
+      "[DONE]",
+    ]),
+  );
+  expect(await createLlmClient(role, send).completeJson(request)).toBe(42);
+  expect(JSON.parse(String(send.mock.calls[0][1]?.body)).stream).toBe(true);
+  // Every request carries its own deadline, also without a job signal.
+  expect(send.mock.calls[0][1]?.signal).toBeInstanceOf(AbortSignal);
+});
+it("reports a stream cut by length as cut off", async () => {
+  await expect(
+    createLlmClient(role, async () =>
+      streamed([JSON.stringify({ choices: [{ delta: { content: "4" }, finish_reason: "length" }] })]),
+    ).completeJson(request),
+  ).rejects.toMatchObject({ reason: "cut_off" });
+});
+it("gives up with model_unavailable when the engine does not answer within the configured time", async () => {
+  const send = vi.fn<typeof fetch>(
+    (_url, init) =>
+      new Promise((_resolve, reject) =>
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+      ),
+  );
+  // 50 ms here; the config allows 30 s and more.
+  await expect(
+    createLlmClient({ ...role, requestTimeoutSeconds: 0.05 }, send).completeJson(request),
+  ).rejects.toMatchObject({ reason: "model_unavailable" });
+});
+it("passes on the job's own abort, not a model failure", async () => {
+  const controller = new AbortController();
+  const send = vi.fn<typeof fetch>(
+    (_url, init) =>
+      new Promise((_resolve, reject) =>
+        init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)),
+      ),
+  );
+  const pending = createLlmClient(role, send).completeJson({ ...request, signal: controller.signal });
+  controller.abort(new Error("lease lost"));
+  await expect(pending).rejects.toThrow("lease lost");
+});
 
 // ---- Reading with evidence: everything below is invented data and a scripted model.
 import PDFDocument from "pdfkit";

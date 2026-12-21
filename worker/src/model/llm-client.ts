@@ -4,6 +4,36 @@ import {
   type LlmRequest,
   type RoleConfig,
 } from "../types.ts";
+
+/** Longest a single model request may take when the config does not say. */
+export const DEFAULT_REQUEST_TIMEOUT_SECONDS = 600;
+
+type Choice = { finish_reason?: unknown; message?: { content?: unknown } };
+
+/**
+ * Joins a streamed (server-sent events) answer into one choice. Streaming keeps
+ * the connection busy while the model writes, so a long reading never trips
+ * the HTTP client's idle limits; only the request's own timeout ends it.
+ */
+function joinStream(text: string): Choice {
+  let content = "";
+  let finish: unknown = null;
+  let seen = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith("data:")) continue;
+    const data = line.slice(5).trim();
+    if (!data || data === "[DONE]") continue;
+    const choice = JSON.parse(data).choices?.[0];
+    if (!choice) continue;
+    seen = true;
+    const piece = choice.delta?.content ?? choice.message?.content;
+    if (typeof piece === "string") content += piece;
+    if (choice.finish_reason) finish = choice.finish_reason;
+  }
+  if (!seen) throw new SyntaxError("empty stream");
+  return { finish_reason: finish, message: { content } };
+}
+
 export function createLlmClient(
   role: RoleConfig,
   fetchImpl = fetch,
@@ -16,6 +46,8 @@ export function createLlmClient(
     !["http:", "https:"].includes(endpoint.protocol)
   )
     throw new Error("Local model required");
+  const timeoutMs =
+    (role.requestTimeoutSeconds ?? DEFAULT_REQUEST_TIMEOUT_SECONDS) * 1000;
   return {
     supportsImages: role.images,
     async completeJson<T>(request: LlmRequest<T>) {
@@ -48,7 +80,7 @@ export function createLlmClient(
         model: role.model,
         temperature: 0,
         max_tokens: request.maxTokens,
-        stream: false,
+        stream: true,
         response_format: {
           type: "json_schema",
           json_schema: { name: "answer", strict: true, schema: request.schema },
@@ -58,23 +90,30 @@ export function createLlmClient(
           { role: "user", content },
         ],
       };
+      // The job's own signal (shutdown, lost lease) wins; the timeout means the
+      // engine stopped answering in time.
+      const signal = request.signal
+        ? AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs);
       let response: Response;
       try {
         response = await fetchImpl(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           redirect: "error",
-          signal: request.signal,
+          signal,
           body: JSON.stringify(body),
         });
       } catch {
         request.signal?.throwIfAborted();
         throw new LlmError("model_unavailable");
       }
-      if (!response.ok)
+      if (!response.ok) {
+        await response.body?.cancel().catch(() => undefined);
         throw new LlmError(
           response.status >= 500 ? "model_unavailable" : "invalid_answer",
         );
+      }
       let payload: string;
       try {
         payload = await response.text();
@@ -82,11 +121,21 @@ export function createLlmClient(
         request.signal?.throwIfAborted();
         throw new LlmError("model_unavailable");
       }
+      let choice: Choice;
       try {
-        const choice = JSON.parse(payload).choices[0];
+        choice = (response.headers.get("content-type") ?? "").includes(
+          "text/event-stream",
+        )
+          ? joinStream(payload)
+          : JSON.parse(payload).choices[0];
+      } catch {
+        throw new LlmError("invalid_answer");
+      }
+      try {
         if (choice.finish_reason === "length") throw new LlmError("cut_off");
-        const text = choice.message.content;
-        if (text === null || text.trim() === "") throw new LlmError("refused");
+        const text = choice.message?.content;
+        if (typeof text !== "string" || text.trim() === "")
+          throw new LlmError("refused");
         return request.parse.parse(JSON.parse(text));
       } catch (e) {
         request.signal?.throwIfAborted();

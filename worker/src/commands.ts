@@ -147,6 +147,7 @@ export const REASON_ES: Record<RuntimeFailure, string> = {
   load: "no se pudo cargar el modelo",
   model_mismatch: "el modelo cargado no es el esperado",
   probe: "la inferencia de prueba falló",
+  slow: "el modelo va demasiado lento con la memoria que deja libre la tarjeta gráfica (otro programa la está usando); se reintenta en unos minutos",
   unload: "no se pudo descargar el modelo",
 };
 const reasonEs = (reason: string | null) =>
@@ -577,7 +578,7 @@ export async function waitForEngine(
       return;
     } catch (error) {
       const reason = error instanceof RuntimeError ? error.reason : null;
-      if (reason !== "vram") throw error;
+      if (reason !== "vram" && reason !== "slow") throw error;
       if (said !== reason)
         io.err(
           `Esperando: ${REASON_ES[reason]}. Se reintenta cada ${Math.round((deps.waitMs ?? 30_000) / 1000)} s; Ctrl+C para cancelar.`,

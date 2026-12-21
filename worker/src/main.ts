@@ -40,7 +40,7 @@ import { respondOnce } from "./egress/simulated-responder.ts";
 import { defaultFixturesDir, generateFixtures, loadFixtures } from "./fixtures/generate.ts";
 import { createLogger } from "./log.ts";
 import { createLlmClient } from "./model/llm-client.ts";
-import { createRuntime, defaultTools, execHidden, RuntimeError } from "./model/runtime.ts";
+import { createRuntime, defaultTools, execHidden, launchHidden, RuntimeError } from "./model/runtime.ts";
 import { LOG_FILE } from "./state.ts";
 import {
   LlmError,
@@ -112,7 +112,15 @@ export function makeRuntime(
   return createRuntime(
     runtime,
     config.roles.reader,
-    { exec: execHidden, fetch, log, now: Date.now, tools: defaultTools(runtime.command) },
+    {
+      exec: execHidden,
+      launch: launchHidden,
+      fetch,
+      log,
+      now: Date.now,
+      sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
+      tools: defaultTools(runtime.command),
+    },
     { probe: options.probe },
   );
 }

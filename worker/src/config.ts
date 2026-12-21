@@ -72,6 +72,8 @@ const schema = z.strictObject({
       images: z.boolean(),
       extraBody: body,
       thinkingLowBody: body,
+      /** Longest one model request may take; reading a page image is the slow case. */
+      requestTimeoutSeconds: z.int().min(30).max(3600).optional(),
     }),
   }),
   runtime,

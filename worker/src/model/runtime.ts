@@ -17,6 +17,7 @@ export type RuntimeFailure =
   | "load"
   | "model_mismatch"
   | "probe"
+  | "slow"
   | "unload";
 export class RuntimeError extends Error {
   readonly name = "RuntimeError";
@@ -30,6 +31,13 @@ export type Exec = (
   args: string[],
   timeoutMs: number,
 ) => Promise<string>;
+/** A program left running: its exit code (null when killed) and a way to end it. */
+export interface Running {
+  exited: Promise<number | null>;
+  kill(): void;
+}
+/** Starts a program without a window; its output is drained and dropped. */
+export type Launch = (file: string, args: string[]) => Running;
 export interface RuntimeTools {
   lms: string;
   nvidiaSmi: string;
@@ -37,9 +45,11 @@ export interface RuntimeTools {
 }
 export interface RuntimeDeps {
   exec: Exec;
+  launch: Launch;
   fetch: typeof fetch;
   log: Logger;
   now(): number;
+  sleep(ms: number): Promise<void>;
   tools: RuntimeTools;
   randomId?(): string;
 }
@@ -53,20 +63,32 @@ export interface LocalRuntime extends ModelRuntime {
   readonly identifier: string;
   /** Why the model is not ready, or null. No document content. */
   reason(): RuntimeFailure | null;
+  /** Where the loaded model really runs, from the card's memory before and after loading. */
   device(): RuntimeDevice | null;
+  /** Speed of the last test inference, or null. */
+  tokensPerSecond(): number | null;
 }
 
 const COMMAND_MS = 60_000;
 const HEALTH_MS = 5_000;
+/** How often LM Studio's list is read while our instance loads. */
+const POLL_MS = 2_000;
+/** Longest single readiness request; a load that is still running just keeps it waiting. */
+const READY_PING_MS = 30_000;
+/** After a load that measured too slow, no new load is tried for this long. */
+const SLOW_COOLDOWN_MS = 5 * 60_000;
+/** Card memory our instance must take to count as running on the card. */
+const GPU_MIN_MB = 1024;
 const LOOPBACK = new Set(["127.0.0.1", "::1"]);
 
 export const execHidden: Exec = (file, args, timeoutMs) =>
   new Promise((resolve, reject) => {
     const child = spawn(file, args, {
       windowsHide: true,
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
       timeout: timeoutMs,
     });
+    child.stderr.resume();
     let out = "";
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (chunk: string) => {
@@ -78,6 +100,30 @@ export const execHidden: Exec = (file, args, timeoutMs) =>
       code === 0 ? resolve(out) : reject(new Error(`exit ${code}`)),
     );
   });
+
+/**
+ * `lms load` draws a progress bar on its output for as long as it runs, so both
+ * outputs are drained and dropped. lms starts no child of its own: killing it
+ * leaves nothing behind (the model itself lives in LM Studio's service).
+ */
+export const launchHidden: Launch = (file, args) => {
+  const child = spawn(file, args, {
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  child.stdout.resume();
+  child.stderr.resume();
+  const exited = new Promise<number | null>((resolve) => {
+    child.on("error", () => resolve(-1));
+    child.on("close", (code) => resolve(code));
+  });
+  return {
+    exited,
+    kill() {
+      if (child.exitCode === null && child.signalCode === null) child.kill();
+    },
+  };
+};
 
 /** `command: "lms"` means the LM Studio CLI in its standard place. */
 export function defaultTools(
@@ -122,10 +168,14 @@ export function createRuntime(
   if (!["127.0.0.1", "localhost"].includes(base.hostname))
     throw new Error("Local model required");
   const port = Number(base.port || (base.protocol === "https:" ? 443 : 80));
+  // Speed is measured when asked to, and always when there is a minimum to enforce.
+  const probing = (options.probe ?? true) || config.minTokensPerSecond > 0;
   let state: "stopped" | "starting" | "ready" = "stopped";
   let loaded = false;
   let failure: RuntimeFailure | null = null;
   let device: RuntimeDevice | null = null;
+  let speed: number | null = null;
+  let slowUntil = 0;
   let pending: Promise<void> | null = null;
   let lastFree: number | null = null;
 
@@ -139,26 +189,35 @@ export function createRuntime(
       deps.log.warn("runtime_waiting", {
         failure: next,
         ...(lastFree === null ? {} : { freeVramMb: lastFree }),
+        ...(next === "slow" && speed !== null ? { tokensPerSecond: speed } : {}),
       });
     else deps.log.info("runtime_recovered");
   }
 
-  /** Our instance, with the expected model, vision and quantization unless `any`. */
-  async function ours(any = false) {
+  type Instance = { sizeBytes?: unknown };
+  /** Our instance as LM Studio lists it: absent, not the expected model, or ok. */
+  async function inspect(): Promise<
+    { kind: "absent" } | { kind: "mismatch" } | { kind: "ok"; instance: Instance }
+  > {
     const list = parseJson(await lms(["ps", "--json"]));
-    return (
-      Array.isArray(list) &&
-      list.some(
-        (m) =>
-          m?.identifier === identifier &&
-          (any ||
-          m.modelKey === lm!.modelKey &&
-          m.publisher === lm!.publisher &&
-          m.deviceIdentifier === null &&
-          (!role.images || m.vision === true) &&
-          m.quantization?.name === lm!.quantization),
-      )
-    );
+    const m = Array.isArray(list)
+      ? list.find((item) => item?.identifier === identifier)
+      : undefined;
+    if (!m) return { kind: "absent" };
+    const expected =
+      m.modelKey === lm!.modelKey &&
+      m.publisher === lm!.publisher &&
+      m.deviceIdentifier === null &&
+      (!role.images || m.vision === true) &&
+      m.quantization?.name === lm!.quantization &&
+      // LM Studio sizes the context itself; it must hold at least what we need.
+      typeof m.contextLength === "number" &&
+      m.contextLength >= lm!.contextLength;
+    return expected ? { kind: "ok", instance: m } : { kind: "mismatch" };
+  }
+  async function present(any = false) {
+    const found = await inspect();
+    return any ? found.kind !== "absent" : found.kind === "ok";
   }
   async function server() {
     const status = async () => {
@@ -222,7 +281,11 @@ export function createRuntime(
       return null;
     }
   }
-  /** Never falls back to the CPU unless the config allows it. */
+  /**
+   * Never falls back to the CPU unless the config allows it. The ratio is only
+   * a request: LM Studio's current llama.cpp engine fits the model to the free
+   * memory on its own, so `device` is measured after loading, not assumed here.
+   */
   function choose(free: number | null): { gpu: string; device: RuntimeDevice } {
     const min = config.minFreeVramMb;
     const full = config.fullGpuFreeVramMb ?? min;
@@ -236,6 +299,20 @@ export function createRuntime(
     }
     throw new RuntimeError(free === null ? "vram_unknown" : "vram");
   }
+  /** What the card really holds of our model: memory taken by the load vs the model's size. */
+  function measuredDevice(
+    before: number | null,
+    after: number | null,
+    instance: Instance,
+    asked: RuntimeDevice,
+  ): RuntimeDevice {
+    if (before === null || after === null) return asked;
+    const used = Math.max(0, before - after);
+    const size =
+      typeof instance.sizeBytes === "number" ? instance.sizeBytes / 2 ** 20 : null;
+    if (used < GPU_MIN_MB) return "cpu";
+    return size !== null && used >= size * 0.95 ? "gpu" : "gpu_partial";
+  }
   async function unloadQuietly() {
     try {
       await lms(["unload", identifier]);
@@ -244,53 +321,131 @@ export function createRuntime(
       /* Not loaded, or LM Studio will drop it after its idle limit. */
     }
   }
+  async function chat(maxTokens: number, prompt: string, timeoutMs: number) {
+    const response = await deps.fetch(new URL("chat/completions", base), {
+      method: "POST",
+      redirect: "error",
+      headers: { "Content-Type": "application/json" },
+      signal: AbortSignal.timeout(Math.max(1_000, timeoutMs)),
+      body: JSON.stringify({
+        ...role.extraBody,
+        model: identifier,
+        temperature: 0,
+        max_tokens: maxTokens,
+        stream: false,
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error("status " + response.status);
+    }
+    return (await response.json()) as { usage?: { completion_tokens?: unknown } };
+  }
+  /** One token from our instance: the only proof that its load really finished. */
+  async function answers(timeoutMs: number) {
+    try {
+      await chat(1, "Say OK.", Math.min(READY_PING_MS, timeoutMs));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /**
+   * Loads our instance. Ready means LM Studio lists it as the expected model AND
+   * it answers (or `lms load` ended well). `lms load` can keep drawing its bar
+   * long after the model is usable, or end with an error although the model is
+   * loaded: neither decides on its own. Past the deadline the load counts as
+   * failed. The lms process never outlives this call.
+   */
+  async function loadOwn(gpu: string, deadline: number): Promise<Instance> {
+    const proc = deps.launch(deps.tools.lms, [
+      "load",
+      lm!.modelKey,
+      "--gpu",
+      gpu,
+      "--context-length",
+      String(lm!.contextLength),
+      // No "--parallel 1": with it LM Studio 0.4 (llama.cpp engine 2.89) keeps
+      // the small context and its server never finishes loading this model
+      // (measured: stuck for 10 minutes, then aborted). Without it the engine
+      // sizes the context itself (about 128k) and loads in about 15 s.
+      "--identifier",
+      identifier,
+      "--ttl",
+      String(lm!.ttlSeconds),
+      "-y",
+    ]);
+    let exit: number | null | undefined;
+    void proc.exited.then((code) => {
+      exit = code;
+    });
+    let absentAfterExit = 0;
+    try {
+      while (deps.now() < deadline) {
+        let found: Awaited<ReturnType<typeof inspect>>;
+        try {
+          found = await inspect();
+        } catch {
+          found = { kind: "absent" };
+        }
+        if (found.kind === "mismatch") throw new RuntimeError("model_mismatch");
+        if (found.kind === "ok") {
+          if (exit === 0) return found.instance;
+          if (await answers(deadline - deps.now())) return found.instance;
+        } else if (exit !== undefined && ++absentAfterExit >= 2) {
+          // lms ended and LM Studio does not list it: the load failed.
+          throw new RuntimeError("load");
+        }
+        if (deps.now() >= deadline) break;
+        await deps.sleep(POLL_MS);
+      }
+      deps.log.warn("load_timeout", { ms: config.startTimeoutSeconds * 1000 });
+      throw new RuntimeError("load");
+    } finally {
+      proc.kill();
+    }
+  }
   async function probe() {
     const started = deps.now();
     let tokens: unknown;
     try {
-      const response = await deps.fetch(new URL("chat/completions", base), {
-        method: "POST",
-        redirect: "error",
-        headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(config.startTimeoutSeconds * 1000),
-        body: JSON.stringify({
-          ...role.extraBody,
-          model: identifier,
-          temperature: 0,
-          max_tokens: 64,
-          stream: false,
-          messages: [
-            { role: "user", content: "Count from 1 to 40, separated by spaces." },
-          ],
-        }),
-      });
-      if (!response.ok) throw new Error();
-      tokens = ((await response.json()) as { usage?: { completion_tokens?: unknown } })
-        .usage?.completion_tokens;
+      tokens = (
+        await chat(
+          64,
+          "Count from 1 to 40, separated by spaces.",
+          config.startTimeoutSeconds * 1000,
+        )
+      ).usage?.completion_tokens;
     } catch {
       throw new RuntimeError("probe");
     }
     const seconds = Math.max(0.001, (deps.now() - started) / 1000);
     if (typeof tokens !== "number" || tokens <= 0) return;
-    const tokensPerSecond = Math.round((tokens / seconds) * 10) / 10;
-    if (tokensPerSecond < config.minTokensPerSecond)
-      deps.log.warn("slow_model", { tokensPerSecond });
-    else deps.log.info("model_speed", { tokensPerSecond });
+    speed = Math.round((tokens / seconds) * 10) / 10;
+    if (speed < config.minTokensPerSecond) {
+      deps.log.warn("slow_model", { tokensPerSecond: speed });
+      slowUntil = deps.now() + SLOW_COOLDOWN_MS;
+      throw new RuntimeError("slow");
+    }
+    deps.log.info("model_speed", { tokensPerSecond: speed });
   }
 
   async function start() {
     if (state === "ready") {
-      let present = false;
+      let here = false;
       try {
-        present = await ours();
+        here = await present();
       } catch {
-        present = false;
+        here = false;
       }
-      if (present) return;
+      if (here) return;
       deps.log.warn("model_gone");
       state = "stopped";
       device = null;
     }
+    // A load that just measured too slow is not retried at once: the reason stays visible.
+    if (deps.now() < slowUntil) throw new RuntimeError("slow");
     state = "starting";
     try {
       // An instance of ours that LM Studio still lists would block the load.
@@ -299,40 +454,28 @@ export function createRuntime(
       await loopbackOnly();
       lastFree = await freeVramMb();
       const choice = choose(lastFree);
+      const started = deps.now();
       loaded = true;
-      try {
-        await lms(
-          [
-            "load",
-            lm!.modelKey,
-            "--gpu",
-            choice.gpu,
-            "--context-length",
-            String(lm!.contextLength),
-            "--parallel",
-            "1",
-            "--identifier",
-            identifier,
-            "--ttl",
-            String(lm!.ttlSeconds),
-            "-y",
-          ],
-          config.startTimeoutSeconds * 1000,
-        );
-      } catch {
-        throw new RuntimeError("load");
+      const instance = await loadOwn(
+        choice.gpu,
+        started + config.startTimeoutSeconds * 1000,
+      );
+      const after = await freeVramMb();
+      device = measuredDevice(lastFree, after, instance, choice.device);
+      if (device === "cpu" && !config.allowCpu) {
+        // The engine ignored the card: never run on the CPU unless chosen.
+        throw new RuntimeError("vram");
       }
-      let verified = false;
-      try {
-        verified = await ours();
-      } catch {
-        verified = false;
-      }
-      if (!verified) throw new RuntimeError("model_mismatch");
-      if (options.probe ?? true) await probe();
-      device = choice.device;
+      const usedVramMb =
+        lastFree === null || after === null ? null : Math.max(0, lastFree - after);
+      if (probing) await probe();
       state = "ready";
-      deps.log.info("model_ready", lastFree === null ? {} : { freeVramMb: lastFree });
+      deps.log.info("model_ready", {
+        ms: deps.now() - started,
+        status: device,
+        ...(lastFree === null ? {} : { freeVramMb: lastFree }),
+        ...(usedVramMb === null ? {} : { usedVramMb }),
+      });
     } catch (error) {
       if (loaded) await unloadQuietly();
       state = "stopped";
@@ -360,6 +503,7 @@ export function createRuntime(
     state: () => state,
     reason: () => failure,
     device: () => device,
+    tokensPerSecond: () => speed,
     ensureReady() {
       if (!pending)
         pending = (async () => {
@@ -389,13 +533,13 @@ export function createRuntime(
       try {
         await lms(["unload", identifier]);
       } catch {
-        let present = true;
+        let here = true;
         try {
-          present = await ours(true);
+          here = await present(true);
         } catch {
-          present = true;
+          here = true;
         }
-        if (present) {
+        if (here) {
           deps.log.warn("unload_failed");
           throw new RuntimeError("unload");
         }

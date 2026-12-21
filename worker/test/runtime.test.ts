@@ -33,8 +33,16 @@ interface Machine {
   port?: number;
   bindings?: string;
   free?: string | null;
+  /** Free memory once our instance is loaded; default: 20 GB less, never under 300 MB. */
+  freeAfter?: string;
   instance?: Record<string, unknown>;
-  loadFails?: boolean;
+  /** lms load: "ok" ends well; "fails" ends with an error and nothing listed;
+   * "hangs" never ends although the instance is listed; "fails_loaded" ends
+   * with an error although the instance is listed; "never" never ends and
+   * nothing is ever listed. */
+  load?: "ok" | "fails" | "hangs" | "fails_loaded" | "never";
+  /** Whether our instance answers a one-token request. */
+  answers?: boolean;
 }
 function setup(
   machine: Machine = {},
@@ -45,11 +53,13 @@ function setup(
   const loaded = new Set<string>();
   const events: [string, string, LogFields | undefined][] = [];
   let clock = 0;
+  const kills: string[] = [];
   const exec = vi.fn(async (file: string, args: string[]) => {
     calls.push([file, ...args]);
     if (file === tools.nvidiaSmi) {
       if (machine.free == null) throw new Error("missing");
-      return machine.free;
+      if (!loaded.size) return machine.free;
+      return machine.freeAfter ?? String(Math.max(300, Number(machine.free) - 20000));
     }
     if (file === tools.powershell) return machine.bindings ?? "127.0.0.1\r\n";
     const [a, b] = args;
@@ -57,11 +67,6 @@ function setup(
       return JSON.stringify({ running: machine.running ?? true, port: machine.port ?? 1234 });
     if (a === "server" && b === "start") {
       machine.running = true;
-      return "";
-    }
-    if (a === "load") {
-      if (machine.loadFails) throw new Error("load");
-      loaded.add(args[args.indexOf("--identifier") + 1]);
       return "";
     }
     if (a === "ps")
@@ -74,6 +79,8 @@ function setup(
           deviceIdentifier: null,
           vision: true,
           quantization: { name: "Q4" },
+          contextLength: 4096,
+          sizeBytes: 32e9,
           ...machine.instance,
         })),
       ]);
@@ -83,13 +90,41 @@ function setup(
     }
     throw new Error("unexpected " + args.join(" "));
   });
+  const launch = vi.fn((file: string, args: string[]) => {
+    calls.push([file, ...args]);
+    const mode = machine.load ?? "ok";
+    const id = args[args.indexOf("--identifier") + 1];
+    if (mode !== "fails" && mode !== "never") loaded.add(id);
+    let end: (code: number | null) => void = () => undefined;
+    const exited = new Promise<number | null>((done) => (end = done));
+    if (mode === "ok") end(0);
+    if (mode === "fails" || mode === "fails_loaded") end(1);
+    return {
+      exited,
+      kill: () => {
+        kills.push(id);
+        end(null);
+      },
+    };
+  });
+  const pings: unknown[] = [];
   const deps: RuntimeDeps = {
     exec,
-    fetch:
-      options.fetch ??
-      (async () => {
-        throw new Error("no network in tests");
-      }),
+    launch,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    fetch: (async (url: string | URL | Request, init?: RequestInit) => {
+      const body = init?.body ? JSON.parse(String(init.body)) : {};
+      if (body.max_tokens === 1) {
+        pings.push(body);
+        clock += 1000;
+        if (machine.answers) return new Response("{}");
+        throw new Error("still loading");
+      }
+      if (options.fetch) return options.fetch(url, init);
+      throw new Error("no network in tests");
+    }) as typeof fetch,
     log: {
       info: (e, f) => events.push(["info", e, f]),
       warn: (e, f) => events.push(["warn", e, f]),
@@ -107,6 +142,8 @@ function setup(
     loaded,
     events,
     exec,
+    kills,
+    pings,
     lmsCalls: () => calls.filter(([f]) => f === tools.lms).map(([, ...a]) => a),
     tick: (ms: number) => (clock += ms),
   };
@@ -163,7 +200,7 @@ it("loads our own instance with a random identifier and checks it", async () => 
   expect(s.runtime.reason()).toBeNull();
   expect(s.lmsCalls().find(([a]) => a === "load")).toEqual([
     "load", "synthetic-model", "--gpu", "0.8", "--context-length", "4096",
-    "--parallel", "1", "--identifier", "lh-synthetic-id", "--ttl", "300", "-y",
+    "--identifier", "lh-synthetic-id", "--ttl", "300", "-y",
   ]);
 });
 it("starts the LM Studio server on loopback when it is off", async () => {
@@ -208,7 +245,7 @@ it("reloads when LM Studio dropped the instance", async () => {
   expect(s.runtime.state()).toBe("ready");
 });
 it("a failed load leaves the state stopped with the reason", async () => {
-  const s = setup({ free: "22000", loadFails: true });
+  const s = setup({ free: "22000", load: "fails" });
   await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "load" });
   expect(s.runtime.state()).toBe("stopped");
   expect(s.runtime.reason()).toBe("load");
@@ -226,7 +263,7 @@ it("stop unloads only its own instance and the state is stopped", async () => {
   // Nothing of anyone else is closed: no other unload, no kill.
   expect(s.calls.every(([f]) => Object.values(tools).includes(f))).toBe(true);
 });
-it("warns when the model runs slower than the minimum", async () => {
+it("waits, with the reason and the speed, when the model runs slower than the minimum", async () => {
   const clock: { tick(ms: number): unknown } = { tick: () => 0 };
   const fetchFake = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
     expect(JSON.parse(String(init?.body)).model).toBe("lh-synthetic-id");
@@ -239,8 +276,30 @@ it("warns when the model runs slower than the minimum", async () => {
     fetch: fetchFake as unknown as typeof fetch,
   });
   clock.tick = s.tick;
-  await s.runtime.ensureReady();
+  await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "slow" });
   expect(s.events).toContainEqual(["warn", "slow_model", { tokensPerSecond: 10 }]);
+  expect(s.runtime.reason()).toBe("slow");
+  expect(s.runtime.tokensPerSecond()).toBe(10);
+  // Its own instance is unloaded, and no new load is tried during the pause.
+  expect(s.loaded.size).toBe(0);
+  await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "slow" });
+  expect(s.lmsCalls().filter(([a]) => a === "load")).toHaveLength(1);
+  s.tick(5 * 60_000);
+  await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "slow" });
+  expect(s.lmsCalls().filter(([a]) => a === "load")).toHaveLength(2);
+});
+it("measures speed whenever a minimum is set, even without the probe option", async () => {
+  const fetchFake = vi.fn(async () => {
+    s.tick(1000);
+    return new Response(JSON.stringify({ usage: { completion_tokens: 40 } }));
+  });
+  const s = setup({ free: "22000" }, { minTokensPerSecond: 20 }, {
+    probe: false,
+    fetch: fetchFake as unknown as typeof fetch,
+  });
+  await s.runtime.ensureReady();
+  expect(s.runtime.tokensPerSecond()).toBe(40);
+  expect(s.events).toContainEqual(["info", "model_speed", { tokensPerSecond: 40 }]);
 });
 it("a probe that fails leaves the model unloaded", async () => {
   const s = setup({ free: "22000" }, {}, { probe: true });
@@ -259,4 +318,65 @@ it("an unmanaged runtime only checks health", async () => {
   expect(s.calls).toEqual([]);
   fetchFake.mockImplementationOnce(async () => new Response("", { status: 503 }));
   await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "server" });
+});
+
+it("is ready when its instance answers although lms load never ends, and ends lms", async () => {
+  const s = setup({ free: "22000", load: "hangs", answers: true });
+  await s.runtime.ensureReady();
+  expect(s.runtime.state()).toBe("ready");
+  expect(s.pings.length).toBeGreaterThan(0);
+  expect(s.kills).toEqual(["lh-synthetic-id"]);
+  expect(s.loaded.has("lh-synthetic-id")).toBe(true);
+});
+it("is not ready while its listed instance does not answer: past the deadline it fails and unloads only its own", async () => {
+  const s = setup({ free: "22000", load: "hangs", answers: false });
+  await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "load" });
+  expect(s.kills).toEqual(["lh-synthetic-id"]);
+  expect(s.lmsCalls().filter(([a]) => a === "unload")).toEqual([["unload", "lh-synthetic-id"]]);
+  expect(s.loaded.size).toBe(0);
+  expect(s.events.some(([l, e]) => l === "warn" && e === "load_timeout")).toBe(true);
+  expect(s.runtime.state()).toBe("stopped");
+});
+it("fails with load when its instance never appears, ends lms and touches nobody else", async () => {
+  const s = setup({ free: "22000", load: "never" });
+  await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "load" });
+  expect(s.kills).toEqual(["lh-synthetic-id"]);
+  expect(s.pings).toEqual([]);
+  // Only its own identifier is ever unloaded.
+  expect(s.lmsCalls().filter(([a]) => a === "unload").every(([, id]) => id === "lh-synthetic-id")).toBe(true);
+  expect(s.runtime.reason()).toBe("load");
+});
+it("is ready when lms load fails but its instance is loaded and answers", async () => {
+  const s = setup({ free: "22000", load: "fails_loaded", answers: true });
+  await s.runtime.ensureReady();
+  expect(s.runtime.state()).toBe("ready");
+  expect(s.runtime.reason()).toBeNull();
+});
+it("fails at once when lms load fails and nothing is listed, without waiting for the deadline", async () => {
+  const s = setup({ free: "22000", load: "fails" });
+  const started = Date.now();
+  await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "load" });
+  expect(s.events.some(([, e]) => e === "load_timeout")).toBe(false);
+  expect(Date.now() - started).toBeLessThan(5000);
+});
+it("accepts a larger context than asked for, never a smaller one", async () => {
+  const larger = setup({ free: "22000", instance: { contextLength: 128256 } });
+  await larger.runtime.ensureReady();
+  expect(larger.runtime.state()).toBe("ready");
+  const s = setup({ free: "22000", instance: { contextLength: 2048 } });
+  await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "model_mismatch" });
+  expect(s.loaded.size).toBe(0);
+});
+it("says where the model really runs, from the card memory it took", async () => {
+  const partial = setup({ free: "20000", freeAfter: "700" });
+  await partial.runtime.ensureReady();
+  expect(partial.runtime.device()).toBe("gpu_partial");
+  expect(partial.events).toContainEqual(["info", "model_ready", expect.objectContaining({ status: "gpu_partial", usedVramMb: 19300, freeVramMb: 20000 })]);
+  const whole = setup({ free: "22000", freeAfter: "1000", instance: { sizeBytes: 10e9 } });
+  await whole.runtime.ensureReady();
+  expect(whole.runtime.device()).toBe("gpu");
+  // The engine left the card untouched: that is the CPU, refused unless chosen.
+  const cpu = setup({ free: "22000", freeAfter: "21900" });
+  await expect(cpu.runtime.ensureReady()).rejects.toMatchObject({ reason: "vram" });
+  expect(cpu.loaded.size).toBe(0);
 });

@@ -22,13 +22,13 @@ export const QWEN_RUNTIME: ManagedRuntimeConfig = {
   command: "lms",
   args: [],
   healthUrl: "http://127.0.0.1:1234/v1/models",
-  minFreeVramMb: 9000,
-  fullGpuFreeVramMb: 21500,
+  minFreeVramMb: 20000,
+  fullGpuFreeVramMb: 20000,
   // A busy card means waiting with the reason on screen; the CPU only when chosen in the menu.
   allowCpu: false,
   gpuOffload: { partial: 0.15, full: 0.8 },
-  minTokensPerSecond: 0,
-  startTimeoutSeconds: 240,
+  minTokensPerSecond: 5,
+  startTimeoutSeconds: 120,
   lmstudio: {
     modelKey: "qwen4-35b-a3b-uncensored",
     publisher: "AtomicChat",
@@ -43,6 +43,7 @@ export const QWEN_ROLE: RoleConfig = {
   images: true,
   extraBody: { reasoning_effort: "none" },
   thinkingLowBody: { reasoning_effort: "low" },
+  requestTimeoutSeconds: 600,
 };
 
 /** What the menu and `diagnose` use without a configuration file: local only. */
