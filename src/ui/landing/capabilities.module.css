@@ -1,0 +1,173 @@
+.section {
+  scroll-margin-top: 5rem;
+  border-top: 1px solid var(--lh-border);
+  padding-block: var(--lh-space-16);
+  background: var(--lh-bg);
+  color: var(--lh-ink);
+}
+
+.inner {
+  width: min(var(--lh-content-max), calc(100% - 2 * var(--lh-space-4)));
+  margin-inline: auto;
+}
+
+.heading {
+  max-width: 18ch;
+  margin: 0 0 var(--lh-space-10);
+  font-size: clamp(1.75rem, 3.6vw, 2.75rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  gap: var(--lh-space-2);
+  padding-block: var(--lh-space-6);
+  border-top: 1px solid var(--lh-border);
+}
+
+.row:last-child {
+  border-bottom: 1px solid var(--lh-border);
+}
+
+/* Hover marker: 2px brand rule at the left edge, absolutely positioned so nothing shifts. */
+.row::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(-1 * var(--lh-space-4));
+  width: 2px;
+  background: var(--lh-brand);
+  transform: scaleY(0);
+  transform-origin: top;
+  pointer-events: none;
+}
+
+/* Drawn hairline, only used when scroll-linked animation is supported. */
+.row::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: -1px;
+  height: 1px;
+  background: var(--lh-border);
+  transform: scaleX(1);
+  transform-origin: left;
+  pointer-events: none;
+  display: none;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--lh-text-2xl);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+  text-wrap: balance;
+  color: var(--lh-ink);
+}
+
+.description {
+  max-width: 36rem;
+  margin: 0;
+  font-size: var(--lh-text-lg);
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--lh-ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 900px) {
+  .section {
+    padding-block: 7rem;
+  }
+
+  .inner {
+    width: min(var(--lh-content-max), calc(100% - 2 * var(--lh-space-8)));
+  }
+
+  .heading {
+    margin-bottom: 4rem;
+  }
+
+  .row {
+    grid-template-columns: 5fr 7fr;
+    gap: 5rem;
+    align-items: baseline;
+    padding-block: var(--lh-space-8);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .title {
+    transition: color 160ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+
+  .row::before {
+    transition: transform 220ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1));
+  }
+}
+
+@media (hover: hover) {
+  .row:hover .title {
+    color: var(--lh-brand-strong);
+  }
+
+  .row:hover::before {
+    transform: scaleY(1);
+  }
+}
+
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .row {
+      border-top-color: transparent;
+      view-timeline-name: --lh-cap-row;
+      view-timeline-axis: block;
+    }
+
+    .row > * {
+      animation: lh-cap-reveal linear both;
+      animation-timeline: --lh-cap-row;
+      animation-range: entry 0% entry 55%;
+    }
+
+    .row::after {
+      display: block;
+      animation: lh-cap-draw linear both;
+      animation-timeline: --lh-cap-row;
+      animation-range: entry 0% entry 55%;
+    }
+  }
+}
+
+@keyframes lh-cap-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(20px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes lh-cap-draw {
+  from {
+    transform: scaleX(0);
+  }
+
+  to {
+    transform: scaleX(1);
+  }
+}

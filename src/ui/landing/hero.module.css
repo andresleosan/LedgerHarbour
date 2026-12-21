@@ -1,0 +1,340 @@
+.hero {
+  padding-block: var(--lh-space-12);
+}
+
+.inner {
+  width: min(var(--lh-content-max), calc(100% - 2 * var(--lh-space-4)));
+  margin-inline: auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--lh-space-12);
+  align-items: start;
+}
+
+.copy {
+  min-width: 0;
+}
+
+.eyebrow {
+  margin: 0 0 var(--lh-space-5);
+  color: var(--lh-brand-strong);
+  font-size: var(--lh-text-sm);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.title {
+  margin: 0;
+  max-width: 13ch;
+  color: var(--lh-ink);
+  font-size: clamp(2.5rem, 6.4vw, 4.75rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.02;
+  text-wrap: balance;
+  overflow-wrap: break-word;
+}
+
+.word {
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  padding-bottom: 0.08em;
+  margin-bottom: -0.08em;
+}
+
+.wordInner {
+  display: inline-block;
+}
+
+.description {
+  margin: var(--lh-space-6) 0 0;
+  max-width: 34rem;
+  color: var(--lh-ink-muted);
+  font-size: var(--lh-text-lg);
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.actions {
+  margin-top: var(--lh-space-8);
+}
+
+/* Ledger sheet */
+
+.visual {
+  min-width: 0;
+}
+
+.sheet {
+  background: var(--lh-surface);
+  border: 1px solid var(--lh-border);
+  border-radius: var(--lh-radius-lg);
+  overflow: hidden;
+  color: var(--lh-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.sheetHead,
+.sheetFoot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--lh-space-4);
+  padding: var(--lh-space-4) var(--lh-space-5);
+  font-size: var(--lh-text-sm);
+}
+
+.sheetHead {
+  border-bottom: 1px solid var(--lh-border);
+}
+
+.sheetTitle {
+  font-weight: 600;
+  min-width: 0;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--lh-space-2);
+  color: var(--lh-ink-muted);
+  white-space: nowrap;
+}
+
+.dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--lh-brand);
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--lh-space-4);
+  padding: var(--lh-space-4) var(--lh-space-5);
+  overflow: hidden;
+}
+
+.row + .row {
+  border-top: 1px solid var(--lh-border);
+}
+
+.rowRead {
+  background: color-mix(in srgb, var(--lh-brand-soft) 45%, transparent);
+}
+
+.rowText {
+  position: relative;
+  display: grid;
+  gap: var(--lh-space-1);
+  min-width: 0;
+}
+
+.rowLabel {
+  font-size: var(--lh-text-md);
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.rowDetail {
+  color: var(--lh-ink-muted);
+  font-size: var(--lh-text-sm);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.rowState {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  font-size: var(--lh-text-sm);
+}
+
+.readState {
+  color: var(--lh-brand-strong);
+  font-weight: 600;
+}
+
+.sweep {
+  position: absolute;
+  inset: 0;
+  background: var(--lh-brand-soft);
+  transform: translateX(-101%);
+  pointer-events: none;
+}
+
+.check {
+  display: block;
+  fill: none;
+  stroke: var(--lh-brand);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.check path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+
+.marker {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 50%;
+  background: var(--lh-warning-soft);
+  color: var(--lh-warning-ink);
+  font-size: var(--lh-text-xs);
+  font-weight: 600;
+  line-height: 1;
+}
+
+.sheetFoot {
+  border-top: 1px solid var(--lh-border);
+}
+
+.footLabel {
+  color: var(--lh-ink-muted);
+}
+
+.footValue {
+  font-weight: 600;
+  text-align: right;
+}
+
+@media (min-width: 900px) {
+  .hero {
+    padding-block: 6.5rem 7rem;
+  }
+
+  .inner {
+    width: min(var(--lh-content-max), calc(100% - 2 * var(--lh-space-8)));
+    grid-template-columns: minmax(0, 55fr) minmax(0, 45fr);
+    gap: var(--lh-space-16);
+  }
+
+  .visual {
+    margin-top: var(--lh-space-16);
+  }
+}
+
+/* Motion */
+
+@media (prefers-reduced-motion: no-preference) {
+  .wordInner {
+    animation: hero-word-rise 700ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+    animation-delay: calc(var(--i, 0) * 70ms);
+  }
+
+  .description {
+    animation: hero-fade-up 700ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) 450ms both;
+  }
+
+  .actions {
+    animation: hero-fade-up 700ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) 560ms both;
+  }
+
+  .sheet {
+    animation: hero-sheet-rise 800ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) 250ms both;
+  }
+
+  .row {
+    animation: hero-row-post 600ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+    animation-delay: calc(600ms + var(--i, 0) * 300ms);
+  }
+
+  .check path {
+    animation: hero-check-draw 500ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) 850ms both;
+  }
+
+  .sweep {
+    animation: hero-sweep 900ms var(--lh-ease-in-out, cubic-bezier(0.65, 0, 0.35, 1)) 1000ms both;
+  }
+
+  .marker {
+    animation: hero-marker-pop 500ms var(--lh-ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) 1500ms both;
+  }
+}
+
+@keyframes hero-word-rise {
+  from {
+    transform: translateY(110%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes hero-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hero-sheet-rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hero-row-post {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes hero-check-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes hero-sweep {
+  0% {
+    transform: translateX(-101%);
+    opacity: 1;
+  }
+  70% {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(101%);
+    opacity: 0;
+  }
+}
+
+@keyframes hero-marker-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}

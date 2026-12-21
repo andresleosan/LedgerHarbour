@@ -95,8 +95,8 @@
 /* GuidedStep */
 .guided { display: grid; gap: var(--lh-space-5); }
 .guidedTop { display: grid; gap: var(--lh-space-2); }
-.guidedBack { justify-self: start; display: inline-flex; align-items: center; min-height: var(--lh-target); min-width: var(--lh-target); padding: 0; border: 0; background: none; color: var(--lh-brand); cursor: pointer; font: inherit; font-weight: 600; text-decoration: none; }
-.guidedBack:hover { text-decoration: underline; }
+.guidedBack { justify-self: start; display: inline-flex; align-items: center; min-height: var(--lh-target); min-width: var(--lh-target); padding: 0; border: 0; background: none; color: var(--lh-brand-strong); cursor: pointer; font: inherit; font-weight: 600; text-decoration: none; transition: color 160ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
+.guidedBack:hover { color: var(--lh-brand); }
 .guidedProgressText { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 600; }
 .guidedProgress { position: relative; overflow: hidden; height: var(--lh-space-1); border-radius: var(--lh-radius-pill); background: var(--lh-surface-sunken); }
 .guidedProgressFill { position: absolute; inset: 0 auto 0 0; background: var(--lh-brand); transition: width var(--lh-dur) ease-out; }

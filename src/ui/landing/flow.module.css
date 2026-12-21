@@ -1,0 +1,194 @@
+.section {
+  scroll-margin-top: 5rem;
+  border-top: 1px solid var(--lh-border);
+  padding-block: var(--lh-space-16);
+  background: var(--lh-surface);
+  color: var(--lh-ink);
+}
+
+.inner {
+  width: min(var(--lh-content-max), calc(100% - 2 * var(--lh-space-4)));
+  margin-inline: auto;
+  display: grid;
+  gap: var(--lh-space-10);
+}
+
+.intro {
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  max-width: 16ch;
+  font-size: clamp(1.75rem, 3.6vw, 2.75rem);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.1;
+  text-wrap: balance;
+}
+
+.description {
+  margin: var(--lh-space-5) 0 0;
+  max-width: 30rem;
+  color: var(--lh-ink-muted);
+  font-size: var(--lh-text-md);
+  line-height: 1.6;
+}
+
+.list {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  min-width: 0;
+}
+
+/* Base rail */
+.list::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--lh-border);
+}
+
+/* Brand line drawn over the rail (full height by default) */
+.list::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 1px;
+  background: var(--lh-brand);
+  transform-origin: top;
+}
+
+.step {
+  position: relative;
+  padding-block: var(--lh-space-8);
+  padding-left: var(--lh-space-8);
+}
+
+.step + .step::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: var(--lh-space-8);
+  height: 1px;
+  background: var(--lh-border);
+}
+
+.marker {
+  position: absolute;
+  top: calc(var(--lh-space-8) + 0.5em);
+  left: 0;
+  width: 9px;
+  height: 9px;
+  border: 1px solid var(--lh-brand);
+  border-radius: 50%;
+  background: var(--lh-brand);
+  box-sizing: border-box;
+  font-size: var(--lh-text-xl);
+}
+
+.stepTitle {
+  margin: 0;
+  font-size: var(--lh-text-xl);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+
+.detail {
+  margin: var(--lh-space-2) 0 0;
+  max-width: 36rem;
+  color: var(--lh-ink-muted);
+  font-size: var(--lh-text-md);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.figure {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (min-width: 900px) {
+  .section {
+    padding-block: 7rem;
+  }
+
+  .inner {
+    width: min(var(--lh-content-max), calc(100% - 2 * var(--lh-space-8)));
+    grid-template-columns: 5fr 7fr;
+    gap: 5rem;
+  }
+
+  .intro {
+    position: sticky;
+    top: 7rem;
+    align-self: start;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    .list {
+      view-timeline-name: --flow-list;
+    }
+
+    .list::after {
+      animation: flow-draw linear both;
+      animation-timeline: --flow-list;
+      animation-range: entry 20% cover 70%;
+    }
+
+    .step {
+      view-timeline-name: --flow-step;
+      animation: flow-step-in var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)) both;
+      animation-timeline: --flow-step;
+      animation-range: entry 0% entry 60%;
+    }
+
+    .marker {
+      animation: flow-marker linear both;
+      animation-timeline: --flow-step;
+      animation-range: entry 40% entry 70%;
+    }
+  }
+}
+
+@keyframes flow-draw {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes flow-step-in {
+  from {
+    opacity: 0.25;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes flow-marker {
+  from {
+    background-color: var(--lh-surface);
+    border-color: var(--lh-border);
+  }
+  to {
+    background-color: var(--lh-brand);
+    border-color: var(--lh-brand);
+  }
+}

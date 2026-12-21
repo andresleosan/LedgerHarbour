@@ -1,15 +1,19 @@
 /* Shared primitives. Class names start with lh-. Pages use these through src/ui/primitives; they do not restyle them. */
 
 /* Button */
-.lh-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--lh-space-2); min-width: var(--lh-target); min-height: var(--lh-target); padding: 0 var(--lh-space-4); border: 1px solid transparent; border-radius: var(--lh-radius-md); font: inherit; font-size: var(--lh-text-md); font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none; cursor: pointer; transition: background-color var(--lh-dur) ease-out, border-color var(--lh-dur) ease-out, color var(--lh-dur) ease-out; }
+.lh-button { display: inline-flex; align-items: center; justify-content: center; gap: var(--lh-space-2); min-width: var(--lh-target); min-height: var(--lh-target); padding: 0 var(--lh-space-4); border: 1px solid transparent; border-radius: var(--lh-radius-md); font: inherit; font-size: var(--lh-text-md); font-weight: 600; line-height: 1.2; text-align: center; text-decoration: none; cursor: pointer; transition: background-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), border-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
 .lh-button-primary { border-color: var(--lh-brand); background: var(--lh-brand); color: var(--lh-ink-inverse); }
 .lh-button-primary:hover { border-color: var(--lh-brand-strong); background: var(--lh-brand-strong); }
 .lh-button-secondary { border-color: var(--lh-border-control); background: var(--lh-surface); color: var(--lh-ink); }
 .lh-button-secondary:hover { background: var(--lh-surface-sunken); }
 .lh-button-danger { border-color: var(--lh-danger); background: var(--lh-danger); color: var(--lh-ink-inverse); }
 .lh-button-danger:hover { border-color: var(--lh-danger-strong); background: var(--lh-danger-strong); }
-.lh-button-quiet { background: transparent; color: var(--lh-brand); }
-.lh-button-quiet:hover { text-decoration: underline; }
+.lh-button-quiet { background: transparent; color: var(--lh-brand-strong); }
+.lh-button-quiet:hover { color: var(--lh-brand); }
+@media (prefers-reduced-motion: no-preference) {
+  .lh-button { transition: background-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), border-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), transform 140ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
+  .lh-button:active:not(:disabled, [aria-busy="true"], [aria-disabled="true"]) { transform: scale(0.98); }
+}
 .lh-button:disabled, .lh-button[aria-busy="true"], .lh-button[aria-disabled="true"] { border-color: var(--lh-border); background: var(--lh-surface-sunken); color: var(--lh-ink-muted); cursor: not-allowed; text-decoration: none; }
 .lh-button-full { width: 100%; }
 .lh-button-icon-only { padding: 0; }
@@ -151,8 +155,8 @@ body:has(dialog[open]) { overflow: hidden; }
 
 /* Page header */
 .lh-page-header { display: grid; justify-items: start; gap: var(--lh-space-2); margin-bottom: var(--lh-space-6); }
-.lh-back { display: inline-flex; align-items: center; min-height: var(--lh-target); min-width: var(--lh-target); color: var(--lh-brand); font-weight: 600; text-decoration: none; }
-.lh-back:hover { text-decoration: underline; }
+.lh-back { display: inline-flex; align-items: center; min-height: var(--lh-target); min-width: var(--lh-target); color: var(--lh-brand-strong); font-weight: 600; text-decoration: none; transition: color 160ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
+.lh-back:hover { color: var(--lh-brand); }
 .lh-page-title { margin: 0; color: var(--lh-ink); font-size: var(--lh-text-2xl); font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .lh-page-description { margin: 0; max-width: 42rem; color: var(--lh-ink-muted); }
 @media (min-width: 640px) { .lh-page-title { font-size: var(--lh-text-3xl); } }
