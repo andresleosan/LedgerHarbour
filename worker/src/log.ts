@@ -10,6 +10,8 @@ const allowed = new Set([
   "failure",
   "tokensPerSecond",
   "freeVramMb",
+  "usedVramMb",
+  "gpuLayers",
   "version",
 ]);
 export function createLogger(

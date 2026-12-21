@@ -1,0 +1,406 @@
+import { expect, it } from "vitest";
+import {
+  classifyLine,
+  createLlamaServerRuntime,
+  placeModel,
+  type LlamaDeps,
+  type ServerProcess,
+} from "../src/model/llama-server.ts";
+import { createLlmClient } from "../src/model/llm-client.ts";
+import type { LlamaServerConfig, LogFields, ManagedRuntimeConfig } from "../src/types.ts";
+
+const EXE = "C:\\Engine\\llama-server.exe";
+const server: LlamaServerConfig = {
+  executable: EXE,
+  libraryDirs: ["C:\\Engine\\cuda"],
+  model: "C:\\Models\\Synthetic-GGUF\\synthetic-00001-of-00002.gguf",
+  mmproj: "C:\\Models\\Synthetic-GGUF\\mmproj.gguf",
+  contextLength: 16384,
+  expertLayers: 40,
+  vramBaseMb: 4700,
+  vramPerLayerMb: 370,
+  vramMarginMb: 2500,
+};
+const base: ManagedRuntimeConfig = {
+  manage: true,
+  engine: "llama-server",
+  command: "lms",
+  args: ["--load-mode", "none"],
+  healthUrl: "http://127.0.0.1:1234/v1/models",
+  minFreeVramMb: 7200,
+  allowCpu: false,
+  gpuOffload: { partial: 0.15, full: 0.8 },
+  minTokensPerSecond: 0,
+  startTimeoutSeconds: 60,
+  llamaServer: server,
+};
+const role = { model: "reader", images: true, extraBody: { reasoning_effort: "none" } };
+const KEY = "synthetic-key-that-must-never-be-logged";
+
+type Mode = "ok" | "bind_fails" | "never_healthy" | "blocked" | "oom";
+interface Machine {
+  /** Free card memory with no server of ours running; null = nvidia-smi fails. */
+  free?: number | null;
+  /** Card memory our server really takes beyond the table (other programs growing, buffers). */
+  extraUse?: number;
+  /** What each start does, in order; the last one repeats. */
+  modes?: Mode[];
+  /** Who listens on the port, instead of our own process on loopback. */
+  listener?: (pid: number) => string;
+  /** Processes alive before we start: pid → executable and creation time. */
+  processes?: Map<number, { path: string; startedMs: number }>;
+  /** PID files already in the folder. */
+  pidFiles?: Record<string, string>;
+  /** Our server ignores being killed by its handle (only a kill by id ends it). */
+  stubborn?: boolean;
+}
+
+function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}, options: { probe?: boolean } = {}) {
+  let clock = 1_000_000;
+  let nextPid = 9000;
+  let nextPort = 40001;
+  const processes = machine.processes ?? new Map<number, { path: string; startedMs: number }>();
+  const files = new Map<string, string>(Object.entries(machine.pidFiles ?? {}).map(([k, v]) => ["C:\\State\\" + k, v]));
+  const starts: { args: string[]; env: Record<string, string>; pid: number; port: number }[] = [];
+  const killedPids: number[] = [];
+  const chats: { url: string; body: Record<string, unknown>; auth: string | null }[] = [];
+  const events: [string, string, LogFields | undefined][] = [];
+  const atExit: (() => void)[] = [];
+  const running = new Map<number, { mode: Mode; gpuLayers: number; end(code: number | null): void; port: number }>();
+
+  const freeNow = () => {
+    if (machine.free == null) return null;
+    let used = 0;
+    for (const r of running.values())
+      if (r.mode === "ok" || r.mode === "never_healthy")
+        used += server.vramBaseMb + server.vramPerLayerMb * r.gpuLayers - 300 + (machine.extraUse ?? 0);
+    return machine.free - used;
+  };
+  const llama: LlamaDeps = {
+    start(file, args, env, onLine) {
+      const pid = nextPid++;
+      const port = Number(args[args.indexOf("--port") + 1]);
+      const modes = machine.modes ?? ["ok"];
+      const mode = modes[Math.min(starts.length, modes.length - 1)];
+      starts.push({ args, env, pid, port });
+      const n = args.includes("--n-cpu-moe") ? Number(args[args.indexOf("--n-cpu-moe") + 1]) : 40;
+      let end: (code: number | null) => void = () => undefined;
+      const exited = new Promise<number | null>((done) => (end = done));
+      processes.set(pid, { path: file, startedMs: clock });
+      const entry = {
+        mode,
+        gpuLayers: 40 - n,
+        port,
+        end: (code: number | null) => {
+          running.delete(pid);
+          processes.delete(pid);
+          end(code);
+        },
+      };
+      running.set(pid, entry);
+      if (mode === "bind_fails") {
+        onLine("E srv  init: couldn't bind HTTP server socket, hostname: 127.0.0.1, port: " + port);
+        entry.end(1);
+      }
+      if (mode === "blocked") entry.end(-1058471934);
+      if (mode === "oom") {
+        onLine("E ggml_backend_cuda_buffer_type_alloc_buffer: allocating 9000 MiB on device 0: cudaMalloc failed: out of memory");
+        entry.end(1);
+      }
+      const proc: ServerProcess = {
+        pid,
+        exited,
+        kill: () => {
+          if (!machine.stubborn) running.get(pid)?.end(null);
+        },
+      };
+      return proc;
+    },
+    freePort: async () => nextPort++,
+    processInfo: async (pid) => {
+      const p = processes.get(pid);
+      return p ? { path: p.path, startedMs: p.startedMs } : null;
+    },
+    killPid(pid) {
+      killedPids.push(pid);
+      const r = running.get(pid);
+      if (r) r.end(null);
+      else processes.delete(pid);
+    },
+    exists: async () => true,
+    pidDir: "C:\\State",
+    files: {
+      list: async () => [...files.keys()].map((k) => k.slice("C:\\State\\".length)),
+      read: async (path) => {
+        const text = files.get(path);
+        if (text === undefined) throw new Error("missing");
+        return text;
+      },
+      write: async (path, text) => void files.set(path, text),
+      remove: async (path) => void files.delete(path),
+    },
+    owner: { pid: 4242, startedMs: 500_000 },
+    atExit(fn) {
+      atExit.push(fn);
+      return () => atExit.splice(atExit.indexOf(fn), 1);
+    },
+    apiKey: () => KEY,
+  };
+  processes.set(4242, { path: "C:\\node\\node.exe", startedMs: 500_000 });
+  const fetchFake = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = new URL(String(url));
+    const target = [...running.values()].find((r) => r.port === Number(u.port));
+    if (u.pathname === "/health") {
+      clock += 500;
+      if (!target || target.mode !== "ok") throw new Error("refused");
+      return new Response('{"status":"ok"}');
+    }
+    const headers = new Headers(init?.headers);
+    chats.push({ url: String(url), body: JSON.parse(String(init?.body)), auth: headers.get("authorization") });
+    if (!target) throw new Error("refused");
+    if (headers.get("authorization") !== "Bearer " + KEY) return new Response("{}", { status: 401 });
+    clock += 2000;
+    return new Response(JSON.stringify({ usage: { completion_tokens: 40 }, choices: [{ message: { content: "1 2 3" } }] }));
+  }) as typeof fetch;
+  const runtime = createLlamaServerRuntime(
+    { ...base, ...config },
+    role,
+    {
+      exec: async (file, args) => {
+        if (file === "smi") {
+          const free = freeNow();
+          if (free === null) throw new Error("no smi");
+          return String(free) + "\r\n";
+        }
+        const port = Number(/-LocalPort (\d+)/.exec(args.join(" "))?.[1]);
+        const pid = [...running.entries()].find(([, r]) => r.port === port)?.[0] ?? 0;
+        return (machine.listener ? machine.listener(pid) : `127.0.0.1 ${pid}`) + "\r\n";
+      },
+      fetch: fetchFake,
+      log: {
+        info: (e, f) => events.push(["info", e, f]),
+        warn: (e, f) => events.push(["warn", e, f]),
+      },
+      now: () => clock,
+      sleep: async (ms) => {
+        clock += ms;
+      },
+      tools: { nvidiaSmi: "smi", powershell: "ps" },
+      llama,
+    },
+    { probe: options.probe ?? false },
+  );
+  return { runtime, starts, killedPids, chats, events, files, atExit, running, processes };
+}
+const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
+
+it("places the model from the measured free memory, leaving the margin", () => {
+  // Measured on the target PC: 20.8 GB free → 37 layers of experts on the card.
+  expect(placeModel(20841, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 36 });
+  expect(placeModel(40000, server, 7200)).toEqual({ device: "gpu", gpuLayers: 40 });
+  expect(placeModel(12000, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 12 });
+  expect(placeModel(7200, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 0 });
+  expect(placeModel(7199, server, 7200)).toBeNull();
+  expect(placeModel(650, server, 0)).toBeNull();
+});
+
+it("starts its own server on loopback with explicit layers, a random key in the environment, and checks it answers", async () => {
+  const s = setup({ free: 20841 });
+  await s.runtime.ensureReady();
+  expect(s.runtime.state()).toBe("ready");
+  expect(s.runtime.device()).toBe("gpu_partial");
+  const [{ args, env, port }] = s.starts;
+  expect(flag(args, "--host")).toBe("127.0.0.1");
+  expect(flag(args, "--port")).toBe(String(port));
+  expect(flag(args, "-ngl")).toBe("all");
+  expect(flag(args, "--n-cpu-moe")).toBe("4");
+  expect(flag(args, "-c")).toBe("16384");
+  expect(flag(args, "-np")).toBe("1");
+  expect(flag(args, "--fit")).toBe("off");
+  expect(flag(args, "--mmproj")).toBe(server.mmproj);
+  expect(args).toEqual(expect.arrayContaining(["--no-webui", "--no-slots", "--offline", "--load-mode"]));
+  expect(args.join(" ")).not.toMatch(/0\.0\.0\.0|api-key|log-prompts|log-file|--verbose/);
+  expect(env.LLAMA_API_KEY).toBe(KEY);
+  expect(env.PATH.split(";")[0]).toBe("C:\\Engine\\cuda");
+  // One token through the authenticated API is what makes it ready.
+  expect(s.chats).toHaveLength(1);
+  expect(s.chats[0]).toMatchObject({ auth: "Bearer " + KEY, body: { max_tokens: 1, reasoning_effort: "none" } });
+  expect(s.runtime.endpoint()).toEqual({ baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: KEY });
+  expect(s.events).toContainEqual(["info", "model_ready", expect.objectContaining({ gpuLayers: 36, status: "gpu_partial" })]);
+});
+
+it("never writes the key to a log line or to the PID file", async () => {
+  const s = setup({ free: 20841 });
+  await s.runtime.ensureReady();
+  expect(JSON.stringify(s.events)).not.toContain(KEY);
+  expect([...s.files.values()].join("\n")).not.toContain(KEY);
+  expect(s.starts[0].args.join(" ")).not.toContain(KEY);
+  await s.runtime.stop();
+  expect(JSON.stringify(s.events)).not.toContain(KEY);
+});
+
+it("the model client sends the runtime's current key to its current port", async () => {
+  const s = setup({ free: 20841 });
+  await s.runtime.ensureReady();
+  const seen: { url: string; auth: string | null }[] = [];
+  const llm = createLlmClient(
+    { baseUrl: "http://127.0.0.1:1234/v1", model: "reader", images: true, extraBody: {}, thinkingLowBody: {} },
+    (async (url: string | URL | Request, init?: RequestInit) => {
+      seen.push({ url: String(url), auth: new Headers(init?.headers).get("authorization") });
+      return new Response(JSON.stringify({ choices: [{ finish_reason: "stop", message: { content: '{"a":"1"}' } }] }));
+    }) as typeof fetch,
+    () => s.runtime.endpoint(),
+  );
+  await llm.completeJson({ system: "s", user: "u", schema: {}, parse: { parse: (v) => v }, maxTokens: 5 });
+  expect(seen).toEqual([{ url: `http://127.0.0.1:${s.starts[0].port}/v1/chat/completions`, auth: "Bearer " + KEY }]);
+});
+
+it("waits with the reason when the card is too full, and never falls back to the CPU on its own", async () => {
+  const s = setup({ free: 650 });
+  await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "vram" });
+  expect(s.starts).toHaveLength(0);
+  expect(s.runtime.reason()).toBe("vram");
+  expect(s.events).toContainEqual(["warn", "runtime_waiting", { failure: "vram", freeVramMb: 650 }]);
+  const unknown = setup({ free: null });
+  await expect(unknown.runtime.ensureReady()).rejects.toMatchObject({ reason: "vram_unknown" });
+  const cpu = setup({ free: 650 }, { allowCpu: true });
+  await cpu.runtime.ensureReady();
+  expect(flag(cpu.starts[0].args, "-ngl")).toBe("0");
+  expect(flag(cpu.starts[0].args, "--device")).toBe("none");
+  expect(cpu.runtime.device()).toBe("cpu");
+});
+
+it("takes another port when the chosen one was taken in the meantime", async () => {
+  const s = setup({ free: 20841, modes: ["bind_fails", "ok"] });
+  await s.runtime.ensureReady();
+  expect(s.starts.map((x) => x.port)).toEqual([40001, 40002]);
+  expect(s.runtime.endpoint().baseUrl).toBe("http://127.0.0.1:40002/v1");
+  expect(s.events).toContainEqual(["warn", "engine_output", { status: "port_busy" }]);
+});
+
+it("never talks to something else listening on the port, nor to a server open beyond this PC", async () => {
+  const foreign = setup({ free: 20841, listener: () => "127.0.0.1 1" });
+  await expect(foreign.runtime.ensureReady()).rejects.toMatchObject({ reason: "not_loopback" });
+  expect(foreign.chats).toHaveLength(0);
+  expect(foreign.running.size).toBe(0);
+  const open = setup({ free: 20841, listener: (pid) => `0.0.0.0 ${pid}` });
+  await expect(open.runtime.ensureReady()).rejects.toMatchObject({ reason: "not_loopback" });
+  expect(open.chats).toHaveLength(0);
+});
+
+it("a server that never becomes healthy is killed at the deadline and leaves nothing behind", async () => {
+  const s = setup({ free: 20841, modes: ["never_healthy"] });
+  await expect(s.runtime.ensureReady()).rejects.toMatchObject({ reason: "load" });
+  expect(s.running.size).toBe(0);
+  expect(s.processes.has(s.starts[0].pid)).toBe(false);
+  expect(s.files.size).toBe(0);
+  expect(s.atExit).toHaveLength(0);
+  expect(s.runtime.state()).toBe("stopped");
+  expect(s.events).toContainEqual(["warn", "load_timeout", { ms: 60000 }]);
+});
+
+it("an engine Windows will not run, or that runs out of card memory, says so", async () => {
+  const blocked = setup({ free: 20841, modes: ["blocked"] });
+  await expect(blocked.runtime.ensureReady()).rejects.toMatchObject({ reason: "engine" });
+  expect(blocked.events).toContainEqual(["warn", "engine_exited", { status: "-1058471934" }]);
+  const oom = setup({ free: 20841, modes: ["oom"] });
+  await expect(oom.runtime.ensureReady()).rejects.toMatchObject({ reason: "vram" });
+});
+
+it("when the margin is not really left, starts once more with fewer layers", async () => {
+  const s = setup({ free: 20841, extraUse: 1500 });
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+  expect(flag(s.starts[0].args, "--n-cpu-moe")).toBe("4");
+  const second = Number(flag(s.starts[1].args, "--n-cpu-moe"));
+  expect(second).toBeGreaterThan(4);
+  // The first server is gone before the second starts: never two at once.
+  expect(s.running.size).toBe(1);
+  expect(s.events.some(([, e]) => e === "margin_short")).toBe(true);
+  expect(s.runtime.state()).toBe("ready");
+});
+
+it("stop ends the server, checks it is gone and removes its PID file", async () => {
+  const s = setup({ free: 20841 });
+  await s.runtime.ensureReady();
+  expect(s.files.size).toBe(1);
+  expect(s.atExit).toHaveLength(1);
+  const pid = s.starts[0].pid;
+  await s.runtime.stop();
+  expect(s.processes.has(pid)).toBe(false);
+  expect(s.files.size).toBe(0);
+  expect(s.atExit).toHaveLength(0);
+  expect(s.runtime.state()).toBe("stopped");
+  expect(s.events).toContainEqual(["info", "model_unloaded", undefined]);
+});
+
+it("stop kills by id when the handle does not end it, and only then reports it stopped", async () => {
+  const s = setup({ free: 20841, stubborn: true });
+  await s.runtime.ensureReady();
+  const pid = s.starts[0].pid;
+  await s.runtime.stop();
+  expect(s.killedPids).toEqual([pid]);
+  expect(s.processes.has(pid)).toBe(false);
+});
+
+it("if this reader dies, the exit hook ends the server", async () => {
+  const s = setup({ free: 20841 });
+  await s.runtime.ensureReady();
+  s.atExit[0]();
+  expect(s.running.size).toBe(0);
+});
+
+it("restarts when its server died", async () => {
+  const s = setup({ free: 20841 });
+  await s.runtime.ensureReady();
+  [...s.running.values()][0].end(1);
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+  expect(s.events.some(([, e]) => e === "model_gone")).toBe(true);
+});
+
+it("stops an orphan of a reader that died, and nothing that is not provably its own", async () => {
+  const processes = new Map([
+    [700, { path: EXE, startedMs: 100_000 }], // orphan of a dead reader
+    [701, { path: EXE, startedMs: 200_000 }], // server of a reader still running (pid 800)
+    [800, { path: "C:\\node\\node.exe", startedMs: 150_000 }],
+    [702, { path: "C:\\Other\\app.exe", startedMs: 300_000 }], // pid reused by another program
+    [703, { path: EXE, startedMs: 999_999 }], // same executable, but started at another time: LM Studio's own
+  ]);
+  const record = (pid: number, startedMs: number, ownerPid: number, ownerStartedMs: number) =>
+    JSON.stringify({ pid, executable: EXE, startedMs, ownerPid, ownerStartedMs });
+  const s = setup({
+    free: 20841,
+    processes,
+    pidFiles: {
+      "llama-server-1-aa.json": record(700, 100_000, 1, 90_000),
+      "llama-server-800-bb.json": record(701, 200_000, 800, 150_000),
+      "llama-server-2-cc.json": record(702, 300_000, 2, 90_000),
+      "llama-server-3-dd.json": record(703, 400_000, 3, 90_000),
+      "notes.json": "{}",
+    },
+  });
+  await s.runtime.ensureReady();
+  expect(s.killedPids).toEqual([700]);
+  expect(processes.has(700)).toBe(false);
+  expect(processes.has(701) && processes.has(702) && processes.has(703)).toBe(true);
+  const left = [...s.files.keys()].map((k) => k.slice("C:\\State\\".length)).sort();
+  expect(left).toEqual([expect.stringMatching(/^llama-server-4242-/), "llama-server-800-bb.json", "notes.json"]);
+  expect(s.events).toContainEqual(["warn", "orphan_stopped", undefined]);
+});
+
+it("starts once for two callers and measures speed when asked", async () => {
+  const s = setup({ free: 20841 }, { minTokensPerSecond: 30 }, { probe: true });
+  await expect(Promise.all([s.runtime.ensureReady(), s.runtime.ensureReady()])).rejects.toMatchObject({ reason: "slow" });
+  expect(s.starts).toHaveLength(1);
+  // 40 tokens in 2 s: 20 tok/s is under the minimum, so it waits with the reason and leaves nothing running.
+  expect(s.runtime.reason()).toBe("slow");
+  expect(s.running.size).toBe(0);
+});
+
+it("reads server output only as codes", () => {
+  expect(classifyLine("couldn't bind HTTP server socket")).toBe("port_busy");
+  expect(classifyLine("cudaMalloc failed: out of memory")).toBe("out_of_memory");
+  expect(classifyLine("failed to load model 'x'")).toBe("load_failed");
+  expect(classifyLine("slot print_timing: id 0 | task 4 | eval time")).toBeNull();
+});

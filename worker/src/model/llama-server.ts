@@ -1,0 +1,681 @@
+// llama-server started, watched and stopped by the reader itself, behind the
+// same LocalRuntime interface as the LM Studio runtime.
+//
+// Why it exists: LM Studio sizes the model to the free card memory on its own
+// (`--fit on`, no `-ngl`), leaves under 1 GB free and, with other programs on
+// the card, most loads of the 31 GB model never finished (docs/medicion-motor.md).
+// Here the reader measures the free memory, decides how much of the model goes
+// to the card, leaves a margin, checks the margin after loading, and owns the
+// process: nothing else can stop, reuse or reach it.
+import { execFile, spawn } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import * as fsp from "node:fs/promises";
+import { createServer } from "node:net";
+import { homedir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import type {
+  LlamaServerConfig,
+  Logger,
+  ManagedRuntimeConfig,
+  RoleConfig,
+} from "../types.ts";
+import {
+  RuntimeError,
+  type Exec,
+  type LocalRuntime,
+  type RuntimeDevice,
+  type RuntimeFailure,
+  type RuntimeOptions,
+  type RuntimeTools,
+} from "./runtime.ts";
+
+/** A llama-server process of ours. */
+export interface ServerProcess {
+  readonly pid: number | undefined;
+  /** Exit code; null when killed. */
+  readonly exited: Promise<number | null>;
+  kill(): void;
+}
+export interface ProcessInfo {
+  /** Executable path, or null when Windows does not say. */
+  path: string | null;
+  /** Creation time, ms since the epoch. */
+  startedMs: number;
+}
+export interface LlamaDeps {
+  /**
+   * Starts the server without a window. Each output line goes to `onLine` and
+   * nowhere else: output is never stored nor logged.
+   */
+  start(
+    file: string,
+    args: string[],
+    env: Record<string, string>,
+    onLine: (line: string) => void,
+  ): ServerProcess;
+  /** A port nobody listens on at 127.0.0.1 right now. */
+  freePort(): Promise<number>;
+  /** Live process with that id, or null when there is none. */
+  processInfo(pid: number): Promise<ProcessInfo | null>;
+  /** Ends a process by id (TerminateProcess on Windows). */
+  killPid(pid: number): void;
+  /** Whether a file exists. */
+  exists(path: string): Promise<boolean>;
+  /** Folder for our PID files; one file per reader process. */
+  pidDir: string;
+  files: {
+    list(dir: string): Promise<string[]>;
+    read(path: string): Promise<string>;
+    write(path: string, text: string): Promise<void>;
+    remove(path: string): Promise<void>;
+  };
+  /** This reader's process id and creation time. */
+  owner: { pid: number; startedMs: number };
+  /** Runs `fn` if this reader exits without stopping the server; returns the undo. */
+  atExit(fn: () => void): () => void;
+  /** The key the client must send. Random per start. */
+  apiKey?(): string;
+}
+export interface LlamaRuntimeDeps {
+  exec: Exec;
+  fetch: typeof fetch;
+  log: Logger;
+  now(): number;
+  sleep(ms: number): Promise<void>;
+  tools: Pick<RuntimeTools, "nvidiaSmi" | "powershell">;
+  llama: LlamaDeps;
+}
+
+const COMMAND_MS = 60_000;
+const HEALTH_POLL_MS = 500;
+const HEALTH_REQUEST_MS = 3_000;
+const READY_PING_MS = 120_000;
+const STOP_WAIT_MS = 10_000;
+const SLOW_COOLDOWN_MS = 5 * 60_000;
+/** Attempts with a new port when the chosen one was taken in the meantime. */
+const PORT_ATTEMPTS = 3;
+/** Creation times compare within this tolerance (CIM rounds; uptime is approximate). */
+const SAME_START_MS = 3_000;
+const PID_PREFIX = "llama-server-";
+const LOOPBACK = new Set(["127.0.0.1", "::1"]);
+
+/** "~/" means this user's folder; everything else is taken as written. */
+export function expandHome(path: string, home = homedir()) {
+  return /^~[\\/]/.test(path) ? join(home, path.slice(2)) : path;
+}
+const samePath = (a: string | null, b: string) =>
+  a !== null && resolve(a).toLowerCase() === resolve(b).toLowerCase();
+
+/** What a server line means, as a code. Lines themselves are never kept. */
+export function classifyLine(line: string): "port_busy" | "out_of_memory" | "load_failed" | null {
+  if (/couldn'?t bind|address already in use|bind.*(fail|error)/i.test(line)) return "port_busy";
+  if (/out of memory|cudaMalloc failed|failed to allocate|unable to allocate/i.test(line))
+    return "out_of_memory";
+  if (/failed to load model|error loading model|failed to open|unable to load model/i.test(line))
+    return "load_failed";
+  return null;
+}
+
+export interface Placement {
+  device: RuntimeDevice;
+  /** Layers whose experts stay on the card (all others: in RAM). */
+  gpuLayers: number;
+}
+/**
+ * How much of the model goes to the card, from the measured free memory:
+ * everything but the margin, at `vramBaseMb` plus `vramPerLayerMb` for each
+ * layer of experts. Null when even the base does not fit.
+ */
+export function placeModel(free: number, server: LlamaServerConfig, minFreeVramMb: number): Placement | null {
+  const budget = free - server.vramMarginMb;
+  if (free < minFreeVramMb || budget < server.vramBaseMb) return null;
+  const gpuLayers = Math.max(
+    0,
+    Math.min(server.expertLayers, Math.floor((budget - server.vramBaseMb) / server.vramPerLayerMb)),
+  );
+  return { device: gpuLayers >= server.expertLayers ? "gpu" : "gpu_partial", gpuLayers };
+}
+
+/** Real process and file helpers for Windows (they also work elsewhere for tests by hand). */
+export function realLlamaDeps(pidDir: string, exec: Exec, powershell: string): LlamaDeps {
+  return {
+    start(file, args, env, onLine) {
+      const child = spawn(file, args, {
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        env,
+      });
+      for (const stream of [child.stdout, child.stderr]) {
+        let rest = "";
+        stream.setEncoding("utf8");
+        stream.on("data", (chunk: string) => {
+          // Only whole lines are looked at; a runaway line is cut, never kept.
+          const lines = (rest + chunk).split(/\r?\n/);
+          rest = (lines.pop() ?? "").slice(-4096);
+          for (const line of lines) onLine(line);
+        });
+      }
+      const exited = new Promise<number | null>((done) => {
+        child.on("error", () => done(-1));
+        child.on("exit", (code) => done(code));
+      });
+      return {
+        pid: child.pid,
+        exited,
+        kill() {
+          if (child.exitCode === null && child.signalCode === null) child.kill();
+        },
+      };
+    },
+    freePort: () =>
+      new Promise((done, fail) => {
+        const probe = createServer();
+        probe.once("error", fail);
+        probe.listen(0, "127.0.0.1", () => {
+          const address = probe.address();
+          const port = typeof address === "object" && address ? address.port : 0;
+          probe.close(() => (port ? done(port) : fail(new Error("no port"))));
+        });
+      }),
+    async processInfo(pid) {
+      let out: string;
+      try {
+        out = await exec(
+          powershell,
+          [
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${Math.trunc(pid)}"; if ($p) { [string]$p.ExecutablePath; $p.CreationDate.ToUniversalTime().ToString('o') }`,
+          ],
+          COMMAND_MS,
+        );
+      } catch {
+        return null;
+      }
+      const [path = "", started = ""] = out.trim().split(/\r?\n/).map((s) => s.trim());
+      const startedMs = Date.parse(started);
+      if (!Number.isFinite(startedMs)) return null;
+      return { path: path || null, startedMs };
+    },
+    killPid(pid) {
+      try {
+        process.kill(pid);
+      } catch {
+        /* Already gone. */
+      }
+    },
+    exists: async (path) => {
+      try {
+        return (await fsp.stat(path)).isFile();
+      } catch {
+        return false;
+      }
+    },
+    pidDir,
+    files: {
+      list: async (dir) => {
+        try {
+          return await fsp.readdir(dir);
+        } catch {
+          return [];
+        }
+      },
+      read: (path) => fsp.readFile(path, "utf8"),
+      write: async (path, text) => {
+        await fsp.mkdir(dirname(path), { recursive: true });
+        await fsp.writeFile(path, text, { mode: 0o600 });
+      },
+      remove: (path) => fsp.rm(path, { force: true }),
+    },
+    owner: {
+      pid: process.pid,
+      startedMs: Math.round(Date.now() - process.uptime() * 1000),
+    },
+    atExit(fn) {
+      process.on("exit", fn);
+      return () => process.off("exit", fn);
+    },
+  };
+}
+
+interface PidRecord {
+  pid: number;
+  executable: string;
+  startedMs: number | null;
+  ownerPid: number;
+  ownerStartedMs: number;
+}
+
+export function createLlamaServerRuntime(
+  config: ManagedRuntimeConfig,
+  role: Pick<RoleConfig, "model" | "images" | "extraBody">,
+  deps: LlamaRuntimeDeps,
+  options: RuntimeOptions = {},
+): LocalRuntime {
+  const server = config.llamaServer;
+  if (!server) throw new Error("llama-server settings required");
+  const executable = expandHome(server.executable);
+  const model = expandHome(server.model);
+  const mmproj = server.mmproj ? expandHome(server.mmproj) : null;
+  if (role.images && !mmproj) throw new Error("Vision projector required");
+  const libraryDirs = server.libraryDirs.map((d) => expandHome(d));
+  const llama = deps.llama;
+  const probing = (options.probe ?? true) || config.minTokensPerSecond > 0;
+  // One file per runtime: two runtimes in one reader never share a file.
+  const pidFile = join(llama.pidDir, `${PID_PREFIX}${llama.owner.pid}-${randomBytes(4).toString("hex")}.json`);
+
+  let state: "stopped" | "starting" | "ready" = "stopped";
+  let failure: RuntimeFailure | null = null;
+  let device: RuntimeDevice | null = null;
+  let speed: number | null = null;
+  let slowUntil = 0;
+  let pending: Promise<void> | null = null;
+  let lastFree: number | null = null;
+  let orphansChecked = false;
+  let child: { proc: ServerProcess; port: number; key: string; exit: number | null | undefined; codes: Set<string>; undoExit: () => void } | null = null;
+
+  function setFailure(next: RuntimeFailure | null) {
+    if (next === failure) return;
+    failure = next;
+    if (next)
+      deps.log.warn("runtime_waiting", {
+        failure: next,
+        ...(lastFree === null ? {} : { freeVramMb: lastFree }),
+        ...(next === "slow" && speed !== null ? { tokensPerSecond: speed } : {}),
+      });
+    else deps.log.info("runtime_recovered");
+  }
+  async function freeVramMb() {
+    try {
+      const out = await deps.exec(
+        deps.tools.nvidiaSmi,
+        ["--query-gpu=memory.free", "--format=csv,noheader,nounits"],
+        COMMAND_MS,
+      );
+      const free = Number(out.trim().split(/\r?\n/)[0]);
+      return Number.isFinite(free) && out.trim() ? free : null;
+    } catch {
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------ processes
+
+  async function gone(pid: number, path: string, startedMs: number | null) {
+    const info = await llama.processInfo(pid);
+    return !info || !samePath(info.path, path) || (startedMs !== null && Math.abs(info.startedMs - startedMs) > SAME_START_MS);
+  }
+  /** Kills one process of ours by id and waits until it is really gone. */
+  async function killAndWait(pid: number, path: string, startedMs: number | null) {
+    llama.killPid(pid);
+    const until = deps.now() + STOP_WAIT_MS;
+    while (deps.now() < until) {
+      if (await gone(pid, path, startedMs)) return true;
+      await deps.sleep(250);
+    }
+    return gone(pid, path, startedMs);
+  }
+  /**
+   * A server left behind by a reader that died without stopping it. Only our
+   * own PID files are read, only when the reader that wrote one is gone, and
+   * only a process with the recorded executable AND creation time is killed:
+   * LM Studio's own llama-server, or anything else, is never touched.
+   */
+  async function cleanOrphans() {
+    for (const name of await llama.files.list(llama.pidDir)) {
+      if (!name.startsWith(PID_PREFIX) || !name.endsWith(".json")) continue;
+      const path = join(llama.pidDir, name);
+      let record: PidRecord;
+      try {
+        record = JSON.parse(await llama.files.read(path)) as PidRecord;
+      } catch {
+        continue;
+      }
+      if (
+        typeof record?.pid !== "number" ||
+        typeof record.executable !== "string" ||
+        typeof record.ownerPid !== "number" ||
+        typeof record.ownerStartedMs !== "number"
+      )
+        continue;
+      const owner = await llama.processInfo(record.ownerPid);
+      const ownerAlive =
+        owner !== null && Math.abs(owner.startedMs - record.ownerStartedMs) <= SAME_START_MS;
+      if (ownerAlive) continue; // a reader that is still running owns it
+      const info = await llama.processInfo(record.pid);
+      const ours =
+        info !== null &&
+        basename(record.executable).toLowerCase() === "llama-server.exe" &&
+        samePath(info.path, record.executable) &&
+        record.startedMs !== null &&
+        Math.abs(info.startedMs - record.startedMs) <= SAME_START_MS;
+      if (ours) {
+        if (await killAndWait(record.pid, record.executable, record.startedMs))
+          deps.log.warn("orphan_stopped");
+        else {
+          deps.log.warn("orphan_not_stopped");
+          continue;
+        }
+      }
+      await llama.files.remove(path).catch(() => undefined);
+    }
+  }
+  /** Listening sockets on our port: only loopback, and only our process. */
+  async function loopbackOwn(port: number, pid: number | undefined) {
+    let out: string;
+    try {
+      out = await deps.exec(
+        deps.tools.powershell,
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          `Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction Stop | ForEach-Object { $_.LocalAddress + ' ' + $_.OwningProcess }`,
+        ],
+        COMMAND_MS,
+      );
+    } catch {
+      throw new RuntimeError("not_loopback");
+    }
+    const rows = out.trim().split(/\r?\n/).map((r) => r.trim().split(/\s+/)).filter((r) => r[0]);
+    if (!rows.length || !rows.every(([address, owner]) => LOOPBACK.has(address) && Number(owner) === pid))
+      throw new RuntimeError("not_loopback");
+  }
+
+  function serverArgs(place: Placement, port: number) {
+    const args = [
+      "-m", model,
+      ...(role.images && mmproj ? ["--mmproj", mmproj] : ["--no-mmproj"]),
+      "--host", "127.0.0.1",
+      "--port", String(port),
+      "-c", String(server!.contextLength),
+      "-np", "1",
+      // Placement is ours, measured: the engine must not refit it.
+      "--fit", "off",
+      "--no-webui",
+      "--no-slots",
+      "--offline",
+      // No prompt cache: nothing of a document is kept between requests.
+      "--cache-ram", "0",
+      "--log-verbosity", "2",
+      "--log-colors", "off",
+    ];
+    if (place.device === "cpu") args.push("-ngl", "0", "--device", "none", "--no-mmproj-offload");
+    else args.push("-ngl", "all", "--n-cpu-moe", String(server!.expertLayers - place.gpuLayers));
+    return [...args, ...config.args];
+  }
+  function serverEnv(key: string) {
+    // Inherited LLAMA_* variables could change where it listens or what it logs.
+    const env: Record<string, string> = {};
+    for (const [k, v] of Object.entries(process.env))
+      if (v !== undefined && !/^LLAMA_/i.test(k) && k.toUpperCase() !== "PATH") env[k] = v;
+    const path = process.env.PATH ?? process.env.Path ?? "";
+    env.PATH = [...libraryDirs, dirname(executable), path].filter(Boolean).join(";");
+    env.LLAMA_API_KEY = key;
+    return env;
+  }
+
+  async function chat(maxTokens: number, prompt: string, timeoutMs: number) {
+    if (!child) throw new Error("not running");
+    const response = await deps.fetch(`http://127.0.0.1:${child.port}/v1/chat/completions`, {
+      method: "POST",
+      redirect: "error",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + child.key },
+      signal: AbortSignal.timeout(Math.max(1_000, timeoutMs)),
+      body: JSON.stringify({
+        ...role.extraBody,
+        model: role.model,
+        temperature: 0,
+        max_tokens: maxTokens,
+        stream: false,
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new Error("status " + response.status);
+    }
+    return (await response.json()) as { usage?: { completion_tokens?: unknown } };
+  }
+  async function healthy(port: number) {
+    try {
+      const response = await deps.fetch(`http://127.0.0.1:${port}/health`, {
+        redirect: "error",
+        signal: AbortSignal.timeout(HEALTH_REQUEST_MS),
+      });
+      await response.body?.cancel().catch(() => undefined);
+      return response.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function writePid(proc: ServerProcess) {
+    if (proc.pid === undefined) return;
+    const info = await llama.processInfo(proc.pid);
+    const record: PidRecord = {
+      pid: proc.pid,
+      executable,
+      startedMs: info && samePath(info.path, executable) ? info.startedMs : null,
+      ownerPid: llama.owner.pid,
+      ownerStartedMs: llama.owner.startedMs,
+    };
+    await llama.files.write(pidFile, JSON.stringify(record) + "\n").catch(() => {
+      deps.log.warn("pid_file_failed");
+    });
+    return record.startedMs;
+  }
+  let childStarted: number | null = null;
+  /** Ends our server, if any, and checks it is gone. */
+  async function kill() {
+    const current = child;
+    if (!current) return true;
+    current.proc.kill();
+    await Promise.race([current.proc.exited, deps.sleep(STOP_WAIT_MS)]);
+    let ok = current.exit !== undefined || current.proc.pid === undefined;
+    if (current.proc.pid !== undefined)
+      ok = (await gone(current.proc.pid, executable, childStarted)) || (await killAndWait(current.proc.pid, executable, childStarted));
+    if (!ok) return false;
+    current.undoExit();
+    child = null;
+    childStarted = null;
+    await llama.files.remove(pidFile).catch(() => undefined);
+    return true;
+  }
+
+  /** Starts the server with this placement; ready means health, our socket only, and one token. */
+  async function launch(place: Placement, deadline: number) {
+    for (let attempt = 1; ; attempt++) {
+      const port = await llama.freePort();
+      const key = llama.apiKey?.() ?? randomBytes(32).toString("base64url");
+      const codes = new Set<string>();
+      const proc = llama.start(executable, serverArgs(place, port), serverEnv(key), (line) => {
+        const code = classifyLine(line);
+        if (code && !codes.has(code)) {
+          codes.add(code);
+          deps.log.warn("engine_output", { status: code });
+        }
+      });
+      const current = { proc, port, key, exit: undefined as number | null | undefined, codes, undoExit: () => undefined as void };
+      child = current;
+      void proc.exited.then((code) => {
+        current.exit = code;
+      });
+      current.undoExit = llama.atExit(() => proc.kill());
+      childStarted = (await writePid(proc)) ?? null;
+      while (deps.now() < deadline && current.exit === undefined && !(await healthy(port)))
+        await deps.sleep(HEALTH_POLL_MS);
+      if (current.exit !== undefined) {
+        // Ended before it was healthy.
+        deps.log.warn("engine_exited", { status: String(current.exit) });
+        await kill();
+        if (codes.has("port_busy") && attempt < PORT_ATTEMPTS) continue;
+        if (codes.has("out_of_memory")) throw new RuntimeError("vram");
+        throw new RuntimeError(codes.size ? "load" : "engine");
+      }
+      if (deps.now() >= deadline) {
+        deps.log.warn("load_timeout", { ms: config.startTimeoutSeconds * 1000 });
+        throw new RuntimeError("load");
+      }
+      try {
+        await loopbackOwn(port, proc.pid);
+      } catch (error) {
+        // Something else answers on that port: never send it anything.
+        await kill();
+        if (attempt < PORT_ATTEMPTS) continue;
+        throw error;
+      }
+      try {
+        await chat(1, "Say OK.", Math.min(READY_PING_MS, deadline - deps.now()));
+      } catch {
+        throw new RuntimeError(codes.has("out_of_memory") ? "vram" : "load");
+      }
+      return;
+    }
+  }
+
+  async function probe() {
+    const started = deps.now();
+    let tokens: unknown;
+    try {
+      tokens = (
+        await chat(64, "Count from 1 to 40, separated by spaces.", config.startTimeoutSeconds * 1000)
+      ).usage?.completion_tokens;
+    } catch {
+      throw new RuntimeError("probe");
+    }
+    const seconds = Math.max(0.001, (deps.now() - started) / 1000);
+    if (typeof tokens !== "number" || tokens <= 0) return;
+    speed = Math.round((tokens / seconds) * 10) / 10;
+    if (speed < config.minTokensPerSecond) {
+      deps.log.warn("slow_model", { tokensPerSecond: speed });
+      slowUntil = deps.now() + SLOW_COOLDOWN_MS;
+      throw new RuntimeError("slow");
+    }
+    deps.log.info("model_speed", { tokensPerSecond: speed });
+  }
+
+  function choose(free: number | null): Placement {
+    const place = free === null ? null : placeModel(free, server!, config.minFreeVramMb);
+    if (place) return place;
+    if (config.allowCpu) {
+      deps.log.warn("cpu_mode", free === null ? {} : { freeVramMb: free });
+      return { device: "cpu", gpuLayers: 0 };
+    }
+    throw new RuntimeError(free === null ? "vram_unknown" : "vram");
+  }
+
+  async function start() {
+    if (state === "ready") {
+      if (child && child.exit === undefined && (await healthy(child.port))) return;
+      deps.log.warn("model_gone");
+      await kill();
+      state = "stopped";
+      device = null;
+    }
+    if (deps.now() < slowUntil) throw new RuntimeError("slow");
+    state = "starting";
+    try {
+      if (!orphansChecked) {
+        orphansChecked = true;
+        await cleanOrphans().catch(() => deps.log.warn("orphan_check_failed"));
+      }
+      if (!(await llama.exists(executable)) || !(await llama.exists(model)) || (role.images && mmproj && !(await llama.exists(mmproj))))
+        throw new RuntimeError("engine");
+      lastFree = await freeVramMb();
+      let place = choose(lastFree);
+      const started = deps.now();
+      const deadline = started + config.startTimeoutSeconds * 1000;
+      await launch(place, deadline);
+      let after = place.device === "cpu" ? null : await freeVramMb();
+      // The margin is measured, not assumed: if the card has less free than
+      // promised, fewer layers go to the card and the server starts once more.
+      if (after !== null && after < server!.vramMarginMb && place.device !== "cpu") {
+        const short = server!.vramMarginMb - after;
+        const fewer = Math.max(0, place.gpuLayers - Math.ceil(short / server!.vramPerLayerMb) - 1);
+        deps.log.warn("margin_short", { freeVramMb: after, gpuLayers: fewer });
+        if (!(await kill())) throw new RuntimeError("unload");
+        lastFree = await freeVramMb();
+        if (lastFree !== null && lastFree - server!.vramMarginMb < server!.vramBaseMb && !config.allowCpu)
+          throw new RuntimeError("vram");
+        place = { device: "gpu_partial", gpuLayers: fewer };
+        await launch(place, deps.now() + config.startTimeoutSeconds * 1000);
+        after = await freeVramMb();
+        if (after !== null && after < server!.vramMarginMb) deps.log.warn("margin_still_short", { freeVramMb: after });
+      }
+      device = place.device;
+      if (probing) await probe();
+      state = "ready";
+      deps.log.info("model_ready", {
+        ms: deps.now() - started,
+        status: device,
+        gpuLayers: place.gpuLayers,
+        ...(lastFree === null ? {} : { freeVramMb: lastFree }),
+        ...(lastFree === null || after === null ? {} : { usedVramMb: Math.max(0, lastFree - after) }),
+      });
+    } catch (error) {
+      await kill().catch(() => false);
+      state = "stopped";
+      device = null;
+      throw error;
+    }
+  }
+
+  return {
+    identifier: role.model,
+    state: () => state,
+    reason: () => failure,
+    device: () => device,
+    tokensPerSecond: () => speed,
+    endpoint: () => ({
+      baseUrl: child ? `http://127.0.0.1:${child.port}/v1` : "http://127.0.0.1:9/v1",
+      apiKey: child?.key ?? null,
+    }),
+    ensureReady() {
+      if (!pending)
+        pending = (async () => {
+          try {
+            await start();
+            setFailure(null);
+          } catch (error) {
+            const reason = error instanceof RuntimeError ? error.reason : "server";
+            setFailure(reason);
+            throw error instanceof RuntimeError ? error : new RuntimeError(reason);
+          }
+        })().finally(() => {
+          pending = null;
+        });
+      return pending;
+    },
+    async stop() {
+      if (pending) await pending.catch(() => undefined);
+      const had = child !== null;
+      if (!(await kill())) {
+        deps.log.warn("unload_failed");
+        throw new RuntimeError("unload");
+      }
+      state = "stopped";
+      device = null;
+      if (had) deps.log.info("model_unloaded");
+    },
+  };
+}
+
+/** The engine's own version line ("1.2.0-dev b4db4eb"), or null. Runs nothing else. */
+export function llamaServerVersion(server: LlamaServerConfig): Promise<string | null> {
+  const executable = expandHome(server.executable);
+  const path = [...server.libraryDirs.map((d) => expandHome(d)), dirname(executable), process.env.PATH ?? ""].join(";");
+  return new Promise((done) =>
+    execFile(
+      executable,
+      ["--version"],
+      { windowsHide: true, timeout: 20_000, encoding: "utf8", env: { ...process.env, PATH: path } },
+      (error, stdout, stderr) => {
+        const text = `${stdout}\n${stderr}`;
+        const match = /version:\s*([\w.+-]+)(?:\s*\(build \d+, commit (\w+)\))?/i.exec(text);
+        done(error || !match ? null : [match[1], match[2]].filter(Boolean).join(" "));
+      },
+    ),
+  );
+}

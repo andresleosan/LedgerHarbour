@@ -39,7 +39,7 @@ export interface DiagnoseReport {
   models: ModelDiagnosis[];
   gpu: { name: string | null; totalMb: number; freeMb: number } | null;
   ram: { totalMb: number; freeMb: number };
-  engine: { name: "lms"; version: string | null };
+  engine: { name: "lms" | "llama-server"; version: string | null };
   node: string;
   durationMs: number;
 }
@@ -59,6 +59,8 @@ export interface DiagnoseDeps {
   /** Optional deep checks. They load the model, so they only run when asked. */
   checkLoad?(modelId: string): Promise<void>;
   checkInference?(modelId: string): Promise<void>;
+  /** The engine the reader manages, when it is not LM Studio. */
+  engine?: { name: "llama-server"; version(): Promise<string | null> };
 }
 export interface DiagnoseOptions {
   /** Load each model that has a check (default false). */
@@ -220,7 +222,8 @@ export async function diagnose(
     gpu = null;
   }
   let version: string | null = null;
-  try {
+  if (deps.engine) version = (await deps.engine.version().catch(() => null))?.slice(0, 60) ?? null;
+  else try {
     // Recent CLIs answer {"version":"<commit>"}; older ones print a banner.
     const text = (await deps.run("lms", ["version", "--json"])).replace(/\x1b\[[0-9;]*m/g, "");
     try {
@@ -246,7 +249,7 @@ export async function diagnose(
       totalMb: Math.round(memory.totalBytes / 1048576),
       freeMb: Math.round(memory.freeBytes / 1048576),
     },
-    engine: { name: "lms", version },
+    engine: { name: deps.engine?.name ?? "lms", version },
     node: deps.nodeVersion,
     durationMs: Math.round(deps.now() - started),
   };
@@ -298,7 +301,9 @@ export function formatDiagnosis(report: DiagnoseReport): string {
       : "Tarjeta gráfica: no detectada (nvidia-smi no responde)",
   );
   out.push(`RAM: ${report.ram.freeMb} MB libres de ${report.ram.totalMb} MB`);
-  out.push(`Motor (LM Studio, lms): ${report.engine.version ?? "no encontrado"}`);
+  out.push(
+    `Motor (${report.engine.name === "lms" ? "LM Studio, lms" : "llama-server"}): ${report.engine.version ?? "no encontrado"}`,
+  );
   out.push(`Node: ${report.node}`);
   out.push(`Duración: ${(report.durationMs / 1000).toFixed(1)} s`);
   return out.join("\n");

@@ -34,18 +34,30 @@ function joinStream(text: string): Choice {
   return { finish_reason: finish, message: { content } };
 }
 
-export function createLlmClient(
-  role: RoleConfig,
-  fetchImpl = fetch,
-): LlmClient {
-  const endpoint = new URL(
-    role.baseUrl.replace(/\/$/, "") + "/chat/completions",
-  );
+/** Address and key of the engine; the key, when there is one, is never logged. */
+export type EndpointSource = () => { baseUrl: string; apiKey: string | null };
+
+function localEndpoint(baseUrl: string) {
+  const endpoint = new URL(baseUrl.replace(/\/$/, "") + "/chat/completions");
   if (
     !["localhost", "127.0.0.1"].includes(endpoint.hostname) ||
     !["http:", "https:"].includes(endpoint.protocol)
   )
     throw new Error("Local model required");
+  return endpoint;
+}
+
+/**
+ * `source` gives the address and key at each request: the managed
+ * llama-server gets a new port and key every time it starts.
+ */
+export function createLlmClient(
+  role: RoleConfig,
+  fetchImpl = fetch,
+  source?: EndpointSource,
+): LlmClient {
+  // Checked once up front so a bad configuration fails at start.
+  localEndpoint(role.baseUrl);
   const timeoutMs =
     (role.requestTimeoutSeconds ?? DEFAULT_REQUEST_TIMEOUT_SECONDS) * 1000;
   return {
@@ -95,11 +107,16 @@ export function createLlmClient(
       const signal = request.signal
         ? AbortSignal.any([request.signal, AbortSignal.timeout(timeoutMs)])
         : AbortSignal.timeout(timeoutMs);
+      const current = source?.() ?? { baseUrl: role.baseUrl, apiKey: null };
+      const endpoint = localEndpoint(current.baseUrl);
       let response: Response;
       try {
         response = await fetchImpl(endpoint, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            "Content-Type": "application/json",
+            ...(current.apiKey ? { Authorization: "Bearer " + current.apiKey } : {}),
+          },
           redirect: "error",
           signal,
           body: JSON.stringify(body),

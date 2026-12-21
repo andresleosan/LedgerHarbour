@@ -40,7 +40,9 @@ import { respondOnce } from "./egress/simulated-responder.ts";
 import { defaultFixturesDir, generateFixtures, loadFixtures } from "./fixtures/generate.ts";
 import { createLogger } from "./log.ts";
 import { createLlmClient } from "./model/llm-client.ts";
-import { createRuntime, defaultTools, execHidden, launchHidden, RuntimeError } from "./model/runtime.ts";
+import { createLlamaServerRuntime, llamaServerVersion, realLlamaDeps } from "./model/llama-server.ts";
+import { createRuntime, defaultTools, execHidden, launchHidden, RuntimeError, type LocalRuntime } from "./model/runtime.ts";
+import { appDataDir } from "./egress/config.ts";
 import { LOG_FILE } from "./state.ts";
 import {
   LlmError,
@@ -110,6 +112,22 @@ export function makeRuntime(
   options: { allowCpu?: boolean; probe?: boolean } = {},
 ) {
   const runtime = { ...config.runtime, ...(options.allowCpu === undefined ? {} : { allowCpu: options.allowCpu }) };
+  const common = {
+    exec: execHidden,
+    fetch,
+    log,
+    now: Date.now,
+    sleep: (ms: number) => new Promise<void>((done) => setTimeout(done, ms)),
+    tools: defaultTools(runtime.command),
+  };
+  if (runtime.manage && runtime.engine === "llama-server")
+    return createLlamaServerRuntime(
+      runtime,
+      config.roles.reader,
+      // One folder for every reader on this PC, so an orphan is found whatever config started it.
+      { ...common, llama: realLlamaDeps(join(appDataDir(), "Motor"), execHidden, common.tools.powershell) },
+      { probe: options.probe },
+    );
   return createRuntime(
     runtime,
     config.roles.reader,
@@ -124,6 +142,22 @@ export function makeRuntime(
     },
     { probe: options.probe },
   );
+}
+
+/** Model and engine named in a bench report; no paths. */
+function engineLabel(runtime: ManagedRuntimeConfig, fallback: string) {
+  if (runtime.engine === "llama-server" && runtime.llamaServer)
+    return "llama-server " + (runtime.llamaServer.model.split(/[\\/]/).pop() ?? fallback).replace(/-0+1-of-\d+\.gguf$|\.gguf$/i, "");
+  return runtime.lmstudio ? `${runtime.lmstudio.modelKey} ${runtime.lmstudio.quantization}` : fallback;
+}
+const STOP_FAILED_ES = (runtime: ManagedRuntimeConfig) =>
+  runtime.engine === "llama-server"
+    ? "No se pudo parar el motor local; se parará la próxima vez que arranque el lector."
+    : "Comprueba la memoria en LM Studio: el modelo se descargará tras su límite de inactividad.";
+
+/** The reader's model client, talking to wherever (and with whatever key) the runtime runs now. */
+export function readerLlm(role: RoleConfig, runtime: Pick<LocalRuntime, "identifier" | "endpoint">) {
+  return createLlmClient({ ...role, model: runtime.identifier }, fetch, () => runtime.endpoint());
 }
 
 /** Aborts on Ctrl+C (or the task closing); a second Ctrl+C ends at once. */
@@ -155,7 +189,7 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
   }
   const log = readerLogger(config.dataDir);
   const runtime = makeRuntime(config, log);
-  const llm = createLlmClient({ ...config.roles.reader, model: runtime.identifier });
+  const llm = readerLlm(config.roles.reader, runtime);
   const client = createServerClient(config, token);
   const egress = createEgressBoundary(config.egress, { logger: log });
   const stop = interruptible(io);
@@ -183,10 +217,16 @@ export async function diagnoseCommand(
 ) {
   const base = configPath ? loadConfig(configPath) : (await import("./windows.ts")).launcherConfig();
   const log = readerLogger(null, () => undefined);
-  const checks = modelChecks(base, () => makeRuntime(base, log, { probe: false }), (role) => createLlmClient(role));
+  const checks = modelChecks(base, () => makeRuntime(base, log, { probe: false }), (role, runtime) => readerLlm(role, runtime));
   try {
     const report = await diagnose(
-      defaultDiagnoseDeps({ checkLoad: checks.checkLoad, checkInference: checks.checkInference }),
+      defaultDiagnoseDeps({
+        checkLoad: checks.checkLoad,
+        checkInference: checks.checkInference,
+        ...(base.runtime.engine === "llama-server" && base.runtime.llamaServer
+          ? { engine: { name: "llama-server" as const, version: () => llamaServerVersion(base.runtime.llamaServer!) } }
+          : {}),
+      }),
       { load: flags.load || flags.inference, inference: flags.inference, sizeOnly: flags.sizeOnly },
     );
     io.out(formatDiagnosis(report));
@@ -242,7 +282,7 @@ export async function benchCommand(
     try {
       io.err("Cargando el modelo local…");
       await waitForEngine(runtime, io);
-      const llm = createLlmClient({ ...config.roles.reader, model: runtime.identifier });
+      const llm = readerLlm(config.roles.reader, runtime);
       const measured: BenchLlm = {
         provenance: "measured",
         supportsImages: llm.supportsImages,
@@ -259,7 +299,7 @@ export async function benchCommand(
           fixtures: corpus.entries,
           fixturesDir: dir,
           thresholds,
-          model: config.runtime.lmstudio ? `${config.runtime.lmstudio.modelKey} ${config.runtime.lmstudio.quantization}` : config.roles.reader.model,
+          model: engineLabel(config.runtime, config.roles.reader.model),
         },
         { ...common, llmFor: () => measured, sampleMemory: systemMemorySampler(run) },
       );
@@ -326,7 +366,7 @@ export async function readCommand(
     const path = await readToDraft({
       kind,
       file,
-      llm: createLlmClient({ ...config.roles.reader, model: runtime.identifier }),
+      llm: readerLlm(config.roles.reader, runtime),
       draftsDir: folder ?? defaultDraftsDir(),
       draft: { ttlMs: config.egress.draftTtlMs },
     });
@@ -334,7 +374,7 @@ export async function readCommand(
     io.out(path);
     return 0;
   } finally {
-    await runtime.stop().catch(() => io.err("Comprueba la memoria en LM Studio: el modelo se descargará tras su límite de inactividad."));
+    await runtime.stop().catch(() => io.err(STOP_FAILED_ES(config.runtime)));
   }
 }
 

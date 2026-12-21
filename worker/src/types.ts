@@ -116,6 +116,7 @@ export type LogFields = Partial<
     | "tokensPerSecond"
     | "freeVramMb"
     | "usedVramMb"
+    | "gpuLayers"
     | "version",
     string | number
   >
@@ -130,8 +131,38 @@ export interface LmStudioModelConfig {
   /** LM Studio unloads the instance after this idle time. */
   ttlSeconds: number;
 }
-/** RuntimeConfig plus the settings the managed LM Studio runtime needs. */
+/**
+ * llama-server started and stopped by the reader itself. Paths may start with
+ * "~/" (this user's folder). The model is a mixture of experts: attention and
+ * shared weights always go to the card (`-ngl all`); how many layers also keep
+ * their experts on the card is chosen from the free memory measured before
+ * starting, and the rest of the experts stay in RAM (`--n-cpu-moe`).
+ */
+export interface LlamaServerConfig {
+  /** llama-server.exe. */
+  executable: string;
+  /** Folders put first on the server's PATH (its CUDA libraries). */
+  libraryDirs: string[];
+  /** First GGUF part of the model. */
+  model: string;
+  /** Vision projector; passed only when the role reads images. */
+  mmproj?: string;
+  contextLength: number;
+  /** Layers whose experts can live on the card (the model's block count). */
+  expertLayers: number;
+  /** Measured card memory with every expert in RAM (weights, context, projector, buffers). */
+  vramBaseMb: number;
+  /** Measured card memory each layer of experts adds. */
+  vramPerLayerMb: number;
+  /** Card memory always left free for other programs and the engine's own growth. */
+  vramMarginMb: number;
+}
+/** RuntimeConfig plus the settings the managed runtimes need. */
 export interface ManagedRuntimeConfig extends RuntimeConfig {
+  /** Which engine `manage` drives. Absent means "lmstudio". */
+  engine?: "lmstudio" | "llama-server";
+  /** Required when `engine` is "llama-server". */
+  llamaServer?: LlamaServerConfig;
   /** Free VRAM from which the model is loaded with `gpuOffload.full`; below it and at or over `minFreeVramMb`, with `gpuOffload.partial`. Defaults to `minFreeVramMb`. */
   fullGpuFreeVramMb?: number;
   /** CPU only when this is true. Otherwise a busy card means waiting. */
@@ -142,7 +173,7 @@ export interface ManagedRuntimeConfig extends RuntimeConfig {
    * where the model runs is measured after loading, never taken from here.
    */
   gpuOffload: { partial: number; full: number };
-  /** Required when `manage` is true. */
+  /** Required when `manage` is true and the engine is LM Studio. */
   lmstudio?: LmStudioModelConfig;
 }
 export interface ReaderConfig extends WorkerConfig {

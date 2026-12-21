@@ -139,6 +139,7 @@ it("diagnose loads only the configured model, checks it on an invented invoice a
     config,
     () => ({
       identifier: "lh-test",
+      endpoint: () => ({ baseUrl: "http://127.0.0.1:1234/v1", apiKey: null }),
       ensureReady: async () => void events.push("load"),
       stop: async () => void events.push("unload"),
     }),

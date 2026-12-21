@@ -24,10 +24,11 @@
   },
   "runtime": {
     "manage": true,
+    "engine": "llama-server",
     "command": "lms",
-    "args": [],
+    "args": ["--load-mode", "none"],
     "healthUrl": "http://127.0.0.1:1234/v1/models",
-    "minFreeVramMb": 20000,
+    "minFreeVramMb": 7200,
     "fullGpuFreeVramMb": 20000,
     "allowCpu": false,
     "gpuOffload": {
@@ -42,6 +43,17 @@
       "quantization": "IQ3_S",
       "contextLength": 8192,
       "ttlSeconds": 600
+    },
+    "llamaServer": {
+      "executable": "~/.lmstudio/extensions/backends/llama.cpp-win-x86_64-nvidia-cuda12-avx2-2.89.0/llama-server.exe",
+      "libraryDirs": ["~/.lmstudio/extensions/backends/vendor/win-llama-cuda12-vendor-v2"],
+      "model": "~/LedgerHarbour-Models/Qwen4-35B-A3B-Uncensored-GGUF/Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00001-of-00002.gguf",
+      "mmproj": "~/LedgerHarbour-Models/Qwen4-35B-A3B-Uncensored-GGUF/mmproj-Qwen4-35B-A3B-F16.gguf",
+      "contextLength": 16384,
+      "expertLayers": 40,
+      "vramBaseMb": 4700,
+      "vramPerLayerMb": 370,
+      "vramMarginMb": 2500
     }
   },
   "egress": {

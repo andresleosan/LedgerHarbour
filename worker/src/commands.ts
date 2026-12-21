@@ -142,13 +142,14 @@ export async function pauseCommand(config: Pick<ReaderConfig, "dataDir">, paused
 export const REASON_ES: Record<RuntimeFailure, string> = {
   vram: "la tarjeta gráfica no tiene memoria libre suficiente (otro programa la está usando)",
   vram_unknown: "no se pudo medir la memoria de la tarjeta gráfica (nvidia-smi no responde)",
-  server: "el motor local (LM Studio) no responde",
+  server: "el motor local no responde",
   not_loopback: "el motor escucha fuera de este equipo y el lector se niega a usarlo",
   load: "no se pudo cargar el modelo",
   model_mismatch: "el modelo cargado no es el esperado",
   probe: "la inferencia de prueba falló",
   slow: "el modelo va demasiado lento con la memoria que deja libre la tarjeta gráfica (otro programa la está usando); se reintenta en unos minutos",
   unload: "no se pudo descargar el modelo",
+  engine: "no se pudo arrancar el motor local (falta el programa o el modelo, o Windows lo bloqueó)",
 };
 const reasonEs = (reason: string | null) =>
   reason ? (REASON_ES[reason as RuntimeFailure] ?? reason) : null;
@@ -439,10 +440,10 @@ export async function runReader(d: RunDeps): Promise<number> {
   } finally {
     for (const timer of timers) clearInterval(timer);
     try {
-      // Only the instance this reader loaded; nothing else in LM Studio is touched.
+      // Only the instance or server this reader started; nothing else is touched.
       await runtime.stop();
     } catch {
-      io.err("No se pudo descargar el modelo del lector. LM Studio lo hará tras su límite de inactividad.");
+      io.err("No se pudo descargar el modelo del lector. Con LM Studio, lo hará tras su límite de inactividad; con llama-server, el lector lo parará al volver a arrancar.");
     }
     while (writing) await new Promise((done) => setTimeout(done, 10));
     status.jobs = [];
@@ -635,17 +636,23 @@ export async function inventedInvoice() {
 }
 
 /**
- * Load and inference checks for `diagnose`, on the configured LM Studio model
+ * Load and inference checks for `diagnose`, on the configured model
  * only. The instance it loads is its own and is unloaded by `release`.
  */
 export function modelChecks(
   config: Pick<ReaderConfig, "runtime" | "roles">,
-  makeRuntime: () => Pick<LocalRuntime, "ensureReady" | "stop" | "identifier">,
-  makeLlm: (role: RoleConfig) => LlmClient,
+  makeRuntime: () => Pick<LocalRuntime, "ensureReady" | "stop" | "identifier" | "endpoint">,
+  makeLlm: (role: RoleConfig, runtime: Pick<LocalRuntime, "identifier" | "endpoint">) => LlmClient,
 ) {
-  const lm = config.runtime.lmstudio;
+  const lm = config.runtime.engine === "llama-server" ? undefined : config.runtime.lmstudio;
+  const server = config.runtime.engine === "llama-server" ? config.runtime.llamaServer : undefined;
   let runtime: ReturnType<typeof makeRuntime> | null = null;
   const configured = (id: string) => {
+    // llama-server: the manifest model whose folder holds the configured GGUF.
+    if (server) {
+      const folder = id.split("/")[1]?.toLowerCase() ?? "";
+      return folder !== "" && server.model.replace(/\\/g, "/").toLowerCase().split("/").slice(0, -1).includes(folder);
+    }
     if (!lm) return true;
     const [owner, name = ""] = id.toLowerCase().split("/");
     return owner === lm.publisher.toLowerCase() && name.startsWith(lm.modelKey.toLowerCase());
@@ -659,7 +666,7 @@ export function modelChecks(
     async checkInference(id: string) {
       if (!configured(id) || !runtime) throw coded("not_loaded");
       const role = { ...config.roles.reader, model: runtime.identifier };
-      const llm = makeLlm(role);
+      const llm = makeLlm(role, runtime);
       const doc = await inventedInvoice();
       const file: JobFile = { bytes: doc.jpeg, mimeType: "image/jpeg" };
       const total = role.images

@@ -1,6 +1,6 @@
 # Lector local de LedgerHarbour
 
-Programa de Windows que lee facturas y extractos bancarios con un modelo local (LM Studio en `127.0.0.1`) y propone la categoría de cada línea. Trabaja de dos maneras:
+Programa de Windows que lee facturas y extractos bancarios con un modelo local (un `llama-server` que el propio lector arranca y para en `127.0.0.1`; LM Studio como alternativa) y propone la categoría de cada línea. Trabaja de dos maneras:
 
 - **Con la app** (`run`): el PC pide trabajo a LedgerHarbour por una conexión saliente, lo lee en memoria y entrega el resultado validado. La app conserva la autoridad: nada se contabiliza sin que el dueño lo confirme.
 - **Sin la app** (`read` y el menú de `Lector.cmd`): lee un archivo del escritorio y guarda un **borrador cifrado** para revisarlo.
@@ -27,8 +27,23 @@ Copia `config.example.json` (o usa `scripts\windows\instalar.ps1`, que lo copia 
 | `dataDir` | Estado (`estado.json`), bloqueo de instancia única (`lector.lock`), bandera de pausa (`paused`) y registro sin contenido (`registro.log`). |
 | `kinds` | Tipos de trabajo que acepta: `line_proposal`, `invoice_read`, `statement_read`. |
 | `roles.reader` | Servidor del modelo (solo `127.0.0.1`/`localhost`), nombre del modelo, si ve imágenes y opciones del cuerpo de la petición. |
-| `runtime` | Cómo se gestiona el modelo. Con `manage: true` el lector carga **su propia instancia** en LM Studio con un identificador aleatorio, comprueba que el servidor solo escucha en `127.0.0.1` y la descarga al terminar; nunca descarga otras. `minFreeVramMb` y `fullGpuFreeVramMb` deciden carga completa o parcial en la tarjeta. Con `allowCpu: false` (por defecto) una tarjeta ocupada significa **esperar** con el motivo visible, no pasar a la CPU. |
+| `runtime` | Cómo se gestiona el modelo (ver «Motor local» abajo). `engine: "llama-server"` (el del ejemplo) o `"lmstudio"` (el valor si falta, como antes). Con `allowCpu: false` (por defecto) una tarjeta ocupada significa **esperar** con el motivo visible, no pasar a la CPU. |
 | `egress` | Qué puede salir del equipo. Ver abajo. Sin esta sección: solo local. |
+
+## Motor local
+
+**`llama-server` gestionado por el lector (por defecto, `runtime.engine: "llama-server"`).** El lector arranca su propio proceso `llama-server` y lo para al terminar (`stop`, Ctrl+C, error o pausa). Usa el `llama-server.exe` firmado que trae LM Studio (`runtime.llamaServer.executable`, con sus bibliotecas CUDA en `libraryDirs`): el de `llama-b13552` lo bloquea el control inteligente de aplicaciones de Windows. No hace falta abrir LM Studio. Garantías:
+
+- Escucha solo en `127.0.0.1`, en un puerto libre elegido en cada arranque, con una clave aleatoria por arranque que va en el entorno del proceso (no en la línea de órdenes) y que el cliente envía; nunca se registra. Antes de enviarle nada comprueba que en ese puerto solo escucha **su** proceso y solo en `127.0.0.1`. Sin interfaz web, sin `/slots`, sin caché de indicaciones, sin red (`--offline`), una sola ranura.
+- Reparto **medido**, no automático (`--fit off`): atención y pesos compartidos en la tarjeta (`-ngl all`) y, de los expertos, tantas capas como quepan en la memoria libre medida con `nvidia-smi` menos `vramMarginMb`, a razón de `vramBaseMb` + `vramPerLayerMb` por capa; el resto en RAM (`--n-cpu-moe`). Tras arrancar mide otra vez: si no queda el margen, arranca una vez más con menos capas. Con menos de `vramBaseMb + vramMarginMb` libres (y por debajo de `minFreeVramMb`) espera con el motivo «vram».
+- Listo = `/health` correcto + 1 token por la API con la clave (+ medición de velocidad si `minTokensPerSecond > 0`; por debajo, espera 5 min con el motivo «slow»).
+- Su salida se lee línea a línea solo para reconocer códigos (puerto ocupado, sin memoria, fallo de carga); no se guarda ni se registra ninguna línea.
+- Sin huérfanos: el proceso es hijo del lector y se mata si el lector sale; si el lector muere de golpe, el siguiente arranque lo encuentra por su archivo en `%LOCALAPPDATA%\LedgerHarbour\Motor\` y lo mata solo si el lector que lo lanzó ya no existe y el proceso tiene la misma ruta de programa **y** la misma hora de creación. Nunca toca otros procesos (tampoco los `llama-server` del propio LM Studio).
+- `runtime.args` añade opciones de velocidad (p. ej. `--load-mode none`); las que cambian dónde escucha, qué expone o escribe, o el modelo y el reparto se rechazan al cargar la configuración.
+
+`runtime.llamaServer`: `executable`, `libraryDirs`, `model` (primera parte GGUF), `mmproj` (proyector de visión), `contextLength` (16384), `expertLayers` (40), `vramBaseMb` (4700), `vramPerLayerMb` (370), `vramMarginMb` (2500). Las rutas pueden empezar por `~/` (tu carpeta de usuario). Mediciones y por qué de cada valor: [docs/medicion-motor.md](docs/medicion-motor.md).
+
+**LM Studio (alternativa, `runtime.engine: "lmstudio"`).** El lector carga **su propia instancia** con un identificador aleatorio (`runtime.lmstudio`), comprueba que el servidor de LM Studio solo escucha en `127.0.0.1` y la descarga al terminar; nunca descarga otras. Con este motor `minFreeVramMb` debe ser 20000: con menos memoria libre la carga se atasca (medido).
 
 ## Privacidad: modo local y modo híbrido
 
@@ -43,7 +58,7 @@ Todas aceptan `--help`. Los mensajes son en español; los resultados que un scri
 
 | Orden | Qué hace |
 | --- | --- |
-| `run <config.json>` | Conecta con la app (comprueba versión y token), purga borradores caducados y trabaja hasta Ctrl+C. Instancia única por `dataDir`. Ctrl+C termina limpio y descarga solo el modelo del lector. En híbrido recoge respuestas cada 30 s y antes de cada propuesta. |
+| `run <config.json>` | Conecta con la app (comprueba versión y token), purga borradores caducados y trabaja hasta Ctrl+C. Instancia única por `dataDir`. Ctrl+C termina limpio y para solo el motor (o la instancia de LM Studio) del lector. En híbrido recoge respuestas cada 30 s y antes de cada propuesta. |
 | `status <config.json>` | Estado sin contenido: motor (y por qué espera, p. ej. tarjeta ocupada), último contacto con la app, trabajo en curso (tipo y página), modo de privacidad y consultas externas pendientes. Código 1 si no está en marcha o la app no responde. |
 | `pause` / `resume <config.json>` | Crea o quita `dataDir\paused`. En pausa no toma trabajo y descarga su modelo. |
 | `token <config.json> [--rotar]` | Crea el token (32 bytes aleatorios en base64url) con permisos solo para tu usuario e imprime **solo** su SHA-256: el valor de `WORKER_TOKEN_SHA256` en la app. No sobrescribe uno existente sin `--rotar`. |
@@ -55,7 +70,7 @@ Todas aceptan `--help`. Los mensajes son en español; los resultados que un scri
 | `show-draft <borrador.lhdraft>` | Descifra un borrador y lo muestra en pantalla. |
 | `inspect <archivo.pdf>` | Páginas y páginas con texto. Máximo 10 MiB y 20 páginas. |
 | `check-config <config.json>` | Valida la configuración. |
-| `diagnose [config.json] [--solo-tamanos] [--cargar] [--inferir]` | Inventario de `%USERPROFILE%\LedgerHarbour-Models\manifest.json` (tamaños, o huellas sin `--solo-tamanos`), tarjeta gráfica, RAM y versión de LM Studio. `--cargar` carga el modelo configurado; `--inferir` además lee una factura inventada dibujada en memoria y descarga la instancia. Separa «descargado», «carga correcta» e «inferencia verificada». |
+| `diagnose [config.json] [--solo-tamanos] [--cargar] [--inferir]` | Inventario de `%USERPROFILE%\LedgerHarbour-Models\manifest.json` (tamaños, o huellas sin `--solo-tamanos`), tarjeta gráfica, RAM y versión del motor configurado (llama-server o LM Studio). `--cargar` carga el modelo configurado; `--inferir` además lee una factura inventada dibujada en memoria y para el motor. Separa «descargado», «carga correcta» e «inferencia verificada». |
 | `fixtures [carpeta]` | Genera los documentos inventados del banco de pruebas (por defecto en la carpeta temporal). |
 | `bench <config.json> [carpeta] [--simulado] [--salida informe.json]` | Mide la lectura con esos documentos. Con el modelo real cada cifra va marcada `[medido]`; con `--simulado` el modelo responde lo esperado y todo va marcado `[simulado]`. Los umbrales (`fixtures/bench.thresholds.json`, «por acordar») se fijan por huella antes de medir. Código 1 si el veredicto no pasa. |
 | `windows` | El menú de `Lector.cmd`. |

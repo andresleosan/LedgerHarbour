@@ -18,7 +18,9 @@ export type RuntimeFailure =
   | "model_mismatch"
   | "probe"
   | "slow"
-  | "unload";
+  | "unload"
+  /** The engine program or the model files are missing, or the engine would not start. */
+  | "engine";
 export class RuntimeError extends Error {
   readonly name = "RuntimeError";
   constructor(readonly reason: RuntimeFailure) {
@@ -58,6 +60,11 @@ export interface RuntimeOptions {
   probe?: boolean;
 }
 export type RuntimeDevice = "gpu" | "gpu_partial" | "cpu";
+/** Where the client talks to the model. The key is never logged. */
+export interface RuntimeEndpoint {
+  baseUrl: string;
+  apiKey: string | null;
+}
 export interface LocalRuntime extends ModelRuntime {
   /** The model name to send: our own LM Studio instance, or the configured model. */
   readonly identifier: string;
@@ -67,6 +74,8 @@ export interface LocalRuntime extends ModelRuntime {
   device(): RuntimeDevice | null;
   /** Speed of the last test inference, or null. */
   tokensPerSecond(): number | null;
+  /** Address and key for the model requests; fixed for LM Studio, per start for llama-server. */
+  endpoint(): RuntimeEndpoint;
 }
 
 const COMMAND_MS = 60_000;
@@ -504,6 +513,7 @@ export function createRuntime(
     reason: () => failure,
     device: () => device,
     tokensPerSecond: () => speed,
+    endpoint: () => ({ baseUrl: role.baseUrl, apiKey: null }),
     ensureReady() {
       if (!pending)
         pending = (async () => {

@@ -18,16 +18,41 @@ function withFile(value: unknown, check: (path: string) => void) {
 const example = loadConfig("config.example.json");
 const raw = JSON.parse(readFileSync("config.example.json", "utf8"));
 
-it("loads the example config with its LM Studio runtime", () => {
+it("loads the example config with its llama-server runtime, LM Studio kept as the alternative", () => {
   expect(example.runtime).toMatchObject({
     manage: true,
-    minFreeVramMb: 20000,
-    fullGpuFreeVramMb: 20000,
+    engine: "llama-server",
+    minFreeVramMb: 7200,
     minTokensPerSecond: 5,
     allowCpu: false,
     lmstudio: { quantization: "IQ3_S" },
+    llamaServer: { contextLength: 16384, expertLayers: 40, vramBaseMb: 4700, vramPerLayerMb: 370, vramMarginMb: 2500 },
   });
   expect(example.roles.reader.requestTimeoutSeconds).toBe(600);
+  // A config without "engine" keeps working as before: LM Studio.
+  const runtime: Record<string, unknown> = { ...raw.runtime };
+  delete runtime.engine;
+  withFile({ ...raw, runtime }, (path) => expect(loadConfig(path).runtime.engine).toBe("lmstudio"));
+});
+it("never lets extra llama-server arguments open it up, log content or override the placement", () => {
+  for (const args of [
+    ["--host", "0.0.0.0"],
+    ["--host=0.0.0.0"],
+    ["--api-key", "x"],
+    ["--log-prompts-dir", "x"],
+    ["--log-file", "x"],
+    ["--webui"],
+    ["-v"],
+    ["--slot-save-path", "x"],
+    ["-ngl", "99"],
+    ["--n-cpu-moe", "0"],
+    ["--fit", "on"],
+    ["-c", "131072"],
+  ])
+    withFile({ ...raw, runtime: { ...raw.runtime, args } }, (path) => expect(() => loadConfig(path)).toThrow());
+  withFile({ ...raw, runtime: { ...raw.runtime, args: ["--load-mode", "none", "-fa", "on"] } }, (path) =>
+    expect(loadConfig(path).runtime.args).toEqual(["--load-mode", "none", "-fa", "on"]),
+  );
 });
 it("allows plain http to the app only on this machine", () => {
   expect(isAllowedServerUrl("http://127.0.0.1:3000")).toBe(true);
@@ -52,7 +77,9 @@ it("defaults to no CPU fallback", () => {
 it("refuses inconsistent runtime settings", () => {
   for (const runtime of [
     { ...example.runtime, fullGpuFreeVramMb: 100 },
-    { ...example.runtime, lmstudio: undefined },
+    { ...example.runtime, llamaServer: undefined },
+    { ...example.runtime, engine: "lmstudio", lmstudio: undefined },
+    { ...example.runtime, engine: "vllm" },
     { ...example.runtime, allowCpu: "yes" },
     { ...example.runtime, gpuOffload: { partial: 0, full: 2 } },
   ])

@@ -19,10 +19,14 @@ import type { ManagedRuntimeConfig, ReaderConfig, RoleConfig } from "./types.ts"
 /** The launcher's own settings when there is no configuration file. */
 export const QWEN_RUNTIME: ManagedRuntimeConfig = {
   manage: true,
+  // The reader starts llama-server itself and decides how much of the model
+  // goes to the card (docs/medicion-motor.md). LM Studio stays as the
+  // alternative: engine "lmstudio" with minFreeVramMb 20000.
+  engine: "llama-server",
   command: "lms",
-  args: [],
+  args: ["--load-mode", "none"],
   healthUrl: "http://127.0.0.1:1234/v1/models",
-  minFreeVramMb: 20000,
+  minFreeVramMb: 7200,
   fullGpuFreeVramMb: 20000,
   // A busy card means waiting with the reason on screen; the CPU only when chosen in the menu.
   allowCpu: false,
@@ -35,6 +39,18 @@ export const QWEN_RUNTIME: ManagedRuntimeConfig = {
     quantization: "IQ3_S",
     contextLength: 8192,
     ttlSeconds: 600,
+  },
+  llamaServer: {
+    // LM Studio's own build of llama-server: signed, so Windows lets it run.
+    executable: "~/.lmstudio/extensions/backends/llama.cpp-win-x86_64-nvidia-cuda12-avx2-2.89.0/llama-server.exe",
+    libraryDirs: ["~/.lmstudio/extensions/backends/vendor/win-llama-cuda12-vendor-v2"],
+    model: "~/LedgerHarbour-Models/Qwen4-35B-A3B-Uncensored-GGUF/Qwen4-35B-A3B-Uncensored-AD-IQ3_S-00001-of-00002.gguf",
+    mmproj: "~/LedgerHarbour-Models/Qwen4-35B-A3B-Uncensored-GGUF/mmproj-Qwen4-35B-A3B-F16.gguf",
+    contextLength: 16384,
+    expertLayers: 40,
+    vramBaseMb: 4700,
+    vramPerLayerMb: 370,
+    vramMarginMb: 2500,
   },
 };
 export const QWEN_ROLE: RoleConfig = {
