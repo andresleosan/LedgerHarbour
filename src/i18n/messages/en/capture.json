@@ -93,7 +93,8 @@
     "discarding": "Discarding…",
     "working": "One moment…",
     "actionFailed": "That did not work. Try again.",
-    "readingNow": "Being read now"
+    "readingNow": "Being read now",
+    "notRead": "Could not be read"
   },
   "review": {
     "counter": "{n} of {total} left to check",
@@ -130,7 +131,11 @@
     "readers_disagree": "The two readings gave different answers",
     "too_many_lines": "The paper has more lines than we can read",
     "document": "The reader left a note on this paper: check every detail",
-    "lines": "The lines on the paper do not add up to the total"
+    "lines": "The lines on the paper do not add up to the total",
+    "balance_mismatch": "The balance does not match here",
+    "paper_not_in_document": "Some details of the lines are not printed like that on the paper",
+    "paper_readers_disagree": "Two readings of the paper differ: check every detail",
+    "other": "The reader was not sure of this: check it"
   },
   "fields": {
     "invoice": {

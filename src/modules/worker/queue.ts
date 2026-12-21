@@ -46,6 +46,11 @@ export interface WorkerJobStore {
   findActive(kind: WorkerJobKind, subjectId: string): Promise<WorkerJob | null>;
   /** Claimed with a lease that ran out, or active past expiresAt. */
   listStale(now: Date): Promise<WorkerJob[]>;
+  /**
+   * How many jobs the reader takes before `job`, of any business: the claimed ones still holding their lease, and the
+   * queued, unexpired ones that come first in claim order. Only a number leaves the store, never whose they are.
+   */
+  countAhead(job: WorkerJob, now: Date): Promise<number>;
 }
 
 export type WorkerJobOutcome = { ok: true; output: unknown } | { ok: false; failure: string };
@@ -62,6 +67,8 @@ export interface WorkerQueue {
   cancel(kind: WorkerJobKind, subjectId: string): Promise<void>;
   waitFor(jobId: string, timeoutMs: number): Promise<WorkerJobOutcome>;
   activeFor(kind: WorkerJobKind, subjectId: string): Promise<WorkerJob | null>;
+  /** How many jobs go before a queued one (0 when it is not queued). A count only: nothing of other businesses. */
+  aheadOf(job: WorkerJob): Promise<number>;
   online(): boolean;
   sweep(): Promise<void>;
 }
@@ -97,6 +104,15 @@ function copy(job: WorkerJob): WorkerJob {
   return { ...job };
 }
 
+/** Claim order: kind priority, then age, then id. Negative when `a` is taken before `b`. */
+function claimOrder(a: WorkerJob, b: WorkerJob): number {
+  return (
+    WORKER_JOB_KINDS.indexOf(a.kind) - WORKER_JOB_KINDS.indexOf(b.kind) ||
+    Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+    a.id.localeCompare(b.id)
+  );
+}
+
 export function createMemoryWorkerJobStore(): WorkerJobStore {
   const jobs = new Map<string, WorkerJob>();
   const activeOf = (kind: WorkerJobKind, subjectId: string) =>
@@ -113,12 +129,7 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
       const at = now.getTime();
       const next = [...jobs.values()]
         .filter((job) => job.status === "queued" && kinds.includes(job.kind) && Date.parse(job.expiresAt) > at)
-        .sort(
-          (a, b) =>
-            WORKER_JOB_KINDS.indexOf(a.kind) - WORKER_JOB_KINDS.indexOf(b.kind) ||
-            Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
-            a.id.localeCompare(b.id),
-        )[0];
+        .sort(claimOrder)[0];
       if (!next) return null;
       const claimed: WorkerJob = {
         ...next,
@@ -163,6 +174,14 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
             (isActive(job) && Date.parse(job.expiresAt) <= at),
         )
         .map(copy);
+    },
+    async countAhead(job, now) {
+      const at = now.getTime();
+      return [...jobs.values()].filter((other) => {
+        if (other.id === job.id || Date.parse(other.expiresAt) <= at) return false;
+        if (other.status === "claimed") return other.leaseUntil !== null && Date.parse(other.leaseUntil) > at;
+        return other.status === "queued" && claimOrder(other, job) < 0;
+      }).length;
     },
   };
 }
@@ -430,6 +449,11 @@ export function createWorkerQueue(
 
     activeFor(kind, subjectId) {
       return store.findActive(kind, subjectId);
+    },
+
+    async aheadOf(job) {
+      if (job.status !== "queued") return 0;
+      return store.countAhead(job, now());
     },
 
     online() {

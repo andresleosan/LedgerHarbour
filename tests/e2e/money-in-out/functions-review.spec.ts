@@ -110,7 +110,8 @@ function registerInvoiceReview(viewport: GateViewport) {
     });
     await hideDevIndicatorEverywhere(context);
     const page = await context.newPage();
-    await page.goto(`/business/${seed.businessId}/invoices/${invoiceId}?locale=en`, { timeout: 90_000 });
+    // LH-082: a phone opens the guided review (cards, step by step); "view=form" is the full form these tests check.
+    await page.goto(`/business/${seed.businessId}/invoices/${invoiceId}?locale=en${wide ? "" : "&view=form"}`, { timeout: 90_000 });
     await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
     return { context, page };
   }
@@ -144,6 +145,13 @@ function registerInvoiceReview(viewport: GateViewport) {
       expect(plain.headers["content-security-policy"]).toBeUndefined();
 
       await runUiGates(page, width, { wholePage: true });
+
+      // Without "view=form" a phone gets the guided review and the desktop the same full form.
+      await page.goto(`/business/${seed.businessId}/invoices/${seed.invoices.preview}?locale=en`, { timeout: 90_000 });
+      if (wide) await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
+      else {
+        await expect(page.getByTestId("capture-counter")).toBeVisible(firstCompile);
+      }
       await context.close();
     });
 

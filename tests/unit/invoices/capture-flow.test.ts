@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  accountsFor, answerFromStored, blockingFields, cardStatus, cardsFor, confirmableFields, manualSteps, paperWarnings, paymentFrom, problemWith, proposedPayment, proposedSubtotal,
+  accountsFor, answerFromStored, blockingFields, cardStatus, cardsFor, confirmableFields, manualSteps, paperWarnings, paperWarningTexts, paymentFrom, problemWith, proposedPayment, proposedSubtotal,
   rememberRecent, resumeIndex, warningText,
 } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/capture-shared";
 import type { MoneyAccount } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/review-shared";
+import enCapture from "@/i18n/messages/en/capture.json";
+import esCapture from "@/i18n/messages/es/capture.json";
+import en from "@/i18n/messages/en.json";
+import es from "@/i18n/messages/es.json";
+import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
 
 // Invented values only (LH-082 examples): Example Stationery Ltd, INV-00123, 84.00.
 const read = { supplier: "Example Stationery Ltd", invoiceNumber: "INV-00123", invoiceDate: "2026-03-14", dueDate: "", subtotal: "80.00", taxAmount: "4.00", total: "84.00", currencyReference: "GBP", notes: "" };
@@ -48,6 +53,42 @@ describe("LH-082 warning words", () => {
     expect(warningText("dueDate", warnings, texts)).toBe("Not on the paper");
     expect(warningText("supplier", warnings, texts)).toBe("A note on the paper");
     expect(warningText("notes", warnings, texts)).toBeUndefined();
+  });
+
+  it("never shows a code: an unknown one, or a word that is a text key but not a code, gets the general text", () => {
+    const withOther = { ...texts, other: "Not sure of this", lines: "Lines do not add up" };
+    expect(warningText("supplier", [{ field: "supplier", code: "new_code" }], withOther)).toBe("Not sure of this");
+    expect(warningText("supplier", [{ field: "supplier", code: "lines" }], withOther)).toBe("Not sure of this");
+  });
+
+  it("says what the reader noted about the lines and the document by what it is, not by where", () => {
+    const words = enCapture.warnings;
+    const notes = paperWarningTexts([
+      { field: "lines", code: "too_many_lines" },
+      { field: "lines", code: "sum_mismatch" },
+      { field: "lines[2].net", code: "not_in_document" },
+      { field: "lines[3].net", code: "not_in_document" },
+      { field: "document", code: "readers_disagree" },
+      { field: "document", code: "brand_new" },
+      { field: "total", code: "sum_mismatch" },
+    ], words);
+    expect(notes).toEqual([words.too_many_lines, words.lines, words.paper_not_in_document, words.paper_readers_disagree, words.document]);
+  });
+
+  it("has words in English and Spanish for every warning code of the reader's contract, on every screen that shows them", () => {
+    for (const capture of [enCapture, esCapture]) {
+      const words = capture.warnings as Record<string, string>;
+      for (const code of [...INVOICE_WARNING_CODES, ...STATEMENT_WARNING_CODES]) {
+        expect(words[code], code).toEqual(expect.any(String));
+        expect(warningText("supplier", [{ field: "supplier", code }], capture.warnings)).toBe(words[code]);
+      }
+      for (const key of ["other", "document", "lines", "paper_not_in_document", "paper_readers_disagree"]) expect(words[key], key).toEqual(expect.any(String));
+    }
+    for (const messages of [en, es]) {
+      const words = messages.statementPdf.warnings as Record<string, string>;
+      for (const code of STATEMENT_WARNING_CODES) expect(words[code], code).toEqual(expect.any(String));
+      expect(words.other).toEqual(expect.any(String));
+    }
   });
 });
 

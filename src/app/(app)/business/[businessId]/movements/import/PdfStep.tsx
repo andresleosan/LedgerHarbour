@@ -167,12 +167,14 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
 
   const proposal = view?.status === "ready" ? view.proposal : null;
   const corrected = new Set(view?.corrections.map((item) => `${item.page}:${item.line}`) ?? []);
+  // A code this screen has no words for (a newer reader) gets the general text, never the code itself.
+  const warningWords = (code: string): string => (copy.warnings as Record<string, string | undefined>)[code] ?? copy.warnings.other;
   // LH-082: the lines the reader was not sure of, marked in their row; they never stop a confirmation.
   const warned = new Map<string, string[]>();
   for (const warning of proposal?.warnings ?? []) {
     if (warning.line === null) continue;
     const key = `${warning.page}:${warning.line}`;
-    warned.set(key, [...(warned.get(key) ?? []), copy.warnings[warning.code]]);
+    warned.set(key, [...(warned.get(key) ?? []), warningWords(warning.code)]);
   }
   const pageWarnings = (proposal?.warnings ?? []).filter((warning) => warning.line === null);
   const stage = view?.status === "reading" ? readingStage(view) : null;
@@ -239,7 +241,7 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
             </dl>
             {proposal.warnings.length > 0 && (
               <Notice tone="warning" title={copy.warningsTitle}>
-                {pageWarnings.length > 0 && <ul className={local.summary}>{pageWarnings.map((warning, index) => <li key={index}>{fill(copy.warningPage, { page: warning.page, text: copy.warnings[warning.code] })}</li>)}</ul>}
+                {pageWarnings.length > 0 && <ul className={local.summary}>{pageWarnings.map((warning, index) => <li key={index}>{fill(copy.warningPage, { page: warning.page, text: warningWords(warning.code) })}</li>)}</ul>}
               </Notice>
             )}
             {proposal.ok ? <Notice tone="success">{copy.ties}</Notice> : (

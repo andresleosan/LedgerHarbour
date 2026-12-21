@@ -125,7 +125,14 @@ describe("LH-082 invoice reading through the local reader's queue", () => {
     expect(result).toBe("queued");
     expect(await documentRepository.getStatus(documentId)).toBe("processing");
     expect((await jobs.findById(job.id))?.status).toBe("processing");
-    expect(await getInvoiceReading(documentId, user("member"), deps, noBasicReader)).toMatchObject({ state: "queued", readerOnline: true, invoiceId: null });
+    expect(await getInvoiceReading(documentId, user("member"), deps, noBasicReader)).toMatchObject({ state: "queued", readerOnline: true, invoiceId: null, ahead: 0 });
+    // Another business's statement being read goes first: the paper hears only how many, nothing of whose.
+    await queue.enqueue({ businessId: "business-elsewhere", kind: "statement_read", subjectId: "statement-elsewhere", ttlMs: 60_000 });
+    const elsewhere = await queue.claim({ workerId, kinds: ["statement_read"], waitMs: 0 });
+    const ahead = await getInvoiceReading(documentId, user("member"), deps, noBasicReader);
+    expect(ahead).toMatchObject({ state: "queued", ahead: 1 });
+    expect(JSON.stringify(ahead)).not.toContain("elsewhere");
+    await queue.fail(elsewhere!.id, workerId, "refused");
 
     const claimed = await queue.claim({ workerId, kinds: ["invoice_read"], waitMs: 0 });
     expect(claimed).toMatchObject({ kind: "invoice_read", subjectId: documentId });

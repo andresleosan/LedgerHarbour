@@ -90,6 +90,24 @@ export function storeSuite(name: string, create: () => WorkerJobStore | Promise<
       expect(await store.findActive("statement_read", job.subjectId)).toBeNull();
     });
 
+    it("counts the jobs taken before a queued one, and nothing else", async () => {
+      const store = await create();
+      await store.insert(makeJob({ kind: "statement_read" }));
+      await store.claimNext(["statement_read"], "reader-1", at(1_000), 120_000);
+      const olderInvoice = await store.insert(makeJob({ kind: "invoice_read", createdAt: at(2_000).toISOString() }));
+      const mine = await store.insert(makeJob({ kind: "invoice_read", createdAt: at(3_000).toISOString() }));
+      await store.insert(makeJob({ kind: "line_proposal", createdAt: at(4_000).toISOString() }));
+      await store.insert(makeJob({ kind: "invoice_read", createdAt: at(5_000).toISOString() }));
+      await store.insert(makeJob({ kind: "statement_read", createdAt: at(1_500).toISOString() }));
+      await store.insert(makeJob({ kind: "invoice_read", createdAt: at(1_800).toISOString(), expiresAt: at(9_000).toISOString() }));
+      // The claimed statement, the older invoice and the proposal (it jumps the line); not the later invoice, the
+      // queued statement or the expired invoice.
+      expect(await store.countAhead(mine, at(10_000))).toBe(3);
+      expect(await store.countAhead(olderInvoice, at(10_000))).toBe(2);
+      // A lease that ran out no longer counts.
+      expect(await store.countAhead(mine, at(200_000))).toBe(2);
+    });
+
     it("lists claimed jobs whose lease ran out and active jobs past expiresAt", async () => {
       const store = await create();
       const leased = await store.insert(makeJob());

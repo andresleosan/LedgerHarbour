@@ -1275,7 +1275,8 @@
     "warnings": {
       "not_in_document": "Not found as printed on the page: check it",
       "balance_mismatch": "The balance does not match here: check it",
-      "readers_disagree": "Two readings differ: check it"
+      "readers_disagree": "Two readings differ: check it",
+      "other": "The reader was not sure here: check it"
     },
     "failures": {
       "reader_offline": "The reader did not come back in 24 hours. Upload the statement again, or import the CSV.",

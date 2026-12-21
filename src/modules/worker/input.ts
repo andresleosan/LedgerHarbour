@@ -81,22 +81,30 @@ export async function workerInputType(job: WorkerJob, sources: WorkerInputSource
 
 export type ImageToJpeg = (bytes: Uint8Array, mimeType: string) => Promise<Uint8Array>;
 
-/** The longest edge of a photo handed over as it is: the same as the converter gives (MAX_EDGE). */
+/** The longest edge the converter gives a photo (MAX_EDGE). A JPEG within it goes as it is even with ImageMagick. */
 export const PASS_THROUGH_MAX_EDGE = Number(MAX_EDGE);
 
 /**
+ * The most pixels of a JPEG handed over as it is, without ImageMagick: 50 megapixels. The local reader decodes the photo
+ * whole before scaling it down to its own size (worker/src/documents/image.ts), about 4 bytes a pixel, so this keeps one
+ * photo under some 200 MB of the reader's memory. Phone cameras give 12 to 48 megapixels (a 48 MP photo is 8064 × 6048);
+ * a 200 MP one, or a JPEG whose header claims a huge picture in a small file, is refused with a clear reason.
+ */
+export const PASS_THROUGH_MAX_PIXELS = 50_000_000;
+
+/**
  * A photo that is already a JPEG the reader can take as it is: its markers hold together, it is within the upload size
- * and its longest edge is at most PASS_THROUGH_MAX_EDGE. Read from the header alone, in JavaScript.
+ * (10 MB) and it has at most PASS_THROUGH_MAX_PIXELS, whatever its longest edge. Read from the header alone, in JavaScript.
  */
 export function isPassThroughJpeg(bytes: Uint8Array, mimeType: string): boolean {
   if (mimeType !== "image/jpeg" || bytes.byteLength < 4 || bytes.byteLength > MAX_UPLOAD_SIZE_BYTES) return false;
   const info = jpegInfo(bytes);
-  return info !== null && Math.max(info.width, info.height) <= PASS_THROUGH_MAX_EDGE;
+  return info !== null && info.width * info.height <= PASS_THROUGH_MAX_PIXELS;
 }
 
 /**
  * Whether this app can hand the paper to the reader: a PDF always; a JPEG within the limits always; any other photo
- * (HEIC, PNG, TIFF, or a JPEG too big) only with ImageMagick installed. Checked before a job is queued, so the owner
+ * (HEIC, PNG, TIFF, or a JPEG of more than PASS_THROUGH_MAX_PIXELS) only with ImageMagick installed. Checked before a job is queued, so the owner
  * hears it at once instead of after a wait.
  */
 export async function workerCanPrepare(bytes: Uint8Array, mimeType: string, converter: () => Promise<boolean> = imageConverterAvailable): Promise<boolean> {
@@ -106,8 +114,8 @@ export async function workerCanPrepare(bytes: Uint8Array, mimeType: string, conv
 }
 
 /**
- * The file of a statement or invoice job: a PDF as stored; a JPEG within the limits as it is, only without its
- * metadata (stripJpegMetadata: the place and camera data go, the orientation stays); any other photo, or a JPEG with an
+ * The file of a statement or invoice job: a PDF as stored; a JPEG within the limits (10 MB, 50 megapixels) as it is,
+ * only without its metadata (stripJpegMetadata: the place and camera data go, the orientation stays); any other photo, or a JPEG with an
  * orientation to apply, turned upright and into a JPEG by ImageMagick when it is installed.
  */
 export async function workerInput(
@@ -122,8 +130,12 @@ export async function workerInput(
   if (document.originalMimeType === "application/pdf") return { bytes, mimeType: "application/pdf" };
   const canConvert = await converter();
   if (isPassThroughJpeg(bytes, document.originalMimeType)) {
-    // Upright already, or no converter to turn it: it goes as it is, its orientation tag telling the reader how to turn it.
-    if (jpegInfo(bytes)!.orientation === 1 || !canConvert) {
+    const info = jpegInfo(bytes)!;
+    const small = Math.max(info.width, info.height) <= PASS_THROUGH_MAX_EDGE;
+    // No converter, or small and upright already: it goes as it is, its orientation tag telling the reader how to turn
+    // it; the reader scales a large photo down itself. With a converter, a large or turned photo is made smaller and
+    // upright here, which also shortens the download.
+    if (!canConvert || (small && info.orientation === 1)) {
       const stripped = stripJpegMetadata(bytes);
       if (stripped) return { bytes: stripped, mimeType: "image/jpeg" };
     }

@@ -8,7 +8,7 @@ import { signIn } from "../helpers/session";
 
 // LH-082: an invoice photo read by the local reader without the upload waiting for it: queued, being read, ready with the
 // reader's warnings in words on the phone and on the full form; a reader that never answers; and a paper discarded while it
-// waits. The reader is simulated with HTTP requests to /api/worker/v1/*; the server lets a queued invoice wait 45 s
+// waits, with how many go before a queued one; a paper that could not be read stays in the invoices list. The reader is simulated with HTTP requests to /api/worker/v1/*; the server lets a queued invoice wait 45 s
 // (scripts/playwright-server.ts). The supplier, numbers and amounts are invented.
 const firstCompile = { timeout: 90_000 };
 const token = process.env.LH_E2E_WORKER_TOKEN ?? "";
@@ -116,21 +116,25 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   await signIn(page, `invoice-silent-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Lector callado ${suffix}`);
 
-  expect(await pc.claim(["line_proposal"])).toBeNull();
   await page.goto(`/business/${businessId}/upload?locale=es`);
   await expect(page.getByRole("radio", { name: /^Factura/ })).toBeChecked(firstCompile);
+  // The reader says it is there just before the uploads (it asks for proposals only, so the photos stay queued).
+  expect(await pc.claim(["line_proposal"])).toBeNull();
 
-  // A paper discarded while it waits goes away, and the reader finds nothing to take for it.
+  // The first paper is next; the second hears how many go before it (a number only).
   await uploadPhoto(page, "descartada.jpg", `discard ${suffix}`);
   const discarded = page.getByRole("listitem").filter({ hasText: "descartada.jpg" });
-  await expect(discarded).toContainText("En cola", firstCompile);
-  await discarded.getByRole("button", { name: /^Descartar/ }).click();
-  await expect(discarded).toHaveCount(0);
-
-  // This one is queued and the reader never takes it: after 45 s it says so and offers the ways out.
+  await expect(discarded).toContainText("En cola. Es el siguiente", firstCompile);
   await uploadPhoto(page, "sin-respuesta.jpg", `silent ${suffix}`);
   const item = page.getByRole("listitem").filter({ hasText: "sin-respuesta.jpg" });
-  await expect(item).toContainText("En cola", firstCompile);
+  await expect(item).toContainText("En cola. Hay 1 delante", firstCompile);
+
+  // A paper discarded while it waits goes away, and the one behind it is next.
+  await discarded.getByRole("button", { name: /^Descartar/ }).click();
+  await expect(discarded).toHaveCount(0);
+  await expect(item).toContainText("En cola. Es el siguiente");
+
+  // The reader never takes the second one: after 45 s it says so and offers the ways out.
   await expect(item).toContainText("no terminó a tiempo", { timeout: 120_000 });
   await expect(item.getByRole("button", { name: /^Volver a intentarlo/ })).toBeVisible();
   await expect(item.getByRole("button", { name: /^Rellenar a mano/ })).toBeVisible();
@@ -139,7 +143,22 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   // The discarded paper's job was cancelled: there is nothing for the reader to take.
   expect(await pc.claim(["invoice_read"])).toBeNull();
 
-  // Filling it in by hand opens the guided entry.
-  await item.getByRole("button", { name: /^Rellenar a mano/ }).click();
+  // The invoices list keeps the paper that could not be read, with its reason and ways out, also after a reload; the
+  // discarded one is not there.
+  await page.goto(`/business/${businessId}/invoices?locale=es`);
+  const notRead = page.getByTestId("invoices-not-read");
+  for (let pass = 0; pass < 2; pass += 1) {
+    await expect(notRead).toContainText("No se pudieron leer", firstCompile);
+    await expect(notRead).toContainText("sin-respuesta.jpg");
+    await expect(notRead).toContainText("no terminó a tiempo");
+    await expect(notRead.getByRole("button", { name: /^Volver a intentarlo/ })).toBeVisible();
+    await expect(notRead.getByRole("button", { name: /^Rellenar a mano/ })).toBeVisible();
+    await expect(page.getByText("descartada.jpg")).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+    if (pass === 0) await page.reload();
+  }
+
+  // Filling it in by hand from the list opens the guided entry.
+  await notRead.getByRole("button", { name: /^Rellenar a mano/ }).click();
   await expect(page).toHaveURL(/mode=manual/, firstCompile);
 });

@@ -9,7 +9,8 @@ import { formatDate, formatMoney } from "@/ui/format";
 import { Badge, ButtonLink, EmptyState, Notice, PageHeader, ReaderStatus } from "@/ui/primitives";
 import { workerConfigured } from "@/modules/config/production-gate";
 import { listDocuments } from "@/modules/documents/document-list-service";
-import { invoicesUseReader } from "@/modules/invoices/invoice-reading";
+import { failureFromSummary, invoicesUseReader } from "@/modules/invoices/invoice-reading";
+import type { DocumentId } from "@/modules/invoices/ocr-provider";
 
 import styles from "../_money/money.module.css";
 import InvoiceFilters from "./InvoiceFilters";
@@ -81,7 +82,10 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   let readerOff = false;
   try { readerOff = workerConfigured() && !getPersistenceContext().workerQueue.online(); } catch { readerOff = false; }
   // LH-082: papers the local reader has not finished yet have no invoice; they are listed here, each following its reading.
+  // A paper whose reading failed has no invoice either: it stays listed, with its reason and its ways out, until the owner
+  // fills it in or it is read. One the owner discarded while it was being read is left out (it stays in Documents).
   let beingRead: { id: string; originalFileName: string }[] = [];
+  let notRead: { id: string; originalFileName: string }[] = [];
   if (identity && !listError && invoicesUseReader()) {
     try {
       const persistence = getPersistenceContext();
@@ -92,10 +96,26 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
         jobs: persistence.jobRepository,
       });
       beingRead = documents.filter((document) => document.status === "processing" && !document.invoiceId);
+      const failed = documents.filter((document) => document.status === "failed" && !document.invoiceId);
+      const discarded = await Promise.all(failed.map(async (document) => failureFromSummary((await persistence.jobRepository.findByDocumentId(document.id as DocumentId))?.errorSummary) === "cancelled"));
+      notRead = failed.filter((_, index) => !discarded[index]);
     } catch {
       beingRead = [];
+      notRead = [];
     }
   }
+  const paperList = (papers: { id: string; originalFileName: string }[]) => (
+    <ul className={styles.queue}>
+      {papers.map((document) => (
+        <li className={styles.queueItem} key={document.id}>
+          <div className={styles.stackTight}>
+            <p className={styles.rowTitle}>{document.originalFileName}</p>
+            <InvoiceReading businessId={businessId} documentId={document.id} fileName={document.originalFileName} paper="invoice" />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
   const rowTitle = (invoice: InvoiceListItem) => invoice.supplier ?? (invoice.invoiceNumber ? copy.rowTitleNumber.replace("{number}", invoice.invoiceNumber) : copy.rowTitleUnknown);
   const rowMeta = (invoice: InvoiceListItem) => [totalText(invoice), invoice.invoiceDate ? formatDate(invoice.invoiceDate, locale) : null, invoice.supplier ? invoice.invoiceNumber : null].filter(Boolean).join(" · ");
   const settingsQuery = `locale=${locale}`;
@@ -115,16 +135,15 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
         <section className="lh-card" aria-labelledby="being-read-title" data-testid="invoices-being-read">
           <div className={styles.stackTight}>
             <h2 className={styles.sectionTitle} id="being-read-title">{captureCopy.reader.readingNow}</h2>
-            <ul className={styles.queue}>
-              {beingRead.map((document) => (
-                <li className={styles.queueItem} key={document.id}>
-                  <div className={styles.stackTight}>
-                    <p className={styles.rowTitle}>{document.originalFileName}</p>
-                    <InvoiceReading businessId={businessId} documentId={document.id} fileName={document.originalFileName} paper="invoice" />
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {paperList(beingRead)}
+          </div>
+        </section>
+      ) : null}
+      {notRead.length > 0 ? (
+        <section className="lh-card" aria-labelledby="not-read-title" data-testid="invoices-not-read">
+          <div className={styles.stackTight}>
+            <h2 className={styles.sectionTitle} id="not-read-title">{captureCopy.reader.notRead}</h2>
+            {paperList(notRead)}
           </div>
         </section>
       ) : null}

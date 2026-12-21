@@ -58,7 +58,7 @@ export const INVOICE_READING_FAILURES = [
   "cancelled",
   /** The reader was off and this machine has no basic reader (Tesseract, Poppler, ImageMagick) for this paper. */
   "basic_reader_missing",
-  /** The photo needs ImageMagick to reach the reader (not a JPEG, or too big) and this machine has none. */
+  /** The photo needs ImageMagick to reach the reader (not a JPEG, or a JPEG of more than 50 megapixels) and this machine has none. */
   "photo_needs_converter",
   /** The reading was lost on the way (the app stopped while reading). */
   "lost",
@@ -202,6 +202,8 @@ export interface InvoiceReadingView {
   basicReader: boolean;
   /** When a queued paper stops waiting. */
   expiresAt: string | null;
+  /** How many of the reader's jobs go before a queued paper (any business's: only the number); null otherwise. */
+  ahead: number | null;
 }
 
 export const INVOICE_READING_ERROR_CODES = {
@@ -242,11 +244,12 @@ const LOST_AFTER_MS = OCR_TOTAL_BUDGET_MS + 60_000;
 async function viewOf(document: Document, dependencies: InvoiceReadingDependencies, probe: typeof basicReaderAvailable): Promise<InvoiceReadingView> {
   const queue = dependencies.workerQueue;
   const readerOnline = invoicesUseReader() && queue.online();
-  const base = { readerOnline, invoiceId: null, failure: null, canRetry: false, basicReader: false, expiresAt: null };
+  const base = { readerOnline, invoiceId: null, failure: null, canRetry: false, basicReader: false, expiresAt: null, ahead: null };
   const invoice = await dependencies.invoices.findByDocumentId(document.id as DocumentId);
   if (invoice) return { ...base, state: "ready", invoiceId: invoice.id };
   const active = invoicesUseReader() ? await queue.activeFor("invoice_read", document.id) : null;
-  if (active) return { ...base, state: active.status === "claimed" ? "reading" : "queued", expiresAt: active.expiresAt };
+  if (active?.status === "claimed") return { ...base, state: "reading", expiresAt: active.expiresAt };
+  if (active) return { ...base, state: "queued", expiresAt: active.expiresAt, ahead: await queue.aheadOf(active) };
   let job = await dependencies.jobs.findByDocumentId(document.id as DocumentId);
   let status = document.status;
   if (status === "processing") {

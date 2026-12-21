@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { imageMagickCommand, isPassThroughJpeg, WorkerInputError, workerCanPrepare, workerInput, workerInputType, type WorkerInputSources } from "../../../src/modules/worker/input";
+import { imageMagickCommand, isPassThroughJpeg, PASS_THROUGH_MAX_PIXELS, WorkerInputError, workerCanPrepare, workerInput, workerInputType, type WorkerInputSources } from "../../../src/modules/worker/input";
 import { jpegInfo } from "../../../src/modules/worker/jpeg";
 import type { WorkerJob } from "../../../src/modules/worker/queue";
 import { inventedJpeg } from "./jpeg-fixture";
@@ -83,9 +83,26 @@ describe("workerInput", () => {
     expect(converted).toBe(1);
   });
 
-  it("without ImageMagick, a JPEG too big or another kind of photo cannot be handed over, and says why", async () => {
-    const big = inventedJpeg({ width: 4032, height: 3024 });
-    await expect(workerInput(job("invoice_read", "doc-1"), sources({ mimeType: "image/jpeg", photo: big }), fakeJpeg, converter(false))).rejects.toMatchObject({ code: "converter_missing" });
+  it("without ImageMagick, a phone photo larger than 2400 px goes as it is, metadata dropped, orientation kept", async () => {
+    const big = inventedJpeg({ width: 8064, height: 6048, orientation: 6, comment: "INVENTED-COMMENT" });
+    const neverCalled = async () => { throw new Error("the converter must not run"); };
+    const file = await workerInput(job("invoice_read", "doc-1"), sources({ mimeType: "image/jpeg", photo: big }), neverCalled, converter(false));
+    expect(file.mimeType).toBe("image/jpeg");
+    expect(jpegInfo(file.bytes)).toEqual({ width: 8064, height: 6048, orientation: 6 });
+    expect(text(file.bytes)).not.toContain("GPS-INVENTED-POS");
+    expect(text(file.bytes)).not.toContain("INVENTED-COMMENT");
+    // With ImageMagick it is made smaller and upright before the download.
+    let converted = 0;
+    await workerInput(job("invoice_read", "doc-1"), sources({ mimeType: "image/jpeg", photo: big }), async () => { converted += 1; return inventedJpeg({ width: 2400, height: 1800 }); }, converter(true));
+    expect(converted).toBe(1);
+  });
+
+  it("without ImageMagick, a JPEG of more than 50 megapixels or another kind of photo cannot be handed over, and says why", async () => {
+    expect(PASS_THROUGH_MAX_PIXELS).toBe(50_000_000);
+    const huge = inventedJpeg({ width: 10_000, height: 5_001 });
+    expect(isPassThroughJpeg(huge, "image/jpeg")).toBe(false);
+    expect(isPassThroughJpeg(inventedJpeg({ width: 10_000, height: 5_000 }), "image/jpeg")).toBe(true);
+    await expect(workerInput(job("invoice_read", "doc-1"), sources({ mimeType: "image/jpeg", photo: huge }), fakeJpeg, converter(false))).rejects.toMatchObject({ code: "converter_missing" });
     await expect(workerInput(job("invoice_read", "doc-1"), sources({ mimeType: "image/png" }), fakeJpeg, converter(false))).rejects.toMatchObject({ code: "converter_missing" });
     // A file named .jpg that is not a JPEG is not passed through either.
     expect(isPassThroughJpeg(png, "image/jpeg")).toBe(false);
@@ -94,8 +111,9 @@ describe("workerInput", () => {
   it("says before queueing whether the paper can reach the reader on this machine", async () => {
     expect(await workerCanPrepare(pdf, "application/pdf", converter(false))).toBe(true);
     expect(await workerCanPrepare(inventedJpeg({ width: 2000, height: 1000 }), "image/jpeg", converter(false))).toBe(true);
-    expect(await workerCanPrepare(inventedJpeg({ width: 4000, height: 3000 }), "image/jpeg", converter(false))).toBe(false);
-    expect(await workerCanPrepare(inventedJpeg({ width: 4000, height: 3000 }), "image/jpeg", converter(true))).toBe(true);
+    expect(await workerCanPrepare(inventedJpeg({ width: 4000, height: 3000 }), "image/jpeg", converter(false))).toBe(true);
+    expect(await workerCanPrepare(inventedJpeg({ width: 12_000, height: 9_000 }), "image/jpeg", converter(false))).toBe(false);
+    expect(await workerCanPrepare(inventedJpeg({ width: 12_000, height: 9_000 }), "image/jpeg", converter(true))).toBe(true);
     expect(await workerCanPrepare(png, "image/heic", converter(false))).toBe(false);
     expect(await workerCanPrepare(png, "text/plain", converter(true))).toBe(false);
   });

@@ -19,6 +19,8 @@ export interface InvoiceReadingView {
   canRetry: boolean;
   basicReader: boolean;
   expiresAt: string | null;
+  /** Jobs ahead of a queued paper (only the number); null when not queued. */
+  ahead: number | null;
 }
 
 /** How often the screen asks while a paper waits for, or is with, the reader. */
@@ -155,7 +157,7 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
 
   if (view.state === "queued" || view.state === "reading") {
     const state = view.state === "reading" ? "reading" : view.readerOnline ? "queued" : "off";
-    return <>{error}<ReaderStatus state={state} actions={<>{state === "off" ? byHand : null}{discard}</>} /></>;
+    return <>{error}<ReaderStatus state={state} ahead={view.ahead ?? undefined} actions={<>{state === "off" ? byHand : null}{discard}</>} /></>;
   }
   if (view.state === "basic") return <ReaderStatus state="reading" fallback="tesseract" />;
   if (view.state === "ready") {

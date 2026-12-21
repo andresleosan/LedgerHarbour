@@ -4,6 +4,8 @@
  */
 import { guideEntry, guideFor, INVOICE_FIELDS, invoiceFieldOrder, type FieldGuideEntry, type PaperKind } from "@/modules/documents/field-guide";
 
+import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
+
 import { ISO_DAY, MIN_APPROVAL_CONFIDENCE, penceOf, REQUIRED_FIELDS, type FieldKey, type MoneyAccount, type Payment } from "./review-shared";
 
 export type InvoicePaper = Exclude<PaperKind, "bank_statement">;
@@ -24,11 +26,40 @@ export function warningsFor(field: string, warnings: readonly ReaderWarning[]): 
   return warnings.filter((warning) => warning.field === field);
 }
 
+/** Every warning code of the reader's contract. Anything else (a newer reader, a damaged answer) gets a general text. */
+const KNOWN_WARNING_CODES: ReadonlySet<string> = new Set<string>([...INVOICE_WARNING_CODES, ...STATEMENT_WARNING_CODES]);
+
+type WarningTexts = Record<string, string> & { document: string; sum_mismatch_total: string };
+
+/** One code's words: its own text when it is a contract code with one, else the general one. Never the code itself. */
+function codeText(code: string, texts: WarningTexts): string {
+  const own = KNOWN_WARNING_CODES.has(code) ? texts[code] : undefined;
+  return own ?? texts.other ?? texts.document;
+}
+
 /** The reader's warnings on one field in words (the phone cards and the full form say the same), or undefined. */
-export function warningText(field: string, warnings: readonly ReaderWarning[], texts: Record<string, string> & { document: string; sum_mismatch_total: string }): string | undefined {
+export function warningText(field: string, warnings: readonly ReaderWarning[], texts: WarningTexts): string | undefined {
   const found = warningsFor(field, warnings);
   if (found.length === 0) return undefined;
-  return [...new Set(found.map((warning) => warning.code === "sum_mismatch" && field === "total" ? texts.sum_mismatch_total : texts[warning.code] ?? texts.document))].join(". ");
+  return [...new Set(found.map((warning) => warning.code === "sum_mismatch" && field === "total" ? texts.sum_mismatch_total : codeText(warning.code, texts)))].join(". ");
+}
+
+/**
+ * What the reader noted about the paper as a whole, in words, once each: its lines (too many to read, not adding up, a
+ * value not found as printed) or the document (two readings that differ). An unknown code gets the general note.
+ */
+export function paperWarningTexts(warnings: readonly ReaderWarning[], texts: WarningTexts): string[] {
+  const words = (warning: ReaderWarning): string => {
+    switch (warning.code) {
+      case "too_many_lines": return texts.too_many_lines ?? texts.document;
+      case "sum_mismatch": return texts.lines ?? texts.document;
+      case "not_in_document": return texts.paper_not_in_document ?? texts.document;
+      case "readers_disagree": return texts.paper_readers_disagree ?? texts.document;
+      // Any other code is a note about the paper: check every detail.
+      default: return KNOWN_WARNING_CODES.has(warning.code) ? texts[warning.code] ?? texts.document : texts.document;
+    }
+  };
+  return [...new Set(paperWarnings(warnings).map(words))];
 }
 
 /** The warnings about the whole paper (the lines, or the document itself). */

@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, isNotNull, lt, lte, ne, or, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { workerJobs } from "../../db/schema";
@@ -114,6 +114,24 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
         and(inArray(workerJobs.status, ACTIVE), lte(workerJobs.expiresAt, now)),
       )).orderBy(asc(workerJobs.createdAt), asc(workerJobs.id));
       return rows.map(fromRow);
+    },
+    async countAhead(job, now) {
+      // The same claim order as claimNext: kind priority, then age, then id. Only the count leaves the database.
+      const rank = WORKER_JOB_KINDS.indexOf(job.kind) + 1;
+      const createdAt = new Date(job.createdAt);
+      const [row] = await db().select({ value: count() }).from(workerJobs).where(and(
+        ne(workerJobs.id, job.id),
+        gt(workerJobs.expiresAt, now),
+        or(
+          and(eq(workerJobs.status, "claimed"), isNotNull(workerJobs.leaseUntil), gt(workerJobs.leaseUntil, now)),
+          and(eq(workerJobs.status, "queued"), or(
+            lt(priority, rank),
+            and(eq(priority, rank), lt(workerJobs.createdAt, createdAt)),
+            and(eq(priority, rank), eq(workerJobs.createdAt, createdAt), lt(workerJobs.id, job.id)),
+          )),
+        ),
+      ));
+      return Number(row?.value ?? 0);
     },
   };
 }

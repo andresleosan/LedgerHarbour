@@ -93,7 +93,8 @@
     "discarding": "Descartando…",
     "working": "Un momento…",
     "actionFailed": "No se pudo hacer. Inténtalo de nuevo.",
-    "readingNow": "Leyendo ahora"
+    "readingNow": "Leyendo ahora",
+    "notRead": "No se pudieron leer"
   },
   "review": {
     "counter": "Te faltan {n} de {total}",
@@ -130,7 +131,11 @@
     "readers_disagree": "Las dos lecturas dieron respuestas distintas",
     "too_many_lines": "El papel tiene más líneas de las que podemos leer",
     "document": "El lector dejó una nota sobre este papel: revisa todos los datos",
-    "lines": "Las líneas del papel no suman el total"
+    "lines": "Las líneas del papel no suman el total",
+    "balance_mismatch": "Aquí el saldo no cuadra",
+    "paper_not_in_document": "Algún dato de las líneas no aparece así en el papel",
+    "paper_readers_disagree": "Dos lecturas del papel no coinciden: comprueba cada dato",
+    "other": "El lector no estaba seguro de este dato: compruébalo"
   },
   "fields": {
     "invoice": {

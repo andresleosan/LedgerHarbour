@@ -53,7 +53,8 @@ function sentence(props: ReaderStatusProps, capture: CaptureText): { text: strin
     case "failed": {
       const failure = props.failure;
       if (failure && failure in reader.failures) return { text: reader.failures[failure as Failure] };
-      return { text: failure && failure.length > 0 ? failure : reader.failed };
+      // An unknown code (snake_case, a newer reader) is never shown as it is: the general sentence stands in for it.
+      return { text: failure && failure.length > 0 && !/^[a-z0-9_]+$/.test(failure) ? failure : reader.failed };
     }
   }
 }

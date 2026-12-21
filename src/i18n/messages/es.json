@@ -1275,7 +1275,8 @@
     "warnings": {
       "not_in_document": "No aparece así en la página: compruébalo",
       "balance_mismatch": "Aquí el saldo no cuadra: compruébalo",
-      "readers_disagree": "Dos lecturas no coinciden: compruébalo"
+      "readers_disagree": "Dos lecturas no coinciden: compruébalo",
+      "other": "El lector no estaba seguro aquí: compruébalo"
     },
     "failures": {
       "reader_offline": "El lector no volvió en 24 horas. Sube el extracto otra vez o importa el CSV.",
