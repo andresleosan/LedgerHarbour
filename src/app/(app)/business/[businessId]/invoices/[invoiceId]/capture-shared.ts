@@ -5,6 +5,7 @@
 import { guideEntry, guideFor, INVOICE_FIELDS, invoiceFieldOrder, type FieldGuideEntry, type PaperKind } from "@/modules/documents/field-guide";
 
 import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
+import type { ReadyTally } from "@/ui/primitives/reader-ready";
 
 import { ISO_DAY, MIN_APPROVAL_CONFIDENCE, penceOf, REQUIRED_FIELDS, type FieldKey, type MoneyAccount, type Payment } from "./review-shared";
 
@@ -95,6 +96,22 @@ export function cardsFor(paper: InvoicePaper, values: Record<string, string>, co
     .map(card)
     .filter((candidate) => isPending(candidate.status));
   return [...shown, ...waiting];
+}
+
+/**
+ * What a paper just read still asks of the owner, for "Ready for review: …": `missing` required details left empty
+ * (warned or not: they block approval until filled in), `toCheck` the other cards waiting for a look, and `notes` the
+ * reader's warnings about the paper as a whole. "Everything was read" only when all three are 0.
+ */
+export function readingTally(paper: InvoicePaper, values: Record<string, string>, confidence: Record<string, number> | undefined, warnings: readonly ReaderWarning[]): ReadyTally {
+  let missing = 0;
+  let toCheck = 0;
+  for (const card of cardsFor(paper, values, confidence, warnings)) {
+    if (!isPending(card.status)) continue;
+    if (isRequired(card.field) && (values[card.field] ?? "").trim() === "") missing += 1;
+    else toCheck += 1;
+  }
+  return { missing, toCheck, notes: paperWarnings(warnings).length };
 }
 
 /**

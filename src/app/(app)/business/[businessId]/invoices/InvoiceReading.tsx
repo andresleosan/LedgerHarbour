@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
-import { Button, ButtonLink, Notice, ReaderStatus } from "@/ui/primitives";
+import { Button, ButtonLink, Notice, ReaderStatus, type ReadyTally } from "@/ui/primitives";
 import { useCaptureText } from "@/ui/primitives/use-capture-text";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
-import { cardsFor, isPending, type InvoicePaper } from "./[invoiceId]/capture-shared";
+import { readingTally, type InvoicePaper } from "./[invoiceId]/capture-shared";
 import type { ReviewPayload } from "./[invoiceId]/review-shared";
 
 /** GET /api/documents/{id}/reading (invoice-reading.ts). */
@@ -27,14 +27,17 @@ export interface InvoiceReadingView {
 const POLL_MS = 2500;
 const waiting = (view: InvoiceReadingView | null) => view === null || view.state === "queued" || view.state === "reading" || view.state === "basic";
 
-/** How many details of a paper just read still need the owner's look ("Ready for review: check 4 details"). */
-export async function detailsToCheck(invoiceId: string, paper: InvoicePaper): Promise<number | undefined> {
+/**
+ * What a paper just read still asks of the owner ("Ready for review: 1 detail missing, and check 3"), or undefined when
+ * it cannot be counted (the screen then says only "Ready for review", never "everything was read").
+ */
+export async function detailsToCheck(invoiceId: string, paper: InvoicePaper): Promise<ReadyTally | undefined> {
   try {
     const response = await fetch(`/api/invoices/${invoiceId}/review`);
     if (!response.ok) return undefined;
     const review = await response.json() as ReviewPayload;
     const values = Object.fromEntries(Object.entries(review.invoice).map(([key, value]) => [key, typeof value === "string" ? value : ""]));
-    return cardsFor(paper, values, review.invoice.confidenceData, review.warnings ?? []).filter((card) => isPending(card.status)).length;
+    return readingTally(paper, values, review.invoice.confidenceData, review.warnings ?? []);
   } catch {
     return undefined;
   }
@@ -62,7 +65,7 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
   const { hrefFor } = useUrlLocale();
   const router = useRouter();
   const [view, setView] = useState<InvoiceReadingView | null>(null);
-  const [toCheck, setToCheck] = useState<number | undefined>(undefined);
+  const [tally, setTally] = useState<ReadyTally | undefined>(undefined);
   const [busy, setBusy] = useState<"discard" | "retry" | "basic" | "hand" | null>(null);
   const [actionError, setActionError] = useState(false);
   /** Moves on every answer, failed ones included, so the asking goes on through a moment offline. */
@@ -76,12 +79,14 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
       if (!response.ok) { if (alive.current) setTick((value) => value + 1); return; }
       const next = await response.json() as InvoiceReadingView;
       if (!alive.current) return;
-      setView(next);
+      // A paper just read is counted before it is shown ready, so "everything was read" never flashes over a gap.
       if (next.state === "ready" && next.invoiceId) {
         try { window.localStorage.setItem(`lh-paper:${next.invoiceId}`, paper); } catch { /* private mode */ }
         const count = await detailsToCheck(next.invoiceId, paper);
-        if (alive.current) setToCheck(count);
+        if (!alive.current) return;
+        setTally(count);
       }
+      setView(next);
     } catch {
       // Offline for a moment: the next turn asks again.
       if (alive.current) setTick((value) => value + 1);
@@ -165,7 +170,7 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
     return (
       <ReaderStatus
         state="ready"
-        toCheck={toCheck}
+        tally={tally}
         actions={<ButtonLink variant="primary" href={paper === "receipt" ? `${base}&paper=receipt` : base}>{capture.reader.review}{hint}</ButtonLink>}
       />
     );

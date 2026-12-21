@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -11,6 +11,8 @@ import { describe, expect, it } from "vitest";
  * that spells a value out.
  */
 const ROOT = join(__dirname, "..", "..");
+/** A path from the repository root with "/" on every system, as ALLOWED and the rules folder are written. */
+const rel = (path: string) => relative(ROOT, path).split(sep).join("/");
 const RULE_VALUES = [6062, 27632, 6312, 28766, 13.59, 13.97, 22000, 300000, 1250000, 0.065, 0.125];
 const near = (left: number, right: number) => Math.abs(left - right) < 1e-9;
 /** A value as pounds, as pence, and (for pence stored as the rule) as pounds again. */
@@ -37,8 +39,8 @@ export function scan(path: string): string[] {
   const text = readFileSync(path, "utf8");
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, path.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const found: string[] = [];
-  const allowed = (literal: string) => ALLOWED.some((entry) => entry.file === relative(ROOT, path) && entry.literal === literal);
-  const at = (node: ts.Node) => `${relative(ROOT, path)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+  const allowed = (literal: string) => ALLOWED.some((entry) => entry.file === rel(path) && entry.literal === literal);
+  const at = (node: ts.Node) => `${rel(path)}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
   const visit = (node: ts.Node) => {
     if (ts.isNumericLiteral(node) && matches(Number(node.text.replace(/_/g, ""))) && !allowed(node.getText())) found.push(`${at(node)} number ${node.getText()}`);
     if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.SlashToken && ts.isNumericLiteral(node.left) && ts.isNumericLiteral(node.right) && Number(node.left.text) === 5 && Number(node.right.text) === 105) found.push(`${at(node)} fraction 5/105`);
@@ -54,11 +56,11 @@ export function scan(path: string): string[] {
 }
 
 describe("rule values are data (NFR-5)", () => {
-  const modules = walk(join(ROOT, "src/modules")).filter((path) => /\.(ts|tsx)$/.test(path) && !/\.(test|spec)\.tsx?$/.test(path) && !relative(ROOT, path).startsWith("src/modules/rules/"));
+  const modules = walk(join(ROOT, "src/modules")).filter((path) => /\.(ts|tsx)$/.test(path) && !/\.(test|spec)\.tsx?$/.test(path) && !rel(path).startsWith("src/modules/rules/"));
 
   it("scans the module files", () => {
     expect(modules.length).toBeGreaterThan(250);
-    expect(modules.some((path) => relative(ROOT, path).startsWith("src/modules/rules/"))).toBe(false);
+    expect(modules.some((path) => rel(path).startsWith("src/modules/rules/"))).toBe(false);
   });
 
   it("has no rule value written as a literal in a module outside src/modules/rules", () => {

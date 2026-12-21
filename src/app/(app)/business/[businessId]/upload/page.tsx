@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 
 import { messages } from "@/i18n/config";
 import { useUrlLocale } from "@/ui/useUrlLocale";
-import { Button, ButtonLink, ChoiceCards, Field, Notice, PageHeader, ReaderStatus, TextInput } from "@/ui/primitives";
+import { Button, ButtonLink, ChoiceCards, Field, Notice, PageHeader, ReaderStatus, TextInput, type ReadyTally } from "@/ui/primitives";
 
 import type { InvoicePaper } from "../invoices/[invoiceId]/capture-shared";
 import { detailsToCheck, InvoiceReading } from "../invoices/InvoiceReading";
@@ -23,7 +23,7 @@ type UploadItem = {
   /** LH-082: how the paper is shown for review (a receipt is the same invoice record). */
   paper: InvoicePaper;
   /** Details left for the owner to check once it is read. */
-  toCheck?: number;
+  tally?: ReadyTally;
 };
 const OTHER_TYPES = ["loan", "asset_purchase", "licence", "payroll", "prior_accounts", "other"] as const;
 /** What the owner says the paper is: the first three are read, a statement goes to the bank page, the rest are filed. */
@@ -199,7 +199,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
       if (invoiceId) {
         try { window.localStorage.setItem(`lh-paper:${invoiceId}`, item.paper); } catch { /* private mode */ }
       }
-      update(key, { state: "done", invoiceId, toCheck: invoiceId ? await detailsToCheck(invoiceId, item.paper) : undefined });
+      update(key, { state: "done", invoiceId, tally: invoiceId ? await detailsToCheck(invoiceId, item.paper) : undefined });
     } catch {
       fail(key, "UPLOAD_FAILED");
     }
@@ -352,7 +352,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
                         : item.state === "done" && !item.other ? (
                           <ReaderStatus
                             state="ready"
-                            toCheck={item.toCheck}
+                            tally={item.tally}
                             actions={<ButtonLink variant="primary" href={reviewHref(item)}>{item.invoiceId ? copy.reviewOne : copy.reviewLink}</ButtonLink>}
                           />
                         )

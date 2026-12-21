@@ -42,6 +42,8 @@ export { WhereToFind } from "./WhereToFind";
 export type { WhereToFindProps } from "./WhereToFind";
 export { ReaderStatus, quarterOf } from "./ReaderStatus";
 export type { ReaderState, ReaderStatusProps } from "./ReaderStatus";
+export { readySentence } from "./reader-ready";
+export type { ReadyTally } from "./reader-ready";
 export { GuidedStep } from "./GuidedStep";
 export type { GuidedStepIds, GuidedStepProps } from "./GuidedStep";
 export { DocumentViewer } from "./DocumentViewer";

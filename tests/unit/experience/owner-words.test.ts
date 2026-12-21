@@ -1,9 +1,12 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative as relativeTo, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
 import { messages } from "../../../src/i18n/config";
+
+/** A path from the repository root with "/" on every system, as the lists below are written. */
+const relative = (from: string, to: string) => relativeTo(from, to).split(sep).join("/");
 
 /**
  * Principle 4: no "debit", "credit", "journal" or "nominal" on a screen an owner uses. This walks every page of the

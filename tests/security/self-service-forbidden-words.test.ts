@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
@@ -9,6 +9,8 @@ import { describe, expect, it } from "vitest";
  * namespaces (keys and values, both languages) and every file under src/app (route paths, route bodies, pages, forms).
  */
 const ROOT = join(__dirname, "..", "..");
+/** Paths with "/" on every system, so the patterns below read the same on Windows. */
+const posix = (path: string) => path.split(sep).join("/");
 const FORBIDDEN = /password|credential|onegov|government.?login/i;
 
 function walk(directory: string): string[] {
@@ -17,9 +19,9 @@ function walk(directory: string): string[] {
     return statSync(path).isDirectory() ? walk(path) : [path];
   });
 }
-const files = (directory: string, filter: (path: string) => boolean) => walk(join(ROOT, directory)).filter(filter);
+const files = (directory: string, filter: (path: string) => boolean) => walk(join(ROOT, directory)).filter((path) => filter(posix(path)));
 const hits = (paths: string[]) => paths.flatMap((path) => {
-  const rel = relative(ROOT, path);
+  const rel = posix(relative(ROOT, path));
   const found: string[] = [];
   if (FORBIDDEN.test(rel)) found.push(`${rel} (file name)`);
   readFileSync(path, "utf8").split("\n").forEach((line, index) => { if (FORBIDDEN.test(line)) found.push(`${rel}:${index + 1}: ${line.trim().slice(0, 120)}`); });

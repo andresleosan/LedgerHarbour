@@ -86,7 +86,7 @@ test("LH-082: a photo waits in the reader's queue, is read, and arrives with the
 
   // It delivers: ready, with what is left to check, and the review link.
   expect((await pc.result(job!.id, reading)).status()).toBe(200);
-  await expect(beingRead).toContainText(/Listo para revisar/, firstCompile);
+  await expect(beingRead).toContainText(/Listo para revisar: comprueba \d+ datos/, firstCompile);
   await beingRead.getByRole("link", { name: /^Revisar/ }).click();
 
   // On the phone the guided review says the reader's warning in words.
@@ -105,6 +105,31 @@ test("LH-082: a photo waits in the reader's queue, is read, and arrives with the
   // The box beside the fields is never empty: the photo itself, or a link to open it.
   const original = page.getByRole("region", { name: "Documento original" });
   await expect(original.getByRole("img").or(original.getByRole("link", { name: "Abrir el documento original" })).first()).toBeVisible();
+  await expectNoHorizontalOverflow(page);
+});
+
+test("LH-082: a paper whose total was not read says what is missing, never that everything was read", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s300, ceiling.s180));
+  const suffix = Date.now().toString();
+  const pc = reader(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `invoice-missing-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Total sin leer ${suffix}`);
+
+  expect(await pc.claim(["line_proposal"])).toBeNull();
+  await page.goto(`/business/${businessId}/upload?locale=es`);
+  await expect(page.getByRole("radio", { name: /^Factura/ })).toBeChecked(firstCompile);
+  await uploadPhoto(page, "total-a-mano.jpg", `missing ${suffix}`);
+  const item = page.getByRole("listitem").filter({ hasText: "total-a-mano.jpg" });
+  await expect(item).toContainText("En cola. Es el siguiente", firstCompile);
+
+  // The reader could not read the handwritten total: it leaves it empty and says so.
+  const job = await pc.claim(["invoice_read"]);
+  expect(job).toMatchObject({ kind: "invoice_read" });
+  const missingTotal = { ...reading, fields: { ...reading.fields, total: null }, warnings: [{ field: "total", code: "not_in_document" }] };
+  expect((await pc.result(job!.id, missingTotal)).status()).toBe(200);
+  await expect(item).toContainText(/Listo para revisar: falta 1 dato y comprueba \d+/, firstCompile);
+  await expect(item).not.toContainText("se leyó todo");
   await expectNoHorizontalOverflow(page);
 });
 

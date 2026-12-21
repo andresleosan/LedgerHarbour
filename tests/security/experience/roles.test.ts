@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readdirSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -202,7 +202,7 @@ describe("the viewer (CTL-1)", () => {
     const results: Array<{ route: string; method: string; status: number }> = [];
     for (const file of files) {
       const module = (await import(pathToFileURL(file).href)) as Record<string, unknown>;
-      const route = file.slice(root.length).replace(/\/route\.ts$/, "");
+      const route = file.slice(root.length).split(sep).join("/").replace(/\/route\.ts$/, "");
       const names = [...route.matchAll(/\[(\w+)\]/g)].map((match) => match[1]);
       const ids = Object.fromEntries(names.map((name) => [name, "unknown-id"]));
       for (const method of ["POST", "PUT", "PATCH", "DELETE"] as const) {

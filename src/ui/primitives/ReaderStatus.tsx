@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 
 import styles from "./capture.module.css";
+import { readySentence, type ReadyTally } from "./reader-ready";
 import { fillText, useCaptureText, type CaptureText } from "./use-capture-text";
 
 export type ReaderState = "off" | "queued" | "reading" | "ready" | "failed";
@@ -18,8 +19,10 @@ export interface ReaderStatusProps {
   failure?: Failure | string;
   /** "tesseract": the reader is off, so the app reads with the basic reader instead (invoices). */
   fallback?: "tesseract" | "wait";
-  /** Details left to check when the reading is ready. */
+  /** Details left to check when the reading is ready (a shorthand for `{ missing: 0, toCheck, notes: 0 }`). */
   toCheck?: number;
+  /** What a ready paper still asks of the owner: missing details, details to check, notes. Wins over `toCheck`. */
+  tally?: ReadyTally;
   actions?: ReactNode;
   /** The live role: a status by default; "none" when a list already announces it another way. */
   live?: "status" | "none";
@@ -49,7 +52,7 @@ function sentence(props: ReaderStatusProps, capture: CaptureText): { text: strin
     case "reading":
       return { text: props.page && props.pages ? fillText(reader.readingPages, { page: props.page, pages: props.pages }) : props.fallback === "tesseract" ? reader.offBasic : reader.reading, note: reader.canLeave };
     case "ready":
-      return { text: props.toCheck && props.toCheck > 0 ? fillText(reader.ready, { n: props.toCheck }) : reader.readyNone };
+      return { text: readySentence(props.tally ?? (props.toCheck === undefined ? undefined : { missing: 0, toCheck: props.toCheck, notes: 0 }), reader) };
     case "failed": {
       const failure = props.failure;
       if (failure && failure in reader.failures) return { text: reader.failures[failure as Failure] };

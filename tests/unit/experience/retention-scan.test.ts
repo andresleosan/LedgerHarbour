@@ -1,7 +1,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative as relativeTo, sep } from "node:path";
 
 import { describe, expect, it } from "vitest";
+
+/** A path from the repository root with "/" on every system, as the lists below are written. */
+const relative = (from: string, to: string) => relativeTo(from, to).split(sep).join("/");
 
 /**
  * CTL-4: no code path deletes a record or document younger than ten years. The app has no purge job. This test walks `src`
@@ -37,6 +40,8 @@ const SITES: Record<string, Entry> = {
   "src/app/api/businesses/[businessId]/statement-imports/tray/[movementId]/route.ts": { reason: "soft delete of a statement line: it keeps a deletedAt stamp" },
   "src/app/api/businesses/[businessId]/statement-readings/[readingId]/route.ts": { reason: "discards a statement reading: the row stays, marked discarded, and its PDF stays among the stored documents" },
   "src/app/api/platform/administrators/[membershipId]/route.ts": { reason: "removes a platform administrator's access, not a business record" },
+  "src/app/api/documents/[documentId]/reading/route.ts": { reason: "LH-082: stops a reading that waits for the local reader; the reading is marked failed (cancelled) and the document stays among the stored documents" },
+  "src/modules/worker/input.ts": { reason: "LH-082: the temporary folder of one photo conversion for the local reader; the stored document is never touched" },
 };
 
 const PATTERN = /(db\(\)|\bdb|\btx|\bdatabase|\btransaction)\.delete\(|DELETE FROM|\brm\(|unlink\(|storage\.delete|DeleteObject|\.delete\?\.\(|deleteMembership\(|export (async )?function DELETE/;

@@ -3,7 +3,8 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8");
+/** The text with "\n" line ends, also in a Windows checkout that turned them into "\r\n". */
+const read = (path: string) => readFileSync(join(process.cwd(), path), "utf8").replace(/\r\n/g, "\n");
 
 describe("terms of use and support boundary (SEC-6, SEC-7)", () => {
   const terms = read("docs/terms/terms-of-use.md");
