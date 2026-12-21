@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -108,13 +108,17 @@ it("statement E has the current-account layout: days, multi-row details, overdra
   expect(tables.every((p) => /BALANCE BROUGHT FORWARD/.test(p.text!) && /BALANCE CARRIED FORWARD/.test(p.text!))).toBe(true);
   // What a real statement of this kind showed: a heading with its letters spaced
   // apart, a lone mark under it on page 1, a day running on to pages 2 and 4
-  // (undated BROUGHT FORWARD), and a last page of terms without a table or amounts.
+  // (undated BROUGHT FORWARD), the period as "DD Month to DD Month YYYY", and a
+  // last page of terms without a table whose prose holds "8.00am to 8.00" and "1.25%".
   expect(pages[0].text).toContain("Pay m e nt t y pe and de t ails");
   const below = pages[0].rows!.findIndex((r) => r.cells.some((c) => c.text === "Paid out")) + 1;
   expect(pages[0].rows![below].cells.map((c) => c.text)).toEqual(["v"]);
   for (const p of [1, 3]) expect(pages[p].text).toMatch(/^BALANCE BROUGHT FORWARD/m);
   expect(pages).toHaveLength(entry.expected.pages.length + 1);
-  expect(pages.at(-1)!.text).not.toMatch(/FORWARD|\d\.\d\d/);
+  expect(pages[0].text).toMatch(/^\d{2} [A-Z][a-z]+ to \d{2} [A-Z][a-z]+ \d{4}$/m);
+  expect(pages.at(-1)!.text).not.toMatch(/FORWARD|Paid out/);
+  expect(pages.at(-1)!.text).toContain("8.00am to 8.00 pm");
+  expect(pages.at(-1)!.text).toContain("1.25%");
 });
 
 it("invoice totals add up", () => {
@@ -147,6 +151,14 @@ it("writes each truth next to its document and reads the corpus back", async () 
   expect(loaded.entries).toEqual(corpus.entries);
   for (const entry of corpus.entries)
     expect(JSON.parse(await readFile(join(corpus.outDir, entry.id + ".truth.json"), "utf8")).id).toBe(entry.id);
+  // A corpus written by an older generator is not taken as today's: the bench regenerates it.
+  const old = await mkdtemp(join(tmpdir(), "lh-old-corpus-"));
+  try {
+    await writeFile(join(old, "corpus.json"), JSON.stringify({ seed: corpus.seed, entries: [] }));
+    await expect(loadFixtures(old)).rejects.toThrow("fixtures_outdated");
+  } finally {
+    await rm(old, { recursive: true, force: true });
+  }
 });
 
 it("uses only invented names", () => {

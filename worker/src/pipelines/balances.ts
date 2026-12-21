@@ -166,18 +166,27 @@ function flipSign(value: string) {
  * Checks one page read by the model. Rows of a recognised text layout replace
  * the model's rows. Values that are not amounts, or that are missing from the
  * page text, give `not_in_document`; a running balance that stops tying gives
- * `balance_mismatch`. Nothing here rejects the document.
+ * `balance_mismatch`. Nothing here rejects the document. `carried` names the
+ * first lines whose date was printed on an earlier page (a day that runs on
+ * from it) and that page's text: their date is looked for there.
  */
 export function checkStatementPage(
   part: StatementPart,
   text: string | null,
-  options: { lineBalances?: boolean; mark?: DecimalMark } = {},
+  options: {
+    lineBalances?: boolean;
+    mark?: DecimalMark;
+    carried?: { lines: number; text: string | null } | null;
+  } = {},
 ): PageCheck {
   const page = part.pages[0];
   const fromText = text !== null && takeKnownLayout(part, text.split("\n"));
   // Rows taken from a recognised layout are always written in pounds and pence.
   const mark = fromText ? "." : (options.mark ?? ".");
   const evidence = text !== null && !fromText ? pageEvidence(text, mark) : null;
+  const carried = options.carried;
+  const carriedEvidence =
+    evidence && carried?.text != null ? pageEvidence(carried.text, mark) : null;
   const issues: PageIssue[] = [];
   const flag = (line: number | null, code: PageIssue["code"]) => {
     if (!issues.some((i) => i.line === line && i.code === code))
@@ -199,7 +208,10 @@ export function checkStatementPage(
     if (
       !money(line.amount, true) ||
       !money(line.balance) ||
-      (evidence && line.date.trim() && !dateInEvidence(evidence, line.date))
+      (evidence &&
+        line.date.trim() &&
+        !dateInEvidence(evidence, line.date) &&
+        !(carriedEvidence && i < carried!.lines && dateInEvidence(carriedEvidence, line.date)))
     )
       flag(i, "not_in_document");
   });

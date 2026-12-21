@@ -115,6 +115,28 @@ function parseMonthDay(value: string): string | null {
   return null;
 }
 
+/**
+ * A date as YYYY-MM-DD, as the app expects it. A date printed without a year
+ * ("3 August", "03/08") takes the year of `near` (a full date, YYYY-MM-DD, the
+ * end of the statement period), or the year before when it would otherwise
+ * fall after `near`. Null when it cannot be told.
+ */
+export function isoDate(value: string, near: string | null = null): string | null {
+  const full = parseDate(value);
+  if (full) return full;
+  const md = parseMonthDay(value);
+  if (!md || !near || !/^\d{4}-\d{2}-\d{2}$/.test(near)) return null;
+  const year = +near.slice(0, 4);
+  // 29 February takes the nearest leap year at or before `near`'s year.
+  for (let y = year; y >= year - 8; y--) {
+    const candidate = String(y).padStart(4, "0") + "-" + md;
+    if (candidate > near) continue;
+    const date = new Date(candidate + "T00:00:00Z");
+    if (!Number.isNaN(date.getTime()) && date.toISOString().startsWith(candidate)) return candidate;
+  }
+  return null;
+}
+
 export type DecimalMark = "." | ",";
 const GROUPED: Record<DecimalMark, RegExp> = {
   ".": /^(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?: \d{3})+|\d{1,3}(?:'\d{3})+|\d+)(?:\.\d+)?$/,

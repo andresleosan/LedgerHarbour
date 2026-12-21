@@ -306,6 +306,13 @@ interface StatementScore {
   pagesTied: number;
   pagesUntiedWarned: number;
   pagesUntiedSilent: number;
+  /**
+   * Warnings on what was read right: a line whose every value is exact, or a
+   * page (line null) that ties with exact balances and no missing or invented
+   * line, or a page with no movements at all (terms). They cost the owner a
+   * look for nothing, and every correct value still scores "correct".
+   */
+  falseWarnings: number;
 }
 function ties(page: StatementReadingOutput["pages"][number], carried: bigint | null) {
   const open = empty(page.openingBalance) ? carried : money(page.openingBalance);
@@ -331,8 +338,13 @@ export function scoreStatement(
     ["openingBalance", "money"],
     ["closingBalance", "money"],
   ];
-  for (const [key, kind] of header)
-    tally(fields, "header." + key, judge(kind, truth[key], got[key], docWarned(key)));
+  // A page-level warning also covers the header: it is for nothing only when the header is right too.
+  let headerOk = true;
+  for (const [key, kind] of header) {
+    const outcome = judge(kind, truth[key], got[key], docWarned(key));
+    if (outcome !== "correct") headerOk = false;
+    tally(fields, "header." + key, outcome);
+  }
   const score: StatementScore = {
     fields,
     missingLines: 0,
@@ -341,7 +353,10 @@ export function scoreStatement(
     pagesTied: 0,
     pagesUntiedWarned: 0,
     pagesUntiedSilent: 0,
+    falseWarnings: 0,
   };
+  const lineRight = new Set<string>();
+  const pageRight = new Set<number>();
   const pageWarned = (p: number, line: number | null, path: string) =>
     warnings.some(
       (w) =>
@@ -353,8 +368,12 @@ export function scoreStatement(
     const p = expected.page;
     const read = got.pages.find((page) => page.page === p);
     const lines = read?.lines ?? [];
-    for (const key of ["openingBalance", "closingBalance"] as const)
-      tally(fields, "page." + key, judge("money", expected[key], read?.[key], pageWarned(p, null, `pages.${p}.${key}`)));
+    let pageOk = true;
+    for (const key of ["openingBalance", "closingBalance"] as const) {
+      const outcome = judge("money", expected[key], read?.[key], pageWarned(p, null, `pages.${p}.${key}`));
+      if (outcome !== "correct") pageOk = false;
+      tally(fields, "page." + key, outcome);
+    }
     // Pair by date and amount first, then the rest in order.
     const pairs: [number, number][] = [];
     const freeGot = new Set(lines.map((_, i) => i));
@@ -373,24 +392,31 @@ export function scoreStatement(
     freeTruth.forEach((i, n) => {
       if (n < rest.length) pairs.push([i, rest[n]]);
       else {
+        pageOk = false;
         score.missingLines++;
         for (const key of ["date", "description", "amount", "balance"] as const)
           if (!empty(expected.lines[i][key])) tally(fields, "line." + key, "omitted");
       }
     });
     for (const j of rest.slice(freeTruth.length)) {
+      pageOk = false;
       score.inventedLines++;
       tally(fields, "line.invented", pageWarned(p, j, `pages.${p}.lines.${j}`) ? "warned" : "silent");
     }
     const kinds = { date: "date", description: "text", amount: "money", balance: "money" } as const;
-    for (const [i, j] of pairs)
-      for (const key of ["date", "description", "amount", "balance"] as const)
-        tally(
-          fields,
-          "line." + key,
-          judge(kinds[key], expected.lines[i][key], lines[j][key], pageWarned(p, j, `pages.${p}.lines.${j}.${key}`)),
-        );
-    if (read && ties(read, carried) === true) score.pagesTied++;
+    for (const [i, j] of pairs) {
+      let right = true;
+      for (const key of ["date", "description", "amount", "balance"] as const) {
+        const outcome = judge(kinds[key], expected.lines[i][key], lines[j][key], pageWarned(p, j, `pages.${p}.lines.${j}.${key}`));
+        if (outcome !== "correct") right = false;
+        tally(fields, "line." + key, outcome);
+      }
+      if (right) lineRight.add(p + ":" + j);
+    }
+    if (read && ties(read, carried) === true) {
+      score.pagesTied++;
+      if (pageOk) pageRight.add(p);
+    }
     else if (pageWarned(p, null, `pages.${p}`)) score.pagesUntiedWarned++;
     else score.pagesUntiedSilent++;
     carried = read ? money(read.closingBalance) : null;
@@ -400,6 +426,15 @@ export function scoreStatement(
       score.inventedLines++;
       tally(fields, "line.invented", pageWarned(extra.page, j, `pages.${extra.page}.lines.${j}`) ? "warned" : "silent");
     });
+  // A page the truth does not list has no movements (a page of terms): a
+  // warning on the page itself, with nothing read from it, is for nothing.
+  const noMovements = (p: number) =>
+    !truth.pages.some((t) => t.page === p) && !got.pages.find((g) => g.page === p)?.lines.length;
+  score.falseWarnings = warnings.filter((w) =>
+    w.line === null || w.line === undefined
+      ? headerOk && (pageRight.has(w.page!) || noMovements(w.page!))
+      : lineRight.has(w.page + ":" + w.line),
+  ).length;
   return score;
 }
 
@@ -503,6 +538,8 @@ export interface DocumentRow {
   pagesTied: number | null;
   expectedWarnings: number;
   expectedWarningsRaised: number;
+  /** Statements: warnings on values read right (see StatementScore.falseWarnings); null for invoices. */
+  falseWarnings: number | null;
   /** Values the deterministic parser changed after the model answered; null when unknown. */
   parserChangedFields: number | null;
   /**
@@ -537,6 +574,8 @@ export interface BenchReport {
     pagesTied: number;
     pagesUntiedWarned: number;
     pagesUntiedSilent: number;
+    /** Warnings on statement values read right, summed over the documents. */
+    falseWarnings: number;
   };
   timing: {
     provenance: Provenance;
@@ -608,12 +647,17 @@ function parserChanges(answers: unknown[], out: StatementReadingOutput): number 
     const before = (answer as StatementReadingOutput).pages?.[0];
     const after = out.pages[i];
     if (!before) return;
+    // The reader writes dates as YYYY-MM-DD and amounts as plain decimals for
+    // the app: that is a change of form, not of value.
+    const kinds = { date: "date", description: "text", amount: "money", balance: "money" } as const;
+    const differ = (kind: ValueKind, x: string | undefined, y: string | undefined) =>
+      x === undefined || y === undefined ? x !== y : kind === "text" ? x !== y : !same(kind, x, y);
     for (const key of ["openingBalance", "closingBalance"] as const)
-      if (before[key] !== after[key]) changed++;
+      if (differ("money", before[key], after[key])) changed++;
     const n = Math.max(before.lines.length, after.lines.length);
     for (let j = 0; j < n; j++)
       for (const key of ["date", "description", "amount", "balance"] as const)
-        if (before.lines[j]?.[key] !== after.lines[j]?.[key]) changed++;
+        if (differ(kinds[key], before.lines[j]?.[key], after.lines[j]?.[key])) changed++;
   });
   return changed;
 }
@@ -638,7 +682,7 @@ export async function runBench(options: BenchOptions, deps: BenchDeps): Promise<
   const byField: Record<string, Tally> = {};
   const byKind = { statement_read: zero(), invoice_read: zero() };
   const totals = zero();
-  const balances = { provenance, pagesExpected: 0, pagesTied: 0, pagesUntiedWarned: 0, pagesUntiedSilent: 0 };
+  const balances = { provenance, pagesExpected: 0, pagesTied: 0, pagesUntiedWarned: 0, pagesUntiedSilent: 0, falseWarnings: 0 };
   let tokens = 0;
   let tokenMs = 0;
   for (const entry of options.fixtures) {
@@ -683,6 +727,7 @@ export async function runBench(options: BenchOptions, deps: BenchDeps): Promise<
       pagesTied: null,
       expectedWarnings: entry.expectedWarnings.length,
       expectedWarningsRaised: 0,
+      falseWarnings: null,
       parserChangedFields: null,
       measures: "none",
     };
@@ -698,6 +743,8 @@ export async function runBench(options: BenchOptions, deps: BenchDeps): Promise<
         row.missingLines = s.missingLines;
         row.inventedLines = s.inventedLines;
         row.pagesTied = s.pagesTied;
+        row.falseWarnings = s.falseWarnings;
+        balances.falseWarnings += s.falseWarnings;
         balances.pagesTied += s.pagesTied;
         balances.pagesUntiedWarned += s.pagesUntiedWarned;
         balances.pagesUntiedSilent += s.pagesUntiedSilent;
@@ -916,8 +963,9 @@ export function formatBenchReport(report: BenchReport): string {
     `Campos comparados: ${t.total} ${tag}`,
     `  exactos ${t.correct} (${pct(rate(t.correct, t.total))}) · avisados ${t.warned} · SILENCIOSOS ${t.silent} (${pct(rate(t.silent, t.total))}) · omitidos ${t.omitted}`,
     `Páginas de extracto que cuadran: ${report.balances.pagesTied} de ${report.balances.pagesExpected} ${tag}`,
+    `Avisos de extracto sobre valores leídos bien: ${report.balances.falseWarnings} ${tag}`,
     "",
-    "Documento                         pág   ms/pág  exact  aviso  silen  omit  mide       fallo",
+    "Documento                         pág   ms/pág  exact  aviso  silen  omit  de más  mide       fallo",
   ];
   for (const d of report.documents)
     out.push(
@@ -929,6 +977,7 @@ export function formatBenchReport(report: BenchReport): string {
         String(d.counts.warned).padStart(6),
         String(d.counts.silent).padStart(6),
         String(d.counts.omitted).padStart(5),
+        (d.falseWarnings === null ? "—" : String(d.falseWarnings)).padStart(7),
         " " + d.measures.padEnd(11),
         d.failure ?? "",
       ].join(" "),

@@ -79,6 +79,25 @@ const statement: Omit<StatementReadingOutput, "warnings"> = {
     },
   ],
 };
+/** What the app gets for it: dates as YYYY-MM-DD, amounts as plain decimals with a dot. */
+const statementForApp: Omit<StatementReadingOutput, "warnings"> = {
+  ...statement,
+  periodStart: "2026-11-01",
+  periodEnd: "2026-11-30",
+  openingBalance: "1000.00",
+  closingBalance: "1380.00",
+  pages: [
+    {
+      page: 1,
+      openingBalance: "1000.00",
+      closingBalance: "1380.00",
+      lines: [
+        { date: "2026-11-02", description: "PRINTSHOP FICT MARKETING FLYERS", amount: "-120.00", balance: "880.00" },
+        { date: "2026-11-05", description: "OWNER FUNDS INTRO TEST", amount: "500.00", balance: "1380.00" },
+      ],
+    },
+  ],
+};
 const proposal = (privacy: "local" | "hybrid"): LineProposalInput => ({
   line: { date: "2026-11-02", description: "CARD 4532 PRINTSHOP FICT MARKETING FLYERS 02/11 £120.00", amountPence: -12000 },
   ownerText: "",
@@ -197,7 +216,7 @@ it("local mode: an invoice PDF, a statement and a proposal come back, and nothin
   const proposalId = app.enqueue({ kind: "line_proposal", input: proposal("hybrid") });
 
   expect(await app.outcome(invoiceId)).toEqual({ ok: true, output: { ...invoice, warnings: [] } });
-  expect(await app.outcome(statementId)).toEqual({ ok: true, output: { ...statement, warnings: [] } });
+  expect(await app.outcome(statementId)).toEqual({ ok: true, output: { ...statementForApp, warnings: [] } });
   expect(await app.outcome(proposalId)).toEqual({
     ok: true,
     output: { optionId: "c-other", reason: "No está claro.", ruleText: "", source: "local", externalPending: false },

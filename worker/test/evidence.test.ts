@@ -5,6 +5,7 @@ import {
   detectDecimalMark,
   dateInEvidence,
   identifierInEvidence,
+  isoDate,
   normaliseIdentifier,
   pageEvidence,
   parseAmount,
@@ -304,5 +305,52 @@ describe("signs from balances", () => {
     expect(twin.lines.map((l) => l.amount)).toEqual(["-15.00", "-15.00"]);
     // Nothing explains the gap: untouched.
     expect(repairSignsFromBalances(page(["-100.00", "-70.00"], ["", ""], "999.00"))).toBe(0);
+  });
+});
+
+describe("dates for the app", () => {
+  it("writes every printed form as YYYY-MM-DD, a yearless one from the period end", () => {
+    expect(isoDate("03 November 2026")).toBe("2026-11-03");
+    expect(isoDate("03 Nov 26")).toBe("2026-11-03");
+    expect(isoDate("01/03/2026")).toBe("2026-03-01");
+    expect(isoDate("2026-03-01")).toBe("2026-03-01");
+    expect(isoDate("03 November")).toBeNull();
+    expect(isoDate("03 November", "2026-12-20")).toBe("2026-11-03");
+    // A period that crosses the new year: the start falls in the year before.
+    expect(isoDate("15 December", "2027-01-14")).toBe("2026-12-15");
+    expect(isoDate("29 Feb", "2026-03-31")).toBe("2024-02-29");
+    expect(isoDate("not a date", "2026-03-31")).toBeNull();
+  });
+});
+
+describe("a day that runs on from an earlier page", () => {
+  it("looks for the date of the first movements on the page that printed it", () => {
+    const part = {
+      bankName: "",
+      accountNumber: "",
+      periodStart: "",
+      periodEnd: "",
+      openingBalance: "64.50",
+      closingBalance: "84.50",
+      pages: [
+        {
+          page: 1,
+          openingBalance: "64.50",
+          closingBalance: "84.50",
+          lines: [
+            { date: "03 Mar 26", description: "KIOSK", amount: "10.00", balance: "74.50" },
+            { date: "05 Mar 26", description: "SHOP", amount: "10.00", balance: "84.50" },
+          ],
+        },
+      ],
+    };
+    const text = "BALANCE BROUGHT FORWARD 64.50\nKIOSK 10.00 74.50\n05 Mar 26 SHOP 10.00 84.50\nBALANCE CARRIED FORWARD 84.50";
+    expect(checkStatementPage(structuredClone(part), text).issues).toEqual([{ line: 0, code: "not_in_document" }]);
+    const earlier = "03 Mar 26 CAFE 4.50 60.00";
+    expect(checkStatementPage(structuredClone(part), text, { carried: { lines: 1, text: earlier } }).issues).toEqual([]);
+    // Only the lines that took it: a later line is looked for on its own page.
+    const wrong = structuredClone(part);
+    wrong.pages[0].lines[1].date = "03 Mar 26";
+    expect(checkStatementPage(wrong, text, { carried: { lines: 1, text: earlier } }).issues).toEqual([{ line: 1, code: "not_in_document" }]);
   });
 });

@@ -17,10 +17,14 @@
 // with the model, and keeps the other pages as read here. A lone mark (one
 // character, or punctuation only) with no amount on its row is not a movement
 // and is dropped. A page that opens in the middle of a day takes the date of
-// the last day on the previous page, when that page was read here. A page
-// without a table and without anything shaped like an amount (terms and
-// conditions, say) is left out when the balances on either side of it tie.
-// Nothing else here decides whether the figures tie; that is checked
+// the last day on the previous page, when that page was read here; where that
+// date was printed is kept, so its evidence is looked for on that page. A
+// page without a table heading in a document whose tables were read here
+// (terms and conditions, say, even when its prose holds numbers such as
+// "8.00am" or "1.25%") is left out when the balances on either side of it tie;
+// when they do not, or cannot be told, it is held: never read as a statement
+// page, returned without movements and with a warning for the owner to look
+// at. Nothing else here decides whether the figures tie; that is checked
 // afterwards from what was read.
 
 import type { TextCell, TextRow } from "../types.ts";
@@ -49,11 +53,24 @@ export interface StatementLayout {
   /** One entry per page given; null where the page was not understood. */
   pages: (LayoutPage | null)[];
   /**
-   * One entry per page given; true for a page with no movement table and no
-   * amounts whose neighbours' balances tie without it: it has no movements
-   * and is left out of the reading.
+   * One entry per page given; true for a page with text but no table heading
+   * whose neighbours' balances tie without it: it has no movements and is
+   * left out of the reading.
    */
   skip: boolean[];
+  /**
+   * One entry per page given; for a page with text but no table heading that
+   * is not skipped: "break" when the balances on either side of it are known
+   * and differ, "unknown" when they cannot be told. Such a page is not read
+   * as a statement page (it is not a table); null for every other page.
+   */
+  held: ("break" | "unknown" | null)[];
+  /**
+   * One entry per page given; for a page read here whose first movements
+   * took the date of a day printed on an earlier page: which page (index in
+   * the pages given) printed it, and how many movements at the top took it.
+   */
+  carried: ({ from: number; lines: number } | null)[];
   periodStart: string;
   periodEnd: string;
   accountNumber: string;
@@ -184,7 +201,16 @@ export function readLayoutPage(rows: TextRow[], carriedDate = ""): LayoutPage | 
   return readPage(rows, carriedDate)?.page ?? null;
 }
 
-function readPage(rows: TextRow[], carriedDate: string): { page: LayoutPage; lastDate: string } | null {
+interface PageRead {
+  page: LayoutPage;
+  lastDate: string;
+  /** Movements at the top that took `carriedDate`, before the page's first printed date. */
+  inherited: number;
+  /** Whether the page prints a date of its own. */
+  printed: boolean;
+}
+
+function readPage(rows: TextRow[], carriedDate: string): PageRead | null {
   const header = findHeader(rows);
   if (!header) return null;
   const { at } = header;
@@ -193,7 +219,10 @@ function readPage(rows: TextRow[], carriedDate: string): { page: LayoutPage; las
   const detailsStart = at.details?.x ?? at.date!.right + 2;
   const page: LayoutPage = { openingBalance: "", closingBalance: "", lines: [] };
   let date = carriedDate;
+  let printed = false;
+  let inherited = 0;
   let pending: string[] = [];
+  const done = (): PageRead => ({ page: withOpening(page, rows.slice(0, header.row)), lastDate: date, inherited, printed });
   const columnOf = (cell: TextCell) => {
     // An amount belongs to the money column it overlaps most, or else the nearest.
     let best: (typeof money)[number] = money[0];
@@ -254,6 +283,7 @@ function readPage(rows: TextRow[], carriedDate: string): { page: LayoutPage; las
       if (pending.length && !strayMark(pending)) return null;
       pending = [];
       date = rowDate;
+      printed = true;
     }
     const flows = amounts.filter((a) => a.column !== "balance");
     const balances = amounts.filter((a) => a.column === "balance");
@@ -264,7 +294,7 @@ function readPage(rows: TextRow[], carriedDate: string): { page: LayoutPage; las
       if (!value || pending.length || amounts.length > 1) return null;
       if (CLOSING.test(words)) {
         page.closingBalance = signed(value);
-        return { page: withOpening(page, rows.slice(0, header.row)), lastDate: date };
+        return done();
       }
       if (page.lines.length || page.openingBalance) return null;
       page.openingBalance = signed(value);
@@ -274,6 +304,7 @@ function readPage(rows: TextRow[], carriedDate: string): { page: LayoutPage; las
     if (flows.length > 1 || balances.length > 1) return null;
     if (flows.length) {
       if (!date) return null;
+      if (!printed) inherited++;
       const flow = flows[0];
       const digits = flow.money.digits;
       page.lines.push({
@@ -290,9 +321,7 @@ function readPage(rows: TextRow[], carriedDate: string): { page: LayoutPage; las
     }
   }
   // No closing row: rows after the last amount (a footer) are not movements.
-  return page.lines.length || page.openingBalance
-    ? { page: withOpening(page, rows.slice(0, header.row)), lastDate: date }
-    : null;
+  return page.lines.length || page.openingBalance ? done() : null;
 }
 
 /** Some layouts print the opening balance above the column headings. */
@@ -395,39 +424,52 @@ function findAccount(rows: TextRow[]) {
   return "";
 }
 
-// Anything that could be an amount: digits with pence, not a percentage.
-const AMOUNT_LIKE = /(?<![\d.,])\d[\d,]*\.\d{2}(?![\d%])/;
+// A short row naming a date column and a money column, in any layout: the
+// heading of a table this reader may not know ("Date Description Amount Balance").
+const ANY_HEADING =
+  /\bdate\b.*\b(?:balance|amount|paid (?:out|in)|money (?:out|in)|debits?|credits?|withdrawals?|deposits?)\b/;
+const anyHeading = (row: TextRow) => {
+  const words = norm(row.cells.map((c) => c.text).join(" "));
+  return words.split(" ").length <= 10 && ANY_HEADING.test(words);
+};
 
-/** A page with text but no movement table and nothing shaped like an amount. */
+/** A page with text but no movement table heading of any kind. */
 function withoutTable(rows: TextRow[] | null | undefined) {
   return Boolean(
-    rows?.length && !findHeader(rows) && !rows.some((r) => r.cells.some((c) => AMOUNT_LIKE.test(c.text))),
+    rows?.some((r) => r.cells.some((c) => c.text.trim())) && !findHeader(rows!) && !rows!.some(anyHeading),
   );
 }
 
 /**
- * Pages without a table to leave out: each one only when the balance before
- * it (the previous page's carried forward, or the summary's opening balance)
- * equals the balance after it (the next page's brought forward, or the
- * summary's closing balance), both read here.
+ * Pages without a table heading, in a document whose tables were read here.
+ * Each one is left out when the balance before it (the previous page's
+ * carried forward, or the summary's opening balance) equals the balance
+ * after it (the next page's brought forward, or the summary's closing
+ * balance), both read here, whatever numbers its prose holds. Otherwise it
+ * is held: "break" when both balances are known and differ, "unknown" when
+ * one of them is not.
  */
-function pagesToSkip(
+function pagesWithoutTable(
   pages: { rows?: TextRow[] | null }[],
   read: (LayoutPage | null)[],
   summary: LayoutSummary | null,
-): boolean[] {
+): { skip: boolean[]; held: StatementLayout["held"] } {
   const candidate = pages.map((p, i) => !read[i] && withoutTable(p.rows));
   const pence = (text: string | null | undefined) => (text?.trim() ? (readMoney(text)?.pence ?? null) : null);
-  return candidate.map((is, i) => {
-    if (!is) return false;
+  const ties = candidate.map((is, i) => {
+    if (!is) return null;
     let before = i - 1;
     while (before >= 0 && candidate[before]) before--;
     let after = i + 1;
     while (after < pages.length && candidate[after]) after++;
     const from = before >= 0 ? (read[before] ? pence(read[before]!.closingBalance) : null) : pence(summary?.opening);
     const to = after < pages.length ? (read[after] ? pence(read[after]!.openingBalance) : null) : pence(summary?.closing);
-    return from !== null && from === to;
+    return from === null || to === null ? ("unknown" as const) : from === to ? ("ties" as const) : ("break" as const);
   });
+  return {
+    skip: ties.map((t) => t === "ties"),
+    held: ties.map((t) => (t === "break" || t === "unknown" ? t : null)),
+  };
 }
 
 /**
@@ -438,9 +480,15 @@ export function readStatementLayout(
   pages: { page: number; rows?: TextRow[] | null }[],
 ): StatementLayout | null {
   // A day may run on from one page to the next, when the previous page was read.
+  // Where the carried day was printed: the page whose evidence holds its date.
   let carried = "";
-  const read = pages.map((p) => {
+  let printedOn = -1;
+  const carriedFrom: StatementLayout["carried"] = [];
+  const read = pages.map((p, i) => {
     const found = p.rows ? readPage(p.rows, carried) : null;
+    carriedFrom.push(found?.inherited && printedOn >= 0 ? { from: printedOn, lines: found.inherited } : null);
+    if (found?.printed) printedOn = i;
+    else if (!found) printedOn = -1;
     carried = found?.lastDate ?? "";
     return found?.page ?? null;
   });
@@ -462,7 +510,8 @@ export function readStatementLayout(
   const summary = findSummary(before, pages[first].page);
   return {
     pages: read,
-    skip: pagesToSkip(pages, read, summary),
+    ...pagesWithoutTable(pages, read, summary),
+    carried: carriedFrom,
     periodStart: period?.start ?? "",
     periodEnd: period?.end ?? "",
     accountNumber: findAccount(page1) || findAccount(firstRows),

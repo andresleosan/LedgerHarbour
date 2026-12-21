@@ -24,7 +24,10 @@ import {
   type StatementPart,
 } from "./balances.ts";
 import {
+  amountInEvidence,
+  canonicalAmount,
   inEvidence,
+  isoDate,
   normaliseIdentifier,
   pageEvidence,
   parseAmount,
@@ -777,11 +780,35 @@ async function readStatement(
   const layout = readStatementLayout(pages);
   const header = layout ? await readStatementHeader(llm, layout, options) : null;
   const budgetMs = options.pageBudgetMs ?? PAGE_BUDGET_MS;
+  const heldPages = new Set<number>();
   for (const [index, page] of pages.entries()) {
     await options.onStep?.(page.page, pages.length);
     // A page without a table whose neighbours' balances tie without it (see
     // statement-layouts.ts) has no movements: it adds no lines and no warning.
     if (layout?.skip[index]) continue;
+    // A page without a table in a document whose tables were read from their
+    // layout is not a statement page to copy movements from: asked to, the
+    // model makes them up from prose (measured: 20 invented rows from two
+    // columns of terms). It comes back without movements and with a warning
+    // for the owner to look at.
+    const held = layout?.held[index];
+    if (held) {
+      add(page.page, null, held === "break" ? "balance_mismatch" : "not_in_document");
+      heldPages.add(page.page);
+      const current = { page: page.page, openingBalance: "", closingBalance: "", lines: [] };
+      if (merged) merged.pages.push(current);
+      else
+        merged = {
+          bankName: "",
+          accountNumber: "",
+          periodStart: "",
+          periodEnd: "",
+          openingBalance: "",
+          closingBalance: "",
+          pages: [current],
+        };
+      continue;
+    }
     const block =
       page.text === null
         ? { text: null, image: page }
@@ -814,9 +841,15 @@ async function readStatement(
         closingBalance: fromLayout.closingBalance,
         pages: [{ page: 1, ...structuredClone(fromLayout) }],
       };
-      // The layout reads amounts written in pounds and pence only.
+      // The layout reads amounts written in pounds and pence only. The first
+      // movements of a page that opens in the middle of a day carry a date
+      // printed on an earlier page: their evidence is that page.
       mark ??= ".";
-      checked = checkStatementPage(part, page.text, { mark: "." });
+      const carried = layout!.carried[index];
+      checked = checkStatementPage(part, page.text, {
+        mark: ".",
+        carried: carried && { lines: carried.lines, text: pages[carried.from].text },
+      });
     } else {
       const started = Date.now();
       part = await read(false);
@@ -846,6 +879,14 @@ async function readStatement(
           if (checked.issues.length && !checked.fromText && repairSignsFromBalances(part.pages[0], mark))
             checked = checkStatementPage(part, page.text, { mark });
         }
+      }
+      // Not one of the model's movement amounts is printed on the page: what
+      // it returned is not a reading of this page. Its rows and balances are
+      // dropped and the page keeps one warning for the owner.
+      if (page.text !== null && !checked.fromText && inventedPage(part.pages[0], page.text, mark)) {
+        part.pages[0] = { ...part.pages[0], openingBalance: "", closingBalance: "", lines: [] };
+        part.openingBalance = part.closingBalance = "";
+        checked = { issues: [{ line: null, code: "not_in_document" }], fromText: false };
       }
     }
     for (const issue of checked.issues) add(page.page, issue.line, issue.code);
@@ -936,14 +977,55 @@ async function readStatement(
     if (summary) {
       merged.openingBalance = summary.opening ?? merged.openingBalance;
       merged.closingBalance = summary.closing ?? merged.closingBalance;
-      const wrong = summaryMismatches(summary, merged.pages, mark);
+      // A held page has its own warning; the summary is compared with the rest.
+      const counted = merged.pages.filter((p) => !heldPages.has(p.page));
+      const wrong = summaryMismatches(summary, counted, mark);
       if (wrong.opening || wrong.paidIn || wrong.paidOut)
         add(summary.page, null, "balance_mismatch");
-      if (wrong.closing) add(merged.pages.at(-1)!.page, null, "balance_mismatch");
+      if (wrong.closing) add((counted.at(-1) ?? merged.pages.at(-1)!).page, null, "balance_mismatch");
     }
   }
   return statementReadingSchema.parse({
-    ...merged,
+    ...forTheApp(merged, mark ?? "."),
     warnings: capStatementWarnings(warnings),
   });
+}
+
+/** Whether a page read by the model has movements and none of their amounts is printed on it. */
+function inventedPage(page: StatementPart["pages"][number], text: string, mark: DecimalMark) {
+  if (!page.lines.length) return false;
+  const evidence = pageEvidence(text, mark);
+  return page.lines.every((l) => !l.amount.trim() || !amountInEvidence(evidence, l.amount));
+}
+
+/**
+ * Values as the app takes them, once every check against the page is done:
+ * dates as YYYY-MM-DD (the period's and each movement's) and amounts as plain
+ * decimals with a dot ("-1234.50"), without thousands separators, currency or
+ * markers; the app reads "2,542.67" as no amount at all. A date printed without
+ * a year takes the period end's (or the year before, for a date after it). A
+ * value that cannot be told is left as printed, for the app to flag.
+ */
+export function forTheApp(reading: StatementPart, mark: DecimalMark = "."): StatementPart {
+  const end = isoDate(reading.periodEnd);
+  const start = isoDate(reading.periodStart, end);
+  const amount = (value: string) => (value.trim() ? (canonicalAmount(value, mark) ?? value) : value);
+  return {
+    ...reading,
+    periodStart: start ?? reading.periodStart,
+    periodEnd: end ?? reading.periodEnd,
+    openingBalance: amount(reading.openingBalance),
+    closingBalance: amount(reading.closingBalance),
+    pages: reading.pages.map((page) => ({
+      ...page,
+      openingBalance: amount(page.openingBalance),
+      closingBalance: amount(page.closingBalance),
+      lines: page.lines.map((line) => ({
+        ...line,
+        date: line.date.trim() ? (isoDate(line.date, end) ?? line.date) : line.date,
+        amount: amount(line.amount),
+        balance: amount(line.balance),
+      })),
+    })),
+  };
 }

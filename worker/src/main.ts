@@ -257,6 +257,7 @@ export async function benchCommand(
   try {
     corpus = await loadFixtures(dir);
   } catch {
+    // None yet, or written by an older generator: measured as they are today.
     io.err("Generando los documentos inventados…");
     corpus = await generateFixtures({ outDir: dir });
   }

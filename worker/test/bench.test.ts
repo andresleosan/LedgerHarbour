@@ -7,6 +7,7 @@ import {
   judge,
   loadThresholds,
   runBench,
+  scoreStatement,
   simulatedExternalClassifier,
   simulatedLlmFactory,
   type BenchDeps,
@@ -56,6 +57,55 @@ it("judges silent, warned and omitted values apart", () => {
   expect(judge("money", "10.00", "11.00", true)).toBe("warned");
   expect(judge("text", "Invented", "", false)).toBe("omitted");
   expect(judge("text", null, "made up", false)).toBe("silent");
+});
+
+it("counts warnings on values read right apart, which the field outcomes cannot show", () => {
+  const truth: StatementReadingOutput = {
+    bankName: "Invented Bank (TEST)",
+    accountNumber: "12345678",
+    periodStart: "01 March 2026",
+    periodEnd: "31 March 2026",
+    openingBalance: "100.00",
+    closingBalance: "70.00",
+    pages: [
+      {
+        page: 1,
+        openingBalance: "100.00",
+        closingBalance: "70.00",
+        lines: [
+          { date: "02 Mar 26", description: "FICT CAFE", amount: "-10.00", balance: "" },
+          { date: "03 Mar 26", description: "FICT SHOP", amount: "-20.00", balance: "70.00" },
+        ],
+      },
+    ],
+    warnings: [],
+  };
+  // The same reading in the app's form, with a warning on a right line, one on
+  // a wrong line, and one on a page of terms that has nothing on it.
+  const got: StatementReadingOutput = {
+    ...truth,
+    periodStart: "2026-03-01",
+    periodEnd: "2026-03-31",
+    pages: [
+      {
+        ...truth.pages[0],
+        lines: [
+          { date: "2026-03-02", description: "FICT CAFE", amount: "-10.00", balance: "" },
+          { date: "2026-03-03", description: "FICT SHOP", amount: "-20.00", balance: "71.00" },
+        ],
+      },
+      { page: 2, openingBalance: "", closingBalance: "", lines: [] },
+    ],
+    warnings: [
+      { page: 1, line: 0, code: "not_in_document" },
+      { page: 1, line: 1, code: "not_in_document" },
+      { page: 2, line: null, code: "not_in_document" },
+    ],
+  };
+  const score = scoreStatement(truth, got);
+  expect(score.falseWarnings).toBe(2);
+  expect(score.fields["line.balance"].warned).toBe(1);
+  expect(score.fields["line.date"].correct).toBe(2);
 });
 
 it("a perfect simulated reading passes, every figure is marked simulated", async () => {
@@ -127,6 +177,8 @@ it("a layout with money-out and money-in columns is read without the model, whic
     expect(row.counts.silent).toBe(0);
     expect(row.counts.warned).toBe(0);
     expect(row.pagesTied).toBe(row.id === "statement-E" ? 5 : row.pages);
+    // Nothing read right carries a warning (E: pages that open in the middle of a day).
+    expect(row.falseWarnings).toBe(0);
   }
   const e = report.documents.find((d) => d.id === "statement-E")!;
   // Five pages of movements and a last page of terms that adds no rows.

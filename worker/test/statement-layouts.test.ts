@@ -1,8 +1,12 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, it } from "vitest";
 import PDFDocument from "pdfkit";
 import type { StatementReadingOutput } from "../src/contract.ts";
 import { loadPdf } from "../src/documents/pdf.ts";
-import { readDocument } from "../src/pipelines/read.ts";
+import { generateFixtures } from "../src/fixtures/generate.ts";
+import { forTheApp, readDocument } from "../src/pipelines/read.ts";
 import {
   findPeriod,
   readLayoutPage,
@@ -196,8 +200,9 @@ it("reads a recognised PDF without the model per page and checks days, pages and
   expect(calls[0].user).not.toContain("FICT CAFE");
   expect(output).toMatchObject({
     bankName: "Test Pretend Bank",
-    periodStart: "02 March 2026",
-    periodEnd: "31 March 2026",
+    // As the app takes them: YYYY-MM-DD.
+    periodStart: "2026-03-02",
+    periodEnd: "2026-03-31",
     openingBalance: "-100.00",
     closingBalance: "-64.50",
   });
@@ -252,7 +257,8 @@ const wrongReply = {
   periodEnd: "31/03/2026",
   openingBalance: "300.00",
   closingBalance: "280.00",
-  pages: [{ page: 1, openingBalance: "300.00", closingBalance: "280.00", lines: [{ date: "01/03/2026", description: "Train", amount: "-29.00", balance: "280.00" }] }],
+  // The amount is right; the balance is not on the page.
+  pages: [{ page: 1, openingBalance: "300.00", closingBalance: "280.00", lines: [{ date: "01/03/2026", description: "Train", amount: "-20.00", balance: "290.00" }] }],
 };
 async function textOnlyPdf(rows: string[]) {
   return cellPdf([rows.map((r) => [[50, r]] as Cells)]);
@@ -275,7 +281,7 @@ it("a rereading that runs out of the page's time is stopped and the first readin
   };
   expect(Date.now() - started).toBeLessThan(3000);
   expect(calls.map((c) => c.thinking)).toEqual(["off", "low"]);
-  expect(output.pages[0].lines[0].amount).toBe("-29.00");
+  expect(output.pages[0].lines[0].balance).toBe("290.00");
   expect(output.warnings.some((w) => w.code === "not_in_document")).toBe(true);
 });
 
@@ -411,14 +417,14 @@ it("a day that runs on to the next page takes the previous page's last date, onl
   expect(readStatementLayout([{ page: 1, rows: page(unknown) }, { page: 2, rows: page(runsOn()) }])).toBeNull();
 });
 
-it("leaves out a page of terms only when it has no amounts and the balances tie without it", () => {
+it("leaves out a page of terms when the balances tie without it, whatever numbers its prose holds", () => {
   const first = page([...top, ...sample().slice(1)]); // summary closing 64.50 D
   const skip = (...rest: Cells[][]) =>
     readStatementLayout([{ page: 1, rows: first }, ...rest.map((rows, i) => ({ page: i + 2, rows: page(rows) }))])!.skip;
   expect(skip(terms())).toEqual([false, true]);
-  // Something shaped like an amount: it may hold movements.
-  expect(skip(terms("charge 12.50"))).toEqual([false, false]);
-  // A rate is not an amount.
+  // Numbers in the prose do not stop it: the balances say it holds no movements.
+  expect(skip(terms("charge 12.50"))).toEqual([false, true]);
+  expect(skip(terms("lines open 8.00am to 8.00 pm"))).toEqual([false, true]);
   expect(skip(terms("at 1.25% a year"))).toEqual([false, true]);
   // Between two tables, the pages on either side must run on.
   expect(skip(terms(), runsOn("64.50", "10.00", "74.50", "05 Mar 26"))).toEqual([false, true, false]);
@@ -475,11 +481,143 @@ it("a page it does not understand goes to the model alone; the others keep their
   expect(users).toHaveLength(2);
   expect(users.filter((u) => u.includes("Page 2\n"))).toHaveLength(1);
   expect(output.pages.map((p) => [p.page, p.lines.length])).toEqual([[1, 4], [2, 1], [3, 1]]);
-  expect(output.pages[2].lines[0]).toEqual({ date: "05 Mar 26", description: "DD GRIDWATT FICT", amount: "-10.00", balance: "-84.50" });
+  expect(output.pages[2].lines[0]).toEqual({ date: "2026-03-05", description: "DD GRIDWATT FICT", amount: "-10.00", balance: "-84.50" });
   expect([output.openingBalance, output.closingBalance]).toEqual(["-100.00", "-84.50"]);
   expect(output.warnings).toEqual([]);
   // A break between pages is flagged on the page, not a rejection.
   const broken = await run([[...head, ...sample().slice(1)], second, third("80.00", "90.00")]);
   expect(broken.output.pages).toHaveLength(3);
   expect(broken.output.warnings).toEqual([{ page: 3, line: null, code: "balance_mismatch" }]);
+});
+
+// ------------------------------------------- what the second real statement showed
+
+it("a day that runs on from the previous page keeps where its date was printed", () => {
+  const layout = readStatementLayout([
+    { page: 1, rows: page(sample()) },
+    { page: 2, rows: page(runsOn()) },
+    { page: 3, rows: page(runsOn("74.50", "10.00", "84.50")) },
+  ])!;
+  // Page 2 prints no date: its movement took page 1's; page 3 still takes page 1's.
+  expect(layout.carried).toEqual([null, { from: 0, lines: 1 }, { from: 0, lines: 1 }]);
+  expect(layout.pages[2]!.lines[0].date).toBe("03 Mar 26");
+  // A page that prints a date of its own gives its later pages that page instead.
+  const dated = readStatementLayout([
+    { page: 1, rows: page(sample()) },
+    { page: 2, rows: page(runsOn("64.50", "10.00", "74.50", "05 Mar 26")) },
+    { page: 3, rows: page(runsOn("74.50", "10.00", "84.50")) },
+  ])!;
+  expect(dated.carried).toEqual([null, null, { from: 1, lines: 1 }]);
+});
+
+it("end to end on statement E: terms with numbers left out, days across pages unflagged, the period read, no movement from the model", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "lh-e2e-e-"));
+  try {
+    const corpus = await generateFixtures({ outDir: dir, images: false });
+    const entry = corpus.entries.find((e) => e.id === "statement-E")!;
+    if (entry.kind !== "statement_read") throw new Error("not a statement");
+    const bytes = new Uint8Array(await readFile(join(dir, entry.file)));
+    const pages = await loadPdf(bytes);
+    // The three shapes of the real statement are in the document.
+    expect(pages.at(-1)!.text).toContain("8.00am to 8.00");
+    expect(pages.at(-1)!.text).toContain("1.25%");
+    expect(pages[1].text).toMatch(/^BALANCE BROUGHT FORWARD/m);
+    expect(pages[3].text).toMatch(/^BALANCE BROUGHT FORWARD/m);
+    expect(pages[0].text).toMatch(/^03 November to \d{2} December 2026$/m);
+    // A model that would make movements up from any page it is asked to read.
+    const asked: string[] = [];
+    const llm: LlmClient = {
+      supportsImages: true,
+      async completeJson<T>(r: LlmRequest<T>) {
+        const props = (r.schema.properties ?? {}) as Record<string, unknown>;
+        if ("pages" in props) {
+          asked.push("page");
+          const made = Array.from({ length: 20 }, (_, i) => ({ date: "08 Dec 26", description: "TERM " + i, amount: "-8.00", balance: "" }));
+          return r.parse.parse({ ...entry.expected, pages: [{ page: 1, openingBalance: "", closingBalance: "", lines: made }] });
+        }
+        asked.push("header");
+        return r.parse.parse({ bankName: entry.expected.bankName, accountNumber: "", periodStart: "", periodEnd: "" });
+      },
+    };
+    const { output } = (await readDocument("statement_read", { mimeType: "application/pdf", bytes }, llm)) as {
+      output: StatementReadingOutput;
+    };
+    expect(asked).toEqual(["header"]);
+    const { warnings, ...rest } = output;
+    expect(warnings).toEqual([]);
+    // Exactly the true movements, page by page, in the form the app takes.
+    const { warnings: _none, ...truth } = entry.expected;
+    void _none;
+    expect(rest).toEqual(forTheApp(truth));
+    expect(output.periodStart).toBe("2026-11-03");
+    expect(output.periodEnd).toMatch(/^2026-12-\d{2}$/);
+    expect(output.openingBalance).toMatch(/^-\d+\.\d{2}$/);
+    expect(output.closingBalance).toMatch(/^-?\d+\.\d{2}$/);
+    expect(output.pages.map((p) => p.page)).toEqual([1, 2, 3, 4, 5]);
+    expect(output.pages.flatMap((p) => p.lines).every((l) => /^\d{4}-\d{2}-\d{2}$/.test(l.date))).toBe(true);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}, 60000);
+
+it("a page without a table whose balances do not tie is held: not read by the model, flagged, without movements", async () => {
+  const head: Cells[] = [[[40, "Test Pretend Bank"]], [[40, "02 March to 31 March 2026"]]];
+  // Prose with numbers between two tables that do not run on (64.50 D, then 80.00 D).
+  const prose = terms("charge 12.50, lines open 8.00am to 8.00 pm, at 1.25% a month");
+  const { llm, calls } = headerOnly();
+  const { output } = (await readDocument(
+    "statement_read",
+    await cellPdf([[...head, ...sample().slice(1)], prose, runsOn("80.00", "10.00", "90.00", "05 Mar 26")]),
+    llm,
+  )) as { output: StatementReadingOutput };
+  expect(calls).toHaveLength(1);
+  expect(output.pages.map((p) => [p.page, p.lines.length])).toEqual([[1, 4], [2, 0], [3, 1]]);
+  expect(output.warnings).toContainEqual({ page: 2, line: null, code: "balance_mismatch" });
+  expect(output.warnings.every((w) => w.line === null)).toBe(true);
+  // When the balances cannot be told (no summary, and it is the last page), it is held all the same.
+  const last = await readDocument("statement_read", await cellPdf([[...head, ...sample().slice(1)], prose]), headerOnly().llm);
+  const lastOut = last.output as StatementReadingOutput;
+  expect(lastOut.pages.map((p) => [p.page, p.lines.length])).toEqual([[1, 4], [2, 0]]);
+  expect(lastOut.warnings).toEqual([{ page: 2, line: null, code: "not_in_document" }]);
+  // A table this reader does not know is a table all the same: that page still goes to the model.
+  const other: Cells[] = [
+    [[40, "Date"], [92, "Description"], [400, "Amount"], [480, "Balance"]],
+    [[40, "05 Mar 26"], [92, "FICT SHOP"], [400, "-10.00"], [480, "-74.50"]],
+  ];
+  const mixed = headerOnly();
+  await readDocument("statement_read", await cellPdf([[...head, ...sample().slice(1)], other]), mixed.llm).catch(() => null);
+  expect(mixed.calls.some((c) => c.user.startsWith("Page 2\n"))).toBe(true);
+});
+
+it("a page read by the model whose movement amounts are none of them on it keeps only a page warning", async () => {
+  const unknown = (amount: string) => [
+    [[50, "NORTHWIND BANK   Account 12345678"]],
+    [[50, "Statement 01/03/2026 to 31/03/2026"]],
+    [[50, "Date   Details   Amount   Balance"]],
+    [[50, "Brought forward   300.00"]],
+    [[50, `01/03/2026   Train   -${amount}   ${(300 - +amount).toFixed(2)}`]],
+    [[50, `Carried forward   ${(300 - +amount).toFixed(2)}`]],
+  ] as Cells[];
+  const reply = (amounts: string[]) => ({
+    bankName: "NORTHWIND BANK",
+    accountNumber: "12345678",
+    periodStart: "01/03/2026",
+    periodEnd: "31/03/2026",
+    openingBalance: "300.00",
+    closingBalance: "280.00",
+    pages: [{ page: 1, openingBalance: "300.00", closingBalance: "280.00", lines: amounts.map((a) => ({ date: "01/03/2026", description: "Train", amount: "-" + a, balance: "" })) }],
+  });
+  const llm: LlmClient = {
+    supportsImages: true,
+    async completeJson<T>(r: LlmRequest<T>) {
+      // Page 1 is read right; for page 2 the model makes up rows, every time it is asked.
+      return r.parse.parse(r.user.startsWith("Page 1\n") ? reply(["20.00"]) : reply(["33.33", "44.44"]));
+    },
+  };
+  const { output } = (await readDocument("statement_read", await cellPdf([unknown("20.00"), unknown("20.00")]), llm)) as {
+    output: StatementReadingOutput;
+  };
+  expect(output.pages.map((p) => p.lines.length)).toEqual([1, 0]);
+  expect(output.pages[1]).toMatchObject({ openingBalance: "", closingBalance: "" });
+  expect(output.warnings.filter((w) => w.page === 2)).toEqual([{ page: 2, line: null, code: "not_in_document" }]);
 });

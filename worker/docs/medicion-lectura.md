@@ -362,7 +362,7 @@ vieron tres causas, y las tres están ahora en el extracto inventado E:
 |---|---|---|---|
 | Página 1 | Una celda de una sola letra en la columna de fecha justo bajo la cabecera (cuya celda de detalle sale con las letras separadas) | Quedaba como detalle pendiente y, al llegar la fila con fecha, la página se abandonaba | Se descarta: sin importe en su fila y con como mucho un carácter alfanumérico. Dos letras o más («CR») siguen abandonando la página |
 | Páginas 2 y 4 | El día sigue desde la página anterior: BROUGHT FORWARD sin fecha y movimientos sin fecha | Movimiento sin fecha → página abandonada | Hereda el último día de la página anterior, solo si el lector entendió esa página; en la primera página, o tras una página que fue al modelo, sigue siendo «no entendido» |
-| Página 6 | Información legal a dos columnas, sin cabecera ni importes | Página sin tabla → al modelo | Se deja fuera (cero filas, sin aviso) si no tiene nada con forma de importe y los saldos de las páginas vecinas (o del resumen) cuadran sin ella |
+| Página 6 | Información legal a dos columnas, sin cabecera ni importes | Página sin tabla → al modelo | Se deja fuera (cero filas, sin aviso) si no tiene nada con forma de importe y los saldos de las páginas vecinas (o del resumen) cuadran sin ella (después, sin la condición de importes: ver «Tercera prueba real») |
 
 La degradación ya era **por página** en `read.ts`: una página que el lector no
 entiende va sola al modelo y las demás conservan sus filas deterministas; la
@@ -381,8 +381,47 @@ movimientos en la verdad, no las del PDF.
 
 Lo que aún mandaría una página al modelo, visto en estas formas: una página
 de condiciones con **menos de 10 cifras** en total (el PDF la da sin texto y
-se trata como imagen), o con algo como «2.50» en la prosa; una marca suelta de
-dos o más caracteres; y un día que sigue desde una página que ya fue al modelo.
+se trata como imagen); una marca suelta de dos o más caracteres; y un día que
+sigue desde una página que ya fue al modelo. (Una página de condiciones con
+algo como «2.50» en la prosa ya no va al modelo: ver la tercera prueba.)
+
+### Tercera prueba real: 105 filas, 28 avisos y el periodo sin leer (21-12-2026)
+
+Con el extracto real (6 páginas) `readStatementLayout` por sí solo entendía
+las páginas 1–5 (85 movimientos, 33 saldos correctos, el cierre de la página 5
+igual al saldo final del resumen), pero `readDocument` entregaba 105 filas, 28
+avisos, «saldos no cuadran» y el periodo «No se leyó». Tres causas, cada una
+reproducida con E y con prueba propia (solo documentos inventados):
+
+| Fallo | Causa real (evidencia) | Arreglo |
+|---|---|---|
+| p6: 20 filas inventadas, 20 avisos | La página de condiciones contenía «9.99% …» (excluido) y `aaa aaaa 9.99aa aa 9.99` («8.00am to 8.00»): el criterio «sin nada con forma de importe» no se cumplía, la página no se omitía y se pedía al modelo «como extracto»; el modelo sacaba filas de la prosa. | Una página **sin cabecera de tabla** en un documento cuyas tablas se leyeron por posiciones se omite si los saldos cierran sin ella (CARRIED FORWARD anterior = BROUGHT FORWARD siguiente, o cierre de la última tabla = saldo final del resumen), **con números o sin ellos**. Si no cierran, o no se sabe, se **retiene**: no va al modelo, sale sin filas y con aviso de página (`balance_mismatch` si la continuidad no cierra; `not_in_document` si no se puede saber). «Sin cabecera» quiere decir de ningún tipo: una fila corta que nombre una columna de fecha y otra de dinero («Date Description Amount Balance») cuenta como tabla, y esa página sigue yendo al modelo. Además, en toda página leída por el modelo, si **ninguna** fila tiene su importe en la página, se descartan filas y saldos y queda un aviso de página. |
+| p2 (3 avisos), p4 (5 avisos) | `checkStatementPage` busca la fecha de cada fila en el texto de **su** página; las filas antes de la primera fecha impresa heredan la del último día de la página anterior, que no está impresa allí → `not_in_document`. E **sí** lo reproducía (p2 línea 0, p4 líneas 0–2 con `readDocument`), pero el banco no lo veía: un aviso sobre un valor correcto contaba como «exacto», y el banco no contaba avisos de más. Además el banco reutiliza el corpus guardado en la carpeta temporal aunque el generador haya cambiado. | `readStatementLayout` devuelve `carried[i] = { from, lines }`: cuántas filas de arriba heredaron la fecha y en qué página se imprimió (también si el día cruza varias páginas). La fecha de esas filas se busca en el texto de esa página; las demás, en la suya. |
+| Periodo «No se leyó» | `findPeriod` lo encontraba y llegaba a la salida como «03 November 2026», pero la app (`readingResult` en `src/modules/accounting/statement-reading.ts`, contrato en `statement-ai-contract.ts`) solo acepta `YYYY-MM-DD` y descarta lo demás. Lo mismo con las fechas de fila (`bad_date`) y con los importes: `parsePounds` solo acepta `-?\d+(\.\d{1,2})?`, así que «2,542.67» llegaba como «no es un importe» y la comprobación de saldos de la app fallaba. | Al final de `readDocument`, después de toda comprobación de evidencia, `forTheApp` escribe periodo y fechas de fila como `YYYY-MM-DD` (una fecha sin año toma el del final del periodo, o el anterior si quedaría después) e importes y saldos como decimal con punto sin separadores («-2542.67»). Lo que no se puede interpretar se deja como está impreso, para que la app lo marque. |
+
+Banco (`src/bench.ts`): mide la misma llamada que el lector real
+(`readDocument(kind, file, llm)`; `createPipelines` solo añade `signal` y
+`onStep`, y ninguno usa otro segundo lector ni otra pregunta de cabecera).
+Lo que faltaba era la medida: ahora cuenta por documento los **avisos de más**
+(avisos sobre filas exactas, o de página sobre una página que cuadra con
+cabecera y saldos exactos, o sobre una página sin movimientos en la verdad),
+columna «de más» y línea «Avisos de extracto sobre valores leídos bien». El
+corpus lleva versión (`FIXTURE_VERSION`) y uno escrito por un generador
+anterior se regenera. Al comparar respuestas del modelo con la salida, el
+cambio de forma (fecha ISO, importe sin comas) no cuenta como cambio del
+analizador.
+
+E regenerado: la página de condiciones contiene ahora «8.00am to 8.00 pm» y
+«1.25% a month». `bench --simulado` [simulado]: statement-E mide `parser`,
+280/280 exactos, 0 avisados, 0 silenciosos, **0 avisos de más**, 5 de 5
+páginas que cuadran, ninguna llamada al modelo salvo la de cabecera. En todo
+el corpus, 0 silenciosos y 2 avisos de más: los de las dos fotos de B
+(`readers_disagree` de página), porque el modelo simulado no contesta la
+segunda lectura de imágenes; no es de este cambio. Prueba de extremo a
+extremo en `test/statement-layouts.test.ts` con `readDocument` sobre E y un
+modelo que inventaría 20 filas de cualquier página que se le pida: una sola
+llamada (cabecera), filas iguales a la verdad, 0 avisos, periodo
+`2026-11-03`–`2026-12-…`, saldos presentes.
 
 ### Lo que sigue dependiendo del modelo
 

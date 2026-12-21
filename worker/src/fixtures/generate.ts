@@ -8,6 +8,11 @@ import type { InvoiceReading, StatementReadingOutput } from "../contract.ts";
 import { degradeToJpeg, renderFirstPage } from "./images.ts";
 
 export const FIXTURE_SEED = 20260820;
+/**
+ * Raised whenever a generated document changes, so a corpus written by an
+ * older generator is not measured as if it were the current one.
+ */
+export const FIXTURE_VERSION = 2;
 export const CATEGORIES = [
   "Office expenses",
   "Travel",
@@ -354,7 +359,9 @@ async function statement(
 // of the PDF with its letters spaced apart; a lone one-letter mark sits under
 // the heading on page 1; on pages 2 and 4 a day runs on from the previous page,
 // so they open with an undated BROUGHT FORWARD and movements without a date;
-// and a last page of terms in two columns has no table and no amounts.
+// the period is printed "DD Month to DD Month YYYY"; and a last page of terms
+// in two columns has no table, but its prose holds numbers shaped like amounts
+// ("8.00am to 8.00", "1.25%"), as the real one did.
 
 interface EMovement {
   code: string;
@@ -415,14 +422,14 @@ const E_TERMS = [
   "Please check the entries on this statement and tell us about any you do",
   "not recognise. Pretend charges are shown on the pretend schedule that",
   "comes with these fictional terms and conditions.",
-  "Overdrafts are arranged in advance on invented terms. An unarranged",
+  "Overdrafts are arranged in advance on invented terms, at 1.25% a month. An unarranged",
   "overdraft may lead to returned payments in this imaginary scheme.",
   "Card payments made abroad carry a non-sterling transaction fee, shown",
   "as its own entry on the day the payment is taken.",
   "How we use your information: see the made-up privacy notice.",
   "Complaints: write to the invented address printed on each page.",
   "Large print and braille copies are available on pretend request.",
-  "Call 0300 000 0000 (fictional), lines open 8am to 8pm, 7 days a week.",
+  "Call 0300 000 0000 (fictional), lines open 8.00am to 8.00 pm, 7 days a week.",
   "Write to 12-14 Imaginary Quay, Testville FX1 0AA (not a real address).",
 ];
 
@@ -877,17 +884,19 @@ export async function generateFixtures(
   }
   await writeFile(
     join(outDir, "corpus.json"),
-    JSON.stringify({ seed, entries: entries.map((e) => e.id) }, null, 2) + "\n",
+    JSON.stringify({ seed, version: FIXTURE_VERSION, entries: entries.map((e) => e.id) }, null, 2) + "\n",
   );
   return { outDir, seed, entries, hashes };
 }
 
-/** Reads a corpus written by generateFixtures. */
+/** Reads a corpus written by generateFixtures; throws when an older generator wrote it. */
 export async function loadFixtures(outDir = defaultFixturesDir()) {
   const index = JSON.parse(await readFile(join(outDir, "corpus.json"), "utf8")) as {
     seed: number;
+    version?: number;
     entries: string[];
   };
+  if (index.version !== FIXTURE_VERSION) throw new Error("fixtures_outdated");
   const entries: FixtureEntry[] = [];
   for (const id of index.entries)
     entries.push(JSON.parse(await readFile(join(outDir, id + ".truth.json"), "utf8")));
