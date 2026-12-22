@@ -88,6 +88,7 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
     const code = (await response.json().catch(() => null) as { error?: { code?: string } } | null)?.error?.code;
     if (code === "AI_LIMIT") return copy.errors.aiLimit;
     if (code === "AI_TIMEOUT") return copy.errors.aiTimeout;
+    if (code === "AI_TOO_MANY_OPTIONS") return copy.errors.aiTooManyOptions;
     if (code === "AI_UNAVAILABLE" || code === "AI_OFF") return copy.errors.aiUnavailable;
     if (code === "INVALID_TEXT") return copy.errors.text;
     if (code === "INVALID_RULE") return copy.errors.ruleText;
@@ -237,6 +238,10 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
           <span className={styles.amount}>{signed(pence)}</span>
         </div>
         <p className={styles.rowMeta}>{formatDate(line.date, locale)}</p>
+        {/* LH-082: the reader is still classifying this line by itself; the person may file it meanwhile. */}
+        {queue?.classifying?.includes(id) && <p className={styles.muted} data-testid="review-classifying">{copy.classifying}</p>}
+        {queue?.tooBig?.includes(id) && <p className={styles.muted} data-testid="review-too-big">{copy.tooBig}</p>}
+        {queue?.mayPay?.includes(id) && <p className={styles.muted} data-testid="review-may-pay">{copy.mayPay}</p>}
         {canEdit && (
           <div className={local.reviewBody}>
             {line.answers.length > 0 && (
@@ -409,6 +414,35 @@ export function ReviewClient({ businessId, canEdit }: { businessId: string; canE
                           {canEdit && (
                             <div className="lh-row-actions">
                               <Button variant="quiet" disabled={busy !== null} onClick={() => void undo(line.movementId)}>{copy.undo}<span className="sr-only"> {title}, {signed(line.amountPence)}</span></Button>
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </section>
+            )}
+            {(queue.byReader?.length ?? 0) > 0 && (
+              <section className="lh-card" aria-labelledby="by-reader-title" data-testid="review-by-reader">
+                <div className={styles.stack}>
+                  <h2 className={styles.sectionTitle} id="by-reader-title">{copy.byReaderTitle}</h2>
+                  <p className={styles.muted}>{copy.byReaderHint}</p>
+                  {undoError && queue.byRule.length === 0 && <Notice tone="error">{undoError}</Notice>}
+                  <ul className={styles.rows}>
+                    {queue.byReader!.map((line) => {
+                      const title = line.narrative || copy.noDescription;
+                      return (
+                        <li className={styles.row} key={line.movementId} data-automatic="true">
+                          <div className={styles.rowHead}>
+                            <strong className={styles.rowTitle}>{title} <Badge tone="neutral">{copy.automatic}</Badge></strong>
+                            <span className={styles.amount}>{signed(line.amountPence)}</span>
+                          </div>
+                          <p className={styles.rowMeta}>{formatDate(line.date, locale)} · {fill(copy.byReader, { heading: line.headingName })}</p>
+                          {canEdit && (
+                            <div className="lh-row-actions">
+                              {/* Back to the list above, where the person files it the usual way. */}
+                              <Button variant="quiet" disabled={busy !== null} onClick={() => void undo(line.movementId)}>{copy.change}<span className="sr-only"> {title}, {signed(line.amountPence)}</span></Button>
                             </div>
                           )}
                         </li>

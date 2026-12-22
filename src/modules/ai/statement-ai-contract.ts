@@ -74,6 +74,9 @@ export interface StatementReading {
    * as a whole). A warning marks the line for the owner to check; it never fails the reading. Absent from the other AIs.
    */
   warnings?: StatementWarning[];
+  /** LH-082: the local reader's two proofs of its values, kept as it sent them (worker/contract.ts). Absent from the other AIs. */
+  textEvidence?: boolean;
+  independentReading?: boolean;
 }
 
 export interface StatementReadRequest {
@@ -88,6 +91,9 @@ export interface StatementAi {
   proposeForLine(request: LineProposalRequest, scope?: LineProposalScope): Promise<LineProposal>;
   readStatement(request: StatementReadRequest): Promise<StatementReading>;
 }
+
+/** LH-082: the reason when a line has more options than the reader takes: nothing is asked, and the owner is told so. */
+export const TOO_MANY_OPTIONS = "too_many_options";
 
 /** The AI declined, was cut off, failed or answered outside the list: nothing is proposed. */
 export class StatementAiUnavailableError extends Error {

@@ -33,8 +33,8 @@ export function workerAccess(request: Request, env: WorkerEnv = process.env): Wo
 const NO_STORE = { "Cache-Control": "no-store" } as const;
 
 /** A JSON answer of a worker route; never cached. */
-export function workerJson(body: unknown, status = 200): NextResponse {
-  return NextResponse.json(body, { status, headers: NO_STORE });
+export function workerJson(body: unknown, status = 200, headers: Readonly<Record<string, string>> = {}): NextResponse {
+  return NextResponse.json(body, { status, headers: { ...headers, ...NO_STORE } });
 }
 
 export function workerError(code: string, status: number): NextResponse {

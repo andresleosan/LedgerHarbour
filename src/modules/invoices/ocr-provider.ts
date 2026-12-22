@@ -1,5 +1,5 @@
 import type { ReadLine } from "../purchases/lines";
-import type { InvoiceWarning } from "../worker/contract";
+import type { InvoicePaper, InvoiceWarning } from "../worker/contract";
 
 export const OCR_FIELD_NAMES = [
   "supplier",
@@ -54,6 +54,10 @@ export interface OcrResult {
   supplierGstNumber?: { value: string | null; confidence: number; place?: { page: number; box?: [number, number, number, number] } };
   /** LH-082: what the local reader found doubtful, by field; the fields named here come with confidence 0. */
   warnings?: InvoiceWarning[];
+  /** LH-082: what the local reader saw the paper to be; absent from an older reader and from any other provider. */
+  paper?: InvoicePaper;
+  /** LH-082: the values could not be proven against the paper's own text, so it did not go in by itself (auto-accept on). */
+  unproven?: boolean;
 }
 
 export interface OcrProvider {

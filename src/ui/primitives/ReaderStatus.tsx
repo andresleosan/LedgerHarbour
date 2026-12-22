@@ -23,6 +23,8 @@ export interface ReaderStatusProps {
   toCheck?: number;
   /** What a ready paper still asks of the owner: missing details, details to check, notes. Wins over `toCheck`. */
   tally?: ReadyTally;
+  /** LH-082 (AUT-4): the paper passed every check and the reader entered it by itself; it asks nothing of the owner. */
+  registered?: boolean;
   actions?: ReactNode;
   /** The live role: a status by default; "none" when a list already announces it another way. */
   live?: "status" | "none";
@@ -52,6 +54,7 @@ function sentence(props: ReaderStatusProps, capture: CaptureText): { text: strin
     case "reading":
       return { text: props.page && props.pages ? fillText(reader.readingPages, { page: props.page, pages: props.pages }) : props.fallback === "tesseract" ? reader.offBasic : reader.reading, note: reader.canLeave };
     case "ready":
+      if (props.registered) return { text: reader.registered, note: reader.registeredNote };
       return { text: readySentence(props.tally ?? (props.toCheck === undefined ? undefined : { missing: 0, toCheck: props.toCheck, notes: 0 }), reader) };
     case "failed": {
       const failure = props.failure;

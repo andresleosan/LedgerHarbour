@@ -9,6 +9,7 @@ import enCapture from "@/i18n/messages/en/capture.json";
 import esCapture from "@/i18n/messages/es/capture.json";
 import en from "@/i18n/messages/en.json";
 import es from "@/i18n/messages/es.json";
+import { PAPER_NOTE_CODES } from "../../../src/modules/invoices/reader-paper";
 import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
 import { readySentence } from "@/ui/primitives/reader-ready";
 
@@ -76,10 +77,24 @@ describe("LH-082 warning words", () => {
     expect(notes).toEqual([words.too_many_lines, words.lines, words.paper_not_in_document, words.paper_readers_disagree, words.document]);
   });
 
+  it("says what the paper looks like, but not to who uploaded it as a receipt that it is one or is paid", () => {
+    const words = esCapture.warnings;
+    const note = (code: string) => [{ field: "document", code }];
+    expect(paperWarningTexts(note("paper_credit_note"), words)).toEqual([words.paper_credit_note]);
+    expect(paperWarningTexts(note("paper_paid"), words, "invoice")).toEqual([words.paper_paid]);
+    expect(paperWarningTexts(note("paper_paid"), words, "receipt")).toEqual([]);
+    expect(paperWarningTexts(note("paper_receipt"), words, "receipt")).toEqual([]);
+    expect(paperWarningTexts(note("paper_credit_note"), words, "receipt")).toEqual([words.paper_credit_note]);
+    // A receipt that may not be paid is still asked about; what kind of paper it is, the owner has said.
+    expect(paperWarningTexts(note("paper_payment_unsure"), words, "receipt")).toEqual([words.paper_payment_unsure]);
+    expect(paperWarningTexts(note("paper_kind_unsure"), words, "invoice")).toEqual([words.paper_kind_unsure]);
+    expect(paperWarningTexts(note("paper_kind_unsure"), words, "receipt")).toEqual([]);
+  });
+
   it("has words in English and Spanish for every warning code of the reader's contract, on every screen that shows them", () => {
     for (const capture of [enCapture, esCapture]) {
       const words = capture.warnings as Record<string, string>;
-      for (const code of [...INVOICE_WARNING_CODES, ...STATEMENT_WARNING_CODES]) {
+      for (const code of [...INVOICE_WARNING_CODES, ...STATEMENT_WARNING_CODES, ...PAPER_NOTE_CODES]) {
         expect(words[code], code).toEqual(expect.any(String));
         expect(warningText("supplier", [{ field: "supplier", code }], capture.warnings)).toBe(words[code]);
       }

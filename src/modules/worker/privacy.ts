@@ -2,7 +2,7 @@ import { PROFILE_ERROR_CODES, ProfileError } from "../profile/errors";
 import { actorCan, profileDependencies, requireProfileCapability, todayOf, type ProfileDependencies } from "../profile/dependencies";
 import type { ProfileRepository, StoredFact } from "../profile/repository";
 import type { BusinessId, UserId } from "../tenancy/types";
-import { PRIVACY_MODES, type PrivacyMode } from "./contract";
+import { PRIVACY_MODES, type LineProposalInput, type PrivacyMode } from "./contract";
 
 /**
  * LH-082: whether the local reader may ask an outside model about a doubtful line. A setting of each business, "local" by
@@ -37,6 +37,29 @@ export async function businessReaderPrivacy(
   today: string = new Date().toISOString().slice(0, 10),
 ): Promise<PrivacyMode> {
   return readerPrivacyMode(chosenPrivacyMode(await repository.listFacts(businessId as BusinessId), today), env);
+}
+
+/**
+ * A queued line proposal as it may be handed to the reader now. One queued as "hybrid" goes out as "local", without the
+ * business's scope and private names, when the business or the server has gone back to local since, or that cannot be read.
+ */
+export async function withCurrentPrivacy(
+  businessId: string,
+  input: unknown,
+  repository: Pick<ProfileRepository, "listFacts">,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Promise<unknown> {
+  const queued = input as Partial<LineProposalInput> | null;
+  if (queued?.privacy !== "hybrid") return input;
+  try {
+    if (await businessReaderPrivacy(businessId, repository, env) === "hybrid") return input;
+  } catch {
+    // Not known: nothing may leave the reader's PC.
+  }
+  const local = { ...queued, privacy: "local" as const };
+  delete local.scope;
+  delete local.privateNames;
+  return local;
 }
 
 export interface ReaderPrivacyView {

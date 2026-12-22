@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import type { InvoiceWarning } from "../worker/contract";
+import type { InvoicePaper, InvoiceWarning } from "../worker/contract";
+import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
 
 import {
   defaultOnboardingRepository,
@@ -151,10 +152,16 @@ export interface Invoice extends InvoiceDraft {
   voidedAt?: string | null;
   /** LH-082: what the local reader found doubtful, by field, while the invoice is reviewed; absent when it found nothing. */
   readerWarnings?: InvoiceWarning[];
+  /** LH-082: what the local reader saw the paper to be (an invoice, a credit note, paid…); absent when it did not say. */
+  readerPaper?: InvoicePaper;
+  /** LH-082: it waits because its values could not be proven against the paper's own text (a photo or a scan), with auto-accept on. */
+  readerUnproven?: true;
   /** The supplier as a contact (CON-1); read through `survivingContact` because contacts can be merged. */
   contactId?: string | null;
   /** The supplier's own GST number as printed on the document (AUT-1); once approved, the number the approval relied on. */
   supplierGstNumber?: string | null;
+  /** LH-082 (AUT-4): "reader" when the reader approved it by itself (the business's auto-accept); absent for a person's approval. */
+  approvedBy?: "reader";
 }
 
 export interface InvoiceRepository {
@@ -379,6 +386,11 @@ function validForApproval(invoice: Invoice): boolean {
   return requiredFields.every((field) => invoice[field] !== null && (invoice.confidenceData[field] ?? 0) >= minimumApprovalConfidence);
 }
 
+/** Every field an approval needs is there, whatever the confidence: the reader's automatic entry only (AUT-4). */
+export function requiredFieldsPresent(invoice: Pick<Invoice, (typeof requiredFields)[number]>): boolean {
+  return requiredFields.every((field) => invoice[field] !== null && String(invoice[field]).trim() !== "");
+}
+
 export type { InvoiceCodingLine } from "./invoice-coding-repository";
 export type InvoiceCodingInput = readonly { headingId: string; amount: string; gstTreatment?: GstTreatment; gstAmount?: string; isAsset?: boolean }[];
 export const MAX_CODING_LINES = 20;
@@ -393,7 +405,7 @@ function penceOf(amount: string | null): number | null {
 }
 
 /** True when the lines cover the invoice total exactly, in pence. */
-function codingCoversTotal(lines: readonly InvoiceCodingLine[], total: string | null): boolean {
+export function codingCoversTotal(lines: readonly InvoiceCodingLine[], total: string | null): boolean {
   const totalPence = penceOf(total);
   return totalPence !== null && lines.length > 0 && sumPence(lines.map((line) => parsePounds(line.amount))) === totalPence;
 }
@@ -499,6 +511,8 @@ export async function createInvoiceFromOcr(
     const base: Invoice = {
       ...draft, id: randomUUID() as InvoiceId, businessId, documentId, createdAt: now, updatedAt: now,
       ...(result.warnings?.length ? { readerWarnings: result.warnings.map(({ field, code }) => ({ field, code })) } : {}),
+      ...(result.paper ? { readerPaper: { ...result.paper } } : {}),
+      ...(result.unproven ? { readerUnproven: true as const } : {}),
     };
     if (!purchases) return resolved.invoices.create(base);
 
@@ -780,8 +794,25 @@ export function paymentAudit(payment: InvoicePayment): Record<string, unknown> {
  * the invoice's movements in the same transaction; any refusal leaves nothing written.
  */
 export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}, payment?: unknown): Promise<Invoice> {
+  const actorId = await resolveOnboardingActor(dependencies(input).tenancyRepository, actor);
+  return approve(invoiceId, actorId, input, payment, null);
+}
+
+/**
+ * LH-082 (AUT-4): the reader's automatic entry of an invoice that passed every check, for a business with auto-accept on.
+ * The same approval as a person's (same transaction, writes and refusals), in the uploader's name and audited as the
+ * reader's; only the reader's confidence gate is not asked, since the reader never claims 0.8 (LOCAL_READ_CONFIDENCE). The
+ * document does not say how it was paid, so it goes in as not paid yet: payable, offered against the bank lines later.
+ * The caller (settleInvoiceReading) decides whether the reading earned it; nothing else may call this. `stillClear` asks it
+ * again inside the approval's transaction, about the invoice as it stands there: false refuses it with nothing written.
+ */
+export async function approveReaderInvoice(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDependencies, stillClear: (latest: Invoice) => Promise<boolean>): Promise<Invoice> {
+  return approve(invoiceId, actorId, input, { status: "unpaid" }, { stillClear });
+}
+
+async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDependencies, payment: unknown, auto: { stillClear: (latest: Invoice) => Promise<boolean> } | null): Promise<Invoice> {
   const resolved = dependencies(input);
-  const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
+  const ready = auto ? requiredFieldsPresent : validForApproval;
   const current = await getInvoice(invoiceId, actorId, input);
   const membership = await createTenantContext(resolved.tenancyRepository).getMembership(actorId, current.businessId);
   try {
@@ -790,7 +821,7 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
     throw new InvoiceError(INVOICE_ERROR_CODES.INSUFFICIENT_CAPABILITY);
   }
   if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
-  if (!validForApproval(current)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
+  if (!ready(current)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
   await requireApprovableCoding(current, resolved.codings);
   const answer = normalizePayment(payment);
   const { purchases, profileReader } = await resolvePurchases(input);
@@ -807,11 +838,11 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   const approveInTransaction: ApprovalTransaction = async (transactionTenancy) => {
       const latest = await resolved.invoices.findById(invoiceId);
       if (!latest || latest.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
-      if (!validForApproval(latest)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
+      if (!ready(latest) || (auto && !(await auto.stillClear(latest)))) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
       const document = await resolved.documentRepository.findById(current.documentId);
       if (!document || document.businessId !== current.businessId) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
       const previousDocumentStatus = await resolved.documentRepository.getStatus(current.documentId);
-      const approved: Invoice = { ...current, ...(gstEvidence ? { supplierGstNumber: gstEvidence } : {}), reviewState: "approved", kind: current.kind ?? "invoice", ...paymentFields(answer), voidedAt: current.voidedAt ?? null, updatedAt: new Date().toISOString() };
+      const approved: Invoice = { ...current, ...(gstEvidence ? { supplierGstNumber: gstEvidence } : {}), ...(auto ? { approvedBy: "reader" as const } : {}), reviewState: "approved", kind: current.kind ?? "invoice", ...paymentFields(answer), voidedAt: current.voidedAt ?? null, updatedAt: new Date().toISOString() };
       try {
         // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
         if (answer.status === "paid") await writeInvoiceMovements(resolved, transactionTenancy, actorId, approved, answer);
@@ -824,7 +855,7 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
         actorId,
         type: "invoice_approved",
         entityId: saved.id,
-        metadata: paymentAudit(answer),
+        metadata: { ...paymentAudit(answer), ...(auto ? AUTO_ACCEPT_AUDIT : {}) },
       });
       return saved;
     } catch (error) {
@@ -846,7 +877,9 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   };
   let approved: Invoice;
   try {
-    approved = await resolved.money.transaction(() => {
+    approved = await resolved.money.transaction(async () => {
+      // The reader files bank lines by itself only when they pay nothing open (bank/open-item-doubt.ts): one at a time (LH-082).
+      await resolved.money.lockYears(current.businessId);
       if (resolved.transaction) return resolved.transaction(guarded);
       return resolved.invoices.transaction(async () => {
         return resolved.tenancyRepository.transaction((transaction) => guarded(transaction));

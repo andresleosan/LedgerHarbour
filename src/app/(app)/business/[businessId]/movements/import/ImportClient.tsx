@@ -22,6 +22,10 @@ import { TrayStep } from "./TrayStep";
 
 type Focus = { to: "heading" } | { to: "row"; index: number } | { to: "error" };
 type ImportNote = { count: number; rejected: StatementLineError[]; fileAlreadyImported: boolean };
+/** How often the list looks again while the reader is classifying some of its lines (LH-082). */
+const CLASSIFYING_POLL_MS = 5_000;
+/** How long it also does so after a statement went in by itself: its lines reach the reader a moment later. */
+const CLASSIFYING_START_MS = 60_000;
 const FIELD_CODES = new Set(["chooseCode", "HEADING_NOT_FOUND", "HEADING_NOT_USABLE"]);
 
 export function ImportClient({ businessId, canEdit, readerOn }: { businessId: string; canEdit: boolean; readerOn: boolean }) {
@@ -40,6 +44,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const pendingFocus = useRef<Focus | null>(null);
   // The lines whose category the owner chose by hand: a reload keeps those choices (a confirmed PDF reloads the tray).
   const picked = useRef(new Set<string>());
+  const trayTurn = useRef(0);
   const focusPreview = useRef(false);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -58,6 +63,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [rowErrors, setRowErrors] = useState<Record<string, RowError>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const [visible, setVisible] = useState(PAGE);
   const readOnly = !canEdit || forbidden;
 
@@ -74,9 +80,12 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   };
 
   const loadTray = async (yearId: string) => {
+    const turn = ++trayTurn.current;
     const response = await fetch(`${api}/statement-imports/tray?yearId=${encodeURIComponent(yearId)}`);
     if (!response.ok) throw new Error();
     const rows = await response.json() as TrayMovement[];
+    // A later load (a save's own reload, say) has the newer list.
+    if (turn !== trayTurn.current) return;
     setTray(rows);
     picked.current = new Set(rows.map((row) => row.id).filter((id) => picked.current.has(id)));
     // The other lines take the server's suggestion again, which a save can change.
@@ -108,6 +117,23 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
 
   const retry = () => { setLoadError(false); setLoaded(false); void load(); };
   useEffect(() => { void load(); }, [businessId]);
+
+  // LH-082: while the reader classifies some lines by itself, the list looks again now and then, but never under the owner's
+  // hands: not during an action, nor with a category chosen and not saved, nor with the keyboard in the list.
+  const classifying = starting || tray.some((row) => row.classifying);
+  useEffect(() => {
+    if (!starting) return;
+    const timer = window.setTimeout(() => setStarting(false), CLASSIFYING_START_MS);
+    return () => window.clearTimeout(timer);
+  }, [starting]);
+  useEffect(() => {
+    if (!classifying || busy !== null || !year) return;
+    const timer = window.setInterval(() => {
+      if (picked.current.size > 0 || trayList.current?.contains(document.activeElement)) return;
+      void loadTray(year.id).catch(() => undefined);
+    }, CLASSIFYING_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [classifying, busy, year]);
 
   // After the first preview of a file, the keyboard and the screen go to step 2.
   useEffect(() => {
@@ -271,7 +297,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
           <>
             {!readOnly && pdfReady && (
               <PdfStep api={api} locale={locale} copy={messages[locale].statementPdf} disabled={busy !== null} reviewHref={hrefFor(`/business/${businessId}/movements/review`)}
-                accounts={accounts.filter((account) => account.kind === "bank").map((account) => ({ id: account.id, name: account.name }))} onChanged={load} />
+                accounts={accounts.filter((account) => account.kind === "bank").map((account) => ({ id: account.id, name: account.name }))} onChanged={async (byReader) => { if (byReader) setStarting(true); await load(); }} />
             )}
 
             {!readOnly && ready && (

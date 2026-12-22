@@ -4,6 +4,7 @@
  */
 import { guideEntry, guideFor, INVOICE_FIELDS, invoiceFieldOrder, type FieldGuideEntry, type PaperKind } from "@/modules/documents/field-guide";
 
+import { PAPER_NOTE_CODES } from "@/modules/invoices/reader-paper";
 import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
 import type { ReadyTally } from "@/ui/primitives/reader-ready";
 
@@ -27,8 +28,8 @@ export function warningsFor(field: string, warnings: readonly ReaderWarning[]): 
   return warnings.filter((warning) => warning.field === field);
 }
 
-/** Every warning code of the reader's contract. Anything else (a newer reader, a damaged answer) gets a general text. */
-const KNOWN_WARNING_CODES: ReadonlySet<string> = new Set<string>([...INVOICE_WARNING_CODES, ...STATEMENT_WARNING_CODES]);
+/** Every warning code of the reader's contract, and the app's notes on what the paper is. Anything else (a newer reader, a damaged answer) gets a general text. */
+const KNOWN_WARNING_CODES: ReadonlySet<string> = new Set<string>([...INVOICE_WARNING_CODES, ...STATEMENT_WARNING_CODES, ...PAPER_NOTE_CODES]);
 
 type WarningTexts = Record<string, string> & { document: string; sum_mismatch_total: string };
 
@@ -49,7 +50,7 @@ export function warningText(field: string, warnings: readonly ReaderWarning[], t
  * What the reader noted about the paper as a whole, in words, once each: its lines (too many to read, not adding up, a
  * value not found as printed) or the document (two readings that differ). An unknown code gets the general note.
  */
-export function paperWarningTexts(warnings: readonly ReaderWarning[], texts: WarningTexts): string[] {
+export function paperWarningTexts(warnings: readonly ReaderWarning[], texts: WarningTexts, chosen?: InvoicePaper | "credit_note"): string[] {
   const words = (warning: ReaderWarning): string => {
     switch (warning.code) {
       case "too_many_lines": return texts.too_many_lines ?? texts.document;
@@ -60,12 +61,15 @@ export function paperWarningTexts(warnings: readonly ReaderWarning[], texts: War
       default: return KNOWN_WARNING_CODES.has(warning.code) ? texts[warning.code] ?? texts.document : texts.document;
     }
   };
-  return [...new Set(paperWarnings(warnings).map(words))];
+  return [...new Set(paperWarnings(warnings, chosen).map(words))];
 }
 
-/** The warnings about the whole paper (the lines, or the document itself). */
-export function paperWarnings(warnings: readonly ReaderWarning[]): ReaderWarning[] {
-  return warnings.filter((warning) => !isField(warning.field));
+/** What the owner has already said by choosing the type of paper, so the reader's note says nothing new. */
+const ALREADY_SAID: Partial<Record<InvoicePaper | "credit_note", readonly string[]>> = { receipt: ["paper_receipt", "paper_paid", "paper_kind_unsure"], credit_note: ["paper_credit_note", "paper_kind_unsure", "paper_payment_unsure"] };
+
+/** The warnings about the whole paper (the lines, or the document itself), less what the owner's chosen type already says. */
+export function paperWarnings(warnings: readonly ReaderWarning[], chosen?: InvoicePaper | "credit_note"): ReaderWarning[] {
+  return warnings.filter((warning) => !isField(warning.field) && !(chosen && ALREADY_SAID[chosen]?.includes(warning.code)));
 }
 
 /**
@@ -111,7 +115,7 @@ export function readingTally(paper: InvoicePaper, values: Record<string, string>
     if (isRequired(card.field) && (values[card.field] ?? "").trim() === "") missing += 1;
     else toCheck += 1;
   }
-  return { missing, toCheck, notes: paperWarnings(warnings).length };
+  return { missing, toCheck, notes: paperWarnings(warnings, paper).length };
 }
 
 /**

@@ -44,6 +44,21 @@ export function storeSuite(name: string, create: () => WorkerJobStore | Promise<
       expect(order).toEqual([proposal.id, oldInvoice.id, newInvoice.id, statement.id, null]);
     });
 
+    it("takes automatic line proposals last, after a person's proposal and every reading, even when older (LH-082)", async () => {
+      const store = await create();
+      const automatic = await store.insert(makeJob({ kind: "line_proposal", subjectId: "auto:movement-old" }));
+      const statement = await store.insert(makeJob({ kind: "statement_read", createdAt: at(1_000).toISOString() }));
+      const invoice = await store.insert(makeJob({ kind: "invoice_read", createdAt: at(2_000).toISOString() }));
+      const person = await store.insert(makeJob({ kind: "line_proposal", createdAt: at(3_000).toISOString() }));
+      const kinds = ["line_proposal", "invoice_read", "statement_read"] as const;
+      // Counted the same way: a person's question has no automatic one ahead of it.
+      expect(await store.countAhead(person, at(10_000))).toBe(0);
+      expect(await store.countAhead(automatic, at(10_000))).toBe(3);
+      const order = [];
+      for (let i = 0; i < 5; i += 1) order.push((await store.claimNext(kinds, "reader-1", at(10_000), 120_000))?.id ?? null);
+      expect(order).toEqual([person.id, invoice.id, statement.id, automatic.id, null]);
+    });
+
     it("claims only the kinds asked for and never an expired job", async () => {
       const store = await create();
       await store.insert(makeJob({ kind: "line_proposal" }));
@@ -138,6 +153,17 @@ export function storeSuite(name: string, create: () => WorkerJobStore | Promise<
       expect(await store.countAhead(olderInvoice, at(10_000))).toBe(2);
       // A lease that ran out no longer counts.
       expect(await store.countAhead(mine, at(200_000))).toBe(2);
+    });
+
+    it("names what one business still has waiting or being read, of one kind, and nothing else", async () => {
+      const store = await create();
+      const taken = await store.insert(makeJob({ kind: "line_proposal" }));
+      await store.claimNext(["line_proposal"], "reader-1", at(0), 120_000);
+      const queued = await store.insert(makeJob({ kind: "line_proposal" }));
+      await store.insert(makeJob({ kind: "line_proposal", expiresAt: at(10).toISOString() }));
+      await store.insert(makeJob({ kind: "line_proposal", businessId: "business-other" }));
+      await store.insert(makeJob({ kind: "invoice_read" }));
+      expect((await store.activeSubjects("line_proposal", "business-test", at(1_000))).sort()).toEqual([taken.subjectId, queued.subjectId].sort());
     });
 
     it("lists claimed jobs whose lease ran out and active jobs past expiresAt", async () => {

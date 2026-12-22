@@ -1,16 +1,23 @@
-import { claimRequestSchema, claimResponseSchema, LEASE_MS, WORKER_CONTRACT_VERSION, type ClaimedJob } from "../../../../../modules/worker/contract";
+import { claimRequestSchema, claimResponseSchema, LEASE_MS, OPTIONAL_OUTPUT_FIELDS, READER_ACCEPTS_HEADER, WORKER_CONTRACT_VERSION, type ClaimedJob } from "../../../../../modules/worker/contract";
 import { logWorkerRoute, readWorkerBody, workerError, workerGate, workerJson } from "../../../../../modules/worker/auth";
+import { proposalInputOf } from "../../../../../modules/worker/auto-proposal";
 import { persistenceInputSources, workerInputType } from "../../../../../modules/worker/input";
 import type { WorkerJob } from "../../../../../modules/worker/queue";
+import { withCurrentPrivacy } from "../../../../../modules/worker/privacy";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 
 const MAX_BODY_BYTES = 16 * 1024;
+
+/** The answer to a claim, with or without a job: it also says which optional output fields this app accepts. */
+const claimAnswer = (job: ClaimedJob | null) => workerJson({ job }, 200, { [READER_ACCEPTS_HEADER]: OPTIONAL_OUTPUT_FIELDS.join(",") });
 
 /** What the reader is told about a job; null when the job cannot be handed over as it stands. */
 async function handOver(job: WorkerJob): Promise<ClaimedJob | null> {
   const base = { id: job.id, attempt: job.attempts, leaseMs: LEASE_MS };
   const candidate = job.kind === "line_proposal"
-    ? { ...base, kind: job.kind, input: job.payload }
+    // An automatic proposal keeps the app's own notes beside the input; the reader gets the input only.
+    // Its privacy is the business's now, not the one it was queued with up to a day ago.
+    ? { ...base, kind: job.kind, input: await withCurrentPrivacy(job.businessId, proposalInputOf(job), getPersistenceContext().profileRepository) }
     : { ...base, kind: job.kind, input: { mimeType: await workerInputType(job, persistenceInputSources(getPersistenceContext())) } };
   const parsed = claimResponseSchema.safeParse({ job: candidate });
   return parsed.success ? parsed.data.job : null;
@@ -30,7 +37,7 @@ export async function POST(request: Request) {
   const queue = getPersistenceContext().workerQueue;
   try {
     const job = await queue.claim({ workerId, kinds, waitMs });
-    if (!job) return workerJson({ job: null });
+    if (!job) return claimAnswer(null);
     let claimed: ClaimedJob | null;
     try {
       claimed = await handOver(job);
@@ -41,10 +48,10 @@ export async function POST(request: Request) {
       // A job whose input is gone or malformed is not retried: another attempt would find the same.
       await queue.fail(job.id, workerId, "unreadable");
       logWorkerRoute("claim", { jobId: job.id, kind: job.kind, status: 200 });
-      return workerJson({ job: null });
+      return claimAnswer(null);
     }
     logWorkerRoute("claim", { jobId: job.id, kind: job.kind, status: 200 });
-    return workerJson({ job: claimed });
+    return claimAnswer(claimed);
   } catch {
     logWorkerRoute("claim", { status: 500 });
     return workerError("INTERNAL", 500);

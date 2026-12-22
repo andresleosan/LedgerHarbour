@@ -26,5 +26,6 @@ export function ocrResultFromReading(reading: InvoiceReading): OcrResult {
     lines,
     ...(gst ? { supplierGstNumber: { value: gst, confidence: warned.has("supplierGstNumber") ? 0 : LOCAL_READ_CONFIDENCE } } : {}),
     warnings: reading.warnings.map(({ field, code }) => ({ field, code })),
+    ...(reading.paper ? { paper: { kind: reading.paper.kind, payment: reading.paper.payment } } : {}),
   };
 }

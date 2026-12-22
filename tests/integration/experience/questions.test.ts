@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createTestDatabase } from "../../../src/db/test-database";
 import { confirmSuggestions } from "../../../src/modules/bank/confirm";
@@ -9,16 +9,18 @@ import { createBankWorld, fakeSource, importLine, type BankMode, type BankWorld 
 function describeQuestions(mode: BankMode) {
   describe(`statement-line questions (EXP-2): ${mode}`, () => {
     let database: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
+    // Its own time: on a loaded machine the migrations alone can take more than a test's 5 s.
+    beforeAll(async () => { if (mode === "postgres") database = await createTestDatabase(); }, 120_000);
     afterAll(async () => { await database?.close(); });
 
     const deps = (world: BankWorld, items: OpenItem[] = []) => ({
       data: { money: world.dependencies.money!, bank: world.bank },
+      tenancy: world.tenancy,
       headings: world.dependencies.headings!,
       sources: () => [fakeSource("purchase_invoice", items)],
     });
 
     it("asks about a line in a sentence with its amount, and offers the categories used before as answers", async () => {
-      if (mode === "postgres") database ??= await createTestDatabase();
       const world = await createBankWorld(mode, database);
       try {
         const earlier = await importLine(world, "2026-03-01", "SHELL FUEL", "-50.00");
@@ -40,7 +42,6 @@ function describeQuestions(mode: BankMode) {
     });
 
     it("answers an incoming line with income headings, offers an unpaid item the line probably pays, and shows nothing for a coded line", async () => {
-      if (mode === "postgres") database ??= await createTestDatabase();
       const world = await createBankWorld(mode, database);
       try {
         const sale = await importLine(world, "2026-04-01", "ACME LTD PAYMENT", "120.00");
@@ -58,7 +59,6 @@ function describeQuestions(mode: BankMode) {
     });
 
     it("limits the questions to the number asked for and reports how many lines wait", async () => {
-      if (mode === "postgres") database ??= await createTestDatabase();
       const world = await createBankWorld(mode, database);
       try {
         for (const [index, name] of ["ONE", "TWO", "THREE"].entries()) await importLine(world, `2026-05-0${index + 1}`, name, "-10.00");

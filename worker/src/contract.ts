@@ -27,21 +27,43 @@ export const LEASE_MS = 120000,
   WORKER_MAX_RESULT_BYTES = 4194304;
 export const PRIVACY_MODES = ["local", "hybrid"] as const;
 export const PROPOSAL_SOURCES = ["table", "local", "external"] as const;
+/**
+ * How sure the reader is of a proposal, by what agreed with it:
+ * table = deterministic concept-table hit; external = the local model and a
+ * valid external answer chose the same option; two_pass = no external answer,
+ * the local model chose the same non-catch-all option with the options in
+ * normal and reversed order; none = anything else.
+ */
+export const PROPOSAL_AGREEMENTS = ["table", "two_pass", "external", "none"] as const;
 export const INVOICE_WARNING_CODES = [
   "not_in_document",
   "sum_mismatch",
   "readers_disagree",
   "too_many_lines",
 ] as const;
+/** What an invoice_read paper is, and what the paper itself shows about its payment. "unsure" is never a guess. */
+export const PAPER_KINDS = ["invoice", "receipt", "credit_note", "other", "unsure"] as const;
+export const PAPER_PAYMENTS = ["paid", "unpaid", "unsure"] as const;
 export const STATEMENT_WARNING_CODES = [
   "not_in_document",
   "balance_mismatch",
   "readers_disagree",
 ] as const;
+/**
+ * Optional top-level output fields added after readers and apps were already
+ * installed. The app names the ones it accepts in this header of every claim
+ * answer (a header because older readers refuse an unknown body field), and the
+ * reader leaves out of the result any it does not name: an older app would
+ * refuse them. A new optional output field needs only its name here.
+ */
+export const READER_ACCEPTS_HEADER = "X-Reader-Accepts";
+export const OPTIONAL_OUTPUT_FIELDS = ["agreement", "checks", "paper", "independentReading", "textEvidence"] as const;
+export type OptionalOutputField = (typeof OPTIONAL_OUTPUT_FIELDS)[number];
 export type WorkerJobKind = (typeof WORKER_JOB_KINDS)[number];
 export type WorkerFailure = (typeof WORKER_FAILURES)[number];
 export type PrivacyMode = (typeof PRIVACY_MODES)[number];
 export type ProposalSource = (typeof PROPOSAL_SOURCES)[number];
+export type ProposalAgreement = (typeof PROPOSAL_AGREEMENTS)[number];
 export type InvoiceWarningCode = (typeof INVOICE_WARNING_CODES)[number];
 export type StatementWarningCode = (typeof STATEMENT_WARNING_CODES)[number];
 const text = z.string().max(500);
@@ -51,6 +73,7 @@ export const lineProposalInputSchema = z.strictObject({
     description: text,
     amountPence: z.int(),
   }),
+  /** What the owner says the line is; "" when nobody said anything (an imported line classified on its own). */
   ownerText: text,
   options: z
     .array(
@@ -83,6 +106,8 @@ export const lineProposalOutputSchema = z.strictObject({
   ruleText: z.string().max(200),
   source: z.enum(PROPOSAL_SOURCES),
   externalPending: z.boolean(),
+  /** Optional: an older reader does not send it. */
+  agreement: z.enum(PROPOSAL_AGREEMENTS).optional(),
 });
 export const statementReadingSchema = z.strictObject({
   bankName: text,
@@ -119,6 +144,23 @@ export const statementReadingSchema = z.strictObject({
       }),
     )
     .max(200),
+  /**
+   * Optional: true only when every page has a PDF text layer and the account
+   * number, the period, the bank's name and every date, description, amount and
+   * balance were taken from that text or found in it; false when any page is an
+   * image or any value was not found. An older reader does not send it. It says
+   * where the values come from: whether they tie is in `warnings`.
+   */
+  textEvidence: z.boolean().optional(),
+  /**
+   * Optional: sent only when the statement has image pages and the reader has
+   * another model to check them. true = on every image page all those values
+   * were found in the text that model printed, each date in the row of its
+   * description and the amounts and balances in the order of the movements, and
+   * the pages with a text layer passed the check of `textEvidence`; false =
+   * some value was not found, or that model could not read a page.
+   */
+  independentReading: z.boolean().optional(),
 });
 const field = z.string().max(300).nullable();
 const short = z.string().max(40).nullable();
@@ -153,6 +195,43 @@ export const invoiceReadingSchema = z.strictObject({
       }),
     )
     .max(50),
+  /**
+   * Optional: which checks ran over the whole document (an older reader does
+   * not send it). evidence = every value checked against the PDF text layer;
+   * secondReader = every image page read again and compared; sums = every line,
+   * the subtotal, the tax and the total were tied by exact sums. Each says only
+   * that the check ran; what it found is in warnings.
+   */
+  checks: z
+    .strictObject({
+      evidence: z.boolean(),
+      secondReader: z.boolean(),
+      sums: z.boolean(),
+    })
+    .optional(),
+  /**
+   * Optional: what kind of paper this is (an older reader does not send it).
+   * other = a delivery note, quote, order, pro forma or statement of account.
+   * payment is only what the paper shows: paid = a card slip, a PAID stamp or
+   * nothing left to pay; unpaid = it asks for payment and shows none made.
+   * Anything not shown, partly paid or on which two looks differ is "unsure".
+   */
+  paper: z
+    .strictObject({
+      kind: z.enum(PAPER_KINDS),
+      payment: z.enum(PAPER_PAYMENTS),
+    })
+    .optional(),
+  /**
+   * Optional: sent only when the document has image pages and the reader has
+   * another model to check them. true = on every image page the names, numbers,
+   * dates, amounts and lines were all found in the text that model printed
+   * (pages with a text layer are checked against it as always); false = some
+   * value was not found, or that model could not read a page. Unlike
+   * checks.secondReader (the same model asked twice), it is not one model
+   * agreeing with itself.
+   */
+  independentReading: z.boolean().optional(),
 });
 export const claimRequestSchema = z.strictObject({
   contractVersion: z.int(),
@@ -206,6 +285,9 @@ export type LineProposalInput = z.infer<typeof lineProposalInputSchema>;
 export type LineProposalOutput = z.infer<typeof lineProposalOutputSchema>;
 export type StatementReadingOutput = z.infer<typeof statementReadingSchema>;
 export type InvoiceReading = z.infer<typeof invoiceReadingSchema>;
+export type PaperKind = (typeof PAPER_KINDS)[number];
+export type PaperPayment = (typeof PAPER_PAYMENTS)[number];
+export type InvoicePaper = NonNullable<InvoiceReading["paper"]>;
 export type InvoiceWarning = InvoiceReading["warnings"][number];
 export type StatementWarning = StatementReadingOutput["warnings"][number];
 export type ClaimRequest = z.infer<typeof claimRequestSchema>;

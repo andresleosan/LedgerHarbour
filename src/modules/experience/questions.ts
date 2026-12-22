@@ -2,8 +2,10 @@ import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-serv
 import type { HeadingGroup, HeadingRepository } from "../accounting/heading-service";
 import { linesToCode } from "../bank/checks";
 import { movementsInRange, penceOf, type BankData } from "../bank/context";
+import { onlyReaderDecided } from "../bank/reader-filed";
 import { suggestForMovement } from "../bank/suggestions";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
+import type { OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
 
 /** One thing the owner can answer with a tap: a category, or an unpaid item the line pays. */
@@ -26,6 +28,8 @@ export interface StatementQuestion {
 
 export interface QuestionDependencies {
   data: BankData;
+  /** LH-082: its audit tells which lines the reader filed by itself; those are not the owner's habits. */
+  tenancy: OnboardingRepository;
   headings: HeadingRepository;
   sources(): Promise<readonly OpenItemSource[]> | readonly OpenItemSource[];
 }
@@ -49,9 +53,10 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
     return itemsBySource.get(source)!.find((item) => item.id === itemId);
   };
 
+  const byReaderOnly = await onlyReaderDecided(deps.tenancy, businessId);
   const used = new Map<string, number>();
   for (const movement of await movementsInRange(deps.data, businessId, WHOLE_HISTORY)) {
-    if (movement.headingId !== null) used.set(movement.headingId, (used.get(movement.headingId) ?? 0) + 1);
+    if (movement.headingId !== null && !byReaderOnly(movement)) used.set(movement.headingId, (used.get(movement.headingId) ?? 0) + 1);
   }
   const mostUsed = [...used].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0])).map(([id]) => headings.get(id)).filter((heading) => heading !== undefined);
 
@@ -67,7 +72,7 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
       taken.add(headingId);
       answers.push({ kind: "heading", label: heading.displayName, headingId });
     };
-    for (const suggestion of await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, sources: () => sources })) {
+    for (const suggestion of await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, sources: () => sources, tenancyRepository: deps.tenancy, byReaderOnly })) {
       if (suggestion.type === "match" && suggestion.source && suggestion.itemId && answers.length < MAX_ANSWERS) {
         const item = await itemOf(suggestion.source, suggestion.itemId);
         answers.push({ kind: "item", source: suggestion.source, itemId: suggestion.itemId, label: item ? [item.contactName, item.reference].filter(Boolean).join(": ") : suggestion.reason });

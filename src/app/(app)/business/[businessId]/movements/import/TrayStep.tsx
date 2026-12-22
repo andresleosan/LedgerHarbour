@@ -46,6 +46,8 @@ export function TrayStep({ tray, shown, choices, rowErrors, busy, readOnly, head
           <h2 className={`${styles.sectionTitle} ${local.focusTarget}`} id="statement-tray-title" tabIndex={-1} ref={headingRef}>{copy.trayTitle}</h2>
           <p className={styles.muted}>{copy.trayHelp}</p>
           {!readOnly && tray.length > 0 && <p className={styles.muted}>{movementCopy.categoryHint}</p>}
+          {/* LH-082: the reader is still giving some of these a category by itself; nothing here waits for it. */}
+          {tray.some((row) => row.classifying) && <div data-testid="tray-classifying"><Notice tone="info">{copy.trayClassifying}</Notice></div>}
           {!readOnly && tray.some((row) => row.suggestedHeadingId) && <Button variant="primary" disabled={busy !== null} onClick={onSaveAll}>{copy.saveAllSuggested}</Button>}
         </div>
         {tray.length === 0 ? <EmptyState title={copy.trayEmptyTitle} body={copy.trayEmpty} /> : (
@@ -63,7 +65,7 @@ export function TrayStep({ tray, shown, choices, rowErrors, busy, readOnly, head
                     <strong className={styles.rowTitle}>{row.narrative}</strong>
                     <span className={styles.amount}>{amount}</span>
                   </div>
-                  <p className={styles.rowMeta}>{formatDate(row.movementDate, locale)}</p>
+                  <p className={styles.rowMeta}>{formatDate(row.movementDate, locale)}{row.classifying ? ` · ${copy.classifying}` : ""}</p>
                   {!readOnly && (
                     <div className={local.catRow}>
                       <div className={local.categoryField}>

@@ -191,6 +191,12 @@ export function createPostgresMoneyRepository(database: Database): MoneyReposito
       return row ? mapMovement(row) : null;
     }, database),
 
+    // FOR UPDATE reads the row's latest committed version, and also waits for (and holds back) an allocation's foreign key.
+    lockMovement: guarded(async (db, id: string, businessId: BusinessId) => {
+      const [row] = await db.select().from(movements).where(and(eq(movements.id, id), eq(movements.businessId, businessId))).limit(1).for("update");
+      return row ? mapMovement(row) : null;
+    }, database),
+
     findMovement: guarded(async (db, id: string, businessId: BusinessId) => {
       const [row] = await db.select().from(movements).where(and(eq(movements.id, id), eq(movements.businessId, businessId))).limit(1);
       return row ? mapMovement(row) : null;

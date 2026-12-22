@@ -43,6 +43,8 @@ export const BANK_ERROR_CODES = {
   AI_UNAVAILABLE: "AI_UNAVAILABLE",
   /** LH-082: the local reader did not answer within PROPOSAL_WAIT_MS; asking again may work. */
   AI_TIMEOUT: "AI_TIMEOUT",
+  /** LH-082: more categories, loans and accounts than the local reader takes in one question: the owner chooses by hand. */
+  AI_TOO_MANY_OPTIONS: "AI_TOO_MANY_OPTIONS",
   AI_LIMIT: "AI_LIMIT",
   /** LH-080: no statement reader is configured, so a PDF cannot be read. */
   READER_OFF: "READER_OFF",

@@ -76,6 +76,8 @@
     "readyMissingAndCheckOne": "Ready for review: 1 detail missing, and check {n}",
     "readyMissingAndCheck": "Ready for review: {missing} details missing, and check {n}",
     "readyNotes": "Ready for review: see the reader's notes",
+    "registered": "Read and entered automatically",
+    "registeredNote": "It passed every check, so it is already in your books as not paid yet. You can say how it was paid or void it, but not change its details. It is marked in the activity log.",
     "failed": "We could not read this paper. What we could read is already filled in",
     "failures": {
       "refused": "The reader would not read this paper. Fill it in by hand",
@@ -93,6 +95,7 @@
       "unavailable": "Something went wrong while reading. Try again or fill it in by hand"
     },
     "review": "Check it",
+    "open": "Open it",
     "progressLabel": "How far the reading is",
     "retry": "Try again",
     "basicReader": "Read with the basic reader",
@@ -142,6 +145,18 @@
     "balance_mismatch": "The balance does not match here",
     "paper_not_in_document": "Some details of the lines are not printed like that on the paper",
     "paper_readers_disagree": "Two readings of the paper differ: check every detail",
+    "paper_credit_note": "This looks like a refund note, not an invoice: choose the type of paper",
+    "paper_other": "This looks like a quote, a delivery note or another paper that is not an invoice",
+    "paper_paid": "This looks already paid: when you approve it, say how it was paid",
+    "paper_receipt": "This looks like a receipt, not an invoice to pay",
+    "paper_not_pounds": "It is not in pounds: the app does not convert, so type the amounts in pounds",
+    "paper_not_proven": "We could not confirm all its details with a second reading: check them before you approve",
+    "paper_kind_unsure": "It is not clear what type of paper this is: check that it is an invoice",
+    "paper_payment_unsure": "It is not clear whether this was already paid: look at the paper before you approve it",
+    "paper_no_currency": "The paper does not say its currency: choose it",
+    "paper_new_supplier": "We do not know this supplier yet: choose its category and GST",
+    "paper_possible_duplicate": "You may already have this one: another invoice from this supplier has the same number, or the same total and date",
+    "paper_payment_filed": "It may already be in your books: a bank movement for the same amount and near this date already has a category, so approving this could count the cost twice",
     "other": "The reader was not sure of this: check it"
   },
   "fields": {
@@ -438,6 +453,7 @@
   },
   "list": {
     "halfDone": "Half done",
+    "autoApproved": "Entered automatically",
     "fillByHand": "Fill in by hand"
   },
   "viewer": {

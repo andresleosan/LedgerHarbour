@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createTestDatabase } from "../../../src/db/test-database";
 import type { AuthIdentity } from "../../../src/modules/auth/auth-provider";
@@ -43,10 +43,11 @@ describe("activity categories (CTL-2)", () => {
 function describeActivity(mode: "memory" | "postgres") {
   describe(`activity screen data: ${mode}`, () => {
     let database: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
+    // Its own time: on a loaded machine the migrations alone can take more than a test's 5 s.
+    beforeAll(async () => { if (mode === "postgres") database = await createTestDatabase(); }, 120_000);
     afterAll(async () => { await database?.close(); });
 
     async function world() {
-      if (mode === "postgres") database ??= await createTestDatabase();
       const tenancy: OnboardingRepository = database ? createPostgresOnboardingRepository(database.db) : createInMemoryOnboardingRepository();
       const owner: AuthIdentity = { providerUserId: `act-${randomUUID().slice(0, 8)}`, email: `owner-${randomUUID().slice(0, 8)}@example.test`, displayName: "Owner", emailVerified: true };
       const business = await createApprovedBusiness(tenancy, `Activity ${randomUUID().slice(0, 6)}`, owner);
@@ -72,6 +73,26 @@ function describeActivity(mode: "memory" | "postgres") {
       // The synthetic rule event has no sentence of its own: it gets its category's.
       expect(entries.find((entry) => entry.category === "rule")?.label).toBe("A rule changed.");
       expect((await loadActivity(businessId, ownerId, tenancy, "es")).find((entry) => entry.category === "unlock")?.label).toBe("Se reabrió un periodo.");
+    });
+
+    it("marks what the reader entered by itself (LH-082, AUT-4), in the name of who uploaded the paper", async () => {
+      const set = await withMember("accountant");
+      await set.tenancy.appendAuditEvent({ businessId: set.businessId, actorId: set.ownerId, type: "invoice_approved", entityId: "auto-1", metadata: { paymentStatus: "unpaid", by: "reader" } });
+      await set.tenancy.appendAuditEvent({ businessId: set.businessId, actorId: set.ownerId, type: "invoice_approved", entityId: "hand-1", metadata: { paymentStatus: "unpaid" } });
+      const seen = await loadActivity(set.businessId, set.memberId, set.tenancy, "en");
+      expect(seen.map((entry) => [entry.actor, entry.automatic ?? false])).toEqual(expect.arrayContaining([["The reader, for Owner", true], ["Owner", false]]));
+      expect((await loadActivity(set.businessId, set.ownerId, set.tenancy, "es")).filter((entry) => entry.automatic).map((entry) => entry.actor)).toEqual(["El lector, en tu nombre"]);
+    });
+
+    it("says the reader read a statement without calling it automatic: nothing entered the books, whatever the setting (LH-082)", async () => {
+      const { tenancy, ownerId, businessId } = await world();
+      await tenancy.appendAuditEvent({ businessId, actorId: ownerId, type: "statement_read", entityId: "reading-1", metadata: { lines: 3, by: "reader" } });
+      await tenancy.appendAuditEvent({ businessId, actorId: ownerId, type: "statement_reading_confirmed", entityId: "reading-2", metadata: { imported: 3, by: "reader" } });
+      const read = async (locale: "en" | "es") => (await loadActivity(businessId, ownerId, tenancy, locale)).filter((entry) => entry.actor === (locale === "en" ? "The reader, for you" : "El lector, en tu nombre"));
+      expect((await read("en")).map((entry) => [entry.label, entry.automatic ?? false])).toEqual(expect.arrayContaining([
+        ["A bank statement PDF was read. Reading it enters nothing in your books.", false], ["A bank statement was imported.", true],
+      ]));
+      expect((await read("es")).map((entry) => entry.label)).toContain("Se leyó un extracto bancario en PDF. Leerlo no registra nada en tus libros.");
     });
 
     it("filters by category, shows the newest first, and refuses a stranger", async () => {

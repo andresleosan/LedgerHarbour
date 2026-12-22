@@ -170,6 +170,18 @@ export function createReviewAiRateLimiter(): RateLimiter {
   return createConfiguredRateLimiter(REVIEW_AI_RATE_LIMIT);
 }
 
+// LH-082 (AUT-4): at most 300 automatic line proposals per business in 24 hours (100 per import, see auto-classify.ts).
+// Its own count: the reader classifying imported lines never uses up the person's 200 questions.
+const AUTO_CLASSIFY_RATE_LIMIT: RateLimitDefinition = {
+  keyPrefix: "business-auto-classify",
+  maxRequests: 300,
+  windowMs: 24 * 60 * 60 * 1000,
+};
+
+export function createAutoClassifyRateLimiter(): RateLimiter {
+  return createConfiguredRateLimiter(AUTO_CLASSIFY_RATE_LIMIT);
+}
+
 // LH-080: at most 10 statement reads per business in 24 hours, every attempt counted. Kept in PostgreSQL in production.
 const STATEMENT_READING_RATE_LIMIT: RateLimitDefinition = {
   keyPrefix: "business-statement-reading",

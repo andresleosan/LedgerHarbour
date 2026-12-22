@@ -17,7 +17,7 @@ import type { InvoiceDraft } from "./invoice-parser";
 import type { BusinessId } from "../tenancy/types";
 import type { DocumentId, InvoiceId } from "./ocr-provider";
 import { OCR_FIELD_NAMES, type OcrConfidenceData } from "./ocr-provider";
-import { invoiceReadingSchema, type InvoiceWarning } from "../worker/contract";
+import { invoiceReadingSchema, type InvoicePaper, type InvoiceWarning } from "../worker/contract";
 
 function id<T extends string>(value: string): T {
   return value as T;
@@ -86,6 +86,11 @@ function readerWarnings(value: unknown): InvoiceWarning[] {
   if (!isRecord(value)) return [];
   const parsed = invoiceReadingSchema.shape.warnings.safeParse(value.readerWarnings);
   return parsed.success ? parsed.data : [];
+}
+
+/** LH-082: what the reader saw the paper to be rides there too; anything else reads as not said. */
+function readerPaper(value: unknown): InvoicePaper | undefined {
+  return isRecord(value) ? invoiceReadingSchema.shape.paper.safeParse(value.readerPaper).data : undefined;
 }
 
 function dateValue(value: string | null): string | null {
@@ -157,6 +162,10 @@ async function mapInvoice(database: Database, row: typeof invoices.$inferSelect)
     notes: row.notes,
     confidenceData: confidenceData(row.confidenceData),
     ...(readerWarnings(row.confidenceData).length > 0 ? { readerWarnings: readerWarnings(row.confidenceData) } : {}),
+    ...(readerPaper(row.confidenceData) ? { readerPaper: readerPaper(row.confidenceData) } : {}),
+    ...(isRecord(row.confidenceData) && row.confidenceData.readerUnproven === true ? { readerUnproven: true as const } : {}),
+    // LH-082 (AUT-4): the reader's automatic approval rides in the same JSON, so it needs no column either.
+    ...(isRecord(row.confidenceData) && row.confidenceData.approvedBy === "reader" ? { approvedBy: "reader" as const } : {}),
     reviewState: row.reviewState,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -186,7 +195,13 @@ async function valuesFor(database: Database, invoice: Invoice) {
     total: invoice.total,
     currencyId: await currencyIdFor(database, invoice.businessId, invoice.currencyReference),
     categoryId: await categoryIdFor(database, invoice.businessId, invoice.expenseCategoryReference),
-    confidenceData: invoice.readerWarnings?.length ? { ...invoice.confidenceData, readerWarnings: invoice.readerWarnings } : invoice.confidenceData,
+    confidenceData: {
+      ...invoice.confidenceData,
+      ...(invoice.readerWarnings?.length ? { readerWarnings: invoice.readerWarnings } : {}),
+      ...(invoice.readerPaper ? { readerPaper: invoice.readerPaper } : {}),
+      ...(invoice.readerUnproven ? { readerUnproven: true } : {}),
+      ...(invoice.approvedBy === "reader" ? { approvedBy: "reader" } : {}),
+    },
     notes: invoice.notes,
     reviewState: invoice.reviewState,
     createdAt: new Date(invoice.createdAt),

@@ -4,6 +4,8 @@ import { resolveDefaultHeadingRepository } from "../accounting/heading-service";
 import { liveAllocations } from "./allocations";
 import { BANK_ERROR_CODES, BankError, daysBetween, movementsInRange, penceOf, resolveBankData, type BankDependencies } from "./context";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
+import { defaultOnboardingRepository } from "../tenancy/business-service";
+import { onlyReaderDecided, type OnlyReaderDecided } from "./reader-filed";
 import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-service";
 
 /** How far an item's date may sit from the line: up to this many days before it, or after it. Open items are matched on amount, name and these dates. */
@@ -29,9 +31,10 @@ async function sourcesOf(dependencies: BankDependencies): Promise<readonly OpenI
 
 /**
  * What the app proposes for one line (AUT-3, AUT-4, AUT-6): an open item it probably pays, a rule that matches,
- * or the heading last used for the same description. Nothing here changes anything.
+ * or the heading a person or a rule last used for the same description. Nothing here changes anything.
+ * `byReaderOnly` spares a caller that asks about many lines from looking up each time which ones only the reader decided.
  */
-export async function suggestForMovement(businessId: BusinessId, movementId: string, dependencies: BankDependencies = {}): Promise<Suggestion[]> {
+export async function suggestForMovement(businessId: BusinessId, movementId: string, dependencies: BankDependencies & { byReaderOnly?: OnlyReaderDecided } = {}): Promise<Suggestion[]> {
   const data = resolveBankData(dependencies);
   const movement = typeof movementId === "string" ? await data.money.findMovement(movementId, businessId) : null;
   if (!movement || movement.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
@@ -79,10 +82,13 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
     }
 
     if (text !== normalise(STATEMENT_DEFAULT_NARRATIVE)) {
-      const earlier = (await movementsInRange(data, businessId, { from: "0000-01-01", to: "9999-12-31" }))
+      const same = (await movementsInRange(data, businessId, { from: "0000-01-01", to: "9999-12-31" }))
         // A side of a transfer teaches nothing: its category only labels the transfer, it is not where the money went.
         .filter((other) => other.id !== movement.id && other.headingId !== null && other.transferGroupId === null && normalise(other.narrative) === text)
-        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0];
+        .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+      // LH-082: what the reader filed by itself teaches nothing either, until a person files it.
+      const byReader = same.length === 0 ? null : dependencies.byReaderOnly ?? await onlyReaderDecided(dependencies.tenancyRepository ?? defaultOnboardingRepository, businessId);
+      const earlier = same.find((other) => !byReader?.(other));
       const target = earlier?.headingId ? await usable(earlier.headingId) : null;
       if (target && target.id !== ruleHeading) found.push({ type: "category", reason: `The last line called "${movement.narrative}" was coded as ${target.displayName}`, confidence: 0.6, headingId: target.id });
     }

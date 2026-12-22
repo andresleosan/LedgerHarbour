@@ -11,7 +11,7 @@ import { dateTime, localeHref } from "@/modules/experience/ui/format";
 import styles from "@/modules/experience/ui/home.module.css";
 import { formatDate } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
-import { Button, ButtonLink, Chips, EmptyState, ErrorState, LoadingState, PageHeader } from "@/ui/primitives";
+import { Badge, Button, ButtonLink, Chips, EmptyState, ErrorState, LoadingState, PageHeader } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 const CAP = 200;
@@ -78,8 +78,8 @@ export default function ActivityPage({ params }: { params: Promise<{ businessId:
               <h2 className={styles.dayHeading}>{heading(group.day)}</h2>
               <ul className={`lh-card ${styles.entries}`}>
                 {group.entries.map((entry) => (
-                  <li className={styles.entry} key={entry.id} data-testid="activity-entry" data-category={entry.category}>
-                    <p className={styles.entryTitle}>{entry.label}</p>
+                  <li className={styles.entry} key={entry.id} data-testid="activity-entry" data-category={entry.category} data-automatic={entry.automatic ? "true" : undefined}>
+                    <p className={styles.entryTitle}>{entry.label}{entry.automatic ? <> <Badge tone="neutral">{t(locale, "activity.automatic")}</Badge></> : null}</p>
                     <p className={styles.muted}>{entry.actor} · <time dateTime={entry.at}>{dateTime(entry.at, locale)}</time></p>
                   </li>
                 ))}

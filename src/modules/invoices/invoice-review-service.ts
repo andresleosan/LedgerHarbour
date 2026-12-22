@@ -1,14 +1,23 @@
-import { createInvoiceRepository, getInvoice, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
+import { createInvoiceRepository, getInvoice, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
+import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
+import { paymentMayBeFiled, possibleDuplicate, supplierKnown } from "./reader-doubts";
+import { isInPounds, paperNotes, type PaperNoteCode } from "./reader-paper";
 import type { Document } from "../documents/document-service";
+import type { ProfileRepository } from "../profile/repository";
+import { survivingContact } from "../purchases/repository";
 import type { BusinessId } from "../tenancy/types";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
 import { createTenantContext } from "../tenancy/tenant-context";
+import { businessAutoAccepts } from "../worker/auto-accept";
 
-export type InvoiceReviewDependencies = InvoiceDependencies;
+export type InvoiceReviewDependencies = InvoiceDependencies & {
+  /** LH-082: the profile facts that hold the business's auto-accept choice; without them the review does not say that a new supplier keeps the invoice waiting. */
+  readerSettings?: Pick<ProfileRepository, "listFacts"> | null;
+};
 export type DraftFieldPatch = Partial<Pick<Invoice, "supplier" | "invoiceNumber" | "invoiceDate" | "dueDate" | "subtotal" | "taxAmount" | "total" | "currencyReference" | "expenseCategoryReference" | "notes">> & { kind?: InvoiceKind };
 
 export interface UpdateInvoiceDraftInput {
@@ -29,15 +38,34 @@ export interface InvoiceReview {
   document: Omit<Document, "privateObjectKey">;
   documentDownloadUrl: string;
   /** LH-082: the local reader's warnings on fields the owner has not yet confirmed or changed; the screen translates `code`. */
-  warnings: InvoiceWarning[];
+  warnings: ReviewWarning[];
 }
 
+/** The reader's warning, or a note on why the paper waits for the owner: on the "document", or on the currency when it has none. */
+export type ReviewWarning = InvoiceWarning | { field: "document" | "currencyReference"; code: PaperNoteCode };
+
 /** A field the owner confirmed or changed has confidence 1: its warning has been dealt with. */
-function openWarnings(invoice: Invoice): InvoiceWarning[] {
-  return (invoice.readerWarnings ?? []).filter((warning) => {
+async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDependencies): Promise<ReviewWarning[]> {
+  const open: ReviewWarning[] = (invoice.readerWarnings ?? []).filter((warning) => {
     const field = warning.field as OcrFieldName;
     return !(OCR_FIELD_NAMES.includes(field) && invoice.confidenceData[field] >= 1);
   });
+  const note = (code: PaperNoteCode) => open.push({ field: "document", code });
+  // LH-082: what the paper looks like, until the owner has said it is a credit note.
+  for (const code of paperNotes(invoice.readerPaper)) if (!(code === "paper_credit_note" && invoice.kind === "credit_note")) note(code);
+  // Approved as it stands, its figures would count as pounds.
+  if (invoice.readerPaper && invoice.currencyReference && !isInPounds(invoice.currencyReference)) note("paper_not_pounds");
+  if (invoice.readerPaper && !invoice.currencyReference) open.push({ field: "currencyReference", code: "paper_no_currency" });
+  if (invoice.readerUnproven) note("paper_not_proven");
+  if (invoice.reviewState === "approved" || invoice.voidedAt) return open;
+  // Only a business whose readings go in by themselves wonders why this one did not.
+  if (invoice.readerPaper && await businessAutoAccepts(invoice.businessId, dependencies.readerSettings)) {
+    const { purchases } = await resolvePurchases(dependencies);
+    if (!supplierKnown(purchases && invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null)) note("paper_new_supplier");
+  }
+  if (await possibleDuplicate(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_possible_duplicate");
+  if (await paymentMayBeFiled(invoice, dependencies.money ?? resolveDefaultMoneyRepository())) note("paper_payment_filed");
+  return open;
 }
 
 export type InvoiceListItem = Invoice & { documentStatus: Document["status"] };
@@ -85,7 +113,7 @@ export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingAc
   const safeDocument = { ...document };
   Reflect.deleteProperty(safeDocument, "privateObjectKey");
   const payment = { status: invoice.paymentStatus ?? null, accountId: invoice.paidAccountId ?? null, paidOn: invoice.paidOn ?? null, amountDebited: invoice.amountDebited ?? null };
-  return { invoice, coding, suggestedHeadingId, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: openWarnings(invoice) };
+  return { invoice, coding, suggestedHeadingId, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies) };
 }
 
 export async function listInvoices(businessId: BusinessId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceListItem[]> {

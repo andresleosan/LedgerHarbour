@@ -51,8 +51,10 @@ export async function GET(_request: Request, context: RouteContext) {
       invoices: persistence.invoiceRepository,
       codings: persistence.invoiceCodingRepository,
       headings: persistence.headingRepository,
+      money: persistence.moneyRepository,
       purchases: persistence.purchasesRepository,
       profileReader: persistence.profileReader,
+      readerSettings: persistence.profileRepository,
     })));
   } catch (error) { return noStore(responseFor(error)); }
 }

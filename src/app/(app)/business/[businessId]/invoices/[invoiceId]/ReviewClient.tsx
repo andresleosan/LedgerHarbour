@@ -371,6 +371,9 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const title = invoice?.supplier ? fill(copy.reviewTitleKnown, { supplier: invoice.supplier }) : copy.reviewTitleUnknown;
   const stateBadge = voided ? <Badge tone="neutral">{copy.badgeVoided}</Badge> : approved ? <Badge tone="positive">{copy.badgeApproved}</Badge> : <Badge tone="warning">{copy.badgeNeedsReview}</Badge>;
   const anyBusy = busy !== null;
+  // LH-082 (AUT-4): entered by the reader by itself, as the invoices list says.
+  const autoApproved = approved && invoice?.approvedBy === "reader";
+  const chosenPaper = kind === "credit_note" ? "credit_note" : isPaperParam(paperParam) ? paperParam : storedPaper ?? "invoice";
 
   if (flowActive && payload) {
     return (
@@ -393,7 +396,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   return (
     <div className={moneyStyles.page}>
       <PageHeader title={title} description={invoice ? invoiceDescription(invoice, locale) || undefined : undefined} back={{ href: hrefFor(`/business/${businessId}/invoices`), label: copy.backToList }} />
-      {invoice ? <div className={moneyStyles.badges} data-testid="review-state">{stateBadge}</div> : null}
+      {invoice ? <div className={moneyStyles.badges} data-testid="review-state">{stateBadge}{autoApproved ? <> <span data-testid="review-auto-approved"><Badge tone="neutral">{messages[locale].capture.list.autoApproved}</Badge></span></> : null}</div> : null}
       {readOnly ? <Notice tone="info">{copy.readOnly}</Notice> : null}
       {guidedLink ? <div>{guidedLink}</div> : null}
       {loadErrorCode ? (
@@ -412,11 +415,12 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
               <h2 className={moneyStyles.sectionTitle} id="fields-title">{copy.extractedFields}</h2>
               {voided ? <Notice tone="warning">{copy.voidedBanner}</Notice> : approved ? <Notice tone="info">{copy.approvedNotice}</Notice> : null}
               {/* LH-082: what the reader noted about the paper as a whole (its lines, or the document), as on the phone. */}
-              {!approved && paperWarnings(payload.warnings ?? []).length > 0 ? (
-                <Notice tone="warning">{paperWarningTexts(payload.warnings ?? [], messages[locale].capture.warnings).join(". ")}</Notice>
+              {!approved && paperWarnings(payload.warnings ?? [], chosenPaper).length > 0 ? (
+                <Notice tone="warning">{paperWarningTexts(payload.warnings ?? [], messages[locale].capture.warnings, chosenPaper).join(". ")}</Notice>
               ) : null}
+              {/* LH-082: once approved nothing is left to check; the reader's own entry keeps the reader's low scores. */}
               <ReviewFields
-                copy={copy} kind={kind} onKind={setKind} values={values} onValue={changeValue} confidence={payload.invoice.confidenceData} warnings={payload.warnings ?? []}
+                copy={copy} kind={kind} onKind={setKind} values={values} onValue={changeValue} confidence={approved ? undefined : payload.invoice.confidenceData} warnings={payload.warnings ?? []}
                 fieldErrors={fieldErrors} disabled={locked} suppliersHref={hrefFor(`/business/${businessId}/contacts`)}
               />
               <CodingBlock
