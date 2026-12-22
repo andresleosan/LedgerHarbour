@@ -36,8 +36,8 @@ describe("profile registration", () => {
     const personal = items.find((item) => item.id === "deadline:personal_return:2026");
     expect(personal).toMatchObject({ kind: "deadline", dueDate: "2027-07-31", urgency: 1, href: `/business/${books.businessId}/calendar` });
     expect(personal?.title).toContain("Personal tax return");
-    expect(items.find((item) => item.id === "deadline:class2_contribution:2027-07")?.dueDate).toBe("2027-07-15");
-    expect(items.find((item) => item.id === "deadline:class2_contribution:2027-07")?.urgency).toBe(3);
+    expect(items.find((item) => item.id === "deadline:class2_contribution:2027-06")?.dueDate).toBe("2027-07-15");
+    expect(items.find((item) => item.id === "deadline:class2_contribution:2027-06")?.urgency).toBe(3);
     const outsider = (await syntheticBusiness("S1", persistence)).ownerId;
     expect(await profileInbox.list(books.businessId, outsider)).toEqual([]);
   });

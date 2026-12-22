@@ -3,7 +3,8 @@ import type { DiagnosticBrowser } from "../fixtures";
 import { browserApiRequest } from "./browser-api";
 import { signIn } from "./session";
 
-export async function createApprovedBusiness(browser: DiagnosticBrowser, page: Page, name: string, platformAdminEmail = "platform-admin@example.com") {
+/** `setUp: false` leaves the business as a new owner finds it: Home then opens "Set up your business". */
+export async function createApprovedBusiness(browser: DiagnosticBrowser, page: Page, name: string, platformAdminEmail = "platform-admin@example.com", { setUp = true }: { setUp?: boolean } = {}) {
   await page.goto("/onboarding/create-business");
   await page.getByLabel("Business name").fill(name);
   // The new id is read from the response of the create request: the screen no longer shows raw ids.
@@ -22,6 +23,11 @@ export async function createApprovedBusiness(browser: DiagnosticBrowser, page: P
     });
     expect(approval.status).toBe(200);
   }, platformAdminEmail);
+
+  if (setUp) {
+    const profile = await browserApiRequest(page, `/api/businesses/${businessId}/profile`, { method: "PUT", data: { answers: [{ key: "legal_form", value: "sole_trader", effectiveFrom: "2026-01-01" }] } });
+    expect(profile.status, profile.body).toBe(200);
+  }
 
   return businessId as string;
 }

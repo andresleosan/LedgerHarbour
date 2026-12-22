@@ -8,13 +8,13 @@ import { MOST_URGENT } from "../inbox";
 import { t } from "../text";
 import { localeHref, longDate } from "./format";
 import styles from "./home.module.css";
-import { humanizeServerText } from "./server-text";
+import { inboxItemText } from "./server-text";
 
 /** EXP-1: what is asked, why, and what happens if it is skipped. */
 export function InboxItemCard({ item, locale }: { item: InboxItem; locale: SupportedLocale }) {
   const top = item.urgency === MOST_URGENT;
   const urgency = messages[locale].experience.inbox.urgency as Record<string, string>;
-  const title = humanizeServerText(item.title, locale);
+  const { title, why, ifSkipped } = inboxItemText(item, locale);
   const tone = top ? "negative" : item.urgency === 2 ? "warning" : "neutral";
   return (
     <li className={`lh-card ${top ? styles.urgentCard : ""}`} data-testid="inbox-item" data-item={item.id}>
@@ -23,8 +23,8 @@ export function InboxItemCard({ item, locale }: { item: InboxItem; locale: Suppo
           <h3 className={styles.itemTitle}>{title}</h3>
           <Badge tone={tone}>{labelFrom(urgency, String(item.urgency), urgency["1"])}{item.dueDate ? ` · ${t(locale, "inbox.due", { date: longDate(item.dueDate, locale) })}` : ""}</Badge>
         </div>
-        <p className={styles.text}><span className={styles.strong}>{t(locale, "inbox.why")}</span> {humanizeServerText(item.why, locale)}</p>
-        <p className={styles.text}><span className={styles.strong}>{t(locale, "inbox.ifSkipped")}</span> {humanizeServerText(item.ifSkipped, locale)}</p>
+        <p className={styles.text}><span className={styles.strong}>{t(locale, "inbox.why")}</span> {why}</p>
+        <p className={styles.text}><span className={styles.strong}>{t(locale, "inbox.ifSkipped")}</span> {ifSkipped}</p>
         <div className="lh-row-actions"><ButtonLink href={localeHref(item.href, locale)}>{t(locale, "inbox.open")}<span className="sr-only">: {title}</span></ButtonLink></div>
       </div>
     </li>

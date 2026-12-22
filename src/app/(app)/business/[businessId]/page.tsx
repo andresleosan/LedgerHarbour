@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { messages } from "@/i18n/config";
@@ -20,6 +21,9 @@ import { OverviewError } from "@/modules/experience/ui/OverviewError";
 import { resolveOnboardingActor } from "@/modules/tenancy/business-service";
 import { humanLabel } from "@/ui/labels/human-label";
 import { Badge, ButtonLink, DataTable, EmptyState, PageHeader } from "@/ui/primitives";
+
+import { viewerCanEdit } from "./_money/viewer-access";
+import { SETUP_LATER_COOKIE } from "./setup/setup-cookie";
 
 const NOT_OPEN: Record<string, NotOpenReason> = {
   [BUSINESS_ACCESS_DENIAL_REASONS.BUSINESS_PENDING]: "pending",
@@ -62,19 +66,22 @@ export default async function BusinessDashboardPage({ params, searchParams }: { 
   }
 
   const base = `/business/${businessId}`;
+  // The first visit starts with the setup: until then nobody knows which deadlines this business has.
+  const canSetUp = overview !== null && !overview.setup.done && await viewerCanEdit(businessId);
+  if (canSetUp && !(await cookies()).has(SETUP_LATER_COOKIE)) redirect(localeHref(`${base}/setup`, locale));
   const copy = messages[locale].experience.dashboard;
   const documentsHref = localeHref(`${base}/documents`, locale);
   const uploads = [...dashboard.recentUploads];
 
   return (
     <div className={styles.page}>
-      <PageHeader title={dashboard.business.name} actions={<ButtonLink variant="primary" href={localeHref(`${base}/upload`, locale)}>{copy.add}</ButtonLink>} />
+      <PageHeader title={dashboard.business.name} actions={<ButtonLink variant={canSetUp ? "secondary" : "primary"} href={localeHref(`${base}/upload`, locale)}>{copy.add}</ButtonLink>} />
       <p className={styles.roleLine}>
         <span>{humanLabel("role", dashboard.business.role, locale)}</span>
         <Badge tone={dashboard.business.isActive ? "positive" : "negative"}>{dashboard.business.isActive ? copy.active : copy.inactive}</Badge>
       </p>
       {overviewFailed && <OverviewError locale={locale} />}
-      {overview && <DashboardSections dashboard={overview} businessId={businessId} locale={locale} />}
+      {overview && <DashboardSections dashboard={overview} businessId={businessId} locale={locale} canSetUp={canSetUp} />}
       <div className={styles.figures}>
         <Link className={`lh-card ${styles.counter}`} href={documentsHref}><strong className={styles.figure}>{dashboard.documentCount}</strong><span className={styles.figureLabel}>{copy.documents}</span></Link>
         <Link className={`lh-card ${styles.counter}`} href={localeHref(`${base}/invoices`, locale)}><strong className={styles.figure}>{dashboard.invoicesNeedingReview}</strong><span className={styles.figureLabel}>{copy.review}</span></Link>

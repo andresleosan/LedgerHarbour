@@ -46,6 +46,7 @@ describe("the dashboard sections (REP-7)", () => {
     today: "2026-12-07",
     bankBalancePence: 380_000,
     profit: { from: "2026-01-01", to: "2026-12-07", pence: 388_000 },
+    setup: { done: true, dates: "known" },
     nextObligations: [{ kind: "gst_return", periodKey: "2026-Q4", dueDate: "2027-01-31", status: "not_started" }, { kind: "personal_return", periodKey: "2026", dueDate: "2027-07-31", status: "not_started" }, { kind: "class2_contribution", periodKey: "2027-01", dueDate: "2027-01-15", status: "not_started" }],
     setAside: { totalPence: 48_500, parts: [{ key: "class2", pence: 48_500 }], assumptions: [{ key: "class2", excluded: false, params: { standard: "12.5", upper: "2.5" }, sourceUrl: "https://www.gov.je/class2" }, { key: "income_tax_not_included", excluded: true, params: {}, sourceUrl: null }, { key: "left_out", excluded: true, params: {}, sourceUrl: null }] },
     attention: { total: 4, top: [{ id: "a", kind: "k", title: "Check the invoice from Acme", why: "w", ifSkipped: "s", href: "/x", urgency: 2, dueDate: null }], unavailableSources: 0 },
@@ -69,6 +70,17 @@ describe("the dashboard sections (REP-7)", () => {
     const plain = text(renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, profit: { ...dashboard.profit, pence: -55_219 } }, businessId: "b1", locale: "en" })));
     expect(plain).toContain("£552.19 Loss this year");
     expect(plain).not.toMatch(/£-|-£/);
+  });
+
+  it("never says nothing is due when the app does not know the dates", () => {
+    const render = (setup: Dashboard["setup"], canSetUp = true) => text(renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, nextObligations: [], setup }, businessId: "b1", locale: "en", canSetUp })));
+    expect(render({ done: true, dates: "known" })).toContain("Nothing is due in the coming year");
+    for (const dates of ["partnership", "unsupported"] as const) {
+      expect(render({ done: true, dates })).not.toContain("Nothing is due in the coming year");
+      expect(render({ done: true, dates })).toContain("Ask Revenue Jersey or your accountant");
+    }
+    expect(render({ done: false, dates: "known" })).toContain("Set up your business");
+    expect(render({ done: false, dates: "known" }, false)).toContain("The owner has not said yet");
   });
 
   it("never says nothing needs you when a source could not be read", () => {

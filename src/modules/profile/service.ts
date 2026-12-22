@@ -83,6 +83,24 @@ export async function getProfileView(businessId: BusinessId, actorId: UserId, da
   return toView(businessId, date, state, await decideFromState(state, date));
 }
 
+export interface SetupState {
+  /** The owner has said what kind of business it is. Until then the default profile is only an assumption. */
+  done: boolean;
+  /** The keys that already have an answer. */
+  answered: string[];
+  /** Whether the app knows this business's deadlines: an empty calendar means "nothing due" only when it is "known". */
+  dates: "known" | "partnership" | "unsupported";
+}
+
+/** LH-094: whether "Set up your business" is still to be done. */
+export async function getSetupState(businessId: BusinessId, actorId: UserId, deps: Pick<ProfileDependencies, "repository" | "tenancy" | "today"> = profileDependencies()): Promise<SetupState> {
+  await requireProfileCapability(businessId, actorId, deps.tenancy, "read_finance");
+  const state = await loadProfileState(deps.repository, businessId);
+  const { code } = (await decideFromState(state, todayOf(deps))).profile;
+  const answered = [...new Set(state.facts.map((fact) => fact.key))];
+  return { done: answered.includes("legal_form"), answered, dates: code === "unsupported" ? "unsupported" : code === "P" ? "partnership" : "known" };
+}
+
 /**
  * PRO-1 and PRO-6, write side. Each answer carries its effective date and who gave it; an identifier is stored
  * as ciphertext. Every change is audited without the identifier values.

@@ -47,6 +47,7 @@
 .where[open] > .whereSummary::after { transform: rotate(-135deg); }
 .whereIcon { display: inline-grid; flex: none; place-items: center; width: 1.5rem; height: 1.5rem; border: 2px solid currentColor; border-radius: var(--lh-radius-pill); font-size: var(--lh-text-sm); line-height: 1; }
 .whereBody { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem; gap: var(--lh-space-3); align-items: start; padding: 0 0 var(--lh-space-3); }
+.whereWords { grid-template-columns: minmax(0, 1fr); }
 .whereText { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 359.98px) { .whereBody { grid-template-columns: 1fr; } }
 

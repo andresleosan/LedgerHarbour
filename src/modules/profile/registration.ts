@@ -23,7 +23,7 @@ function kindTitle(kind: string): string {
 export const profileInbox: InboxSource = {
   async list(businessId, actorId): Promise<InboxItem[]> {
     // Loaded here, not at the top: the registry imports this file, and the services import the registry.
-    const [{ profileDependencies }, { listObligationPeriodsFor }, { thresholdWarnings }, { ProfileError }] = await Promise.all([
+    const [{ profileDependencies }, { getSetupState, listObligationPeriodsFor }, { thresholdWarnings }, { ProfileError }] = await Promise.all([
       import("./dependencies"),
       import("./service"),
       import("./watch"),
@@ -32,7 +32,9 @@ export const profileInbox: InboxSource = {
     const deps = profileDependencies();
     const today = new Date().toISOString().slice(0, 10);
     try {
-      const periods = await listObligationPeriodsFor(businessId, actorId, { from: addDays(today, -OVERDUE_DAYS), to: addDays(today, AHEAD_DAYS) }, deps);
+      // Until the owner says what kind of business it is, any deadline would be a guess: ask instead.
+      const setupDone = (await getSetupState(businessId, actorId, deps)).done;
+      const periods = !setupDone ? [] : await listObligationPeriodsFor(businessId, actorId, { from: addDays(today, -OVERDUE_DAYS), to: addDays(today, AHEAD_DAYS) }, deps);
       const items: InboxItem[] = periods
         .filter((period) => period.status !== "filed" && period.status !== "paid")
         .map((period) => {
@@ -48,6 +50,16 @@ export const profileInbox: InboxSource = {
             dueDate: period.dueDate,
           } satisfies InboxItem;
         });
+      if (!setupDone) {
+        items.push({
+          id: "setup:business",
+          kind: "setup",
+          ...messages.en.setup.inbox,
+          href: `/business/${businessId}/setup`,
+          urgency: 3,
+          dueDate: null,
+        });
+      }
       for (const warning of await thresholdWarnings(businessId, today, deps)) {
         const text = (copy.watch as unknown as Record<string, Record<string, string>>)[warning.kind];
         items.push({

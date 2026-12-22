@@ -53,6 +53,11 @@ export async function approve(admin: Page, businessId: string) {
   await apiCall(admin, `approve ${businessId}`, `/api/platform/businesses/${businessId}/approve`, "POST", { serviceExpiresAt: new Date(Date.now() + 90 * 86400000).toISOString(), reason: "Design review seed" });
 }
 
+/** The least a new owner answers in "Set up your business"; without it Home opens the setup. */
+export async function setUp(owner: Page, businessId: string) {
+  await apiCall(owner, `set up ${businessId}`, `/api/businesses/${businessId}/profile`, "PUT", { answers: [{ key: "legal_form", value: "sole_trader", effectiveFrom: "2026-01-01" }] });
+}
+
 const PDF = (name: string) => ({ name, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.7\n% ${name}\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n`) });
 
 export async function seed(browser: Browser, states: Record<Actor, string>, suffix: string): Promise<Ids> {
@@ -72,6 +77,7 @@ export async function seed(browser: Browser, states: Record<Actor, string>, suff
   ids.pending = await createBusiness(owner, `Pending Pastries ${suffix}`);
   await approve(admin, ids.A);
   await approve(admin, ids.empty);
+  await setUp(owner, ids.empty);
   states.owner = JSON.stringify(await ownerCtx.storageState());
 
   const base = `/api/businesses/${ids.A}`;
@@ -192,6 +198,7 @@ export async function seedShell(browser: Browser, suffix: string): Promise<Shell
     { key: "gst_frequency", value: "quarterly", effectiveFrom: `${year}-01-01` },
     { key: "employer", value: "true", effectiveFrom: `${year}-01-01` },
   ], identifiers: { gstNumber: "GST 000123", tin: "JY123456C", employerReference: "EMP-4471" } });
+  await setUp(owner, businessB.id);
   const ownerState = JSON.stringify(await ownerContext.storageState());
   await Promise.all([adminContext.close(), ownerContext.close()]);
   return { ownerState, adminState, businessA, businessB };

@@ -1,5 +1,6 @@
-import type { SupportedLocale } from "../../../i18n/config";
+import { messages, type SupportedLocale } from "../../../i18n/config";
 import { formatDate, formatMonth } from "../../../ui/format";
+import type { InboxItem } from "../../registry/contract";
 
 const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 // A month key such as 2026-11, but not inside a code (REF-2026-11, A2026-11) or a date.
@@ -16,4 +17,10 @@ export function humanizeServerText(text: string, locale: SupportedLocale): strin
   return text
     .replace(ISO_DATE, (match) => (isRealDate(match) ? formatDate(match, locale) : match))
     .replace(MONTH_KEY, (match) => formatMonth(match, locale));
+}
+
+/** The sentences of an inbox item. The server writes them in English; the one that asks to set up the business is translated. */
+export function inboxItemText(item: Pick<InboxItem, "kind" | "title" | "why" | "ifSkipped">, locale: SupportedLocale): Pick<InboxItem, "title" | "why" | "ifSkipped"> {
+  if (item.kind === "setup") return messages[locale].setup.inbox;
+  return { title: humanizeServerText(item.title, locale), why: humanizeServerText(item.why, locale), ifSkipped: humanizeServerText(item.ifSkipped, locale) };
 }
