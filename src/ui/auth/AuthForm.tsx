@@ -313,7 +313,8 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
           </div>
         </div>
       ) : (
-        <form ref={formRef} className={styles.form} onSubmit={handleEmailSubmit} noValidate aria-busy={busy !== null ? true : undefined}>
+        // post: sent by the browser before the page listens, a form with no method puts the email and password in the address.
+        <form ref={formRef} method="post" className={styles.form} onSubmit={handleEmailSubmit} noValidate aria-busy={busy !== null ? true : undefined}>
           <Field label={isLogin ? loginCopy.emailLabel : registerCopy.emailLabel} error={emailError}>
             {(control) => (
               <TextInput

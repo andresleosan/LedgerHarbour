@@ -94,7 +94,7 @@ export default function CreateBusinessPage() {
             </div>
           </div>
         ) : (
-          <form ref={formRef} className={styles.form} onSubmit={submit} noValidate>
+          <form ref={formRef} method="post" className={styles.form} onSubmit={submit} noValidate>
             <Field label={copy.businessNameLabel} hint={copy.businessNameHint} error={fieldError}>
               {(control) => (
                 <TextInput
