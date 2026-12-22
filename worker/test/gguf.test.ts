@@ -53,7 +53,7 @@ function gguf(entries: Entry[]): Buffer {
 
 let dir: string;
 beforeAll(async () => void (dir = await mkdtemp(join(tmpdir(), "lh-gguf-"))));
-afterAll(() => rm(dir, { recursive: true, force: true }));
+afterAll(() => rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 }));
 let n = 0;
 async function read(bytes: Buffer) {
   const path = join(dir, `${n++}.gguf`);
