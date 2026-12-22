@@ -2,7 +2,7 @@ import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
 import { inventedJpeg } from "../../unit/worker/jpeg-fixture";
-import { expect, test } from "../fixtures";
+import { type DiagnosticBrowser, expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { ceiling, upTo } from "../helpers/ceilings";
@@ -230,10 +230,12 @@ test("LH-082 auto-accept: off by default, kept after a reload, and only who may 
   await setAutoAccept(page, businessId, false);
 });
 
-test("LH-082 auto-accept: a clean reading of a known supplier is registered by itself; any doubt or the setting off waits", async ({ page, request, browserWithDiagnostics: browser }) => {
-  test.setTimeout(upTo(ceiling.s360, ceiling.s180));
+/**
+ * A business with its year open that already knows one supplier: its first invoice was read with the setting off and the
+ * owner approved it by hand. The invoice tests below each start here, so none of them is long enough to run out of time in CI.
+ */
+async function businessWithKnownSupplier(page: Page, pc: ReturnType<typeof reader>, browser: DiagnosticBrowser) {
   const suffix = Date.now().toString();
-  const pc = reader(request);
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, `auto-invoice-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Facturas solas ${suffix}`);
@@ -256,6 +258,20 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
     coding: [{ headingId: premises.id, amount: "40.00", gstTreatment: "outside_scope" }],
   });
   await api(page, `/api/invoices/${firstId}/review`, "PATCH", { action: "approve", payment: { status: "unpaid" } });
+  return { businessId, firstId: firstId!, premises };
+}
+
+/** The invoices still to review: this many, none of them marked as automatic. */
+async function expectWaiting(page: Page, businessId: string, count: number) {
+  await page.goto(`/business/${businessId}/invoices?status=needs_review&locale=es`);
+  await expect(page.getByRole("link", { name: /^Abrir revisión/ })).toHaveCount(count, firstCompile);
+  await expect(page.getByTestId("invoice-auto-approved")).toHaveCount(0);
+}
+
+test("LH-082 auto-accept: an invoice waits with the setting off, and with it on when there is a warning, no checks or a new supplier", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s360, ceiling.s180));
+  const pc = reader(request);
+  const { businessId } = await businessWithKnownSupplier(page, pc, browser);
 
   // Setting off: a clean second reading of the same supplier still waits for the owner.
   const off = await readPaper(page, pc, businessId, "ajuste-apagado.pdf", invoiceReading("IQ-3002", "2026-11-09", "41.00"));
@@ -280,6 +296,14 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
   await stranger.getByRole("link", { name: /^Revisar/ }).click();
   await expect(page.getByText("Aún no conocemos a este proveedor: elige su categoría y su GST")).toBeVisible(firstCompile);
   await expectFits(page);
+  await expectWaiting(page, businessId, 4);
+});
+
+test("LH-082 auto-accept: a paper that is not plainly an invoice still to pay waits, and its review says why", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s360, ceiling.s180));
+  const pc = reader(request);
+  const { businessId } = await businessWithKnownSupplier(page, pc, browser);
+  await setAutoAccept(page, businessId, true);
 
   // Setting on, all of it right, but the paper is not an invoice still to pay, or the reader does not say: it waits, and the review says why.
   const waitingPapers: Array<{ name: string; number: string; date: string; total: string; paper: { kind: string; payment: string } | null; photo?: boolean; second?: boolean; currency?: string | null; note: string | null }> = [
@@ -302,6 +326,17 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
     await expect(page.getByText(given.note)).toBeVisible(firstCompile);
     await expectFits(page);
   }
+  await expectWaiting(page, businessId, waitingPapers.length);
+});
+
+test("LH-082 auto-accept: a clean reading of a known supplier is registered by itself, and the lists and the activity say so", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s360, ceiling.s180));
+  const pc = reader(request);
+  const { businessId, firstId, premises } = await businessWithKnownSupplier(page, pc, browser);
+  await setAutoAccept(page, businessId, true);
+  // One that waits, so the lists below have both kinds.
+  const doubtful = await readPaper(page, pc, businessId, "con-aviso.pdf", invoiceReading("IQ-3003", "2026-11-16", "42.00", { warnings: [{ field: "total", code: "sum_mismatch" }] }));
+  await expect(doubtful).toContainText("Listo para revisar", firstCompile);
 
   // Setting on, no warnings, checks passed, known supplier: registered by itself, with a link to open it.
   const clean = await readPaper(page, pc, businessId, "sin-dudas.pdf", invoiceReading("IQ-3004", "2026-11-23", "43.00"));
@@ -338,7 +373,7 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
   await expect(photo).toContainText("Leído y registrado automáticamente", firstCompile);
   await expect(photo.getByRole("link", { name: /^Revisar/ })).toHaveCount(0);
 
-  // The invoices list: the automatic ones carry their badge among the approved; the thirteen waiting ones are still to review.
+  // The invoices list: the automatic ones carry their badge among the approved; the waiting one is still to review.
   await page.goto(`/business/${businessId}/invoices?status=approved&locale=es`);
   await expect(page.getByTestId("invoice-auto-approved")).toHaveText(["Registrada automáticamente", "Registrada automáticamente", "Registrada automáticamente"], firstCompile);
   await expectNotUnderlined(page.getByTestId("invoice-auto-approved"));
@@ -351,9 +386,7 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
   // The first one, approved by hand, carries no such badge.
   await page.goto(`/business/${businessId}/invoices/${firstId}?locale=es`);
   await expect(page.getByTestId("review-state")).toHaveText("Aprobada", firstCompile);
-  await page.goto(`/business/${businessId}/invoices?status=needs_review&locale=es`);
-  await expect(page.getByRole("link", { name: /^Abrir revisión/ })).toHaveCount(13, firstCompile);
-  await expect(page.getByTestId("invoice-auto-approved")).toHaveCount(0);
+  await expectWaiting(page, businessId, 1);
 
   // Activity: the reader in the owner's name, marked «Automático»; the owner's own approval is not.
   await page.goto(`/business/${businessId}/activity?locale=es`);
