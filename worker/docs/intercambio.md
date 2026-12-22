@@ -78,7 +78,6 @@ Ejemplo de la sección:
   "approval": "auto",
   "exchangeDir": "Intercambio",
   "stateDir": "Salida",
-  "privateNames": ["Nombre del negocio", "Nombre del dueño"],
   "queryTtlHours": 24,
   "cacheTtlDays": 14,
   "draftTtlDays": 30,
@@ -86,7 +85,7 @@ Ejemplo de la sección:
 }
 ```
 
-`cacheTtlDays` vale 14 por defecto (máximo 90). `approval: "auto"` se rechaza al cargar la configuración si `privateNames` está vacío. La app añade a cada petición híbrida sus propios `privateNames` (nombre del negocio, de los miembros y de los contactos que parecen personas); se suman a los locales. No llegan al historial, al estado ni a los registros.
+`cacheTtlDays` vale 14 por defecto (máximo 90). `privateNames` es opcional, también con `approval: "auto"`: qué se tapa lo decide el modelo local en cada papel. La app añade a cada petición híbrida sus propios `privateNames` (nombre del negocio, de los miembros y de los contactos que parecen personas); se suman a los locales. No llegan al historial, al estado ni a los registros.
 
 ## `outbox/<id>.json` — consulta de una línea (versión 3)
 
@@ -155,7 +154,7 @@ Se oculta: nombres de personas, direcciones postales, cuentas bancarias, tarjeta
 - Una dirección incompleta o el nombre de una localidad suelta pueden salir.
 - En una foto se limpia lo que el modelo local copió: un nombre mal copiado puede no reconocerse.
 - Los comercios, precios y fechas reales salen a propósito: revelan la actividad del negocio, aunque no de quién es.
-Por eso: rellena `privateNames` (negocio, dueño, familiares, clientes y proveedores que sean personas) y mira de vez en cuando `egress-log`, que enseña palabra por palabra lo que salió.
+Por eso: si ves que un nombre se escapa, añádelo a `privateNames`, y mira de vez en cuando `egress-log`, que enseña palabra por palabra lo que salió.
 
 ## Aprobación y registro
 
@@ -206,7 +205,6 @@ Lo que queda: algunas herramientas inofensivas siguen anunciadas al modelo pero 
 "egress": {
   "mode": "hybrid",
   "approval": "auto",
-  "privateNames": ["Nombre del negocio", "Nombre del dueño"],
   "responder": { "kind": "codex" }
 }
 ```
@@ -233,7 +231,7 @@ Abre el archivo de `outbox/`, pégalo en un chat nuevo junto con el texto de aba
 
 ### Riesgos, dicho con claridad
 
-- Con Codex, el texto limpio de facturas, extractos y líneas lo ve OpenAI (con tu cuenta): comercios, conceptos, precios y fechas reales. El limpiador **reduce, no elimina**, el riesgo de que salga un nombre (ver «Límites que quedan» arriba). Rellena `privateNames`.
+- Con Codex, el texto limpio de facturas, extractos y líneas lo ve OpenAI (con tu cuenta): comercios, conceptos, precios y fechas reales. El limpiador **reduce, no elimina**, el riesgo de que salga un nombre (ver «Límites que quedan» arriba).
 - Con `approval: "auto"` ningún paquete espera tu mirada: la red es el limpiador, `privateNames` y la comprobación final de la frontera. Con `"each"` ves cada paquete con `pending` antes de que salga.
 - **Quien pueda escribir en `inbox/` puede responder.** Por eso cada respuesta es dato no fiable y, si no coincide con el modelo local, la línea espera al dueño.
 - Lo que sale queda anotado, con su huella, en `stateDir\registro-salida.jsonl` (`egress-log`).

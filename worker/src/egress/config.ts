@@ -18,7 +18,7 @@ export const egressConfigSchema = z.strictObject({
   exchangeDir: dir.optional(),
   /** Carpeta privada del lector: pendientes, rechazadas, caché y registro. */
   stateDir: dir.optional(),
-  /** Nombres propios que nunca salen (negocio, dueño, clientes, proveedores privados). */
+  /** Opcional: nombres que se tapan siempre. Qué se tapa lo decide el modelo local en cada papel, y la app manda los suyos. */
   privateNames: z.array(z.string().trim().min(2).max(120)).max(500).default([]),
   queryTtlHours: z.int().min(1).max(24 * 14).default(24),
   cacheTtlDays: z.int().min(1).max(90).default(14),
@@ -84,11 +84,6 @@ export function parseEgressConfig(
   env: NodeJS.ProcessEnv = process.env,
 ): EgressConfig {
   const value = egressConfigSchema.parse(raw ?? {});
-  // Sin nadie que mire cada paquete, la lista local de nombres es la red mínima.
-  if (value.approval === "auto" && value.privateNames.length === 0)
-    throw new Error(
-      'egress.approval "auto" needs at least one egress.privateNames entry (the business, the owner and anyone whose name must never leave); use "each" to approve every query by hand',
-    );
   const at = (path: string | undefined, fallback: string) =>
     path ? (isAbsolute(path) ? path : resolve(baseDir, path)) : fallback;
   const exchangeDir = at(value.exchangeDir, join(appDataDir(env), "Intercambio"));

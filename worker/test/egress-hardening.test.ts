@@ -167,9 +167,8 @@ it("A1: the app's private names are hidden and checked again before delivery", a
   expect(JSON.parse(body).rows[0].text).toBe("CARD PAYMENT MARKETING [PERSONA_1] PRINT");
 });
 
-it("A1: approval auto is refused without local private names", () => {
-  expect(() => config({ privateNames: [] })).toThrow(/privateNames/);
-  expect(() => config({ privateNames: [], approval: "each" })).not.toThrow();
+it("A1: approval auto needs no list of names: the local model decides what to hide", () => {
+  for (const approval of ["auto", "each"] as const) expect(config({ privateNames: [], approval })).toMatchObject({ approval, privateNames: [] });
 });
 
 // ------------------------------------------------------------------ B1
