@@ -37,7 +37,7 @@ Ninguna está puesta en producción. Sin las dos primeras, las rutas del lector 
 | `STATEMENT_READER` | `worker` (o `vertex`, nunca los dos) | Extractos en PDF y propuestas de «Por revisar» por el lector. |
 | `OCR_PROVIDER` | `worker` | Facturas por la cola del lector; con el lector apagado al subir, Tesseract. |
 | `INVOICE_READ_TIMEOUT_SECONDS` | 10 a 86400; 900 por defecto | Cuánto espera una factura al lector antes de fallar con salida para el dueño. |
-| `READER_HYBRID_ALLOWED` | `true` o sin poner | Permite que un negocio elija el modo híbrido (una consulta enmascarada sobre una línea dudosa). Sin poner, todo se queda en el PC. |
+| `READER_HYBRID_ALLOWED` | `true` o sin poner | Permite que un negocio elija el modo híbrido: el PC del lector cambia por códigos los nombres de personas, las direcciones y los números de cuenta, y envía el resto del texto de líneas, facturas y extractos a Codex (OpenAI) para que lo interprete. La foto o el PDF no salen del PC. La limpieza baja el riesgo, pero puede escaparse algo. Sin poner, todo se queda en el PC; en producción está sin poner. |
 | `LOCAL_STORAGE_DIR` | Carpeta | Solo desarrollo: guarda los archivos subidos fuera del repositorio. Producción usa R2. |
 
 ### Estado documentado

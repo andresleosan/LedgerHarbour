@@ -227,6 +227,7 @@ class InMemoryOnboardingRepository implements MemoryOnboardingRepository {
   private transactionTail: Promise<void> = Promise.resolve();
   private readonly userIdsByProvider = new Map<string, UserId>();
   private readonly normalizedEmailsByProvider = new Map<string, string>();
+  private readonly displayNamesByProvider = new Map<string, string>();
   private readonly userIdsByNormalizedEmail = new Map<string, UserId>();
 
   get transactionCount(): number {
@@ -247,12 +248,14 @@ class InMemoryOnboardingRepository implements MemoryOnboardingRepository {
       const previousEmail = this.normalizedEmailsByProvider.get(identity.providerUserId);
       if (previousEmail && previousEmail !== normalizedEmail) this.userIdsByNormalizedEmail.delete(previousEmail);
       this.normalizedEmailsByProvider.set(identity.providerUserId, normalizedEmail);
+      this.displayNamesByProvider.set(identity.providerUserId, identity.displayName.trim());
       this.userIdsByNormalizedEmail.set(normalizedEmail, existing);
       return existing;
     }
     const localId = idFor<UserId>(`user-${this.nextUserId++}`);
     this.userIdsByProvider.set(identity.providerUserId, localId);
     this.normalizedEmailsByProvider.set(identity.providerUserId, normalizedEmail);
+    this.displayNamesByProvider.set(identity.providerUserId, identity.displayName.trim());
     this.userIdsByNormalizedEmail.set(normalizedEmail, localId);
     return localId;
   }
@@ -278,6 +281,7 @@ class InMemoryOnboardingRepository implements MemoryOnboardingRepository {
       nextUserId: this.nextUserId,
       userIdsByProvider: new Map(this.userIdsByProvider),
       normalizedEmailsByProvider: new Map(this.normalizedEmailsByProvider),
+      displayNamesByProvider: new Map(this.displayNamesByProvider),
       userIdsByNormalizedEmail: new Map(this.userIdsByNormalizedEmail),
     };
 
@@ -298,6 +302,8 @@ class InMemoryOnboardingRepository implements MemoryOnboardingRepository {
       this.userIdsByProvider.clear();
       snapshot.userIdsByProvider.forEach((id, provider) => this.userIdsByProvider.set(provider, id));
       this.normalizedEmailsByProvider.clear();
+      this.displayNamesByProvider.clear();
+      snapshot.displayNamesByProvider.forEach((name, provider) => this.displayNamesByProvider.set(provider, name));
       snapshot.normalizedEmailsByProvider.forEach((email, provider) => this.normalizedEmailsByProvider.set(provider, email));
       this.userIdsByNormalizedEmail.clear();
       snapshot.userIdsByNormalizedEmail.forEach((id, email) => this.userIdsByNormalizedEmail.set(email, id));
@@ -317,10 +323,10 @@ class InMemoryOnboardingRepository implements MemoryOnboardingRepository {
 
   async lockBusiness(): Promise<void> {}
 
-  async findUserById(userId: UserId): Promise<{ email: string } | null> {
+  async findUserById(userId: UserId): Promise<{ email: string; displayName?: string } | null> {
     const providerId = [...this.userIdsByProvider.entries()].find(([, id]) => id === userId)?.[0];
     const email = providerId ? this.normalizedEmailsByProvider.get(providerId) : undefined;
-    return email ? { email } : null;
+    return providerId && email ? { email, displayName: this.displayNamesByProvider.get(providerId) } : null;
   }
 
   async findBusinessStatus(businessId: BusinessId): Promise<BusinessStatus | null> {

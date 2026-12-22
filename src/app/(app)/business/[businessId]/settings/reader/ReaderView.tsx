@@ -16,8 +16,8 @@ type Mode = ReaderPrivacyView["mode"];
 type AutoMode = ReaderAutoAcceptView["mode"];
 
 /**
- * LH-082: the local reader as the business sees it: whether it is switched on, and whether it may ask an outside model about a
- * doubtful line («Local privado» by default; «Híbrido» only when the server allows it). The capture work's ReaderStatus card
+ * LH-082: the local reader as the business sees it: whether it is switched on, and whether an outside model may
+ * interpret what it reads, without the personal data («Local privado» by default; «Híbrido» only when the server allows it). The capture work's ReaderStatus card
  * can stand in for the status card once it lands.
  */
 export default function ReaderView({ businessId, access }: { businessId: string; access: PageAccess | null }) {

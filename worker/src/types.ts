@@ -1,6 +1,7 @@
 import type { EgressConfig } from "./egress/config.ts";
 import type {
   WorkerJobKind,
+  DocumentInput,
   LineProposalInput,
   LineProposalOutput,
   InvoiceReading,
@@ -109,10 +110,12 @@ export interface Pipelines {
     input: LineProposalInput,
     deps: PipelineDeps,
   ): Promise<LineProposalOutput>;
-  invoice_read(file: JobFile, deps: PipelineDeps): Promise<InvoiceReading>;
+  /** `input` says how private the document is; without it (or its privacy) it is read in local mode. */
+  invoice_read(file: JobFile, deps: PipelineDeps, input?: DocumentInput): Promise<InvoiceReading>;
   statement_read(
     file: JobFile,
     deps: PipelineDeps,
+    input?: DocumentInput,
   ): Promise<StatementReadingOutput>;
 }
 /** The only fields a log line may carry. */

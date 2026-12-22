@@ -83,14 +83,8 @@ export function createRuntimeWorkerStatementAi(queue: WorkerQueue, env: NodeJS.P
       return businessReaderPrivacy(businessId, getPersistenceContext().profileRepository, env);
     },
     async (businessId) => {
-      const [{ businessPrivateNames }, { getPersistenceContext }] = await Promise.all([import("../worker/private-names"), import("../persistence/repository-factory")]);
-      const { tenancyRepository, purchasesRepository } = getPersistenceContext();
-      return businessPrivateNames(businessId, {
-        findBusiness: (id) => tenancyRepository.findBusiness(id),
-        listMemberships: (id) => tenancyRepository.listMemberships(id),
-        findUserById: tenancyRepository.findUserById ? (id) => tenancyRepository.findUserById!(id) : undefined,
-        listContacts: (id) => purchasesRepository.listContacts(id),
-      });
+      const [{ businessPrivateNames, privateNameSources }, { getPersistenceContext }] = await Promise.all([import("../worker/private-names"), import("../persistence/repository-factory")]);
+      return businessPrivateNames(businessId, privateNameSources(getPersistenceContext()));
     },
   );
 }

@@ -15,6 +15,7 @@ import { WORKER_MAX_RESULT_BYTES } from "../../../src/modules/worker/contract";
 import { imageMagickCommand } from "../../../src/modules/worker/input";
 import { createMemoryWorkerJobStore, createWorkerQueue, type WorkerQueue } from "../../../src/modules/worker/queue";
 import { READER_PRIVACY_KEY } from "../../../src/modules/worker/privacy";
+import { readerScope } from "../../../src/modules/worker/private-names";
 import type { BusinessId, UserId } from "../../../src/modules/tenancy/types";
 
 // LH-082: the local reader's routes, called as handlers with the queue in memory. Every document is invented.
@@ -215,6 +216,92 @@ describe("worker routes", () => {
     holder.context = { ...holder.context, profileRepository: chosen("hybrid") };
     await queue.enqueue({ businessId, kind: "line_proposal", subjectId: randomUUID(), payload: proposal, ttlMs: 40_000 });
     expect((await (await claimAs("pc-test")).json()).job.input).toEqual(proposal);
+  });
+
+  describe.each(["invoice_read", "statement_read"] as const)("privacy of an %s (LH-082)", (kind) => {
+    const plain = { mimeType: "application/pdf" };
+    const names = ["Quayside Kitchen", "brannoc tull", "Odile Penhallow"];
+    const people = {
+      tenancyRepository: {
+        findBusiness: async () => ({ name: "Quayside Kitchen" }),
+        listMemberships: async () => [{ userId: "user-1", isActive: true }],
+        findUserById: async () => ({ email: "brannoc.tull@example.test" }),
+      },
+      purchasesRepository: { listContacts: async () => ["Odile Penhallow", "Netflix", "Jersey Electricity"].map((name) => ({ name, isActive: true, mergedIntoId: null })) },
+    } as unknown as Partial<PersistenceContext>;
+    const enqueue = async () => {
+      // Fresh, because the same file cannot be uploaded twice.
+      documents = createDocumentRepository();
+      readings = createMemoryStatementReadingRepository();
+      holder.context = { ...holder.context, documentRepository: documents, statementReadingRepository: readings };
+      return kind === "statement_read" ? queueStatement() : queue.enqueue({ businessId, kind, subjectId: (await storeDocument("application/pdf", pdf)).id, ttlMs: 30_000 });
+    };
+    const take = async (supports?: string) => {
+      const answer = await claim({ contractVersion: 1, workerId: "pc-test", kinds: [kind], waitMs: 0 }, supports === undefined ? {} : { "X-Reader-Supports": supports });
+      expect(answer.status).toBe(200);
+      return (await answer.json()).job.input;
+    };
+    beforeEach(() => {
+      vi.stubEnv("READER_HYBRID_ALLOWED", "true");
+      holder.context = { ...holder.context, ...people, profileRepository: chosen("hybrid") };
+    });
+
+    it("in hybrid carries the scope and the names of people, never those of shops, and stores none of it", async () => {
+      const job = await enqueue();
+      expect(await take("future_thing, Document_Privacy")).toEqual({ ...plain, privacy: "hybrid", scope: readerScope(businessId), privateNames: names });
+      expect(JSON.stringify(await queue.activeFor(kind, job.subjectId))).not.toMatch(/Quayside|brannoc|Penhallow|hybrid/);
+    });
+
+    it("carries up to 500 names, and stays local when there are more", async () => {
+      const letters = "abcdefghijklmnopqrstuvwxyz";
+      const contacts = (count: number) => ({ listContacts: async () => Array.from({ length: count }, (_, i) => ({ name: `Odile Tull${letters[i % 26]}${letters[Math.floor(i / 26)]}`, isActive: true, mergedIntoId: null })) }) as unknown as PersistenceContext["purchasesRepository"];
+      holder.context = { ...holder.context, purchasesRepository: contacts(498) };
+      await enqueue();
+      expect((await take("document_privacy")).privateNames).toHaveLength(500);
+      holder.context = { ...holder.context, purchasesRepository: contacts(499) };
+      await enqueue();
+      expect(await take("document_privacy")).toEqual(plain);
+    });
+
+    it("an older reader, which would refuse the new fields, gets none", async () => {
+      for (const supports of [undefined, "", "future_thing"]) {
+        await enqueue();
+        expect(await take(supports)).toEqual(plain);
+      }
+    });
+
+    it("a business back on local after the job was queued sends nothing", async () => {
+      await enqueue();
+      holder.context = { ...holder.context, profileRepository: chosen("local") };
+      expect(await take("document_privacy")).toEqual(plain);
+    });
+
+    it("a server that does not allow hybrid sends nothing", async () => {
+      vi.stubEnv("READER_HYBRID_ALLOWED", "");
+      await enqueue();
+      expect(await take("document_privacy")).toEqual(plain);
+    });
+
+    it("when the choice or any of the names cannot be read, the document is still read, as local, and nothing is logged", async () => {
+      const down = async () => { throw new Error("database down: Odile Penhallow"); };
+      const lines: string[] = [];
+      const spies = (["info", "warn", "log", "error"] as const).map((level) => vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { lines.push(args.map(String).join(" ")); }));
+      try {
+        const context = holder.context;
+        for (const broken of [
+          { profileRepository: { listFacts: down } },
+          { purchasesRepository: { listContacts: down } },
+          { tenancyRepository: { ...people.tenancyRepository, listMemberships: down } },
+        ]) {
+          holder.context = { ...context, ...broken } as unknown as Partial<PersistenceContext>;
+          await enqueue();
+          expect(await take("document_privacy")).toEqual(plain);
+        }
+      } finally {
+        for (const spy of spies) spy.mockRestore();
+      }
+      expect(lines.join("\n")).not.toContain("Penhallow");
+    });
   });
 
   it("input refuses a worker that does not hold the job", async () => {

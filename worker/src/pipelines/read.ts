@@ -10,6 +10,7 @@ import {
   INVOICE_WARNING_CODES,
   STATEMENT_WARNING_CODES,
 } from "../contract.ts";
+import type { DocumentInterpreter, DocumentTask } from "../egress/documents.ts";
 import { fitImage, imageHalves, longSide, sharpness } from "../documents/image.ts";
 import { loadPdf } from "../documents/pdf.ts";
 import {
@@ -85,6 +86,12 @@ export interface ReadOptions {
    * nothing on an image counts as proven.
    */
   independent?: IndependentReader | null;
+  /**
+   * Hybrid mode only: Codex reads the text of each part, cleaned of names, addresses and account numbers (see
+   * egress/documents.ts), in place of the local model. Every check stays local, against the real page. A part it
+   * gives back as null, and every part without it, is read by the local model as always.
+   */
+  external?: DocumentInterpreter | null;
   signal?: AbortSignal;
   /** Page text per invoice call; defaults to BLOCK_CHARS. */
   blockChars?: number;
@@ -248,6 +255,14 @@ const statementTranscriptSchema = statementReadingSchema.omit({
 const INVOICE_INSTRUCTION =
   "Extract this invoice. Use an empty string for a value that is not printed. Copy individual goods or services, excluding tax and total rows; a line's net is the amount printed on that line.";
 
+/** The same question for Codex. */
+const INVOICE_TASK: DocumentTask<InvoiceTranscript> = {
+  kind: "invoice",
+  instruction: READING_SYSTEM + " " + INVOICE_INSTRUCTION + " " + PAPER_INSTRUCTION,
+  schema: INVOICE_MODEL_SCHEMA,
+  parse: { parse: (value) => invoiceFromModel(invoiceModelSchema.parse(value)) },
+};
+
 async function extract<T>(
   llm: LlmClient,
   block: { text: string | null; image: PdfPage | null },
@@ -283,6 +298,44 @@ async function secondReading<T>(read: () => Promise<T>, signal?: AbortSignal) {
   }
 }
 
+const TRANSCRIBE_INSTRUCTION =
+  "Copy all the text of this page image, row by row from top to bottom, exactly as printed: every name, number, date, amount, sign and heading, stamps and handwriting included. One string per printed row; separate its columns with three spaces and keep an amount in the row and column order where it is printed. Do not correct, translate, summarise, reorder or leave anything out.";
+const transcriptSchema = z.strictObject({ rows: z.array(z.string().max(500)).max(400) });
+
+/** The text of an image page, copied by the local model: the image itself never leaves. Null when it cannot be copied whole. */
+async function transcribe(llm: LlmClient, image: PdfPage, options: ReadOptions) {
+  try {
+    const { rows } = await extract(llm, { text: null, image }, transcriptSchema, TRANSCRIBE_INSTRUCTION, options);
+    return rows.map((row) => row.trimEnd()).join("\n").trim() || null;
+  } catch (error) {
+    options.signal?.throwIfAborted();
+    if (error instanceof LlmError) return null;
+    throw error;
+  }
+}
+
+/** What was asked outside of each part: its answer, and the text it was read from. */
+type Outside<K, T> = Map<K, { answer: Promise<T | null>; text: string }>;
+async function askOutside<K, T>(
+  parts: { key: K; block: Block; header: string }[],
+  task: DocumentTask<T>,
+  llm: LlmClient,
+  options: ReadOptions,
+  yieldTo: () => Promise<void> | void,
+): Promise<Outside<K, T>> {
+  const out: Outside<K, T> = new Map();
+  if (!options.external) return out;
+  const ready: { key: K; text: string }[] = [];
+  for (const { key, block, header } of parts) {
+    if (block.text === null) await yieldTo();
+    const text = block.text ?? (await transcribe(llm, block.image!, options));
+    if (text !== null) ready.push({ key, text: block.text === null ? header + text : text });
+  }
+  const answers = await options.external.interpret(ready.map((part) => part.text), task, options.signal, yieldTo);
+  ready.forEach(({ key, text }, i) => out.set(key, { answer: answers[i], text }));
+  return out;
+}
+
 export async function readDocument(
   kind: Reading["kind"],
   file: JobFile,
@@ -304,9 +357,23 @@ export async function readDocument(
   if (pages.some((p) => p.text === null) && !llm.supportsImages)
     throw new UnreadableDocumentError();
   const second = options.secondReader ?? modelSecondReader(llm);
-  if (kind === "invoice_read")
-    return { kind, output: await readInvoice(pages, llm, second, options) };
-  return { kind, output: await readStatement(pages, llm, second, options) };
+  // Whatever ends the reading ends what is still being asked outside.
+  const ended = new AbortController();
+  const own: ReadOptions = options.external
+    ? { ...options, signal: options.signal ? AbortSignal.any([options.signal, ended.signal]) : ended.signal }
+    : options;
+  try {
+    if (kind === "invoice_read") return { kind, output: await readInvoice(pages, llm, second, own) };
+    return { kind, output: await readStatement(pages, llm, second, own) };
+  } catch (error) {
+    // What came back from outside does not make a document: the local model reads it whole, as in local mode.
+    if (!options.external || !(error instanceof UnreadableDocumentError)) throw error;
+    ended.abort();
+    options.signal?.throwIfAborted();
+    return readDocument(kind, file, llm, { ...options, external: null });
+  } finally {
+    ended.abort();
+  }
 }
 
 // ---------------------------------------------------------------- invoices
@@ -587,10 +654,26 @@ async function readInvoice(
   const blocks = invoiceBlocks(pages, options.blockChars);
   const parts: InvoiceTranscript[] = [];
   let splits = 0;
+  const outside = await askOutside(
+    blocks.map((block) => ({ key: block, block, header: block.image ? "Page " + block.image.page + "\n" : "" })),
+    INVOICE_TASK,
+    llm,
+    options,
+    () => options.onStep?.(1, blocks.length),
+  );
+  /** The copied text of the image blocks that were read outside: their values have to be in it. */
+  const transcripts = new Map<Block, string>();
   // An answer that does not fit (many short lines) is never kept: its text is read again in two halves.
   for (let i = 0; i < blocks.length; i++) {
     const block = blocks[i];
     await options.onStep?.(i + 1, blocks.length);
+    const asked = outside.get(block);
+    const answer = await asked?.answer;
+    if (answer) {
+      parts.push(answer);
+      if (block.text === null) transcripts.set(block, asked!.text);
+      continue;
+    }
     try {
       parts.push(invoiceFromModel(await extract(
         llm,
@@ -656,8 +739,9 @@ async function readInvoice(
     const myLines = lines
       .map((l, global) => ({ ...l, global }))
       .filter((l) => l.block === b && l.global < MAX_INVOICE_LINES);
-    if (block.text !== null) {
-      const evidence = pageEvidence(block.text, mark);
+    const printed = block.text ?? transcripts.get(block);
+    if (printed !== undefined) {
+      const evidence = pageEvidence(printed, mark);
       for (const key of mine.filter((k) => EVIDENCE_FIELDS.includes(k))) {
         const value = key === "supplierGstNumber" ? supplierGstNumber : fields[key];
         if (value && !inEvidence(evidence, FIELD_KIND[key], value))
@@ -669,6 +753,8 @@ async function readInvoice(
           if (value && value.trim() && !inEvidence(evidence, "amount", value))
             warnings.push({ field: lineField(global, key), code: "not_in_document" });
         }
+    }
+    if (block.text !== null) {
       papers.push(parts[b].paper);
       continue;
     }
@@ -868,6 +954,19 @@ const REREAD_INSTRUCTION =
   " A first reading of this page did not match the page: read every row and balance again, carefully, exactly as printed.";
 const HALF_INSTRUCTION =
   " This is only a piece of the page: copy what is printed in it. An opening or closing balance that is not printed in this piece is empty.";
+/** The same question for Codex, one page at a time. */
+const STATEMENT_TASK: DocumentTask<StatementPart> = {
+  kind: "statement",
+  instruction: READING_SYSTEM + " " + PAGE_INSTRUCTION,
+  schema: z.toJSONSchema(statementTranscriptSchema, { target: "draft-7" }),
+  parse: {
+    parse(value) {
+      const part = statementTranscriptSchema.parse(value);
+      if (part.pages.length !== 1) throw new LlmError("invalid_answer");
+      return withoutBalanceRows(part);
+    },
+  },
+};
 /** One page read in two pieces: it opens where the first one does and closes where the last one does. */
 function joinHalves(first: StatementPart, last: StatementPart): StatementPart {
   const [a, b] = [first.pages[0], last.pages[0]];
@@ -989,6 +1088,47 @@ async function readStatement(
   const layout = readStatementLayout(pages);
   const header = layout ? await readStatementHeader(llm, layout, options) : null;
   const budgetMs = options.pageBudgetMs ?? PAGE_BUDGET_MS;
+  /** A page as its layout says it; null when it was not understood. */
+  const fromTable = (index: number) => {
+    const table = layout?.pages[index];
+    if (!table) return null;
+    const part: StatementPart = {
+      bankName: "",
+      accountNumber: "",
+      periodStart: "",
+      periodEnd: "",
+      openingBalance: table.openingBalance,
+      closingBalance: table.closingBalance,
+      pages: [{ page: 1, ...structuredClone(table) }],
+    };
+    // The layout reads amounts written in pounds and pence only. The first
+    // movements of a page that opens in the middle of a day carry a date
+    // printed on an earlier page: their evidence is that page.
+    const carried = layout!.carried[index];
+    const checked = checkStatementPage(part, pages[index].text, {
+      mark: ".",
+      carried: carried && { lines: carried.lines, text: pages[carried.from].text },
+    });
+    return { part, checked };
+  };
+  // Outside only what the page layout does not already tie to the penny.
+  const outside = await askOutside(
+    pages.flatMap((page, index) =>
+      layout?.skip[index] || layout?.held[index] || fromTable(index)?.checked.issues.length === 0
+        ? []
+        : [
+            {
+              key: index,
+              block: page.text === null ? { text: null, image: page } : { text: "Page " + page.page + "\n" + page.text, image: null },
+              header: "Page " + page.page + "\n",
+            },
+          ],
+    ),
+    STATEMENT_TASK,
+    llm,
+    options,
+    () => options.onStep?.(pages[0].page, pages.length),
+  );
   const heldPages = new Set<number>();
   // Whether every value so far was found in its page's text layer or, on an image, in what another model copied.
   let proven = true;
@@ -1057,38 +1197,51 @@ async function readStatement(
     };
     const read = (again: boolean, signal?: AbortSignal) =>
       again ? readPart(block, true, "", signal) : readPiece(block, "");
-    const fromLayout = layout?.pages[index];
+    const table = fromTable(index);
+    let fromLayout = table !== null;
     let part: StatementPart;
     let checked: ReturnType<typeof checkStatementPage>;
-    if (fromLayout) {
-      part = {
-        bankName: "",
-        accountNumber: "",
-        periodStart: "",
-        periodEnd: "",
-        openingBalance: fromLayout.openingBalance,
-        closingBalance: fromLayout.closingBalance,
-        pages: [{ page: 1, ...structuredClone(fromLayout) }],
-      };
-      // The layout reads amounts written in pounds and pence only. The first
-      // movements of a page that opens in the middle of a day carry a date
-      // printed on an earlier page: their evidence is that page.
+    /** Checks a page read by a model; one that only fails because of signs is fixed from its own balances. */
+    const check = (read: StatementPart) => {
+      mark ??= detectDecimalMark(
+        [read.openingBalance, read.closingBalance, ...read.pages[0].lines.flatMap((l) => [l.amount, l.balance])].join("\n"),
+      );
+      const found = checkStatementPage(read, page.text, { mark });
+      return found.issues.length && !found.fromText && repairSignsFromBalances(read.pages[0], mark)
+        ? checkStatementPage(read, page.text, { mark })
+        : found;
+    };
+    const asked = outside.get(index);
+    const answer = await asked?.answer;
+    /** The text an image page was copied to, when the reading kept came from it. */
+    let transcript: string | null = null;
+    if (answer) {
+      part = answer;
+      checked = check(part);
+      if (page.text === null) transcript = asked!.text;
+      if (checked.issues.length && !checked.fromText) {
+        // It does not tie: what this PC reads of the page is kept only if it ties better.
+        const local =
+          table ??
+          (await read(false)
+            .then((own) => ({ part: own, checked: check(own) }))
+            .catch((error: unknown) => {
+              options.signal?.throwIfAborted();
+              if (error instanceof LlmError || error instanceof UnreadableDocumentError) return null;
+              throw error;
+            }));
+        if (local && local.checked.issues.length < checked.issues.length) {
+          ({ part, checked } = local);
+          transcript = null;
+        } else fromLayout = false;
+      } else fromLayout = false;
+    } else if (table) {
       mark ??= ".";
-      const carried = layout!.carried[index];
-      checked = checkStatementPage(part, page.text, {
-        mark: ".",
-        carried: carried && { lines: carried.lines, text: pages[carried.from].text },
-      });
+      ({ part, checked } = table);
     } else {
       const started = Date.now();
       part = await read(false);
-      mark ??= detectDecimalMark(
-        [part.openingBalance, part.closingBalance, ...part.pages[0].lines.flatMap((l) => [l.amount, l.balance])].join("\n"),
-      );
-      checked = checkStatementPage(part, page.text, { mark });
-      // A page that only fails because of signs is fixed from its own balances.
-      if (checked.issues.length && !checked.fromText && repairSignsFromBalances(part.pages[0], mark))
-        checked = checkStatementPage(part, page.text, { mark });
+      checked = check(part);
       const firstMs = Date.now() - started;
       const left = budgetMs - firstMs;
       // A rereading with thinking takes longer than the first reading: one
@@ -1104,19 +1257,18 @@ async function readStatement(
         });
         if (again) {
           part = again;
-          checked = checkStatementPage(part, page.text, { mark });
-          if (checked.issues.length && !checked.fromText && repairSignsFromBalances(part.pages[0], mark))
-            checked = checkStatementPage(part, page.text, { mark });
+          checked = check(part);
         }
       }
-      // Not one of the model's movement amounts is printed on the page: what
-      // it returned is not a reading of this page. Its rows and balances are
-      // dropped and the page keeps one warning for the owner.
-      if (page.text !== null && !checked.fromText && inventedPage(part.pages[0], page.text, mark)) {
-        part.pages[0] = { ...part.pages[0], openingBalance: "", closingBalance: "", lines: [] };
-        part.openingBalance = part.closingBalance = "";
-        checked = { issues: [{ line: null, code: "not_in_document" }], fromText: false };
-      }
+    }
+    mark ??= ".";
+    // Not one of the model's movement amounts is printed on the page: what
+    // it returned is not a reading of this page. Its rows and balances are
+    // dropped and the page keeps one warning for the owner.
+    if (!fromLayout && page.text !== null && !checked.fromText && inventedPage(part.pages[0], page.text, mark)) {
+      part.pages[0] = { ...part.pages[0], openingBalance: "", closingBalance: "", lines: [] };
+      part.openingBalance = part.closingBalance = "";
+      checked = { issues: [{ line: null, code: "not_in_document" }], fromText: false };
     }
     for (const issue of checked.issues) add(page.page, issue.line, issue.code);
     const current = { ...part.pages[0], page: page.page };
@@ -1132,14 +1284,15 @@ async function readStatement(
       if (!fromLayout && !checked.fromText && statementNotFound(page.text, current, part, mark).length) proven = false;
       if (part.bankName && !namePrinted(page.text, part.bankName)) proven = false;
     } else {
+      if (transcript !== null) for (const line of notInTranscript(transcript, current, part, mark)) add(page.page, line, "not_in_document");
       const image = await page.render();
-      const check = await secondReading(
+      const again = await secondReading(
         () => second.readStatementPage(image, options.signal),
         options.signal,
       );
-      if (!check) add(page.page, null, "readers_disagree");
+      if (!again) add(page.page, null, "readers_disagree");
       else
-        for (const line of compareStatementPage(current, check, mark))
+        for (const line of compareStatementPage(current, again, mark))
           add(page.page, line, "readers_disagree");
       const at = mark;
       const header = part;
@@ -1232,6 +1385,21 @@ async function readStatement(
     textEvidence: proven && allText,
     ...(options.independent && !allText ? { independentReading: proven } : {}),
   });
+}
+
+/** What was read outside of an image page and is not in the text it was read from: the line, or null for the page itself. */
+function notInTranscript(text: string, page: StatementPart["pages"][number], header: StatementPart, mark: DecimalMark): (number | null)[] {
+  const evidence = pageEvidence(text, mark);
+  const amount = (value: string) => !value.trim() || amountInEvidence(evidence, value);
+  const date = (value: string) => !value.trim() || dateInEvidence(evidence, value);
+  const out: (number | null)[] = page.lines.flatMap((l, i) => (amount(l.amount) && amount(l.balance) && date(l.date) ? [] : [i]));
+  const head =
+    amount(page.openingBalance) &&
+    amount(page.closingBalance) &&
+    date(header.periodStart) &&
+    date(header.periodEnd) &&
+    (!header.accountNumber.trim() || identifierInEvidence(evidence, header.accountNumber));
+  return head ? out : [null, ...out];
 }
 
 /** Whether a page read by the model has movements and none of their amounts is printed on it. */

@@ -24,10 +24,12 @@ export type ResponderVariant =
 
 /** Regla determinista: la opción que comparte más palabras con el texto; si ninguna, null. */
 export function simulatedDecision(packet: QueryPacket, rowIndex: number) {
-  const words = new Set(packet.rows[rowIndex].text.toLowerCase().match(/\p{L}{3,}/gu) ?? []);
+  // Los códigos ([PERSONA_1]) no son palabras del movimiento.
+  const plain = (text: string) => text.replace(/\[[A-Z]+_\d+\]/g, " ").toLowerCase();
+  const words = new Set(plain(packet.rows[rowIndex].text).match(/\p{L}{3,}/gu) ?? []);
   let best: { key: string; score: number } | null = null;
   for (const option of packet.options) {
-    const score = (option.label.toLowerCase().match(/\p{L}{3,}/gu) ?? []).filter((w) =>
+    const score = (plain(option.label).match(/\p{L}{3,}/gu) ?? []).filter((w) =>
       words.has(w),
     ).length;
     if (score > 0 && (!best || score > best.score)) best = { key: option.key, score };

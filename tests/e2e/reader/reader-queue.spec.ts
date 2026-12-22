@@ -82,7 +82,8 @@ test("LH-082: with the reader off, a statement waits; the reader takes it, reads
   await expect(status.getByText("Apagado", { exact: true })).toBeVisible(firstCompile);
   const privacy = page.getByRole("region", { name: "Privacidad del lector" });
   await expect(privacy.getByRole("radio", { name: "Local privado" })).toBeChecked(firstCompile);
-  await expect(privacy).toContainText("nunca el documento");
+  await expect(privacy).toContainText("quita primero los nombres de personas, las direcciones y los números de cuenta");
+  await expect(privacy).toContainText("La foto o el PDF nunca salen del PC.");
   await privacy.getByRole("radio", { name: "Híbrido" }).click();
   await expect(privacy.getByRole("radio", { name: "Híbrido" })).toBeChecked();
   await expect(page.getByText("Privacidad del lector guardada.")).toBeVisible();

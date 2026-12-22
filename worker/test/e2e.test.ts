@@ -125,7 +125,9 @@ function scriptedModel() {
       calls.push(request as LlmRequest<unknown>);
       const props = (request.schema.properties ?? {}) as Record<string, unknown>;
       const answer =
-        "optionId" in props
+        "items" in props
+          ? { items: [] }
+          : "optionId" in props
           ? { optionId: "c-other", reason: "No está claro.", ruleText: "" }
           : "pages" in props
             ? statement
@@ -266,7 +268,7 @@ it("an app deployed before the optional fields accepts every answer of this read
   expect(await reader.stop()).toBe(0);
 });
 
-it("hybrid mode: a doubtful line is queued masked, the simulated responder answers and the next ask is external", async () => {
+it("hybrid mode: a line is queued without its private data, the simulated responder answers and the next ask is external", async () => {
   const reader = await start({ mode: "hybrid", approval: "auto", privateNames: ["Printshop Fict"] });
   const first = app.enqueue({ kind: "line_proposal", input: proposal("hybrid") });
   expect(await app.outcome(first)).toEqual({
@@ -277,23 +279,22 @@ it("hybrid mode: a doubtful line is queued masked, the simulated responder answe
   const sent = await readdir(outbox);
   expect(sent).toHaveLength(1);
   const packet = await readFile(join(outbox, sent[0]), "utf8");
-  // Masked: no digits, no private name, no amount, card or date. Random ids
-  // and keys (hex) are left out of the search: they may hold "120".
-  expect(packet.replace(/"(?:id|key)": "[^"]*"/g, "")).not.toMatch(/PRINTSHOP|4532|120|02\/11/i);
-  expect(JSON.parse(packet).rows[0].text).toBe("[TARJETA] [PROVEEDOR] MARKETING FLYERS [FECHA] [IMPORTE]");
+  // The private name is a code; the shop's words, the price and the date are real.
+  expect(packet).not.toMatch(/PRINTSHOP/i);
+  expect(JSON.parse(packet).rows[0]).toMatchObject({ date: "2026-11-02", amount: "-120.00", direction: "out" });
+  expect(JSON.parse(packet).rows[0].text).toMatch(/\[PERSONA_1\] MARKETING FLYERS 02\/11 £120\.00$/);
 
   expect(await respondOnce(reader.config.egress.exchangeDir)).toBe(1);
   const second = app.enqueue({ kind: "line_proposal", input: proposal("hybrid") });
   const answer = await app.outcome(second);
-  // The external answer does not replace the local model: they disagree, so the local one stands
-  // and the external one is named in a closed sentence.
+  // They disagree: the external option is proposed, without agreement, and a closed sentence names both.
   expect(answer).toEqual({
     ok: true,
     output: {
-      optionId: "c-other",
-      reason: "No está claro. La consulta externa enmascarada proponía «Advertising and marketing»; se mantiene la propuesta local.",
+      optionId: "c-ads",
+      reason: "Codex propone «Advertising and marketing»; el modelo local proponía «Other expenses». Elige tú.",
       ruleText: "",
-      source: "local",
+      source: "external",
       externalPending: false,
       agreement: "none",
     },

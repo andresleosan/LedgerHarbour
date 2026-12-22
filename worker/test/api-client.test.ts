@@ -5,7 +5,7 @@ import {
   ServerError,
   createServerClient,
 } from "../src/api-client.ts";
-import { invoiceReadingSchema, lineProposalOutputSchema, OPTIONAL_OUTPUT_FIELDS, READER_ACCEPTS_HEADER, statementReadingSchema } from "../src/contract.ts";
+import { claimRequestSchema, invoiceReadingSchema, lineProposalOutputSchema, OPTIONAL_OUTPUT_FIELDS, READER_ACCEPTS_HEADER, READER_SUPPORTS_HEADER, statementReadingSchema } from "../src/contract.ts";
 
 const TOKEN = "t".repeat(43);
 const config = { serverUrl: "https://reader.example.ts.net", workerId: "reader-01" };
@@ -112,6 +112,26 @@ describe("optional output fields", () => {
     expect(JSON.parse(String(f.calls[0].init.body))).toEqual({ ok: false, failure: "refused" });
     await client.result("job-1", { ok: true, output: ["x"] });
     expect(sent(f.calls[1])).toEqual(["x"]);
+  });
+});
+
+describe("privacy of a document", () => {
+  it("every claim says in a header, and only there, that this reader takes it", async () => {
+    const f = fake(json(200, { job: null }), json(200, { leaseMs: 120000 }));
+    const client = createServerClient(config, TOKEN, f.impl);
+    await client.claim(["invoice_read"], 0);
+    await client.heartbeat("job-1");
+    expect(new Headers(f.calls[0].init.headers).get(READER_SUPPORTS_HEADER)).toBe("document_privacy");
+    // An older app refuses a body field it does not know.
+    expect(claimRequestSchema.safeParse(JSON.parse(String(f.calls[0].init.body))).success).toBe(true);
+    expect(new Headers(f.calls[1].init.headers).has(READER_SUPPORTS_HEADER)).toBe(false);
+  });
+  it.each(["invoice_read", "statement_read"] as const)("%s is taken with it, and without it from an older app", async (kind) => {
+    const hybrid = { ...job, kind, input: { mimeType: "application/pdf", privacy: "hybrid", scope: "0123456789abcdef", privateNames: ["Invented Person"] } };
+    const f = fake(json(200, { job: hybrid }), json(200, { job: { ...job, kind } }));
+    const client = createServerClient(config, TOKEN, f.impl);
+    expect(await client.claim([kind], 0)).toEqual(hybrid);
+    expect((await client.claim([kind], 0))?.input).toEqual({ mimeType: "application/pdf" });
   });
 });
 

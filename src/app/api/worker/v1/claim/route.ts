@@ -1,9 +1,10 @@
-import { claimRequestSchema, claimResponseSchema, LEASE_MS, OPTIONAL_OUTPUT_FIELDS, READER_ACCEPTS_HEADER, WORKER_CONTRACT_VERSION, type ClaimedJob } from "../../../../../modules/worker/contract";
+import { claimRequestSchema, claimResponseSchema, LEASE_MS, OPTIONAL_OUTPUT_FIELDS, READER_ACCEPTS_HEADER, WORKER_CONTRACT_VERSION, type ClaimedJob, type ReaderFeature } from "../../../../../modules/worker/contract";
 import { logWorkerRoute, readWorkerBody, workerError, workerGate, workerJson } from "../../../../../modules/worker/auth";
 import { proposalInputOf } from "../../../../../modules/worker/auto-proposal";
 import { persistenceInputSources, workerInputType } from "../../../../../modules/worker/input";
 import type { WorkerJob } from "../../../../../modules/worker/queue";
-import { withCurrentPrivacy } from "../../../../../modules/worker/privacy";
+import { documentPrivacy, readerFeatures, withCurrentPrivacy } from "../../../../../modules/worker/privacy";
+import { businessPrivateNames, privateNameSources } from "../../../../../modules/worker/private-names";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 
 const MAX_BODY_BYTES = 16 * 1024;
@@ -12,13 +13,21 @@ const MAX_BODY_BYTES = 16 * 1024;
 const claimAnswer = (job: ClaimedJob | null) => workerJson({ job }, 200, { [READER_ACCEPTS_HEADER]: OPTIONAL_OUTPUT_FIELDS.join(",") });
 
 /** What the reader is told about a job; null when the job cannot be handed over as it stands. */
-async function handOver(job: WorkerJob): Promise<ClaimedJob | null> {
+async function handOver(job: WorkerJob, features: ReadonlySet<ReaderFeature>): Promise<ClaimedJob | null> {
   const base = { id: job.id, attempt: job.attempts, leaseMs: LEASE_MS };
+  const persistence = getPersistenceContext();
   const candidate = job.kind === "line_proposal"
     // An automatic proposal keeps the app's own notes beside the input; the reader gets the input only.
     // Its privacy is the business's now, not the one it was queued with up to a day ago.
-    ? { ...base, kind: job.kind, input: await withCurrentPrivacy(job.businessId, proposalInputOf(job), getPersistenceContext().profileRepository) }
-    : { ...base, kind: job.kind, input: { mimeType: await workerInputType(job, persistenceInputSources(getPersistenceContext())) } };
+    ? { ...base, kind: job.kind, input: await withCurrentPrivacy(job.businessId, proposalInputOf(job), persistence.profileRepository) }
+    : {
+      ...base,
+      kind: job.kind,
+      input: {
+        mimeType: await workerInputType(job, persistenceInputSources(persistence)),
+        ...await documentPrivacy(job.businessId, features, persistence.profileRepository, (id) => businessPrivateNames(id, privateNameSources(persistence), { strict: true })),
+      },
+    };
   const parsed = claimResponseSchema.safeParse({ job: candidate });
   return parsed.success ? parsed.data.job : null;
 }
@@ -40,7 +49,7 @@ export async function POST(request: Request) {
     if (!job) return claimAnswer(null);
     let claimed: ClaimedJob | null;
     try {
-      claimed = await handOver(job);
+      claimed = await handOver(job, readerFeatures(request.headers));
     } catch {
       claimed = null;
     }

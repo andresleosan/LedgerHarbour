@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
+  claimedJobSchema,
   invoiceReadingSchema,
   lineProposalInputSchema,
   lineProposalOutputSchema,
@@ -35,6 +36,15 @@ describe("worker contract", () => {
     expect(invoiceReadingSchema.safeParse({ ...invoice, checks: { ...checks, extra: true } }).success).toBe(false);
   });
 
+  it.each(["invoice_read", "statement_read"])("%s takes its privacy with the shapes of a proposal, all of it optional", (kind) => {
+    const job = (input: object) => claimedJobSchema.safeParse({ id: "job-1", attempt: 1, leaseMs: 120_000, kind, input: { mimeType: "application/pdf", ...input } }).success;
+    expect(job({})).toBe(true);
+    expect(job({ privacy: "local" })).toBe(true);
+    expect(job({ privacy: "hybrid", scope: "0123456789abcdef", privateNames: ["Invented Person"] })).toBe(true);
+    expect(job({ privateNames: Array(500).fill("Invented Person") })).toBe(true);
+    for (const wrong of [{ privacy: "external" }, { scope: "business-1" }, { privateNames: ["x"] }, { privateNames: Array(501).fill("Invented Person") }, { extra: true }]) expect(job(wrong)).toBe(false);
+  });
+
   it("a proposal may be asked with no owner text", () => {
     const input = {
       line: { date: "2026-01-01", description: "CARD INVENTED SHOP", amountPence: -100 },
@@ -44,5 +54,8 @@ describe("worker contract", () => {
       privacy: "local",
     };
     expect(lineProposalInputSchema.safeParse(input).success).toBe(true);
+    // Installed readers refuse more than 50 names in a proposal.
+    expect(lineProposalInputSchema.safeParse({ ...input, privateNames: Array(50).fill("Invented Person") }).success).toBe(true);
+    expect(lineProposalInputSchema.safeParse({ ...input, privateNames: Array(51).fill("Invented Person") }).success).toBe(false);
   });
 });

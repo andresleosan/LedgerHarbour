@@ -1,10 +1,11 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import PDFDocument from "pdfkit";
 import type { StatementReadingOutput } from "../src/contract.ts";
 import { loadPdf } from "../src/documents/pdf.ts";
+import type { DocumentInterpreter } from "../src/egress/documents.ts";
 import { generateFixtures } from "../src/fixtures/generate.ts";
 import { forTheApp, readDocument } from "../src/pipelines/read.ts";
 import {
@@ -621,4 +622,31 @@ it("a page read by the model whose movement amounts are none of them on it keeps
   expect(output.pages.map((p) => p.lines.length)).toEqual([1, 0]);
   expect(output.pages[1]).toMatchObject({ openingBalance: "", closingBalance: "" });
   expect(output.warnings.filter((w) => w.page === 2)).toEqual([{ page: 2, line: null, code: "not_in_document" }]);
+});
+
+it("in hybrid mode a table that ties to the penny is not asked outside; one that does not is, and the best reading stays", async () => {
+  const outside = (answer: unknown) => {
+    const interpret = vi.fn(async (texts: string[], task: { parse: { parse(value: unknown): unknown } }) =>
+      texts.map(async () => (answer ? task.parse.parse(structuredClone(answer)) : null)),
+    );
+    return { interpret, external: { interpret } as unknown as DocumentInterpreter };
+  };
+  const { llm } = headerOnly();
+  const good = outside(null);
+  const tied = (await readDocument("statement_read", await cellPdf([[...top, ...sample().slice(1)]]), llm, { external: good.external })) as { output: StatementReadingOutput };
+  expect(good.interpret).toHaveBeenCalledWith([], expect.anything(), expect.anything(), expect.anything());
+  expect(tied.output.warnings).toEqual([]);
+
+  // One amount is printed wrong: the page is asked, but an answer that ties no better does not replace the table.
+  const broken = sample().slice(1).map((cells): Cells => cells.map(([x, text]) => [x, text === "10.00" ? "11.00" : text]));
+  const file = await cellPdf([[...top, ...broken]]);
+  const alone = (await readDocument("statement_read", file, llm)) as { output: StatementReadingOutput };
+  const bad = outside({
+    bankName: "", accountNumber: "", periodStart: "", periodEnd: "", openingBalance: "", closingBalance: "",
+    pages: [{ page: 1, openingBalance: "", closingBalance: "", lines: [{ date: "02 Mar 26", description: "INVENTED", amount: "7.77", balance: "" }, { date: "", description: "B", amount: "x", balance: "8.88" }] }],
+  });
+  const kept = (await readDocument("statement_read", file, llm, { external: bad.external })) as { output: StatementReadingOutput };
+  expect(bad.interpret.mock.calls[0][0]).toHaveLength(1);
+  expect(alone.output.warnings.length).toBeGreaterThan(0);
+  expect(kept.output).toEqual(alone.output);
 });

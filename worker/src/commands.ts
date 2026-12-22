@@ -7,7 +7,7 @@ import { userInfo } from "node:os";
 import * as fsp from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { ContractMismatchError, ServerError, type ServerClient } from "./api-client.ts";
-import type { InvoiceReading, StatementReadingOutput, WorkerJobKind } from "./contract.ts";
+import type { DocumentInput, InvoiceReading, StatementReadingOutput, WorkerJobKind } from "./contract.ts";
 import {
   DpapiUnavailableError,
   DraftExpiredError,
@@ -17,6 +17,8 @@ import {
   type DraftOptions,
 } from "./drafts.ts";
 import type { EgressBoundary } from "./egress/boundary.ts";
+import { createSensitiveFinder } from "./egress/cleaner.ts";
+import { createDocumentInterpreter } from "./egress/documents.ts";
 import { RESPONDER_PROBLEM_ES, type CodexResponder, type ResponderProblem } from "./egress/codex-responder.ts";
 import { appDataDir } from "./egress/config.ts";
 import { runLoop } from "./loop.ts";
@@ -46,6 +48,7 @@ import {
   type JobFile,
   type LlmClient,
   type Logger,
+  type PipelineDeps,
   type Pipelines,
   type ReaderConfig,
   type RoleConfig,
@@ -283,7 +286,7 @@ export interface JobHandle {
 export interface PipelineOptions {
   egress: EgressBoundary;
   log: Logger;
-  /** Respondedor integrado; solo con híbrido, aprobación automática y `responder.kind: "codex"`. */
+  /** Respondedor integrado (líneas y documentos); solo con híbrido, aprobación automática y `responder.kind: "codex"`. */
   responder?: CodexResponder | null;
   now?: () => number;
   read?: typeof readDocument;
@@ -294,9 +297,9 @@ export interface PipelineOptions {
 }
 
 /**
- * One line proposal through the boundary scoped to its request. An external answer never replaces the local model:
- * the pipeline compares them (see `combine` in pipelines/proposal.ts). With a built-in responder, a doubtful query
- * just delivered is answered in the same job when it arrives in time.
+ * One line proposal through the boundary scoped to its request. The external answer and the local model are always
+ * compared (see `combine` in pipelines/proposal.ts). With a built-in responder, a query just delivered is answered in
+ * the same job when it arrives in time.
  */
 export function proposeWithEgress(
   egress: EgressBoundary,
@@ -337,6 +340,18 @@ export function createPipelines({ egress, log, read = readDocument, onJob, respo
       job.done();
     }
   };
+  /** Codex for the text of a document, when both keys, the scope and automatic approval allow it; null reads locally. */
+  const external = (input: DocumentInput | undefined, deps: PipelineDeps) =>
+    responder && input?.privacy === "hybrid"
+      ? createDocumentInterpreter({
+          egress: egress.forRequest({ ...input, privacy: input.privacy }),
+          input,
+          codex: responder,
+          findSensitive: createSensitiveFinder(deps.llm),
+          log,
+          now,
+        })
+      : null;
   return {
     line_proposal: (input, deps) =>
       track("line_proposal", async () => {
@@ -346,19 +361,21 @@ export function createPipelines({ egress, log, read = readDocument, onJob, respo
           await egress.collect().catch(() => log.warn("egress_unavailable", { kind: "line_proposal" }));
         return propose(started)(input, deps);
       }),
-    invoice_read: (file, deps) =>
+    invoice_read: (file, deps, input) =>
       track("invoice_read", async (job) => {
         const reading = await read("invoice_read", file, deps.llm, {
           independent,
+          external: external(input, deps),
           signal: deps.ctx.signal,
           onStep: (step, steps) => job.step(step, steps),
         });
         return reading.output as InvoiceReading;
       }),
-    statement_read: (file, deps) =>
+    statement_read: (file, deps, input) =>
       track("statement_read", async (job) => {
         const reading = await read("statement_read", file, deps.llm, {
           independent,
+          external: external(input, deps),
           signal: deps.ctx.signal,
           // Between pages: report where it is and let waiting proposals and invoices run.
           onStep: async (page, pages) => {
@@ -658,7 +675,7 @@ function requireHybrid(config: Pick<ReaderConfig, "egress">, io: Io) {
   return false;
 }
 
-/** The exact masked packets waiting for approval, as they would leave. */
+/** The exact cleaned packets waiting for approval, as they would leave. */
 export async function pendingCommand(config: Pick<ReaderConfig, "egress">, egress: EgressBoundary, io: Io) {
   if (!requireHybrid(config, io)) return 0;
   const pending = await egress.listPending();

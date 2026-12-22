@@ -366,7 +366,7 @@
   },
   "readerSettings": {
     "title": "Lector",
-    "description": "El lector local lee extractos, facturas y las líneas por revisar en un PC del negocio, no en un servicio externo.",
+    "description": "El lector local lee extractos, facturas y las líneas por revisar en un PC del negocio. Abajo eliges si un modelo externo puede ayudarle.",
     "statusTitle": "Lector",
     "statusLoading": "Preguntando si el lector está encendido…",
     "status": {
@@ -382,11 +382,11 @@
     "statusError": "La app no pudo saber si el lector está encendido.",
     "checkAgain": "Comprobar otra vez",
     "privacyTitle": "Privacidad del lector",
-    "privacyLegend": "Dónde puede preguntar el lector por una línea dudosa",
+    "privacyLegend": "Qué puede salir del PC del lector",
     "local": "Local privado",
     "localHelp": "Todo se queda en el PC del lector. No sale nada.",
     "hybrid": "Híbrido",
-    "hybridHelp": "Cuando el lector duda de una línea por revisar, puede preguntar a un modelo externo. Del PC del lector solo sale una descripción enmascarada de esa línea: nunca el documento, ni nombres ni números de cuenta. El PC del lector tiene la última palabra: si allí está en local, no sale nada.",
+    "hybridHelp": "El PC del lector quita primero los nombres de personas, las direcciones y los números de cuenta. Después envía el resto del texto (comercios, servicios, fechas y precios) de líneas, facturas y extractos a un modelo externo (ChatGPT), que lo interpreta. La foto o el PDF nunca salen del PC. Quitar esos datos baja el riesgo, pero se puede escapar alguno. El PC del lector tiene la última palabra: si allí está en local, no sale nada.",
     "hybridNotAllowed": "El modo híbrido está desactivado en este servidor, así que el lector lo guarda todo en su PC.",
     "autoTitle": "Lecturas que pasan todas las comprobaciones",
     "autoLegend": "Qué pasa con una lectura sin dudas",
@@ -1205,7 +1205,7 @@
     "proposalSource": {
       "table": "De la tabla de pagos conocidos del lector",
       "local": "Del modelo del lector, en su PC",
-      "external": "Con ayuda externa, a partir de una descripción enmascarada de la línea"
+      "external": "Con ayuda externa, sin nombres de personas, direcciones ni números de cuenta"
     },
     "externalPending": "Se pidió una segunda opinión externa. Puede tardar unos minutos; vuelve a preguntar para ver si ya llegó.",
     "askAgain": "Volver a preguntar",

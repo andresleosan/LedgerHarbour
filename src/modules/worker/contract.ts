@@ -59,6 +59,17 @@ export const STATEMENT_WARNING_CODES = [
 export const READER_ACCEPTS_HEADER = "X-Reader-Accepts";
 export const OPTIONAL_OUTPUT_FIELDS = ["agreement", "checks", "paper", "independentReading", "textEvidence"] as const;
 export type OptionalOutputField = (typeof OPTIONAL_OUTPUT_FIELDS)[number];
+/**
+ * Optional things this reader can take in a job, named in this header of every
+ * claim. The app adds a job's optional input fields only for a reader that names
+ * them: an older reader does not send the header and would refuse the fields,
+ * and an older app ignores it (it refuses an unknown body field).
+ * document_privacy = privacy, scope and privateNames in the input of
+ * invoice_read and statement_read.
+ */
+export const READER_SUPPORTS_HEADER = "X-Reader-Supports";
+export const READER_FEATURES = ["document_privacy"] as const;
+export type ReaderFeature = (typeof READER_FEATURES)[number];
 export type WorkerJobKind = (typeof WORKER_JOB_KINDS)[number];
 export type WorkerFailure = (typeof WORKER_FAILURES)[number];
 export type PrivacyMode = (typeof PRIVACY_MODES)[number];
@@ -67,6 +78,14 @@ export type ProposalAgreement = (typeof PROPOSAL_AGREEMENTS)[number];
 export type InvoiceWarningCode = (typeof INVOICE_WARNING_CODES)[number];
 export type StatementWarningCode = (typeof STATEMENT_WARNING_CODES)[number];
 const text = z.string().max(500);
+/** The most private names a job carries. A proposal's limit stays: installed readers refuse more. */
+export const LINE_PRIVATE_NAMES_MAX = 50,
+  DOCUMENT_PRIVATE_NAMES_MAX = 500;
+const privateName = z.string().min(2).max(120);
+const scope = z
+  .string()
+  .regex(/^[a-f0-9]{16,64}$/)
+  .optional();
 export const lineProposalInputSchema = z.strictObject({
   line: z.strictObject({
     date: z.iso.date(),
@@ -94,11 +113,8 @@ export const lineProposalInputSchema = z.strictObject({
     .max(200),
   locale: z.enum(["en", "es"]),
   privacy: z.enum(PRIVACY_MODES),
-  privateNames: z.array(z.string().min(2).max(120)).max(50).optional(),
-  scope: z
-    .string()
-    .regex(/^[a-f0-9]{16,64}$/)
-    .optional(),
+  privateNames: z.array(privateName).max(LINE_PRIVATE_NAMES_MAX).optional(),
+  scope,
 });
 export const lineProposalOutputSchema = z.strictObject({
   optionId: z.string(),
@@ -241,8 +257,16 @@ export const claimRequestSchema = z.strictObject({
 });
 const leaseMs = z.int().positive();
 const base = { id: z.string().min(1), attempt: z.int().min(1).max(3), leaseMs };
-const file = z.strictObject({
+/**
+ * The input of invoice_read and statement_read. Without privacy the document is
+ * read locally; the last three travel only to a reader that names
+ * "document_privacy" in READER_SUPPORTS_HEADER.
+ */
+export const documentInputSchema = z.strictObject({
   mimeType: z.enum(["application/pdf", "image/jpeg"]),
+  privacy: z.enum(PRIVACY_MODES).optional(),
+  scope,
+  privateNames: z.array(privateName).max(DOCUMENT_PRIVATE_NAMES_MAX).optional(),
 });
 export const claimedJobSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -250,8 +274,16 @@ export const claimedJobSchema = z.discriminatedUnion("kind", [
     kind: z.literal("line_proposal"),
     input: lineProposalInputSchema,
   }),
-  z.strictObject({ ...base, kind: z.literal("invoice_read"), input: file }),
-  z.strictObject({ ...base, kind: z.literal("statement_read"), input: file }),
+  z.strictObject({
+    ...base,
+    kind: z.literal("invoice_read"),
+    input: documentInputSchema,
+  }),
+  z.strictObject({
+    ...base,
+    kind: z.literal("statement_read"),
+    input: documentInputSchema,
+  }),
 ]);
 export const claimResponseSchema = z.strictObject({
   job: claimedJobSchema.nullable(),
@@ -282,6 +314,7 @@ export function outputSchemaFor(kind: WorkerJobKind): z.ZodType {
   }[kind];
 }
 export type LineProposalInput = z.infer<typeof lineProposalInputSchema>;
+export type DocumentInput = z.infer<typeof documentInputSchema>;
 export type LineProposalOutput = z.infer<typeof lineProposalOutputSchema>;
 export type StatementReadingOutput = z.infer<typeof statementReadingSchema>;
 export type InvoiceReading = z.infer<typeof invoiceReadingSchema>;

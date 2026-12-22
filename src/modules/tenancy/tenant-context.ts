@@ -27,7 +27,7 @@ export interface TenantRepository {
   findBusinessStatus(businessId: BusinessId): Promise<BusinessStatus | "inactive" | null>;
   lockMembership?(userId: UserId, businessId: BusinessId): Promise<void>;
   lockBusiness?(businessId: BusinessId): Promise<void>;
-  findUserById?(userId: UserId): Promise<{ email: string } | null>;
+  findUserById?(userId: UserId): Promise<{ email: string; displayName?: string } | null>;
 }
 
 export interface TenantContext {

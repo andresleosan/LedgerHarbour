@@ -10,8 +10,9 @@ import { checkAnswer } from "../src/egress/inbox.ts";
 import { EXCHANGE_VERSION, queryPacketSchema, type QueryRecord } from "../src/egress/packet.ts";
 import { respondOnce, type ResponderVariant } from "../src/egress/simulated-responder.ts";
 import { createProposalPipeline } from "../src/pipelines/proposal.ts";
-import type { LlmClient, PipelineDeps } from "../src/types.ts";
+import { LlmError } from "../src/types.ts";
 import { filesIn } from "./support/files.ts";
+import { withFinder } from "./support/local-model.ts";
 
 const options: LineProposalInput["options"] = [
   { id: "c-office", kind: "category", label: "Office expenses" },
@@ -57,15 +58,7 @@ function config(over: Partial<EgressConfig> = {}): EgressConfig {
 /** Modelo local falso: elige siempre `optionId` (por defecto el cajón de sastre). */
 function model(optionId = "c-other") {
   const completeJson = vi.fn(async () => ({ optionId, reason: "Dudoso", ruleText: "" }));
-  const deps: PipelineDeps = {
-    llm: { supportsImages: false, completeJson } as unknown as LlmClient,
-    ctx: {
-      signal: new AbortController().signal,
-      progress: vi.fn(),
-      betweenSteps: vi.fn(async () => {}),
-    },
-  };
-  return { deps, completeJson };
+  return { deps: withFinder(completeJson), completeJson };
 }
 const files = filesIn;
 
@@ -102,7 +95,7 @@ it("with either key in local, nothing is built, written or read and no transport
   expect(createTransport).not.toHaveBeenCalled();
 });
 
-it("full circuit: masked query leaves, the simulated responder answers, the cache serves it", async () => {
+it("full circuit: the cleaned query leaves, the simulated responder answers, the cache serves it", async () => {
   const cfg = config();
   const egress = createEgressBoundary(cfg);
   const propose = createProposalPipeline({ egress: egress.forRequest(input) });
@@ -116,22 +109,24 @@ it("full circuit: masked query leaves, the simulated responder answers, the cach
   const [name] = await files(outbox);
   const body = await readFile(join(outbox, name), "utf8");
   const packet = queryPacketSchema.parse(JSON.parse(body));
-  // Ni importes, ni fechas, ni cuentas, ni nombres, ni etiquetas privadas, ni la nota del dueño.
-  expect(body).not.toMatch(/£|Señuelo|SEÑUELO|Zarzamora|INV-|Drawings|flyers for|12000|120\.00/i);
-  expect(JSON.stringify([packet.rows.map((r) => r.text), packet.options.map((o) => o.label)])).not.toMatch(/\d/);
+  // Ni nombres, ni tarjetas, ni la nota del dueño; lo demás es real.
+  expect(body).not.toMatch(/Señuelo|SEÑUELO|Zarzamora|4532|flyers for/i);
   expect(Object.keys(packet).sort()).toEqual(["id", "instructions", "options", "rows", "schema", "version"]);
-  expect(packet.rows[0].text).toContain("MARKETING FLYERS");
+  expect(packet.rows[0]).toMatchObject({ date: "2026-03-12", amount: "-120.00" });
+  expect(packet.rows[0].text).toMatch(/^CARD .*\[PERSONA_1\] MARKETING FLYERS 12\/03 £120\.00 REF 99812345$/);
   expect(packet.rows[0].direction).toBe("out");
   expect(packet.options.map((o) => o.label).sort()).toEqual([
     "Advertising and marketing",
-    "Money paid to the owner",
+    // La misma persona, el mismo código en la fila y en la factura que puede pagar.
+    expect.stringMatching(/^Drawings to \[PERSONA_\d\]$/),
+    "INV-0042 [PERSONA_1] £120.00",
     "Office expenses",
     "Other expenses",
   ]);
   // El registro del dueño guarda el paquete exacto y su hash.
   const ledger = await egress.listEgress();
   expect(ledger).toHaveLength(1);
-  expect(ledger[0]).toMatchObject({ id: packet.id, transport: "folder", packet: body });
+  expect(ledger[0]).toMatchObject({ id: packet.id, transport: "folder", reason: "line", packet: body });
 
   // La app vuelve a preguntar antes de la respuesta: sigue pendiente, sin otro paquete.
   const again = model();
@@ -163,7 +158,7 @@ it("approval each: the exact packet waits in pending until approved or rejected"
   expect(await files(join(cfg.exchangeDir, "outbox"))).toEqual([]);
   expect(await egress.listEgress()).toEqual([]);
   const [packet] = await egress.listPending();
-  expect(packet.rows[0].text).not.toMatch(/\d/);
+  expect(packet.rows[0].text).not.toMatch(/señuelo/i);
   await egress.approve(packet.id);
   expect(await files(join(cfg.exchangeDir, "outbox"))).toEqual([packet.id + ".json"]);
   expect(await egress.listEgress()).toHaveLength(1);
@@ -268,31 +263,66 @@ it("an answer must match the sent rows in order, once each", () => {
   });
 });
 
-it("a stable confident local answer stays local; an unstable one asks outside", async () => {
+it("every line the table does not solve is asked outside, however sure the local model is; the table never asks", async () => {
   const cfg = config();
   const egress = createEgressBoundary(cfg);
   const propose = createProposalPipeline({ egress: egress.forRequest(input) });
   const stable = model("c-ads");
-  expect(await propose(input, stable.deps)).toMatchObject({ externalPending: false });
-  expect(stable.completeJson).toHaveBeenCalledTimes(2);
-  expect(await files(join(cfg.exchangeDir, "outbox"))).toEqual([]);
-  const unstable = model("c-ads");
-  unstable.completeJson.mockResolvedValueOnce({ optionId: "c-ads", reason: "x", ruleText: "" });
-  unstable.completeJson.mockResolvedValueOnce({ optionId: "c-office", reason: "y", ruleText: "" });
-  expect(await propose(input, unstable.deps)).toMatchObject({
-    optionId: "c-ads",
-    externalPending: true,
-  });
+  // Las dos pasadas locales coinciden: aun así sale, y hasta que conteste vale lo local.
+  expect(await propose(input, stable.deps)).toMatchObject({ optionId: "c-ads", externalPending: true, agreement: "two_pass" });
+  expect(await files(join(cfg.exchangeDir, "outbox"))).toHaveLength(1);
+  const table = { ...input, ownerText: "", line: { ...input.line, description: "JERSEY ELECTRICITY DD 0044" }, options: [...options, { id: "u", kind: "category" as const, label: "Utilities" }] };
+  expect(await propose(table, model().deps)).toMatchObject({ source: "table" });
   expect(await files(join(cfg.exchangeDir, "outbox"))).toHaveLength(1);
 });
 
-it("rows that mask to nothing or offer no real choice never leave", async () => {
+it("a line never leaves when the local cleaning pass fails, and a name only the model sees is hidden", async () => {
+  const cfg = config();
+  const egress = createEgressBoundary(cfg);
+  const propose = createProposalPipeline({ egress: egress.forRequest(input) });
+  const row = { ...input, line: { ...input.line, description: "PAYMENT REF QUORRIN VELLACOTT DECKING" } };
+  const { completeJson } = model("c-ads");
+  expect(await propose(row, withFinder(completeJson, new LlmError("model_unavailable")))).toMatchObject({ source: "local", externalPending: false });
+  expect(await files(join(cfg.exchangeDir, "outbox"))).toEqual([]);
+  expect(await egress.listEgress()).toEqual([]);
+  await propose(row, withFinder(completeJson, [{ kind: "PERSONA", value: "QUORRIN VELLACOTT" }]));
+  const [entry] = await egress.listEgress();
+  const { packet } = entry as { packet: string };
+  expect(packet).toContain("PAYMENT REF [PERSONA_1] DECKING");
+  // La tabla de códigos no está en el paquete, ni en el registro, ni en la carpeta privada.
+  for (const folder of ["queries", "pending", "cache"])
+    for (const name of await files(join(cfg.stateDir, folder)))
+      expect(await readFile(join(cfg.stateDir, folder, name), "utf8")).not.toMatch(/quorrin|vellacott/i);
+  expect(await readFile(join(cfg.stateDir, "registro-salida.jsonl"), "utf8")).not.toMatch(/quorrin|vellacott/i);
+});
+
+it("no code ever reaches the app: reason and ruleText carry the real names", async () => {
+  const cfg = config();
+  const egress = createEgressBoundary(cfg);
+  const propose = createProposalPipeline({ egress: egress.forRequest(input) });
+  const { completeJson } = model("c-ads");
+  completeJson.mockResolvedValue({ optionId: "c-office", reason: "Dudoso", ruleText: "SEÑUELO BAKERY" });
+  await propose(input, withFinder(completeJson));
+  await respondOnce(cfg.exchangeDir);
+  const answer = await propose(input, withFinder(completeJson));
+  expect(answer).toEqual({
+    optionId: "c-ads",
+    reason: "Codex propone «Advertising and marketing»; el modelo local proponía «Office expenses». Elige tú.",
+    ruleText: "SEÑUELO BAKERY",
+    source: "external",
+    externalPending: false,
+    agreement: "none",
+  });
+  expect(JSON.stringify(answer)).not.toMatch(/\[[A-Z]+_\d+\]/);
+});
+
+it("rows that say nothing or offer no real choice never leave", async () => {
   const cfg = config();
   const egress = createEgressBoundary(cfg);
   const propose = createProposalPipeline({ egress: egress.forRequest(input) });
   const bare = { ...input, line: { ...input.line, description: "12345678 12/03/2026" } };
   expect(await propose(bare, model().deps)).toMatchObject({ externalPending: false });
-  const one = { ...input, options: [options[2], options[3]] };
+  const one = { ...input, options: [options[2]] };
   expect(await propose(one, model().deps)).toMatchObject({ externalPending: false });
   expect(await files(join(cfg.exchangeDir, "outbox"))).toEqual([]);
 });

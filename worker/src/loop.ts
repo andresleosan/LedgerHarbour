@@ -216,8 +216,8 @@ export async function runLoop(
             return deps.pipelines.line_proposal(job.input, pipelineDeps);
           const file = await client.input(job.id, ctx.signal);
           return job.kind === "invoice_read"
-            ? deps.pipelines.invoice_read(file, pipelineDeps)
-            : deps.pipelines.statement_read(file, pipelineDeps);
+            ? deps.pipelines.invoice_read(file, pipelineDeps, job.input)
+            : deps.pipelines.statement_read(file, pipelineDeps, job.input);
         },
         { signal },
       );

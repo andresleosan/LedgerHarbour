@@ -10,8 +10,8 @@ import { nodeEgressFs, type EgressFs } from "../src/egress/fs.ts";
 import { parseEgressConfig, type EgressConfig } from "../src/egress/config.ts";
 import { respondOnce } from "../src/egress/simulated-responder.ts";
 import { createProposalPipeline } from "../src/pipelines/proposal.ts";
-import type { LlmClient, PipelineDeps } from "../src/types.ts";
 import { filesIn } from "./support/files.ts";
+import { withFinder } from "./support/local-model.ts";
 
 // Hallazgos M1, M2, B1, B3 y A1(8, 9) de la revisión de seguridad. Solo datos inventados.
 
@@ -51,11 +51,7 @@ function config(over: Record<string, unknown> = {}): EgressConfig {
 }
 function model(optionId = "c-other") {
   const completeJson = vi.fn(async () => ({ optionId, reason: "Dudoso.", ruleText: "" }));
-  const deps: PipelineDeps = {
-    llm: { supportsImages: false, completeJson } as unknown as LlmClient,
-    ctx: { signal: new AbortController().signal, progress: vi.fn(), betweenSteps: vi.fn(async () => {}) },
-  };
-  return { deps, completeJson };
+  return { deps: withFinder(completeJson), completeJson };
 }
 const files = filesIn;
 const UUID = "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f";
@@ -123,16 +119,16 @@ it("M2: without a scope nothing leaves, and the cache of one business never answ
   const a = input();
   await createProposalPipeline({ egress: egress.forRequest(a) })(a, model().deps);
   expect(await respondOnce(cfg.exchangeDir)).toBe(1);
-  expect(await egress.forRequest(a).lookup("hybrid", { description: a.line.description, amountPence: -1200 }, options)).toMatchObject({
+  expect(await egress.forRequest(a).lookup("hybrid", { date: a.line.date, description: a.line.description, amountPence: -1200 }, options)).toMatchObject({
     status: "answered",
   });
   // Business B with the very same line: a miss, not A's answer.
   expect(
-    await egress.forRequest(input({ scope: SCOPE_B })).lookup("hybrid", { description: a.line.description, amountPence: -1200 }, options),
+    await egress.forRequest(input({ scope: SCOPE_B })).lookup("hybrid", { date: a.line.date, description: a.line.description, amountPence: -1200 }, options),
   ).toEqual({ status: "miss" });
 });
 
-it("M2: an external answer never replaces the local model; disagreeing, the local one stands", async () => {
+it("M2: an external answer that the local model does not share is only a proposal: never an agreement", async () => {
   const cfg = config();
   const egress = createEgressBoundary(cfg);
   const propose = proposeWithEgress(egress);
@@ -141,12 +137,12 @@ it("M2: an external answer never replaces the local model; disagreeing, the loca
   const disagree = model("c-other");
   const answer = await propose(input(), disagree.deps);
   expect(disagree.completeJson).toHaveBeenCalled();
-  expect(answer).toMatchObject({ optionId: "c-other", source: "local", externalPending: false });
+  expect(answer).toMatchObject({ optionId: "c-ads", source: "external", externalPending: false, agreement: "none" });
   expect(answer.reason).toBe(
-    "Dudoso. La consulta externa enmascarada proponía «Advertising and marketing»; se mantiene la propuesta local.",
+    "Codex propone «Advertising and marketing»; el modelo local proponía «Other expenses». Elige tú.",
   );
   const agree = model("c-ads");
-  expect(await propose(input(), agree.deps)).toMatchObject({ optionId: "c-ads", source: "external" });
+  expect(await propose(input(), agree.deps)).toMatchObject({ optionId: "c-ads", source: "external", agreement: "external" });
   expect(agree.completeJson).toHaveBeenCalled();
 });
 
@@ -157,7 +153,7 @@ it("M2: the external cache lasts 14 days by default (at most 90)", () => {
 
 // ------------------------------------------------------------------ A1 (8, 9)
 
-it("A1: the app's private names are masked and checked again before delivery", async () => {
+it("A1: the app's private names are hidden and checked again before delivery", async () => {
   const cfg = config();
   const egress = createEgressBoundary(cfg);
   const row = input({
@@ -168,7 +164,7 @@ it("A1: the app's private names are masked and checked again before delivery", a
   const [name] = await files(join(cfg.exchangeDir, "outbox"));
   const body = await readFile(join(cfg.exchangeDir, "outbox", name), "utf8");
   expect(body).not.toMatch(/rosamund|fellowes/i);
-  expect(JSON.parse(body).rows[0].text).toBe("CARD PAYMENT MARKETING [PROVEEDOR] PRINT");
+  expect(JSON.parse(body).rows[0].text).toBe("CARD PAYMENT MARKETING [PERSONA_1] PRINT");
 });
 
 it("A1: approval auto is refused without local private names", () => {
@@ -226,7 +222,7 @@ it("B3: back in local mode, what was sent is withdrawn from outbox/ and logged",
   expect(await files(join(hybrid.stateDir, "queries"))).toEqual([]);
   const ledger = await local.listEgress();
   expect(ledger.map((entry) => ("reason" in entry ? entry.reason : "damaged"))).toEqual([
-    "doubtful_local",
+    "line",
     "withdrawn_local",
   ]);
   // In hybrid it does nothing.

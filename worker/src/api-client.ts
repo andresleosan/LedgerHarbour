@@ -3,6 +3,8 @@ import {
   CLAIM_WAIT_MAX_MS,
   OPTIONAL_OUTPUT_FIELDS,
   READER_ACCEPTS_HEADER,
+  READER_FEATURES,
+  READER_SUPPORTS_HEADER,
   WORKER_CONTRACT_VERSION,
   claimResponseSchema,
   heartbeatRequestSchema,
@@ -93,7 +95,7 @@ export function createServerClient(
 
   async function call(
     path: string,
-    init: { method: "GET" | "POST"; body?: unknown; signal?: AbortSignal },
+    init: { method: "GET" | "POST"; body?: unknown; signal?: AbortSignal; headers?: Record<string, string> },
     limitMs = timeoutMs,
   ) {
     const timeout = AbortSignal.timeout(limitMs);
@@ -107,6 +109,7 @@ export function createServerClient(
         ...(init.body === undefined
           ? {}
           : { "Content-Type": "application/json" }),
+        ...init.headers,
       },
       body: init.body === undefined ? undefined : JSON.stringify(init.body),
       signal: init.signal ? AbortSignal.any([init.signal, timeout]) : timeout,
@@ -176,6 +179,8 @@ export function createServerClient(
         {
           method: "POST",
           signal,
+          // In a header because an older app refuses an unknown body field; it ignores this.
+          headers: { [READER_SUPPORTS_HEADER]: READER_FEATURES.join(",") },
           body: {
             contractVersion: WORKER_CONTRACT_VERSION,
             workerId: config.workerId,

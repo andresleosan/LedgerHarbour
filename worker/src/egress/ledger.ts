@@ -11,10 +11,12 @@ export const LEDGER_FILE = "registro-salida.jsonl";
 const entrySchema = z.strictObject({
   at: z.iso.datetime(),
   id: z.uuid(),
-  transport: z.literal("folder"),
-  // doubtful_local: salió una consulta. withdrawn_local: al volver a local se retiró de outbox/
-  // (packet vacío).
-  reason: z.enum(["doubtful_local", "withdrawn_local"]),
+  // folder: la carpeta de intercambio. codex: directo a la CLI de Codex (documentos).
+  transport: z.enum(["folder", "codex"]),
+  // line: salió la consulta de una línea. document: una parte limpia de un documento.
+  // doubtful_local: consulta de la versión 2 (enmascarada), de registros anteriores.
+  // withdrawn_local: al volver a local se retiró de outbox/ (packet vacío).
+  reason: z.enum(["line", "document", "doubtful_local", "withdrawn_local"]),
   approval: z.enum(["each", "auto"]),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
   packet: z.string(),

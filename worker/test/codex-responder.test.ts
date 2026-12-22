@@ -26,8 +26,8 @@ import { simulatedAnswer } from "../src/egress/simulated-responder.ts";
 import { createLogger } from "../src/log.ts";
 import { readerResponder, respondCommand } from "../src/main.ts";
 import { acquireLock } from "../src/state.ts";
-import type { LlmClient, PipelineDeps } from "../src/types.ts";
 import { filesIn } from "./support/files.ts";
+import { withFinder } from "./support/local-model.ts";
 import { singleModel } from "./support/single-model.ts";
 
 // Todo inventado: ningún nombre, importe ni descripción real.
@@ -72,7 +72,7 @@ function config(over: Record<string, unknown> = {}): EgressConfig {
 async function queued(cfg: EgressConfig) {
   const egress = createEgressBoundary(cfg);
   const scoped = egress.forRequest(input);
-  expect(await scoped.enqueue("hybrid", { description: input.line.description, amountPence: -7700 }, options)).toEqual({
+  expect(await scoped.enqueue("hybrid", { date: input.line.date, description: input.line.description, amountPence: -7700 }, options)).toEqual({
     status: "pending",
   });
   const outbox = join(cfg.exchangeDir, "outbox");
@@ -168,7 +168,7 @@ it("happy path: only the packet goes to Codex, the answer lands in inbox and the
     "--color",
     "never",
     "--output-schema",
-    join(cfg.stateDir, "codex", "respuesta.schema.json"),
+    join(cfg.stateDir, "codex", packet.id + ".schema.json"),
     "-o",
     expect.stringContaining(".respuesta.json"),
     "-",
@@ -181,7 +181,7 @@ it("happy path: only the packet goes to Codex, the answer lands in inbox and the
   expect(call.input).toBe(codexPrompt(packet));
   expect(call.input.startsWith(CODEX_INSTRUCTIONS)).toBe(true);
   expect(packetOf(call.input)).toEqual(JSON.parse(body));
-  expect(withoutIds(call.input)).not.toMatch(/FICTIA|Fictia|4532|77\.00|£/);
+  expect(withoutIds(call.input)).not.toMatch(/FICTIA|Fictia|4532/);
   expect(existsSync(join(cfg.exchangeDir, "inbox", name))).toBe(true);
   expect(await egress.collect()).toMatchObject({ accepted: 1, rejected: [] });
   // Logs: ids, times and codes only.
@@ -429,24 +429,19 @@ it("run never asks the responder in local mode", async () => {
 function model(...answers: string[]) {
   const completeJson = vi.fn();
   for (const optionId of answers) completeJson.mockResolvedValueOnce({ optionId, reason: "Motivo inventado", ruleText: "" });
-  const deps: PipelineDeps = {
-    llm: { supportsImages: false, completeJson } as unknown as LlmClient,
-    ctx: { signal: new AbortController().signal, progress: vi.fn(), betweenSteps: vi.fn(async () => {}) },
-  };
-  return { deps, completeJson };
+  return { deps: withFinder(completeJson), completeJson };
 }
 
-it("a doubtful proposal gets the combined answer in the same job when the responder answers in time", async () => {
+it("a proposal gets the combined answer in the same job when the responder answers in time", async () => {
   const cfg = config();
   const egress = createEgressBoundary(cfg);
   const codex = fakeCodex(valid);
   const pipelines = createPipelines({ egress, log: createLogger(() => undefined), responder: responder(cfg, codex.spawn) });
-  // The two local passes disagree (doubtful): the query leaves, Codex answers "Advertising and marketing",
-  // which is what the first pass chose → external agreement.
-  const { deps } = model("c-ads", "c-office");
+  // Codex answers "Advertising and marketing", which is what the local model chose → external agreement.
+  const { deps } = model("c-ads");
   expect(await pipelines.line_proposal(input, deps)).toEqual({
     optionId: "c-ads",
-    reason: "Propuesta de la consulta externa enmascarada: «Advertising and marketing».",
+    reason: "Codex y el modelo local eligen lo mismo: «Advertising and marketing».",
     ruleText: "",
     source: "external",
     externalPending: false,
@@ -455,13 +450,13 @@ it("a doubtful proposal gets the combined answer in the same job when the respon
   expect(codex.calls).toHaveLength(1);
   expect(await filesIn(join(cfg.exchangeDir, "outbox"))).toEqual([]);
 
-  // When they disagree the local one stands, with no agreement.
+  // When they disagree Codex's option is proposed, with no agreement: the owner decides.
   await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   const cfg2 = config();
   const other = createPipelines({ egress: createEgressBoundary(cfg2), log: createLogger(() => undefined), responder: responder(cfg2, fakeCodex(valid).spawn) });
   expect(await other.line_proposal(input, model("c-other").deps)).toMatchObject({
-    optionId: "c-other",
-    source: "local",
+    optionId: "c-ads",
+    source: "external",
     externalPending: false,
     agreement: "none",
   });
@@ -472,6 +467,7 @@ it("a responder that does not answer in time leaves the proposal as today", asyn
   const slow: CodexResponder = {
     respond: async () => ({ answered: 0, failed: 0 }),
     waitFor: vi.fn(async () => undefined),
+    ask: async () => ({ problem: "timeout" }),
     problem: () => null,
     stop: () => undefined,
   };

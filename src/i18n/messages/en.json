@@ -366,7 +366,7 @@
   },
   "readerSettings": {
     "title": "Reader",
-    "description": "The local reader reads statements, invoices and the lines to review on a PC of the business, not on an outside service.",
+    "description": "The local reader reads statements, invoices and the lines to review on a PC of the business. Below you choose whether an outside model may help it.",
     "statusTitle": "Reader",
     "statusLoading": "Asking whether the reader is on…",
     "status": {
@@ -382,11 +382,11 @@
     "statusError": "The app could not say whether the reader is on.",
     "checkAgain": "Check again",
     "privacyTitle": "Privacy of the reader",
-    "privacyLegend": "Where the reader may ask about a doubtful line",
+    "privacyLegend": "What may leave the reader's PC",
     "local": "Private local",
     "localHelp": "Everything stays on the reader's PC. Nothing leaves it.",
     "hybrid": "Hybrid",
-    "hybridHelp": "When the reader is unsure of a line to review, it may ask an outside model. Only a masked description of that line leaves the reader's PC: never the document, never names or account numbers. The reader's PC has the last word: if it is set to local, nothing leaves.",
+    "hybridHelp": "The reader's PC first removes people's names, addresses and account numbers. Then it sends the rest of the text (shops, services, dates and prices) of lines, invoices and statements to an outside model (ChatGPT), which works out what it means. The photo or PDF itself never leaves the PC. Removing those details lowers the risk, but it can miss something. The reader's PC has the last word: if it is set to local, nothing leaves.",
     "hybridNotAllowed": "Hybrid is switched off on this server, so the reader keeps everything on its PC.",
     "autoTitle": "Readings that pass every check",
     "autoLegend": "What happens to a reading with no doubts",
@@ -1205,7 +1205,7 @@
     "proposalSource": {
       "table": "From the reader's table of known payments",
       "local": "From the reader's own model, on its PC",
-      "external": "With outside help, from a masked description of the line"
+      "external": "With outside help, without people's names, addresses or account numbers"
     },
     "externalPending": "A second opinion was asked from an outside model. It can take a few minutes; ask again to see whether it has arrived.",
     "askAgain": "Ask again",

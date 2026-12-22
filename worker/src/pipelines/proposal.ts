@@ -3,13 +3,14 @@ import {
   type LineProposalInput,
   type LineProposalOutput,
 } from "../contract.ts";
-import type { EgressBoundary } from "../egress/boundary.ts";
+import type { EgressBoundary, LookupResult } from "../egress/boundary.ts";
+import { createSensitiveFinder } from "../egress/cleaner.ts";
 import { LlmError, type Logger, type PipelineDeps, type Pipelines } from "../types.ts";
 import { CATCH_ALL, tableMatch } from "./review.ts";
 
-// Cascada: (a) tabla local de conceptos → (b) modelo local con la lista cerrada →
-// (c) solo con las dos llaves en híbrido y una respuesta local dudosa: caché de
-// respuestas externas o consulta enmascarada por la carpeta de intercambio.
+// Cascada: (a) tabla local de conceptos → (b) con las dos llaves en híbrido, la fila limpia (sin
+// nombres, direcciones ni cuentas) para el intérprete externo, Codex → (c) modelo local con la lista
+// cerrada → (d) los dos comparados. En local, solo (a) y (c).
 
 // The model answers only these; where the answer came from is the reader's to say.
 const modelAnswerSchema = lineProposalOutputSchema.pick({
@@ -71,8 +72,7 @@ type SelfCheck = "agree" | "catch_all" | "single" | "disagree" | "failed";
  *  - «cajón de sastre» (otros, varios, sin clasificar…): no hay segunda pasada;
  *  - una sola opción: no hay nada que comparar;
  *  - si no, una segunda pasada con las opciones en orden inverso: coincide o no (o falla).
- * Es «dudosa» (lo que decide si sale una consulta en híbrido) con cajón de sastre,
- * desacuerdo o fallo de la segunda pasada, igual que antes.
+ * No decide si sale algo en híbrido: allí se pregunta fuera por toda fila que la tabla no resuelve.
  */
 async function selfCheck(
   request: LineProposalInput,
@@ -90,7 +90,6 @@ async function selfCheck(
     return "failed";
   }
 }
-const doubtful = (check: SelfCheck) => check === "catch_all" || check === "disagree" || check === "failed";
 
 const TEXT = {
   table: {
@@ -98,41 +97,43 @@ const TEXT = {
     en: (label: string) => `The description matches the local concept table: "${label}".`,
   },
   external: {
-    es: (label: string) => `Propuesta de la consulta externa enmascarada: «${label}».`,
-    en: (label: string) => `Suggested by the masked external query: "${label}".`,
+    es: (label: string) => `Codex y el modelo local eligen lo mismo: «${label}».`,
+    en: (label: string) => `Codex and the local model chose the same: "${label}".`,
   },
-  /** Frase cerrada cuando la respuesta externa enmascarada y el modelo local no coinciden. */
+  /** Frase cerrada cuando Codex y el modelo local no coinciden. */
   disagree: {
-    es: (external: string) => `La consulta externa enmascarada proponía «${external}»; se mantiene la propuesta local.`,
-    en: (external: string) => `The masked external query suggested "${external}"; the local proposal stands.`,
+    es: (external: string, local: string) => `Codex propone «${external}»; el modelo local proponía «${local}». Elige tú.`,
+    en: (external: string, local: string) => `Codex suggests "${external}"; the local model suggested "${local}". You decide.`,
   },
 };
 
 /**
- * Una respuesta externa válida nunca sustituye al modelo local. Si coinciden, se responde
- * `external` (acuerdo `external`); si no, gana la local (vio la descripción completa) con la
- * externa nombrada en una frase cerrada, y sin acuerdo. Una respuesta `null` (ninguna opción
- * encaja, o el dueño rechazó la consulta) tampoco es acuerdo.
+ * Codex es el intérprete principal: se equivoca menos que el modelo local. Si los dos eligen lo mismo hay acuerdo
+ * `external`; si no, se propone la opción de Codex pero SIN acuerdo, así que la app nunca la coloca sola y decide el
+ * dueño. Una respuesta `null` (ninguna opción encaja, o el dueño rechazó la consulta) deja la local, sin acuerdo.
+ * De fuera solo llega la clave de una opción: el motivo es una frase cerrada con las etiquetas reales y `ruleText` es
+ * el del modelo local, copiado de la descripción real, así que ningún código puede llegar a la app.
  */
 function combine(
   request: LineProposalInput,
   local: ModelAnswer,
   option: LineProposalInput["options"][number] | null,
 ): LineProposalOutput {
-  const own = { ...local, source: "local" as const, externalPending: false, agreement: "none" as const };
-  if (!option) return own;
-  if (option.id === local.optionId)
-    return {
-      optionId: option.id,
-      reason: TEXT.external[request.locale](option.label),
-      ruleText: "",
-      source: "external",
-      externalPending: false,
-      agreement: "external",
-    };
-  const sentence = TEXT.disagree[request.locale](option.label.slice(0, 80));
-  const reason = `${local.reason} ${sentence}`;
-  return { ...own, reason: reason.length <= 300 ? reason : sentence.slice(0, 300) };
+  if (!option) return { ...local, source: "local", externalPending: false, agreement: "none" };
+  const agree = option.id === local.optionId;
+  const own = request.options.find((candidate) => candidate.id === local.optionId)!;
+  const short = (label: string) => label.slice(0, 100);
+  return {
+    optionId: option.id,
+    reason: agree
+      ? TEXT.external[request.locale](option.label)
+      : TEXT.disagree[request.locale](short(option.label), short(own.label)),
+    // Reconoce a quien cobra, no la opción: vale para cualquiera de tipo categoría.
+    ruleText: option.kind === "category" ? local.ruleText : "",
+    source: "external",
+    externalPending: false,
+    agreement: agree ? "external" : "none",
+  };
 }
 
 export interface ProposalPipelineDeps {
@@ -140,7 +141,7 @@ export interface ProposalPipelineDeps {
   egress?: EgressBoundary;
   logger?: Logger;
   /**
-   * Respondedor integrado (Codex): tras entregar una consulta dudosa, se le pide que conteste
+   * Respondedor integrado (Codex): tras entregar una consulta, se le pide que conteste
    * ya y se espera como mucho lo que él decida. Resuelve sin error pase lo que pase.
    */
   awaitAnswer?: (signal: AbortSignal) => Promise<void>;
@@ -171,40 +172,47 @@ export function createProposalPipeline(
         return fallback;
       }
     };
-    const row = { description: request.line.description, amountPence: request.line.amountPence };
+    const { date, description, amountPence } = request.line;
+    const row = { date, description, amountPence };
     const look = () =>
       external
         ? guarded(() => external.lookup(request.privacy, row, request.options), { status: "miss" as const })
         : Promise.resolve({ status: "blocked" as const });
-    // (c, antes de decidir) Caché externa: si ya hay respuesta, se compara con el modelo local.
-    const seen = await look();
-    // (b) Modelo local con la lista cerrada.
+    // (b) Lo externo primero: mientras Codex piensa, trabaja el modelo local.
+    let seen: LookupResult = await look();
+    let answering: Promise<void> | undefined;
+    if (external && seen.status === "miss") {
+      const queued = await guarded(
+        () =>
+          external.enqueue(request.privacy, row, request.options, {
+            findSensitive: createSensitiveFinder(deps.llm),
+            signal: deps.ctx.signal,
+          }),
+        { status: "unsendable" as const },
+      );
+      deps.ctx.signal.throwIfAborted();
+      seen = queued;
+      // Con el respondedor integrado se espera (acotado) a su respuesta en este mismo trabajo.
+      if (queued.status === "pending") answering = awaitAnswer?.(deps.ctx.signal).catch(() => undefined);
+    }
+    // (c) Modelo local con la lista cerrada.
     const local = await askModel(request, deps);
-    if (seen.status === "answered") return combine(request, local, seen.option);
-    const check = await selfCheck(request, deps, local);
-    const answer: LineProposalOutput = {
-      ...local,
-      source: "local",
-      externalPending: false,
-      agreement: check === "agree" ? "two_pass" : "none",
-    };
-    if (!external || seen.status === "unsendable") return answer;
-    if (seen.status === "pending") return { ...answer, externalPending: true };
-    // (c) Dudosa → se encola la consulta enmascarada.
-    if (!doubtful(check)) return answer;
-    const queued = await guarded(() => external.enqueue(request.privacy, row, request.options), {
-      status: "unsendable" as const,
-    });
-    if (queued.status !== "pending") return answer;
-    // Con el respondedor integrado, se espera (acotado) a su respuesta en este mismo trabajo.
-    if (awaitAnswer) {
-      await awaitAnswer(deps.ctx.signal).catch(() => undefined);
+    if (answering) {
+      await answering;
       deps.ctx.signal.throwIfAborted();
       const after = await look();
-      if (after.status === "answered") return combine(request, local, after.option);
+      if (after.status === "answered") seen = after;
     }
-    // Si no llegó a tiempo, la app vuelve a preguntar más tarde y la recibirá desde la caché.
-    return { ...answer, externalPending: true };
+    // (d) Los dos comparados.
+    if (seen.status === "answered") return combine(request, local, seen.option);
+    const check = await selfCheck(request, deps, local);
+    return {
+      ...local,
+      source: "local",
+      // Si no llegó a tiempo, la app puede volver a preguntar más tarde y la recibirá desde la caché.
+      externalPending: seen.status === "pending",
+      agreement: check === "agree" ? "two_pass" : "none",
+    };
   };
 }
 

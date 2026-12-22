@@ -2,30 +2,38 @@ import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import type { LineProposalInput, PrivacyMode } from "../contract.ts";
 import type { Logger } from "../types.ts";
+import { cleanText, leaks, type CleanOptions } from "./cleaner.ts";
+import { codesIn, printsCodes } from "./codes.ts";
 import type { EgressConfig } from "./config.ts";
 import { createFolderTransport, type EgressTransport } from "./folder-transport.ts";
 import { nodeEgressFs, type EgressFs } from "./fs.ts";
 import { ANSWER_FILE, checkAnswer, type AnswerRejection } from "./inbox.ts";
 import { createEgressLedger, sha256 } from "./ledger.ts";
-import { directionOf, maskDescription, maskLabel } from "./mask.ts";
 import {
   EXCHANGE_VERSION,
   QUERY_INSTRUCTIONS,
   QUERY_SCHEMA,
+  documentPacketSchema,
   queryPacketSchema,
   queryRecordSchema,
+  type DocumentPacket,
   type QueryPacket,
   type QueryRecord,
 } from "./packet.ts";
 
 // La única puerta por la que algo puede salir del PC.
-// Orden fijo: doble llave → enmascarar → validar contra el esquema → registrar → entregar.
+// Orden fijo: doble llave → limpiar nombres, direcciones y cuentas → validar contra el esquema →
+// última comprobación (`leaks`) → registrar → entregar.
 
 export type ExchangeOption = LineProposalInput["options"][number];
 export interface ExchangeRow {
+  /** AAAA-MM-DD. */
+  date: string;
   description: string;
   amountPence: number;
 }
+/** Con qué se limpia la fila: sin `findSensitive`, solo reglas. */
+export type CleanWith = Pick<CleanOptions, "findSensitive" | "signal">;
 export type LookupResult =
   | { status: "blocked" }
   | { status: "unsendable" }
@@ -55,8 +63,22 @@ export interface EgressBoundary {
   forRequest(request: EgressRequest): EgressBoundary;
   /** Respuesta externa ya recibida (caché) o consulta en curso para esta fila. */
   lookup(privacy: PrivacyMode, row: ExchangeRow, options: ExchangeOption[]): Promise<LookupResult>;
-  /** Encola la consulta enmascarada (en pending/ si hay que aprobarla, si no la entrega). */
-  enqueue(privacy: PrivacyMode, row: ExchangeRow, options: ExchangeOption[]): Promise<EnqueueResult>;
+  /** Limpia la fila y encola su consulta (en pending/ si hay que aprobarla, si no la entrega). */
+  enqueue(
+    privacy: PrivacyMode,
+    row: ExchangeRow,
+    options: ExchangeOption[],
+    clean?: CleanWith,
+  ): Promise<EnqueueResult>;
+  /** Los nombres que no pueden salir en esta petición: los locales y los que mandó la app. */
+  privateNames: readonly string[];
+  /** Si esta petición puede mandar texto de un documento: las dos llaves, ámbito y aprobación automática. */
+  allowsDocuments(privacy: PrivacyMode): boolean;
+  /**
+   * La última puerta de un documento: valida la parte ya limpia, comprueba que no quede nada sensible, la anota
+   * en el registro de salida y solo entonces devuelve el texto exacto que puede salir. Si no, lanza un error.
+   */
+  releaseDocument(privacy: PrivacyMode, packet: DocumentPacket): Promise<string>;
   /** Recoge y valida respuestas de inbox/ y retira consultas caducadas. */
   collect(): Promise<{ accepted: number; rejected: AnswerRejection[]; expired: number }>;
   /** Vista previa: paquetes exactos que esperan aprobación. */
@@ -81,62 +103,59 @@ export interface BoundaryDeps {
   logger?: Logger;
 }
 
-const GENERIC_LABELS: Partial<Record<ExchangeOption["kind"], string>> = {
-  owner_in: "Money received from the owner",
-  owner_out: "Money paid to the owner",
-  loan: "Loan",
-  transfer: "Transfer between the business's own accounts",
-};
+interface OutgoingOption {
+  kind: ExchangeOption["kind"];
+  label: string;
+}
+const oneLine = (text: string) => text.trim().replace(/[\s\p{Cc}]+/gu, " ");
 
-interface Outgoing {
-  text: string;
-  direction: "in" | "out";
-  options: { kind: ExchangeOption["kind"]; label: string }[];
-  cacheKey: string;
+/** Opciones que se pueden reconocer a la vuelta: con etiqueta y sin otra igual de su tipo. */
+function usableOptions(options: ExchangeOption[]): OutgoingOption[] {
+  const all = options.map(({ kind, label }) => ({ kind, label: oneLine(label) })).filter((option) => option.label);
+  const key = (option: OutgoingOption) => option.kind + "\n" + option.label.toLowerCase();
+  const times = new Map<string, number>();
+  for (const option of all) times.set(key(option), (times.get(key(option)) ?? 0) + 1);
+  return all
+    .filter((option) => times.get(key(option)) === 1)
+    .sort((a, b) => (a.kind + a.label < b.kind + b.label ? -1 : 1));
 }
 
-/** Lo que podría salir de una fila: determinista, para que la caché la reconozca. */
-export function outgoingView(
+/** Si vale la pena preguntar por la fila: una palabra de tres letras o un código, y dos opciones. */
+function askable(row: ExchangeRow, options: OutgoingOption[]) {
+  const text = oneLine(row.description);
+  return options.length >= 2 && /\p{L}{3}/u.test(text) && !printsCodes([text, ...options.map((o) => o.label)].join("\n"));
+}
+
+/**
+ * La clave de la caché: un hash de la fila y las opciones reales, que solo vive en la carpeta privada. Así se
+ * reconoce una fila sin volver a limpiarla. El ámbito entra en ella: la respuesta de un negocio nunca sirve a otro.
+ */
+const cacheKeyOf = (row: ExchangeRow, options: OutgoingOption[], scope: string) =>
+  sha256(JSON.stringify([EXCHANGE_VERSION, scope, row.date, oneLine(row.description), row.amountPence, options]));
+
+/**
+ * La fila y las etiquetas con los datos sensibles cambiados por códigos, limpiadas a la vez: la misma persona lleva
+ * el mismo código en el movimiento y en la factura que puede pagar. null si no se pueden volver a separar.
+ */
+async function cleanRow(
   row: ExchangeRow,
-  options: ExchangeOption[],
+  options: OutgoingOption[],
   privateNames: readonly string[],
-  scope = "",
-): Outgoing | null {
-  const text = maskDescription(row.description, { privateNames });
-  if (!text) return null;
-  const chosen: Outgoing["options"] = [];
-  const labels = new Map<string, number>();
-  for (const option of options) {
-    if (option.kind !== "category") continue;
-    const label = option.label.trim().replace(/\s+/g, " ");
-    // Una etiqueta que necesita enmascarado (nombres, cifras) no sale.
-    if (!label || label.length > 80 || maskLabel(label, { privateNames }) !== label)
-      continue;
-    labels.set(label.toLowerCase(), (labels.get(label.toLowerCase()) ?? 0) + 1);
-    chosen.push({ kind: "category", label });
-  }
-  const unique = chosen.filter((option) => labels.get(option.label.toLowerCase()) === 1);
-  // Otros tipos solo con etiqueta genérica y si hay exactamente uno: nunca sus etiquetas reales.
-  // Las facturas nunca salen.
-  for (const kind of ["owner_in", "owner_out", "loan", "transfer"] as const)
-    if (options.filter((option) => option.kind === kind).length === 1)
-      unique.push({ kind, label: GENERIC_LABELS[kind]! });
-  if (unique.length < 2) return null;
-  unique.sort((a, b) => (a.kind + a.label).localeCompare(b.kind + b.label));
-  const direction = directionOf(row.amountPence);
-  // El ámbito entra en la clave: la respuesta de un negocio nunca sirve a otro.
-  const cacheKey = sha256(JSON.stringify([scope, text, direction, unique]));
-  return { text, direction, options: unique, cacheKey };
+  how: CleanWith,
+): Promise<{ text: string; labels: string[] } | null> {
+  const parts = [oneLine(row.description), ...options.map((option) => option.label)];
+  const cleaned = (await cleanText(parts.join("\n"), { ...how, privateNames })).text.split("\n").map(oneLine);
+  if (cleaned.length !== parts.length || cleaned.some((part) => !part)) return null;
+  const [text, ...labels] = cleaned;
+  return /\p{L}{3}/u.test(text) || codesIn(text).size ? { text, labels } : null;
 }
 
 function mapBack(
   stored: { kind: string; label: string },
   options: ExchangeOption[],
 ): ExchangeOption | null {
-  const sameKind = options.filter((option) => option.kind === stored.kind);
-  if (stored.kind !== "category") return sameKind.length === 1 ? sameKind[0] : null;
-  const matches = sameKind.filter(
-    (option) => option.label.trim().replace(/\s+/g, " ") === stored.label,
+  const matches = options.filter(
+    (option) => option.kind === stored.kind && oneLine(option.label) === stored.label,
   );
   return matches.length === 1 ? matches[0] : null;
 }
@@ -152,6 +171,12 @@ function containsName(text: string, name: string) {
   const needle = flat(name.trim()).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
   if (!needle) return false;
   return new RegExp(`(?<![\\p{L}\\p{N}])${needle}(?![\\p{L}\\p{N}])`, "u").test(flat(text));
+}
+
+/** Última comprobación de lo que va a salir, código o no de por medio: ante la duda, no sale. */
+function refuseLeaks(texts: string[], names: readonly string[]) {
+  if (texts.some((text) => names.some((name) => containsName(text, name)))) throw new Error("Private name in packet");
+  if (texts.some((text) => leaks(text, names).length)) throw new Error("Sensitive data in packet");
 }
 
 interface CacheEntry {
@@ -238,14 +263,13 @@ export function createEgressBoundary(
       // Solo lo que es texto de la fila o etiqueta: el resto del paquete es fijo (esquema).
       const texts = [...packet.rows.map((row) => row.text), ...packet.options.map((o) => o.label)];
       const names = [...config.privateNames, ...(record.names ?? [])];
-      if (texts.some((text) => names.some((name) => containsName(text, name))))
-        throw new Error("Private name in packet");
+      refuseLeaks(texts, names);
       const target = getTransport();
       await ledger.append({
         at: now().toISOString(),
         id: record.id,
         transport: target.name,
-        reason: "doubtful_local",
+        reason: "line",
         approval: config.approval,
         packet: body,
       });
@@ -416,33 +440,59 @@ export function createEgressBoundary(
         view(request.scope, (request.privateNames ?? []).filter((n) => n.trim().length >= 2)),
       async lookup(privacy, row, options) {
         if (!allows(privacy)) return { status: "blocked" };
-        const outgoing = outgoingView(row, options, names, scoped);
-        if (!outgoing) return { status: "unsendable" };
+        const usable = usableOptions(options);
+        if (!askable(row, usable)) return { status: "unsendable" };
+        const cacheKey = cacheKeyOf(row, usable, scoped!);
         await collect();
-        const hit = await cached(outgoing.cacheKey);
+        const hit = await cached(cacheKey);
         if (hit)
           return {
             status: "answered",
             option: hit.decision ? mapBack(hit.decision, options) : null,
           };
         const waiting = (await records()).some((record) =>
-          record.rows.some((r) => r.cacheKey === outgoing.cacheKey),
+          record.rows.some((r) => r.cacheKey === cacheKey),
         );
         return { status: waiting ? "pending" : "miss" };
       },
-      async enqueue(privacy, row, options) {
+      privateNames: names,
+      allowsDocuments: (privacy) => allows(privacy) && config.approval === "auto",
+      async releaseDocument(privacy, packet) {
+        if (!allows(privacy) || config.approval !== "auto") throw new Error("Egress not allowed for this document");
+        const body = JSON.stringify(documentPacketSchema.parse(packet));
+        try {
+          refuseLeaks([packet.text], names);
+        } catch (error) {
+          deps.logger?.warn("egress_blocked", { status: "blocked" });
+          throw error;
+        }
+        await ledger.append({
+          at: now().toISOString(),
+          id: packet.id,
+          transport: "codex",
+          reason: "document",
+          approval: config.approval,
+          packet: body,
+        });
+        deps.logger?.info("egress_sent", { status: "sent" });
+        return body;
+      },
+      async enqueue(privacy, row, options, clean = {}) {
         if (!allows(privacy)) return { status: "blocked" };
-        const outgoing = outgoingView(row, options, names, scoped);
-        if (!outgoing) return { status: "unsendable" };
-        if (await cached(outgoing.cacheKey)) return { status: "pending" };
-        if ((await records()).some((r) => r.rows.some((x) => x.cacheKey === outgoing.cacheKey)))
+        const usable = usableOptions(options);
+        if (!askable(row, usable)) return { status: "unsendable" };
+        const cacheKey = cacheKeyOf(row, usable, scoped!);
+        if (await cached(cacheKey)) return { status: "pending" };
+        if ((await records()).some((r) => r.rows.some((x) => x.cacheKey === cacheKey)))
           return { status: "pending" };
+        const cleaned = await cleanRow(row, usable, names, clean);
+        if (!cleaned) return { status: "unsendable" };
         const id = randomUUID();
         const keys = new Set<string>();
-        while (keys.size < outgoing.options.length) keys.add("o" + randomBytes(4).toString("hex"));
+        while (keys.size < usable.length) keys.add("o" + randomBytes(4).toString("hex"));
         const optionKeys = [...keys];
         // Orden aleatorio de opciones: el orden no revela nada del plan de cuentas.
-        const order = outgoing.options.map((option, i) => ({ option, key: optionKeys[i] }));
+        const order = usable.map((option, i) => ({ option, key: optionKeys[i], sent: cleaned.labels[i] }));
         for (let i = order.length - 1; i > 0; i--) {
           const j = randomInt(i + 1);
           [order[i], order[j]] = [order[j], order[i]];
@@ -453,8 +503,16 @@ export function createEgressBoundary(
           version: EXCHANGE_VERSION,
           id,
           instructions: QUERY_INSTRUCTIONS,
-          options: order.map(({ option, key }) => ({ key, label: option.label })),
-          rows: [{ key: rowKey, text: outgoing.text, direction: outgoing.direction }],
+          options: order.map(({ sent, key }) => ({ key, label: sent })),
+          rows: [
+            {
+              key: rowKey,
+              text: cleaned.text,
+              date: row.date,
+              amount: (row.amountPence / 100).toFixed(2),
+              direction: row.amountPence < 0 ? "out" : "in",
+            },
+          ],
         };
         const body = JSON.stringify(queryPacketSchema.parse(packet), null, 2);
         const created = now();
@@ -462,7 +520,7 @@ export function createEgressBoundary(
           id,
           createdAt: created.toISOString(),
           expiresAt: new Date(created.getTime() + config.queryTtlMs).toISOString(),
-          rows: [{ key: rowKey, cacheKey: outgoing.cacheKey }],
+          rows: [{ key: rowKey, cacheKey }],
           options: order.map(({ option, key }) => ({
             key,
             kind: option.kind,

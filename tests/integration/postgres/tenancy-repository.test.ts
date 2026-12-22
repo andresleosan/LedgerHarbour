@@ -85,6 +85,7 @@ describe("PostgreSQL onboarding repository contract", () => {
     try {
       const repository = createPostgresOnboardingRepository(db);
       const firstId = await repository.upsertUser(identity("same-provider"));
+      expect(await repository.findUserById?.(firstId)).toEqual({ email: "same-provider@example.com", displayName: "same-provider" });
       const secondId = await repository.upsertUser({
         ...identity("same-provider"),
         email: "updated@example.com",

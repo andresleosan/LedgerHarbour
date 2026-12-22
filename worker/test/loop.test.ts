@@ -349,3 +349,21 @@ it("tells the history how each job ended", async () => {
   await model.run();
   expect(model.finished).toMatchObject([{ result: "failed", failure: "model_unavailable" }]);
 });
+
+it("a document's privacy reaches its pipeline, and its names and scope stay out of the history and the log", async () => {
+  const privacy = { privacy: "hybrid" as const, scope: "a1b2c3d4e5f60718", privateNames: ["Secret Person"] };
+  const seen: unknown[] = [];
+  const work = async (_file: unknown, _deps: unknown, input: unknown) => {
+    seen.push(input);
+    throw new UnreadableDocumentError();
+  };
+  const jobs = (["invoice_read", "statement_read"] as const).map((kind) => {
+    const job = file(kind, kind);
+    return { ...job, input: { ...job.input, ...privacy } } as ClaimedJob;
+  });
+  const h = harness({ jobs, pipelines: { invoice_read: work, statement_read: work } as Partial<Pipelines> });
+  await h.run();
+  expect(seen).toEqual(jobs.map((job) => job.input));
+  expect(h.finished.map((job) => job.input)).toEqual([null, null]);
+  expect(JSON.stringify([h.finished, h.events, h.delivered])).not.toMatch(/Secret Person|a1b2c3d4e5f60718/);
+});

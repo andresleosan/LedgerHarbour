@@ -72,10 +72,10 @@ Con la app (cola de trabajo):
   token <config.json> [--rotar]     Crea el archivo del token e imprime solo su huella SHA-256.
 
 Modo híbrido (carpeta de intercambio):
-  pending <config.json>             Muestra EXACTAMENTE los paquetes enmascarados que esperan aprobación.
+  pending <config.json>             Muestra EXACTAMENTE los paquetes limpios que esperan aprobación.
   approve <config.json> <id>        Aprueba una consulta: sale a la carpeta de intercambio.
   reject <config.json> <id>         La rechaza: no sale y no se vuelve a preguntar.
-  egress-log <config.json>          Todo lo que ha salido de este equipo, con su huella.
+  egress-log <config.json>          Todo lo que ha salido de este equipo (líneas y documentos), con su huella.
   respond <config.json> [--una-vez] Respondedor Codex a solas (diagnóstico): contesta lo que haya en outbox/.
   simulate-responder <config.json> [--una-vez]
                                     SIMULACIÓN de la tarea externa para probar sin ningún servicio.
@@ -424,7 +424,7 @@ export function responderLine(config: Pick<ReaderConfig, "egress">, find = resol
   if (responder.kind === "none") return "Respondedor: ninguno integrado (las consultas se contestan fuera del lector).";
   const found = find(responder);
   return (
-    "Respondedor: Codex integrado (las consultas enmascaradas van a OpenAI con la cuenta de ChatGPT del dueño)" +
+    "Respondedor: Codex integrado (el texto de líneas y documentos, sin nombres, direcciones ni cuentas, va a OpenAI con la cuenta de ChatGPT del dueño)" +
     (config.egress.mode === "local" ? "; no hace nada mientras el modo sea local." : ".") +
     (found ? "" : " Aviso: no se encuentra el programa Codex.")
   );
@@ -470,7 +470,7 @@ async function respondLocked(config: ReaderConfig, once: boolean, io: Io, make: 
       : { kind: "codex", timeoutMs: 90_000, maxAttempts: 3 };
   if (config.egress.responder.kind !== "codex")
     io.err("Aviso: egress.responder no es «codex» en la configuración; se usan sus valores por defecto solo para esta prueba.");
-  io.err("Respondedor Codex: cada consulta enmascarada de outbox/ va a OpenAI con la cuenta de ChatGPT de este equipo.");
+  io.err("Respondedor Codex: cada consulta limpia de outbox/ va a OpenAI con la cuenta de ChatGPT de este equipo.");
   const log = readerLogger(config.dataDir);
   const responder = make({
     exchangeDir: config.egress.exchangeDir,
