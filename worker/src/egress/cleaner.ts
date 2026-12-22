@@ -333,6 +333,8 @@ const ACCOUNT_ID_LABEL = re(
 const ACCOUNT_VALUE =
   /^(?:(?:[\s.:#=ºª°|()-]|\b(?:no|nos|n|number|num|numero|nr|ending|ends|in|de|del|cargo|abono|corriente|bancaria|destino|origen|is|with|terminad[ao]|acabad[ao]|en)\b)*)((?:\d{6,}|[\dx*•]{2,}(?:[ -][\dx*•]{1,10}(?![\d.,/:]*\d))*))(?![\p{L}\p{N}]|[.,/]\d)/u;
 const ACCOUNT_8 = re(`${START}\\d{8}(?![\\p{L}\\p{N}]|[./-]\\d|,\\d{2}(?![\\d.])| ?(?:[€£$]|eur\\b|gbp\\b))`);
+/** Un número largo sin decir qué es: una cuenta de otro país, una referencia del banco… De nueve cifras o más. */
+const LONG_NUMBER = re(`${START}\\d+(?:-\\d+)*${END}`);
 const COLUMN_NUMBER = re(`${START}\\d[\\d -]{3,24}\\d${END}`);
 const CARD = re(`${START}(?:\\d{4}[ -]\\d{4}[ -]\\d{4}[ -]\\d{1,7}|3\\d{3}[ -]\\d{6}[ -]\\d{5}|\\d{13,19})${END}`);
 const CARD_MASKED = re(
@@ -523,7 +525,7 @@ function findNumbers(doc: Doc, add: Add) {
       add(label === "account" ? "CUENTA" : "TEL", m.index, m.index + m[0].length);
     }
 
-  // Columnas con cabecera de cuenta o de sort code, y ocho cifras sin etiqueta.
+  // Columnas con cabecera de cuenta o de sort code, y ocho cifras o más sin etiqueta.
   if (doc.headers.length)
     for (const m of flat.matchAll(COLUMN_NUMBER)) {
       if (digitsOf(m[0]).length < 5) continue;
@@ -532,21 +534,23 @@ function findNumbers(doc: Doc, add: Add) {
         add("CUENTA", m.index, m.index + m[0].length);
       else if (label === "phone" && digitsOf(m[0]).length >= 6) add("TEL", m.index, m.index + m[0].length);
     }
-  for (const m of flat.matchAll(ACCOUNT_8)) {
-    const label = labelOf(doc, m.index, m.index + 8);
-    if (label === "ref" || (label !== "account" && isDate(m[0]))) continue;
-    const line = doc.lines[lineAt(doc, m.index)];
-    if (/\b(?:meter|kwh|contador|lectura)\b/.test(flat.slice(line.start, line.end))) continue;
-    // En una factura, ocho cifras sueltas suelen ser un artículo o un número de la propia factura.
-    if (
-      label !== "account" &&
-      doc.invoice &&
-      !doc.statement &&
-      !PAY_LINE.test(flat.slice(line.start, line.end))
-    )
-      continue;
-    add("CUENTA", m.index, m.index + 8);
-  }
+  for (const pattern of [ACCOUNT_8, LONG_NUMBER])
+    for (const m of flat.matchAll(pattern)) {
+      if (pattern === LONG_NUMBER && digitsOf(m[0]).length < 9) continue;
+      const label = labelOf(doc, m.index, m.index + m[0].length);
+      if (label === "ref" || (label !== "account" && isDate(m[0]))) continue;
+      const line = doc.lines[lineAt(doc, m.index)];
+      if (/\b(?:meter|kwh|contador|lectura)\b/.test(flat.slice(line.start, line.end))) continue;
+      // En una factura, un número suelto suele ser un artículo o un número de la propia factura.
+      if (
+        label !== "account" &&
+        doc.invoice &&
+        !doc.statement &&
+        !PAY_LINE.test(flat.slice(line.start, line.end))
+      )
+        continue;
+      add("CUENTA", m.index, m.index + m[0].length);
+    }
 }
 
 /** ¿Empiezan otras líneas del texto por una fecha con guiones, como esta? */

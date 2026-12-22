@@ -444,3 +444,14 @@ it("believes the model on lone, glued and foreign names, houses without a street
     expect(result.restore(result.text)).toBe(text);
   }
 });
+
+it("hides long numbers nobody explains, and keeps amounts, dates and invoice numbers", () => {
+  const rows: Case[] = [
+    ["VIS INT'L 0098765432 EXAMPLE SHOP 12.50", ["0098765432"], ["VIS INT'L", "EXAMPLE SHOP 12.50"]],
+    ["EXAMPLE LOAN 555-0100200 BAL 12,345.67", ["555-0100200"], ["EXAMPLE LOAN", "BAL 12,345.67"]],
+    ["TFR 8001002003004 RENT", ["8001002003004"], ["TFR", "RENT"]],
+    ["INVOICE 1234567890 PAID 2026-12-22", [], ["INVOICE 1234567890 PAID 2026-12-22"]],
+    ["EXAMPLE SHOP 1234567.89", [], ["EXAMPLE SHOP 1234567.89"]],
+  ];
+  for (const row of rows) check(row);
+});
