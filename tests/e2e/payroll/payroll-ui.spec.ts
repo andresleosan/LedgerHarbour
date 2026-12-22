@@ -3,6 +3,7 @@ import type { BrowserContext, BrowserContextOptions, Page, Request } from "@play
 import { expect, test } from "../fixtures";
 import { apiCall, seed, type Actor, type Ids } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
+import { stepTo } from "../helpers/form-steps";
 import { expectToast, runUiGates } from "../helpers/ui-gates";
 import { ceiling, upTo } from "../helpers/ceilings";
 
@@ -292,8 +293,8 @@ test("a failing save shows the sentence in the form, not in the page header", as
   await page.locator("summary", { hasText: "Add an employee" }).click();
   const form = addForm(page);
   await form.getByLabel("Full name").fill("Lock Example");
-  await form.getByLabel("Monthly salary").fill("1000");
-  await form.getByRole("button", { name: "Save employee" }).click();
+  await (await stepTo(form, form.getByLabel("Monthly salary"))).fill("1000");
+  await (await stepTo(form, form.getByRole("button", { name: "Save employee" }))).click();
   await expect(form.getByRole("alert").filter({ hasText: "That month is closed." })).toBeVisible();
   await expect(page.locator(".lh-page-header")).not.toContainText("That month is closed.");
   await page.unroute(/\/payroll\/employees$/);
@@ -418,7 +419,8 @@ for (const name of ["390", "1280"] as const) {
     // 1. Add the person with a name and a salary only: no number keys in the body, and the row says so.
     await page.locator("summary", { hasText: "Add an employee" }).click();
     await addForm(page).getByLabel("Full name").fill(person);
-    await addForm(page).getByLabel("Monthly salary").fill("3000");
+    await (await stepTo(addForm(page), addForm(page).getByLabel("Monthly salary"))).fill("3000");
+    await stepTo(addForm(page), addForm(page).getByRole("button", { name: "Save employee" }));
     const [add] = await Promise.all([
       page.waitForRequest(isPayrollCall("POST", /\/payroll\/employees$/)),
       addForm(page).getByRole("button", { name: "Save employee" }).click(),

@@ -1,5 +1,6 @@
 import type { SupportedLocale } from "../../../i18n/config";
 import { formatDate, formatMonth } from "../../../ui/format";
+import type { InboxItem } from "../../registry/contract";
 
 const ISO_DATE = /\b\d{4}-\d{2}-\d{2}\b/g;
 // A month key such as 2026-11, but not inside a code (REF-2026-11, A2026-11) or a date.
@@ -16,4 +17,10 @@ export function humanizeServerText(text: string, locale: SupportedLocale): strin
   return text
     .replace(ISO_DATE, (match) => (isRealDate(match) ? formatDate(match, locale) : match))
     .replace(MONTH_KEY, (match) => formatMonth(match, locale));
+}
+
+/** The sentences of an inbox item in the reader's language. */
+export function inboxItemText(item: InboxItem, locale: SupportedLocale): InboxItem["es"] {
+  const { title, why, ifSkipped } = locale === "es" ? item.es : item;
+  return { title: humanizeServerText(title, locale), why: humanizeServerText(why, locale), ifSkipped: humanizeServerText(ifSkipped, locale) };
 }

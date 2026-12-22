@@ -73,7 +73,35 @@
       "ratePair": "Enter the rate and the date of the rate notice together, or leave both empty.",
       "rate": "Enter a rate from 0 to 100, for example 22.",
       "share": "Enter a share from 0 to 100."
-    }
+    },
+    "steps": [
+      {
+        "title": "Who are you adding?",
+        "hint": ""
+      },
+      {
+        "title": "What are their official numbers?",
+        "hint": "You can save without them and add them later."
+      },
+      {
+        "title": "How much do you pay them?",
+        "hint": ""
+      },
+      {
+        "title": "What does their tax notice say?",
+        "hint": "Leave both empty if you do not have it yet."
+      },
+      {
+        "title": "How do they work and get paid?",
+        "hint": ""
+      },
+      {
+        "title": "Do they own part of the company?",
+        "hint": "If not, leave the box empty and save."
+      }
+    ],
+    "numbersWhere": "The social security number is on their Jersey registration card. The TIN is on the letters Revenue Jersey sends them.",
+    "taxWhere": "On the effective rate notice Revenue Jersey sends to each employee. Ask them for a copy: it shows the percentage and its date."
   },
   "basis": {
     "salary": "Salary",

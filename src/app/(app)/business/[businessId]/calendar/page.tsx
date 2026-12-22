@@ -5,17 +5,18 @@ import { use, useEffect, useId, useState } from "react";
 
 import { messages, type SupportedLocale } from "@/i18n/config";
 import { groupPeriods } from "@/modules/experience/ui/calendar-groups";
+import { DeadlineGuide } from "@/modules/experience/ui/DeadlineGuide";
 import { localeHref } from "@/modules/experience/ui/format";
 import { obligationTitle } from "@/modules/experience/ui/period-label";
 import home from "@/modules/experience/ui/home.module.css";
-import type { ObligationPeriodView } from "@/modules/profile/service";
+import type { ObligationPeriodView, SetupState } from "@/modules/profile/service";
 import type { WatchWarning } from "@/modules/profile/watch";
 import { formatDate, formatMoney } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
 import { Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, TextInput, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
-type Data = { today: string; periods: ObligationPeriodView[]; warnings: WatchWarning[] };
+type Data = { today: string; periods: ObligationPeriodView[]; warnings: WatchWarning[]; setup?: Pick<SetupState, "done" | "dates"> };
 type Draft = { status: string; filedOn: string; paidOn: string; reference: string };
 type Copy = (typeof messages)[SupportedLocale]["profile"];
 
@@ -72,6 +73,7 @@ function PeriodRow({ period, locale, copy, draft, opened, saving, error, overdue
         {period.kind === "annual_confirmation" && period.periodStart && period.periodEnd && (
           <p className={home.muted}>{fill(copy.calendar.window, { start: formatDate(period.periodStart, locale), end: formatDate(period.periodEnd, locale) })}</p>
         )}
+        <DeadlineGuide kind={period.kind} title={title} locale={locale} />
         <details className="lh-disclosure" open={opened || differs} onToggle={(event) => onToggle(event.currentTarget.open)}>
           <summary>{copy.calendar.update}</summary>
           <div className={home.disclosureBody}>
@@ -117,6 +119,7 @@ export default function CalendarPage({ params }: { params: Promise<{ businessId:
   const toast = useToast();
   const copy = messages[locale].profile;
   const common = messages[locale].experience.common;
+  const setup = messages[locale].setup.calendar;
   const errors = copy.errors as Record<string, string>;
   const api = `/api/businesses/${businessId}/obligations`;
   const dashboard = localeHref(`/business/${businessId}`, locale);
@@ -201,6 +204,7 @@ export default function CalendarPage({ params }: { params: Promise<{ businessId:
   const watchText = copy.watch as unknown as Record<string, Record<string, string>>;
   const actionLabels = copy.watch.actions as Record<string, string>;
   const groups = data ? groupPeriods(data.periods, data.today) : null;
+  const unknownDates = data?.setup?.done && data.setup.dates !== "known" ? messages[locale].setup.unknownDates[data.setup.dates] : null;
 
   const rows = (list: ObligationPeriodView[], today: string) => (
     <ul className={home.list}>
@@ -234,6 +238,9 @@ export default function CalendarPage({ params }: { params: Promise<{ businessId:
       {state === "forbidden" && <EmptyState title={common.forbiddenTitle} body={common.forbiddenBody} action={<ButtonLink href={dashboard}>{common.toHome}</ButtonLink>} />}
       {state === "ready" && data && groups && (
         <div className={`${home.page} ${home.busy}`} aria-busy={reloading}>
+          {data.setup?.done === false ? (
+            <Notice tone="warning" title={setup.title} action={<ButtonLink variant="primary" href={localeHref(`/business/${businessId}/setup`, locale)}>{setup.action}</ButtonLink>}>{setup.body}</Notice>
+          ) : null}
           {data.warnings.map((warning, index) => {
             const texts = watchText[warning.kind];
             const actions = warning.actions.filter((action) => Object.prototype.hasOwnProperty.call(actionLabels, action));
@@ -268,7 +275,8 @@ export default function CalendarPage({ params }: { params: Promise<{ businessId:
               <ButtonLink href={profile} variant="quiet">{copy.calendar.profileLink}</ButtonLink>
             </div>
           </div>
-          {data.periods.length === 0 && (
+          {unknownDates ? <Notice tone="info" title={unknownDates.title}>{unknownDates.body}</Notice> : null}
+          {data.periods.length === 0 && !unknownDates && (
             <EmptyState title={copy.calendar.emptyTitle} body={copy.calendar.emptyBody} action={<ButtonLink href={profile}>{copy.calendar.profileLink}</ButtonLink>} />
           )}
           {(["overdue", "soon"] as const).map((id) => groups[id].length > 0 && (

@@ -31,8 +31,8 @@ export function createLedgerCloseChecks(resolve: () => Promise<LedgerDeps>): Clo
         const deps = await resolve();
         const left = (await deps.ledger.balances(businessId, { to: range.to })).get(CONTROL.suspense) ?? 0;
         return left === 0
-          ? { status: "done", detail: "Everything has a category." }
-          : { status: "open", detail: `${pounds(left)} still has no category. Give each of those payments a category.` };
+          ? { status: "done", detail: "Everything has a category.", es: "Todo tiene categoría." }
+          : { status: "open", detail: `${pounds(left)} still has no category. Give each of those payments a category.`, es: `${pounds(left)} sin categoría. Pon una a cada uno de esos pagos.` };
       },
     },
     {
@@ -40,20 +40,26 @@ export function createLedgerCloseChecks(resolve: () => Promise<LedgerDeps>): Clo
       async run(businessId, range) {
         const deps = await resolve();
         const problems: string[] = [];
+        const problemsEs: string[] = [];
         const gaps = await ledgerGaps(deps, businessId);
         if (gaps.movements > 0 || gaps.invoices > 0) {
           problems.push(`${gaps.movements} payment(s) and ${gaps.invoices} invoice(s) are not in the books yet. Run the books update to bring them in.`);
+          problemsEs.push(`Hay movimientos (${gaps.movements}) y facturas (${gaps.invoices}) que aún no están en los libros. Actualiza los libros para incluirlos.`);
         }
         const expected = await moneyAccountBalances(deps, businessId, range.to);
         const ledger = await deps.ledger.balances(businessId, { to: range.to });
         for (const account of await deps.money.listAccounts(businessId)) {
           const held = expected.get(account.id) ?? 0;
           const recorded = ledger.get(bankAccountKey(account.id)) ?? 0;
-          if (held !== recorded) problems.push(`${account.name}: the account shows ${held < 0 ? "-" : ""}${pounds(held)} but the books show ${recorded < 0 ? "-" : ""}${pounds(recorded)}.`);
+          if (held !== recorded) {
+            const [shown, booked] = [held, recorded].map((pence) => `${pence < 0 ? "-" : ""}${pounds(pence)}`);
+            problems.push(`${account.name}: the account shows ${shown} but the books show ${booked}.`);
+            problemsEs.push(`${account.name}: la cuenta tiene ${shown} y los libros ${booked}.`);
+          }
         }
         return problems.length === 0
-          ? { status: "done", detail: "The books match your bank and cash accounts." }
-          : { status: "open", detail: problems.join(" ") };
+          ? { status: "done", detail: "The books match your bank and cash accounts.", es: "Los libros cuadran con tus cuentas de banco y efectivo." }
+          : { status: "open", detail: problems.join(" "), es: problemsEs.join(" ") };
       },
     },
   ];

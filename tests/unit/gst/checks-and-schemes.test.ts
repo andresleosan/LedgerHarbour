@@ -9,8 +9,8 @@ import type { CloseCheck } from "../../../src/modules/registry/contract";
 import { BUSINESS, fakeAllocations, gstProfiles, postAll, saleInvoice, workedQuarter } from "../../helpers/synthetic/gst";
 
 const quarter = { from: "2026-07-01", to: "2026-09-30" };
-const open = (key: string): CloseCheck => ({ key, run: async () => ({ status: "open", detail: `${key} is open` }) });
-const done = (key: string): CloseCheck => ({ key, run: async () => ({ status: "done", detail: "ok" }) });
+const open = (key: string): CloseCheck => ({ key, run: async () => ({ status: "open", detail: `${key} is open`, es: `${key} abierto` }) });
+const done = (key: string): CloseCheck => ({ key, run: async () => ({ status: "done", detail: "ok", es: "ok" }) });
 
 function setup(options: Parameters<typeof gstProfiles>[0] = {}) {
   const ledger = createMemoryLedgerStore();
@@ -37,7 +37,7 @@ describe("gstChecks (GST-5)", () => {
     const { deps } = setup();
     const result = await gstChecks(BUSINESS, quarter, { ...deps, closeChecks: [open("bank_reconciled")] });
     expect(result.canApprove).toBe(false);
-    expect(result.blockers).toEqual([{ key: "bank_not_reconciled", detail: "bank_reconciled is open" }]);
+    expect(result.blockers).toEqual([{ key: "bank_not_reconciled", detail: "bank_reconciled is open", es: "bank_reconciled abierto" }]);
   });
 
   it("returns the previous period so the screen can compare", async () => {

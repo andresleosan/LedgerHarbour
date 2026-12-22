@@ -17,3 +17,12 @@
 @media (min-width: 640px) { .rowAction { justify-items: end; max-width: 22rem; margin-inline-start: auto; } }
 .totalRow { display: flex; justify-content: space-between; gap: var(--lh-space-3); }
 .page caption:global(.sr-only) { width: 1px; }
+
+.section > h2 { margin: 0; }
+
+/* A long list on the phone: the three that come first, and the rest on request. */
+.showAll { display: none; }
+@media (max-width: 639.98px) {
+  .firstThree tbody tr:nth-child(n + 4) { display: none; }
+  .showAll { display: block; margin-top: var(--lh-space-3); }
+}

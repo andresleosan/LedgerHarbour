@@ -26,6 +26,8 @@ import esFilings from "./messages/es/filings.json";
 import esExperience from "./messages/es/experience.json";
 import enCapture from "./messages/en/capture.json";
 import esCapture from "./messages/es/capture.json";
+import enSetup from "./messages/en/setup.json";
+import esSetup from "./messages/es/setup.json";
 
 export type SupportedLocale = "en" | "es";
 
@@ -49,6 +51,7 @@ export const messages = {
     experience: enExperience,
     ui: enUi,
     capture: enCapture,
+    setup: enSetup,
   },
   es: {
     ...esMessages,
@@ -65,6 +68,7 @@ export const messages = {
     experience: esExperience,
     ui: esUi,
     capture: esCapture,
+    setup: esSetup,
   },
 } as const;
 

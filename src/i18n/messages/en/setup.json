@@ -1,0 +1,358 @@
+{
+  "home": {
+    "title": "Set up your business",
+    "body": "Answer a few questions and we will show you what you have to send, when, and what you need for it. It takes about two minutes.",
+    "start": "Start",
+    "first": "We will show your dates here when you have answered.",
+    "waiting": "The owner has not said yet what kind of business this is, so there are no dates to show."
+  },
+  "inbox": {
+    "title": "Tell us what kind of business this is",
+    "why": "A few questions, about two minutes. Your answers decide which returns you send and when.",
+    "ifSkipped": "The app cannot tell you your deadlines, and you could miss one."
+  },
+  "calendar": {
+    "title": "These may not be your dates",
+    "body": "You have not told us what kind of business this is, so the calendar assumes a sole trader with no GST and no staff.",
+    "action": "Set up your business"
+  },
+  "steps": {
+    "legalForm": {
+      "question": "How is your business registered?",
+      "hint": "This decides which returns you send and when",
+      "where": "Look at the business name. If it ends in Limited or Ltd, or you have a certificate of incorporation, it is a company. If you work under your own name or a trading name, you are a sole trader.",
+      "label": "Type of business",
+      "options": {
+        "sole_trader": {
+          "label": "I work for myself (sole trader)",
+          "description": "You and the business are the same person"
+        },
+        "company": {
+          "label": "Limited company (Ltd)",
+          "description": "It is on the company registry, with directors and shareholders"
+        },
+        "partnership": {
+          "label": "Partnership",
+          "description": "Two or more people share the business, without a company"
+        }
+      }
+    },
+    "activity": {
+      "question": "What does the company do?",
+      "hint": "Jersey taxes a few activities differently",
+      "where": "Choose what brings in most of the company's money. If you are not sure, most companies belong in the first answer.",
+      "label": "What the company does",
+      "options": {
+        "other": {
+          "label": "Services, a trade, hospitality or anything else",
+          "description": "Most companies choose this"
+        },
+        "retail": {
+          "label": "A shop: it sells goods to the public",
+          "description": "In a shop, at a market or online"
+        },
+        "financial_services": {
+          "label": "Financial services",
+          "description": "Banking, insurance, investments or funds"
+        },
+        "utilities": {
+          "label": "Utilities",
+          "description": "Electricity, gas, water, telephone or post"
+        },
+        "jersey_rent_property": {
+          "label": "Renting out or developing property in Jersey",
+          "description": ""
+        }
+      }
+    },
+    "yearEnd": {
+      "question": "When does the company's year end?",
+      "hint": "The last day of the 12 months your accounts cover",
+      "where": "On your last accounts, after the words \"for the year ended\". If the company is new and you have not chosen a date, keep 31 December. You can change it later.",
+      "label": "Year end",
+      "options": {
+        "december": {
+          "label": "31 December",
+          "description": ""
+        },
+        "other": {
+          "label": "Another day",
+          "description": ""
+        }
+      },
+      "month": "Month",
+      "day": "Day"
+    },
+    "gst": {
+      "question": "Are you registered for GST?",
+      "hint": "If you are, you have a GST number and add GST to your prices",
+      "where": "If Revenue Jersey has sent you a GST registration letter, answer yes. If you have never registered, answer no. You have to register when your sales reach {limit} in 12 months.",
+      "label": "Registered for GST",
+      "options": {
+        "yes": {
+          "label": "Yes, I have a GST number",
+          "description": ""
+        },
+        "no": {
+          "label": "No",
+          "description": ""
+        }
+      }
+    },
+    "gstLetter": {
+      "question": "What does your GST letter say?",
+      "hint": "The letter Revenue Jersey sent when you registered",
+      "where": "Both are on your GST registration letter or certificate. The number has 7 digits.",
+      "dateLabel": "Registered from",
+      "numberLabel": "GST number",
+      "numberHint": "You need it to send each GST return. You can add it later"
+    },
+    "gstScheme": {
+      "question": "How do you work out your GST?",
+      "hint": "If nobody has told you, it is the first one",
+      "where": "To use cash accounting you had to tell Revenue Jersey. For annual accounting they sent you an approval letter. If you did neither, choose the first one.",
+      "label": "How you work out GST",
+      "options": {
+        "invoice": {
+          "label": "From my invoices",
+          "description": "The normal way: it counts on the date of the invoice"
+        },
+        "cash": {
+          "label": "When the money moves",
+          "description": "Cash accounting: it counts when you are paid and when you pay"
+        },
+        "retail": {
+          "label": "From the day's takings",
+          "description": "Retail scheme, for shops"
+        },
+        "annual": {
+          "label": "Once a year",
+          "description": "Annual accounting: one return a year"
+        }
+      }
+    },
+    "gstFrequency": {
+      "question": "How often do you send a GST return?",
+      "hint": "Most businesses send one every three months",
+      "where": "Your GST registration letter says it, for example \"quarterly ending March\".",
+      "label": "GST returns",
+      "options": {
+        "quarterly": {
+          "label": "Every three months",
+          "description": ""
+        },
+        "monthly": {
+          "label": "Every month",
+          "description": "Only if Revenue Jersey agreed to it"
+        }
+      }
+    },
+    "employer": {
+      "question": "Do you pay wages to anyone?",
+      "hint": "Staff, or directors who take a salary",
+      "where": "Answer yes if anyone gets a payslip from the business. Do not count people who send you an invoice, or money you take out for yourself as a sole trader.",
+      "label": "Pays wages",
+      "options": {
+        "yes": {
+          "label": "Yes",
+          "description": ""
+        },
+        "no": {
+          "label": "No, nobody",
+          "description": ""
+        }
+      }
+    },
+    "employerFrom": {
+      "question": "When did you start paying wages?",
+      "hint": "If you do not remember the day, the first of the month is fine",
+      "where": "On the first payslip you gave, or the first wage in your bank statement.",
+      "dateLabel": "First wage paid"
+    },
+    "special": {
+      "question": "Is any of this true for your business?",
+      "hint": "Most businesses choose \"None of these\"",
+      "where": "These are cases with extra rules that the app does not prepare. If you are not sure about one, leave it out and ask your accountant.",
+      "label": "Special cases",
+      "none": "None of these",
+      "or": "or",
+      "noticeTitle": "The app cannot prepare your returns",
+      "options": {
+        "non_sterling_account": "It has a bank account that is not in pounds",
+        "outside_jersey": "It works from outside Jersey",
+        "stock_costing_other": "It values its stock in another way than counting it once a year",
+        "gst_partial_exemption": "More than 5% of its sales are exempt from GST",
+        "not_jersey_resident": "The company pays its tax in another country, not in Jersey",
+        "group_structure": "The company owns, or is owned by, another company",
+        "public_company": "It is a public company, or it has to have an auditor",
+        "international_services_entity": "It is an international services entity for GST",
+        "economic_substance": "It does banking, insurance, fund management, shipping, financing or another activity with economic substance rules"
+      }
+    },
+    "numbers": {
+      "question": "What are your official numbers?",
+      "hint": "Your returns cannot be finished without them",
+      "where": "Your TIN has 10 digits and is on every letter from Revenue Jersey.",
+      "whereReference": "Your TIN has 10 digits and is on every letter from Revenue Jersey. The business reference is on your business licence.",
+      "label": "Official numbers",
+      "tinLabel": "Tax number (TIN)",
+      "referenceLabel": "Business reference",
+      "skip": "I don't have them to hand",
+      "private": "We store them encrypted and show them hidden."
+    }
+  },
+  "unknownDates": {
+    "partnership": {
+      "title": "We do not have the dates for partnerships",
+      "body": "The app prepares each partner's share of the profit, but it does not know the partnership's own deadlines. Ask Revenue Jersey or your accountant for them."
+    },
+    "unsupported": {
+      "title": "We do not have this business's dates",
+      "body": "The app does not prepare the returns of a business like this one, so it cannot tell you its deadlines. Ask Revenue Jersey or your accountant for them."
+    }
+  },
+  "officialLink": "See it on the official page",
+  "errors": {
+    "choose": "Choose one option",
+    "chooseSpecial": "Choose the ones that are true, or \"None of these\"",
+    "date": "Type a real date, like 14/03/2026"
+  },
+  "check": {
+    "title": "Check your answers",
+    "lead": "If something is wrong, tap Change",
+    "groups": {
+      "business": "Your business",
+      "gst": "GST",
+      "people": "Wages",
+      "numbers": "Official numbers"
+    },
+    "none": "None",
+    "yearEndValue": "{day} {month}",
+    "save": "Save and see my dates",
+    "errorTitle": "Your answers were not saved"
+  },
+  "done": {
+    "title": "All set",
+    "saved": "Your answers are saved. You can change them later in the business profile.",
+    "datesTitle": "Your next dates",
+    "lead": "The next date for each thing you have to do. We keep them in your calendar.",
+    "loading": "Working out your dates…",
+    "datesError": "Your answers are saved, but the dates did not load. Open the calendar to see them.",
+    "noDates": "Nothing falls due in the next 12 months.",
+    "home": "Go to my business",
+    "calendar": "See the whole calendar",
+    "profile": "Add renewal dates and reminders"
+  },
+  "guide": {
+    "open": "What do I need?",
+    "have": "Have this ready",
+    "how": "How to do it",
+    "kinds": {
+      "personal_return": {
+        "what": "Your own tax return for the year, with a section for the business.",
+        "need": [
+          "Your TIN",
+          "Your sales and costs for the year: the app prepares them in Filings",
+          "What you paid in Class 2 contributions"
+        ],
+        "how": "You fill it in online at gov.je with your own digital ID. There is no need to attach receipts."
+      },
+      "personal_tax_payment": {
+        "what": "Your income tax. When you work for yourself you pay it in three parts.",
+        "need": [
+          "The amounts on your tax assessment from Revenue Jersey",
+          "Your TIN, to use as the payment reference"
+        ],
+        "how": "Pay Revenue Jersey directly. Then come back and mark it as paid."
+      },
+      "class2_contribution": {
+        "what": "Your own Social Security. You pay it every month when you work for yourself.",
+        "need": [
+          "The monthly amount Social Security gave you"
+        ],
+        "how": "Pay it by the date shown. The bank can pay it for you every month if you ask Social Security. The app does not pay it for you."
+      },
+      "manpower_return": {
+        "what": "A short form that says who works in the business, even if it is only you.",
+        "need": [
+          "The business reference, from your business licence",
+          "The name and Social Security number of each owner who works in it"
+        ],
+        "how": "Fill in the online form at gov.je. There is nothing to pay."
+      },
+      "gst_return": {
+        "what": "The GST you charged, less the GST you paid.",
+        "need": [
+          "Your GST number and your TIN",
+          "All your invoices and receipts for the period in the app",
+          "The totals: the app works them out in Filings"
+        ],
+        "how": "Type the totals into Revenue Jersey's online form and pay by the same date."
+      },
+      "gst_interim_payment": {
+        "what": "A payment part way through the year, because you send one GST return a year.",
+        "need": [
+          "The amount, from Revenue Jersey",
+          "Your GST number, to use as the payment reference"
+        ],
+        "how": "Pay Revenue Jersey directly. Then come back and mark it as paid."
+      },
+      "accounts_approval": {
+        "what": "The directors approve the company's accounts for the year and one of them signs.",
+        "need": [
+          "Every sale, cost and bank statement of the year in the app",
+          "The year closed, in Year end"
+        ],
+        "how": "Prepare the accounts in Filings, have a director sign them and keep them safe. You will need them for the company tax return."
+      },
+      "corporate_return": {
+        "what": "The company's tax return for the year. You send it even if there is no tax to pay.",
+        "need": [
+          "The signed accounts, as a PDF",
+          "The company's TIN",
+          "Your user ID and PIN for Revenue Jersey's online service. The PIN comes by post, so ask for it at least two weeks before"
+        ],
+        "how": "Type the figures from the app's sheet into Revenue Jersey's online form, in whole pounds."
+      },
+      "annual_confirmation": {
+        "what": "You confirm that what the company registry has about your company is right.",
+        "need": [
+          "Access to myRegistry for the person the company chose",
+          "The company's address, directors and owners, up to date",
+          "The registry's fee: the calendar shows the amount"
+        ],
+        "how": "Do it online in myRegistry, the company registry's website."
+      },
+      "employer_return": {
+        "what": "What you paid your staff in the month, and what you took off for tax and Social Security.",
+        "need": [
+          "The month's wages finished, in Staff pay",
+          "The TIN and Social Security number of each person",
+          "Your user ID and password for the employer's online service"
+        ],
+        "how": "Send it online and pay by the same date."
+      },
+      "benefits_in_kind": {
+        "what": "What you gave staff besides their wages, such as a car or housing.",
+        "need": [
+          "A list of each benefit, who got it and what it was worth"
+        ],
+        "how": "Send it online with December's employer return."
+      },
+      "business_name_renewal": {
+        "what": "Your trading name has to be renewed on the registry.",
+        "need": [
+          "The business name, exactly as it is registered"
+        ],
+        "how": "Renew it with the Jersey Financial Services Commission registry."
+      },
+      "business_licence_renewal": {
+        "what": "Your business licence reaches the date you gave us.",
+        "need": [
+          "Your business licence"
+        ],
+        "how": "Contact the government's licensing office before that day."
+      }
+    }
+  }
+}

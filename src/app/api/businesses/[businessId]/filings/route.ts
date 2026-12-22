@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { filingErrorResponse, identityRequired } from "../../../../../modules/filings/route-support";
 import { listFilings } from "../../../../../modules/filings/service";
+import { currentActorId } from "../../../../../modules/profile/route-support";
+import { getSetupState } from "../../../../../modules/profile/service";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
@@ -18,6 +20,9 @@ export async function GET(request: Request, context: RouteContext) {
   const to = query.get("to") ?? `${Number(today.slice(0, 4)) + 1}-12-31`;
   if (!ISO.test(from) || !ISO.test(to)) return NextResponse.json({ error: { code: "INVALID_REQUEST", message: "Dates must look like 2026-01-31." } }, { status: 400 });
   try {
-    return NextResponse.json({ rows: await listFilings((await context.params).businessId as BusinessId, actor, { from, to }) }, { headers: { "Cache-Control": "no-store" } });
+    const businessId = (await context.params).businessId as BusinessId;
+    const rows = await listFilings(businessId, actor, { from, to });
+    const person = await currentActorId();
+    return NextResponse.json({ rows, legalForms: person ? (await getSetupState(businessId, person)).legalForms : [] }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return filingErrorResponse(error); }
 }

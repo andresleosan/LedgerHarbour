@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { loadDashboard } from "../../../src/modules/experience/dashboard";
 import { loadMonthly, MONTHLY_CHECK_KEYS, previousMonth } from "../../../src/modules/experience/monthly";
 import { RULES_SEED, setRuleSource, type Rule } from "../../../src/modules/rules";
+import { saveProfileAnswers } from "../../../src/modules/profile/service";
 import { bankAccountKey } from "../../../src/modules/ledger/standard-chart";
 import type { CloseCheck, InboxItem } from "../../../src/modules/registry/contract";
 import { createExperienceWorld, type ExperienceMode } from "../../helpers/experience/world";
@@ -12,7 +13,7 @@ import { createExperienceWorld, type ExperienceMode } from "../../helpers/experi
 const seedWithout = (name: string) => ({ rows: (rule: string) => RULES_SEED.filter((row) => row.name === rule && row.name !== name) });
 const personalRate: Rule = { name: "tax.personal_standard_rate", value: "20/100", validFrom: "2026-01-01", startVerified: true, sourceUrl: "https://example.test/personal-rate", readOn: "2026-12-07" };
 
-const inboxItem = (id: string, urgency: 1 | 2 | 3): InboxItem => ({ id, kind: "test", title: id, why: "why", ifSkipped: "skipped", href: "/x", urgency, dueDate: null });
+const inboxItem = (id: string, urgency: 1 | 2 | 3): InboxItem => ({ id, kind: "test", title: id, why: "why", ifSkipped: "skipped", es: { title: id, why: "motivo", ifSkipped: "si no" }, href: "/x", urgency, dueDate: null });
 
 function describeDashboard(mode: ExperienceMode) {
   describe(`dashboard and monthly check: ${mode}`, () => {
@@ -24,8 +25,9 @@ function describeDashboard(mode: ExperienceMode) {
         const dashboard = await loadDashboard(world.businessId, world.ownerId, world.deps);
         expect(dashboard.bankBalancePence).toBe(0);
         expect(dashboard.profit).toEqual({ from: "2026-01-01", to: "2026-12-07", pence: 0 });
-        expect(Array.isArray(dashboard.nextObligations)).toBe(true);
-        expect(dashboard.nextObligations.length).toBeLessThanOrEqual(3);
+        // Nobody has said what kind of business it is: no deadline is guessed.
+        expect(dashboard.setup.done).toBe(false);
+        expect(dashboard.nextObligations).toEqual([]);
         expect(dashboard.attention).toEqual({ total: 0, top: [], unavailableSources: 0 });
         // A sole trader with nothing in the books: Class 2 on no profit, and income tax named as left out.
         expect(dashboard.setAside.totalPence).toBe(0);
@@ -50,10 +52,12 @@ function describeDashboard(mode: ExperienceMode) {
         await ledger.post({ businessId: world.businessId, sourceKind: "adjustment", sourceId: "s2", date: "2026-07-01", narrative: "Fuel", lines: [{ account: "expense.motor_fuel", debitPence: 120_000, creditPence: 0 }, { account: bankAccountKey(account.id), debitPence: 0, creditPence: 120_000 }] });
         await ledger.post({ businessId: world.businessId, sourceKind: "adjustment", sourceId: "s3", date: "2026-07-02", narrative: "Cash sale", lines: [{ account: bankAccountKey(cash.id), debitPence: 8_000, creditPence: 0 }, { account: "income.sales", debitPence: 0, creditPence: 8_000 }] });
 
+        await saveProfileAnswers(world.businessId, { answers: [{ key: "legal_form", value: "sole_trader", effectiveFrom: "2026-01-01" }] }, world.ownerId, world.deps.profileDependencies);
         const dashboard = await loadDashboard(world.businessId, world.ownerId, world.deps);
+        expect(dashboard.setup).toEqual({ done: true, dates: "known" });
         expect(dashboard.bankBalancePence).toBe(380_000);
         expect(dashboard.profit).toEqual({ from: "2026-01-01", to: "2026-12-07", pence: 388_000 });
-        // The default profile (a sole trader) has deadlines in the coming year: exactly three, soonest first.
+        // A sole trader has deadlines in the coming year: exactly three, soonest first.
         expect(dashboard.nextObligations).toHaveLength(3);
         expect(dashboard.nextObligations.map((entry) => entry.dueDate)).toEqual([...dashboard.nextObligations.map((entry) => entry.dueDate)].sort());
         expect(dashboard.nextObligations.every((entry) => entry.dueDate >= "2026-12-07")).toBe(true);
@@ -70,6 +74,7 @@ function describeDashboard(mode: ExperienceMode) {
     it("drops a deadline once it is filed", async () => {
       const world = await createExperienceWorld(mode);
       try {
+        await saveProfileAnswers(world.businessId, { answers: [{ key: "legal_form", value: "sole_trader", effectiveFrom: "2026-01-01" }] }, world.ownerId, world.deps.profileDependencies);
         const before = await loadDashboard(world.businessId, world.ownerId, world.deps);
         const first = before.nextObligations[0];
         const { changeObligationStatus } = await import("../../../src/modules/profile/service");
@@ -96,10 +101,10 @@ function describeDashboard(mode: ExperienceMode) {
 
     it("runs the monthly check on the month before today and reports each registered step", async () => {
       const checks: CloseCheck[] = [
-        { key: "bank_covered", run: async (_business, range) => ({ status: "done", detail: `Covered ${range.from} to ${range.to}` }) },
-        { key: "tray_empty", run: async () => ({ status: "open", detail: "2 lines waiting" }) },
+        { key: "bank_covered", run: async (_business, range) => ({ status: "done", detail: `Covered ${range.from} to ${range.to}`, es: `Del ${range.from} al ${range.to}` }) },
+        { key: "tray_empty", run: async () => ({ status: "open", detail: "2 lines waiting", es: "2 lines waiting" }) },
         { key: "suspense_nil", run: async () => { throw new Error("boom"); } },
-        { key: "stock_entered", run: async () => ({ status: "open", detail: "year-end only" }) },
+        { key: "stock_entered", run: async () => ({ status: "open", detail: "year-end only", es: "year-end only" }) },
       ];
       const world = await createExperienceWorld(mode, "2026-01-09", { checks });
       try {

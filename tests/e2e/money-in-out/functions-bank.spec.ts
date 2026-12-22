@@ -3,6 +3,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
 import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
+import { stepTo } from "../helpers/form-steps";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
@@ -195,8 +196,9 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       await expect(payment.locator('optgroup[label="From your statements"] option').first()).toContainText("Late fee");
 
       await loans.getByLabel("Loan", { exact: true }).selectOption({ label: "Island Credit Ltd, still owed £10,000.00" });
-      await payment.selectOption(await payment.locator("option", { hasText: "Island Credit repayment" }).getAttribute("value"));
-      const capital = loans.getByLabel("Part that pays back the loan (£)");
+      const repay = loans.locator("form").filter({ has: page.getByText("Record repayment", { exact: true }) });
+      await (await stepTo(repay, payment)).selectOption(await payment.locator("option", { hasText: "Island Credit repayment" }).getAttribute("value"));
+      const capital = await stepTo(repay, loans.getByLabel("Part that pays back the loan (£)"));
       const interest = loans.getByLabel("Part that is interest (£)");
       await expect(capital).toHaveValue("500.00");
       await expect(interest).toHaveValue("0.00");
@@ -221,8 +223,10 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       expect(posted).toHaveLength(1);
       await expect(payment.locator('optgroup[label="Already recorded as a repayment"] option')).toContainText(["Island Credit repayment"]);
 
-      // Choosing a recorded repayment again shows what was stored.
-      await payment.selectOption(await payment.locator('optgroup[label="Already recorded as a repayment"] option').first().getAttribute("value"));
+      // Choosing a recorded repayment again shows what was stored. On the phone the loan is asked first.
+      if (!(await payment.isVisible())) await loans.getByLabel("Loan", { exact: true }).selectOption({ index: 1 });
+      await (await stepTo(repay, payment)).selectOption(await payment.locator('optgroup[label="Already recorded as a repayment"] option').first().getAttribute("value"));
+      await stepTo(repay, capital);
       await expect(capital).toHaveValue("420.00");
       await expect(interest).toHaveValue("80.00");
       await context.close();
@@ -236,8 +240,9 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       page.on("request", (request) => { if (request.method() === "POST" && request.url().includes("/bank/loans/repayments")) posted.push(request.url()); });
       await loans.getByLabel("Loan", { exact: true }).selectOption({ index: 1 });
       const payment = loans.getByLabel("Payment on your bank statement");
-      await payment.selectOption(await payment.locator('optgroup[label="Already has a category"] option').first().getAttribute("value"));
-      await loans.getByRole("button", { name: "Record repayment" }).click();
+      const repay = loans.locator("form").filter({ has: page.getByText("Record repayment", { exact: true }) });
+      await (await stepTo(repay, payment)).selectOption(await payment.locator('optgroup[label="Already has a category"] option').first().getAttribute("value"));
+      await (await stepTo(repay, loans.getByRole("button", { name: "Record repayment" }))).click();
       const dialog = page.getByRole("dialog", { name: "Record this payment as a loan repayment?" });
       await expect(dialog).toBeVisible();
       await expect(dialog).toContainText("The category is removed and the payment counts as a repayment of Island Credit Ltd.");

@@ -103,8 +103,8 @@ jobs:
             paths: tests/e2e/navigation/ tests/e2e/auth/ tests/e2e/auth-onboarding/ tests/e2e/branding/ tests/e2e/smoke/ tests/e2e/onboarding/ tests/e2e/production/ tests/e2e/tenancy/ tests/e2e/settings/ tests/e2e/ledger/ tests/e2e/movements/
           - name: year, year end, reports, filings
             paths: tests/e2e/year/ tests/e2e/yearend/ tests/e2e/reports/ tests/e2e/filings/ tests/e2e/year-reports/
-          - name: settings pages and people
-            paths: tests/e2e/group-f/
+          - name: settings pages and people, setup
+            paths: tests/e2e/group-f/ tests/e2e/setup/
           - name: sales, payroll
             paths: tests/e2e/sales/ tests/e2e/payroll/
           - name: capture

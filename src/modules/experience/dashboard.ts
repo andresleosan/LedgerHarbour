@@ -1,7 +1,7 @@
 import type { InboxItem } from "../registry/contract";
 import { profitAndLoss } from "../reports";
-import type { ObligationPeriodView } from "../profile/service";
-import { listObligationPeriodsFor } from "../profile/service";
+import type { ObligationPeriodView, SetupState } from "../profile/service";
+import { getSetupState, listObligationPeriodsFor } from "../profile/service";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { requireAccess } from "./access";
 import { loadInbox } from "./inbox";
@@ -13,6 +13,8 @@ export interface Dashboard {
   /** What the bank accounts hold today, from the books. */
   bankBalancePence: number;
   profit: { from: string; to: string; pence: number };
+  /** Not done until the owner says what kind of business it is; no deadline is listed on an assumption. */
+  setup: Pick<SetupState, "done" | "dates">;
   nextObligations: Array<Pick<ObligationPeriodView, "kind" | "periodKey" | "dueDate" | "status">>;
   setAside: SetAside;
   attention: { total: number; top: InboxItem[]; unavailableSources: number };
@@ -43,7 +45,8 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
   const range = await profitRange(businessId, today, deps);
   const profit = (await profitAndLoss(businessId, range, { comparative: false, monthly: false }, deps.reports)).netProfit.current.pence;
 
-  const periods = await listObligationPeriodsFor(businessId, actorId, { from: today, to: addDays(today, LOOK_AHEAD_DAYS) }, deps.profileDependencies);
+  const { done, dates } = await getSetupState(businessId, actorId, deps.profileDependencies);
+  const periods = done ? await listObligationPeriodsFor(businessId, actorId, { from: today, to: addDays(today, LOOK_AHEAD_DAYS) }, deps.profileDependencies) : [];
   const nextObligations = periods
     .filter((period) => !OPEN_STATUSES.has(period.status))
     .sort((left, right) => left.dueDate.localeCompare(right.dueDate) || left.kind.localeCompare(right.kind))
@@ -57,6 +60,7 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
     today,
     bankBalancePence,
     profit: { ...range, pence: profit },
+    setup: { done, dates },
     nextObligations,
     setAside,
     attention: { total: inbox.items.length, top: inbox.items.slice(0, ATTENTION_SHOWN), unavailableSources: inbox.unavailableSources },

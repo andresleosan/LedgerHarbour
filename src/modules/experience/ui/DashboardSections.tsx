@@ -12,7 +12,7 @@ import { t } from "../text";
 import { localeHref, longDate } from "./format";
 import styles from "./home.module.css";
 import { obligationTitle } from "./period-label";
-import { humanizeServerText } from "./server-text";
+import { inboxItemText } from "./server-text";
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (whole, key: string) => (key in values ? String(values[key]) : whole));
 
@@ -20,7 +20,7 @@ const fill = (text: string, values: Record<string, string | number>) => text.rep
  * REP-7: the cards of the overview, as the children of the page grid: what needs you, the next deadlines,
  * the bank and the profit, and the estimate to set aside. No hooks, so it renders on the server and in unit tests.
  */
-export function DashboardSections({ dashboard, businessId, locale }: { dashboard: Dashboard; businessId: string; locale: SupportedLocale }) {
+export function DashboardSections({ dashboard, businessId, locale, canSetUp = false }: { dashboard: Dashboard; businessId: string; locale: SupportedLocale; /** The viewer can answer the setup questions. */ canSetUp?: boolean }) {
   const { setAside, attention } = dashboard;
   const copy = messages[locale].experience.dashboard;
   const base = `/business/${businessId}`;
@@ -37,9 +37,20 @@ export function DashboardSections({ dashboard, businessId, locale }: { dashboard
     )];
   });
   const loss = dashboard.profit.pence < 0;
+  const setup = messages[locale].setup.home;
+  const noDates = !dashboard.setup.done ? (canSetUp ? setup.first : setup.waiting) : dashboard.setup.dates === "known" ? t(locale, "dashboard.noDeadlines") : messages[locale].setup.unknownDates[dashboard.setup.dates].body;
 
   return (
     <>
+      {!dashboard.setup.done && canSetUp ? (
+        <section className="lh-card" aria-labelledby="setup-title" data-testid="setup-card">
+          <div className={styles.stack}>
+            <h2 className={styles.cardTitle} id="setup-title">{setup.title}</h2>
+            <p className={styles.text}>{setup.body}</p>
+            <div><ButtonLink variant="primary" href={localeHref(`${base}/setup`, locale)}>{setup.start}</ButtonLink></div>
+          </div>
+        </section>
+      ) : null}
       <div className={styles.pair}>
         <section className="lh-card" aria-labelledby="attention-title" data-testid="attention">
           <div className={styles.stack}>
@@ -55,7 +66,7 @@ export function DashboardSections({ dashboard, businessId, locale }: { dashboard
                   {attention.top.map((item) => (
                     <li className={styles.row} key={item.id}>
                       <Link className={styles.rowLink} href={localeHref(item.href, locale)}>
-                        <span>{humanizeServerText(item.title, locale)}</span>
+                        <span>{inboxItemText(item, locale).title}</span>
                         <span className={styles.chevron} aria-hidden="true" />
                       </Link>
                     </li>
@@ -64,7 +75,7 @@ export function DashboardSections({ dashboard, businessId, locale }: { dashboard
               </>
             )}
             <div className="lh-actions">
-              <ButtonLink variant="primary" href={localeHref(`${base}/inbox`, locale)}>{t(locale, "dashboard.seeInbox")}</ButtonLink>
+              <ButtonLink variant={dashboard.setup.done ? "primary" : "secondary"} href={localeHref(`${base}/inbox`, locale)}>{t(locale, "dashboard.seeInbox")}</ButtonLink>
               <ButtonLink href={localeHref(`${base}/monthly`, locale)}>{t(locale, "dashboard.monthly")}</ButtonLink>
             </div>
           </div>
@@ -73,7 +84,7 @@ export function DashboardSections({ dashboard, businessId, locale }: { dashboard
         <section className="lh-card" aria-labelledby="next-title" data-testid="next-obligations">
           <div className={styles.stack}>
             <h2 className={styles.cardTitle} id="next-title">{t(locale, "dashboard.next")}</h2>
-            {dashboard.nextObligations.length === 0 ? <p className={styles.text}>{t(locale, "dashboard.noDeadlines")}</p> : (
+            {dashboard.nextObligations.length === 0 ? <p className={styles.text}>{noDates}</p> : (
               <ul className={styles.rows}>
                 {dashboard.nextObligations.map((obligation) => (
                   <li className={styles.rowStack} key={`${obligation.kind}:${obligation.periodKey}`}>
@@ -103,7 +114,8 @@ export function DashboardSections({ dashboard, businessId, locale }: { dashboard
         </div>
       </div>
 
-      <section className="lh-card" aria-labelledby="set-aside-title" data-testid="set-aside">
+      {/* What to set aside depends on the kind of business: no figure before the owner has said it. */}
+      {dashboard.setup.done ? <section className="lh-card" aria-labelledby="set-aside-title" data-testid="set-aside">
         <div className={styles.stack}>
           <div className={styles.cardTitleRow}>
             <h2 className={styles.cardTitle} id="set-aside-title">{t(locale, "dashboard.setAside")}</h2>
@@ -132,7 +144,7 @@ export function DashboardSections({ dashboard, businessId, locale }: { dashboard
             </details>
           </div>
         </div>
-      </section>
+      </section> : null}
     </>
   );
 }

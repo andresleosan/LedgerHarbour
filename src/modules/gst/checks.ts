@@ -9,6 +9,7 @@ import { scanGst, type GstBoxes } from "./return";
 export interface GstBlocker {
   key: "uncoded_lines" | "bank_not_reconciled" | "tray_not_empty" | "not_supported";
   detail: string;
+  es: string;
 }
 export interface GstChecks {
   /** Nothing in `blockers` is open: the owner may approve the return. */
@@ -48,18 +49,18 @@ export async function gstChecks(
 
   const balances = await ledger.balances(businessId, period);
   const suspense = balances.get(CONTROL.suspense) ?? 0;
-  if (suspense !== 0) blockers.push({ key: "uncoded_lines", detail: "Some money in this period has no category yet." });
+  if (suspense !== 0) blockers.push({ key: "uncoded_lines", detail: "Some money in this period has no category yet.", es: "Hay dinero de este periodo sin categoría." });
 
   const closeChecks = overrides.closeChecks ?? (await registeredCloseChecks());
   for (const { key, blocker } of BLOCKING_CHECKS) {
     const check = closeChecks.find((candidate) => candidate.key === key);
     if (!check) continue;
     const result = await check.run(businessId, period);
-    if (result.status === "open") blockers.push({ key: blocker, detail: result.detail });
+    if (result.status === "open") blockers.push({ key: blocker, detail: result.detail, es: result.es });
   }
 
   const profile = await profiles.profileAt(businessId, period.to);
-  if (profile.code === "unsupported") blockers.push({ key: "not_supported", detail: profile.unsupportedReason ?? "This business is not supported for GST." });
+  if (profile.code === "unsupported") blockers.push({ key: "not_supported", detail: profile.unsupportedReason ?? "This business is not supported for GST.", es: "La app no prepara el GST de este negocio." });
 
   const previous = previousGstPeriod(period, profile.gst.frequency);
   const previousBoxes = profile.gst.registered && (await profiles.profileAt(businessId, previous.to)).gst.registered

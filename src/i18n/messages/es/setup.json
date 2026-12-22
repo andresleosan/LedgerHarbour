@@ -1,0 +1,358 @@
+{
+  "home": {
+    "title": "Configura tu negocio",
+    "body": "Contesta unas preguntas y te diremos qué tienes que presentar, cuándo y qué necesitas para hacerlo. Se tarda unos dos minutos.",
+    "start": "Empezar",
+    "first": "Aquí verás tus fechas cuando hayas contestado.",
+    "waiting": "El propietario aún no ha dicho qué tipo de negocio es, así que no hay fechas que mostrar."
+  },
+  "inbox": {
+    "title": "Dinos qué tipo de negocio es",
+    "why": "Son unas preguntas, unos dos minutos. Tus respuestas deciden qué declaraciones presentas y cuándo.",
+    "ifSkipped": "La app no puede decirte tus fechas límite y se te podría pasar alguna."
+  },
+  "calendar": {
+    "title": "Puede que estas no sean tus fechas",
+    "body": "No nos has dicho qué tipo de negocio es, así que el calendario supone un autónomo sin GST ni empleados.",
+    "action": "Configura tu negocio"
+  },
+  "steps": {
+    "legalForm": {
+      "question": "¿Cómo está registrado tu negocio?",
+      "hint": "Decide qué declaraciones presentas y cuándo",
+      "where": "Mira el nombre del negocio. Si acaba en Limited o Ltd, o tienes un certificado de constitución (certificate of incorporation), es una empresa. Si trabajas con tu propio nombre o con un nombre comercial, eres autónomo.",
+      "label": "Tipo de negocio",
+      "options": {
+        "sole_trader": {
+          "label": "Trabajo por mi cuenta (sole trader)",
+          "description": "Tú y el negocio sois la misma persona"
+        },
+        "company": {
+          "label": "Empresa limitada (Ltd)",
+          "description": "Está en el registro de empresas, con directores y accionistas"
+        },
+        "partnership": {
+          "label": "Sociedad de personas (partnership)",
+          "description": "Dos o más personas comparten el negocio, sin una empresa"
+        }
+      }
+    },
+    "activity": {
+      "question": "¿A qué se dedica la empresa?",
+      "hint": "Jersey cobra otros impuestos a unas pocas actividades",
+      "where": "Elige lo que da más dinero a la empresa. Si no lo tienes claro, casi todas van en la primera respuesta.",
+      "label": "Actividad de la empresa",
+      "options": {
+        "other": {
+          "label": "Servicios, un oficio, hostelería o cualquier otra cosa",
+          "description": "La mayoría de las empresas eligen esta"
+        },
+        "retail": {
+          "label": "Una tienda: vende productos al público",
+          "description": "En un local, en un mercado o por internet"
+        },
+        "financial_services": {
+          "label": "Servicios financieros",
+          "description": "Banca, seguros, inversiones o fondos"
+        },
+        "utilities": {
+          "label": "Suministros",
+          "description": "Electricidad, gas, agua, teléfono o correo"
+        },
+        "jersey_rent_property": {
+          "label": "Alquila o construye inmuebles en Jersey",
+          "description": ""
+        }
+      }
+    },
+    "yearEnd": {
+      "question": "¿Cuándo cierra el año la empresa?",
+      "hint": "El último día de los 12 meses que cubren tus cuentas",
+      "where": "En tus últimas cuentas, después de las palabras «for the year ended». Si la empresa es nueva y no has elegido fecha, deja el 31 de diciembre. Puedes cambiarlo más tarde.",
+      "label": "Cierre del año",
+      "options": {
+        "december": {
+          "label": "31 de diciembre",
+          "description": ""
+        },
+        "other": {
+          "label": "Otro día",
+          "description": ""
+        }
+      },
+      "month": "Mes",
+      "day": "Día"
+    },
+    "gst": {
+      "question": "¿Estás registrado en GST?",
+      "hint": "Si lo estás, tienes un número de GST y lo sumas a tus precios",
+      "where": "Si Revenue Jersey te mandó una carta de registro de GST, contesta que sí. Si nunca te registraste, contesta que no. Tienes que registrarte cuando tus ventas llegan a {limit} en 12 meses.",
+      "label": "Registrado en GST",
+      "options": {
+        "yes": {
+          "label": "Sí, tengo número de GST",
+          "description": ""
+        },
+        "no": {
+          "label": "No",
+          "description": ""
+        }
+      }
+    },
+    "gstLetter": {
+      "question": "¿Qué dice tu carta de GST?",
+      "hint": "La que te mandó Revenue Jersey cuando te registraste",
+      "where": "Los dos datos están en tu carta o certificado de registro de GST. El número tiene 7 cifras.",
+      "dateLabel": "Registrado desde",
+      "numberLabel": "Número de GST",
+      "numberHint": "Lo necesitas para presentar cada declaración de GST. Puedes añadirlo más tarde"
+    },
+    "gstScheme": {
+      "question": "¿Cómo calculas tu GST?",
+      "hint": "Si nadie te ha dicho nada, es la primera",
+      "where": "Para usar el criterio de caja tuviste que avisar a Revenue Jersey. Para la contabilidad anual te mandaron una carta de aprobación. Si no hiciste ninguna de las dos cosas, elige la primera.",
+      "label": "Cómo calculas el GST",
+      "options": {
+        "invoice": {
+          "label": "Con mis facturas",
+          "description": "Lo normal: cuenta la fecha de la factura"
+        },
+        "cash": {
+          "label": "Cuando se mueve el dinero",
+          "description": "Criterio de caja: cuenta cuando te pagan y cuando pagas"
+        },
+        "retail": {
+          "label": "Con la caja del día",
+          "description": "Régimen minorista, para tiendas"
+        },
+        "annual": {
+          "label": "Una vez al año",
+          "description": "Contabilidad anual: una declaración al año"
+        }
+      }
+    },
+    "gstFrequency": {
+      "question": "¿Cada cuánto presentas el GST?",
+      "hint": "La mayoría lo presenta cada tres meses",
+      "where": "Lo dice tu carta de registro de GST, por ejemplo «quarterly ending March».",
+      "label": "Declaraciones de GST",
+      "options": {
+        "quarterly": {
+          "label": "Cada tres meses",
+          "description": ""
+        },
+        "monthly": {
+          "label": "Cada mes",
+          "description": "Solo si Revenue Jersey lo aceptó"
+        }
+      }
+    },
+    "employer": {
+      "question": "¿Pagas un sueldo a alguien?",
+      "hint": "A empleados o a directores con sueldo",
+      "where": "Contesta que sí si alguien recibe una nómina del negocio. No cuentes a quien te manda una factura ni el dinero que sacas para ti si eres autónomo.",
+      "label": "Paga sueldos",
+      "options": {
+        "yes": {
+          "label": "Sí",
+          "description": ""
+        },
+        "no": {
+          "label": "No, a nadie",
+          "description": ""
+        }
+      }
+    },
+    "employerFrom": {
+      "question": "¿Desde cuándo pagas sueldos?",
+      "hint": "Si no recuerdas el día, vale el primero del mes",
+      "where": "En la primera nómina que diste o en el primer sueldo que sale en tu extracto del banco.",
+      "dateLabel": "Primer sueldo pagado"
+    },
+    "special": {
+      "question": "¿Algo de esto pasa en tu negocio?",
+      "hint": "La mayoría elige «Nada de esto»",
+      "where": "Son casos con reglas especiales que la app no prepara. Si dudas con alguno, no lo marques y pregunta a tu contable.",
+      "label": "Casos especiales",
+      "none": "Nada de esto",
+      "or": "o",
+      "noticeTitle": "La app no puede preparar tus declaraciones",
+      "options": {
+        "non_sterling_account": "Tiene una cuenta de banco que no está en libras",
+        "outside_jersey": "Trabaja desde fuera de Jersey",
+        "stock_costing_other": "Valora su stock de otra forma que no es contarlo una vez al año",
+        "gst_partial_exemption": "Más del 5 % de sus ventas está exento de GST",
+        "not_jersey_resident": "La empresa paga sus impuestos en otro país, no en Jersey",
+        "group_structure": "La empresa es dueña de otra empresa, o pertenece a otra",
+        "public_company": "Es una sociedad anónima pública o está obligada a tener auditor",
+        "international_services_entity": "Es una entidad de servicios internacionales para el GST",
+        "economic_substance": "Hace banca, seguros, gestión de fondos, transporte marítimo, financiación u otra actividad con reglas de sustancia económica"
+      }
+    },
+    "numbers": {
+      "question": "¿Cuáles son tus números oficiales?",
+      "hint": "Sin ellos no se pueden terminar tus declaraciones",
+      "where": "Tu TIN tiene 10 cifras y está en todas las cartas de Revenue Jersey.",
+      "whereReference": "Tu TIN tiene 10 cifras y está en todas las cartas de Revenue Jersey. La referencia del negocio está en tu licencia (business licence).",
+      "label": "Números oficiales",
+      "tinLabel": "Número fiscal (TIN)",
+      "referenceLabel": "Referencia del negocio",
+      "skip": "No los tengo a mano",
+      "private": "Los guardamos cifrados y los mostramos ocultos."
+    }
+  },
+  "unknownDates": {
+    "partnership": {
+      "title": "No tenemos las fechas de las sociedades de personas",
+      "body": "La app prepara la parte del beneficio de cada socio, pero no conoce las fechas límite de la sociedad. Pídeselas a Revenue Jersey o a tu contable."
+    },
+    "unsupported": {
+      "title": "No tenemos las fechas de este negocio",
+      "body": "La app no prepara las declaraciones de un negocio como este, así que no puede decirte sus fechas límite. Pídeselas a Revenue Jersey o a tu contable."
+    }
+  },
+  "officialLink": "Verlo en la página oficial",
+  "errors": {
+    "choose": "Elige una opción",
+    "chooseSpecial": "Marca lo que sea verdad o «Nada de esto»",
+    "date": "Escribe una fecha real, como 14/03/2026"
+  },
+  "check": {
+    "title": "Revisa tus respuestas",
+    "lead": "Si algo no está bien, toca Cambiar",
+    "groups": {
+      "business": "Tu negocio",
+      "gst": "GST",
+      "people": "Sueldos",
+      "numbers": "Números oficiales"
+    },
+    "none": "Ninguno",
+    "yearEndValue": "{day} de {month}",
+    "save": "Guardar y ver mis fechas",
+    "errorTitle": "Tus respuestas no se guardaron"
+  },
+  "done": {
+    "title": "Listo",
+    "saved": "Tus respuestas están guardadas. Puedes cambiarlas más tarde en el perfil del negocio.",
+    "datesTitle": "Tus próximas fechas",
+    "lead": "La próxima fecha de cada cosa que tienes que hacer. Las guardamos en tu calendario.",
+    "loading": "Calculando tus fechas…",
+    "datesError": "Tus respuestas están guardadas, pero las fechas no se cargaron. Abre el calendario para verlas.",
+    "noDates": "No vence nada en los próximos 12 meses.",
+    "home": "Ir a mi negocio",
+    "calendar": "Ver todo el calendario",
+    "profile": "Añadir renovaciones y recordatorios"
+  },
+  "guide": {
+    "open": "¿Qué necesito?",
+    "have": "Ten esto a mano",
+    "how": "Cómo se hace",
+    "kinds": {
+      "personal_return": {
+        "what": "Tu declaración de impuestos del año, con un apartado para el negocio.",
+        "need": [
+          "Tu TIN",
+          "Tus ventas y gastos del año: la app los prepara en Declaraciones",
+          "Lo que pagaste de cotizaciones de Clase 2"
+        ],
+        "how": "Se rellena por internet en gov.je con tu propia identidad digital (digital ID). No hace falta adjuntar recibos."
+      },
+      "personal_tax_payment": {
+        "what": "Tu impuesto sobre la renta. Si trabajas por tu cuenta, lo pagas en tres partes.",
+        "need": [
+          "Los importes de tu liquidación de Revenue Jersey",
+          "Tu TIN, para ponerlo como referencia del pago"
+        ],
+        "how": "Paga directamente a Revenue Jersey. Después vuelve aquí y márcalo como pagado."
+      },
+      "class2_contribution": {
+        "what": "Tu propia Seguridad Social. Se paga cada mes cuando trabajas por tu cuenta.",
+        "need": [
+          "El importe mensual que te dio la Seguridad Social"
+        ],
+        "how": "Págala como tarde en la fecha que ves, por domiciliación si lo prefieres. La app no la paga por ti."
+      },
+      "manpower_return": {
+        "what": "Un formulario corto que dice quién trabaja en el negocio, aunque solo seas tú.",
+        "need": [
+          "La referencia del negocio, de tu licencia (business licence)",
+          "El nombre y el número de Seguridad Social de cada dueño que trabaja en él"
+        ],
+        "how": "Rellena el formulario por internet en gov.je. No hay nada que pagar."
+      },
+      "gst_return": {
+        "what": "El GST que cobraste menos el GST que pagaste.",
+        "need": [
+          "Tu número de GST y tu TIN",
+          "Todas tus facturas y tickets del periodo en la app",
+          "Los totales: la app los calcula en Declaraciones"
+        ],
+        "how": "Copia los totales en el formulario de Revenue Jersey por internet y paga como tarde ese mismo día."
+      },
+      "gst_interim_payment": {
+        "what": "Un pago a mitad de año, porque presentas una sola declaración de GST al año.",
+        "need": [
+          "El importe, que te da Revenue Jersey",
+          "Tu número de GST, para ponerlo como referencia del pago"
+        ],
+        "how": "Paga directamente a Revenue Jersey. Después vuelve aquí y márcalo como pagado."
+      },
+      "accounts_approval": {
+        "what": "Los directores aprueban las cuentas del año de la empresa y uno de ellos las firma.",
+        "need": [
+          "Todas las ventas, gastos y extractos del año en la app",
+          "El año cerrado, en Cierre del año"
+        ],
+        "how": "Prepara las cuentas en Declaraciones, pide a un director que las firme y guárdalas bien. Te harán falta para la declaración de la empresa."
+      },
+      "corporate_return": {
+        "what": "La declaración de impuestos de la empresa. Se presenta aunque no haya nada que pagar.",
+        "need": [
+          "Las cuentas firmadas, en PDF",
+          "El TIN de la empresa",
+          "Tu usuario y tu PIN del servicio por internet de Revenue Jersey. El PIN llega por correo: pídelo al menos dos semanas antes"
+        ],
+        "how": "Copia las cifras de la hoja de la app en el formulario de Revenue Jersey, en libras enteras."
+      },
+      "annual_confirmation": {
+        "what": "Confirmas que lo que el registro de empresas tiene sobre tu empresa es correcto.",
+        "need": [
+          "Acceso a myRegistry para la persona que eligió la empresa",
+          "La dirección, los directores y los dueños de la empresa, al día",
+          "La tasa del registro: el calendario muestra el importe"
+        ],
+        "how": "Se hace por internet en myRegistry, la web del registro de empresas."
+      },
+      "employer_return": {
+        "what": "Lo que pagaste a tu gente en el mes y lo que descontaste de impuestos y Seguridad Social.",
+        "need": [
+          "Los sueldos del mes terminados, en Nóminas",
+          "El TIN y el número de Seguridad Social de cada persona",
+          "Tu usuario y contraseña del servicio por internet para empleadores"
+        ],
+        "how": "Envíala por internet y paga como tarde ese mismo día."
+      },
+      "benefits_in_kind": {
+        "what": "Lo que diste a tu gente además del sueldo, como un coche o una vivienda.",
+        "need": [
+          "Una lista de cada ventaja, quién la recibió y cuánto valía"
+        ],
+        "how": "Se envía por internet con la declaración de empleador de diciembre."
+      },
+      "business_name_renewal": {
+        "what": "Hay que renovar tu nombre comercial en el registro.",
+        "need": [
+          "El nombre del negocio, tal como está registrado"
+        ],
+        "how": "Renuévalo en el registro de la Jersey Financial Services Commission."
+      },
+      "business_licence_renewal": {
+        "what": "Tu licencia del negocio llega a la fecha que nos diste.",
+        "need": [
+          "Tu licencia (business licence)"
+        ],
+        "how": "Habla con la oficina de licencias del Gobierno antes de ese día."
+      }
+    }
+  }
+}

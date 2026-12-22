@@ -5,7 +5,7 @@ import { addDays, addMonthsClamped } from "../../../../../modules/profile/dates"
 import { profileDependencies } from "../../../../../modules/profile/dependencies";
 import { PERIOD_STATUSES } from "../../../../../modules/profile/repository";
 import { currentActorId, identityRequired, invalidProfileRequest, profileErrorResponse, readJsonBody } from "../../../../../modules/profile/route-support";
-import { changeObligationStatus, listObligationPeriodsFor } from "../../../../../modules/profile/service";
+import { changeObligationStatus, getSetupState, listObligationPeriodsFor } from "../../../../../modules/profile/service";
 import { thresholdWarnings } from "../../../../../modules/profile/watch";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
@@ -39,7 +39,9 @@ export async function GET(request: Request, context: RouteContext) {
     const deps = profileDependencies();
     const periods = await listObligationPeriodsFor(businessId, actor, { from, to }, deps);
     const warnings = await thresholdWarnings(businessId, today, deps);
-    return NextResponse.json({ today, periods, warnings });
+    // Not done: nobody has said what kind of business this is, so the dates are those of the default profile.
+    const { done, dates } = await getSetupState(businessId, actor, deps);
+    return NextResponse.json({ today, periods, warnings, setup: { done, dates } });
   } catch (error) { return profileErrorResponse(error); }
 }
 

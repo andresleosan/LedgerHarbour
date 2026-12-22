@@ -2,7 +2,7 @@ import type { Browser, Page } from "@playwright/test";
 
 import type { DiagnosticBrowser } from "../fixtures";
 import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
-import { apiCall, approve, createBusiness, L, NAV_TIMEOUT, type Actor, type Ids } from "../helpers/design-seed";
+import { apiCall, approve, createBusiness, L, NAV_TIMEOUT, setUp, type Actor, type Ids } from "../helpers/design-seed";
 import { signIn } from "../helpers/session";
 
 /** The populated business, a fresh approved one and a pending one, seeded once per spec file. */
@@ -45,6 +45,7 @@ async function seedFresh(browser: Browser, suffix: string): Promise<HomeWorld> {
   ids.pending = await createBusiness(owner, `Pending Pastries ${suffix}`);
   await approve(admin, ids.A);
   await approve(admin, ids.empty);
+  await setUp(owner, ids.empty);
   states.owner = JSON.stringify(await ownerContext.storageState());
 
   const base = `/api/businesses/${ids.A}`;

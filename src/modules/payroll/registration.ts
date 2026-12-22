@@ -102,9 +102,9 @@ export function createPayrollTiedCheck(dependencies: PayrollRegistrationDependen
     key: "payroll_tied",
     async run(businessId, range) {
       const runs = (await (await dependencies.payroll()).listPayRuns(businessId)).filter((run) => run.runDate >= range.from && run.runDate <= range.to);
-      if (runs.length === 0) return { status: "not_applicable", detail: "No pay runs in this period." };
+      if (runs.length === 0) return { status: "not_applicable", detail: "No pay runs in this period.", es: "No hay nóminas en este periodo." };
       const drafts = runs.filter((run) => run.status === "draft");
-      if (drafts.length > 0) return { status: "open", detail: `${drafts.length} pay run${drafts.length === 1 ? " is" : "s are"} not posted yet.` };
+      if (drafts.length > 0) return { status: "open", detail: `${drafts.length} pay run${drafts.length === 1 ? " is" : "s are"} not posted yet.`, es: drafts.length === 1 ? "1 nómina sin pasar a los libros." : `${drafts.length} nóminas sin pasar a los libros.` };
       const ledger = await dependencies.ledger();
       const off: string[] = [];
       for (const run of runs) {
@@ -123,8 +123,8 @@ export function createPayrollTiedCheck(dependencies: PayrollRegistrationDependen
         const accounts = new Set([...net.keys(), ...expected.keys()]);
         if ([...accounts].some((account) => (net.get(account) ?? 0) !== (expected.get(account) ?? 0))) off.push(run.period);
       }
-      if (off.length > 0) return { status: "open", detail: `The books and the pay run differ for ${[...new Set(off)].join(", ")}.` };
-      return { status: "done", detail: `${runs.length} pay run${runs.length === 1 ? "" : "s"} agree with the books.` };
+      if (off.length > 0) return { status: "open", detail: `The books and the pay run differ for ${[...new Set(off)].join(", ")}.`, es: `Los libros y la nómina no coinciden en ${[...new Set(off)].join(", ")}.` };
+      return { status: "done", detail: `${runs.length} pay run${runs.length === 1 ? "" : "s"} agree with the books.`, es: runs.length === 1 ? "1 nómina cuadra con los libros." : `${runs.length} nóminas cuadran con los libros.` };
     },
   };
 }
@@ -149,6 +149,7 @@ export function createPayrollInboxSource(dependencies: PayrollRegistrationDepend
           title: `Record the pay run for ${period}`,
           why: `The monthly return for ${period} and the two payments are due on ${dueDate}.`,
           ifSkipped: "The return is late and a penalty can follow.",
+          es: { title: `Anotar la nómina de ${period}`, why: `La declaración mensual de ${period} y los dos pagos vencen el ${dueDate}.`, ifSkipped: "La declaración llega tarde y puede haber multa." },
           href,
           urgency: today > dueDate ? 3 : 2,
           dueDate,
@@ -163,6 +164,7 @@ export function createPayrollInboxSource(dependencies: PayrollRegistrationDepend
           title: `${unidentified.length} employee${unidentified.length === 1 ? " has" : "s have"} no tax or social security number`,
           why: "The monthly return cannot be prepared without both numbers for each employee.",
           ifSkipped: "The return stays blocked.",
+          es: { title: `${unidentified.length} ${unidentified.length === 1 ? "empleado no tiene" : "empleados no tienen"} TIN o número de seguridad social`, why: "Sin los dos números de cada empleado no se puede preparar la declaración mensual.", ifSkipped: "La declaración sigue bloqueada." },
           href,
           urgency: 2,
           dueDate,
@@ -177,6 +179,7 @@ export function createPayrollInboxSource(dependencies: PayrollRegistrationDepend
           title: `${stale.length} income tax rate notice${stale.length === 1 ? " is" : "s are"} from an earlier year`,
           why: "Revenue Jersey issues a new rate notice each year; the old rate may no longer be right.",
           ifSkipped: "Tax may be deducted at the wrong rate.",
+          es: { title: `${stale.length} ${stale.length === 1 ? "notificación de tipo de impuesto es" : "notificaciones de tipo de impuesto son"} de otro año`, why: "Revenue Jersey manda una notificación nueva cada año; el tipo antiguo puede no valer ya.", ifSkipped: "Podrías descontar un impuesto equivocado." },
           href,
           urgency: 1,
           dueDate: null,
