@@ -55,4 +55,4 @@ Después, «Revisa tus respuestas» con «Cambiar» en cada una, un solo guardad
 
 La Class 2 vencía un mes antes de tiempo: va aparte, en LH-095.
 
-Fase 2: empleados, facturas de venta, préstamos, cuentas, cierre del año y registrar lo presentado. Fase 3: repaso móvil del resto. No se tocan `CaptureFlow`, `upload` ni `movements/import`.
+Fase 2 (LH-096): empleados, facturas de venta, ingresos del día, liquidaciones de tarjeta, pagos de préstamos y, del cierre del año, los bienes y los saldos de partida. Añadir un préstamo, cuentas y registrar lo presentado son cortos y se quedan en una pantalla. Fase 3 (LH-097): repaso móvil del resto. No se tocan `CaptureFlow`, `upload` ni `movements/import`.

@@ -20,14 +20,15 @@
   "hecho": "La primera vez que el dueño abre su negocio, la app le pregunta qué es, una cosa por pantalla, y termina con sus próximas fechas y lo que necesita para cada una. Una compañía ve solo las suyas y un sole trader las suyas. Hasta contestar, Inicio y la bandeja no enseñan fechas supuestas y el Calendario avisa de lo que supone.",
   "falta": "",
   "bloqueo": "",
-  "siguiente": "Fase 2 (formularios largos paso a paso en el móvil: empleados, facturas de venta, préstamos, cuentas, cierre del año y registrar lo presentado) y fase 3 (repaso móvil del resto), en fichas propias. Diseño en docs/roadmap/work/LH-094/diseno.md.",
+  "siguiente": "Fase 2 en LH-096 y fase 3 en LH-097. Diseño en docs/roadmap/work/LH-094/diseno.md.",
   "evidencia": [
     "2026-12-22 · Regla del operador para los formularios: varios pasos, uno por pantalla (dos como máximo si son muy pequeños); pocos datos, todo en una pantalla con scroll; subir facturas y extractos se queda como está.",
     "2026-12-22 · tests/e2e/setup/setup.spec.ts pasa los dos recorridos: compañía a 390 px en inglés y sole trader a 1280 px en español, sin desbordes horizontales, con botones de 44 px o más, campos de 16 px y el foco en el título de cada pantalla final. Capturas revisadas a mano. Sin probar: el recorrido entero solo con teclado y con lector de pantalla.",
     "2026-12-22 · Al revisar el cambio apareció que «Atrás» no hacía nada si la respuesta corregida abría preguntas nuevas: la prueba falló primero y pasa con el arreglo.",
     "2026-12-22 · Pantallas tocadas: tests/e2e/experience/{dashboard,home-functions,inbox}.spec.ts (27 de 27), navigation y critical-path (3 de 3), con las esperas ampliadas porque el contenedor tenía 2 CPU; con las esperas normales seis se quedaron sin tiempo mientras el servidor compilaba.",
     "2026-12-22 · Efecto en los negocios que ya existen: el dueño que nunca contestó el Perfil verá las preguntas una vez; «Seguir luego» las aplaza una semana.",
-    "2026-12-22 · Verificación de lote con el cambio completo: lint y tipos sin errores, 3.027 pruebas pasadas y 8 omitidas en 305 archivos, y build de producción correcto."
+    "2026-12-22 · Verificación de lote con el cambio completo: lint y tipos sin errores, 3.027 pruebas pasadas y 8 omitidas en 305 archivos, y build de producción correcto.",
+    "2026-12-22 · En producción desde las 01:10 UTC (commit e8e0a6b, CI en verde, «publicado y verificado»). Sin migraciones."
   ],
   "actualizado": "2026-12-22"
 }

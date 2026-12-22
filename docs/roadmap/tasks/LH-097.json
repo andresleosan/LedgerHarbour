@@ -1,0 +1,29 @@
+{
+  "id": "LH-097",
+  "titulo": "Repaso móvil del resto de pantallas",
+  "estado": "pendiente",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Cada pantalla del negocio se ha mirado a 390 px en inglés y español, y lo encontrado está arreglado o apuntado.",
+    "El cierre del año no obliga a recorrer toda la página para llegar a lo que falta.",
+    "La bandeja habla en español cuando la app está en español.",
+    "Subir facturas y extractos se queda con su diseño actual."
+  ],
+  "depende": [
+    "LH-096"
+  ],
+  "comprueba": [],
+  "recursos": [
+    "src/app/(app)/business/[businessId]/",
+    "src/modules/experience/ui/",
+    "src/modules/profile/registration.ts"
+  ],
+  "hecho": "",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "Capturas a 390 px de todas las pantallas con el negocio de prueba (tests/e2e/helpers/design-seed.ts) y lista de arreglos por prioridad.",
+  "evidencia": [
+    "2026-12-22 · Fase 3 del diseño aprobado en docs/roadmap/work/LH-094/diseno.md. Vistas al hacer la fase 2: el cierre del año mide más de 9.000 px de alto en el móvil, y los textos de la bandeja que escribe el servidor salen en inglés también en español."
+  ],
+  "actualizado": "2026-12-22"
+}

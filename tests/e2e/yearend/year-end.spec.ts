@@ -39,9 +39,9 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await expect(stock.getByRole("link", { name: "Enter the stock count" })).toBeVisible();
 
   await page.getByRole("heading", { name: "Starting mid-life? Enter your opening position" }).click();
-  // Function preservation: the buttons of the year-end actions that always render.
+  // Function preservation: the buttons of the year-end actions that always render. On the phone, those of the two long forms wait for their last step.
   for (const name of ["These lists are right", "Save the count", "Add the asset", "Record the sale", "Work out depreciation", "Work out allowances", "I have reviewed the assets", "Save the opening position", "Approve and lock the year"]) {
-    await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(1);
+    await expect(page.getByRole("button", { name, exact: true, includeHidden: true }), name).toHaveCount(1);
   }
   // The ten "how was this worked out" links: the figures that always exist are all there.
   for (const key of ["profit", "allowances", "losses", "taxable", "unpaid_owed", "unpaid_owed_to_you", "stock_closing", "cost_of_goods_sold"]) {

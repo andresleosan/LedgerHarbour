@@ -4,6 +4,7 @@ import { formatMoney } from "../../../src/ui/format";
 import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { apiCall, NAV_TIMEOUT, seed, type Actor, type Ids } from "../helpers/design-seed";
+import { stepTo } from "../helpers/form-steps";
 import { collectGates, expectToast, runUiGates } from "../helpers/ui-gates";
 import { ceiling, upTo } from "../helpers/ceilings";
 
@@ -113,17 +114,23 @@ for (const width of [390, 1280] as const) {
 
     await page.goto(tabUrl(ids.A, null), { timeout: NAV_TIMEOUT });
     await page.locator("summary", { hasText: "New invoice" }).click({ timeout: 90_000 });
-    await expect(page.getByLabel("Customer name")).toBeVisible();
-    await page.getByRole("button", { name: "Add another line" }).click();
+    await page.getByLabel("Customer name").fill("Acme Bakery Ltd");
+    const invoice = page.locator("#new-invoice");
+    await (await stepTo(invoice, invoice.getByRole("button", { name: "Add another line" }))).click();
     await expect(page.getByText("Line 2", { exact: true })).toBeVisible();
     await gate(page, width);
 
     await page.goto(tabUrl(ids.A, "takings"), { timeout: NAV_TIMEOUT });
     await expect(page.locator("summary", { hasText: "Record takings" })).toBeVisible(firstCompile);
-    await page.getByLabel("Type").first().selectOption("service_charge");
-    await page.getByLabel("Paid by").first().selectOption("cash");
+    const takings = page.locator("details").filter({ has: page.locator("summary", { hasText: "Record takings" }) });
+    await (await stepTo(takings, takings.getByLabel("Paid by").first())).selectOption("cash");
+    await takings.getByLabel("Amount taken, GST included").first().fill("20");
+    await (await stepTo(takings, takings.getByLabel("Type").first())).selectOption("service_charge");
     await expect(page.getByText("Is the service charge compulsory?")).toBeVisible();
-    await expect(page.getByLabel("Cash account")).toBeVisible();
+    await gate(page, width);
+    await takings.getByText("Yes", { exact: true }).click();
+    await takings.getByLabel(/^How /).first().fill("Shared equally");
+    await expect(await stepTo(takings, takings.getByLabel("Cash account"))).toBeVisible();
     await gate(page, width);
 
     await page.goto(tabUrl(ids.A, "payouts"), { timeout: NAV_TIMEOUT });

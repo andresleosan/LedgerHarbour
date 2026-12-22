@@ -1,0 +1,38 @@
+{
+  "id": "LH-096",
+  "titulo": "Los formularios largos, paso a paso en el móvil",
+  "estado": "hecho",
+  "responsable": "desarrollo",
+  "criterio": [
+    "En el móvil, añadir un empleado, crear una factura de venta, anotar los ingresos de un día o una liquidación de tarjeta, repartir un pago de préstamo y añadir un bien o los saldos de partida del cierre van de uno en uno: un paso por pantalla, dos datos si son pequeños (en los ingresos y las líneas de una factura, dos por fila).",
+    "Los formularios cortos (añadir un préstamo, cuentas, stock, venta de un bien, registrar lo presentado) siguen en una sola pantalla. Corregir un empleado, que ya está relleno, también.",
+    "Desde 640 px los campos siguen donde estaban.",
+    "El «Atrás» del teléfono vuelve al paso anterior sin perder lo escrito, y un error enseña el paso donde está.",
+    "Una prueba de navegador a 390 px recorre cada uno hasta guardarlo."
+  ],
+  "depende": [
+    "LH-094"
+  ],
+  "comprueba": [],
+  "recursos": [
+    "src/ui/primitives/FormSteps.tsx",
+    "src/app/(app)/business/[businessId]/payroll/",
+    "src/app/(app)/business/[businessId]/sales/",
+    "src/app/(app)/business/[businessId]/bank/LoansSection.tsx",
+    "src/app/(app)/business/[businessId]/year-end/page.tsx",
+    "tests/e2e/setup/form-steps.spec.ts"
+  ],
+  "hecho": "Siete formularios largos van paso a paso en el móvil, cada uno con su pregunta, su ayuda y su barra de avance. La factura de venta se revisa antes de crearla, y lo que se guarda no ha cambiado. En el ordenador siguen enteros.",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "Fase 3, en LH-097: repaso móvil del resto de pantallas.",
+  "evidencia": [
+    "2026-12-22 · Fase 2 del diseño aprobado en docs/roadmap/work/LH-094/diseno.md, con la regla de formularios del operador.",
+    "2026-12-22 · Una sola pieza, src/ui/primitives/FormSteps.tsx: cada formulario conserva sus campos, su validación y su envío; la pieza solo decide qué se ve por debajo de 640 px.",
+    "2026-12-22 · tests/e2e/setup/form-steps.spec.ts recorre a 390 px empleado, factura, ingresos, liquidación, bien y saldos de partida hasta guardarlos; el pago de préstamo, en tests/e2e/money-in-out/functions-bank.spec.ts a 390 y 1280.",
+    "2026-12-22 · Los recorridos encontraron un fallo antes de publicar: al guardar ingresos en efectivo el formulario perdía su último paso y la pantalla se rompía. Corregido.",
+    "2026-12-22 · Pantallas tocadas: ventas, nóminas, cierre del año y banco, con sus pruebas de navegador pasadas a 390 y 1280 px (esperas ampliadas: el contenedor tiene 2 CPU).",
+    "2026-12-22 · Verificación de lote: lint y tipos sin errores, 3.030 pruebas pasadas y 8 omitidas, y build de producción correcto."
+  ],
+  "actualizado": "2026-12-22"
+}

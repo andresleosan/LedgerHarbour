@@ -147,7 +147,21 @@
     "noPaymentsAction": "Importar un extracto bancario",
     "confirmTitle": "¿Registrar este pago como pago de préstamo?",
     "confirmBody": "Ahora tiene una categoría. Se quitará y el pago contará como devolución a {lender}.",
-    "confirmAction": "Registrar pago"
+    "confirmAction": "Registrar pago",
+    "steps": [
+      {
+        "title": "¿Qué préstamo pagaste?",
+        "hint": ""
+      },
+      {
+        "title": "¿Qué pago fue?",
+        "hint": ""
+      },
+      {
+        "title": "¿Cómo se reparte el pago?",
+        "hint": "El extracto del prestamista dice cuánto son intereses. Si todo devuelve el préstamo, deja los intereses en 0."
+      }
+    ]
   },
   "rules": {
     "title": "Reglas para las líneas del banco",

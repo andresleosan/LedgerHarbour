@@ -147,7 +147,21 @@
     "noPaymentsAction": "Import a bank statement",
     "confirmTitle": "Record this payment as a loan repayment?",
     "confirmBody": "It has a category now. The category is removed and the payment counts as a repayment of {lender}.",
-    "confirmAction": "Record repayment"
+    "confirmAction": "Record repayment",
+    "steps": [
+      {
+        "title": "Which loan did you pay?",
+        "hint": ""
+      },
+      {
+        "title": "Which payment was it?",
+        "hint": ""
+      },
+      {
+        "title": "How is the payment split?",
+        "hint": "The lender's statement shows how much was interest. If it is all repayment, leave the interest at 0."
+      }
+    ]
   },
   "rules": {
     "title": "Rules for bank lines",

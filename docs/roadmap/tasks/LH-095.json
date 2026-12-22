@@ -21,7 +21,8 @@
     "2026-12-22 · Fuente oficial: gov.je, «your contributions for July must be paid by 15 August». La app decía 15 de julio.",
     "2026-12-22 · tests/unit/profile/obligations.test.ts falló antes del cambio (2026-07-15 en vez de 2026-08-15) y pasa después; cubre también diciembre, que vence el 15 de enero.",
     "2026-12-22 · syncPeriods actualiza la fecha de los periodos en «not_started»; los que ya se empezaron, presentaron o pagaron no cambian.",
-    "2026-12-22 · Verificación de lote con el cambio completo: lint y tipos sin errores, 3.027 pruebas pasadas y 8 omitidas en 305 archivos, y build de producción correcto."
+    "2026-12-22 · Verificación de lote con el cambio completo: lint y tipos sin errores, 3.027 pruebas pasadas y 8 omitidas en 305 archivos, y build de producción correcto.",
+    "2026-12-22 · En producción desde las 01:10 UTC (commit e8e0a6b, CI en verde, «publicado y verificado»). Sin migraciones."
   ],
   "actualizado": "2026-12-22"
 }
