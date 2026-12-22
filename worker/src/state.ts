@@ -53,6 +53,13 @@ export const readerStatusSchema = z.strictObject({
     awaitingApproval: z.int().nonnegative(),
     sent: z.int().nonnegative(),
   }),
+  /** Quién contesta las consultas y, si falló la última vez, por qué (un código, nunca contenido). */
+  responder: z
+    .strictObject({
+      kind: z.enum(["none", "codex"]),
+      problem: z.string().max(40).nullable(),
+    })
+    .optional(),
 });
 export type ReaderStatus = z.infer<typeof readerStatusSchema>;
 

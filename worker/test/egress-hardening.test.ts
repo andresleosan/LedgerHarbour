@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import { parseEgressConfig, type EgressConfig } from "../src/egress/config.ts";
 import { respondOnce } from "../src/egress/simulated-responder.ts";
 import { createProposalPipeline } from "../src/pipelines/proposal.ts";
 import type { LlmClient, PipelineDeps } from "../src/types.ts";
+import { filesIn } from "./support/files.ts";
 
 // Hallazgos M1, M2, B1, B3 y A1(8, 9) de la revisión de seguridad. Solo datos inventados.
 
@@ -56,7 +57,7 @@ function model(optionId = "c-other") {
   };
   return { deps, completeJson };
 }
-const files = async (dir: string) => readdir(dir).catch(() => [] as string[]);
+const files = filesIn;
 const UUID = "0f0f0f0f-0f0f-4f0f-8f0f-0f0f0f0f0f0f";
 
 // ------------------------------------------------------------------ M1

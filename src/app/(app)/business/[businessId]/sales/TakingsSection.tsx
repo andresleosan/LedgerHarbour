@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { withLocale } from "@/i18n/locale";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
-import { AmountInput, Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, SegmentedChoice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, SegmentedChoice, Select, TextInput, useConfirm, useFormSteps, useToast, withFields } from "@/ui/primitives";
 
 import { dateText, fill, poundsText, todayIso, typedPence } from "./money-format";
 import { callApi, errorText, focusInvalidSoon, useMounted, writer, type SectionProps, type Taking } from "./sales-api";
@@ -135,6 +135,11 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
     setBusy(null);
   };
 
+  const flow = useFormSteps({
+    steps: withFields(text.steps, ["date"], ["amount-"], ["compulsory-", "passed-"], ...(hasCash ? [["cashAccountId", "headingId"]] : [])),
+    formRef, errors, validate, onErrors: setErrors, resetKey: clientKey,
+  });
+
   const sorted = [...takings].sort((a, b) => b.takingDate.localeCompare(a.takingDate) || b.createdAt.localeCompare(a.createdAt));
   const fieldError = (name: string) => ({ error: errors[name] ?? null });
 
@@ -195,34 +200,52 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
       {canEdit && mounted && (
         <details className="lh-disclosure" open>
           <summary>{text.formTitle}</summary>
-          <form className={styles.form} ref={formRef} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+          <form className={styles.form} ref={formRef} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
+            <FormSteps
+              flow={flow}
+              end={(
+                <>
+                  {errors.form && <Notice tone="error">{errors.form}</Notice>}
+                  <div className="lh-actions">
+                    <Button variant="primary" type="submit" busy={busy === "save"} busyLabel={copy.common.working} disabled={busy !== null}>{text.save}</Button>
+                  </div>
+                </>
+              )}
+            >
+            <FormStep n={0}>
             <Field label={text.date} {...fieldError("date")}>
               {(control) => <TextInput {...control} type="date" value={date} disabled={busy !== null} onChange={(event) => setDate(event.target.value)} />}
             </Field>
+            </FormStep>
+            <FormStep n={[1, 2]}>
             <fieldset className={styles.fieldset}>
               <legend>{text.rowsLegend}</legend>
               {rows.map((row, index) => (
                 <div className="lh-inset" key={row.key}>
                   <p className={styles.rowTitle}>{fill(text.rowLabel, { n: index + 1 })}</p>
                   <div className={styles.lineGridTakings}>
-                    <Field label={text.method}>
+                    <FormStep n={1}><Field label={text.method}>
                       {(control) => (
                         <Select {...control} value={row.method} disabled={busy !== null} onChange={(event) => patchRow(row.key, { method: event.target.value as Row["method"] })}>
                           {METHODS.map((method) => <option key={method} value={method}>{text.methods[method]}</option>)}
                         </Select>
                       )}
                     </Field>
-                    <Field label={text.kind}>
+                    </FormStep>
+                    <FormStep n={2}><Field label={text.kind}>
                       {(control) => (
                         <Select {...control} value={row.kind} disabled={busy !== null} onChange={(event) => patchRow(row.key, { kind: event.target.value as Row["kind"] })}>
                           {KINDS.map((kind) => <option key={kind} value={kind}>{text.kinds[kind]}</option>)}
                         </Select>
                       )}
                     </Field>
-                    <Field label={text.amount} {...fieldError(`amount-${row.key}`)}>
+                    </FormStep>
+                    <FormStep n={1}><Field label={text.amount} {...fieldError(`amount-${row.key}`)}>
                       {(control) => <AmountInput {...control} value={row.amount} disabled={busy !== null} onValueChange={(value) => patchRow(row.key, { amount: value })} />}
                     </Field>
+                    </FormStep>
                   </div>
+                  <FormStep n={2}>
                   {row.kind === "tip" && <p className="lh-field-hint">{text.tipHint}</p>}
                   {row.kind === "service_charge" && (
                     <>
@@ -245,18 +268,25 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
                   <Field label={text.note}>
                     {(control) => <TextInput {...control} value={row.note} maxLength={500} autoComplete="off" disabled={busy !== null} onChange={(event) => patchRow(row.key, { note: event.target.value })} />}
                   </Field>
+                  </FormStep>
                   {rows.length > 1 && (
+                    <FormStep n={1}>
                     <div className="lh-actions">
                       <Button variant="quiet" disabled={busy !== null} onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))}>{fill(text.removeRow, { n: index + 1 })}</Button>
                     </div>
+                    </FormStep>
                   )}
                 </div>
               ))}
+              <FormStep n={1}>
               <div className="lh-actions">
                 <Button variant="secondary" disabled={busy !== null} onClick={() => setRows((current) => [...current, newRow()])}>{text.addRow}</Button>
               </div>
+              </FormStep>
             </fieldset>
+            </FormStep>
             {hasCash && (
+              <FormStep n={3}>
               <div className={styles.lineGridTakings}>
                 {cashAccounts.length === 0 ? (
                   <div className={styles.stack}>
@@ -289,11 +319,9 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
                   </Field>
                 )}
               </div>
+              </FormStep>
             )}
-            {errors.form && <Notice tone="error">{errors.form}</Notice>}
-            <div className="lh-actions">
-              <Button variant="primary" type="submit" busy={busy === "save"} busyLabel={copy.common.working} disabled={busy !== null}>{text.save}</Button>
-            </div>
+            </FormSteps>
           </form>
         </details>
       )}

@@ -63,7 +63,7 @@ const llamaServer = z.strictObject({
   libraryDirs: z.array(name).default([]),
   model: name,
   mmproj: name.optional(),
-  contextLength: z.int().min(2048).default(16384),
+  contextLength: z.int().min(2048).default(32768),
   expertLayers: z.int().positive(),
   vramBaseMb: z.int().positive(),
   vramPerLayerMb: z.int().positive(),
@@ -109,6 +109,17 @@ const runtime = z
     (r) => r.engine !== "llama-server" || allowedServerArgs(r.args),
     "llama-server args may only be speed settings (threads, batch, flash-attn, cache types, mlock/mmap): never where it listens, what it exposes or writes, or the model and memory it uses",
   );
+/** Files of the OCR model: it copies text and cannot answer as the reader does. */
+const OCR_MODEL = /paddle-?ocr/i;
+const independentReader = z.strictObject({
+  model: name,
+  mmproj: name,
+  executable: name.optional(),
+  libraryDirs: z.array(name).optional(),
+  contextLength: z.int().min(4096).default(8192),
+  vramMb: z.int().positive().default(2400),
+  vramMarginMb: z.int().nonnegative().default(400),
+});
 const schema = z.strictObject({
   serverUrl: z.string().refine(isAllowedServerUrl),
   workerId: claimRequestSchema.shape.workerId,
@@ -127,9 +138,23 @@ const schema = z.strictObject({
     }),
   }),
   runtime,
+  /** Off unless its files are given (see README). */
+  independentReader: independentReader.optional(),
   /** What may leave this PC. Absent means local only. */
   egress: egressConfigSchema.optional(),
-});
+})
+  .refine(
+    (c) => !OCR_MODEL.test([c.runtime.llamaServer?.model, c.runtime.lmstudio?.modelKey, c.roles.reader.model].join(" ")),
+    "the OCR model cannot be the main reader: it only copies text",
+  )
+  .refine(
+    (c) => !c.independentReader || (c.runtime.manage && c.runtime.engine === "llama-server"),
+    "independentReader needs runtime.engine llama-server, managed",
+  )
+  .refine(
+    (c) => !c.independentReader || c.independentReader.model !== c.runtime.llamaServer?.model,
+    "independentReader must be another model, not the main one",
+  );
 /**
  * Reads and checks the reader's single configuration file. Relative paths
  * (token, data, exchange and state folders) start at the file's folder.

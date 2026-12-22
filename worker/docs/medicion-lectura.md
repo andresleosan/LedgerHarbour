@@ -439,3 +439,84 @@ llamada (cabecera), filas iguales a la verdad, 0 avisos, periodo
   el logotipo (imagen), queda vacío.
 - No hay garantía con documentos reales: E imita la forma descrita, no un
   documento concreto. La prueba con el extracto real queda para el operador.
+
+# Lectura independiente con PaddleOCR-VL 1.8 (22-12-2026)
+
+Documentos inventados con semillas nuevas (7101–7606), código final, una sola
+pasada; cada papel se leyó una vez y las mismas respuestas de Qwen se
+puntuaron con y sin el lector independiente. «Aceptado» = sin avisos, sumas o
+saldos que cuadran, factura sin pagar (en facturas) y valores probados. «Mal
+leído» cuenta cualquier campo, también descripciones.
+
+| Papel | Regla | Papeles | Aceptados | Esperan | Mal leídos entre los aceptados | Tope 95 % |
+|---|---|---|---|---|---|---|
+| Factura PDF | texto del PDF | 36 | 20 | 16 | 0 | 13,9 % |
+| Extracto PDF | texto del PDF | 20 | 16 | 4 | 0 | 17,1 % |
+| Factura en foto | solo Qwen, dos lecturas | 69 | 38 | 31 | 0 | 7,6 % |
+| Factura en foto | + Paddle | 69 | 35 | 34 | 0 | 8,2 % |
+| Extracto en foto | solo Qwen, dos lecturas | 32 | 29 | 3 | **7** | 40,6 % |
+| Extracto en foto | + Paddle | 32 | 13 | 19 | **0** | 20,6 % |
+
+- **Extractos: es imprescindible.** 7 de 29 fotos que cuadraban al penique tenían
+  una fecha, un número de cuenta, el nombre del banco o una descripción mal
+  leídos; Paddle señaló las 7. A cambio hizo esperar 9 de 22 buenas, casi todas
+  con reflejo o inclinadas, donde separa las columnas.
+- **Facturas:** en estas semillas no había errores que cazar y costó 3 de 38
+  buenas. En las semillas de ajuste cazó el único caso (fecha y número de GST,
+  iguales en las dos lecturas de Qwen).
+- **Errores fabricados** (un dígito cambiado en lecturas buenas, semillas de
+  ajuste): cazados todos, 126 en facturas y 54 en extractos.
+- **Coste:** 1,2 s por factura y 1,8 s por página de extracto (mediana); 2,3 GB de
+  tarjeta; carga de 2 a 7 s con la primera foto. Convive con Qwen, que pasa de 35 a
+  28 capas de expertos: de 9 a 12 s por foto (+34 %), equipo tranquilo.
+- **CPU (descartada):** 15–44 s por página. **Cambiar uno por otro (descartado por
+  cálculo, no medido):** recargar Qwen cuesta unos 10 s o más por foto.
+- **Sin comprobar:** fotos reales de papel arrugado, térmico o a mano, y documentos
+  reales. Todo es texto impreso dibujado con pocas plantillas.
+
+# Papeles pagados que pasaban por «sin pagar» (22-12-2026)
+
+Con dos lecturas de acuerdo, una foto con un pie pequeño «Received with thanks»
+salía `unpaid`, aunque Paddle había copiado esas palabras. Causa: el texto de
+Paddle solo podía contradecir a las lecturas cuando sus etiquetas daban un
+veredicto claro; con una simple huella de pago daba `unsure`, y eso contaba como
+«no opina». Ahora:
+
+- **Veto por palabras** (`paperVeto`, `src/pipelines/paper.ts`), sobre todo el
+  texto impreso (capa de texto y Paddle, tablas HTML incluidas): si dice que se
+  pagó, se cobrará solo, no queda nada por pagar o es un abono o devolución,
+  `payment` no puede quedar en `unpaid` y un abono no puede quedar como `invoice`;
+  pasan a `unsure`. Solo quita, nunca afirma. No cuentan las frases corrientes:
+  «payment terms», «to be paid by», «unpaid», «until paid in full», «carriage
+  paid», «no refunds after 14 days», «amount paid 0.00»…
+- **El pie se lee aparte.** Con mucho blanco en medio, Paddle deja de copiar y se
+  salta el pie (medido: 1 de 30). Antes de dejar `unpaid` en una foto, lee la mitad
+  de abajo; si esa lectura falla, `unsure`.
+
+Medido con modelos reales y semillas nuevas (fotos; «salen `unpaid`» es lo que la
+app dejaría entrar si todo lo demás pasa):
+
+| Fotos | Papeles | Salían `unpaid` | Salen ahora |
+|---|---|---|---|
+| Pagadas, 9101–9303, solo el veto | 30 | 4 | 1 (la del pie no copiado) |
+| Pagadas, 9404–9505, veto y pie | 20 | 3 | **0** |
+| Sin pagar, con frases corrientes, las dos tandas | 50 | 48 | **48** (ninguna buena de más esperando) |
+
+Los 18 PDF pagados y los 8 abonos ya esperaban. Sobre los textos de Paddle guardados de
+corpus anteriores, el veto no toca ninguna de 54 facturas buenas.
+
+# Otros arreglos al probarlo con la app real (22-12-2026)
+
+- **Moneda.** Ninguna de las dos pruebas dice nada de la moneda. Si el papel se leyó
+  como libras y su texto (capa o Paddle) muestra otra (`$`, `€`, USD, EUR, «S77.00»…),
+  la factura no cuenta como probada (`evidence` e `independentReading` en falso) y
+  lleva aviso en `currencyReference`. En 545 textos de papeles en libras no saltó nunca. Qwen no
+  confundió la moneda en ninguna foto de la prueba: el caso está cubierto solo con pruebas.
+- **Mitad derecha casi en blanco.** En una factura corta, Paddle se repetía hasta el
+  límite y no confirmaba número ni fechas (3 de 3 fotos limpias). Ahora vuelve a leer la
+  parte de arriba de esa mitad: 3 de 3 confirmadas.
+- **Filas de saldo.** Qwen copiaba de una foto «Opening balance» y «Closing balance»
+  con fecha como si fueran movimientos sin importe, y el extracto no cuadraba nunca (2 de 2).
+  Se quitan solo si no tienen importe y su saldo es el de apertura o cierre de la página.
+- **Un movimiento sin importe** podía tumbar la lectura entera con un error interno;
+  ahora queda como descuadre para el dueño.

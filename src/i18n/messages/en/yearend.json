@@ -117,7 +117,21 @@
     "soldDate": "Sold on",
     "soldFor": "Sold for (GBP)",
     "sold": "Record the sale",
-    "choose": "Choose an asset"
+    "choose": "Choose an asset",
+    "steps": [
+      {
+        "title": "What did you buy?",
+        "hint": "Something that lasts years: a van, a computer, an oven."
+      },
+      {
+        "title": "When, and how much did it cost?",
+        "hint": "Both are on the invoice."
+      },
+      {
+        "title": "How do you use it?",
+        "hint": "If you are not sure, leave both empty: your accountant can tell you."
+      }
+    ]
   },
   "bridge": {
     "title": "From your profit to your taxable profit",
@@ -161,7 +175,25 @@
     "save": "Save the opening position",
     "saved": "Saved. Your capital is {amount}.",
     "inCredit": "In credit",
-    "overdrawn": "Overdrawn"
+    "overdrawn": "Overdrawn",
+    "steps": [
+      {
+        "title": "How much was in each account?",
+        "hint": "The balance the day before this year began. It is on your bank statement."
+      },
+      {
+        "title": "How much stock did you have?",
+        "hint": "What it cost you, not what you sell it for. Leave it empty if you had none."
+      },
+      {
+        "title": "Did you owe a supplier?",
+        "hint": "The reference and the date are on their invoice. Leave both empty if you owed nothing."
+      },
+      {
+        "title": "How much did you owe them?",
+        "hint": "Leave it empty if you owed nothing."
+      }
+    ]
   },
   "approve": {
     "title": "Approve the year",
@@ -195,7 +227,8 @@
     "prepayments": "Paid in advance",
     "bridge": "Tax",
     "opening": "Opening position",
-    "approve": "Approve"
+    "approve": "Approve",
+    "next": "Next: {name}"
   },
   "fields": {
     "amountRequired": "Enter an amount, for example 1250.50.",

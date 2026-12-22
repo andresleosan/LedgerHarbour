@@ -1,0 +1,324 @@
+import { randomUUID } from "node:crypto";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import { settleInvoiceReading, type InvoiceSettleDependencies } from "../../../src/modules/invoices/invoice-reading";
+import { getInvoiceReview, updateInvoiceDraft } from "../../../src/modules/invoices/invoice-review-service";
+import { approveInvoice, type Invoice } from "../../../src/modules/invoices/invoice-service";
+import type { DocumentId } from "../../../src/modules/invoices/ocr-provider";
+import type { StoredFact } from "../../../src/modules/profile/repository";
+import { normalizeContactName } from "../../../src/modules/purchases/repository";
+import { READER_AUTO_ACCEPT_KEY } from "../../../src/modules/worker/auto-accept";
+import type { InvoiceReading } from "../../../src/modules/worker/contract";
+import type { WorkerJob } from "../../../src/modules/worker/queue";
+import { purchasesFixture, type PurchasesFixture } from "../../helpers/synthetic/purchases";
+
+// LH-082 (AUT-4): an invoice read by the local reader is entered by itself only when the business turned auto-accept on
+// and the reading leaves no doubt. Invented suppliers, numbers and amounts only.
+const SUPPLIER = "Invented Harbour Supplies";
+// A text PDF: checked against its text layer. A photo: read twice.
+const verified = { evidence: true, secondReader: false, sums: true };
+const photoVerified = { evidence: false, secondReader: true, sums: true };
+
+const reading = (changes: Partial<InvoiceReading["fields"]> = {}, extra: Partial<InvoiceReading> = {}): InvoiceReading => ({
+  fields: { supplier: SUPPLIER, invoiceNumber: "INV-1001", invoiceDate: "2026-11-04", dueDate: "2026-12-04", subtotal: "100.00", taxAmount: "0.00", total: "100.00", currencyReference: "GBP", ...changes },
+  supplierGstNumber: null,
+  lines: [],
+  textLayer: true,
+  warnings: [],
+  checks: verified,
+  paper: { kind: "invoice", payment: "unpaid" },
+  ...extra,
+});
+
+const fact = (value: string) => ({ id: "fact-1", businessId: "unused", key: READER_AUTO_ACCEPT_KEY, value, effectiveFrom: "2026-01-01", answeredBy: null, createdAt: "2026-01-01T00:00:00.000Z" } as unknown as StoredFact);
+
+describe("an invoice read by the local reader, with the business's auto-accept", () => {
+  const opened: PurchasesFixture[] = [];
+  afterEach(async () => {
+    while (opened.length) await opened.pop()!.close();
+  });
+
+  async function world(options: { autoAccept?: "on" | "off" | null; knownSupplier?: boolean } = {}) {
+    const f = await purchasesFixture("memory");
+    opened.push(f);
+    // The memory stores outlive one test: each world has its own supplier.
+    const supplier = `${SUPPLIER} ${randomUUID().slice(0, 8)}`;
+    const contactId = `contact-${randomUUID()}`;
+    if (options.knownSupplier !== false) {
+      const now = new Date().toISOString();
+      await f.context.purchasesRepository.createContact({
+        id: contactId, businessId: f.businessId, name: supplier, normalizedName: normalizeContactName(supplier), kind: "supplier", email: null, gstNumber: null,
+        defaultHeadingId: f.headings.fuel, defaultGstTreatment: "standard", defaultMoneyAccountId: null, mergedIntoId: null, isActive: true, createdAt: now, updatedAt: now,
+      });
+    }
+    const mode = options.autoAccept === undefined ? "on" : options.autoAccept;
+    const deps: InvoiceSettleDependencies = {
+      tenancyRepository: f.deps.tenancyRepository!, documentRepository: f.deps.documentRepository!, invoices: f.deps.invoices!, jobs: f.context.jobRepository,
+      transaction: f.deps.transaction, codings: f.deps.codings, headings: f.deps.headings, money: f.deps.money, ledger: f.deps.ledger, purchases: f.deps.purchases, profileReader: f.deps.profileReader,
+      readerSettings: { listFacts: async () => (mode === null ? [] : [fact(mode)]) },
+    };
+    /** A paper being read, uploaded by the owner, and the reader's answer for it settled. Settling never throws. */
+    const settle = async (given: InvoiceReading): Promise<Invoice> => {
+      const delivered = given.fields.supplier === SUPPLIER ? { ...given, fields: { ...given.fields, supplier } } : given;
+      const id = randomUUID();
+      await f.context.documentRepository.create({
+        id, businessId: f.businessId, uploaderId: f.ownerId, privateObjectKey: `private/${id}`, originalFileName: "invented.pdf",
+        originalMimeType: "application/pdf", originalSizeBytes: 4, checksum: `checksum-${id}`, status: "processing", createdAt: "2026-11-05T00:00:00.000Z",
+      });
+      const job: WorkerJob = {
+        id: randomUUID(), businessId: f.businessId, kind: "invoice_read", subjectId: id, status: "claimed", attempts: 1, payload: null, failure: null, workerId: "pc-1",
+        leaseUntil: null, progressPage: null, progressPages: null, createdAt: "2026-11-05T00:00:00.000Z", updatedAt: "2026-11-05T00:00:00.000Z", expiresAt: "2026-11-06T00:00:00.000Z",
+      };
+      await expect(settleInvoiceReading(job, { ok: true, output: delivered }, deps)).resolves.toBeUndefined();
+      return (await f.context.invoiceRepository.findByDocumentId(id as DocumentId))!;
+    };
+    const approvals = async () => (await f.context.tenancyRepository.listAuditEvents(f.businessId)).filter((event) => event.type === "invoice_approved");
+    const documentStatus = (invoice: Invoice) => f.context.documentRepository.getStatus(invoice.documentId);
+    return { f, deps, settle, approvals, documentStatus, supplier, contactId };
+  }
+
+  it("enters a verified reading from a known supplier as not paid yet, in the uploader's name and marked as the reader's", async () => {
+    const { f, settle, approvals, documentStatus, contactId } = await world();
+    const invoice = await settle(reading());
+    expect(invoice).toMatchObject({ reviewState: "approved", paymentStatus: "unpaid", kind: "invoice", contactId, approvedBy: "reader" });
+    expect(await documentStatus(invoice)).toBe("approved");
+    expect(await f.context.invoiceCodingRepository.list(f.businessId, invoice.id)).toEqual([expect.objectContaining({ headingId: f.headings.fuel, amount: "100.00" })]);
+    expect((await approvals()).map((event) => [event.entityId, event.actorId, event.metadata])).toEqual([[invoice.id, f.ownerId, { paymentStatus: "unpaid", by: "reader" }]]);
+    // Not paid yet: no money moved; it is a payable, offered against the bank lines later.
+    expect(await f.context.moneyRepository.listInvoiceMovements(f.businessId, invoice.id)).toEqual([]);
+  });
+
+  it("enters a photo whose every value a second, different model found, and says nothing of it", async () => {
+    const { f, settle, approvals } = await world();
+    const invoice = await settle(reading({}, { checks: photoVerified, textLayer: false, independentReading: true }));
+    expect(invoice).toMatchObject({ reviewState: "approved", paymentStatus: "unpaid", approvedBy: "reader" });
+    expect(await approvals()).toHaveLength(1);
+    expect((await getInvoiceReview(invoice.id, f.ownerId, f.deps)).warnings).toEqual([]);
+  });
+
+  it("enters a PDF with text whether or not the reader says anything of a second model", async () => {
+    for (const independentReading of [undefined, true, false]) {
+      const { settle } = await world();
+      expect((await settle(reading({}, independentReading === undefined ? {} : { independentReading }))).reviewState).toBe("approved");
+    }
+  });
+
+  it.each<[string, Partial<InvoiceReading["fields"]>, Partial<InvoiceReading>, string | null]>([
+    ["a credit note", {}, { paper: { kind: "credit_note", payment: "unpaid" } }, "paper_credit_note"],
+    ["in dollars", { currencyReference: "USD" }, {}, "paper_not_pounds"],
+    ["already paid", {}, { paper: { kind: "invoice", payment: "paid" } }, "paper_paid"],
+    ["one whose sums were not checked", {}, { checks: { ...photoVerified, sums: false } }, null],
+    ["one with a warning", {}, { warnings: [{ field: "dueDate", code: "readers_disagree" }] }, "readers_disagree"],
+    ["from a reader that does not say which checks it ran", {}, { checks: undefined }, null],
+  ])("waits for the person with a photo a second model confirmed when it is %s", async (_name, fields, extra, note) => {
+    const { f, settle, approvals } = await world();
+    const given = reading(fields, { checks: photoVerified, textLayer: false, independentReading: true, ...extra });
+    if (given.checks === undefined) delete given.checks;
+    const invoice = await settle(given);
+    expect(invoice.reviewState).not.toBe("approved");
+    expect(await approvals()).toEqual([]);
+    expect((await getInvoiceReview(invoice.id, f.ownerId, f.deps)).warnings.map((warning) => warning.code)).toEqual(note ? [note] : []);
+  });
+
+  it.each([undefined, false])("waits for the person with a photo when the second model's answer is %s, even when the same model agreed with itself, and says why only with the setting on", async (independentReading) => {
+    for (const autoAccept of ["on", "off"] as const) {
+      const { f, settle, approvals } = await world({ autoAccept });
+      const invoice = await settle(reading({}, { checks: photoVerified, textLayer: false, ...(independentReading === undefined ? {} : { independentReading }) }));
+      expect(invoice.reviewState).not.toBe("approved");
+      expect(await approvals()).toEqual([]);
+      expect((await getInvoiceReview(invoice.id, f.ownerId, f.deps)).warnings).toEqual(autoAccept === "on" ? [{ field: "document", code: "paper_not_proven" }] : []);
+    }
+  });
+
+  const noCurrency = { field: "currencyReference", code: "paper_no_currency" };
+  const notPounds = { field: "document", code: "paper_not_pounds" };
+  it.each<[string | null, object]>([["USD", notPounds], ["EUR", notPounds], ["€", notPounds], ["CHF", notPounds], [null, noCurrency], ["pounds?", noCurrency]])("waits for the person when the currency is %s, not pounds, and says why", async (currencyReference, note) => {
+    const { f, settle, approvals } = await world();
+    const invoice = await settle(reading({ currencyReference }));
+    expect(invoice.reviewState).not.toBe("approved");
+    expect(await approvals()).toEqual([]);
+    expect((await getInvoiceReview(invoice.id, f.ownerId, f.deps)).warnings).toEqual([note]);
+  });
+
+  it("waits for the person when the business has not turned it on, or turned it off", async () => {
+    for (const autoAccept of [null, "off"] as const) {
+      const { settle, approvals, documentStatus } = await world({ autoAccept });
+      const invoice = await settle(reading());
+      expect(invoice.reviewState).not.toBe("approved");
+      expect(await documentStatus(invoice)).toBe("needs_review");
+      expect(await approvals()).toEqual([]);
+    }
+  });
+
+  it("waits for the person when the reader flagged a field", async () => {
+    const { settle, approvals } = await world();
+    expect((await settle(reading({}, { warnings: [{ field: "dueDate", code: "not_in_document" }] }))).reviewState).not.toBe("approved");
+    expect(await approvals()).toEqual([]);
+  });
+
+  it("waits for the person when the reader does not say its checks ran, or one of them did not", async () => {
+    const { settle, approvals } = await world();
+    const unchecked = reading();
+    delete (unchecked as { checks?: unknown }).checks;
+    expect((await settle(unchecked)).reviewState).not.toBe("approved");
+    // A mixed paper (neither every block with text nor every block an image), sums not checked, or nothing checked.
+    for (const failed of [{ evidence: false, secondReader: false, sums: true }, { ...verified, sums: false }, { ...photoVerified, sums: false }, { evidence: false, secondReader: false, sums: false }]) {
+      expect((await settle(reading({ invoiceNumber: `INV-${randomUUID().slice(0, 6)}` }, { checks: failed }))).reviewState).not.toBe("approved");
+    }
+    expect(await approvals()).toEqual([]);
+  });
+
+  it.each<[string, InvoiceReading["paper"], string[]]>([
+    ["a credit note", { kind: "credit_note", payment: "unpaid" }, ["paper_credit_note"]],
+    ["an invoice that shows it was paid", { kind: "invoice", payment: "paid" }, ["paper_paid"]],
+    ["a paid receipt", { kind: "receipt", payment: "paid" }, ["paper_paid"]],
+    ["a receipt that does not show a payment", { kind: "receipt", payment: "unpaid" }, ["paper_receipt"]],
+    ["a receipt whose payment is not clear", { kind: "receipt", payment: "unsure" }, ["paper_receipt", "paper_payment_unsure"]],
+    ["a delivery note, a quote or a statement of account", { kind: "other", payment: "unpaid" }, ["paper_other"]],
+    ["a paper it is not sure about", { kind: "unsure", payment: "unpaid" }, ["paper_kind_unsure"]],
+    ["an invoice whose payment is not clear", { kind: "invoice", payment: "unsure" }, ["paper_payment_unsure"]],
+    ["one it cannot tell anything about", { kind: "unsure", payment: "unsure" }, ["paper_kind_unsure", "paper_payment_unsure"]],
+    ["a paper an older reader says nothing about", undefined, []],
+  ])("waits for the person when the paper is %s, and says so when the reader saw it", async (_name, paper, notes) => {
+    const { f, settle, approvals, documentStatus } = await world();
+    const given = reading({}, { paper });
+    if (!paper) delete given.paper;
+    const invoice = await settle(given);
+    expect(invoice.reviewState).not.toBe("approved");
+    expect(invoice.approvedBy).toBeUndefined();
+    expect(await documentStatus(invoice)).toBe("needs_review");
+    expect(await approvals()).toEqual([]);
+    expect((await getInvoiceReview(invoice.id, f.ownerId, f.deps)).warnings).toEqual(notes.map((code) => ({ field: "document", code })));
+    // With the setting off the paper says the same: approving it as not paid yet would be as wrong.
+    const off = await world({ autoAccept: "off" });
+    const byHand = await off.settle(given);
+    expect((await getInvoiceReview(byHand.id, off.f.ownerId, off.f.deps)).warnings).toEqual(notes.map((code) => ({ field: "document", code })));
+  });
+
+  it("waits for the person when a required field is missing", async () => {
+    const { settle, approvals } = await world();
+    expect((await settle(reading({ invoiceNumber: null }))).reviewState).not.toBe("approved");
+    expect(await approvals()).toEqual([]);
+  });
+
+  it("waits for the person when the supplier is new, or known without a category and GST treatment", async () => {
+    const newSupplier = [{ field: "document", code: "paper_new_supplier" }];
+    const fresh = await world({ knownSupplier: false });
+    const unknown = await fresh.settle(reading());
+    expect(unknown.reviewState).not.toBe("approved");
+    expect((await getInvoiceReview(unknown.id, fresh.f.ownerId, fresh.deps)).warnings).toEqual(newSupplier);
+    expect(await fresh.approvals()).toEqual([]);
+
+    const half = await world();
+    const contact = (await half.f.context.purchasesRepository.findContactByName(half.f.businessId, half.supplier))!;
+    await half.f.context.purchasesRepository.updateContact({ ...contact, defaultGstTreatment: null });
+    const halfKnown = await half.settle(reading());
+    expect(halfKnown.reviewState).not.toBe("approved");
+    expect(await half.approvals()).toEqual([]);
+    expect((await getInvoiceReview(halfKnown.id, half.f.ownerId, half.deps)).warnings).toEqual(newSupplier);
+
+    // With the setting off every reading waits, so a new supplier explains nothing.
+    const off = await world({ autoAccept: "off", knownSupplier: false });
+    expect((await getInvoiceReview((await off.settle(reading())).id, off.f.ownerId, off.deps)).warnings).toEqual([]);
+  });
+
+  it("waits for the person when the coding cannot cover the total", async () => {
+    const { settle, approvals } = await world();
+    // Lines that do not add up to the document leave no coding to approve with.
+    const lines = [{ description: "Item", quantity: 1, net: "60.00", gst: "0.00" }, { description: "Item", quantity: 1, net: "10.00", gst: "0.00" }];
+    expect((await settle(reading({}, { lines }))).reviewState).not.toBe("approved");
+    expect(await approvals()).toEqual([]);
+  });
+
+  it("waits for the person when the approval itself has a review reason (GST claimed without the supplier's number)", async () => {
+    const { f, settle, approvals } = await world();
+    f.setRegistered(true);
+    const invoice = await settle(reading({ subtotal: "250.00", taxAmount: "12.50", total: "262.50" }));
+    expect(invoice.reviewState).not.toBe("approved");
+    expect(await approvals()).toEqual([]);
+  });
+
+  it("waits for the person when the invoice is dated outside the open year", async () => {
+    const { settle, approvals } = await world();
+    expect((await settle(reading({ invoiceDate: "2027-01-04" }))).reviewState).not.toBe("approved");
+    expect(await approvals()).toEqual([]);
+  });
+
+  it("waits for the person when the invoice may already be in the books (same supplier and number, or same total on the same day)", async () => {
+    const { f, settle, approvals } = await world();
+    const first = await settle(reading());
+    expect(first.reviewState).toBe("approved");
+    for (const again of [reading(), reading({ invoiceNumber: "INV-2002" })]) {
+      const waits = await settle(again);
+      expect(waits.reviewState).not.toBe("approved");
+      expect((await getInvoiceReview(waits.id, f.ownerId, f.deps)).warnings).toEqual([{ field: "document", code: "paper_possible_duplicate" }]);
+    }
+    // The one already approved asks nothing.
+    expect((await getInvoiceReview(first.id, f.ownerId, f.deps)).warnings).toEqual([]);
+    // Same supplier and total on another day, with another number: a monthly bill, not a duplicate.
+    expect((await settle(reading({ invoiceNumber: "INV-3003", invoiceDate: "2026-12-04" }))).reviewState).toBe("approved");
+    expect(await approvals()).toHaveLength(2);
+  });
+
+  const filed = { field: "document", code: "paper_payment_filed" };
+  /** A bank line of the business already filed under a category, by hand, by a rule or by the reader: the books do not care who. */
+  async function bankLine(f: PurchasesFixture, date: string, amount: string, headingId: string | null = f.headings.phone) {
+    const now = new Date().toISOString();
+    return f.context.moneyRepository.createMovement({
+      id: randomUUID(), businessId: f.businessId, financialYearId: f.yearId, moneyAccountId: f.bankAccountId, movementDate: date, narrative: "TPV 4471", headingId, amount,
+      origin: "statement", sourceInvoiceId: null, transferGroupId: null, sourceRef: `stmt:${randomUUID()}`, createdBy: f.ownerId, createdAt: now, updatedAt: now, deletedAt: null,
+    });
+  }
+
+  it.each<[string, string, string, boolean]>([
+    ["the same amount days later", "2026-11-10", "-100.00", true],
+    ["the same amount some weeks before", "2026-10-20", "-100.00", true],
+    ["another amount", "2026-11-10", "-100.01", false],
+    ["the same amount coming in", "2026-11-10", "100.00", false],
+    ["the same amount long before", "2026-08-01", "-100.00", false],
+  ])("looks at the bank lines that already have a category: %s", async (_name, date, amount, waits) => {
+    const { f, settle, approvals, deps } = await world();
+    await bankLine(f, date, amount);
+    const invoice = await settle(reading());
+    expect(invoice.reviewState === "approved").toBe(!waits);
+    expect(await approvals()).toHaveLength(waits ? 0 : 1);
+    expect((await getInvoiceReview(invoice.id, f.ownerId, { ...f.deps, readerSettings: deps.readerSettings })).warnings).toEqual(waits ? [filed] : []);
+  });
+
+  it("does not wait for a bank line that has no category yet: it is offered against the invoice afterwards", async () => {
+    const { f, settle } = await world();
+    await bankLine(f, "2026-11-10", "-100.00", null);
+    expect((await settle(reading())).reviewState).toBe("approved");
+  });
+
+  it("tells the person too, with the setting off, that the payment may already be filed", async () => {
+    const { f, settle } = await world({ autoAccept: "off" });
+    await bankLine(f, "2026-11-10", "-100.00");
+    expect((await getInvoiceReview((await settle(reading())).id, f.ownerId, f.deps)).warnings).toEqual([filed]);
+  });
+
+  it("shows a possible duplicate with the setting off too, whoever read the paper, and not once the other one is voided", async () => {
+    const { f, settle } = await world({ autoAccept: "off" });
+    const first = await settle(reading());
+    const older = reading();
+    delete older.paper;
+    const second = await settle(older);
+    expect((await getInvoiceReview(second.id, f.ownerId, f.deps)).warnings).toEqual([{ field: "document", code: "paper_possible_duplicate" }]);
+    await f.context.invoiceRepository.update({ ...first, voidedAt: "2026-11-06T00:00:00.000Z" });
+    expect((await getInvoiceReview(second.id, f.ownerId, f.deps)).warnings).toEqual([]);
+  });
+
+  it("leaves the person's own approval as it was: a reading left for review is approved by hand without the reader's mark", async () => {
+    const { f, settle, approvals } = await world({ autoAccept: "off" });
+    const invoice = await settle(reading());
+    // The reader's confidence never reaches the person's 0.8 gate: the person confirms the fields first, as before.
+    await expect(approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" })).rejects.toMatchObject({ code: "INVOICE_INVALID_FOR_APPROVAL" });
+    expect(await approvals()).toEqual([]);
+    // Once the person confirms the details, their approval carries no reader's mark.
+    await updateInvoiceDraft({ invoiceId: invoice.id, fields: { supplier: invoice.supplier!, invoiceNumber: invoice.invoiceNumber!, invoiceDate: invoice.invoiceDate!, total: invoice.total!, currencyReference: invoice.currencyReference! } }, f.ownerId, f.deps);
+    const approved = await approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" });
+    expect(approved.approvedBy).toBeUndefined();
+    expect((await approvals()).map((event) => event.metadata)).toEqual([{ paymentStatus: "unpaid" }]);
+  });
+});

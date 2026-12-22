@@ -47,6 +47,7 @@
 .where[open] > .whereSummary::after { transform: rotate(-135deg); }
 .whereIcon { display: inline-grid; flex: none; place-items: center; width: 1.5rem; height: 1.5rem; border: 2px solid currentColor; border-radius: var(--lh-radius-pill); font-size: var(--lh-text-sm); line-height: 1; }
 .whereBody { display: grid; grid-template-columns: minmax(0, 1fr) 6.5rem; gap: var(--lh-space-3); align-items: start; padding: 0 0 var(--lh-space-3); }
+.whereWords { grid-template-columns: minmax(0, 1fr); }
 .whereText { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 359.98px) { .whereBody { grid-template-columns: 1fr; } }
 
@@ -106,6 +107,19 @@
 .guidedHint { margin: 0; color: var(--lh-ink-muted); }
 .guidedBody { display: grid; gap: var(--lh-space-4); min-width: 0; }
 .guidedLater { justify-self: center; }
+
+/* FormSteps: on the phone one step fills the screen; from 640 px the fields stay where the form put them. */
+.stepsTop, .stepsNext { display: none; }
+.stepsBody, .step, .stepsEnd { display: contents; }
+@media (max-width: 639.98px) {
+  .stepsTop { display: grid; gap: var(--lh-space-2); }
+  .stepTitle { margin: var(--lh-space-2) 0 0; font-size: var(--lh-text-xl); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+  .stepTitle:focus { outline: none; }
+  .stepsBody { display: grid; gap: var(--lh-space-4); align-content: start; min-width: 0; }
+  .stepsFull { min-height: max(12rem, calc(100svh - var(--lh-header-h) - var(--lh-tabbar-h) - 20rem)); }
+  .stepsNext, .stepsEnd { display: grid; gap: var(--lh-space-3); }
+  .step.stepAway, .stepsEnd.stepAway { display: none; }
+}
 
 /* CategoryPicker */
 .picker { display: grid; gap: var(--lh-space-3); }

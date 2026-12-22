@@ -73,7 +73,35 @@
       "ratePair": "Escriba juntos el tipo y la fecha de la notificación, o deje los dos vacíos.",
       "rate": "Escriba un tipo de 0 a 100, por ejemplo 22.",
       "share": "Escriba una participación de 0 a 100."
-    }
+    },
+    "steps": [
+      {
+        "title": "¿A quién añade?",
+        "hint": ""
+      },
+      {
+        "title": "¿Cuáles son sus números oficiales?",
+        "hint": "Puede guardar sin ellos y añadirlos después."
+      },
+      {
+        "title": "¿Cuánto le paga?",
+        "hint": ""
+      },
+      {
+        "title": "¿Qué dice su notificación de impuestos?",
+        "hint": "Deje los dos vacíos si aún no la tiene."
+      },
+      {
+        "title": "¿Cómo trabaja y cómo cobra?",
+        "hint": ""
+      },
+      {
+        "title": "¿Es dueño de parte de la empresa?",
+        "hint": "Si no lo es, deje la casilla vacía y guarde."
+      }
+    ],
+    "numbersWhere": "El número de seguridad social está en su tarjeta de registro de Jersey. El TIN está en las cartas que le manda Revenue Jersey.",
+    "taxWhere": "En la notificación de tipo efectivo («effective rate notice») que Revenue Jersey manda a cada empleado. Pídale una copia: trae el porcentaje y la fecha."
   },
   "basis": {
     "salary": "Sueldo",

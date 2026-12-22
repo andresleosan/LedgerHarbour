@@ -76,6 +76,8 @@
     "readyMissingAndCheckOne": "Listo para revisar: falta 1 dato y comprueba {n}",
     "readyMissingAndCheck": "Listo para revisar: faltan {missing} datos y comprueba {n}",
     "readyNotes": "Listo para revisar: mira los avisos del lector",
+    "registered": "Leído y registrado automáticamente",
+    "registeredNote": "Pasó todas las comprobaciones, así que ya está en tus libros como no pagada. Puedes decir cómo se pagó o anularla, pero no cambiar sus datos. Queda marcada en la actividad.",
     "failed": "No pudimos leer este papel. Los datos que sí se leyeron ya están puestos",
     "failures": {
       "refused": "El lector no quiso leer este papel. Rellénalo a mano",
@@ -93,6 +95,7 @@
       "unavailable": "Algo falló al leer. Vuelve a intentarlo o rellénalo a mano"
     },
     "review": "Revisar",
+    "open": "Abrirlo",
     "progressLabel": "Cuánto lleva leído",
     "retry": "Volver a intentarlo",
     "basicReader": "Leer con el lector básico",
@@ -142,6 +145,18 @@
     "balance_mismatch": "Aquí el saldo no cuadra",
     "paper_not_in_document": "Algún dato de las líneas no aparece así en el papel",
     "paper_readers_disagree": "Dos lecturas del papel no coinciden: comprueba cada dato",
+    "paper_credit_note": "Parece una nota de crédito (un abono), no una factura: elige el tipo de papel",
+    "paper_other": "Parece un presupuesto, un albarán u otro papel que no es una factura",
+    "paper_paid": "Parece ya pagada: al aprobarla, di cómo se pagó",
+    "paper_receipt": "Parece un recibo, no una factura por pagar",
+    "paper_not_pounds": "No está en libras: la app no convierte, así que escribe los importes en libras",
+    "paper_not_proven": "No pudimos confirmar todos sus datos con una segunda lectura: compruébalos antes de aprobar",
+    "paper_kind_unsure": "No está claro qué tipo de papel es: comprueba que sea una factura",
+    "paper_payment_unsure": "No está claro si ya se pagó: míralo en el papel antes de aprobarla",
+    "paper_no_currency": "El papel no dice en qué moneda está: elígela",
+    "paper_new_supplier": "Aún no conocemos a este proveedor: elige su categoría y su GST",
+    "paper_possible_duplicate": "Puede que ya la tengas: hay otra factura de este proveedor con el mismo número, o con el mismo total y la misma fecha",
+    "paper_payment_filed": "Puede que ya esté en tus libros: hay un movimiento del banco del mismo importe y de fecha cercana que ya tiene categoría, así que aprobarla podría contar el gasto dos veces",
     "other": "El lector no estaba seguro de este dato: compruébalo"
   },
   "fields": {
@@ -438,6 +453,7 @@
   },
   "list": {
     "halfDone": "A medias",
+    "autoApproved": "Registrada automáticamente",
     "fillByHand": "Rellenar a mano"
   },
   "viewer": {

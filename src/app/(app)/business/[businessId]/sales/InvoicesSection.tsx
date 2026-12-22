@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 
 import { sumPence } from "@/modules/accounting/money";
-import { AmountInput, Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, TextInput, useToast } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, TextInput, useFormSteps, useToast, withFields } from "@/ui/primitives";
 
 import { dateText, fill, invoiceNumber, poundsText, todayIso, typedPence } from "./money-format";
 import { statusOf } from "./invoice-status";
@@ -88,6 +88,11 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
     setBusy(false);
   };
 
+  const flow = useFormSteps({
+    steps: withFields(text.steps, ["customer"], ["issueDate", "dueDate"], ["description-", "amount-"], []),
+    formRef, errors, validate, onErrors: setErrors, resetKey: clientKey,
+  });
+
   const openForm = () => {
     if (disclosureRef.current) disclosureRef.current.open = true;
     customerRef.current?.focus();
@@ -157,10 +162,24 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
       {canEdit && mounted && (
         <details className="lh-disclosure" id="new-invoice" ref={disclosureRef} open={loaded && invoices.length === 0}>
           <summary>{text.newTitle}</summary>
-          <form className={styles.form} ref={formRef} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+          <form className={styles.form} ref={formRef} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
+            <FormSteps
+              flow={flow}
+              end={(
+                <>
+                  {errors.form && <Notice tone="error">{errors.form}</Notice>}
+                  <div className="lh-actions">
+                    <Button variant="primary" type="submit" busy={busy} busyLabel={copy.common.working}>{text.create}</Button>
+                  </div>
+                </>
+              )}
+            >
+            <FormStep n={0}>
             <Field label={text.customer} {...fieldProps("customer")}>
               {(control) => <TextInput {...control} ref={customerRef} value={customer} maxLength={200} autoComplete="off" disabled={busy} onChange={(event) => setCustomer(event.target.value)} />}
             </Field>
+            </FormStep>
+            <FormStep n={1}>
             <div className={styles.twoColumns}>
               <Field label={text.issueDate} {...fieldProps("issueDate")}>
                 {(control) => <TextInput {...control} type="date" value={issueDate} disabled={busy} onChange={(event) => setIssueDate(event.target.value)} />}
@@ -169,6 +188,8 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
                 {(control) => <TextInput {...control} type="date" value={dueDate} disabled={busy} onChange={(event) => setDueDate(event.target.value)} />}
               </Field>
             </div>
+            </FormStep>
+            <FormStep n={2}>
             <fieldset className={styles.fieldset}>
               <legend>{text.linesLegend}</legend>
               {lines.map((line, index) => (
@@ -194,11 +215,20 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
               </div>
             </fieldset>
             <p className={styles.previewLine}>{fill(text.beforeGst, { amount: poundsText(typedTotal) })}</p>
-            <p className="lh-field-hint">{text.gstNote}</p>
-            {errors.form && <Notice tone="error">{errors.form}</Notice>}
-            <div className="lh-actions">
-              <Button variant="primary" type="submit" busy={busy} busyLabel={copy.common.working}>{text.create}</Button>
-            </div>
+            </FormStep>
+            <FormStep n={3}>
+              <dl className={styles.check}>
+                <div><dt>{text.customer}</dt><dd>{customer}</dd></div>
+                <div><dt>{text.issueDate}</dt><dd>{issueDate ? dateText(issueDate, locale) : copy.common.none}</dd></div>
+                <div><dt>{text.columns.due}</dt><dd>{dueDate ? dateText(dueDate, locale) : copy.common.none}</dd></div>
+                {lines.map((line) => <div key={line.key}><dt>{line.description}</dt><dd>{poundsText(typedPence(line.amount) ?? 0)}</dd></div>)}
+                <div><dt>{text.checkTotal}</dt><dd>{poundsText(typedTotal)}</dd></div>
+              </dl>
+            </FormStep>
+            <FormStep n={[2, 3]}>
+              <p className="lh-field-hint">{text.gstNote}</p>
+            </FormStep>
+            </FormSteps>
           </form>
         </details>
       )}

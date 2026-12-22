@@ -34,7 +34,8 @@
     "quarter": "Quarter {n} of {year}",
     "openError": "The sheet could not be opened. Try again.",
     "unknownKind": "Another return",
-    "unknownStatus": "Status not known"
+    "unknownStatus": "Status not known",
+    "showAll": "See all {count}"
   },
   "kinds": {
     "gst_return": "GST return",

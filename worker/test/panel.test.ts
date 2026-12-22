@@ -22,6 +22,7 @@ const record: HistoryDetail = {
     fields: { supplier: HOSTILE, invoiceNumber: HOSTILE, invoiceDate: null, dueDate: null, subtotal: null, taxAmount: null, total: "£1.00", currencyReference: null },
     supplierGstNumber: null, lines: [{ description: HOSTILE, quantity: 1, net: "1.00", gst: null }], textLayer: true,
     warnings: [{ field: "lines[0].net", code: "not_in_document" }],
+    paper: { kind: "credit_note", payment: "unpaid" }, independentReading: false,
   },
   input: null,
 };
@@ -287,6 +288,7 @@ it.skipIf(!browser)("shows document text with HTML and scripts as plain text in 
   expect(backend.history.get).toHaveBeenCalledWith("r1");
   expect(html).toContain("&lt;img src=x onerror=");
   expect(html).toContain("No aparece así en el documento");
+  for (const shown of ["Nota de abono", "Sin pagar", "No pudo confirmar todos los datos"]) expect(html).toContain(shown);
   expect(html).not.toMatch(/<img|<title>HACKED/);
 });
 it.skipIf(!browser)("says that the history's key cannot be opened", { timeout: 60_000 }, async () => {

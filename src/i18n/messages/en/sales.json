@@ -62,6 +62,13 @@
     "network": "We could not reach the server. Check your connection and try again."
   },
   "invoices": {
+    "steps": [
+      {"title": "Who is the invoice for?", "hint": ""},
+      {"title": "What dates does it carry?", "hint": "The second one tells your customer when to pay. You can leave it empty."},
+      {"title": "What are you charging for?", "hint": ""},
+      {"title": "Check it before you create it", "hint": "It gets its own number. To correct it later you would need a credit note."}
+    ],
+    "checkTotal": "Total before GST",
     "title": "Invoices",
     "intro": "Bills you have sent to customers. A credit note shows an amount taken off an invoice.",
     "owedTotal": "Still owed to you: {amount}",
@@ -95,6 +102,12 @@
     }
   },
   "takings": {
+    "steps": [
+      {"title": "Which day are you recording?", "hint": ""},
+      {"title": "How much came in, and how?", "hint": "One row for each way of paying: card, cash, transfer."},
+      {"title": "What was the money for?", "hint": "Most days it is just sales."},
+      {"title": "Where does the cash go?", "hint": ""}
+    ],
     "title": "Takings",
     "intro": "Money you took at the till, by card or by bank transfer. Record one day (or one week) at a time, with one row for each way of being paid.",
     "emptyTitle": "No takings yet",
@@ -149,6 +162,12 @@
     }
   },
   "payouts": {
+    "steps": [
+      {"title": "Which payout is it?", "hint": "The money your card company sent to your bank."},
+      {"title": "How much did your customers pay by card?", "hint": ""},
+      {"title": "What did the card company take off?", "hint": ""},
+      {"title": "Check what you should receive", "hint": "It should match the line on your bank statement."}
+    ],
     "title": "Card payouts",
     "intro": "What your card provider pays into your bank after taking its fees and any refunds. Record each payout so the bank line can be matched to it later.",
     "emptyTitle": "No payouts yet",

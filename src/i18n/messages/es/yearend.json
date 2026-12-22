@@ -117,7 +117,21 @@
     "soldDate": "Vendido el",
     "soldFor": "Vendido por (GBP)",
     "sold": "Registrar la venta",
-    "choose": "Elige un activo"
+    "choose": "Elige un activo",
+    "steps": [
+      {
+        "title": "¿Qué compraste?",
+        "hint": "Algo que dura años: una furgoneta, un ordenador, un horno."
+      },
+      {
+        "title": "¿Cuándo y cuánto costó?",
+        "hint": "Las dos cosas están en la factura."
+      },
+      {
+        "title": "¿Cómo lo usas?",
+        "hint": "Si no lo sabes, deja los dos vacíos: tu contable te lo puede decir."
+      }
+    ]
   },
   "bridge": {
     "title": "De tu beneficio al beneficio imponible",
@@ -161,7 +175,25 @@
     "save": "Guardar la posición inicial",
     "saved": "Guardado. Tu capital es {amount}.",
     "inCredit": "Con saldo",
-    "overdrawn": "En descubierto"
+    "overdrawn": "En descubierto",
+    "steps": [
+      {
+        "title": "¿Cuánto había en cada cuenta?",
+        "hint": "El saldo del día anterior a que empezara este año. Está en tu extracto bancario."
+      },
+      {
+        "title": "¿Cuánto stock tenías?",
+        "hint": "Lo que te costó, no el precio al que lo vendes. Déjalo vacío si no tenías."
+      },
+      {
+        "title": "¿Debías algo a un proveedor?",
+        "hint": "La referencia y la fecha están en su factura. Deja las dos vacías si no debías nada."
+      },
+      {
+        "title": "¿Cuánto le debías?",
+        "hint": "Déjalo vacío si no debías nada."
+      }
+    ]
   },
   "approve": {
     "title": "Aprobar el año",
@@ -195,7 +227,8 @@
     "prepayments": "Pagado por adelantado",
     "bridge": "Impuestos",
     "opening": "Posición inicial",
-    "approve": "Aprobar"
+    "approve": "Aprobar",
+    "next": "Siguiente: {name}"
   },
   "fields": {
     "amountRequired": "Escribe un importe, por ejemplo 1250.50.",

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { AmountInput, Badge, Button, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { AmountInput, Badge, Button, DataTable, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, TextInput, useConfirm, useFormSteps, useToast, withFields } from "@/ui/primitives";
 
 import { dateText, fill, poundsText, todayIso, typedPence, typedPounds } from "./money-format";
 import { callApi, errorText, focusInvalidSoon, useMounted, writer, type Settlement, type SectionProps } from "./sales-api";
@@ -29,6 +29,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   const [gross, setGross] = useState("");
   const [fees, setFees] = useState("");
   const [refunds, setRefunds] = useState("");
+  const [saved, setSaved] = useState(0);
   const [importProvider, setImportProvider] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [importErrors, setImportErrors] = useState<Errors>({});
@@ -52,7 +53,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   const refundsPence = refunds.trim() ? typedPounds(refunds) : 0;
   const payoutPence = grossPence !== null && feesPence !== null && refundsPence !== null ? grossPence - feesPence - refundsPence : null;
 
-  const submit = async () => {
+  const validate = (): Errors => {
     const found: Errors = {};
     if (!date) found.date = text.validation.date;
     if (!provider.trim()) found.provider = text.validation.provider;
@@ -60,6 +61,15 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
     if (feesPence === null) found.fees = text.validation.optionalAmount;
     if (refundsPence === null) found.refunds = text.validation.optionalAmount;
     if (payoutPence !== null && payoutPence < 0) found.gross = text.validation.tooMuch;
+    return found;
+  };
+  const flow = useFormSteps({
+    steps: withFields(text.steps, ["date", "provider"], ["gross"], ["fees", "refunds"], []),
+    formRef: recordForm, errors, validate, onErrors: setErrors, resetKey: saved,
+  });
+
+  const submit = async () => {
+    const found = validate();
     setErrors(found);
     if (Object.keys(found).length > 0) { focusInvalidSoon(recordForm.current); return; }
     setBusy("save");
@@ -76,6 +86,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
       setErrors({ form: errorText(result.code, copy) });
     } else {
       setGross(""); setFees(""); setRefunds(""); setReference("");
+      setSaved((count) => count + 1);
       toast.show({ message: text.saved });
       setListError("");
       await load();
@@ -182,7 +193,19 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
         <>
           <details className="lh-disclosure" open>
             <summary>{text.formTitle}</summary>
-            <form className={styles.form} ref={recordForm} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+            <form className={styles.form} ref={recordForm} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
+              <FormSteps
+                flow={flow}
+                end={(
+                  <>
+                    {errors.form && <Notice tone="error">{errors.form}</Notice>}
+                    <div className="lh-actions">
+                      <Button variant="primary" type="submit" busy={busy === "save"} busyLabel={copy.common.working} disabled={!idle}>{text.save}</Button>
+                    </div>
+                  </>
+                )}
+              >
+              <FormStep n={0}>
               <div className={styles.twoColumns}>
                 <Field label={text.date} {...fieldError(errors, "date")}>
                   {(control) => <TextInput {...control} type="date" value={date} disabled={!idle} onChange={(event) => setDate(event.target.value)} />}
@@ -191,25 +214,33 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
                   {(control) => <TextInput {...control} value={provider} maxLength={100} autoComplete="off" disabled={!idle} onChange={(event) => setProvider(event.target.value)} />}
                 </Field>
               </div>
+              </FormStep>
+              <FormStep n={3}>
               <Field label={text.reference}>
                 {(control) => <TextInput {...control} value={reference} maxLength={100} autoComplete="off" disabled={!idle} onChange={(event) => setReference(event.target.value)} />}
               </Field>
+              </FormStep>
+              <FormStep n={[1, 2]}>
               <div className={styles.threeColumns}>
+                <FormStep n={1}>
                 <Field label={text.gross} {...fieldError(errors, "gross")}>
                   {(control) => <AmountInput {...control} value={gross} disabled={!idle} onValueChange={setGross} />}
                 </Field>
+                </FormStep>
+                <FormStep n={2}>
                 <Field label={text.fees} hint={text.feeHint} {...fieldError(errors, "fees")}>
                   {(control) => <AmountInput {...control} value={fees} disabled={!idle} onValueChange={setFees} />}
                 </Field>
                 <Field label={text.refunds} hint={text.feeHint} {...fieldError(errors, "refunds")}>
                   {(control) => <AmountInput {...control} value={refunds} disabled={!idle} onValueChange={setRefunds} />}
                 </Field>
+                </FormStep>
               </div>
-              {payoutPence !== null && payoutPence >= 0 && <p className={styles.previewLine}>{fill(text.payoutPreview, { amount: poundsText(payoutPence) })}</p>}
-              {errors.form && <Notice tone="error">{errors.form}</Notice>}
-              <div className="lh-actions">
-                <Button variant="primary" type="submit" busy={busy === "save"} busyLabel={copy.common.working} disabled={!idle}>{text.save}</Button>
-              </div>
+              </FormStep>
+              <FormStep n={[2, 3]}>
+                {payoutPence !== null && payoutPence >= 0 && <p className={styles.previewLine}>{fill(text.payoutPreview, { amount: poundsText(payoutPence) })}</p>}
+              </FormStep>
+              </FormSteps>
             </form>
           </details>
 

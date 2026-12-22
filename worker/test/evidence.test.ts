@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   amountInEvidence,
   canonicalAmount,
+  currencyDenied,
   detectDecimalMark,
   dateInEvidence,
   identifierInEvidence,
@@ -353,4 +354,22 @@ describe("a day that runs on from an earlier page", () => {
     wrong.pages[0].lines[1].date = "03 Mar 26";
     expect(checkStatementPage(wrong, text, { carried: { lines: 1, text: earlier } }).issues).toEqual([{ line: 1, code: "not_in_document" }]);
   });
+});
+
+describe("another currency on a paper read as pounds", () => {
+  it.each(["Total USD 77.00", "Total   $77.00", "77.00 $", "US$ 77", "€77,00", "77,00 EUR", "Total EUR", "Paid in US dollars", "80 euros", "Total: CAD", "CAD 77.00", "CHF 12.00", "Total   S77.00", "Total GBP 60.00 (USD 77.00)"])("%s denies it", (printed) => {
+    expect(currencyDenied("GBP", printed)).toBe(true);
+    expect(currencyDenied("£", printed)).toBe(true);
+  });
+  it.each(["Total GBP 77.00", "£77.00", "Euro cylinder lock   12.00", "CAD drawings, 2 h   77.00", "INV-S7700", "Europa House", "SUSDEN Ltd", "S77 6AB", "Trycatch Ltd"])("%s does not", (printed) => {
+    expect(currencyDenied("GBP", printed)).toBe(false);
+  });
+  it("says nothing of a paper read as foreign, or with no currency: those wait anyway", () => {
+    expect(currencyDenied("USD", "Total USD 77.00")).toBe(false);
+    expect(currencyDenied(null, "Total USD 77.00")).toBe(false);
+  });
+});
+it("a movement without its amount breaks the balances, it does not break the reading", () => {
+  const line = (amount: string, balance: string) => ({ date: "01/08/2026", description: "TEST", amount, balance });
+  expect(balanceBreaks({ page: 1, openingBalance: "100.00", closingBalance: "70.00", lines: [line("", "999.00"), line("-10.00", "90.00"), line("-20.00", "70.00")] })).toContain(1);
 });

@@ -39,7 +39,7 @@ export const soleTraderPaymentsBuilder: PackBuilder = {
       { key: `${payment.key}_date`, label: `${payment.label}: due date`, kind: "text", value: payment.date },
       { key: `${payment.key}_amount`, label: `${payment.label}: amount from your assessment`, kind: "pence", value: payment.pence },
     ]);
-    figures.push({ key: "class2_due_day", label: "Class 2 contributions: day of the month they are due", kind: "number", value: Number(class2Day) });
+    figures.push({ key: "class2_due_day", label: "Class 2 contributions: day of the following month they are due", kind: "number", value: Number(class2Day) });
     const missing = payments.filter((payment) => payment.pence === null);
     const warnings = missing.length > 0 ? [`Enter the amounts from your assessment for: ${missing.map((payment) => payment.label.toLowerCase()).join(", ")}. The app does not estimate them.`] : [];
     const next = payments.find((payment) => payment.date >= context.today && payment.pence !== null);
@@ -49,7 +49,7 @@ export const soleTraderPaymentsBuilder: PackBuilder = {
       blocks: [
         { type: "heading", text: `Tax payments for ${periodKey}`, level: 1 },
         { type: "table", columns: ["Payment", "Due", "Amount"], rows: payments.map((payment) => [payment.label, dateText(payment.date), payment.pence === null ? "not entered" : moneyText(payment.pence)]), alignRight: [2] },
-        { type: "paragraph", text: `Class 2 contributions are billed monthly and are due by day ${class2Day} of the month.` },
+        { type: "paragraph", text: `Class 2 contributions are billed monthly and are due by day ${class2Day} of the following month.` },
         { type: "paragraph", text: "The figures are the ones you entered from your assessment. Revenue Jersey's assessment is the authority." },
         figureBlock(figures.filter((figure) => figure.key.endsWith("_date"))),
       ],

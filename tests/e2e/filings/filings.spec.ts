@@ -43,7 +43,10 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   await owner.goto(`/business/${businessId}/filings?locale=en`);
   await expect(owner.getByRole("heading", { name: "Returns and payments", level: 1 })).toBeVisible();
   await expect(owner.getByText("You file it yourself")).toBeVisible();
-  await expect(owner.getByRole("navigation", { name: "On this page" }).getByRole("link")).toHaveCount(4, { timeout: 90_000 });
+  await expect(owner.getByRole("navigation", { name: "On this page" }).getByRole("link")).toHaveCount(3, { timeout: 90_000 });
+  // A sole trader has no shareholders to pay, and is not asked for a company's details.
+  await expect(owner.getByTestId("voucher-notice")).toHaveCount(0);
+  await expect(owner.getByLabel("What to enter").locator("option", { hasText: /shareholder|director|compan/i })).toHaveCount(0);
   const row = await showRow(owner, `filing-row-self_employment-${year}`, /Self-employment section/);
   await expect(row).toContainText("Not prepared yet");
   // The action is never pushed off the right edge of a phone.
@@ -106,6 +109,11 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   await owner.getByRole("button", { name: "Record that I filed it" }).click();
   await filedRequest;
   await owner.unroute(new RegExp(`/filings/packs/${packId}$`));
+
+  // It becomes a company: now there are distributions to record.
+  const company = await browserApiRequest(owner, `${base}/profile`, { method: "PUT", data: { answers: [{ key: "legal_form", value: "company", effectiveFrom: new Date().toISOString().slice(0, 10) }] } });
+  expect(company.status, company.body).toBe(200);
+  await owner.goto(`/business/${businessId}/filings?locale=en`);
 
   // Distributions: the voucher notice is on the screen, a record is listed once however many times it is sent.
   await expect(owner.getByTestId("voucher-notice")).toContainText("A voucher is required for each distribution");

@@ -20,7 +20,9 @@ describe("LH-082 field guide", () => {
   });
 
   it("covers every field the statement reader returns, plus the account it goes to", () => {
-    const readerFields = Object.keys(statementReadingSchema.shape).filter((key) => key !== "warnings");
+    // What the reader says about its own reading is not a field of the statement.
+    const aboutTheReading = ["warnings", "textEvidence", "independentReading"];
+    const readerFields = Object.keys(statementReadingSchema.shape).filter((key) => !aboutTheReading.includes(key));
     const covered = FIELD_GUIDE.bank_statement.map((entry) => entry.field);
     for (const field of readerFields) expect(covered, field).toContain(field);
     expect([...STATEMENT_FIELDS].sort()).toEqual([...covered].sort());

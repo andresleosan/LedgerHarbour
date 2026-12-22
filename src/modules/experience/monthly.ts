@@ -12,6 +12,7 @@ export interface MonthlyStep {
   status: "done" | "open" | "not_applicable";
   /** The check's own sentence about this month. */
   detail: string;
+  es: string;
 }
 
 export interface MonthlyView {
@@ -57,7 +58,7 @@ export async function loadMonthly(businessId: BusinessId, actorId: UserId, month
     try {
       steps.push({ key, ...(await check.run(businessId, range)) });
     } catch {
-      steps.push({ key, status: "open", detail: "This check could not run. Try again in a moment." });
+      steps.push({ key, status: "open", detail: "This check could not run. Try again in a moment.", es: "Esta comprobación no se pudo hacer. Prueba otra vez en un momento." });
     }
   }
   return { month: chosen, range, steps, allDone: steps.every((step) => step.status !== "open") };

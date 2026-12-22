@@ -21,6 +21,36 @@ it("shares the exact app contract and priority", () => {
   ]);
   expect(new LlmError("cut_off").reason).toBe("cut_off");
 });
+it("agreement and checks are optional: an older reader and a newer one both pass, unknown values do not", () => {
+  const proposal = { optionId: "c1", reason: "x", ruleText: "", source: "local", externalPending: false };
+  const schema = contract.lineProposalOutputSchema;
+  expect(contract.PROPOSAL_AGREEMENTS).toEqual(["table", "two_pass", "external", "none"]);
+  for (const agreement of [undefined, ...contract.PROPOSAL_AGREEMENTS])
+    expect(schema.safeParse({ ...proposal, ...(agreement ? { agreement } : {}) }).success).toBe(true);
+  expect(schema.safeParse({ ...proposal, agreement: "sure" }).success).toBe(false);
+  const fields = Object.fromEntries(Object.keys(contract.invoiceReadingSchema.shape.fields.shape).map((k) => [k, null]));
+  const invoice = { fields, supplierGstNumber: null, lines: [], textLayer: true, warnings: [] };
+  const checks = { evidence: true, secondReader: false, sums: true };
+  expect(contract.invoiceReadingSchema.safeParse(invoice).success).toBe(true);
+  expect(contract.invoiceReadingSchema.safeParse({ ...invoice, checks }).success).toBe(true);
+  expect(contract.invoiceReadingSchema.safeParse({ ...invoice, checks: { ...checks, other: true } }).success).toBe(false);
+  expect(contract.invoiceReadingSchema.safeParse({ ...invoice, checks: { evidence: true } }).success).toBe(false);
+  expect(contract.OPTIONAL_OUTPUT_FIELDS).toContain("paper");
+  for (const kind of contract.PAPER_KINDS)
+    for (const payment of contract.PAPER_PAYMENTS)
+      expect(contract.invoiceReadingSchema.safeParse({ ...invoice, paper: { kind, payment } }).success).toBe(true);
+  for (const paper of [{ kind: "invoice" }, { kind: "bill", payment: "paid" }, { kind: "invoice", payment: "paid", extra: 1 }])
+    expect(contract.invoiceReadingSchema.safeParse({ ...invoice, paper }).success).toBe(false);
+  // No owner text is a valid request (an imported line classified on its own).
+  const input = {
+    line: { date: "2026-01-01", description: "CARD", amountPence: -1 },
+    ownerText: "",
+    options: [{ id: "c1", kind: "category", label: "Office" }],
+    locale: "en",
+    privacy: "local",
+  };
+  expect(contract.lineProposalInputSchema.safeParse(input).success).toBe(true);
+});
 it("limits pages, lines and unknown fields", () => {
   const page = { page: 1, openingBalance: "", closingBalance: "", lines: [] };
   const statement = {
@@ -359,6 +389,24 @@ it("a mistyped total is kept, flagged as not in the document and as not adding u
     { field: "total", code: "not_in_document" },
     { field: "total", code: "sum_mismatch" },
   ]);
+});
+
+it.each<[string, string, string[], boolean]>([
+  ["as printed", "ACME TOOLS LTD", [], true],
+  ["in other capitals and spacing", "Acme  Tools Ltd.", [], true],
+  ["printed over two rows", "Invented Harbour Supplies", ["Invented Harbour", "Supplies"], true],
+  ["only in a logo", "Invented Harbour Supplies", [], false],
+  ["the legal name, when the trading name is what is printed", "Acme Tools Holdings Ltd", [], false],
+  ["a short name that is only part of other words", "OLS", [], false],
+])("a text PDF proves the supplier only when its name is printed: %s", async (_name, supplier, rows, printed) => {
+  const reply = structuredClone(invoiceReply);
+  reply.fields.supplier = supplier;
+  const { llm } = scripted([reply]);
+  const { output } = (await readDocument("invoice_read", await textPdf([[...rows, ...invoicePage]]), llm)) as { output: contract.InvoiceReading };
+  // The name is kept as read, never changed or dropped: the document waits for the owner instead of failing.
+  expect(output.fields.supplier).toBe(supplier);
+  expect(output.warnings).toEqual(printed ? [] : [{ field: "supplier", code: "not_in_document" }]);
+  expect(output.checks?.evidence).toBe(printed);
 });
 
 it("lines that do not add up to the subtotal are flagged", async () => {

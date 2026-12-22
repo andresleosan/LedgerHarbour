@@ -38,10 +38,14 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await expect(stock).toContainText("Count your stock at cost");
   await expect(stock.getByRole("link", { name: "Enter the stock count" })).toBeVisible();
 
-  await page.getByRole("heading", { name: "Starting mid-life? Enter your opening position" }).click();
-  // Function preservation: the buttons of the year-end actions that always render.
+  // On the phone the menu shows one section at a time.
+  const section = (name: string) => page.getByRole("navigation", { name: "On this page" }).getByRole("link", { name, exact: true }).click();
+  await expect(page.locator("#approve")).toBeHidden();
+  await section("Opening position");
+  await expect(page.locator("#checks")).toBeHidden();
+  // Function preservation: the buttons of the year-end actions that always render. On the phone, those of the two long forms wait for their last step.
   for (const name of ["These lists are right", "Save the count", "Add the asset", "Record the sale", "Work out depreciation", "Work out allowances", "I have reviewed the assets", "Save the opening position", "Approve and lock the year"]) {
-    await expect(page.getByRole("button", { name, exact: true }), name).toHaveCount(1);
+    await expect(page.getByRole("button", { name, exact: true, includeHidden: true }), name).toHaveCount(1);
   }
   // The ten "how was this worked out" links: the figures that always exist are all there.
   for (const key of ["profit", "allowances", "losses", "taxable", "unpaid_owed", "unpaid_owed_to_you", "stock_closing", "cost_of_goods_sold"]) {
@@ -49,13 +53,17 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   }
 
   // A mistyped amount is a message at the field, and the button was never disabled to say so.
+  // An open check takes the owner to the section where it is answered.
+  await section("Checks");
+  await stock.getByRole("link", { name: "Enter the stock count" }).click();
   await page.getByRole("button", { name: "Save the count" }).click();
   await expect(page.getByText("Enter an amount, for example 1250.50.")).toBeVisible();
   await page.getByLabel("Stock on the last day, at cost (GBP)").fill("600.00");
   await page.getByRole("button", { name: "Save the count" }).click();
   await expectToast(page, "Stock count saved.");
-  await expect(stock).toContainText("Done");
   await expect(page.getByText("Closing stock £600.00")).toBeVisible();
+  await section("Checks");
+  await expect(stock).toContainText("Done");
 
   // Other questions are still open, so approval is asked for, then refused, and the year stays unlocked. The real refusal is read through the API;
   // the page answers its own click with the same 409 inside the page, so the expected refusal is not a browser network error.
@@ -70,6 +78,7 @@ test("the owner answers the stock question, sees the checklist and cannot approv
       return originalFetch(input, init);
     };
   });
+  await section("Approve");
   await page.getByRole("button", { name: "Approve and lock the year" }).click();
   const dialog = page.getByRole("dialog", { name: /^Approve and lock/ });
   await expect(dialog).toContainText("checks are still open");
@@ -82,9 +91,12 @@ test("the owner answers the stock question, sees the checklist and cannot approv
 
   // N2: "These lists are right" closes the customers check as well as the suppliers and lists checks.
   const customers = page.locator("#checks").getByRole("listitem").filter({ hasText: "Unpaid customer invoices confirmed" });
+  await section("Checks");
   await expect(customers).toContainText("Needs you");
+  await section("Unpaid lists");
   await page.getByRole("button", { name: "These lists are right" }).click();
   await expectToast(page, "Unpaid lists confirmed.");
+  await section("Checks");
   for (const name of ["Unpaid supplier bills confirmed", "Unpaid customer invoices confirmed", "Unpaid lists confirmed"]) {
     await expect(page.locator("#checks").getByRole("listitem").filter({ hasText: name }), name).toContainText("Done");
   }
@@ -133,8 +145,11 @@ test("changing the year keeps the page in place; an approved year is locked unti
   await page.reload();
   await expect(page.getByText("Approved and locked on")).toBeVisible(firstCompile);
   await expect(page.getByText("This year is approved and locked.")).toBeVisible();
+  await page.getByRole("status").or(page.locator(".lh-notice")).getByRole("link", { name: "Approve" }).click();
   await expect(page.getByRole("button", { name: "Approve and lock the year" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Save the count" })).toBeDisabled();
+  // The count is in another section, out of sight on the phone.
+  const saveCount = page.getByRole("button", { name: "Save the count", includeHidden: true });
+  await expect(saveCount).toBeDisabled();
   await page.getByText("Approval fingerprint").click();
   await expect(page.getByText(/^[0-9a-f]{12}$/)).toBeVisible();
 
@@ -146,9 +161,9 @@ test("changing the year keeps the page in place; an approved year is locked unti
   const dialog = page.getByRole("dialog", { name: /^Reopen/ });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("button", { name: "Keep it locked" }).click();
-  await expect(page.getByRole("button", { name: "Save the count" })).toBeDisabled();
+  await expect(saveCount).toBeDisabled();
   await page.getByRole("button", { name: "Reopen the year" }).click();
   await page.getByRole("dialog", { name: /^Reopen/ }).getByRole("button", { name: "Reopen the year" }).click();
   await expectToast(page, "Year reopened.");
-  await expect(page.getByRole("button", { name: "Save the count" })).toBeEnabled();
+  await expect(saveCount).toBeEnabled();
 });

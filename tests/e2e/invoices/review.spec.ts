@@ -67,12 +67,12 @@ test.describe("invoice review workspace", () => {
     await page.route("**/api/businesses/demo-business/categories", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
     await page.route("**/api/businesses/demo-business/currencies", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
     await page.goto("/business/demo-business/settings/categories");
-    await expect(page.getByRole("heading", { name: /categories|categorías/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /categories|categorías/i, level: 1 })).toBeVisible();
     await expect(page.getByLabel(/category name|nombre de categoría/i)).toBeVisible();
     await expect(page.getByRole("button", { name: "Add category" })).toBeVisible();
 
     await page.goto("/business/demo-business/settings/currencies");
-    await expect(page.getByRole("heading", { name: /currencies|monedas/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /currencies|monedas/i, level: 1 })).toBeVisible();
     await expect(page.getByLabel(/currency name|nombre de moneda/i)).toBeVisible();
     await expect(page.getByLabel(/symbol|símbolo/i)).toBeVisible();
     await expect(page.getByLabel(/decimal places|decimales/i)).toBeVisible();

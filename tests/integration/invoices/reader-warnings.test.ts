@@ -43,4 +43,29 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("the local reader's w
     await updateInvoiceDraft({ invoiceId: created.id, fields: { total: "60.00" } }, f.ownerId, f.deps);
     expect((await getInvoiceReview(created.id, f.ownerId, f.deps)).warnings).toEqual([{ field: "lines", code: "too_many_lines" }]);
   }, 60_000);
+
+  it("say what the paper looks like when that matters, until the owner says it is a credit note", async () => {
+    const f = await purchasesFixture(mode);
+    opened.push(f);
+    const id = randomUUID();
+    await f.context.documentRepository.create({
+      id, businessId: f.businessId, uploaderId: f.ownerId, privateObjectKey: `private/${id}`, originalFileName: "credit.pdf",
+      originalMimeType: "application/pdf", originalSizeBytes: 4, checksum: `checksum-${id}`, status: "needs_review", createdAt: "2026-01-01T00:00:00.000Z",
+    });
+    const created = await createInvoiceFromOcr(f.businessId, id as DocumentId, { ...ocrResultFromReading({
+      fields: { supplier: "Harbour Paints Ltd", invoiceNumber: "HP-CN-7", invoiceDate: "2026-03-01", dueDate: null, subtotal: "60.00", taxAmount: "0.00", total: "60.00", currencyReference: "GBP" },
+      supplierGstNumber: null,
+      lines: [],
+      textLayer: true,
+      warnings: [],
+      paper: { kind: "credit_note", payment: "unsure" },
+    }), unproven: true }, f.deps);
+    const stored = (await f.context.invoiceRepository.findById(created.id))!;
+    expect(stored.readerPaper).toEqual({ kind: "credit_note", payment: "unsure" });
+    expect(stored.readerUnproven).toBe(true);
+    expect(stored.confidenceData).not.toHaveProperty("readerPaper");
+    expect((await getInvoiceReview(created.id, f.ownerId, f.deps)).warnings).toEqual([{ field: "document", code: "paper_credit_note" }, { field: "document", code: "paper_not_proven" }]);
+    await updateInvoiceDraft({ invoiceId: created.id, fields: { kind: "credit_note" } }, f.ownerId, f.deps);
+    expect((await getInvoiceReview(created.id, f.ownerId, f.deps)).warnings).toEqual([{ field: "document", code: "paper_not_proven" }]);
+  }, 60_000);
 });

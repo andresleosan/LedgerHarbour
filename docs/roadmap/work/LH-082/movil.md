@@ -41,7 +41,7 @@ Cada punto: qué dice la fuente (resumido) → qué decidimos.
 4. **Nada se pierde.** Cada «Continuar» guarda; salir a mitad deja un borrador que la lista muestra como «A medias».
 5. **El estado del lector siempre a la vista y en palabras.** «Lector apagado», «En cola», «Leyendo, página 3 de 12», «Listo», «No se pudo leer». Nunca una rueda sin texto.
 6. **Una acción principal por pantalla, abajo y al alcance del pulgar.**
-7. **Nada entra solo.** Ninguna lectura se aprueba sin el toque final del dueño (regla de la app, D9 y L10).
+7. **Nada entra solo, salvo que el dueño lo elija.** Ninguna lectura se aprueba sin el toque final del dueño (regla de la app, D9 y L10), salvo que el negocio active «Registrarla sola» en Ajustes › Lector (21-dic-2026, AUT-4): entonces la lectura que pasa todas las comprobaciones entra sola y la pantalla dice «Leído y registrado automáticamente» con un enlace para abrirla; lo dudoso sigue esperando el toque del dueño.
 8. **Mismo sistema visual.** Solo tokens de `tokens.css`; ningún color ni tamaño de letra nuevo; los componentes nuevos van al `ui-kit`.
 
 ---

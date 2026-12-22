@@ -62,7 +62,7 @@ export interface CloseCheck {
   run(
     businessId: BusinessId,
     range: { from: string; to: string },
-  ): Promise<{ status: "done" | "open" | "not_applicable"; detail: string }>;
+  ): Promise<{ status: "done" | "open" | "not_applicable"; detail: string; /** The same sentence in Spanish. */ es: string }>;
 }
 export interface InboxItem {
   id: string;
@@ -70,6 +70,8 @@ export interface InboxItem {
   title: string;
   why: string;
   ifSkipped: string;
+  /** The same three sentences in Spanish. Dates stay as 2026-12-31 in both: the screen writes them for its reader. */
+  es: { title: string; why: string; ifSkipped: string };
   href: string;
   urgency: 1 | 2 | 3;
   dueDate: string | null;

@@ -61,7 +61,7 @@ interface Machine {
   stubborn?: boolean;
 }
 
-function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}, options: { probe?: boolean } = {}) {
+function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}, options: { probe?: boolean; reserveMb?: () => number } = {}) {
   let clock = 1_000_000;
   let nextPid = 9000;
   let nextPort = 40001;
@@ -194,7 +194,7 @@ function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}
       tools: { nvidiaSmi: "smi", powershell: "ps" },
       llama,
     },
-    { probe: options.probe ?? false },
+    { probe: options.probe ?? false, reserveMb: options.reserveMb },
   );
   return { runtime, starts, killedPids, chats, events, files, atExit, running, processes };
 }
@@ -224,7 +224,7 @@ it("starts its own server on loopback with explicit layers, a random key in the 
   expect(flag(args, "-np")).toBe("1");
   expect(flag(args, "--fit")).toBe("off");
   expect(flag(args, "--mmproj")).toBe(server.mmproj);
-  expect(args).toEqual(expect.arrayContaining(["--no-webui", "--no-slots", "--offline", "--load-mode"]));
+  expect(args).toEqual(expect.arrayContaining(["--no-context-shift", "--no-webui", "--no-slots", "--offline", "--load-mode"]));
   expect(args.join(" ")).not.toMatch(/0\.0\.0\.0|api-key|log-prompts|log-file|--verbose/);
   expect(env.LLAMA_API_KEY).toBe(KEY);
   expect(env.PATH.split(";")[0]).toBe("C:\\Engine\\cuda");
@@ -233,6 +233,32 @@ it("starts its own server on loopback with explicit layers, a random key in the 
   expect(s.chats[0]).toMatchObject({ auth: "Bearer " + KEY, body: { max_tokens: 1, reasoning_effort: "none" } });
   expect(s.runtime.endpoint()).toEqual({ baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: KEY });
   expect(s.events).toContainEqual(["info", "model_ready", expect.objectContaining({ gpuLayers: 36, status: "gpu_partial" })]);
+});
+
+it("leaves room for a companion engine when it fits, and goes first when it does not", async () => {
+  const roomy = setup({ free: 20841 }, {}, { reserveMb: () => 2800 });
+  await roomy.runtime.ensureReady();
+  // (20841 - 2500 - 2800 - 4700) / 370
+  expect(flag(roomy.starts[0].args, "--n-cpu-moe")).toBe("11");
+  expect(roomy.starts).toHaveLength(1);
+  const busy = setup({ free: 8000 }, {}, { reserveMb: () => 2800 });
+  await busy.runtime.ensureReady();
+  expect(flag(busy.starts[0].args, "--n-cpu-moe")).toBe("38");
+  const loaded = setup({ free: 20841 }, {}, { reserveMb: () => 0 });
+  await loaded.runtime.ensureReady();
+  expect(flag(loaded.starts[0].args, "--n-cpu-moe")).toBe("4");
+});
+
+it("a small model runs whole on the card or not at all", async () => {
+  const small = { ...server, expertLayers: 0, vramBaseMb: 2400, vramPerLayerMb: 1, vramMarginMb: 400 };
+  const s = setup({ free: 2900 }, { llamaServer: small, minFreeVramMb: 2800, args: [] });
+  await s.runtime.ensureReady();
+  expect(s.runtime.device()).toBe("gpu");
+  expect(s.starts).toHaveLength(1);
+  expect(flag(s.starts[0].args, "--n-cpu-moe")).toBe("0");
+  const full = setup({ free: 2700 }, { llamaServer: small, minFreeVramMb: 2800, args: [] });
+  await expect(full.runtime.ensureReady()).rejects.toMatchObject({ reason: "vram" });
+  expect(full.starts).toHaveLength(0);
 });
 
 it("never writes the key to a log line or to the PID file", async () => {

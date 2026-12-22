@@ -8,6 +8,9 @@ import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type Move
 import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit } from "../registry/contract";
+import { BankError } from "../bank/context";
+import { onlyReaderDecided } from "../bank/reader-filed";
+import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
 import { newBankId, resolveDefaultBankRepository, type BankRepository, type CodingRule, type StatementPeriod } from "../bank/repository";
 import { assertMovementDateOpen, createMovementsInTransaction, type MoneyDependencies, type MovementWriteContext } from "./money-service";
 import {
@@ -32,11 +35,13 @@ export const STATEMENT_IMPORT_ERROR_CODES = {
 } as const;
 export type StatementImportErrorCode = (typeof STATEMENT_IMPORT_ERROR_CODES)[keyof typeof STATEMENT_IMPORT_ERROR_CODES];
 export type StatementLineError = { line: number; reason: StatementLineReason | "OUTSIDE_OPEN_YEAR" | "PERIOD_LOCKED" };
+/** Why a line refused an import; the last two only for one asked to go in whole (`wholeOrNothing`). */
+export type RefusedStatementLine = StatementLineError | { line: number; reason: "ALREADY_IN_BOOKS" | "MAY_BE_IN_BOOKS" };
 
 export class StatementImportError extends Error {
   readonly name = "StatementImportError";
 
-  constructor(readonly code: StatementImportErrorCode, readonly errors: StatementLineError[] = []) {
+  constructor(readonly code: StatementImportErrorCode, readonly errors: RefusedStatementLine[] = []) {
     super(code === "STATEMENT_HAS_ERRORS" ? "Nothing was imported: some lines of the statement cannot be read." : `The statement cannot be imported (${code}).`);
   }
 }
@@ -64,6 +69,23 @@ export interface StatementImportInput {
   mapping?: StatementMapping;
   dateFormat?: DateFormat;
   period?: StatementPeriodInput;
+  /**
+   * LH-082: all lines or none. A line that would be left out, because its period is locked or because it is taken to be in
+   * the books already, refuses the whole import (STATEMENT_HAS_ERRORS, the lines as PERIOD_LOCKED or ALREADY_IN_BOOKS)
+   * inside its transaction. So does a line that would go in but may be there worded another way (MAY_BE_IN_BOOKS): the
+   * account has one of its day and amount from before, or an imported period covers its day. The reader's automatic confirmation uses it, so nobody has to be told what was left out.
+   */
+  wholeOrNothing?: boolean;
+}
+
+/** What a caller adds to the import's own transaction; a throw from either undoes the whole import. */
+export interface StatementImportSteps {
+  /** LH-082: the reader is importing by itself, so every audit of the import says so. */
+  byReader?: boolean;
+  /** Before anything is read or written. */
+  before?: () => Promise<void>;
+  /** After everything is written. */
+  after?: (imported: Pick<StatementImportResult, "imported" | "rejected" | "statementPeriodId">) => Promise<void>;
 }
 
 /** The statement import also reads and writes the bank repository (periods and rules). */
@@ -110,15 +132,19 @@ export interface StatementImportResult {
   fileAlreadyImported: boolean;
   /** How many new lines a saved rule coded. */
   codedByRules: number;
+  /** LH-082: the new lines no rule coded, which wait in «Por revisar» (and may be put to the local reader by themselves). */
+  waitingMovementIds: string[];
 }
 
 export interface TrayMovement extends Movement {
   /** The heading last used on another movement with the same narrative, if still usable; applied only on save. */
   suggestedHeadingId: string | null;
+  /** LH-082: the reader is still classifying it by itself; a person may give it a category meanwhile. Set by the tray route. */
+  classifying?: boolean;
 }
 
 function mapError(error: unknown): Error {
-  if (error instanceof MoneyError || error instanceof StatementImportError || error instanceof LedgerError) return error;
+  if (error instanceof MoneyError || error instanceof StatementImportError || error instanceof LedgerError || error instanceof BankError) return error;
   if (error instanceof StatementCsvError) return new StatementImportError(error.code);
   if (error instanceof HeadingError && error.code in MONEY_ERROR_CODES) return new MoneyError(error.code as MoneyError["code"]);
   return new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
@@ -154,8 +180,19 @@ async function guard<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-async function appendAudit(context: MovementWriteContext, event: { type: string; entityId: string; metadata: Record<string, unknown> }) {
-  await context.tenancy.transaction((transaction) => transaction.appendAuditEvent({ businessId: context.businessId, actorId: context.actorId, ...event }));
+interface AuditEntry {
+  type: string;
+  entityId: string;
+  metadata: Record<string, unknown>;
+}
+
+/** All of them or none. */
+async function appendAudit(context: MovementWriteContext, ...events: AuditEntry[]) {
+  await context.tenancy.transaction(async (transaction) => {
+    for (const event of events) await transaction.appendAuditEvent({
+      businessId: context.businessId, actorId: context.actorId, ...event, metadata: { ...event.metadata, ...(context.byReader ? AUTO_ACCEPT_AUDIT : {}) },
+    });
+  });
 }
 
 async function allMovements(context: MovementWriteContext, accountId?: string): Promise<Movement[]> {
@@ -266,6 +303,16 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
   return { account, rows, errors, rejected, counts };
 }
 
+/**
+ * Whether the account may have a line from before: one of the same day and amount, however it is worded, or an imported
+ * statement that covers its day. It looks at the books only, so two equal payments of one day in one statement are two.
+ */
+async function inBooksAlready(context: StatementContext, accountId: string): Promise<(row: { date: string; amountPence: number }) => boolean> {
+  const dayAndAmount = new Set((await allMovements(context, accountId)).map((movement) => `${movement.movementDate}|${parsePounds(movement.amount)}`));
+  const periods = await context.bank.listStatementPeriods(context.businessId, accountId);
+  return ({ date, amountPence }) => dayAndAmount.has(`${date}|${amountPence}`) || periods.some((period) => period.periodStart <= date && date <= period.periodEnd);
+}
+
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (value: unknown): value is string => typeof value === "string" && ISO.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
@@ -323,15 +370,25 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
  * Lines in a locked period are left out and returned as `rejected`; any other bad line stops the import.
  * A saved rule codes the lines it matches and the movement keeps the rule's id.
  */
-export async function importStatement(businessId: BusinessId, input: StatementImportInput, actor: OnboardingActor, dependencies: StatementDependencies = {}): Promise<StatementImportResult> {
-  const context = await authorize(businessId, actor, dependencies, "edit_finance");
+export async function importStatement(businessId: BusinessId, input: StatementImportInput, actor: OnboardingActor, dependencies: StatementDependencies = {}, steps: StatementImportSteps = {}): Promise<StatementImportResult> {
+  const context = { ...await authorize(businessId, actor, dependencies, "edit_finance"), byReader: steps.byReader === true };
   return guard(async () => {
     const parsed = parse(input);
     if (!parsed.mapping && input?.rows === undefined) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.COLUMNS_REQUIRED);
     if (parsed.needsDateFormat) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.DATE_FORMAT_REQUIRED);
     const result = await context.money.transaction(() => context.bank.transaction(async () => {
+      // One import of the business at a time: no index refuses a line twice, so a second import of the same lines (two
+      // statements that overlap, read at the same moment) must see the first one's before it looks for duplicates.
+      await context.money.lockYears(context.businessId);
+      await steps.before?.();
       const { account, rows, errors, rejected, counts } = await analyse(context, input, parsed);
       if (errors.length > 0) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.STATEMENT_HAS_ERRORS, errors);
+      if (input.wholeOrNothing === true) {
+        const known = await inBooksAlready(context, account.id);
+        const leftOut: RefusedStatementLine[] = [...rejected, ...rows.flatMap((row): RefusedStatementLine[] =>
+          row.outcome !== "new" ? [{ line: row.line, reason: "ALREADY_IN_BOOKS" }] : known(row) ? [{ line: row.line, reason: "MAY_BE_IN_BOOKS" }] : [])];
+        if (leftOut.length > 0) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.STATEMENT_HAS_ERRORS, leftOut);
+      }
       const fresh = rows.filter((row) => row.outcome === "new");
 
       const range = statementPeriodOf(input, parsed);
@@ -373,13 +430,15 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
           codedByRuleId: rule?.id ?? null,
         });
       }
-      await createMovementsInTransaction(context, inputs);
+      const created = await createMovementsInTransaction(context, inputs);
+      const waitingMovementIds = created.filter((movement) => movement.headingId === null).map((movement) => movement.id);
       const { zero, notSterling, notCompleted } = counts.skipped;
       await appendAudit(context, {
         type: "statement_imported",
         entityId: account.id,
         metadata: { imported: fresh.length, alreadyImported: counts.alreadyImported, alreadyRecorded: counts.alreadyRecorded, skipped: zero + notSterling + notCompleted, rejected: rejected.length, statementPeriodId: period?.id ?? null },
       });
+      await steps.after?.({ imported: fresh.length, rejected, statementPeriodId: period?.id ?? "" });
       return {
         accountId: account.id,
         imported: fresh.length,
@@ -388,10 +447,11 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
         statementPeriodId: period?.id ?? "",
         fileAlreadyImported: rows.length > 0 && counts.alreadyImported === rows.length,
         codedByRules,
+        waitingMovementIds,
       };
     }));
     await emit({ kind: "statement_imported", businessId: context.businessId, accountId: result.accountId, statementPeriodId: result.statementPeriodId }, context.actorId, { tenancy: context.tenancy });
-    return { imported: result.imported, counts: result.counts, rejected: result.rejected, statementPeriodId: result.statementPeriodId, fileAlreadyImported: result.fileAlreadyImported, codedByRules: result.codedByRules };
+    return { imported: result.imported, counts: result.counts, rejected: result.rejected, statementPeriodId: result.statementPeriodId, fileAlreadyImported: result.fileAlreadyImported, codedByRules: result.codedByRules, waitingMovementIds: result.waitingMovementIds };
   });
 }
 
@@ -409,10 +469,12 @@ export async function listUncodedStatementMovements(businessId: BusinessId, year
       .filter((movement) => movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary" && !allocated.has(movement.id));
     if (waiting.length === 0) return [];
     const neutral = STATEMENT_DEFAULT_NARRATIVE.toLowerCase();
+    // LH-082: a category only the reader decided is not suggested for the next line; one a person or a rule gave is.
+    const byReaderOnly = await onlyReaderDecided(context.tenancy, context.businessId);
     const latest = new Map<string, Movement>();
     for (const movement of await allMovements(context)) {
       const key = movement.narrative.trim().toLowerCase();
-      if (movement.headingId === null || key === neutral) continue;
+      if (movement.headingId === null || key === neutral || byReaderOnly(movement)) continue;
       const current = latest.get(key);
       if (!current || movement.updatedAt > current.updatedAt || (movement.updatedAt === current.updatedAt && movement.createdAt >= current.createdAt)) latest.set(key, movement);
     }
@@ -432,18 +494,43 @@ export async function listUncodedStatementMovements(businessId: BusinessId, year
   });
 }
 
-async function changeStatementMovement(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: StatementDependencies, change: (context: MovementWriteContext, movement: Movement) => Promise<{ movement: Movement; auditType: string }>): Promise<Movement> {
-  const context = await authorize(businessId, actor, dependencies, "edit_finance");
-  return guard(() => context.money.transaction(async () => {
-    const current = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
+/** Now, or just after `previous`: every change of a line gets a version of its own, whatever the clock does. */
+const versionAfter = (previous: string) => new Date(Math.max(Date.now(), Date.parse(previous) + 1)).toISOString();
+
+/** What only the reader's automatic filing asks (LH-082), inside the transaction that writes it. */
+export interface WaitingLineCoding {
+  /** The line's updatedAt when the reader was asked about it: a line changed since is left alone. */
+  updatedAt: string;
+  /** Asked last, before the write, about the line as it stands: whether it may still be filed without a person. */
+  stillAllowed: (line: Movement) => Promise<boolean>;
+  /** Written with the coding's own audit, or neither is and the line stays as it was. */
+  audit: (saved: Movement) => { type: string; metadata: Record<string, unknown> };
+}
+
+async function changeStatementMovement(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: StatementDependencies, change: (context: MovementWriteContext, movement: Movement) => Promise<{ movement: Movement; auditType: string }>, waiting?: WaitingLineCoding): Promise<Movement> {
+  const context = { ...await authorize(businessId, actor, dependencies, "edit_finance"), byReader: waiting !== undefined };
+  // The bank's transaction too for a waiting line: its allocations are read, and must not change before the write.
+  const transaction = <T>(operation: () => Promise<T>) => context.money.transaction(() => (waiting ? context.bank.transaction(operation) : operation()));
+  return guard(() => transaction(async () => {
+    // An invoice approved at this very moment would not see this line filed, nor this line the invoice open: one at a time.
+    if (waiting) await context.money.lockYears(context.businessId);
+    const find = waiting ? context.money.lockMovement : context.money.findMovement;
+    const current = typeof movementId === "string" ? await find.call(context.money, movementId, context.businessId) : null;
     if (!current || current.deletedAt !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND);
     // A line that is one leg of a transfer (LH-081) changes only by undoing the transfer.
     if (current.origin !== "statement" || current.transferGroupId !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
     if ((await context.money.findYear(current.financialYearId, context.businessId))?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
     await assertMovementDateOpen(context, current.movementDate);
+    if (waiting) {
+      const waits = current.updatedAt === waiting.updatedAt && current.headingId === null && (current.kind ?? "ordinary") === "ordinary"
+        && (await context.bank.listAllocationsForMovement(context.businessId, current.id)).length === 0;
+      if (!waits || !(await waiting.stillAllowed(current))) throw new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
+    }
     const { movement, auditType } = await change(context, current);
-    const saved = await context.money.updateMovement({ ...movement, updatedAt: new Date().toISOString() }, context.businessId);
-    await appendAudit(context, { type: auditType, entityId: saved.id, metadata: { headingId: saved.headingId, financialYearId: saved.financialYearId, moneyAccountId: saved.moneyAccountId } });
+    const saved = await context.money.updateMovement({ ...movement, updatedAt: versionAfter(current.updatedAt) }, context.businessId);
+    await appendAudit(context,
+      { type: auditType, entityId: saved.id, metadata: { headingId: saved.headingId, financialYearId: saved.financialYearId, moneyAccountId: saved.moneyAccountId } },
+      ...(waiting ? [{ entityId: saved.id, ...waiting.audit(saved) }] : []));
     return saved;
   }).then(async (saved) => {
     await emit({ kind: saved.deletedAt === null ? "movement_saved" : "movement_deleted", businessId: context.businessId, movementId: saved.id }, context.actorId, { tenancy: context.tenancy });
@@ -451,8 +538,11 @@ async function changeStatementMovement(businessId: BusinessId, movementId: strin
   }));
 }
 
-/** Sets (or, with null, clears) the code of a statement line. It stays a statement line either way. */
-export async function codeStatementMovement(businessId: BusinessId, movementId: string, headingId: string | null, actor: OnboardingActor, dependencies: StatementDependencies = {}): Promise<Movement> {
+/**
+ * Sets (or, with null, clears) the code of a statement line. It stays a statement line either way. With `waiting`, only if
+ * the line still waits exactly as described; otherwise it is refused (MONEY_REPOSITORY_CONFLICT) and nothing is written.
+ */
+export async function codeStatementMovement(businessId: BusinessId, movementId: string, headingId: string | null, actor: OnboardingActor, dependencies: StatementDependencies = {}, waiting?: WaitingLineCoding): Promise<Movement> {
   return changeStatementMovement(businessId, movementId, actor, dependencies, async (context, movement) => {
     if (headingId !== null) {
       const heading = typeof headingId === "string" && headingId ? await context.headings.findById(headingId, context.businessId) : null;
@@ -461,7 +551,7 @@ export async function codeStatementMovement(businessId: BusinessId, movementId: 
     }
     // Coded by hand: whichever rule coded it before no longer stands behind the heading.
     return { movement: { ...movement, headingId, codedByRuleId: null }, auditType: "statement_movement_coded" };
-  });
+  }, waiting);
 }
 
 /** Soft-deletes a statement line imported by mistake. */

@@ -181,6 +181,9 @@ const JS = String.raw`
     too_many_lines: "Hay más líneas de las que se pueden leer",
     balance_mismatch: "El saldo no cuadra aquí"
   };
+  var PAPERS = { invoice: "Factura", receipt: "Recibo", credit_note: "Nota de abono", other: "Otro documento (albarán, presupuesto…)", unsure: "No está claro" };
+  var PAYMENTS = { paid: "Pagada", unpaid: "Sin pagar", unsure: "No está claro" };
+  var AGREEMENTS = { two_pass: "El modelo eligió lo mismo dos veces", external: "El modelo y la consulta externa coinciden", none: "Nada más lo confirma" };
   var CHOOSE_ERRORS = {
     unknown_model: "Ese modelo ya no está en este PC. Busca los modelos otra vez.",
     needs_images: "Ese modelo no lee imágenes y no sirve para este tipo de trabajo.",
@@ -496,7 +499,12 @@ const JS = String.raw`
     var unique = Array.from(new Set(texts));
     return unique.length ? h("div", { class: "notice warning" }, h("div", null, unique.map(function (text) { return h("p", null, text); }))) : null;
   }
+  // What a newer reader adds; older records do not say, and then there is no row.
+  function secondReader(output) {
+    return typeof output.independentReading === "boolean" ? ["Segundo lector", output.independentReading ? "Encontró todos los datos en la imagen" : "No pudo confirmar todos los datos"] : null;
+  }
   function invoiceView(output) {
+    var shown = output.paper ? obj(output.paper) : null;
     var fields = obj(output.fields), lines = arr(output.lines), left = arr(output.warnings).map(obj);
     function take(field) {
       var mine = left.filter(function (w) { return w.field === field; });
@@ -518,7 +526,10 @@ const JS = String.raw`
       fact("GST", fields.taxAmount, "taxAmount"),
       fact("Total", fields.total, "total"),
       fact("Moneda", fields.currencyReference, "currencyReference"),
-      ["Origen", output.textLayer ? "Texto del PDF" : "Imagen (foto o escaneado)"]
+      shown ? ["Documento", look(PAPERS, shown.kind, "No está claro")] : null,
+      shown ? ["Pago según el papel", look(PAYMENTS, shown.payment, "No está claro")] : null,
+      ["Origen", output.textLayer ? "Texto del PDF" : "Imagen (foto o escaneado)"],
+      secondReader(output)
     ]);
     var rows = table("Líneas de la factura", ["Descripción", ">Cantidad", ">Neto", ">GST"]);
     lines.forEach(function (raw, i) {
@@ -555,7 +566,9 @@ const JS = String.raw`
         ["Cuenta", str(output.accountNumber) || "No leída"],
         ["Periodo", start || end ? (start || "?") + " – " + (end || "?") : "No leído"],
         ["Saldo inicial", str(output.openingBalance) || "No leído"],
-        ["Saldo final", str(output.closingBalance) || "No leído"]
+        ["Saldo final", str(output.closingBalance) || "No leído"],
+        typeof output.textEvidence === "boolean" ? ["Texto del PDF", output.textEvidence ? "Contiene todos los datos leídos" : "No contiene todos los datos leídos"] : null,
+        secondReader(output)
       ]))
     ].concat(pages.map(function (page) {
       var lines = arr(page.lines), title = "Página " + str(page.page);
@@ -586,6 +599,7 @@ const JS = String.raw`
         ["Motivo", str(output.reason) || "—"],
         str(output.ruleText) ? ["Regla", str(output.ruleText)] : null,
         ["Decidido por", look(SOURCES, output.source, "Desconocido")],
+        has(AGREEMENTS, output.agreement) ? ["Confirmación", AGREEMENTS[output.agreement]] : null,
         output.externalPending ? ["Pendiente", "Hay una consulta externa sin respuesta"] : null
       ]))
     ];

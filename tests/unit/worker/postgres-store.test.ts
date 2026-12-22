@@ -11,7 +11,7 @@ let database: Awaited<ReturnType<typeof createTestDatabase>> | undefined;
 
 beforeAll(async () => {
   database = await createTestDatabase();
-  await database.execute("INSERT INTO businesses (id, name, normalized_search_name, status, is_active) VALUES ('business-test', 'Invented Ltd', 'invented ltd', 'pending', false)");
+  await database.execute("INSERT INTO businesses (id, name, normalized_search_name, status, is_active) VALUES ('business-test', 'Invented Ltd', 'invented ltd', 'pending', false), ('business-other', 'Invented Two Ltd', 'invented two ltd', 'pending', false)");
 }, 60_000);
 
 afterAll(async () => {

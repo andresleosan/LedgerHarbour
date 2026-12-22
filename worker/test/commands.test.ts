@@ -125,6 +125,11 @@ it("status explains a busy card, the page in progress and the privacy mode", asy
   expect(text).toContain("extracto, página 3 de 12");
   expect(text).toContain("híbrido");
   expect(text).toContain("2 por aprobar, 1 enviadas");
+  expect(text).not.toContain("Respondedor");
+  const codex = formatStatus({ ...status, responder: { kind: "codex", problem: "not_signed_in" } }, true, Date.now());
+  expect(codex).toContain("Respondedor: Codex integrado");
+  expect(codex).toContain("codex login");
+  expect(formatStatus({ ...status, responder: { kind: "none", problem: null } }, true, Date.now())).toContain("Respondedor: ninguno");
   await writeStatus(root, status);
   const { io, out } = capture();
   expect(await statusCommand({ dataDir: root }, io, { alive: () => true, now: Date.now })).toBe(0);
@@ -206,7 +211,7 @@ it("diagnose loads only the configured model, checks it on an invented invoice a
 it("--help lists every command in Spanish; unknown arguments exit 2", async () => {
   const { io, out } = capture();
   expect(await main(["--help"], io)).toBe(0);
-  for (const command of ["run", "status", "pause", "resume", "stop", "token", "diagnose", "fixtures", "bench", "pending", "approve", "reject", "egress-log", "simulate-responder", "read", "show-draft", "inspect", "check-config"])
+  for (const command of ["run", "status", "pause", "resume", "stop", "token", "diagnose", "fixtures", "bench", "pending", "approve", "reject", "egress-log", "respond", "simulate-responder", "read", "show-draft", "inspect", "check-config"])
     expect(out[0]).toContain(command);
   expect(out[0]).toBe(HELP);
   const bad = capture();
@@ -219,6 +224,13 @@ it("check-config accepts the example and reports local privacy", async () => {
   expect(await main(["check-config", "config.example.json"], io)).toBe(0);
   expect(out).toEqual(["Configuración válida"]);
   expect(err.join("\n")).toContain("solo local");
+  expect(err.join("\n")).toContain("Respondedor: ninguno");
+});
+
+it("respond refuses in local mode", async () => {
+  const { io, err } = capture();
+  expect(await main(["respond", "config.example.json", "--una-vez"], io)).toBe(1);
+  expect(err.join("\n")).toContain("modo local");
 });
 
 it("pending, approve and reject refuse politely in local mode", async () => {

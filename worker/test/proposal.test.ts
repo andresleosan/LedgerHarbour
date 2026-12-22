@@ -30,6 +30,8 @@ it("only proposes a supplied option in the owner's language", async () => {
     ...answer,
     source: "local",
     externalPending: false,
+    // One option only: nothing to compare, so no agreement is claimed.
+    agreement: "none",
   });
   const sent = completeJson.mock.calls[0][0];
   expect(sent.schema.properties.optionId.enum).toEqual(["c1"]);
@@ -113,4 +115,57 @@ it("without an egress boundary a hybrid request stays local", async () => {
     await createProposalPipeline()({ ...input, options: business, privacy: "hybrid" }, deps),
   ).toMatchObject({ source: "local", externalPending: false });
   expect(completeJson).toHaveBeenCalledTimes(1);
+});
+
+function scripted(...answers: string[]) {
+  const completeJson = vi.fn();
+  for (const optionId of answers) completeJson.mockResolvedValueOnce({ optionId, reason: "Motivo", ruleText: "" });
+  return {
+    completeJson,
+    deps: {
+      llm: { supportsImages: false, completeJson },
+      ctx: { signal: new AbortController().signal, progress: vi.fn(), betweenSteps: vi.fn() },
+    },
+  };
+}
+const plain: LineProposalInput = {
+  ...input,
+  line: { ...input.line, description: "CARD PAYMENT FICTIONAL SHOP" },
+  ownerText: "",
+  options: business,
+};
+
+it("agreement: table, two_pass, none; the self-check runs in local mode too", async () => {
+  const table = noModel();
+  expect(
+    await proposeLine({ ...plain, line: { ...plain.line, description: "JERSEY ELECTRICITY DD" } }, table.deps),
+  ).toMatchObject({ source: "table", agreement: "table" });
+
+  const same = scripted("t", "t");
+  expect(await proposeLine(plain, same.deps)).toMatchObject({ optionId: "t", source: "local", agreement: "two_pass" });
+  expect(same.completeJson).toHaveBeenCalledTimes(2);
+  // The second pass sees the options in reverse order.
+  expect(same.completeJson.mock.calls[1][0].user.indexOf("x | owner_out")).toBeLessThan(
+    same.completeJson.mock.calls[1][0].user.indexOf("u | category"),
+  );
+
+  const differ = scripted("t", "u");
+  expect(await proposeLine(plain, differ.deps)).toMatchObject({ optionId: "t", agreement: "none" });
+
+  const failed = scripted("t");
+  expect(await proposeLine(plain, failed.deps)).toMatchObject({ optionId: "t", agreement: "none" });
+
+  // A catch-all never counts as agreement, and needs no second pass.
+  const catchAll = scripted("o");
+  expect(await proposeLine(plain, catchAll.deps)).toMatchObject({ optionId: "o", agreement: "none" });
+  expect(catchAll.completeJson).toHaveBeenCalledTimes(1);
+});
+
+it("no owner text: the model is not told the owner said anything", async () => {
+  const run = scripted("t", "t");
+  await proposeLine(plain, run.deps);
+  expect(run.completeJson.mock.calls[0][0].user).not.toContain("Owner says");
+  const told = scripted("t", "t");
+  await proposeLine({ ...plain, ownerText: "zzqq" }, told.deps);
+  expect(told.completeJson.mock.calls[0][0].user).toContain('Owner says: "zzqq"');
 });

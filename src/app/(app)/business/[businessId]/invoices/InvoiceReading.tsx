@@ -21,6 +21,8 @@ export interface InvoiceReadingView {
   expiresAt: string | null;
   /** Jobs ahead of a queued paper (only the number); null when not queued. */
   ahead: number | null;
+  /** LH-082 (AUT-4): the reader entered the invoice by itself (the business's auto-accept); absent from an older server. */
+  autoApproved?: boolean;
 }
 
 /** How often the screen asks while a paper waits for, or is with, the reader. */
@@ -80,7 +82,7 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
       const next = await response.json() as InvoiceReadingView;
       if (!alive.current) return;
       // A paper just read is counted before it is shown ready, so "everything was read" never flashes over a gap.
-      if (next.state === "ready" && next.invoiceId) {
+      if (next.state === "ready" && next.invoiceId && !next.autoApproved) {
         try { window.localStorage.setItem(`lh-paper:${next.invoiceId}`, paper); } catch { /* private mode */ }
         const count = await detailsToCheck(next.invoiceId, paper);
         if (!alive.current) return;
@@ -167,11 +169,16 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
   if (view.state === "basic") return <ReaderStatus state="reading" fallback="tesseract" />;
   if (view.state === "ready") {
     const base = hrefFor(`/business/${businessId}/invoices/${view.invoiceId ?? ""}`);
+    const href = paper === "receipt" ? `${base}&paper=receipt` : base;
+    // Entered by the reader by itself: it says so, and opens the invoice instead of asking for a review.
+    if (view.autoApproved) {
+      return <ReaderStatus state="ready" registered actions={<ButtonLink variant="secondary" href={href}>{capture.reader.open}{hint}</ButtonLink>} />;
+    }
     return (
       <ReaderStatus
         state="ready"
         tally={tally}
-        actions={<ButtonLink variant="primary" href={paper === "receipt" ? `${base}&paper=receipt` : base}>{capture.reader.review}{hint}</ButtonLink>}
+        actions={<ButtonLink variant="primary" href={href}>{capture.reader.review}{hint}</ButtonLink>}
       />
     );
   }

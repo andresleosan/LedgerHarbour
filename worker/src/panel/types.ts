@@ -40,7 +40,7 @@ export interface HistoryEntry {
   summary: HistorySummary | null;
 }
 export interface HistoryDetail extends HistoryEntry {
-  /** What was delivered to the app, as the contract defines it for `kind`; null for a failure. */
+  /** The answer as the contract defines it for `kind`, with any optional field the app did not ask for; null for a failure. */
   output: unknown;
   /** For a proposal, the line and its options as received; null otherwise. */
   input: unknown;

@@ -3,7 +3,7 @@ import type { WorkerQueue } from "../worker/queue";
 import { FakeStatementAi } from "./fake-statement-ai";
 import { StatementAiConfigurationError, type StatementAi } from "./statement-ai-contract";
 import { createVertexStatementAi } from "./vertex-statement-ai";
-import { WorkerStatementAi } from "./worker-statement-ai";
+import { createRuntimeWorkerStatementAi } from "./worker-statement-ai";
 
 /**
  * STATEMENT_READER picks the AI: unset means off (the app works without it), "fake" only in test runtimes,
@@ -17,24 +17,7 @@ export function createStatementAi(env: NodeJS.ProcessEnv = process.env, queue?: 
   if (reader === "vertex") return createVertexStatementAi(env);
   if (reader === "worker") {
     if (!queue) throw new StatementAiConfigurationError();
-    return new WorkerStatementAi(
-      queue,
-      async (businessId) => {
-        // Loaded here: the profile modules need the persistence context, which builds this queue.
-        const [{ businessReaderPrivacy }, { getPersistenceContext }] = await Promise.all([import("../worker/privacy"), import("../persistence/repository-factory")]);
-        return businessReaderPrivacy(businessId, getPersistenceContext().profileRepository, env);
-      },
-      async (businessId) => {
-        const [{ businessPrivateNames }, { getPersistenceContext }] = await Promise.all([import("../worker/private-names"), import("../persistence/repository-factory")]);
-        const { tenancyRepository, purchasesRepository } = getPersistenceContext();
-        return businessPrivateNames(businessId, {
-          findBusiness: (id) => tenancyRepository.findBusiness(id),
-          listMemberships: (id) => tenancyRepository.listMemberships(id),
-          findUserById: tenancyRepository.findUserById ? (id) => tenancyRepository.findUserById!(id) : undefined,
-          listContacts: (id) => purchasesRepository.listContacts(id),
-        });
-      },
-    );
+    return createRuntimeWorkerStatementAi(queue, env);
   }
   throw new StatementAiConfigurationError();
 }

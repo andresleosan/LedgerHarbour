@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 
 import { attachPageDiagnostics, createBrowserDiagnostics } from "./fixtures/browser-diagnostics";
+import { fastBrowser } from "./helpers/fast-browser";
 
 type DiagnosticFixtures = {
   diagnostics: ReturnType<typeof createBrowserDiagnostics>;
@@ -19,6 +20,7 @@ export interface DiagnosticBrowser {
 }
 
 export const test = base.extend<DiagnosticFixtures>({
+  browser: [async ({ browser }, use) => { await use(fastBrowser(browser)); }, { scope: "worker" }],
   diagnostics: [async ({}, use) => {
     const diagnostics = createBrowserDiagnostics();
     await use(diagnostics);

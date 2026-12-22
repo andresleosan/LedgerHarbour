@@ -34,7 +34,8 @@ async function askModel(
   const ids = request.options.map((option) => option.id);
   const user = [
     `Line: ${request.line.date} | ${JSON.stringify(request.line.description)} | ${(request.line.amountPence / 100).toFixed(2)} GBP`,
-    `Owner says: ${JSON.stringify(request.ownerText)}`,
+    // Sin texto del dueño (clasificación automática de una línea importada) no se le atribuye nada.
+    ...(request.ownerText.trim() ? [`Owner says: ${JSON.stringify(request.ownerText)}`] : []),
     "Options:",
     ...options.map((option) => `${option.id} | ${option.kind} | ${option.label}`),
   ].join("\n");
@@ -62,28 +63,34 @@ async function askModel(
   return answer;
 }
 
+/** Resultado de la autocomprobación local (segunda pasada con las opciones en orden inverso). */
+type SelfCheck = "agree" | "catch_all" | "single" | "disagree" | "failed";
+
 /**
- * Criterio de «dudosa» (solo se evalúa con las dos llaves en híbrido):
- *  1. el modelo elige una opción «cajón de sastre» (otros, varios, sin clasificar…), o
- *  2. una segunda pasada con las opciones en orden inverso elige otra opción
- *     (o falla): el modelo no es estable con esa línea.
+ * Autocomprobación local, siempre (no solo en híbrido):
+ *  - «cajón de sastre» (otros, varios, sin clasificar…): no hay segunda pasada;
+ *  - una sola opción: no hay nada que comparar;
+ *  - si no, una segunda pasada con las opciones en orden inverso: coincide o no (o falla).
+ * Es «dudosa» (lo que decide si sale una consulta en híbrido) con cajón de sastre,
+ * desacuerdo o fallo de la segunda pasada, igual que antes.
  */
-async function isDoubtful(
+async function selfCheck(
   request: LineProposalInput,
   deps: PipelineDeps,
   first: ModelAnswer,
-) {
+): Promise<SelfCheck> {
   const chosen = request.options.find((option) => option.id === first.optionId)!;
-  if (CATCH_ALL.test(chosen.label)) return true;
-  if (request.options.length < 2) return false;
+  if (CATCH_ALL.test(chosen.label)) return "catch_all";
+  if (request.options.length < 2) return "single";
   try {
     const second = await askModel(request, deps, [...request.options].reverse());
-    return second.optionId !== first.optionId;
+    return second.optionId === first.optionId ? "agree" : "disagree";
   } catch (error) {
     if (deps.ctx.signal.aborted) throw error;
-    return true;
+    return "failed";
   }
 }
+const doubtful = (check: SelfCheck) => check === "catch_all" || check === "disagree" || check === "failed";
 
 const TEXT = {
   table: {
@@ -94,16 +101,53 @@ const TEXT = {
     es: (label: string) => `Propuesta de la consulta externa enmascarada: «${label}».`,
     en: (label: string) => `Suggested by the masked external query: "${label}".`,
   },
+  /** Frase cerrada cuando la respuesta externa enmascarada y el modelo local no coinciden. */
+  disagree: {
+    es: (external: string) => `La consulta externa enmascarada proponía «${external}»; se mantiene la propuesta local.`,
+    en: (external: string) => `The masked external query suggested "${external}"; the local proposal stands.`,
+  },
 };
+
+/**
+ * Una respuesta externa válida nunca sustituye al modelo local. Si coinciden, se responde
+ * `external` (acuerdo `external`); si no, gana la local (vio la descripción completa) con la
+ * externa nombrada en una frase cerrada, y sin acuerdo. Una respuesta `null` (ninguna opción
+ * encaja, o el dueño rechazó la consulta) tampoco es acuerdo.
+ */
+function combine(
+  request: LineProposalInput,
+  local: ModelAnswer,
+  option: LineProposalInput["options"][number] | null,
+): LineProposalOutput {
+  const own = { ...local, source: "local" as const, externalPending: false, agreement: "none" as const };
+  if (!option) return own;
+  if (option.id === local.optionId)
+    return {
+      optionId: option.id,
+      reason: TEXT.external[request.locale](option.label),
+      ruleText: "",
+      source: "external",
+      externalPending: false,
+      agreement: "external",
+    };
+  const sentence = TEXT.disagree[request.locale](option.label.slice(0, 80));
+  const reason = `${local.reason} ${sentence}`;
+  return { ...own, reason: reason.length <= 300 ? reason : sentence.slice(0, 300) };
+}
 
 export interface ProposalPipelineDeps {
   /** Frontera de salida. Sin ella la cascada es solo local (tabla y modelo). */
   egress?: EgressBoundary;
   logger?: Logger;
+  /**
+   * Respondedor integrado (Codex): tras entregar una consulta dudosa, se le pide que conteste
+   * ya y se espera como mucho lo que él decida. Resuelve sin error pase lo que pase.
+   */
+  awaitAnswer?: (signal: AbortSignal) => Promise<void>;
 }
 
 export function createProposalPipeline(
-  { egress, logger }: ProposalPipelineDeps = {},
+  { egress, logger, awaitAnswer }: ProposalPipelineDeps = {},
 ): Pipelines["line_proposal"] {
   return async (request, deps) => {
     // (a) Tabla local: sin modelo.
@@ -115,6 +159,7 @@ export function createProposalPipeline(
         ruleText: "",
         source: "table",
         externalPending: false,
+        agreement: "table",
       };
     const external = egress?.allows(request.privacy) ? egress : undefined;
     const guarded = async <T>(work: () => Promise<T>, fallback: T) => {
@@ -127,31 +172,39 @@ export function createProposalPipeline(
       }
     };
     const row = { description: request.line.description, amountPence: request.line.amountPence };
-    // (c, antes del modelo) Caché externa: si ya hay respuesta, ni siquiera se llama al modelo.
-    const seen = external
-      ? await guarded(() => external.lookup(request.privacy, row, request.options), {
-          status: "miss" as const,
-        })
-      : { status: "blocked" as const };
-    if (seen.status === "answered" && seen.option)
-      return {
-        optionId: seen.option.id,
-        reason: TEXT.external[request.locale](seen.option.label),
-        ruleText: "",
-        source: "external",
-        externalPending: false,
-      };
+    const look = () =>
+      external
+        ? guarded(() => external.lookup(request.privacy, row, request.options), { status: "miss" as const })
+        : Promise.resolve({ status: "blocked" as const });
+    // (c, antes de decidir) Caché externa: si ya hay respuesta, se compara con el modelo local.
+    const seen = await look();
     // (b) Modelo local con la lista cerrada.
     const local = await askModel(request, deps);
-    const answer = { ...local, source: "local" as const, externalPending: false };
-    if (!external || seen.status === "answered" || seen.status === "unsendable") return answer;
+    if (seen.status === "answered") return combine(request, local, seen.option);
+    const check = await selfCheck(request, deps, local);
+    const answer: LineProposalOutput = {
+      ...local,
+      source: "local",
+      externalPending: false,
+      agreement: check === "agree" ? "two_pass" : "none",
+    };
+    if (!external || seen.status === "unsendable") return answer;
     if (seen.status === "pending") return { ...answer, externalPending: true };
-    // (c) Dudosa → se encola la consulta enmascarada; la app vuelve a preguntar más tarde.
-    if (!(await isDoubtful(request, deps, local))) return answer;
+    // (c) Dudosa → se encola la consulta enmascarada.
+    if (!doubtful(check)) return answer;
     const queued = await guarded(() => external.enqueue(request.privacy, row, request.options), {
       status: "unsendable" as const,
     });
-    return { ...answer, externalPending: queued.status === "pending" };
+    if (queued.status !== "pending") return answer;
+    // Con el respondedor integrado, se espera (acotado) a su respuesta en este mismo trabajo.
+    if (awaitAnswer) {
+      await awaitAnswer(deps.ctx.signal).catch(() => undefined);
+      deps.ctx.signal.throwIfAborted();
+      const after = await look();
+      if (after.status === "answered") return combine(request, local, after.option);
+    }
+    // Si no llegó a tiempo, la app vuelve a preguntar más tarde y la recibirá desde la caché.
+    return { ...answer, externalPending: true };
   };
 }
 

@@ -99,6 +99,19 @@ describe("WorkerStatementAi", () => {
     await second;
   });
 
+  it("asks nothing when the options do not fit the contract, instead of leaving some out", async () => {
+    const { ai, online, queue } = world();
+    await online();
+    const options = (count: number): LineProposalRequest["options"] => Array.from({ length: count }, (_, index) => ({ id: `c${index + 1}`, kind: "category", label: `Invented ${index + 1}` }));
+    const full = await ai.inputFor({ ...request(), options: options(200) }, scope);
+    expect(full.options).toHaveLength(200);
+    expect(lineProposalInputSchema.safeParse(full).success).toBe(true);
+    // The limit is the contract's own: one more is refused there too.
+    expect(lineProposalInputSchema.safeParse({ ...full, options: options(201) }).success).toBe(false);
+    await expect(ai.proposeForLine({ ...request(), options: options(201) }, scope)).rejects.toMatchObject({ name: "StatementAiUnavailableError", reason: "too_many_options" });
+    expect(await queue.claim({ workerId: "pc-1", kinds: ["line_proposal"], waitMs: 0 })).toBeNull();
+  });
+
   it("an option outside the list is refused", async () => {
     const { ai, online, take, queue } = world();
     await online();

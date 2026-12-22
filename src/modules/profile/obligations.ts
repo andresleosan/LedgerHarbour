@@ -114,8 +114,9 @@ async function class2(year: number, month: number, context: GeneratorContext): P
   const end = endOfMonth(year, month);
   const profile = await context.profileAt(end);
   if (profile.legalForm !== "sole_trader" || profile.code === "unsupported") return [];
+  // "By day 15 of the following month": July is due by 15 August.
   const day = Number((await ruleAt("contributions.class2_due_day", end)).value);
-  return [spec("class2_contribution", `${year}-${pad(month)}`, iso(year, month, 1), end, iso(year, month, Math.min(day, lastDayOfMonth(year, month))))];
+  return [spec("class2_contribution", `${year}-${pad(month)}`, iso(year, month, 1), end, addDays(end, day))];
 }
 
 async function manpower(year: number, context: GeneratorContext): Promise<PeriodSpec[]> {

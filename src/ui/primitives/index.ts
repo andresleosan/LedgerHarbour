@@ -44,6 +44,8 @@ export { ReaderStatus, quarterOf } from "./ReaderStatus";
 export type { ReaderState, ReaderStatusProps } from "./ReaderStatus";
 export { readySentence } from "./reader-ready";
 export type { ReadyTally } from "./reader-ready";
+export { FormStep, FormSteps, useFormSteps, withFields } from "./FormSteps";
+export type { FormStepInfo } from "./FormSteps";
 export { GuidedStep } from "./GuidedStep";
 export type { GuidedStepIds, GuidedStepProps } from "./GuidedStep";
 export { DocumentViewer } from "./DocumentViewer";

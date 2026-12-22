@@ -14,6 +14,7 @@ import type { PersistenceContext } from "../../../src/modules/persistence/reposi
 import { WORKER_MAX_RESULT_BYTES } from "../../../src/modules/worker/contract";
 import { imageMagickCommand } from "../../../src/modules/worker/input";
 import { createMemoryWorkerJobStore, createWorkerQueue, type WorkerQueue } from "../../../src/modules/worker/queue";
+import { READER_PRIVACY_KEY } from "../../../src/modules/worker/privacy";
 import type { BusinessId, UserId } from "../../../src/modules/tenancy/types";
 
 // LH-082: the local reader's routes, called as handlers with the queue in memory. Every document is invented.
@@ -151,6 +152,22 @@ describe("worker routes", () => {
     expect(await answer.json()).toEqual({ job: null });
   });
 
+  it("every claim answer names the optional fields this app accepts, in a header and never in the body", async () => {
+    const empty = await claimAs("pc-test");
+    const job = await queueStatement();
+    const withJob = await claimAs("pc-test");
+    const document = await storeDocument("application/pdf", pdf, "biz-other" as BusinessId);
+    await queue.enqueue({ businessId, kind: "invoice_read", subjectId: document.id, ttlMs: 30_000 });
+    const refused = await claimAs("pc-test");
+    for (const answer of [empty, withJob, refused]) {
+      expect(answer.headers.get("x-reader-accepts")).toBe("agreement,checks,paper,independentReading,textEvidence");
+      expect(answer.headers.get("cache-control")).toBe("no-store");
+      // Readers already installed refuse any other body key.
+      expect(Object.keys(await answer.json())).toEqual(["job"]);
+    }
+    expect(job.id).toBeTruthy();
+  });
+
   it("a proposal travels inside the claim and has no file", async () => {
     const job = await queue.enqueue({ businessId, kind: "line_proposal", subjectId: randomUUID(), payload: proposal, ttlMs: 40_000 });
     const claimed = await (await claimAs("pc-test")).json();
@@ -160,6 +177,44 @@ describe("worker routes", () => {
     expect(done.status).toBe(200);
     expect(await done.json()).toEqual({});
     expect(await queue.activeFor("line_proposal", job.subjectId)).toBeNull();
+  });
+
+  it("an automatic proposal hands the reader its input only, never the app's notes (LH-082)", async () => {
+    const movementId = randomUUID();
+    const notes = { movementId, actorId: "invented-user", updatedAt: "2026-02-03T00:00:00.000Z", categories: { c3: "invented-heading" } };
+    const job = await queue.enqueue({ businessId, kind: "line_proposal", subjectId: `auto:${movementId}`, payload: { input: proposal, auto: notes }, ttlMs: 40_000 });
+    const claimed = await (await claimAs("pc-test")).json();
+    expect(claimed.job).toEqual({ id: job.id, kind: "line_proposal", attempt: 1, leaseMs: 120_000, input: proposal });
+    expect(JSON.stringify(claimed)).not.toContain("invented-heading");
+    // Ends cleanly whatever happens to the line: the movement does not exist here, so nothing is filed.
+    const done = await result(job.id, "pc-test", { ok: true, output: { optionId: "c3", reason: "Rent.", ruleText: "", source: "table", externalPending: false, agreement: "table" } });
+    expect(done.status).toBe(200);
+    expect(await queue.activeFor("line_proposal", job.subjectId)).toBeNull();
+  });
+
+  const hybrid = { ...proposal, privacy: "hybrid", scope: "0123456789abcdef", privateNames: ["Invented Person"] };
+  const chosen = (value: string) => ({ listFacts: async () => [{ key: READER_PRIVACY_KEY, value, effectiveFrom: "2026-01-01", createdAt: "2026-01-01T00:00:00.000Z" }] }) as unknown as PersistenceContext["profileRepository"];
+  it.each<[string, "hybrid" | "local", PersistenceContext["profileRepository"] | undefined, string]>([
+    ["the business still says hybrid", "hybrid", chosen("hybrid"), "true"],
+    ["the business went back to local", "local", chosen("local"), "true"],
+    ["the server no longer allows hybrid", "local", chosen("hybrid"), ""],
+    ["its choice cannot be read", "local", { listFacts: async () => { throw new Error("database down"); } } as unknown as PersistenceContext["profileRepository"], "true"],
+  ])("a proposal queued as hybrid goes out as the privacy says when it is handed over: %s (LH-082)", async (_name, privacy, profileRepository, allowed) => {
+    vi.stubEnv("READER_HYBRID_ALLOWED", allowed);
+    holder.context = { ...holder.context, profileRepository };
+    for (const auto of [false, true]) {
+      const payload = auto ? { input: hybrid, auto: { movementId: "movement-9", actorId: "user-1", updatedAt: "2026-08-01T00:00:00.000Z", categories: { c3: "heading-1" } } } : hybrid;
+      await queue.enqueue({ businessId, kind: "line_proposal", subjectId: auto ? "auto:movement-9" : randomUUID(), payload, ttlMs: 40_000 });
+      // Without the scope and the names when local: the reader has no use for them, and nothing to tell the business by.
+      expect((await (await claimAs("pc-test")).json()).job.input).toEqual(privacy === "hybrid" ? hybrid : proposal);
+    }
+  });
+
+  it("a proposal queued as local stays local, whatever the business chose since", async () => {
+    vi.stubEnv("READER_HYBRID_ALLOWED", "true");
+    holder.context = { ...holder.context, profileRepository: chosen("hybrid") };
+    await queue.enqueue({ businessId, kind: "line_proposal", subjectId: randomUUID(), payload: proposal, ttlMs: 40_000 });
+    expect((await (await claimAs("pc-test")).json()).job.input).toEqual(proposal);
   });
 
   it("input refuses a worker that does not hold the job", async () => {

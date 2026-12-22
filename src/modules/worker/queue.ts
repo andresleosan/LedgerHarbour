@@ -13,6 +13,7 @@ import {
   type WorkerFailure,
   type WorkerJobKind,
 } from "./contract";
+import { claimRank, isAutoProposal } from "./auto-proposal";
 
 export { INVOICE_WAIT_MS, MAX_WORKER_ATTEMPTS, OCR_TOTAL_BUDGET_MS, ONLINE_WINDOW_MS, PROPOSAL_WAIT_MS, STATEMENT_TTL_MS };
 
@@ -45,12 +46,14 @@ export interface WorkerJob {
 export interface WorkerJobStore {
   /** Fails when an active job (queued or claimed) of the same kind and subject exists. */
   insert(job: WorkerJob): Promise<WorkerJob>;
-  /** Atomic. The oldest queued, unexpired job among `kinds`, in WORKER_JOB_KINDS order, then by createdAt. */
+  /** Atomic. The oldest queued, unexpired job among `kinds`, in WORKER_JOB_KINDS order (automatic proposals last), then by createdAt. */
   claimNext(kinds: readonly WorkerJobKind[], workerId: string, now: Date, leaseMs: number): Promise<WorkerJob | null>;
   /** Writes `next` only while the job still has the expected status, attempts, updatedAt and workerId. */
   update(next: WorkerJob, expected: Pick<WorkerJob, "status" | "attempts" | "updatedAt" | "workerId">): Promise<WorkerJob | null>;
   find(id: string): Promise<WorkerJob | null>;
   findActive(kind: WorkerJobKind, subjectId: string): Promise<WorkerJob | null>;
+  /** The subjects of a business's active, unexpired jobs of one kind. */
+  activeSubjects(kind: WorkerJobKind, businessId: string, now: Date): Promise<string[]>;
   /** Claimed with a lease that ran out, or active past expiresAt. */
   listStale(now: Date): Promise<WorkerJob[]>;
   /**
@@ -80,6 +83,8 @@ export interface WorkerQueue {
   cancel(kind: WorkerJobKind, subjectId: string): Promise<void>;
   waitFor(jobId: string, timeoutMs: number): Promise<WorkerJobOutcome>;
   activeFor(kind: WorkerJobKind, subjectId: string): Promise<WorkerJob | null>;
+  /** What a business still has waiting for, or with, the reader: the subjects of its jobs of one kind, in one look. */
+  activeSubjects(kind: WorkerJobKind, businessId: string): Promise<string[]>;
   /** How many jobs go before a queued one (0 when it is not queued). A count only: nothing of other businesses. */
   aheadOf(job: WorkerJob): Promise<number>;
   /** Whether a reader spoke to the app, through this process or another, in the last ONLINE_WINDOW_MS. */
@@ -143,10 +148,10 @@ function settling(job: WorkerJob, at: number): boolean {
   return job.status === "claimed" && (job.workerId?.startsWith(SETTLE_PREFIX) ?? false) && job.leaseUntil !== null && Date.parse(job.leaseUntil) > at;
 }
 
-/** Claim order: kind priority, then age, then id. Negative when `a` is taken before `b`. */
+/** Claim order: kind priority (automatic proposals last, see claimRank), then age, then id. Negative when `a` is taken before `b`. */
 function claimOrder(a: WorkerJob, b: WorkerJob): number {
   return (
-    WORKER_JOB_KINDS.indexOf(a.kind) - WORKER_JOB_KINDS.indexOf(b.kind) ||
+    claimRank(a, WORKER_JOB_KINDS) - claimRank(b, WORKER_JOB_KINDS) ||
     Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
     a.id.localeCompare(b.id)
   );
@@ -205,6 +210,11 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
     async findActive(kind, subjectId) {
       const job = activeOf(kind, subjectId);
       return job ? copy(job) : null;
+    },
+    async activeSubjects(kind, businessId, now) {
+      return [...jobs.values()]
+        .filter((job) => job.kind === kind && job.businessId === businessId && isActive(job) && Date.parse(job.expiresAt) > now.getTime())
+        .map((job) => job.subjectId);
     },
     async listStale(now) {
       const at = now.getTime();
@@ -346,7 +356,8 @@ export function createWorkerQueue(
         .catch(() => null);
       throw error;
     }
-    const keep = outcome.ok && job.kind === "line_proposal";
+    // An automatic proposal was settled by onEnd: nobody waits for its answer.
+    const keep = outcome.ok && job.kind === "line_proposal" && !isAutoProposal(job);
     const ended = await store.update(
       {
         ...taken,
@@ -595,6 +606,10 @@ export function createWorkerQueue(
 
     activeFor(kind, subjectId) {
       return store.findActive(kind, subjectId);
+    },
+
+    activeSubjects(kind, businessId) {
+      return store.activeSubjects(kind, businessId, now());
     },
 
     async aheadOf(job) {

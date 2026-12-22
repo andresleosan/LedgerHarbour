@@ -92,7 +92,7 @@ export default function JoinBusinessPage() {
       />
       <div className={styles.form}>
         <p className={styles.role}>{copy.joinRoleNote.replace("{role}", humanLabel("role", "administrator", locale))}</p>
-        <form ref={formRef} className={styles.searchRow} onSubmit={search} noValidate>
+        <form ref={formRef} method="post" className={styles.searchRow} onSubmit={search} noValidate>
           <Field label={copy.searchLabel} error={fieldError}>
             {(control) => (
               <TextInput

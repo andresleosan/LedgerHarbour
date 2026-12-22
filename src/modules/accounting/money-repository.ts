@@ -144,6 +144,11 @@ export interface MoneyRepository {
    * no kind, no transfer, not deleted), so two requests can never both take it. Null when it no longer waits.
    */
   linkWaitingStatementLine(movementId: string, businessId: BusinessId, link: { headingId: string; transferGroupId: string; updatedAt: string }): Promise<Movement | null>;
+  /**
+   * LH-082: `findMovement` inside a transaction, holding the row until it ends: a change somebody else is making is waited
+   * for and seen, and nobody can change the movement, or allocate it, before this transaction's own write.
+   */
+  lockMovement(id: string, businessId: BusinessId): Promise<Movement | null>;
   /** Live or soft-deleted. */
   findMovement(id: string, businessId: BusinessId): Promise<Movement | null>;
   /** Live movements by date, then creation order. */
@@ -306,6 +311,11 @@ class MemoryMoneyRepository implements InMemoryMoneyRepository {
   async findMovement(id: string, businessId: BusinessId): Promise<Movement | null> {
     const movement = this.movements.get(id);
     return movement?.businessId === businessId ? { ...movement } : null;
+  }
+
+  /** Nothing to take: transactions of the memory twin already run one at a time. */
+  async lockMovement(id: string, businessId: BusinessId): Promise<Movement | null> {
+    return this.findMovement(id, businessId);
   }
 
   private live(filter: (movement: Movement) => boolean): Movement[] {

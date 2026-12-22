@@ -24,8 +24,12 @@ describe("obligations of an S1 sole trader with a 31 December year end (PRO-3)",
     expect(due(specs, "personal_tax_payment", "2026-balance")).toEqual(["2027-11-30"]);
     expect(due(specs, "manpower_return").filter((date) => date >= "2027-01-01" && date <= "2027-12-31")).toEqual(["2027-01-31", "2027-07-31"]);
     const class2 = due(specs, "class2_contribution");
-    expect(class2).toHaveLength(24);
+    // January 2026, the first month with rules, falls due in February: 23 in the two years.
+    expect(class2).toHaveLength(23);
     expect(class2.every((date) => date.endsWith("-15"))).toBe(true);
+    // gov.je: "You must pay your contributions by day 15 of the following month": July by 15 August, December by 15 January.
+    expect(due(specs, "class2_contribution", "2026-07")).toEqual(["2026-08-15"]);
+    expect(due(specs, "class2_contribution", "2026-12")).toEqual(["2027-01-15"]);
     expect(specs.some((spec) => spec.kind.startsWith("gst") || spec.kind === "employer_return" || spec.kind === "corporate_return")).toBe(false);
   });
 

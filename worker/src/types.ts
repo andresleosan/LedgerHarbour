@@ -189,8 +189,28 @@ export interface ManagedRuntimeConfig extends RuntimeConfig {
   /** Required when `manage` is true and the engine is LM Studio. */
   lmstudio?: LmStudioModelConfig;
 }
+/**
+ * A second, different model (PaddleOCR-VL) that copies the text of photos and
+ * scans, so the values the main model read can be looked for in it. It runs in
+ * its own llama-server beside the main one, always whole on the card.
+ */
+export interface IndependentReaderConfig {
+  /** GGUF of the model and of its vision projector. Paths may start with "~/". */
+  model: string;
+  mmproj: string;
+  /** The main engine's program and libraries unless given. */
+  executable?: string;
+  libraryDirs?: string[];
+  contextLength: number;
+  /** Card memory it takes (measured), kept free when the main model is placed. */
+  vramMb: number;
+  /** Card memory that must still be free once it is loaded. */
+  vramMarginMb: number;
+}
 export interface ReaderConfig extends WorkerConfig {
   runtime: ManagedRuntimeConfig;
+  /** Absent: nothing confirms a photo and it always waits for a person. */
+  independentReader?: IndependentReaderConfig;
   /** What may leave this PC; local only unless the file says "hybrid". */
   egress: EgressConfig;
 }

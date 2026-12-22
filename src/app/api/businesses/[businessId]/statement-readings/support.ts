@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { StatementImportError } from "../../../../../modules/accounting/statement-import-service";
 import { createStatementAi } from "../../../../../modules/ai/statement-ai";
 import { statementReaderMode } from "../../../../../modules/ai/statement-ai-contract";
+import { WorkerStatementAi } from "../../../../../modules/ai/worker-statement-ai";
 import { bankDependencies, bankErrorResponse } from "../../../../../modules/bank/route-support";
 import type { StatementPdfDependencies } from "../../../../../modules/bank/statement-pdf";
 import { DocumentError, DOCUMENT_ERROR_CODES } from "../../../../../modules/documents/document-service";
@@ -16,14 +17,18 @@ import { statementErrorResponse } from "../statement-imports/support";
  */
 export function statementPdfDependencies(): StatementPdfDependencies {
   const persistence = getPersistenceContext();
+  const ai = createStatementAi(process.env, persistence.workerQueue);
   return {
     ...bankDependencies(),
     readings: persistence.statementReadingRepository,
     accountDetails: persistence.accountDetailsRepository,
     documentRepository: persistence.documentRepository,
     storage: persistence.storage,
-    ai: createStatementAi(process.env, persistence.workerQueue),
+    ai,
     workerQueue: statementReaderMode() === "worker" ? persistence.workerQueue : null,
+    // LH-082: with the business's auto-accept on, the lines a confirmation leaves in «Por revisar» go to the reader by themselves.
+    readerSettings: persistence.profileRepository,
+    classifier: ai instanceof WorkerStatementAi ? ai : null,
   };
 }
 

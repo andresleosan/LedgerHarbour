@@ -34,7 +34,8 @@
     "quarter": "Trimestre {n} de {year}",
     "openError": "No se pudo abrir la hoja. Inténtalo de nuevo.",
     "unknownKind": "Otra declaración",
-    "unknownStatus": "Estado desconocido"
+    "unknownStatus": "Estado desconocido",
+    "showAll": "Ver las {count}"
   },
   "kinds": {
     "gst_return": "Declaración de GST",

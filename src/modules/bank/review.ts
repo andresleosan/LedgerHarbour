@@ -4,7 +4,7 @@ import type { Movement } from "../accounting/money-repository";
 import { formatPence } from "../accounting/money";
 import { deleteTransfer, linkStatementTransfer, suggestTransferHeading, type Transfer } from "../accounting/money-service";
 import { STATEMENT_DEFAULT_NARRATIVE, codeStatementMovement, normaliseDescription } from "../accounting/statement-import-service";
-import { StatementAiUnavailableError, type LineOption, type LineProposal, type StatementAi } from "../ai/statement-ai-contract";
+import { StatementAiUnavailableError, TOO_MANY_OPTIONS, type LineOption, type LineProposal, type StatementAi } from "../ai/statement-ai-contract";
 import { statementQuestions, type StatementQuestion } from "../experience/questions";
 import type { OpenItemSource } from "../registry/contract";
 import { createReviewAiRateLimiter, type RateLimiter } from "../security/rate-limit";
@@ -13,10 +13,16 @@ import { linesToCode } from "./checks";
 import { confirmSuggestions } from "./confirm";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, movementsInRange, penceOf, type BankContext, type BankDependencies } from "./context";
 import { listLoans, recordLoanRepayment } from "./loans";
+import { mayPayOpenItem, openItemsOf } from "./open-item-doubt";
 import { setMovementKind } from "./owner-money";
 import type { CodingRule } from "./repository";
+import { readerFiled, standsAsReaderLeft } from "./reader-filed";
 import { createCodingRule, listCodingRules, setCodingRuleActive } from "./rules";
 import { suggestForMovement } from "./suggestions";
+import { AUTO_ACCEPT_AUDIT, businessAutoAccepts } from "../worker/auto-accept";
+import type { ProfileRepository } from "../profile/repository";
+import { AUTO_CLASSIFY_MAX_PENCE, linesBeingClassified } from "../worker/auto-proposal";
+import type { WorkerQueue } from "../worker/queue";
 
 export const OWNER_TEXT_MAX = 200;
 export const RULE_TEXT_MIN_CHARACTERS = 5;
@@ -55,6 +61,10 @@ export interface ReviewDependencies extends BankDependencies {
   aiLimiter?: RateLimiter;
   /** Whether the list offers «¿Qué es?»; defaults to whether `ai` is set. Lets the list route skip loading the AI client. */
   aiEnabled?: boolean;
+  /** LH-082: the local reader's queue, for the list to say which lines are still being classified by themselves. */
+  workerQueue?: WorkerQueue | null;
+  /** LH-082: tells whether the business lets the reader file lines by itself, to say why a big one waits. */
+  readerSettings?: Pick<ProfileRepository, "listFacts"> | null;
 }
 
 export interface RuleCodedLine {
@@ -68,11 +78,29 @@ export interface RuleCodedLine {
   ruleText: string;
 }
 
+/** LH-082 (AUT-4): a line the reader filed by itself, while it still stands as the reader left it. */
+export interface ReaderCodedLine {
+  movementId: string;
+  date: string;
+  narrative: string;
+  /** Negative for money out. */
+  amountPence: number;
+  headingName: string;
+}
+
 export interface ReviewQueue {
   lines: StatementQuestion[];
   total: number;
   /** The latest lines a rule filed, in open years, each of which can be undone. */
   byRule: RuleCodedLine[];
+  /** LH-082: the latest lines the reader filed by itself, in open years, each of which can be sent back here. */
+  byReader?: ReaderCodedLine[];
+  /** LH-082: the shown lines the reader is still classifying by itself (an automatic proposal is queued for them). */
+  classifying?: string[];
+  /** LH-082: the shown lines the reader leaves to the owner for their amount, where it files others by itself. */
+  tooBig?: string[];
+  /** LH-082: the shown lines the reader leaves to the owner because they may pay something still open, where it files others by itself. */
+  mayPay?: string[];
   aiEnabled: boolean;
 }
 
@@ -90,7 +118,8 @@ export function acceptedRuleText(text: unknown, description: string): string | n
   return normaliseDescription(description).includes(normaliseDescription(clean)) ? clean : null;
 }
 
-const openItemSources = (context: BankContext): Promise<readonly OpenItemSource[]> =>
+/** The runtime registry's sources unless the caller gives its own. */
+export const openItemSources = (context: Pick<BankContext, "sources">): Promise<readonly OpenItemSource[]> =>
   Promise.resolve(context.sources ? context.sources() : import("../registry").then((module) => module.registry.openItemSources));
 
 /** The same lines the tray and the close checks count: statement lines with no category, no kind and nothing allocated. */
@@ -102,10 +131,21 @@ async function waitingLine(context: BankContext, movementId: unknown): Promise<M
   return line;
 }
 
-interface Target {
+export interface ReviewTarget {
   option: LineOption;
   choice: ReviewChoice;
   label: string;
+}
+type Target = ReviewTarget;
+
+/** A line still waiting in «Por revisar», or a refusal (LINE_NOT_WAITING, MOVEMENT_NOT_FOUND). */
+export async function waitingReviewLine(context: BankContext, movementId: string): Promise<Movement> {
+  return guarded(() => waitingLine(context, movementId));
+}
+
+/** The closed list for one line, as «¿Qué es?» asks it; also for the automatic classification of imported lines. */
+export async function reviewTargets(context: BankContext, line: Movement, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<ReviewTarget[]> {
+  return targetsFor(context, line, actor, dependencies);
 }
 
 /** The closed list for one line. The AI sees opaque ids and names only; the ids map back here and nowhere else. */
@@ -206,6 +246,7 @@ export async function proposeForLine(businessId: BusinessId, movementId: string,
     // Only the reason (a stop reason or an HTTP status), never the line or the owner's words.
     console.warn("statement AI gave no usable answer", error.reason);
     // LH-082: the local reader took longer than the wait: the page says so and offers to ask again.
+    if (error.reason === TOO_MANY_OPTIONS) throw new BankError(BANK_ERROR_CODES.AI_TOO_MANY_OPTIONS);
     throw new BankError(error.reason === "expired" ? BANK_ERROR_CODES.AI_TIMEOUT : BANK_ERROR_CODES.AI_UNAVAILABLE);
   }
   const target = targets.find((candidate) => candidate.option.id === answer.optionId);
@@ -306,6 +347,37 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
   return { movementId: line.id, rule, transferGroupId };
 }
 
+/** What an automatic classification records beside the choice: who decided and what agreed with the proposal. */
+export interface ReaderFiling {
+  /** The line's updatedAt when its proposal was asked for: a line changed since is left alone. */
+  updatedAt: string;
+  agreement: "table" | "external";
+  /**
+   * Asked again at the moment of the write, with the business's books held: whether the business still lets lines be filed
+   * by themselves, and this one still pays nothing open.
+   */
+  stillAllowed: (line: Movement) => Promise<boolean>;
+}
+
+/**
+ * LH-082 (AUT-4): files a waiting line under the category the reader proposed by itself, through the same coding as a
+ * person's choice (the category is usable, the year is open, the period is not locked), in the name of whoever imported
+ * it. Whether the line still waits, unchanged since the reader was asked, is decided inside the transaction that writes it,
+ * and its audit is written there too: a person's choice always stands, and no line is filed without the reader's mark.
+ * It keeps no rule: rules are only learned from a person's decision. A refusal is thrown; the caller decides what it means.
+ */
+export async function applyReaderCategory(businessId: BusinessId, movementId: string, headingId: string, filing: ReaderFiling, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<{ movementId: string }> {
+  const { id } = await codeStatementMovement(businessId, movementId, headingId, actor, dependencies, {
+    updatedAt: filing.updatedAt,
+    stillAllowed: filing.stillAllowed,
+    audit: (saved) => ({
+      type: "review_proposal_accepted",
+      metadata: { kind: "category", ...AUTO_ACCEPT_AUDIT, agreement: filing.agreement, headingId, lineUpdatedAt: saved.updatedAt },
+    }),
+  });
+  return { movementId: id };
+}
+
 /** Changes the text of a rule kept from «Por revisar», under the same checks, against the line it came from. */
 export async function changeReviewRuleText(businessId: BusinessId, ruleId: string, movementId: string, text: unknown, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<KeptRule> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
@@ -322,13 +394,19 @@ export async function changeReviewRuleText(businessId: BusinessId, ruleId: strin
   });
 }
 
-/** «Deshacer»: a line a rule filed goes back to «Por revisar». The rule stays; importing the same file again does not file it again. */
+/**
+ * «Deshacer»: a line a rule filed, or the reader filed by itself (LH-082), goes back to «Por revisar». The rule stays;
+ * importing the same file again does not file it again, and the reader does not classify a line it was sent back from.
+ */
 export async function undoRuleCoding(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<Movement> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   const line = await guarded(async () => {
     const found = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
     if (!found || found.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
-    if (found.origin !== "statement" || !found.codedByRuleId) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+    if (found.origin !== "statement") throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+    if (found.codedByRuleId) return found;
+    const filed = (await readerFiled(context.tenancy, context.businessId)).get(found.id);
+    if (!filed || !standsAsReaderLeft(found, filed)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
     return found;
   });
   return codeStatementMovement(context.businessId, line.id, null, actor, dependencies);
@@ -338,7 +416,7 @@ export async function undoRuleCoding(businessId: BusinessId, movementId: string,
 export async function reviewQueue(businessId: BusinessId, limit: number, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<ReviewQueue> {
   const context = await authorizeBank(businessId, actor, dependencies, "read_finance");
   const data = { money: context.money, bank: context.bank };
-  const { questions, total } = await statementQuestions(context.businessId, { data, headings: context.headings, sources: () => openItemSources(context) }, limit);
+  const { questions, total } = await statementQuestions(context.businessId, { data, tenancy: context.tenancy, headings: context.headings, sources: () => openItemSources(context) }, limit);
   const open = new Set((await context.money.listYears(context.businessId)).filter((year) => year.status === "open").map((year) => year.id));
   const rules = new Map((await context.bank.listRules(context.businessId)).map((rule) => [rule.id, rule]));
   const headings = new Map((await context.headings.listByBusinessId(context.businessId)).map((heading) => [heading.id, heading]));
@@ -355,5 +433,23 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
       ruleId: movement.codedByRuleId!,
       ruleText: rules.get(movement.codedByRuleId!)?.descriptionContains ?? "",
     }));
-  return { lines: questions, total, byRule, aiEnabled: dependencies.aiEnabled ?? Boolean(dependencies.ai) };
+  const filed = await readerFiled(context.tenancy, context.businessId);
+  const byReader: ReaderCodedLine[] = [];
+  if (filed.size > 0) {
+    for (const movement of await movementsInRange(data, context.businessId, WHOLE_HISTORY)) {
+      const by = filed.get(movement.id);
+      if (!by || movement.origin !== "statement" || !open.has(movement.financialYearId) || !standsAsReaderLeft(movement, by)) continue;
+      byReader.push({ movementId: movement.id, date: movement.movementDate, narrative: movement.narrative, amountPence: penceOf(movement), headingName: headings.get(movement.headingId!)?.displayName ?? "" });
+    }
+    byReader.sort((left, right) => right.date.localeCompare(left.date) || left.movementId.localeCompare(right.movementId));
+  }
+  const withReader = await linesBeingClassified(dependencies.workerQueue, context.businessId);
+  const classifying = questions.map((question) => question.movementId).filter((id) => withReader.has(id));
+  const filesAlone = dependencies.workerQueue ? await businessAutoAccepts(context.businessId, dependencies.readerSettings) : false;
+  const tooBig = filesAlone ? questions.filter((question) => question.amountPence > AUTO_CLASSIFY_MAX_PENCE).map((question) => question.movementId) : [];
+  const openItems = filesAlone && questions.length > 0 ? await openItemsOf(context.businessId, await openItemSources(context)) : [];
+  const mayPay = questions
+    .filter((question) => mayPayOpenItem({ movementDate: question.date, amount: formatPence(question.direction === "out" ? -question.amountPence : question.amountPence), narrative: question.narrative }, openItems))
+    .map((question) => question.movementId);
+  return { lines: questions, total, byRule, byReader: byReader.slice(0, RULE_LINES_SHOWN), classifying, tooBig, mayPay, aiEnabled: dependencies.aiEnabled ?? Boolean(dependencies.ai) };
 }

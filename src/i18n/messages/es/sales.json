@@ -62,6 +62,13 @@
     "network": "No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo."
   },
   "invoices": {
+    "steps": [
+      {"title": "¿Para quién es la factura?", "hint": ""},
+      {"title": "¿Qué fechas lleva?", "hint": "La segunda le dice a tu cliente cuándo pagar. Puedes dejarla vacía."},
+      {"title": "¿Qué estás cobrando?", "hint": ""},
+      {"title": "Revísala antes de crearla", "hint": "Llevará su propio número. Para corregirla después haría falta una nota de crédito."}
+    ],
+    "checkTotal": "Total sin GST",
     "title": "Facturas",
     "intro": "Las facturas que has enviado a tus clientes. Una nota de crédito muestra un importe que se descuenta de una factura.",
     "owedTotal": "Te deben en total: {amount}",
@@ -95,6 +102,12 @@
     }
   },
   "takings": {
+    "steps": [
+      {"title": "¿Qué día anotas?", "hint": ""},
+      {"title": "¿Cuánto entró y cómo?", "hint": "Una fila por cada forma de pago: tarjeta, efectivo, transferencia."},
+      {"title": "¿Por qué concepto?", "hint": "Casi siempre son ventas."},
+      {"title": "¿Dónde va el efectivo?", "hint": ""}
+    ],
     "title": "Cobros en caja",
     "intro": "El dinero que cobraste en caja, con tarjeta o por transferencia. Anota un día (o una semana) cada vez, con una fila por cada forma de pago.",
     "emptyTitle": "Todavía no hay cobros",
@@ -149,6 +162,12 @@
     }
   },
   "payouts": {
+    "steps": [
+      {"title": "¿Qué pago es?", "hint": "El dinero que tu proveedor de tarjetas mandó a tu banco."},
+      {"title": "¿Cuánto pagaron tus clientes con tarjeta?", "hint": ""},
+      {"title": "¿Qué descontó el proveedor?", "hint": ""},
+      {"title": "Revisa lo que deberías recibir", "hint": "Tiene que coincidir con la línea de tu extracto bancario."}
+    ],
     "title": "Pagos de tarjeta",
     "intro": "Lo que tu proveedor de tarjetas ingresa en tu banco después de descontar sus comisiones y los reembolsos. Anota cada pago para poder enlazarlo después con la línea del banco.",
     "emptyTitle": "Todavía no hay pagos de tarjeta",

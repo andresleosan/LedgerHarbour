@@ -23,6 +23,7 @@ import {
   type MovementOrigin,
 } from "./money-repository";
 import { TemplateError, getTemplate, resolveDefaultTemplateRepository, type TemplateRepository } from "./template-service";
+import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
 
 export interface MoneyDependencies {
   tenancyRepository?: OnboardingRepository;
@@ -74,6 +75,8 @@ export interface MovementWriteContext {
   headings: HeadingRepository;
   /** Asked before every write whether the date's period is locked; the runtime ledger when absent. */
   ledger?: LedgerStore;
+  /** LH-082: the reader is writing by itself in the actor's name; every audit of the write says so. */
+  byReader?: boolean;
 }
 
 /** Refuses, with `LedgerError("PERIOD_LOCKED")` and nothing saved, a write dated in a locked period. */
@@ -406,7 +409,8 @@ export async function createMovementsInTransaction(context: MovementWriteContext
   for (const row of rows) {
     const now = new Date().toISOString();
     const movement = await context.money.createMovement({ ...(await resolveRow(context, row)), id: randomUUID(), businessId: context.businessId, deletedAt: null, createdBy: context.actorId, createdAt: now, updatedAt: now });
-    await appendAudit(context, movementAudit("movement_created", movement));
+    const audit = movementAudit("movement_created", movement);
+    await appendAudit(context, context.byReader ? { ...audit, metadata: { ...audit.metadata, ...AUTO_ACCEPT_AUDIT } } : audit);
     created.push(movement);
   }
   return created;

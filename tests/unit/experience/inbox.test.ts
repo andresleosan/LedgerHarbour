@@ -14,6 +14,7 @@ const item = (id: string, urgency: 1 | 2 | 3, dueDate: string | null, kind = "te
   title: `Title ${id}`,
   why: `Why ${id}`,
   ifSkipped: `If skipped ${id}`,
+  es: { title: `Título ${id}`, why: `Por qué ${id}`, ifSkipped: `Si no ${id}` },
   href: `/business/${business}/${id}`,
   urgency,
   dueDate,

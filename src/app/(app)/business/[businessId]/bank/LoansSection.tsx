@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { formatPence } from "@/modules/accounting/money";
 import type { LoanWithBalance } from "@/modules/bank/loans";
 import { formatDate, formatMoney } from "@/ui/format";
-import { AmountInput, Badge, Button, ButtonLink, Field, LoadingState, Notice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, Field, FormStep, FormSteps, LoadingState, Notice, Select, TextInput, useConfirm, useFormSteps, useToast, withFields } from "@/ui/primitives";
 import { useUiText } from "@/ui/primitives/use-ui-text";
 
 import type { RepaymentLine } from "@/app/api/businesses/[businessId]/bank/loans/repayment-lines/repayment-lines";
@@ -78,6 +78,7 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
   const [capital, setCapital] = useState("");
   const [interest, setInterest] = useState("");
   const [touched, setTouched] = useState(false);
+  const [saved, setSaved] = useState(0);
   const [busy, setBusy] = useState(false);
   const [fields, setFields] = useState<RepayFields>({});
   const [error, setError] = useState("");
@@ -115,10 +116,9 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
 
   const left = line === null ? null : line.amountPence - (typedPounds(capital) ?? 0) - (typedPounds(interest) ?? 0);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    const capitalPence = typedPounds(capital);
-    const interestPence = typedPounds(interest);
+  const capitalPence = typedPounds(capital);
+  const interestPence = typedPounds(interest);
+  const validate = (): RepayFields => {
     const next: RepayFields = {};
     if (!loanId) next.loan = text.loanRequired;
     if (!line) next.line = text.paymentRequired;
@@ -128,6 +128,13 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
       if (capitalPence + interestPence !== line.amountPence) next.interest = fill(text.partsMismatch, { amount: formatMoney(line.amountPence) });
       else if (loan && capitalPence > owedOf(loan)) next.capital = fill(text.capitalTooMuch, { amount: formatMoney(owedOf(loan)) });
     }
+    return next;
+  };
+  const flow = useFormSteps({ steps: withFields(text.steps, ["loan"], ["line"], ["capital", "interest"]), formRef, errors: fields, validate, onErrors: setFields, resetKey: saved });
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    const next = validate();
     setFields(next); setError("");
     if (Object.keys(next).length > 0 || !line || capitalPence === null || interestPence === null) return;
     if (line.state === "coded" && !(await confirm({ title: text.confirmTitle, body: fill(text.confirmBody, { lender: loan?.lender ?? "" }), confirmLabel: text.confirmAction, cancelLabel: ui.common.cancel, tone: "default" }))) return;
@@ -136,6 +143,7 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
     if (result.ok) {
       toast.show({ message: text.recorded });
       setLoanId(""); setLineId(""); setCapital(""); setInterest(""); setTouched(false);
+      setSaved((count) => count + 1);
       onRecorded();
     } else if (result.code === "MOVEMENT_NOT_FOUND" || result.code === "MOVEMENT_NOT_STATEMENT" || result.code === "INVALID_KIND") setFields({ line: errorText(copy, result.code) });
     else if (result.code === "LOAN_NOT_FOUND") setFields({ loan: errorText(copy, result.code) });
@@ -152,7 +160,17 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
   return (
     <Disclosure headingId="bank-repay-title" title={text.repayTitle} level={3} forceOpen={Object.keys(fields).length > 0 || error !== ""}>
       <p className={styles.muted}>{text.repayHelp}</p>
-      <form className={`${styles.rowForm} ${styles.narrow}`} ref={formRef} onSubmit={(event) => void submit(event)} noValidate>
+      <form className={`${styles.rowForm} ${styles.narrow}`} ref={formRef} onSubmit={flow.onSubmit((event) => void submit(event))} noValidate>
+        <FormSteps
+          flow={flow}
+          end={(
+            <>
+              {error ? <Notice tone="error">{error}</Notice> : null}
+              <div className="lh-actions"><Button type="submit" variant="primary" busy={busy}>{text.record}</Button></div>
+            </>
+          )}
+        >
+        <FormStep n={0}>
         <Field label={text.loan} error={fields.loan}>
           {(control) => (
             <Select {...control} value={loanId} disabled={busy} onChange={(event) => chooseLoan(event.target.value)}>
@@ -161,6 +179,8 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
             </Select>
           )}
         </Field>
+        </FormStep>
+        <FormStep n={1}>
         {lines.data === null ? (
           lines.failed
             ? <Notice tone="error" action={<Button variant="secondary" onClick={lines.reload}>{copy.page.retry}</Button>}>{copy.page.loadError}</Notice>
@@ -179,7 +199,11 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
             )}
           </Field>
         )}
-        {line ? <p className={styles.muted}>{fill(text.paymentIs, { amount: formatMoney(line.amountPence) })}</p> : null}
+        </FormStep>
+        <FormStep n={[1, 2]}>
+          {line ? <p className={styles.muted}>{fill(text.paymentIs, { amount: formatMoney(line.amountPence) })}</p> : null}
+        </FormStep>
+        <FormStep n={2}>
         <div className={styles.grid2}>
           <Field label={text.capital} error={fields.capital}>
             {(control) => <AmountInput {...control} value={capital} onValueChange={(value) => { setTouched(true); setCapital(value); }} disabled={busy} />}
@@ -189,8 +213,8 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
           </Field>
         </div>
         <p className={styles.muted} aria-live="polite">{left === null ? "" : fill(text.leftToSplit, { amount: formatMoney(left) })}</p>
-        {error ? <Notice tone="error">{error}</Notice> : null}
-        <div className="lh-actions"><Button type="submit" variant="primary" busy={busy}>{text.record}</Button></div>
+        </FormStep>
+        </FormSteps>
       </form>
     </Disclosure>
   );

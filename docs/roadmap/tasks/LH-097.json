@@ -1,0 +1,35 @@
+{
+  "id": "LH-097",
+  "titulo": "Repaso móvil del resto de pantallas, y cada negocio ve solo lo suyo",
+  "estado": "parcial",
+  "responsable": "desarrollo",
+  "criterio": [
+    "Cada pantalla del negocio se ha mirado a 390 px, y lo encontrado está arreglado o apuntado.",
+    "Un negocio por cuenta propia no ve lo que es solo de una compañía, ni al revés.",
+    "El cierre del año no obliga a recorrer toda la página para llegar a lo que falta.",
+    "La bandeja, Inicio y las comprobaciones hablan en español cuando la app está en español.",
+    "Subir facturas y extractos se queda con su diseño actual."
+  ],
+  "depende": [
+    "LH-096"
+  ],
+  "comprueba": [],
+  "recursos": [
+    "src/app/(app)/business/[businessId]/",
+    "src/modules/experience/ui/",
+    "src/modules/registry/contract.ts",
+    "src/modules/filings/input-forms.ts"
+  ],
+  "hecho": "Declaraciones enseña a cada tipo de negocio solo sus hojas: las distribuciones a accionistas, solo a las compañías. En el móvil, el cierre del año va sección a sección y las listas largas de declaraciones empiezan por las tres primeras. La bandeja, Inicio, la revisión mensual, el GST y el cierre ya no mezclan inglés y español. Los botones de cambiar de mes, que salían en blanco, tienen su flecha.",
+  "falta": "La página de GST sigue siendo larga en el móvil: la comparación con el periodo anterior repite las ocho casillas. El inglés de los avisos de una hoja de declaración que no está lista. El recorrido entero solo con teclado y con lector de pantalla.",
+  "bloqueo": "",
+  "siguiente": "Plegar la comparación de GST en el móvil y traducir los avisos de las hojas.",
+  "evidencia": [
+    "2026-12-22 · Fase 3 del diseño aprobado en docs/roadmap/work/LH-094/diseno.md.",
+    "2026-12-22 · Recorridas 36 pantallas a 390 px en español con el negocio inventado de tests/e2e/helpers/design-seed.ts: ninguna se sale a lo ancho. Las más largas eran el cierre del año (10.306 px), declaraciones (7.470) y GST (5.738).",
+    "2026-12-22 · Después: el cierre, 4.420 px en su sección más larga; declaraciones, 3.565.",
+    "2026-12-22 · Cada frase de la bandeja y de las comprobaciones lleva su versión en español donde se escribe, y el tipo obliga a ponerla: una fuente nueva sin traducir no compila.",
+    "2026-12-22 · Verificación de lote: lint y tipos sin errores, 3.032 pruebas pasadas y 8 omitidas, build de producción correcto, y 61 pruebas de navegador de Inicio, bandeja, GST, cierre, declaraciones y asistente. Una expectativa sin la traducción nueva se corrigió y se repitió su archivo. El recorrido de la compañía falló una vez porque el servidor de desarrollo recargó la pantalla final mientras compilaba; repetido dos veces, pasa, y sin compilación no hay ninguna recarga."
+  ],
+  "actualizado": "2026-12-22"
+}

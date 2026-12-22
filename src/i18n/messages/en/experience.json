@@ -180,6 +180,9 @@
     "intro": "Who did what, and when.",
     "you": "You",
     "someone": "A team member",
+    "byReader": "The reader, for {name}",
+    "byReaderYou": "The reader, for you",
+    "automatic": "Automatic",
     "show": "Show",
     "filters": {
       "all": "Everything",
@@ -204,6 +207,9 @@
     },
     "types": {
       "invoice_approved": "An invoice was approved.",
+      "statement_reading_confirmed": "A bank statement was imported.",
+      "statement_read": "A bank statement PDF was read. Reading it enters nothing in your books.",
+      "review_proposal_accepted": "A bank line was filed as proposed.",
       "invoice_voided": "An invoice was cancelled.",
       "invoice_payment_changed": "The payment on an invoice changed.",
       "invoice_created_manually": "An invoice was typed in.",

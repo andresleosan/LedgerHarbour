@@ -51,11 +51,12 @@ export function createUnpaidCustomersCheck(resolve: () => SalesDependencies): Cl
     async run(businessId, range) {
       const deps = resolve();
       const unpaid = await unpaidInvoicesAt(deps, businessId, range.to);
-      if (unpaid.length === 0) return { status: "done", detail: "No customer owes the business money at the end of the period." };
+      if (unpaid.length === 0) return { status: "done", detail: "No customer owes the business money at the end of the period.", es: "Ningún cliente debe dinero al final del periodo." };
       const total = unpaid.reduce((sum, item) => sum + item.outstandingPence, 0);
       const confirmed = (await deps.tenancy.listAuditEvents(businessId)).some((event) => event.type === CONFIRMED && event.metadata?.from === range.from && event.metadata?.to === range.to);
       const detail = `${unpaid.length} unpaid customer invoice${unpaid.length === 1 ? "" : "s"} worth ${poundsText(total)}.`;
-      return confirmed ? { status: "done", detail: `${detail} Confirmed by the owner.` } : { status: "open", detail };
+      const es = `${unpaid.length === 1 ? "1 factura de cliente sin cobrar" : `${unpaid.length} facturas de clientes sin cobrar`}, por ${poundsText(total)}.`;
+      return confirmed ? { status: "done", detail: `${detail} Confirmed by the owner.`, es: `${es} Confirmado por el dueño.` } : { status: "open", detail, es };
     },
   };
 }
@@ -74,6 +75,7 @@ export function createSalesInboxSource(resolve: () => SalesDependencies): InboxS
           id: `sales-overdue-${invoice.id}`, kind: "sales_invoice_overdue", title: `${formatSerial(invoice)} from ${invoice.customerName} is overdue`,
           why: `${poundsText(outstandingPence)} was due on ${invoice.dueDate} and has not been received.`,
           ifSkipped: "The money stays out of your bank and the year-end list of unpaid customers will include it.",
+          es: { title: `${formatSerial(invoice)} de ${invoice.customerName} está sin cobrar y ya venció`, why: `${poundsText(outstandingPence)} vencían el ${invoice.dueDate} y no han llegado.`, ifSkipped: "El dinero no entra en tu banco y saldrá en la lista de clientes que deben al cierre del año." },
           href: `/business/${businessId}/sales/invoices/${invoice.id}`, urgency: 2, dueDate: invoice.dueDate,
         });
       }
@@ -84,7 +86,9 @@ export function createSalesInboxSource(resolve: () => SalesDependencies): InboxS
         items.push({
           id: `sales-relief-${invoice.id}`, kind: "sales_bad_debt_relief", title: `GST relief can be claimed on ${formatSerial(invoice)}`,
           why: `${poundsText(invoice.badDebtGstPence)} of GST on a debt you wrote off can come back from the next GST return.`,
-          ifSkipped: "The GST stays unclaimed.", href: `/business/${businessId}/sales/invoices/${invoice.id}`, urgency: 2, dueDate: eligible,
+          ifSkipped: "The GST stays unclaimed.",
+          es: { title: `Puedes recuperar el GST de ${formatSerial(invoice)}`, why: `${poundsText(invoice.badDebtGstPence)} de GST de una deuda que diste por perdida pueden volver en la próxima declaración.`, ifSkipped: "Ese GST se queda sin reclamar." },
+          href: `/business/${businessId}/sales/invoices/${invoice.id}`, urgency: 2, dueDate: eligible,
         });
       }
       return items;

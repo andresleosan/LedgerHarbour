@@ -9,11 +9,22 @@ import { requireCapability } from "../permissions/authorize";
 import { resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { createTenantContext } from "../tenancy/tenant-context";
-import type { BusinessId } from "../tenancy/types";
-import { createInvoiceFromOcr, InvoiceError, setDocumentState, type InvoiceRepository } from "./invoice-service";
+import type { BusinessId, UserId } from "../tenancy/types";
+import {
+  approveReaderInvoice, codingCoversTotal, createInvoiceFromOcr, InvoiceError, requiredFieldsPresent, resolvePurchases, setDocumentState,
+  type Invoice, type InvoiceDependencies, type InvoiceRepository,
+} from "./invoice-service";
+import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
+import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
+import { resolveInvoiceCodingRepository } from "./invoice-coding-repository";
+import { survivingContact } from "../purchases/repository";
+import type { ProfileRepository } from "../profile/repository";
+import { businessAutoAccepts } from "../worker/auto-accept";
 import { IMAGE_FORMATS } from "./local-ocr-provider";
 import type { DocumentId } from "./ocr-provider";
 import { basicReaderAvailable } from "./tool-probe";
+import { paymentMayBeFiled, possibleDuplicate, supplierKnown } from "./reader-doubts";
+import { isInPounds, isUnpaidInvoice, valuesProven } from "./reader-paper";
 import { ocrResultFromReading } from "./reader-result";
 
 /**
@@ -162,7 +173,15 @@ export async function startInvoiceReading(
  * end cannot both win: the paper leaves "processing" once, to "failed" or to "needs_review" before its invoice is written,
  * and from then on it can no longer be stopped. A write that fails throws, so the job stays taken and the answer is not lost.
  */
-export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOutcome, dependencies: Omit<InvoiceReadingDependencies, "storage" | "workerQueue">): Promise<void> {
+/** What settling an invoice reading uses: the reading's stores, and for an automatic entry the approval's own (runtime ones when absent). */
+export type InvoiceSettleDependencies = Omit<InvoiceReadingDependencies, "storage" | "workerQueue">
+  & Pick<InvoiceDependencies, "transaction" | "codings" | "headings" | "money" | "ledger" | "purchases" | "profileReader">
+  & {
+    /** LH-082: the profile facts that hold the business's auto-accept choice; without them every invoice waits for a person. */
+    readerSettings?: Pick<ProfileRepository, "listFacts"> | null;
+  };
+
+export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOutcome, dependencies: InvoiceSettleDependencies): Promise<void> {
   if (job.kind !== "invoice_read") return;
   const documents = dependencies.documentRepository;
   const document = await documents.findById(job.subjectId);
@@ -184,14 +203,14 @@ export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOut
   }
   // Taken from the owner's hands before anything is written: when the owner stopped it first, this finds it moved.
   if (!(await documents.setStatusIf(document.id, "processing", "needs_review"))) return;
+  const reading = outcome.output as InvoiceReading;
+  // Said on the review only in a business that lets readings in by themselves: a photo no second reading confirmed.
+  const unproven = reading.checks !== undefined && !valuesProven(reading) && await businessAutoAccepts(document.businessId, dependencies.readerSettings);
   let invoiceState: "approved" | "needs_review";
+  let invoice: Invoice;
   try {
     // The queue has checked the output against the contract.
-    const invoice = await createInvoiceFromOcr(document.businessId, document.id as DocumentId, ocrResultFromReading(outcome.output as InvoiceReading), {
-      tenancyRepository: dependencies.tenancyRepository,
-      documentRepository: documents,
-      invoices: dependencies.invoices,
-    });
+    invoice = await createInvoiceFromOcr(document.businessId, document.id as DocumentId, { ...ocrResultFromReading(reading), ...(unproven ? { unproven } : {}) }, invoiceDependenciesOf(dependencies));
     invoiceState = invoice.reviewState === "approved" ? "approved" : "needs_review";
   } catch (error) {
     // A reading the invoice rules refuse will be refused the same way next time.
@@ -205,6 +224,73 @@ export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOut
   }
   if (invoiceState === "approved") await documents.setStatusIf(document.id, "needs_review", "approved");
   if (ocrJob) await dependencies.jobs.update({ ...ocrJob, status: "completed", errorSummary: null, updatedAt: new Date().toISOString() });
+  if (invoiceState === "needs_review") await autoApproveReaderInvoice(invoice, reading, document.uploaderId, dependencies);
+}
+
+function invoiceDependenciesOf(dependencies: InvoiceSettleDependencies): InvoiceDependencies {
+  const { tenancyRepository, documentRepository, invoices, transaction, codings, headings, money, ledger, purchases, profileReader } = dependencies;
+  const given = { transaction, codings, headings, money, ledger, purchases, profileReader };
+  return { tenancyRepository, documentRepository, invoices, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) };
+}
+
+/** The reader's checks on the paper: the sums, and the values proven (see valuesProven). Absent means not verified. */
+export function readerChecksPassed(reading: InvoiceReading): boolean {
+  return reading.checks?.sums === true && valuesProven(reading);
+}
+
+/**
+ * Why the reader may not enter this invoice by itself, as a code; null when it has no doubt left (AUT-4). Every check a
+ * person's approval makes runs again inside the approval: these are the doubts only a person can settle. Only reads, so it
+ * can also be asked inside the approval's transaction.
+ */
+async function autoApprovalBlock(invoice: Invoice, reading: InvoiceReading, dependencies: InvoiceSettleDependencies, input: InvoiceDependencies): Promise<string | null> {
+  // It would go in as an unpaid invoice, so the reader must have seen exactly that: an older reader, which does not say, waits.
+  if (!isUnpaidInvoice(reading.paper)) return "paper_not_unpaid_invoice";
+  if (!isInPounds(invoice.currencyReference)) return "not_in_pounds";
+  if (reading.warnings.length > 0 || (invoice.readerWarnings?.length ?? 0) > 0) return "reader_warning";
+  if (!readerChecksPassed(reading)) return "checks_not_run";
+  if (!requiredFieldsPresent(invoice)) return "field_missing";
+  const { purchases, codings: runtimeCodings } = await resolvePurchases(input);
+  const contact = purchases && invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null;
+  if (!supplierKnown(contact)) return "supplier_unknown";
+  const codings = input.codings ?? runtimeCodings ?? resolveInvoiceCodingRepository(dependencies.invoices);
+  if (!codingCoversTotal(await codings.list(invoice.businessId, invoice.id), invoice.total)) return "coding_missing";
+  const money = input.money ?? resolveDefaultMoneyRepository();
+  const years = await money.listYears(invoice.businessId);
+  if (!years.some((year) => year.status === "open" && year.startDate <= invoice.invoiceDate! && invoice.invoiceDate! <= year.endDate)) return "outside_open_year";
+  // An approval that moves no money does not ask the period, and the ledger would only refuse the invoice afterwards.
+  if (await (input.ledger ?? resolveDefaultLedgerStore()).isLocked(invoice.businessId, invoice.invoiceDate!)) return "period_locked";
+  if (await possibleDuplicate(invoice, dependencies.invoices)) return "possible_duplicate";
+  if (await paymentMayBeFiled(invoice, money)) return "payment_may_be_filed";
+  return null;
+}
+
+/**
+ * LH-082 (AUT-4): an invoice just read enters the books by itself when the business turned auto-accept on and the reading
+ * has no doubt left; otherwise, or when the approval refuses it (GST evidence, lines that do not add up…), it waits for
+ * the person exactly as before. The doubts are asked twice: before, and inside the approval's transaction, where a person
+ * may have changed the invoice, the supplier or the setting, or the same invoice may have come in. It never fails the
+ * reader's job: the invoice is already safely written.
+ */
+async function autoApproveReaderInvoice(invoice: Invoice, reading: InvoiceReading, uploaderId: UserId, dependencies: InvoiceSettleDependencies): Promise<boolean> {
+  try {
+    const input = invoiceDependenciesOf(dependencies);
+    const allowed = () => businessAutoAccepts(invoice.businessId, dependencies.readerSettings);
+    if (!(await allowed())) return false;
+    const block = await autoApprovalBlock(invoice, reading, dependencies, input);
+    if (block) {
+      // Only the code, never the paper.
+      console.info("invoice reading left for the owner", block);
+      return false;
+    }
+    await approveReaderInvoice(invoice.id, uploaderId, input, async (latest) =>
+      latest.updatedAt === invoice.updatedAt && (await allowed()) && (await autoApprovalBlock(latest, reading, dependencies, input)) === null);
+    return true;
+  } catch (error) {
+    const coded = error as { code?: unknown; name?: unknown } | null;
+    console.warn("invoice reading left for the owner", typeof coded?.code === "string" ? coded.code : typeof coded?.name === "string" ? coded.name : "error");
+    return false;
+  }
 }
 
 /** Where the reading of one paper stands, for the screens that wait on it. */
@@ -225,6 +311,8 @@ export interface InvoiceReadingView {
   expiresAt: string | null;
   /** How many of the reader's jobs go before a queued paper (any business's: only the number); null otherwise. */
   ahead: number | null;
+  /** LH-082 (AUT-4): "ready" and entered by the reader by itself (the business's auto-accept), so nothing waits for the owner. */
+  autoApproved: boolean;
 }
 
 export const INVOICE_READING_ERROR_CODES = {
@@ -265,9 +353,9 @@ const LOST_AFTER_MS = OCR_TOTAL_BUDGET_MS + 60_000;
 async function viewOf(document: Document, dependencies: InvoiceReadingDependencies, probe: typeof basicReaderAvailable): Promise<InvoiceReadingView> {
   const queue = dependencies.workerQueue;
   const readerOnline = invoicesUseReader() && (await queue.online());
-  const base = { readerOnline, invoiceId: null, failure: null, canRetry: false, basicReader: false, expiresAt: null, ahead: null };
+  const base = { readerOnline, invoiceId: null, failure: null, canRetry: false, basicReader: false, expiresAt: null, ahead: null, autoApproved: false };
   const invoice = await dependencies.invoices.findByDocumentId(document.id as DocumentId);
-  if (invoice) return { ...base, state: "ready", invoiceId: invoice.id };
+  if (invoice) return { ...base, state: "ready", invoiceId: invoice.id, autoApproved: invoice.approvedBy === "reader" && invoice.reviewState === "approved" };
   const active = invoicesUseReader() ? await queue.activeFor("invoice_read", document.id) : null;
   if (active?.status === "claimed") return { ...base, state: "reading", expiresAt: active.expiresAt };
   if (active) return { ...base, state: "queued", expiresAt: active.expiresAt, ahead: await queue.aheadOf(active) };

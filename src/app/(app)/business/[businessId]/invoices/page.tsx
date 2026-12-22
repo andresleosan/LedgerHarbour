@@ -170,6 +170,8 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
                       <Badge tone={state.tone}>{state.text}</Badge>
                       {paid ? <span data-testid="invoice-payment"><Badge tone={paid.tone}>{paid.text}</Badge></span> : null}
                       {halfDone(invoice) ? <span data-testid="invoice-half-done"><Badge tone="neutral">{captureCopy.list.halfDone}</Badge></span> : null}
+                      {/* LH-082 (AUT-4): entered by the reader by itself, with no person's review. */}
+                      {invoice.reviewState === "approved" && invoice.approvedBy === "reader" ? <span data-testid="invoice-auto-approved"><Badge tone="neutral">{captureCopy.list.autoApproved}</Badge></span> : null}
                     </div>
                   </div>
                   <div className="lh-row-actions">

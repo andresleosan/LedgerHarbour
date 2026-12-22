@@ -126,6 +126,10 @@ export function createLlmClient(
         throw new LlmError("model_unavailable");
       }
       if (!response.ok) {
+        // llama-server refuses a request larger than its context instead of cutting it. That is
+        // "too long", which the pipelines split, not a wrong answer. The body is only looked at for that code.
+        const refusal = response.status === 400 ? await response.text().catch(() => "") : "";
+        if (/exceed_context_size/.test(refusal)) throw new LlmError("cut_off");
         await response.body?.cancel().catch(() => undefined);
         throw new LlmError(
           response.status >= 500 ? "model_unavailable" : "invalid_answer",

@@ -3,8 +3,10 @@ import { UnreadableDocumentError } from "../types.ts";
 import {
   amountInEvidence,
   dateInEvidence,
+  detectDecimalMark,
   pageEvidence,
   parseAmount,
+  sameValue,
   type DecimalMark,
 } from "./evidence.ts";
 
@@ -93,7 +95,7 @@ export function balanceBreaks(
   });
   if (closing !== null && running !== null && running !== closing)
     breaks.push(null);
-  if (!breaks.length || balances.some((b) => b === null) || amounts.length < 2)
+  if (!breaks.length || [...balances, ...amounts].some((v) => v === null) || amounts.length < 2)
     return breaks;
   const n = amounts.length;
   const reversed =
@@ -225,4 +227,22 @@ export function checkStatementPage(
 export function verifyStatementPage(part: StatementPart, text: string | null) {
   if (checkStatementPage(part, text, { lineBalances: false }).issues.length)
     throw new UnreadableDocumentError();
+}
+
+const BALANCE_ROW =
+  /^(?:(?:opening|closing|start(?:ing)?|end(?:ing)?|previous|new) balance|(?:balance )?(?:brought|carried) forward|balance (?:[bc]\/f|at (?:start|end)(?: of (?:page|day|period))?))$/i;
+/**
+ * The dated "Opening balance" and "Closing balance" rows of a page are not movements, but the model copies them from a
+ * photo as if they were, with no amount, and a good statement then never ties (measured, 2 of 2). Only a row with that
+ * text, no amount and exactly the page's own opening or closing balance is left out: nothing is lost with it.
+ */
+export function withoutBalanceRows(part: StatementPart): StatementPart {
+  const page = part.pages[0];
+  if (!page) return part;
+  const mark = detectDecimalMark(page.openingBalance, page.closingBalance, ...page.lines.map((l) => l.balance));
+  const known = [page.openingBalance, page.closingBalance, part.openingBalance, part.closingBalance].filter((v) => v.trim());
+  const lines = page.lines.filter(
+    (l) => l.amount.trim() || !BALANCE_ROW.test(l.description.trim().replace(/\s+/g, " ")) || !known.some((v) => sameValue("amount", v, l.balance, mark)),
+  );
+  return lines.length === page.lines.length ? part : { ...part, pages: [{ ...page, lines }] };
 }

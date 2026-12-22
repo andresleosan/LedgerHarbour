@@ -372,11 +372,13 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
       {state === "ready" && view && (
         <>
           <div className={home.resultNotice} ref={resultRef} tabIndex={-1}>
-            <Notice tone={unsupported ? "error" : "success"} title={`${page.profileCode}: ${labelFrom(page.codes as Record<string, string>, view.profile.code, page.codes.unsupported)}`}>
+            {!view.facts.some((fact) => fact.key === "legal_form") ? (
+              <Notice tone="info" title={messages[locale].setup.home.title} action={<ButtonLink variant="primary" href={localeHref(`/business/${businessId}/setup`, locale)}>{messages[locale].setup.home.start}</ButtonLink>}>{messages[locale].setup.home.body}</Notice>
+            ) : <Notice tone={unsupported ? "error" : "success"} title={`${page.profileCode}: ${labelFrom(page.codes as Record<string, string>, view.profile.code, page.codes.unsupported)}`}>
               {unsupported
                 ? <><p className={home.text}>{page.unsupportedTitle}</p>{reason && <p className={home.text}>{reason}</p>}<p className={home.text}>{page.unsupportedHelp}</p></>
                 : <p className={home.text}>{page.supported}</p>}
-            </Notice>
+            </Notice>}
           </div>
           <form className={home.form} ref={formRef} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
             {CARD_SECTIONS.map((section) => (

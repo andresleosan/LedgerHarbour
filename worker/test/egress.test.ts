@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import { EXCHANGE_VERSION, queryPacketSchema, type QueryRecord } from "../src/eg
 import { respondOnce, type ResponderVariant } from "../src/egress/simulated-responder.ts";
 import { createProposalPipeline } from "../src/pipelines/proposal.ts";
 import type { LlmClient, PipelineDeps } from "../src/types.ts";
+import { filesIn } from "./support/files.ts";
 
 const options: LineProposalInput["options"] = [
   { id: "c-office", kind: "category", label: "Office expenses" },
@@ -66,7 +67,7 @@ function model(optionId = "c-other") {
   };
   return { deps, completeJson };
 }
-const files = async (dir: string) => readdir(dir).catch(() => [] as string[]);
+const files = filesIn;
 
 it("with either key in local, nothing is built, written or read and no transport exists", async () => {
   const calls: string[] = [];
@@ -138,14 +139,16 @@ it("full circuit: masked query leaves, the simulated responder answers, the cach
   expect(await files(outbox)).toHaveLength(1);
 
   expect(await respondOnce(cfg.exchangeDir)).toBe(1);
-  const later = model();
+  // The local model is asked too: it agrees, so the answer is external (one pass: no self-check needed).
+  const later = model("c-ads");
   expect(await propose(input, later.deps)).toMatchObject({
     optionId: "c-ads",
     source: "external",
     externalPending: false,
     ruleText: "",
+    agreement: "external",
   });
-  expect(later.completeJson).not.toHaveBeenCalled();
+  expect(later.completeJson).toHaveBeenCalledTimes(1);
   expect(await files(outbox)).toEqual([]);
   expect(await files(join(cfg.exchangeDir, "inbox"))).toEqual([]);
   // Lo de la caché, el registro y las pendientes nunca está en la carpeta de intercambio.
@@ -209,7 +212,7 @@ it("malicious or malformed answers are moved to rejected and change nothing", as
   expect(await files(join(cfg.stateDir, "cache"))).toEqual([]);
   // Una respuesta válida después sigue funcionando.
   await respondOnce(cfg.exchangeDir);
-  expect(await propose(input, model().deps)).toMatchObject({ source: "external" });
+  expect(await propose(input, model("c-ads").deps)).toMatchObject({ source: "external" });
 });
 
 it("queries expire: the outbox is withdrawn and a late answer is rejected", async () => {

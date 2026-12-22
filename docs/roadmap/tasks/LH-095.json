@@ -1,0 +1,28 @@
+{
+  "id": "LH-095",
+  "titulo": "La cotización de Clase 2 vence el 15 del mes siguiente, no el 15 del mismo mes",
+  "estado": "hecho",
+  "responsable": "desarrollo",
+  "criterio": [
+    "El calendario, la bandeja y los avisos dan la Clase 2 de julio para el 15 de agosto, como dice gov.je.",
+    "Una prueba falla antes del cambio y pasa después."
+  ],
+  "depende": [],
+  "comprueba": [],
+  "recursos": [
+    "src/modules/profile/obligations.ts",
+    "src/modules/filings/kinds/sole-trader-payments.ts"
+  ],
+  "hecho": "La cotización de Clase 2 de cada mes vence el 15 del mes siguiente en el calendario, la bandeja, los avisos y la hoja para pagarla. Las fechas ya guardadas que nadie ha empezado se corrigen solas al abrir el calendario, sin migración.",
+  "falta": "",
+  "bloqueo": "",
+  "siguiente": "",
+  "evidencia": [
+    "2026-12-22 · Fuente oficial: gov.je, «your contributions for July must be paid by 15 August». La app decía 15 de julio.",
+    "2026-12-22 · tests/unit/profile/obligations.test.ts falló antes del cambio (2026-07-15 en vez de 2026-08-15) y pasa después; cubre también diciembre, que vence el 15 de enero.",
+    "2026-12-22 · syncPeriods actualiza la fecha de los periodos en «not_started»; los que ya se empezaron, presentaron o pagaron no cambian.",
+    "2026-12-22 · Verificación de lote con el cambio completo: lint y tipos sin errores, 3.027 pruebas pasadas y 8 omitidas en 305 archivos, y build de producción correcto.",
+    "2026-12-22 · En producción desde las 01:10 UTC (commit e8e0a6b, CI en verde, «publicado y verificado»). Sin migraciones."
+  ],
+  "actualizado": "2026-12-22"
+}

@@ -56,7 +56,7 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
   disabled: boolean;
   reviewHref: string;
   /** Reads the page's accounts and tray again after a confirmation, or after one that failed and may have made the account. */
-  onChanged: () => Promise<void>;
+  onChanged: (byReader?: boolean) => Promise<void>;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const [view, setView] = useState<StatementReadingView | null>(null);
@@ -70,13 +70,19 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
   const [retries, setRetries] = useState(0);
   // LH-082: whether the local reader is set up and switched on; null until known, or when the app cannot say.
   const [reader, setReader] = useState<{ enabled: boolean; online: boolean } | null>(null);
+  // LH-082 (AUT-4): whether a statement with no doubts goes in by itself here; null until known, and then nothing is promised.
+  const [goesInAlone, setGoesInAlone] = useState<boolean | null>(null);
 
   useEffect(() => {
     let live = true;
-    void fetch(`${api}/reader-status`, { cache: "no-store" })
-      .then(async (response) => (response.ok ? (await response.json()) as { enabled: boolean; online: boolean } : null))
-      .catch(() => null)
-      .then((status) => { if (live) setReader(status); });
+    const ask = <T,>(path: string): Promise<T | null> => fetch(`${api}/${path}`, { cache: "no-store" })
+      .then(async (response) => (response.ok ? (await response.json()) as T : null))
+      .catch(() => null);
+    void Promise.all([ask<{ enabled: boolean; online: boolean }>("reader-status"), ask<{ mode: string }>("reader-auto-accept")]).then(([status, auto]) => {
+      if (!live) return;
+      setReader(status);
+      if (status && auto) setGoesInAlone(status.enabled && auto.mode === "on");
+    });
     return () => { live = false; };
   }, [api]);
 
@@ -86,7 +92,13 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
     const timer = window.setTimeout(async () => {
       try {
         const response = await fetch(`${api}/statement-readings/${view.id}`, { cache: "no-store" });
-        if (response.ok) { setView(await response.json() as StatementReadingView); return; }
+        if (response.ok) {
+          const next = await response.json() as StatementReadingView;
+          setView(next);
+          // LH-082: entered by the reader by itself, so the page's lines to categorise have changed.
+          if (next.status === "confirmed") await onChanged(next.confirmedBy === "reader");
+          return;
+        }
       } catch { /* asked again below */ }
       setRetries((count) => count + 1);
     }, POLL_MS);
@@ -200,7 +212,7 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
     <section className={`lh-card ${styles.narrow}`} aria-labelledby="statement-pdf-title">
       <div className={styles.stack}>
         <h2 className={styles.sectionTitle} id="statement-pdf-title">{copy.title}</h2>
-        <p className={styles.muted}>{copy.intro}</p>
+        <p className={styles.muted}>{copy.intro}{goesInAlone === null ? "" : ` ${goesInAlone ? copy.introAlone : copy.introWaits}`}</p>
         {!proposal && (
           <div className={local.fileRow}>
             <label className="lh-field-label" htmlFor="statement-pdf">{copy.fileLabel}</label>
@@ -221,7 +233,12 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
           </Notice>
         )}
         {view?.status === "confirming" && <Notice tone="info">{copy.confirming}</Notice>}
-        {view?.status === "confirmed" && <Notice tone="info" action={<ButtonLink variant="quiet" href={reviewHref}>{copy.toReview}</ButtonLink>}>{copy.alreadyConfirmed}</Notice>}
+        {/* LH-082 (AUT-4): a statement the reader entered by itself says so, with where to see it. */}
+        {view?.status === "confirmed" && (
+          <Notice tone={view.confirmedBy === "reader" ? "success" : "info"} action={<ButtonLink variant="quiet" href={reviewHref}>{copy.toReview}</ButtonLink>}>
+            {view.confirmedBy === "reader" ? copy.autoConfirmed : copy.alreadyConfirmed}
+          </Notice>
+        )}
         {view?.status === "failed" && (
           <Notice tone="error" action={<Button variant="secondary" disabled={busy} onClick={() => void discard()}>{copy.discard}</Button>}>
             <p className={styles.line}>{pick(copy.failures, view.failure ?? undefined, copy.failures.unavailable)}</p>
@@ -239,6 +256,8 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
               <div><dt>{copy.opening}</dt><dd>{money(proposal.openingPence, copy)}</dd></div>
               <div><dt>{copy.closing}</dt><dd>{money(proposal.closingPence, copy)}</dd></div>
             </dl>
+            {/* LH-082 (AUT-4): why a statement with nothing wrong is waiting: its year is not open, or, where readings go in by themselves, what stopped it. */}
+            {view.failure !== null && Object.hasOwn(copy.waits, view.failure) && <Notice tone="info">{copy.waits[view.failure as keyof Copy["waits"]]}</Notice>}
             {proposal.warnings.length > 0 && (
               <Notice tone="warning" title={copy.warningsTitle}>
                 {pageWarnings.length > 0 && <ul className={local.summary}>{pageWarnings.map((warning, index) => <li key={index}>{fill(copy.warningPage, { page: warning.page, text: warningWords(warning.code) })}</li>)}</ul>}

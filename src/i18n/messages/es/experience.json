@@ -180,6 +180,9 @@
     "intro": "Quién hizo qué, y cuándo.",
     "you": "Tú",
     "someone": "Alguien del equipo",
+    "byReader": "El lector, en nombre de {name}",
+    "byReaderYou": "El lector, en tu nombre",
+    "automatic": "Automático",
     "show": "Mostrar",
     "filters": {
       "all": "Todo",
@@ -204,6 +207,9 @@
     },
     "types": {
       "invoice_approved": "Se aprobó una factura.",
+      "statement_reading_confirmed": "Se importó un extracto bancario.",
+      "statement_read": "Se leyó un extracto bancario en PDF. Leerlo no registra nada en tus libros.",
+      "review_proposal_accepted": "Se colocó una línea del banco según la propuesta.",
       "invoice_voided": "Se anuló una factura.",
       "invoice_payment_changed": "Cambió el pago de una factura.",
       "invoice_created_manually": "Se escribió una factura a mano.",

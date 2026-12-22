@@ -45,11 +45,16 @@ export interface ActivityEntry {
   category: ActivityCategory;
   /** A sentence for the owner; the stored type is never shown. */
   label: string;
+  /** LH-082 (AUT-4): entered by the reader by itself, in the name of whoever uploaded the paper. */
+  automatic?: boolean;
 }
 
 export interface ActivityFilter {
   category?: ActivityCategory;
 }
+
+/** What the reader does that enters nothing in the books: it is the reader's, but not an automatic entry. */
+const READER_ENTERS_NOTHING: ReadonlySet<string> = new Set(["statement_read"]);
 
 const PAGE_SIZE = 200;
 
@@ -82,12 +87,15 @@ export async function loadActivity(
     const category = activityCategory(event.type);
     if (filter.category && filter.category !== category) continue;
     const specific = t(locale, `activity.types.${event.type}`);
+    const byReader = event.metadata?.by === "reader";
+    const actor = await nameOf(event.actorId);
     entries.push({
       id: event.id,
       at: event.createdAt,
-      actor: await nameOf(event.actorId),
+      actor: !byReader ? actor : event.actorId === actorId ? t(locale, "activity.byReaderYou") : t(locale, "activity.byReader", { name: actor }),
       category,
       label: specific === `activity.types.${event.type}` ? t(locale, `activity.categories.${category}`) : specific,
+      ...(byReader && !READER_ENTERS_NOTHING.has(event.type) ? { automatic: true } : {}),
     });
     if (entries.length >= PAGE_SIZE) break;
   }

@@ -1,5 +1,6 @@
 node_modules/
 .next/
+.e2e-fast/
 out/
 dist/
 .env

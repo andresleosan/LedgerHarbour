@@ -13,7 +13,16 @@
 .stack { display: grid; gap: var(--lh-space-3); min-width: 0; }
 .fieldset { display: grid; gap: var(--lh-space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
 .fieldset legend { padding: 0; margin-bottom: var(--lh-space-2); font-weight: 600; }
+/* On the phone the question of the step already says it; the legend stays for screen readers. */
+@media (max-width: 639.98px) { .fieldset legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 .rowTitle { margin: 0 0 var(--lh-space-3); font-weight: 700; }
+/* The last step on the phone, before an invoice takes its number. On a wide screen the form itself is in view. */
+.check { display: grid; gap: var(--lh-space-2); margin: 0; }
+.check > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--lh-space-1) var(--lh-space-3); padding-bottom: var(--lh-space-2); border-bottom: 1px solid var(--lh-border); }
+.check dt { color: var(--lh-ink-muted); overflow-wrap: anywhere; }
+.check dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.check > div:last-child { border-bottom: 0; }
+@media (min-width: 640px) { .check { display: none; } }
 .twoColumns, .threeColumns, .lineGrid, .lineGridTakings { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); }
 .previewLine { margin: 0; color: var(--lh-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .importResult { margin: var(--lh-space-2) 0 0; padding-left: var(--lh-space-5); display: grid; gap: var(--lh-space-1); }

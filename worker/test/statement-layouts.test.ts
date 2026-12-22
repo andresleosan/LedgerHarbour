@@ -543,8 +543,9 @@ it("end to end on statement E: terms with numbers left out, days across pages un
       output: StatementReadingOutput;
     };
     expect(asked).toEqual(["header"]);
-    const { warnings, ...rest } = output;
+    const { warnings, textEvidence, ...rest } = output;
     expect(warnings).toEqual([]);
+    expect(textEvidence).toBe(true);
     // Exactly the true movements, page by page, in the form the app takes.
     const { warnings: _none, ...truth } = entry.expected;
     void _none;

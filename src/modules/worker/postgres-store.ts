@@ -3,6 +3,7 @@ import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, max, ne, 
 import type { Database } from "../../db/client";
 import { workerJobs, workerReaders } from "../../db/schema";
 import { databaseForOperation } from "../../db/transaction-scope";
+import { AUTO_PROPOSAL_PREFIX, claimRank } from "./auto-proposal";
 import { WORKER_JOB_KINDS, type WorkerJobKind } from "./contract";
 import { WorkerJobConflictError, type WorkerJob, type WorkerJobStatus, type WorkerJobStore } from "./queue";
 
@@ -63,7 +64,10 @@ function isUniqueViolation(error: unknown): boolean {
  */
 export function createPostgresWorkerJobStore(database: Database): WorkerJobStore {
   const db = () => databaseForOperation(database);
-  const priority = sql`array_position(ARRAY[${sql.join(WORKER_JOB_KINDS.map((kind) => sql`${kind}`), sql`, `)}]::text[], ${workerJobs.kind})`;
+  // The same rank as claimRank: by kind, and an automatic line proposal (its subject starts with "auto:") after every kind.
+  const priority = sql`(CASE WHEN ${workerJobs.kind} = 'line_proposal' AND left(${workerJobs.subjectId}, ${sql.raw(String(AUTO_PROPOSAL_PREFIX.length))}) = ${AUTO_PROPOSAL_PREFIX}
+    THEN ${sql.raw(String(WORKER_JOB_KINDS.length + 1))}
+    ELSE array_position(ARRAY[${sql.join(WORKER_JOB_KINDS.map((kind) => sql`${kind}`), sql`, `)}]::text[], ${workerJobs.kind}) END)`;
   return {
     async insert(job) {
       try {
@@ -115,6 +119,11 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
         .limit(1);
       return row ? fromRow(row) : null;
     },
+    async activeSubjects(kind, businessId, now) {
+      const rows = await db().select({ subjectId: workerJobs.subjectId }).from(workerJobs)
+        .where(and(eq(workerJobs.kind, kind), eq(workerJobs.businessId, businessId), inArray(workerJobs.status, ACTIVE), gt(workerJobs.expiresAt, now)));
+      return rows.map((row) => row.subjectId);
+    },
     async listStale(now) {
       const rows = await db().select().from(workerJobs).where(or(
         and(eq(workerJobs.status, "claimed"), isNotNull(workerJobs.leaseUntil), lte(workerJobs.leaseUntil, now)),
@@ -124,7 +133,7 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
     },
     async countAhead(job, now) {
       // The same claim order as claimNext: kind priority, then age, then id. Only the count leaves the database.
-      const rank = WORKER_JOB_KINDS.indexOf(job.kind) + 1;
+      const rank = claimRank(job, WORKER_JOB_KINDS) + 1;
       const createdAt = new Date(job.createdAt);
       const [row] = await db().select({ value: count() }).from(workerJobs).where(and(
         ne(workerJobs.id, job.id),

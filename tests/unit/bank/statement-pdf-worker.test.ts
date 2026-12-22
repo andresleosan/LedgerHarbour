@@ -82,7 +82,7 @@ describe("reading a statement pdf through the local reader's queue", () => {
     expect(JSON.stringify(ready)).not.toContain("40001234567821");
     expect(await readings.find(w.businessId, started.id)).toMatchObject({ attempts: 1 });
     const audit = (await w.tenancy.listAuditEvents(w.businessId)).filter((event) => event.type === "statement_read");
-    expect(audit.map((event) => [event.metadata, event.actorId])).toEqual([[{ lines: 3 }, (await readings.find(w.businessId, started.id))!.createdBy]]);
+    expect(audit.map((event) => [event.metadata, event.actorId])).toEqual([[{ lines: 3, by: "reader" }, (await readings.find(w.businessId, started.id))!.createdBy]]);
   });
 
   it("a discarded reading is not revived by a late result", async () => {

@@ -22,7 +22,7 @@ export async function GET(request: Request, context: RouteContext) {
     await requireAccess(businessId, actor, deps.tenancy, "read_finance");
     const view = await loadInbox(businessId, actor, {
       sources: deps.inboxSources,
-      questions: (id) => statementQuestions(id, { data: deps.bank, headings: deps.headings, sources: deps.openItemSources }, QUESTIONS_SHOWN),
+      questions: (id) => statementQuestions(id, { data: deps.bank, tenancy: deps.tenancy, headings: deps.headings, sources: deps.openItemSources }, QUESTIONS_SHOWN),
     });
     const today = deps.today();
     const year = (await deps.money.listYears(businessId)).find((candidate) => candidate.startDate <= today && today <= candidate.endDate);
