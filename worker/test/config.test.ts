@@ -26,7 +26,7 @@ it("loads the example config with its llama-server runtime, LM Studio kept as th
     minTokensPerSecond: 5,
     allowCpu: false,
     lmstudio: { quantization: "IQ3_S" },
-    llamaServer: { contextLength: 16384, expertLayers: 40, vramBaseMb: 4700, vramPerLayerMb: 370, vramMarginMb: 2500 },
+    llamaServer: { contextLength: 32768, expertLayers: 40, vramBaseMb: 5100, vramPerLayerMb: 370, vramMarginMb: 2500 },
   });
   expect(example.roles.reader.requestTimeoutSeconds).toBe(600);
   // A config without "engine" keeps working as before: LM Studio.
@@ -87,6 +87,23 @@ it("defaults to no CPU fallback", () => {
     expect(loadConfig(path).runtime.gpuOffload).toEqual({ partial: 0.15, full: 0.8 });
   });
 });
+it("the independent reader is off unless its files are given, needs the managed llama-server and is never the main model", () => {
+  expect(example.independentReader).toBeUndefined();
+  const files = { model: "~/M/PaddleOCR-VL-1.8-GGUF.gguf", mmproj: "~/M/PaddleOCR-VL-1.8-GGUF-mmproj.gguf" };
+  withFile({ ...raw, independentReader: files }, (path) =>
+    expect(loadConfig(path).independentReader).toEqual({ ...files, contextLength: 8192, vramMb: 2400, vramMarginMb: 400 }),
+  );
+  const main = example.runtime.llamaServer!;
+  for (const change of [
+    { independentReader: { model: files.model } },
+    { independentReader: { ...files, url: "http://127.0.0.1:1" } },
+    { independentReader: files, runtime: { ...example.runtime, engine: "lmstudio" } },
+    { independentReader: files, runtime: { ...example.runtime, manage: false } },
+    { independentReader: { ...files, model: main.model } },
+    { runtime: { ...example.runtime, llamaServer: { ...main, ...files } } },
+  ])
+    withFile({ ...raw, ...change }, (path) => expect(() => loadConfig(path)).toThrow());
+});
 it("refuses inconsistent runtime settings", () => {
   for (const runtime of [
     { ...example.runtime, fullGpuFreeVramMb: 100 },
@@ -131,4 +148,32 @@ it("one file carries the egress settings, local by default", () => {
     { mode: "local", other: true },
   ])
     withFile({ ...raw, egress }, (path) => expect(() => loadConfig(path)).toThrow());
+});
+
+it("egress.responder: none by default, codex with bounded settings, strict", () => {
+  expect(example.egress.responder).toEqual({ kind: "none" });
+  withFile({ ...raw, egress: { mode: "hybrid", responder: { kind: "codex" } } }, (path) =>
+    expect(loadConfig(path).egress.responder).toEqual({ kind: "codex", timeoutMs: 90_000, maxAttempts: 3 }),
+  );
+  withFile(
+    { ...raw, egress: { mode: "hybrid", responder: { kind: "codex", command: "bin/codex.exe", model: "gpt-5.5-mini", timeoutSeconds: 30, maxAttempts: 1 } } },
+    (path) =>
+      expect(loadConfig(path).egress.responder).toEqual({
+        kind: "codex",
+        command: join(dirname(path), "bin", "codex.exe"),
+        model: "gpt-5.5-mini",
+        timeoutMs: 30_000,
+        maxAttempts: 1,
+      }),
+  );
+  for (const responder of [
+    { kind: "chatgpt" },
+    { kind: "none", command: "x" },
+    { kind: "codex", timeoutSeconds: 5 },
+    { kind: "codex", timeoutSeconds: 3600 },
+    { kind: "codex", maxAttempts: 0 },
+    { kind: "codex", model: "-c evil" },
+    { kind: "codex", other: true },
+  ])
+    withFile({ ...raw, egress: { mode: "hybrid", responder } }, (path) => expect(() => loadConfig(path)).toThrow());
 });

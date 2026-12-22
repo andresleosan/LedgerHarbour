@@ -126,7 +126,11 @@ export interface Placement {
  * everything but the margin, at `vramBaseMb` plus `vramPerLayerMb` for each
  * layer of experts. Null when even the base does not fit.
  */
-export function placeModel(free: number, server: LlamaServerConfig, minFreeVramMb: number): Placement | null {
+export function placeModel(
+  free: number,
+  server: Pick<LlamaServerConfig, "vramMarginMb" | "vramBaseMb" | "vramPerLayerMb" | "expertLayers">,
+  minFreeVramMb: number,
+): Placement | null {
   const budget = free - server.vramMarginMb;
   if (free < minFreeVramMb || budget < server.vramBaseMb) return null;
   const gpuLayers = Math.max(
@@ -251,7 +255,10 @@ export function createLlamaServerRuntime(
   config: ManagedRuntimeConfig,
   role: Pick<RoleConfig, "model" | "images" | "extraBody">,
   deps: LlamaRuntimeDeps,
-  options: RuntimeOptions = {},
+  options: RuntimeOptions & {
+    /** Card memory to leave for a companion engine that is not loaded yet, when it fits. */
+    reserveMb?(): number;
+  } = {},
 ): LocalRuntime {
   const server = config.llamaServer;
   if (!server) throw new Error("llama-server settings required");
@@ -391,6 +398,8 @@ export function createLlamaServerRuntime(
       "--port", String(port),
       "-c", String(server!.contextLength),
       "-np", "1",
+      // A full context ends the answer (finish "length") or refuses the request; it never drops the start of a document.
+      "--no-context-shift",
       // Placement is ours, measured: the engine must not refit it.
       "--fit", "off",
       "--no-webui",
@@ -556,8 +565,15 @@ export function createLlamaServerRuntime(
     deps.log.info("model_speed", { tokensPerSecond: speed });
   }
 
+  /** What stays free after loading: the margin and, when it fits, the companion's memory. */
+  let margin = server.vramMarginMb;
   function choose(free: number | null): Placement {
-    const place = free === null ? null : placeModel(free, server!, config.minFreeVramMb);
+    const reserve = options.reserveMb?.() ?? 0;
+    const withRoom = { ...server!, vramMarginMb: server!.vramMarginMb + reserve };
+    // On a busy card this model goes first: without room for the companion, what needs it waits for a person.
+    const room = free === null || !reserve ? null : placeModel(free, withRoom, config.minFreeVramMb);
+    margin = room ? withRoom.vramMarginMb : server!.vramMarginMb;
+    const place = room ?? (free === null ? null : placeModel(free, server!, config.minFreeVramMb));
     if (place) return place;
     if (config.allowCpu) {
       deps.log.warn("cpu_mode", free === null ? {} : { freeVramMb: free });
@@ -591,8 +607,8 @@ export function createLlamaServerRuntime(
       let after = place.device === "cpu" ? null : await freeVramMb();
       // The margin is measured, not assumed: if the card has less free than
       // promised, fewer layers go to the card and the server starts once more.
-      if (after !== null && after < server!.vramMarginMb && place.device !== "cpu") {
-        const short = server!.vramMarginMb - after;
+      if (after !== null && after < margin && place.device !== "cpu" && server!.expertLayers > 0) {
+        const short = margin - after;
         const fewer = Math.max(0, place.gpuLayers - Math.ceil(short / server!.vramPerLayerMb) - 1);
         deps.log.warn("margin_short", { freeVramMb: after, gpuLayers: fewer });
         if (!(await kill())) throw new RuntimeError("unload");
@@ -602,7 +618,7 @@ export function createLlamaServerRuntime(
         place = { device: "gpu_partial", gpuLayers: fewer };
         await launch(place, deps.now() + config.startTimeoutSeconds * 1000);
         after = await freeVramMb();
-        if (after !== null && after < server!.vramMarginMb) deps.log.warn("margin_still_short", { freeVramMb: after });
+        if (after !== null && after < margin) deps.log.warn("margin_still_short", { freeVramMb: after });
       }
       device = place.device;
       if (probing) await probe();

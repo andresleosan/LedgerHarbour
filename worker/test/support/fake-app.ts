@@ -4,12 +4,16 @@ import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
+  OPTIONAL_OUTPUT_FIELDS,
+  READER_ACCEPTS_HEADER,
   WORKER_CONTRACT_VERSION,
   WORKER_JOB_KINDS,
   claimRequestSchema,
   claimResponseSchema,
   heartbeatRequestSchema,
   heartbeatResponseSchema,
+  invoiceReadingSchema,
+  lineProposalOutputSchema,
   outputSchemaFor,
   resultRequestSchema,
   type ClaimedJob,
@@ -36,7 +40,14 @@ export interface FakeApp {
   close(): Promise<void>;
 }
 
-export async function startFakeApp(token = "t".repeat(43), workerId = "pc-test"): Promise<FakeApp> {
+/** `old`: an app deployed before the optional output fields: announces nothing and refuses them. */
+export async function startFakeApp(token = "t".repeat(43), workerId = "pc-test", old = false): Promise<FakeApp> {
+  const schemaOf = (kind: WorkerJobKind) =>
+    old && kind === "line_proposal"
+      ? lineProposalOutputSchema.omit({ agreement: true })
+      : old && kind === "invoice_read"
+        ? invoiceReadingSchema.omit({ checks: true, paper: true })
+        : outputSchemaFor(kind);
   const queue: Queued[] = [];
   const leased = new Map<string, Queued & { attempt: number }>();
   const results = new Map<string, ResultRequest>();
@@ -70,6 +81,7 @@ export async function startFakeApp(token = "t".repeat(43), workerId = "pc-test")
       }
       if (route === "claim" && req.method === "POST") {
         const claim = claimRequestSchema.parse(await body(req));
+        if (!old) res.setHeader(READER_ACCEPTS_HEADER, OPTIONAL_OUTPUT_FIELDS.join(","));
         if (claim.workerId !== workerId || claim.contractVersion !== WORKER_CONTRACT_VERSION)
           return json(res, 426, {});
         const pick = () =>
@@ -105,7 +117,7 @@ export async function startFakeApp(token = "t".repeat(43), workerId = "pc-test")
       }
       if (m[2] === "result" && req.method === "POST") {
         const result = resultRequestSchema.parse(await body(req));
-        if (result.ok && !outputSchemaFor(job.kind as WorkerJobKind).safeParse(result.output).success) {
+        if (result.ok && !schemaOf(job.kind).safeParse(result.output).success) {
           refused.push("invalid output " + job.kind);
           return json(res, 422, { error: { code: "INVALID_OUTPUT" } });
         }

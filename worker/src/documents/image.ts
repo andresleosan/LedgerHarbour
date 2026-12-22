@@ -34,6 +34,38 @@ export async function fitImage(
   return new Uint8Array(canvas.toBuffer("image/jpeg", 90));
 }
 
+/**
+ * An image in two, overlapping by a tenth so nothing is lost at the cut: its
+ * top and bottom, or its left and right sides. Null when it cannot be decoded here.
+ */
+export async function imageHalves(bytes: Uint8Array, cutInto: "rows" | "sides"): Promise<[Uint8Array, Uint8Array] | null> {
+  let image: Awaited<ReturnType<typeof loadImage>>;
+  try {
+    image = await loadImage(Buffer.from(bytes));
+  } catch {
+    return null;
+  }
+  const width = cutInto === "sides" ? Math.ceil(image.width * 0.55) : image.width;
+  const height = cutInto === "rows" ? Math.ceil(image.height * 0.55) : image.height;
+  if (width < 2 || height < 2) return null;
+  const cut = (x: number, y: number) => {
+    const canvas = createCanvas(width, height);
+    canvas.getContext("2d").drawImage(image, -x, -y);
+    return new Uint8Array(canvas.toBuffer("image/jpeg", 92));
+  };
+  return [cut(0, 0), cut(image.width - width, image.height - height)];
+}
+
+/** Longest side in pixels, or null when the image cannot be decoded here. */
+export async function longSide(bytes: Uint8Array): Promise<number | null> {
+  try {
+    const image = await loadImage(Buffer.from(bytes));
+    return Math.max(image.width, image.height) || null;
+  } catch {
+    return null;
+  }
+}
+
 /** Long side at which sharpness is measured, so photos of any size compare. */
 const SHARPNESS_SIDE = 1000;
 

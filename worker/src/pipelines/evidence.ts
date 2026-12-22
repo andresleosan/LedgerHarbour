@@ -239,10 +239,10 @@ const SPACED: Record<DecimalMark, RegExp> = {
   ",": /(?<![\d.,'])\d{1,3}(?: \d{3})+,\d{2}(?!\d|[.,']\d)/g,
 };
 
-/** `mark` defaults to what the page itself uses; pass the document's when known. */
-export function pageEvidence(text: string, mark: DecimalMark = detectDecimalMark(text)): PageEvidence {
+/** Absolute pence of every amount printed, in reading order, repeated as often as printed. */
+export function amountsInOrder(text: string, mark: DecimalMark = detectDecimalMark(text)): bigint[] {
   const clean = text.replace(THIN_SPACES, " ");
-  const amounts = new Set<bigint>();
+  const amounts: bigint[] = [];
   for (const m of clean.matchAll(PAGE_NUMBER[mark])) {
     const separated = (mark === "." ? /[,']/ : /[.']/).test(m[1]);
     const currency = CURRENCY_BEFORE.test(
@@ -250,8 +250,15 @@ export function pageEvidence(text: string, mark: DecimalMark = detectDecimalMark
     );
     if (m[2] === undefined && !separated && !currency) continue;
     const pence = parseAmount(m[0], mark);
-    if (pence !== null) amounts.add(pence < 0n ? -pence : pence);
+    if (pence !== null) amounts.push(pence < 0n ? -pence : pence);
   }
+  return amounts;
+}
+
+/** `mark` defaults to what the page itself uses; pass the document's when known. */
+export function pageEvidence(text: string, mark: DecimalMark = detectDecimalMark(text)): PageEvidence {
+  const clean = text.replace(THIN_SPACES, " ");
+  const amounts = new Set<bigint>(amountsInOrder(clean, mark));
   // "1 250.00": also keep the joined value; the separate pieces stay too.
   for (const m of clean.matchAll(SPACED[mark])) {
     const pence = parseAmount(m[0], mark);
@@ -352,4 +359,22 @@ export function sameValue(kind: ValueKind, a: unknown, b: unknown, mark: Decimal
       y.replace(/\s+/g, " ").trim().toLowerCase()
     );
   return normaliseIdentifier(x) === normaliseIdentifier(y);
+}
+
+// ---------------------------------------------------------------- currency
+
+// Codes in capitals only, and no bare "euro": "Euro cylinder" or "CAD drawings" are things people sell in pounds.
+const FOREIGN_CODE =
+  /(?<![A-Za-z])(?:USD|EUR|AUD|NZD|CHF|JPY|CNY|SEK|NOK|DKK|PLN|AED|ZAR|SGD|HKD|INR)(?![A-Za-z])|(?<![A-Za-z])(?:CAD|TRY) ?\d|\d ?(?:CAD|TRY)(?![A-Za-z])|\b(?:[Tt]otal|TOTAL|[Cc]urrency|CURRENCY)[ :(]*CAD\b/;
+// "S77.00" is how a reader of images writes a "$" it did not make out.
+const FOREIGN_SIGN = /[€¥$]|(?<![A-Za-z0-9])S\d[\d,]*\.\d{2}(?!\d)|\b(?:us |american |australian |canadian )?dollars?\b|\beuros\b|\d ?euro\b/i;
+const STERLING = /£|\bGBP\b|\bJEP\b|\bGGP\b|sterling|\bpounds?\b/i;
+
+/**
+ * Whether the paper was read as sterling although its own printed text shows another currency. The second model says
+ * nothing of the currency and a "$" read as "£" passes every sum, so this alone keeps the invoice from counting as proven.
+ */
+export function currencyDenied(reference: string | null | undefined, printed: string): boolean {
+  if (!reference || !STERLING.test(reference)) return false;
+  return FOREIGN_CODE.test(printed) || FOREIGN_SIGN.test(printed);
 }

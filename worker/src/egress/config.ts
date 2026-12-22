@@ -24,7 +24,33 @@ export const egressConfigSchema = z.strictObject({
   cacheTtlDays: z.int().min(1).max(90).default(14),
   draftTtlDays: z.int().min(1).max(366).default(30),
   maxAnswerBytes: z.int().min(256).max(1048576).default(65536),
+  /**
+   * Quién contesta las consultas de outbox/. "none": nadie desde este programa (a mano u otro
+   * proceso). "codex": el lector llama a la CLI de Codex con la cuenta de ChatGPT del dueño.
+   */
+  responder: z
+    .discriminatedUnion("kind", [
+      z.strictObject({ kind: z.literal("none") }),
+      z.strictObject({
+        kind: z.literal("codex"),
+        /** Ruta del ejecutable; sin ella se busca `codex` (en Windows, también en %LOCALAPPDATA%). */
+        command: dir.optional(),
+        /** Modelo que se pasa con -m; sin él, el de la cuenta. */
+        model: z
+          .string()
+          .trim()
+          .regex(/^[A-Za-z0-9][\w.:-]{0,79}$/)
+          .optional(),
+        timeoutSeconds: z.int().min(10).max(600).default(90),
+        maxAttempts: z.int().min(1).max(10).default(3),
+      }),
+    ])
+    .default({ kind: "none" }),
 });
+
+export type ResponderConfig =
+  | { kind: "none" }
+  | { kind: "codex"; command?: string; model?: string; timeoutMs: number; maxAttempts: number };
 
 export interface EgressConfig {
   mode: "local" | "hybrid";
@@ -36,6 +62,7 @@ export interface EgressConfig {
   cacheTtlMs: number;
   draftTtlMs: number;
   maxAnswerBytes: number;
+  responder: ResponderConfig;
 }
 
 /** %LOCALAPPDATA%\LedgerHarbour en Windows; ~/.local/share/LedgerHarbour en otros sistemas. */
@@ -81,6 +108,16 @@ export function parseEgressConfig(
     cacheTtlMs: value.cacheTtlDays * DAY,
     draftTtlMs: value.draftTtlDays * DAY,
     maxAnswerBytes: value.maxAnswerBytes,
+    responder:
+      value.responder.kind === "codex"
+        ? {
+            kind: "codex",
+            ...(value.responder.command ? { command: at(value.responder.command, "") } : {}),
+            ...(value.responder.model ? { model: value.responder.model } : {}),
+            timeoutMs: value.responder.timeoutSeconds * 1000,
+            maxAttempts: value.responder.maxAttempts,
+          }
+        : { kind: "none" },
   };
 }
 

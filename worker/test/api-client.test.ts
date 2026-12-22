@@ -5,6 +5,7 @@ import {
   ServerError,
   createServerClient,
 } from "../src/api-client.ts";
+import { invoiceReadingSchema, lineProposalOutputSchema, OPTIONAL_OUTPUT_FIELDS, READER_ACCEPTS_HEADER, statementReadingSchema } from "../src/contract.ts";
 
 const TOKEN = "t".repeat(43);
 const config = { serverUrl: "https://reader.example.ts.net", workerId: "reader-01" };
@@ -31,6 +32,88 @@ const job = {
   leaseMs: 120000,
   input: { mimeType: "application/pdf" },
 };
+
+const claimed = (accepts?: string, id = "job-1") =>
+  new Response(JSON.stringify({ job: { ...job, id } }), {
+    headers: { "Content-Type": "application/json", ...(accepts === undefined ? {} : { [READER_ACCEPTS_HEADER]: accepts }) },
+  });
+const proposal = { optionId: "c1", reason: "Invented.", ruleText: "", source: "local", externalPending: false };
+const invoice = {
+  fields: Object.fromEntries(Object.keys(invoiceReadingSchema.shape.fields.shape).map((key) => [key, null])),
+  supplierGstNumber: null,
+  lines: [],
+  textLayer: true,
+  warnings: [],
+};
+const checks = { evidence: true, secondReader: false, sums: true };
+const paper = { kind: "invoice", payment: "unpaid" };
+// The strict schemas of an app deployed before the optional fields existed.
+const oldProposal = lineProposalOutputSchema.omit({ agreement: true });
+const oldInvoice = invoiceReadingSchema.omit({ checks: true, paper: true, independentReading: true });
+const oldStatement = statementReadingSchema.omit({ textEvidence: true, independentReading: true });
+const statement = { bankName: "", accountNumber: "", periodStart: "", periodEnd: "", openingBalance: "", closingBalance: "", pages: [], warnings: [] };
+const sent = (call: { init: RequestInit }) => (JSON.parse(String(call.init.body)) as { output: unknown }).output;
+
+describe("optional output fields", () => {
+  it("an app that announces nothing gets an output its strict schema accepts", async () => {
+    expect(oldProposal.safeParse({ ...proposal, agreement: "table" }).success).toBe(false);
+    expect(oldInvoice.safeParse({ ...invoice, checks }).success).toBe(false);
+    expect(oldInvoice.safeParse({ ...invoice, paper }).success).toBe(false);
+    expect(oldInvoice.safeParse({ ...invoice, independentReading: true }).success).toBe(false);
+    expect(oldStatement.safeParse({ ...statement, textEvidence: true }).success).toBe(false);
+    for (const [schema, output] of [
+      [oldProposal, { ...proposal, agreement: "table" }],
+      [oldInvoice, { ...invoice, checks, paper, independentReading: true }],
+      [oldStatement, { ...statement, textEvidence: true }],
+    ] as const) {
+      const f = fake(claimed(), json(200, {}));
+      const client = createServerClient(config, TOKEN, f.impl);
+      await client.claim(["invoice_read"], 0);
+      expect(await client.result("job-1", { ok: true, output })).toBe("ok");
+      expect(schema.safeParse(sent(f.calls[1])).success).toBe(true);
+    }
+  });
+  it("an app that announces them gets them, whatever else it announces", async () => {
+    const f = fake(claimed(" Agreement , future_field,checks,Paper,independentReading, TEXTEVIDENCE"), json(200, {}));
+    const client = createServerClient(config, TOKEN, f.impl);
+    await client.claim(["invoice_read"], 0);
+    const output = { ...proposal, agreement: "table", checks, paper, independentReading: false, textEvidence: false };
+    await client.result("job-1", { ok: true, output });
+    expect(sent(f.calls[1])).toEqual(output);
+    // The caller's object is never changed.
+    expect(Object.keys(output)).toEqual(expect.arrayContaining([...OPTIONAL_OUTPUT_FIELDS]));
+  });
+  it("only what was announced for that job travels, also on every retry", async () => {
+    const sleep = async () => undefined;
+    const f = fake(
+      claimed("agreement"),
+      claimed(undefined, "job-2"),
+      json(500, {}),
+      json(200, {}),
+      json(503, {}), json(503, {}), json(503, {}), json(503, {}),
+      json(200, {}),
+    );
+    const client = createServerClient(config, TOKEN, f.impl, { sleep });
+    await client.claim(["invoice_read"], 0);
+    await client.claim(["invoice_read"], 0);
+    const output = { ...proposal, agreement: "table", checks };
+    await client.result("job-2", { ok: true, output });
+    expect(sent(f.calls[2])).toEqual(proposal);
+    expect(sent(f.calls[3])).toEqual(proposal);
+    // Gives up, and the loop calls again later: same body.
+    await expect(client.result("job-1", { ok: true, output })).rejects.toBeInstanceOf(ServerError);
+    await client.result("job-1", { ok: true, output });
+    for (const call of f.calls.slice(4)) expect(sent(call)).toEqual({ ...proposal, agreement: "table" });
+  });
+  it("a failure and an output that is not an object travel as they are", async () => {
+    const f = fake(json(200, {}), json(200, {}));
+    const client = createServerClient(config, TOKEN, f.impl);
+    await client.result("job-1", { ok: false, failure: "refused" });
+    expect(JSON.parse(String(f.calls[0].init.body))).toEqual({ ok: false, failure: "refused" });
+    await client.result("job-1", { ok: true, output: ["x"] });
+    expect(sent(f.calls[1])).toEqual(["x"]);
+  });
+});
 
 describe("server client", () => {
   it("sends the bearer token and the worker id, and refuses redirects", async () => {

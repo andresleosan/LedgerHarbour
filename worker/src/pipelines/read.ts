@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   invoiceReadingSchema,
   statementReadingSchema,
+  type InvoicePaper,
   type InvoiceReading,
   type InvoiceWarning,
   type StatementReadingOutput,
@@ -9,7 +10,7 @@ import {
   INVOICE_WARNING_CODES,
   STATEMENT_WARNING_CODES,
 } from "../contract.ts";
-import { fitImage, sharpness } from "../documents/image.ts";
+import { fitImage, imageHalves, longSide, sharpness } from "../documents/image.ts";
 import { loadPdf } from "../documents/pdf.ts";
 import {
   LlmError,
@@ -21,11 +22,13 @@ import {
 import {
   checkStatementPage,
   repairSignsFromBalances,
+  withoutBalanceRows,
   type StatementPart,
 } from "./balances.ts";
 import {
   amountInEvidence,
   canonicalAmount,
+  currencyDenied,
   inEvidence,
   isoDate,
   normaliseIdentifier,
@@ -39,8 +42,23 @@ import {
   type DecimalMark,
   type ValueKind,
 } from "./evidence.ts";
+import {
+  agreedPaper,
+  joinedPaper,
+  lookAtPaper,
+  paperAnswer,
+  paperAnswerRead,
+  PAPER_INSTRUCTION,
+  paperInText,
+  paperVeto,
+  vetoed,
+  paperOf,
+  UNSURE,
+} from "./paper.ts";
+import { invoiceNotFound, lookIndependently, nameInWords, namePrinted, rowsOf, statementNotFound, type IndependentReader } from "./independent.ts";
 import { readStatementLayout, type StatementLayout } from "./statement-layouts.ts";
 import {
+  INVOICE_CHECK_LONG_SIDE,
   modelSecondReader,
   READING_SYSTEM,
   type InvoiceCheck,
@@ -61,6 +79,12 @@ export type Reading =
 export interface ReadOptions {
   /** Compared with the model on image pages; defaults to a focused second pass of the same model. */
   secondReader?: SecondReader;
+  /**
+   * Another model that copies the text of each image page; every value read
+   * from it must be there (see independent.ts). Without it, or when it fails,
+   * nothing on an image counts as proven.
+   */
+  independent?: IndependentReader | null;
   signal?: AbortSignal;
   /** Page text per invoice call; defaults to BLOCK_CHARS. */
   blockChars?: number;
@@ -92,7 +116,14 @@ export const MAX_STATEMENT_WARNINGS = 200;
  * photos measure 690-2110 and blurred ones 4-53.
  */
 export const BLURRED_BELOW = 150;
+/**
+ * Also true for a photo no larger than the reduced copy of the second reading:
+ * both readings then see the same picture, so their agreement proves nothing
+ * (measured: a 760 px photo with its date and GST number misread twice alike).
+ */
 async function blurred(image: Uint8Array) {
+  const side = await longSide(image);
+  if (side !== null && side <= INVOICE_CHECK_LONG_SIDE) return true;
   const value = await sharpness(image);
   return value !== null && value < BLURRED_BELOW;
 }
@@ -123,18 +154,40 @@ export function incoherentDates(dates: string[], periodStart = "", periodEnd = "
 
 /** See ReadOptions.pageBudgetMs. */
 export const PAGE_BUDGET_MS = 45_000;
-/** Page text per call. The model has 8192 tokens of context and answers in up to 4096. */
+/**
+ * Page text per invoice call: at most about 4000 tokens (figures take a token
+ * for every 1.6 characters, measured), against a context of 32768.
+ */
 export const BLOCK_CHARS = 6000;
-const MAX_TOKENS = 4096;
+/**
+ * Longest answer of a reading. A movement or an invoice line takes 60 to 70
+ * tokens (measured), so 4096 lost every statement with a page of more than
+ * about 58 movements: the answer was cut and the whole document failed.
+ */
+export const MAX_TOKENS = 8192;
+/** How often one document's text may be halved after an answer that did not fit. */
+export const MAX_SPLITS = 4;
+/** Text shorter than this whose answer still does not fit is not a matter of size (the model is repeating itself). */
+const MIN_SPLIT_CHARS = 1000;
+
+/** A text in two halves, cut between rows; null when it is too short to be worth it. */
+export function halves(text: string): [string, string] | null {
+  if (text.length < MIN_SPLIT_CHARS) return null;
+  const rows = text.split("\n");
+  let at = 1;
+  for (let size = rows[0].length; at < rows.length - 1 && size < text.length / 2; at++) size += rows[at].length + 1;
+  return at < rows.length ? [rows.slice(0, at).join("\n"), rows.slice(at).join("\n")] : null;
+}
+const tooLong = (error: unknown) => error instanceof LlmError && error.reason === "cut_off";
 
 // The model transcribes; warnings are the reader's own findings, never the model's.
 // One call may return more lines than the contract keeps, so the cap is visible.
 const invoiceTranscriptSchema = invoiceReadingSchema
-  .omit({ warnings: true, textLayer: true })
+  .omit({ warnings: true, textLayer: true, checks: true, paper: true, independentReading: true })
   .extend({
     lines: z.array(invoiceReadingSchema.shape.lines.element).max(100),
   });
-type InvoiceTranscript = z.infer<typeof invoiceTranscriptSchema>;
+type InvoiceTranscript = z.infer<typeof invoiceTranscriptSchema> & { paper: InvoicePaper };
 
 /**
  * What the model is asked for: every value a string, an empty string when it
@@ -165,16 +218,16 @@ function invoiceAnswer(text: (max: number) => z.ZodType<string | null>) {
 }
 /** Sent to the engine: strings only, no unknown keys. */
 const INVOICE_MODEL_SCHEMA = z.toJSONSchema(
-  invoiceAnswer((max) => z.string().max(max)).strict(),
+  invoiceAnswer((max) => z.string().max(max)).extend(paperAnswer).strict(),
   { target: "draft-7" },
 );
 /** Read back: a null (from another engine or a simulation) means not printed, like "". */
-const invoiceModelSchema = invoiceAnswer((max) => z.string().max(max).nullable());
+const invoiceModelSchema = invoiceAnswer((max) => z.string().max(max).nullable()).extend(paperAnswerRead);
 const blank = (value: string | null) => (value?.trim() ? value : null);
 function invoiceFromModel(
   answer: z.infer<typeof invoiceModelSchema>,
 ): InvoiceTranscript {
-  return invoiceTranscriptSchema.parse({
+  return { paper: paperOf(answer), ...invoiceTranscriptSchema.parse({
     fields: Object.fromEntries(
       Object.entries(answer.fields).map(([k, v]) => [k, blank(v)]),
     ),
@@ -185,10 +238,12 @@ function invoiceFromModel(
       net: blank(l.net),
       gst: blank(l.gst),
     })),
-  });
+  }) };
 }
 const statementTranscriptSchema = statementReadingSchema.omit({
   warnings: true,
+  textEvidence: true,
+  independentReading: true,
 });
 const INVOICE_INSTRUCTION =
   "Extract this invoice. Use an empty string for a value that is not printed. Copy individual goods or services, excluding tax and total rows; a line's net is the amount printed on that line.";
@@ -303,7 +358,7 @@ const FIELD_KIND: Record<FieldKey, ValueKind> = {
   total: "amount",
   supplierGstNumber: "identifier",
 };
-/** Only these are checked against the page: amounts, dates and numbers. */
+/** Only these are checked against their page: amounts, dates and numbers. The supplier is, against the whole text (see supplierDenied). */
 const EVIDENCE_FIELDS: FieldKey[] = [
   "invoiceNumber",
   "invoiceDate",
@@ -386,7 +441,10 @@ export function capInvoiceWarnings(warnings: InvoiceWarning[]) {
     .slice(0, MAX_INVOICE_WARNINGS);
 }
 
-/** Exact sums in pence: subtotal + tax = total, and lines = subtotal (or total when there is neither subtotal nor tax). */
+/**
+ * Exact sums in pence: subtotal + tax = total (subtotal = total when no tax is printed), and lines = subtotal (or
+ * total when there is neither subtotal nor tax).
+ */
 export function invoiceSumWarnings(
   fields: Pick<InvoiceReading["fields"], "subtotal" | "taxAmount" | "total">,
   lines: { net: string | null }[],
@@ -399,6 +457,9 @@ export function invoiceSumWarnings(
   const out: InvoiceWarning[] = [];
   if (subtotal !== null && tax !== null && total !== null && subtotal + tax !== total)
     for (const field of TOTAL_FIELDS) out.push({ field, code: "sum_mismatch" });
+  // Without any tax printed, the total is the subtotal.
+  if (subtotal !== null && !fields.taxAmount?.trim() && total !== null && subtotal !== total)
+    out.push({ field: "subtotal", code: "sum_mismatch" }, { field: "total", code: "sum_mismatch" });
   const nets = lines.filter((l) => l.net !== null && l.net.trim());
   const values = nets.map((l) => parseAmount(l.net!, mark));
   const target =
@@ -418,6 +479,25 @@ export function invoiceSumWarnings(
       { field: target[0], code: "sum_mismatch" },
     );
   return out;
+}
+
+/**
+ * Whether the sum checks above covered the whole invoice: every line has a
+ * readable net, the lines are checked against the subtotal and subtotal + tax
+ * (or the subtotal alone, without tax) against the total, or (an invoice with
+ * neither subtotal nor tax) the lines against the total. Says only that the checks ran, not that they passed.
+ */
+export function invoiceSumsChecked(
+  fields: Pick<InvoiceReading["fields"], "subtotal" | "taxAmount" | "total">,
+  lines: { net: string | null }[],
+  mark: DecimalMark = ".",
+) {
+  const amount = (v: string | null) => (v && v.trim() ? parseAmount(v, mark) : null);
+  if (amount(fields.total) === null || !lines.length) return false;
+  if (lines.some((l) => amount(l.net) === null)) return false;
+  const noTax = !fields.taxAmount?.trim();
+  if (amount(fields.subtotal) !== null) return noTax || amount(fields.taxAmount) !== null;
+  return !fields.subtotal?.trim() && noTax;
 }
 
 /**
@@ -485,6 +565,19 @@ function compareInvoice(
   return out;
 }
 
+/** What the other model does not find on the image; null when there is none or it could not read it. */
+async function independentLook<T>(image: Uint8Array, options: ReadOptions, paper: "invoice" | "statement", check: (text: string) => T[]) {
+  const { independent, signal } = options;
+  return independent ? secondReading(() => lookIndependently(independent, image, check, paper, signal), signal) : null;
+}
+/** What the two readings say the paper is, unless the text the other model copied says something else. */
+function notDenied(paper: InvoicePaper, printed: string | null, mark: DecimalMark, total: string | null): InvoicePaper {
+  if (printed === null) return paper;
+  const seen = paperInText(rowsOf(printed).join("\n"), mark, total);
+  const keep = <T extends string>(said: T, other: T) => (other === "unsure" || other === said ? said : ("unsure" as const));
+  return { kind: keep(paper.kind, seen.kind), payment: keep(paper.payment, seen.payment) };
+}
+
 async function readInvoice(
   pages: PdfPage[],
   llm: LlmClient,
@@ -493,10 +586,13 @@ async function readInvoice(
 ): Promise<InvoiceReading> {
   const blocks = invoiceBlocks(pages, options.blockChars);
   const parts: InvoiceTranscript[] = [];
-  for (const [i, block] of blocks.entries()) {
+  let splits = 0;
+  // An answer that does not fit (many short lines) is never kept: its text is read again in two halves.
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i];
     await options.onStep?.(i + 1, blocks.length);
-    parts.push(
-      invoiceFromModel(await extract(
+    try {
+      parts.push(invoiceFromModel(await extract(
         llm,
         block,
         invoiceModelSchema,
@@ -507,12 +603,20 @@ async function readInvoice(
               " of " +
               blocks.length +
               " of one invoice. Copy only what is printed in this part: header fields, lines and totals that are not in this part are empty or absent."
-            : ""),
+            : "") +
+          " " +
+          PAPER_INSTRUCTION,
         options,
         "off",
         INVOICE_MODEL_SCHEMA,
-      )),
-    );
+      )));
+    } catch (error) {
+      const two = tooLong(error) && block.text !== null && splits < MAX_SPLITS ? halves(block.text) : null;
+      if (!two) throw error;
+      splits++;
+      blocks.splice(i, 1, ...two.map((text) => ({ text, image: null })));
+      i--;
+    }
   }
   // Amounts are compared the way this document writes them ("1,250.00" or "1.250,00").
   const mark = detectDecimalMark(
@@ -540,6 +644,11 @@ async function readInvoice(
     throw new UnreadableDocumentError();
 
   const warnings: InvoiceWarning[] = [];
+  // Which checks covered every block (the app may skip the owner's review only on what really ran).
+  let confirmed = 0;
+  let proven = 0;
+  const papers: InvoicePaper[] = [];
+  const copied: string[] = [];
   for (const [b, block] of blocks.entries()) {
     const mine = (Object.keys(source) as FieldKey[]).filter(
       (k) => source[k] === b,
@@ -560,6 +669,7 @@ async function readInvoice(
           if (value && value.trim() && !inEvidence(evidence, "amount", value))
             warnings.push({ field: lineField(global, key), code: "not_in_document" });
         }
+      papers.push(parts[b].paper);
       continue;
     }
     const image = await block.image!.render();
@@ -567,10 +677,29 @@ async function readInvoice(
       () => second.readInvoice(image, options.signal),
       options.signal,
     );
+    const look = await independentLook(image, options, "invoice", (text) =>
+      invoiceNotFound(
+        text,
+        {
+          fields: Object.fromEntries(mine.filter((k) => k !== "supplierGstNumber").map((k) => [k, fields[k as keyof typeof fields]])),
+          supplierGstNumber: mine.includes("supplierGstNumber") ? supplierGstNumber : null,
+        },
+        myLines.map(({ line, global }) => ({ line, index: global })),
+        mark,
+      ),
+    );
+    // On a photo both readings have to say the same; a check that says nothing confirms nothing.
+    papers.push(check ? notDenied(agreedPaper(parts[b].paper, check.paper), look?.text ?? null, mark, fields.total) : UNSURE);
+    if (look) {
+      copied.push(...rowsOf(look.text));
+      if (!look.missing.length) proven++;
+      for (const field of look.missing) warnings.push({ field, code: "readers_disagree" });
+    }
     if (!check) {
       warnings.push({ field: "document", code: "readers_disagree" });
       continue;
     }
+    confirmed++;
     warnings.push(
       ...compareInvoice(
         parts[b],
@@ -601,12 +730,63 @@ async function readInvoice(
       }
     }
   }
+  // With a text layer, its printed labels and the model have to say the same.
+  const text = pages.flatMap((p) => (p.text === null ? [] : [p.text])).join("\n");
+  const looked = joinedPaper(papers);
+  let paper = text ? agreedPaper(looked, paperInText(text, mark, fields.total)) : looked;
+  // The text layer does not have a drawn PAID stamp. Before saying "unpaid" from
+  // text, the first and last text pages are looked at; a look that fails confirms nothing.
+  if (text && paper.payment === "unpaid" && llm.supportsImages) {
+    const withText = pages.filter((p) => p.text !== null);
+    const looks: InvoicePaper[] = [];
+    for (const page of new Set([withText[0], withText.at(-1)!])) {
+      const look = await secondReading(
+        async () => lookAtPaper(llm, await page.render(), READING_SYSTEM, options.signal),
+        options.signal,
+      );
+      looks.push(look ?? UNSURE);
+    }
+    const seen = looks.some((l) => l.payment === "paid") ? "paid" : joinedPaper(looks).payment;
+    paper = { ...paper, payment: seen === paper.payment ? paper.payment : "unsure" };
+  }
+  // The printed words have the last say, over the whole paper: a page that cannot tell is left out above.
+  paper = vetoed(paper, paperVeto([...text.split("\n"), ...copied], mark, fields.total));
+  // Over a large blank the other model stops copying and leaves out the foot of the page, where a small "Received with
+  // thanks" is (measured): before "unpaid" stands on a photo it reads the lower half apart. A look that fails confirms nothing.
+  const { independent } = options;
+  if (independent && paper.payment === "unpaid")
+    for (const block of blocks) {
+      if (block.text !== null) continue;
+      const foot = (await imageHalves(await block.image!.render(), "rows"))?.[1];
+      if (!foot) continue;
+      const words: string | null = await secondReading(
+        () =>
+          independent.readText(foot, options.signal).catch((error: unknown) => {
+            // Blank paper is answered with nothing: there is no word of payment on it.
+            if (error instanceof LlmError && error.reason === "invalid_answer") return "";
+            throw error;
+          }),
+        options.signal,
+      );
+      if (words !== null) copied.push(...rowsOf(words));
+      paper = words === null ? { ...paper, payment: "unsure" } : vetoed(paper, paperVeto(rowsOf(words), mark, fields.total));
+    }
+  // The name decides whose cost it is, and the app files it by that name. One that is only in a logo, or that the model
+  // completed (the legal name of a trading name), is not proven by the text: it is kept as read, and waits for the owner.
+  const supplierDenied = !!fields.supplier?.trim() && blocks[source.supplier].text !== null && !nameInWords(text, fields.supplier);
+  if (supplierDenied) warnings.push({ field: "supplier", code: "not_in_document" });
+  // Read as pounds, but the paper prints another currency: neither proof says anything of the currency, so neither stands.
+  const deniedInText = currencyDenied(fields.currencyReference, text);
+  const deniedInImage = currencyDenied(fields.currencyReference, copied.join("\n"));
+  if (deniedInText) warnings.push({ field: "currencyReference", code: "not_in_document" });
+  if (deniedInImage) warnings.push({ field: "currencyReference", code: "readers_disagree" });
+  const denied = deniedInText || deniedInImage;
   const read = lines.map((l) => l.line);
   warnings.push(...invoiceSumWarnings(fields, read, mark));
   // More lines than the contract keeps, or a list that stopped at the limit
   // short of the subtotal: either way the owner must know lines are missing.
-  if (read.length > MAX_INVOICE_LINES || linesCutAtLimit(fields, read, mark))
-    warnings.push({ field: "lines", code: "too_many_lines" });
+  const cut = read.length > MAX_INVOICE_LINES || linesCutAtLimit(fields, read, mark);
+  if (cut) warnings.push({ field: "lines", code: "too_many_lines" });
 
   return invoiceReadingSchema.parse({
     fields,
@@ -614,6 +794,16 @@ async function readInvoice(
     lines: lines.slice(0, MAX_INVOICE_LINES).map((l) => l.line),
     textLayer: pages.every((p) => p.text !== null),
     warnings: capInvoiceWarnings(warnings),
+    checks: {
+      evidence: !denied && !supplierDenied && blocks.every((block) => block.text !== null),
+      secondReader: blocks.every((block) => block.text === null) && confirmed === blocks.length,
+      sums: !cut && invoiceSumsChecked(fields, read, mark),
+    },
+    paper,
+    // Only said when there is another model to say it and an image for it to read.
+    ...(options.independent && blocks.some((block) => block.text === null)
+      ? { independentReading: !denied && proven === blocks.filter((block) => block.text === null).length }
+      : {}),
   });
 }
 
@@ -649,9 +839,13 @@ function compareStatementPage(
     if (key in check && !sameValue("amount", page[key], check[key], mark))
       out.push(null);
   if (!check.lines) return out;
-  if (check.lines.length !== page.lines.length) out.push(null);
+  // It may list the opening and closing balance rows too (see withoutBalanceRows); it does not say their text.
+  const rows = check.lines.filter(
+    (l) => l.amount === undefined || l.amount.trim() || ![page.openingBalance, page.closingBalance].some((v) => v.trim() && sameValue("amount", v, l.balance, mark)),
+  );
+  if (rows.length !== page.lines.length) out.push(null);
   page.lines.forEach((line, i) => {
-    const other = check.lines![i];
+    const other = rows[i];
     if (!other) return;
     const kinds = {
       date: "date",
@@ -672,6 +866,21 @@ const PAGE_INSTRUCTION =
   "Read one bank statement page. Return exactly one pages entry. Copy all movement rows, negative for money out. Missing strings are empty. Do not include balance rows as transactions.";
 const REREAD_INSTRUCTION =
   " A first reading of this page did not match the page: read every row and balance again, carefully, exactly as printed.";
+const HALF_INSTRUCTION =
+  " This is only a piece of the page: copy what is printed in it. An opening or closing balance that is not printed in this piece is empty.";
+/** One page read in two pieces: it opens where the first one does and closes where the last one does. */
+function joinHalves(first: StatementPart, last: StatementPart): StatementPart {
+  const [a, b] = [first.pages[0], last.pages[0]];
+  return {
+    bankName: first.bankName || last.bankName,
+    accountNumber: first.accountNumber || last.accountNumber,
+    periodStart: first.periodStart || last.periodStart,
+    periodEnd: first.periodEnd || last.periodEnd,
+    openingBalance: first.openingBalance || a.openingBalance,
+    closingBalance: last.closingBalance || b.closingBalance,
+    pages: [{ page: a.page, openingBalance: a.openingBalance, closingBalance: b.closingBalance, lines: [...a.lines, ...b.lines] }],
+  };
+}
 const HEADER_INSTRUCTION =
   "This is the top of a bank statement without its movements. Copy the bank's name, the account number and the statement period's first and last dates, exactly as printed. Missing strings are empty.";
 const statementHeaderSchema = z.strictObject({
@@ -781,6 +990,9 @@ async function readStatement(
   const header = layout ? await readStatementHeader(llm, layout, options) : null;
   const budgetMs = options.pageBudgetMs ?? PAGE_BUDGET_MS;
   const heldPages = new Set<number>();
+  // Whether every value so far was found in its page's text layer or, on an image, in what another model copied.
+  let proven = true;
+  let splits = 0;
   for (const [index, page] of pages.entries()) {
     await options.onStep?.(page.page, pages.length);
     // A page without a table whose neighbours' balances tie without it (see
@@ -795,6 +1007,7 @@ async function readStatement(
     if (held) {
       add(page.page, null, held === "break" ? "balance_mismatch" : "not_in_document");
       heldPages.add(page.page);
+      proven = false;
       const current = { page: page.page, openingBalance: "", closingBalance: "", lines: [] };
       if (merged) merged.pages.push(current);
       else
@@ -813,12 +1026,12 @@ async function readStatement(
       page.text === null
         ? { text: null, image: page }
         : { text: "Page " + page.page + "\n" + page.text, image: null };
-    const read = async (again: boolean, signal?: AbortSignal) => {
+    const readPart = async (piece: typeof block, again: boolean, half: string, signal?: AbortSignal) => {
       const part = await extract(
         llm,
-        block,
+        piece,
         statementTranscriptSchema,
-        PAGE_INSTRUCTION + (again ? REREAD_INSTRUCTION : ""),
+        PAGE_INSTRUCTION + half + (again ? REREAD_INSTRUCTION : ""),
         signal
           ? { ...options, signal: options.signal ? AbortSignal.any([options.signal, signal]) : signal }
           : options,
@@ -826,8 +1039,24 @@ async function readStatement(
       );
       // An empty or malformed answer is not a reading of the page.
       if (part.pages.length !== 1) throw new UnreadableDocumentError();
-      return part;
+      return withoutBalanceRows(part);
     };
+    // A page of text whose answer does not fit is read in two halves (and those again, within
+    // MAX_SPLITS); an image cannot be, and fails as cut off for a person to look at.
+    const readPiece = async (piece: typeof block, half: string): Promise<StatementPart> => {
+      try {
+        return await readPart(piece, false, half);
+      } catch (error) {
+        const two = tooLong(error) && piece.text !== null && splits < MAX_SPLITS ? halves(piece.text) : null;
+        if (!two) throw error;
+        splits++;
+        const first = await readPiece({ text: two[0], image: null }, HALF_INSTRUCTION);
+        const last = await readPiece({ text: two[1], image: null }, HALF_INSTRUCTION);
+        return joinHalves(first, last);
+      }
+    };
+    const read = (again: boolean, signal?: AbortSignal) =>
+      again ? readPart(block, true, "", signal) : readPiece(block, "");
     const fromLayout = layout?.pages[index];
     let part: StatementPart;
     let checked: ReturnType<typeof checkStatementPage>;
@@ -899,6 +1128,9 @@ async function readStatement(
       for (const date of [part.periodStart, part.periodEnd])
         if (date.trim() && !dateInEvidence(evidence, date))
           add(page.page, null, "not_in_document");
+      // Rows the model copied are proven when each is found whole in one printed row; those taken from the layout are the text.
+      if (!fromLayout && !checked.fromText && statementNotFound(page.text, current, part, mark).length) proven = false;
+      if (part.bankName && !namePrinted(page.text, part.bankName)) proven = false;
     } else {
       const image = await page.render();
       const check = await secondReading(
@@ -909,6 +1141,11 @@ async function readStatement(
       else
         for (const line of compareStatementPage(current, check, mark))
           add(page.page, line, "readers_disagree");
+      const at = mark;
+      const header = part;
+      const look = await independentLook(image, options, "statement", (text) => statementNotFound(text, current, header, at));
+      for (const line of look?.missing ?? []) add(page.page, line, "readers_disagree");
+      if (look?.missing.length !== 0) proven = false;
       // Without the model: line dates that do not fit the others; and a
       // blurred photo, where both readings may share the same mistake, is
       // flagged as a whole (its balances are still checked).
@@ -964,6 +1201,7 @@ async function readStatement(
       return value;
     };
     merged.bankName ||= header?.bankName.trim() ?? "";
+    if (merged.bankName && page1 !== null && !namePrinted(page1, merged.bankName)) proven = false;
     merged.accountNumber =
       layout.accountNumber || merged.accountNumber || fromModel(header?.accountNumber, "identifier");
     if (layout.periodStart) {
@@ -985,9 +1223,14 @@ async function readStatement(
       if (wrong.closing) add((counted.at(-1) ?? merged.pages.at(-1)!).page, null, "balance_mismatch");
     }
   }
+  // A value that is not on its page is never proven, whatever else was.
+  if (warnings.some((w) => w.code === "not_in_document")) proven = false;
+  const allText = pages.every((page) => page.text !== null);
   return statementReadingSchema.parse({
     ...forTheApp(merged, mark ?? "."),
     warnings: capStatementWarnings(warnings),
+    textEvidence: proven && allText,
+    ...(options.independent && !allText ? { independentReading: proven } : {}),
   });
 }
 

@@ -37,14 +37,17 @@ import { defaultDiagnoseDeps, diagnose, formatDiagnosis } from "./diagnose.ts";
 import { loadPdf } from "./documents/pdf.ts";
 import { DpapiUnavailableError } from "./drafts.ts";
 import { createEgressBoundary } from "./egress/boundary.ts";
+import { createCodexResponder, RESPONDER_PROBLEM_ES, resolveCodexCommand, type CodexConfig } from "./egress/codex-responder.ts";
 import { respondOnce } from "./egress/simulated-responder.ts";
 import { defaultFixturesDir, generateFixtures, loadFixtures } from "./fixtures/generate.ts";
 import { createLogger } from "./log.ts";
 import { createLlmClient } from "./model/llm-client.ts";
+import { createOcrReader } from "./model/ocr-client.ts";
+import type { IndependentReader } from "./pipelines/independent.ts";
 import { createLlamaServerRuntime, llamaServerVersion, realLlamaDeps } from "./model/llama-server.ts";
 import { createRuntime, defaultTools, execHidden, launchHidden, RuntimeError, type LocalRuntime } from "./model/runtime.ts";
 import { appDataDir } from "./egress/config.ts";
-import { LOG_FILE } from "./state.ts";
+import { acquireLock, AlreadyRunningError, isPausedSync, isStopRequestedSync, LOG_FILE, requestStop } from "./state.ts";
 import {
   LlmError,
   UnreadableDocumentError,
@@ -71,6 +74,7 @@ Modo híbrido (carpeta de intercambio):
   approve <config.json> <id>        Aprueba una consulta: sale a la carpeta de intercambio.
   reject <config.json> <id>         La rechaza: no sale y no se vuelve a preguntar.
   egress-log <config.json>          Todo lo que ha salido de este equipo, con su huella.
+  respond <config.json> [--una-vez] Respondedor Codex a solas (diagnóstico): contesta lo que haya en outbox/.
   simulate-responder <config.json> [--una-vez]
                                     SIMULACIÓN de la tarea externa para probar sin ningún servicio.
 
@@ -111,7 +115,7 @@ export function readerLogger(dataDir: string | null, write: (line: string) => vo
 export function makeRuntime(
   config: { runtime: ManagedRuntimeConfig; roles: { reader: RoleConfig } },
   log: Logger,
-  options: { allowCpu?: boolean; probe?: boolean } = {},
+  options: { allowCpu?: boolean; probe?: boolean; reserveMb?: () => number } = {},
 ) {
   const runtime = { ...config.runtime, ...(options.allowCpu === undefined ? {} : { allowCpu: options.allowCpu }) };
   const common = {
@@ -128,7 +132,7 @@ export function makeRuntime(
       config.roles.reader,
       // One folder for every reader on this PC, so an orphan is found whatever config started it.
       { ...common, llama: realLlamaDeps(join(appDataDir(), "Motor"), execHidden, common.tools.powershell) },
-      { probe: options.probe },
+      { probe: options.probe, reserveMb: options.reserveMb },
     );
   return createRuntime(
     runtime,
@@ -144,6 +148,67 @@ export function makeRuntime(
     },
     { probe: options.probe },
   );
+}
+
+/**
+ * The main runtime and, when it is configured, the independent reader beside
+ * it. That one starts with the first photo or scan (about 2 s) and only if its
+ * memory is free; when it is not, or it fails, the page has no independent
+ * text and the document waits for a person. Stopping the main one stops both.
+ */
+export function makeEngines(
+  config: Pick<ReaderConfig, "runtime" | "roles" | "independentReader">,
+  log: Logger,
+  options: { allowCpu?: boolean; probe?: boolean } = {},
+  make: typeof makeRuntime = makeRuntime,
+): { runtime: LocalRuntime; independent: IndependentReader | null } {
+  const extra = config.independentReader;
+  const main = config.runtime.llamaServer;
+  if (!extra || !main) return { runtime: make(config, log, options), independent: null };
+  const ocr = make(
+    {
+      runtime: {
+        ...config.runtime,
+        args: [],
+        allowCpu: false,
+        minTokensPerSecond: 0,
+        minFreeVramMb: extra.vramMb + extra.vramMarginMb,
+        llamaServer: {
+          executable: extra.executable ?? main.executable,
+          libraryDirs: extra.libraryDirs ?? main.libraryDirs,
+          model: extra.model,
+          mmproj: extra.mmproj,
+          contextLength: extra.contextLength,
+          // Not a mixture of experts: all of it on the card, or not at all.
+          expertLayers: 0,
+          vramBaseMb: extra.vramMb,
+          vramPerLayerMb: 1,
+          vramMarginMb: extra.vramMarginMb,
+        },
+      },
+      roles: { reader: { ...config.roles.reader, model: "ocr", images: true, extraBody: {}, thinkingLowBody: {} } },
+    },
+    // Its own event names: a "runtime_waiting" always speaks of the main model.
+    {
+      info: (event, fields) => log.info("independent_" + event, fields),
+      warn: (event, fields) => log.warn("independent_" + event, fields),
+    },
+    { probe: false },
+  );
+  const runtime = make(config, log, {
+    ...options,
+    reserveMb: () => (ocr.state() === "ready" ? 0 : extra.vramMb),
+  });
+  return {
+    runtime: {
+      ...runtime,
+      async stop() {
+        const stopped = await Promise.allSettled([ocr.stop(), runtime.stop()]);
+        for (const s of stopped) if (s.status === "rejected") throw s.reason;
+      },
+    },
+    independent: createOcrReader(() => ocr.ensureReady(), () => ocr.endpoint()),
+  };
 }
 
 /** Model and engine named in a bench report; no paths. */
@@ -180,6 +245,23 @@ function interruptible(io: Io) {
   };
 }
 
+/** The built-in responder for `run`: only with egress hybrid and `responder.kind: "codex"`; null otherwise. */
+export function readerResponder(
+  config: Pick<ReaderConfig, "egress" | "dataDir">,
+  log: Logger,
+  make: typeof createCodexResponder = createCodexResponder,
+) {
+  if (config.egress.mode !== "hybrid" || config.egress.responder.kind !== "codex") return null;
+  return make({
+    exchangeDir: config.egress.exchangeDir,
+    stateDir: config.egress.stateDir,
+    config: config.egress.responder,
+    maxAnswerBytes: config.egress.maxAnswerBytes,
+    logger: log,
+    isPaused: () => isPausedSync(config.dataDir),
+  });
+}
+
 export async function runCommand(configPath: string, io: Io = consoleIo) {
   const config = loadConfig(configPath);
   let token: string;
@@ -190,16 +272,19 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
     return 1;
   }
   const log = readerLogger(config.dataDir);
-  const runtime = makeRuntime(config, log);
+  const { runtime, independent } = makeEngines(config, log);
   const llm = readerLlm(config.roles.reader, runtime);
   const client = createServerClient(config, token);
   const egress = createEgressBoundary(config.egress, { logger: log });
+  const responder = readerResponder(config, log);
   const stop = interruptible(io);
   try {
     return await runReader({
+      responder,
       config,
       runtime,
       llm,
+      independent,
       client,
       egress,
       log,
@@ -316,6 +401,101 @@ export async function benchCommand(
     io.err("Informe JSON escrito.");
   }
   return report.verdict === "pass" ? 0 : 1;
+}
+
+/** Spanish line about the configured responder, for check-config. Never content. */
+export function responderLine(config: Pick<ReaderConfig, "egress">, find = resolveCodexCommand) {
+  const responder = config.egress.responder;
+  if (responder.kind === "none") return "Respondedor: ninguno integrado (las consultas se contestan fuera del lector).";
+  const found = find(responder);
+  return (
+    "Respondedor: Codex integrado (las consultas enmascaradas van a OpenAI con la cuenta de ChatGPT del dueño)" +
+    (config.egress.mode === "local" ? "; no hace nada mientras el modo sea local." : ".") +
+    (found ? "" : " Aviso: no se encuentra el programa Codex.")
+  );
+}
+
+/**
+ * The Codex responder on its own, for diagnosis: answers what waits in outbox/ once (or every 5 s), then lets the
+ * boundary collect. Uses the configured responder, or its defaults when the configuration has none. Refuses while a
+ * `run` holds the reader's lock (and holds it itself), so a query is never sent to Codex twice.
+ */
+export async function respondCommand(
+  configPath: string,
+  once: boolean,
+  io: Io = consoleIo,
+  make: typeof createCodexResponder = createCodexResponder,
+) {
+  const config = loadConfig(configPath);
+  if (config.egress.mode !== "hybrid") {
+    io.err("La configuración está en modo local: no hay consultas que contestar y nada sale de este equipo.");
+    return 1;
+  }
+  // El candado del lector: con «run» en marcha los dos mandarían la misma consulta a Codex.
+  let release: () => Promise<void>;
+  try {
+    release = await acquireLock(config.dataDir);
+  } catch (error) {
+    if (!(error instanceof AlreadyRunningError)) throw error;
+    io.err(`Hay un lector en marcha (proceso ${error.pid}) que ya contesta las consultas. Detenlo con «stop» para usar «respond».`);
+    return 1;
+  }
+  try {
+    await requestStop(config.dataDir, false).catch(() => undefined);
+    return await respondLocked(config, once, io, make);
+  } finally {
+    await release();
+  }
+}
+
+async function respondLocked(config: ReaderConfig, once: boolean, io: Io, make: typeof createCodexResponder) {
+  const settings: CodexConfig =
+    config.egress.responder.kind === "codex"
+      ? config.egress.responder
+      : { kind: "codex", timeoutMs: 90_000, maxAttempts: 3 };
+  if (config.egress.responder.kind !== "codex")
+    io.err("Aviso: egress.responder no es «codex» en la configuración; se usan sus valores por defecto solo para esta prueba.");
+  io.err("Respondedor Codex: cada consulta enmascarada de outbox/ va a OpenAI con la cuenta de ChatGPT de este equipo.");
+  const log = readerLogger(config.dataDir);
+  const responder = make({
+    exchangeDir: config.egress.exchangeDir,
+    stateDir: config.egress.stateDir,
+    config: settings,
+    maxAnswerBytes: config.egress.maxAnswerBytes,
+    logger: log,
+    isPaused: () => isPausedSync(config.dataDir),
+  });
+  const egress = createEgressBoundary(config.egress, { logger: log });
+  const roundOnce = async () => {
+    const done = await responder.respond();
+    const collected = await egress.collect().catch(() => null);
+    if (done.answered || done.failed)
+      io.err(`Codex: ${done.answered} respuesta(s) escritas, ${done.failed} fallo(s).`);
+    const problem = responder.problem();
+    if (problem) io.err(`Último fallo: ${RESPONDER_PROBLEM_ES[problem]}.`);
+    if (collected && (collected.accepted || collected.rejected.length))
+      io.err(`Recogida: ${collected.accepted} aceptada(s), ${collected.rejected.length} rechazada(s)${collected.rejected.length ? " (" + collected.rejected.join(", ") + ")" : ""}.`);
+    return problem;
+  };
+  if (once) {
+    const problem = await roundOnce();
+    return problem ? 1 : 0;
+  }
+  const stop = interruptible(io);
+  stop.signal.addEventListener("abort", () => responder.stop(), { once: true });
+  try {
+    while (!stop.signal.aborted && !isStopRequestedSync(config.dataDir)) {
+      await roundOnce().catch(() => undefined);
+      await new Promise<void>((done) => {
+        const timer = setTimeout(done, 5_000);
+        stop.signal.addEventListener("abort", () => (clearTimeout(timer), done()), { once: true });
+      });
+    }
+    return 0;
+  } finally {
+    responder.stop();
+    stop.dispose();
+  }
 }
 
 export async function simulateResponderCommand(configPath: string, once: boolean, io: Io = consoleIo) {
@@ -442,6 +622,9 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         const config = loadConfig(a);
         return await decideCommand(config, createEgressBoundary(config.egress), b, command === "approve", io);
       }
+      case "respond":
+        if (a && only(["--una-vez"], 2)) return await respondCommand(a, flags.has("--una-vez"), io);
+        break;
       case "simulate-responder":
         if (a && only(["--una-vez"], 2)) return await simulateResponderCommand(a, flags.has("--una-vez"), io);
         break;
@@ -468,6 +651,7 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
               ? "Privacidad: solo local."
               : `Privacidad: híbrido, aprobación ${config.egress.approval === "each" ? "de cada consulta" : "automática"}.`,
           );
+          io.err(responderLine(config));
           return 0;
         }
         break;

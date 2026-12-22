@@ -1,12 +1,15 @@
 import { z } from "zod";
 import {
   CLAIM_WAIT_MAX_MS,
+  OPTIONAL_OUTPUT_FIELDS,
+  READER_ACCEPTS_HEADER,
   WORKER_CONTRACT_VERSION,
   claimResponseSchema,
   heartbeatRequestSchema,
   heartbeatResponseSchema,
   resultRequestSchema,
   type ClaimedJob,
+  type OptionalOutputField,
   type ResultRequest,
   type WorkerJobKind,
 } from "./contract.ts";
@@ -49,6 +52,23 @@ export interface ServerClientOptions {
 }
 export const MAX_INPUT_BYTES = 10 * 1024 * 1024;
 const RESULT_RETRY_MS = [1000, 2000, 4000];
+/** Claims whose accepted fields are remembered; far more than are ever in hand at once. */
+const MAX_REMEMBERED_CLAIMS = 50;
+
+/** The optional output fields a claim answer announces; none from an app that sends no header. Unknown names are ignored. */
+export function acceptedFields(headers: Headers): ReadonlySet<OptionalOutputField> {
+  const announced = (headers.get(READER_ACCEPTS_HEADER) ?? "").split(",").map((name) => name.trim().toLowerCase());
+  return new Set(OPTIONAL_OUTPUT_FIELDS.filter((field) => announced.includes(field.toLowerCase())));
+}
+
+/** The body as this app accepts it: without the optional output fields it did not announce. */
+export function withoutUnaccepted(body: ResultRequest, accepted: ReadonlySet<OptionalOutputField>): ResultRequest {
+  if (!body.ok || !body.output || typeof body.output !== "object" || Array.isArray(body.output)) return body;
+  const output = { ...(body.output as Record<string, unknown>) };
+  for (const field of OPTIONAL_OUTPUT_FIELDS) if (!accepted.has(field)) delete output[field];
+  return { ok: true, output };
+}
+
 const pingSchema = z.object({ contractVersion: z.int() });
 const emptySchema = z.object({});
 
@@ -65,6 +85,9 @@ export function createServerClient(
     options.sleep ??
     ((ms: number) => new Promise<void>((done) => setTimeout(done, ms)));
   const timeoutMs = options.requestTimeoutMs ?? 30_000;
+  // What the app accepted when it handed each job over. Kept until the result is settled, because
+  // the loop may call result() again for the same job.
+  const accepts = new Map<string, ReadonlySet<OptionalOutputField>>();
   const job = (id: string, action: string) =>
     `jobs/${encodeURIComponent(id)}/${action}`;
 
@@ -163,7 +186,13 @@ export function createServerClient(
         wait + timeoutMs,
       );
       if (!response.ok) await fail(response);
-      return (await json(response, claimResponseSchema)).job;
+      const claimed = (await json(response, claimResponseSchema)).job;
+      if (claimed) {
+        accepts.delete(claimed.id);
+        accepts.set(claimed.id, acceptedFields(response.headers));
+        if (accepts.size > MAX_REMEMBERED_CLAIMS) accepts.delete(accepts.keys().next().value!);
+      }
+      return claimed;
     },
     async input(jobId, signal) {
       const response = await call(job(jobId, "input"), {
@@ -198,7 +227,8 @@ export function createServerClient(
       return true;
     },
     async result(jobId, body) {
-      const payload = resultRequestSchema.parse(body);
+      const payload = withoutUnaccepted(resultRequestSchema.parse(body), accepts.get(jobId) ?? new Set());
+      const settle = <T>(answer: T) => (accepts.delete(jobId), answer);
       for (let attempt = 0; ; attempt++) {
         try {
           const response = await call(job(jobId, "result"), {
@@ -207,11 +237,11 @@ export function createServerClient(
           });
           if (response.status === 409) {
             await response.body?.cancel().catch(() => undefined);
-            return "lease_lost";
+            return settle("lease_lost");
           }
           if (response.status === 422) {
             await response.body?.cancel().catch(() => undefined);
-            return "invalid_output";
+            return settle("invalid_output");
           }
           if (response.status === 413) {
             // Too large is final: sending it again would be refused again. The job is told it
@@ -223,11 +253,11 @@ export function createServerClient(
               body: { ok: false, failure: "invalid_answer" },
             });
             await failed.body?.cancel().catch(() => undefined);
-            return failed.status === 409 ? "lease_lost" : "invalid_output";
+            return settle(failed.status === 409 ? "lease_lost" : "invalid_output");
           }
           if (!response.ok) await fail(response);
           await json(response, emptySchema);
-          return "ok";
+          return settle("ok");
         } catch (error) {
           const retry =
             !(error instanceof ContractMismatchError) &&

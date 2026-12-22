@@ -16,6 +16,7 @@ import { respondOnce } from "../src/egress/simulated-responder.ts";
 import { createLogger } from "../src/log.ts";
 import { readStatus, requestStop, isStopRequestedSync } from "../src/state.ts";
 import type { LlmClient, LlmRequest } from "../src/types.ts";
+import { filesIn } from "./support/files.ts";
 import { startFakeApp, type FakeApp } from "./support/fake-app.ts";
 
 async function textPdf(rows: string[]) {
@@ -217,11 +218,15 @@ it("local mode: an invoice PDF, a statement and a proposal come back, and nothin
   // A hybrid request is refused by the local configuration: the first key is missing.
   const proposalId = app.enqueue({ kind: "line_proposal", input: proposal("hybrid") });
 
-  expect(await app.outcome(invoiceId)).toEqual({ ok: true, output: { ...invoice, warnings: [] } });
-  expect(await app.outcome(statementId)).toEqual({ ok: true, output: { ...statementForApp, warnings: [] } });
+  expect(await app.outcome(invoiceId)).toEqual({
+    ok: true,
+    // A text PDF: every value checked against its text layer and the sums tie; no image to read twice.
+    output: { ...invoice, warnings: [], checks: { evidence: true, secondReader: false, sums: true }, paper: { kind: "unsure", payment: "unsure" } },
+  });
+  expect(await app.outcome(statementId)).toEqual({ ok: true, output: { ...statementForApp, warnings: [], textEvidence: true } });
   expect(await app.outcome(proposalId)).toEqual({
     ok: true,
-    output: { optionId: "c-other", reason: "No está claro.", ruleText: "", source: "local", externalPending: false },
+    output: { optionId: "c-other", reason: "No está claro.", ruleText: "", source: "local", externalPending: false, agreement: "none" },
   });
   // The status file says where the reader stands, without any document content.
   await new Promise((done) => setTimeout(done, 120));
@@ -248,12 +253,27 @@ it("local mode: an invoice PDF, a statement and a proposal come back, and nothin
   expect(existsSync(join(reader.config.dataDir, "lector.lock"))).toBe(false);
 });
 
+it("an app deployed before the optional fields accepts every answer of this reader", async () => {
+  await app.close();
+  app = await startFakeApp(undefined, undefined, true);
+  const reader = await start({ mode: "local" });
+  const invoiceId = app.enqueue({ kind: "invoice_read", file: await textPdf(invoicePage) });
+  const proposalId = app.enqueue({ kind: "line_proposal", input: proposal("local") });
+  expect(await app.outcome(invoiceId)).toEqual({ ok: true, output: { ...invoice, warnings: [] } });
+  expect(await app.outcome(proposalId)).toEqual({
+    ok: true,
+    output: { optionId: "c-other", reason: "No está claro.", ruleText: "", source: "local", externalPending: false },
+  });
+  expect(app.refused).toEqual([]);
+  expect(await reader.stop()).toBe(0);
+});
+
 it("hybrid mode: a doubtful line is queued masked, the simulated responder answers and the next ask is external", async () => {
   const reader = await start({ mode: "hybrid", approval: "auto", privateNames: ["Printshop Fict"] });
   const first = app.enqueue({ kind: "line_proposal", input: proposal("hybrid") });
   expect(await app.outcome(first)).toEqual({
     ok: true,
-    output: { optionId: "c-other", reason: "No está claro.", ruleText: "", source: "local", externalPending: true },
+    output: { optionId: "c-other", reason: "No está claro.", ruleText: "", source: "local", externalPending: true, agreement: "none" },
   });
   const outbox = join(reader.config.egress.exchangeDir, "outbox");
   const sent = await readdir(outbox);
@@ -277,12 +297,13 @@ it("hybrid mode: a doubtful line is queued masked, the simulated responder answe
       ruleText: "",
       source: "local",
       externalPending: false,
+      agreement: "none",
     },
   });
   expect(await reader.stop()).toBe(0);
   // The answer was taken and the query withdrawn; the ledger keeps what left.
-  expect(await readdir(outbox)).toEqual([]);
-  expect(await readdir(join(reader.config.egress.exchangeDir, "inbox"))).toEqual([]);
+  expect(await filesIn(outbox)).toEqual([]);
+  expect(await filesIn(join(reader.config.egress.exchangeDir, "inbox"))).toEqual([]);
   const ledger = await readFile(join(reader.config.egress.stateDir, "registro-salida.jsonl"), "utf8");
   expect(ledger.trim().split("\n")).toHaveLength(1);
   for (const line of reader.lines) for (const word of invented) expect(line).not.toContain(word);

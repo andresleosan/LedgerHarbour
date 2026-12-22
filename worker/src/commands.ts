@@ -17,10 +17,12 @@ import {
   type DraftOptions,
 } from "./drafts.ts";
 import type { EgressBoundary } from "./egress/boundary.ts";
+import { RESPONDER_PROBLEM_ES, type CodexResponder, type ResponderProblem } from "./egress/codex-responder.ts";
 import { appDataDir } from "./egress/config.ts";
 import { runLoop } from "./loop.ts";
 import { RuntimeError, type LocalRuntime, type RuntimeFailure } from "./model/runtime.ts";
 import { createProposalPipeline } from "./pipelines/proposal.ts";
+import type { IndependentReader } from "./pipelines/independent.ts";
 import { readDocument, type Reading } from "./pipelines/read.ts";
 import { classifyLocally } from "./pipelines/review.ts";
 import {
@@ -244,6 +246,15 @@ export function formatStatus(status: ReaderStatus | null, running: boolean, now:
   out.push(
     `Consultas externas: ${status.external.awaitingApproval} por aprobar, ${status.external.sent} enviadas sin respuesta`,
   );
+  if (status.responder) {
+    out.push(
+      status.responder.kind === "codex"
+        ? "Respondedor: Codex integrado (cuenta de ChatGPT del dueño)"
+        : "Respondedor: ninguno integrado (las consultas se contestan fuera del lector)",
+    );
+    if (status.responder.problem)
+      out.push(`  Último fallo: ${RESPONDER_PROBLEM_ES[status.responder.problem as ResponderProblem] ?? status.responder.problem}`);
+  }
   out.push(`Actualizado: ${ago(status.updatedAt, now)}`);
   return out.join("\n");
 }
@@ -269,39 +280,51 @@ export interface JobHandle {
 export interface PipelineOptions {
   egress: EgressBoundary;
   log: Logger;
+  /** Respondedor integrado; solo con híbrido, aprobación automática y `responder.kind: "codex"`. */
+  responder?: CodexResponder | null;
+  now?: () => number;
   read?: typeof readDocument;
+  /** The other model that confirms photos and scans; without it they are never proven. */
+  independent?: IndependentReader | null;
   /** Told when a job starts; the handle tracks its page. */
   onJob?(kind: WorkerJobKind): JobHandle;
 }
 
-/** The closed text added when the masked external answer and the local model disagree. */
-const DISAGREE = {
-  es: (external: string) => `La consulta externa enmascarada proponía «${external}»; se mantiene la propuesta local.`,
-  en: (external: string) => `The masked external query suggested "${external}"; the local proposal stands.`,
-};
-
 /**
- * One line proposal through the boundary scoped to its request. An external answer from the cache never replaces the
- * local model: the local proposal runs too, and when they differ the local one is returned (the more prudent: it saw
- * the whole description) with the external one named in a closed sentence. When they agree, the answer says external.
+ * One line proposal through the boundary scoped to its request. An external answer never replaces the local model:
+ * the pipeline compares them (see `combine` in pipelines/proposal.ts). With a built-in responder, a doubtful query
+ * just delivered is answered in the same job when it arrives in time.
  */
-export function proposeWithEgress(egress: EgressBoundary, log?: Logger): Pipelines["line_proposal"] {
-  const local = createProposalPipeline({ logger: log });
-  return async (input, deps) => {
-    const scoped = egress.forRequest(input);
-    const answer = await createProposalPipeline({ egress: scoped, logger: log })(input, deps);
-    if (answer.source !== "external") return answer;
-    const own = await local(input, deps);
-    if (own.optionId === answer.optionId) return answer;
-    const label = input.options.find((option) => option.id === answer.optionId)?.label.slice(0, 80) ?? "?";
-    const reason = `${own.reason} ${DISAGREE[input.locale](label)}`;
-    return { ...own, reason: reason.length <= 300 ? reason : DISAGREE[input.locale](label).slice(0, 300) };
-  };
+export function proposeWithEgress(
+  egress: EgressBoundary,
+  log?: Logger,
+  awaitAnswer?: (signal: AbortSignal) => Promise<void>,
+): Pipelines["line_proposal"] {
+  return (input, deps) =>
+    createProposalPipeline({ egress: egress.forRequest(input), logger: log, awaitAnswer })(input, deps);
 }
 
 /** The real pipelines: one egress boundary, the local readers and the proposal cascade. */
-export function createPipelines({ egress, log, read = readDocument, onJob }: PipelineOptions): Pipelines {
-  const propose = proposeWithEgress(egress, log);
+/**
+ * How long a proposal may wait for the built-in responder. The app waits PROPOSAL_WAIT_MS (40 s) from enqueueing,
+ * claim and the local passes included: the answer must be back well before that, or the job answers as today.
+ */
+export const RESPONDER_WAIT_MS = 20_000;
+export const RESPONDER_DEADLINE_MS = 28_000;
+const RESPONDER_MIN_WAIT_MS = 2_000;
+
+export function createPipelines({ egress, log, read = readDocument, onJob, responder, independent, now = Date.now }: PipelineOptions): Pipelines {
+  const propose = (started: number) =>
+    proposeWithEgress(
+      egress,
+      log,
+      responder
+        ? async (signal) => {
+            const left = Math.min(RESPONDER_WAIT_MS, RESPONDER_DEADLINE_MS - (now() - started));
+            if (left >= RESPONDER_MIN_WAIT_MS) await responder.waitFor(left, signal);
+          }
+        : undefined,
+    );
   const none: JobHandle = { step() {}, done() {} };
   const track = async <T>(kind: WorkerJobKind, work: (job: JobHandle) => Promise<T>) => {
     const job = onJob?.(kind) ?? none;
@@ -314,14 +337,16 @@ export function createPipelines({ egress, log, read = readDocument, onJob }: Pip
   return {
     line_proposal: (input, deps) =>
       track("line_proposal", async () => {
+        const started = now();
         // Answers that arrived since the last look are picked up before deciding.
         if (egress.enabled() && input.privacy === "hybrid")
           await egress.collect().catch(() => log.warn("egress_unavailable", { kind: "line_proposal" }));
-        return propose(input, deps);
+        return propose(started)(input, deps);
       }),
     invoice_read: (file, deps) =>
       track("invoice_read", async (job) => {
         const reading = await read("invoice_read", file, deps.llm, {
+          independent,
           signal: deps.ctx.signal,
           onStep: (step, steps) => job.step(step, steps),
         });
@@ -330,6 +355,7 @@ export function createPipelines({ egress, log, read = readDocument, onJob }: Pip
     statement_read: (file, deps) =>
       track("statement_read", async (job) => {
         const reading = await read("statement_read", file, deps.llm, {
+          independent,
           signal: deps.ctx.signal,
           // Between pages: report where it is and let waiting proposals and invoices run.
           onStep: async (page, pages) => {
@@ -347,6 +373,7 @@ export interface RunDeps {
   config: ReaderConfig;
   runtime: Pick<LocalRuntime, "ensureReady" | "stop" | "state" | "reason" | "device">;
   llm: LlmClient;
+  independent?: IndependentReader | null;
   client: ServerClient;
   egress: EgressBoundary;
   log: Logger;
@@ -361,6 +388,10 @@ export interface RunDeps {
   draftsDir?: string | null;
   statusEveryMs?: number;
   collectEveryMs?: number;
+  /** Built-in responder (Codex); used only when egress is hybrid. Stopped when `run` ends. */
+  responder?: CodexResponder | null;
+  /** How often `run` asks the responder to answer what is in outbox/ (approved from another window, say). */
+  respondEveryMs?: number;
   /** How often `run` looks for a stop request (the `stop` command). */
   stopCheckEveryMs?: number;
 }
@@ -372,6 +403,7 @@ const failureCode = (error: unknown) =>
 export async function runReader(d: RunDeps): Promise<number> {
   const { config, io, log, egress, runtime } = d;
   const now = d.now ?? Date.now;
+  const responder = config.egress.mode === "hybrid" ? (d.responder ?? null) : null;
   const pid = d.pid ?? process.pid;
   let release: () => Promise<void>;
   try {
@@ -402,6 +434,7 @@ export async function runReader(d: RunDeps): Promise<number> {
     jobs: [],
     privacy: { mode: config.egress.mode, approval: config.egress.approval },
     external: { awaitingApproval: 0, sent: 0 },
+    responder: { kind: config.egress.responder.kind, problem: null },
   };
   let writing = false;
   const refresh = async () => {
@@ -412,6 +445,7 @@ export async function runReader(d: RunDeps): Promise<number> {
       status.paused = isPausedSync(config.dataDir);
       status.engine = { state: runtime.state(), reason: runtime.reason(), device: runtime.device() };
       status.external = await egress.counts().catch(() => status.external);
+      status.responder = { kind: config.egress.responder.kind, problem: responder?.problem() ?? null };
       await writeStatus(config.dataDir, status);
     } catch {
       log.warn("status_write_failed");
@@ -489,11 +523,27 @@ export async function runReader(d: RunDeps): Promise<number> {
           d.collectEveryMs ?? 30_000,
         ),
       );
+    // The responder answers what is waiting in outbox/ (a pause stops new invocations), then the boundary collects.
+    if (responder)
+      timers.push(
+        setInterval(
+          () =>
+            void responder
+              .respond()
+              .then((done) => (done.answered ? egress.collect() : undefined))
+              .catch(() => log.warn("egress_unavailable")),
+          d.respondEveryMs ?? 5_000,
+        ),
+      );
     for (const timer of timers) timer.unref?.();
     const pipelines = createPipelines({
       egress,
       log,
+      // Only a packet that leaves without waiting for the owner can be answered within the job.
+      responder: config.egress.approval === "auto" ? responder : null,
+      now,
       read: d.read,
+      independent: d.independent,
       onJob(kind) {
         const entry: ReaderStatus["jobs"][number] = { kind, page: null, pages: null };
         status.jobs.push(entry);
@@ -527,6 +577,8 @@ export async function runReader(d: RunDeps): Promise<number> {
     return 0;
   } finally {
     for (const timer of timers) clearInterval(timer);
+    // Kills a running Codex invocation; nothing new starts.
+    d.responder?.stop();
     try {
       // Only the instance or server this reader started; nothing else is touched.
       await runtime.stop();

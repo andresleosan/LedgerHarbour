@@ -270,7 +270,40 @@ no depende del motor.
 | `runtime.minFreeVramMb` | 7200 | = `vramBaseMb` + `vramMarginMb`; por debajo espera con «vram». Con LM Studio vuelve a 20000. |
 | `runtime.minTokensPerSecond` | 5 | Red de seguridad; el mínimo medido (todos los expertos en RAM) es ≈18 tok/s. |
 | `runtime.startTimeoutSeconds` | 120 | Carga de 11–15 s con el archivo en caché; margen para la carga en frío (no medida). |
-| `runtime.llamaServer.contextLength` | 16384 | Ver «Reparto», punto 5. |
-| `runtime.llamaServer.vramBaseMb` / `vramPerLayerMb` | 4700 / 370 | Tabla de arriba, redondeado hacia arriba. |
+| `runtime.llamaServer.contextLength` | 32768 | Ver «Contexto» al final (antes 16384). |
+| `runtime.llamaServer.vramBaseMb` / `vramPerLayerMb` | 5100 / 370 | Tabla de arriba, redondeado hacia arriba, con 32768 de contexto (antes 4700). |
 | `runtime.llamaServer.vramMarginMb` | 2500 | Lo que necesitan los otros programas (≈3,3 GB ya ocupados aparte) para crecer y los búferes de visión (+120 MB en la primera imagen); con él nunca se llenó la tarjeta. |
 | `runtime.llamaServer.expertLayers` | 40 | Capas del modelo (`blk.0`–`blk.39`; `blk.40` es la cabeza MTP que el motor no usa). |
+
+# Contexto: 32768 (22-12-2026)
+
+Uso real de tokens que da el propio motor (`usage`), con documentos inventados
+grandes. Con 16384 el contexto no se llegó a llenar; lo que fallaba era el tope
+de **salida** de 4096 tokens: una página de extracto con más de unos 58
+movimientos se cortaba y se perdía el extracto entero (`cut_off`). Un movimiento
+o una línea de factura ocupa de 60 a 75 tokens de salida.
+
+| Caso | Entrada | Salida | Con 16384 / tope 4096 | Con 32768 / tope 8192 |
+|---|---|---|---|---|
+| Propuesta, 40 opciones de 50 caracteres | 1223 | 71–78 | bien | bien |
+| Propuesta, 200 opciones de 70 caracteres | 6385 | 86 | bien | bien |
+| Propuesta, 200 opciones de 200 caracteres (máximo del contrato) | 11 141 | 66–88 | bien | bien |
+| Factura con texto, 150 líneas (3 bloques) | 3831 | 3616 | bien, `too_many_lines` | bien, `too_many_lines` |
+| Factura en foto, 45 líneas | 1706 | 3085 | bien, `too_many_lines` | bien, `too_many_lines` |
+| Extracto con texto, 65 movimientos en una página | 3371 | 4321 | **`cut_off`** | 65 de 65 |
+| Extracto con texto, 90 movimientos en una página | 4553 | 6802 | **`cut_off`** | 90 de 90 |
+| Extracto en foto, 65 movimientos | 1578 | 5100 | **`cut_off`** | 65 de 65 |
+| Extracto de 6 páginas de 45 movimientos | ≈2400 por página | ≈3500 por página | bien (página a página) | no repetido |
+
+- **Peor caso medido: 11 355 tokens.** Peor caso posible con los topes: unos
+  12 700 (página de texto densa más 8192 de salida). 32768 deja más del doble.
+- **Coste en memoria (medido):** con 20 GB libres, 34 capas de expertos con
+  16384, 33 con 32768 y 31 con 65536. 65536 no aporta nada a estos casos.
+- **Propuestas:** cada línea del banco es un trabajo propio; no hay lotes que crezcan.
+- **Lo que no cabe:** el texto se parte en dos y se vuelve a leer (hasta 4 veces
+  por documento); una imagen falla con `cut_off`. El motor va con
+  `--no-context-shift`, así que nunca descarta el principio de un documento, y una
+  petición mayor que el contexto es `cut_off`, no una respuesta inválida.
+  Pruebas: `test/context-limits.test.ts`.
+- **No comprobado:** LM Studio (de reserva) tiene su propia política cuando algo no
+  cabe; estas garantías son del `llama-server` del lector.
