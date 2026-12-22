@@ -29,8 +29,9 @@
 #>
 [CmdletBinding()]
 param(
-  # pausar | reanudar | alternar | arrancar-app | parar-app | salir
-  [ValidateSet('pausar', 'reanudar', 'alternar', 'arrancar-app', 'parar-app', 'salir')]
+  # pausar | reanudar | alternar | arrancar-app | parar-app | salir | historial (abre la página
+  # local; si la bandeja no está en marcha, la abre antes)
+  [ValidateSet('pausar', 'reanudar', 'alternar', 'arrancar-app', 'parar-app', 'salir', 'historial')]
   [string]$Orden,
   # Segundos que -Orden espera a que la bandeja la tome (y, con «salir», a que termine).
   [int]$Espera = 180
@@ -59,6 +60,12 @@ function Test-BandejaEnMarcha {
 
 # ----------------------------------------------------------------- modo -Orden
 if ($Orden) {
+  if ($Orden -eq 'historial' -and -not (Test-BandejaEnMarcha)) {
+    # La espera a que la página esté lista la hace la bandeja.
+    Start-Process -FilePath (Join-Path $env:SystemRoot 'System32\wscript.exe') -ArgumentList ('"' + (Join-Path $PSScriptRoot 'bandeja.vbs') + '"')
+    $limite = (Get-Date).AddSeconds(30)
+    while (-not (Test-BandejaEnMarcha) -and (Get-Date) -lt $limite) { Start-Sleep -Milliseconds 250 }
+  }
   if (-not (Test-BandejaEnMarcha)) { Write-Error 'La bandeja no está en marcha.'; exit 1 }
   New-Item -ItemType Directory -Force -Path $Carpeta | Out-Null
   [System.IO.File]::WriteAllText($OrdenFile, $Orden, $Utf8)
@@ -155,6 +162,7 @@ $PanelFile = Join-Path $DataDir 'panel.json'
 $S = @{
   Lector = $null; LectorTrasApp = $null; LectorDesde = $null; LectorReintento = $null; LectorEspera = 0; LectorFallos = 0; LectorUltimoCodigo = $null
   App = $null; AppDesde = $null; AppReintento = $null; AppEspera = 0; AppQuerida = [bool]$A.appLocal; AppAjena = $false
+  PanelHasta = $null
   Saliendo = $false; SalirDesde = $null; Parada = $null
   Visual = ''; Tooltip = ''; Error = $null
 }
@@ -443,6 +451,10 @@ function Open-Panel {
   }
   Start-Process $url
 }
+function Open-PanelPendiente {
+  # Orden «historial»: recién arrancada la bandeja, la página tarda unos segundos en existir.
+  if ((Get-UrlPanel) -or (Get-Date) -ge $S.PanelHasta) { $S.PanelHasta = $null; Open-Panel }
+}
 
 function Start-Salir {
   if ($S.Saliendo) { return }
@@ -561,6 +573,7 @@ $Timer.add_Tick({
             'arrancar-app' { Start-App $false }
             'parar-app' { Stop-App }
             'salir' { Start-Salir }
+            'historial' { $S.PanelHasta = (Get-Date).AddSeconds(60) }
           }
           Update-Icono
         } finally {
@@ -574,6 +587,7 @@ $Timer.add_Tick({
         if ($script:Tick % 2 -eq 0) { Update-Icono }
         return
       }
+      if ($S.PanelHasta) { Open-PanelPendiente }
       # El lector se cayó: reintento con espera creciente (5 s … 5 min).
       if ($S.Lector -and $S.Lector.HasExited -and -not $S.LectorReintento) {
         $S.LectorUltimoCodigo = $S.Lector.ExitCode

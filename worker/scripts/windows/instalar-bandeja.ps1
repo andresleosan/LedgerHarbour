@@ -9,7 +9,8 @@
     2. registra la tarea programada «LedgerHarbour Bandeja»: al iniciar sesión este usuario,
        con un retraso de 30 s, solo con la sesión iniciada y sin privilegios elevados, lanza
        bandeja.vbs (que abre la bandeja sin ninguna ventana);
-    3. salvo con -NoArrancar, abre la bandeja ahora.
+    3. crea en el escritorio el acceso directo «LedgerHarbour - Historial y modelos»;
+    4. salvo con -NoArrancar, abre la bandeja ahora.
 
   Anota la tarea en instalacion.json para que desinstalar.ps1 la quite. Vuelve a registrar la
   tarea si ya existía (es la nuestra, por su nombre exacto). No toca Defender, el cortafuegos,
@@ -101,7 +102,20 @@ if ($PSCmdlet.ShouldProcess($TaskName, "Registrar la tarea al iniciar sesión ($
   Write-Host "Tarea «$TaskName» registrada: la bandeja se abrirá $RetrasoSegundos s después de iniciar sesión."
 }
 
-# 3. Abrirla ahora.
+# 3. Acceso directo a la página local. Su dirección cambia en cada arranque: la pide a la bandeja.
+$Acceso = Join-Path ([Environment]::GetFolderPath('Desktop')) 'LedgerHarbour - Historial y modelos.lnk'
+if ($PSCmdlet.ShouldProcess($Acceso, 'Crear el acceso directo del escritorio')) {
+  $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut($Acceso)
+  $lnk.TargetPath = $Wscript
+  $lnk.Arguments = "`"$Vbs`" historial"
+  $lnk.WorkingDirectory = $Worker
+  $lnk.IconLocation = (Join-Path $PSScriptRoot 'ledgerharbour.ico') + ',0'
+  $lnk.Description = 'Historial y modelos del lector de este PC'
+  $lnk.Save()
+  Write-Host "Acceso directo creado: $Acceso"
+}
+
+# 4. Abrirla ahora.
 if (-not $NoArrancar -and $PSCmdlet.ShouldProcess('bandeja.vbs', 'Abrir la bandeja ahora')) {
   Start-Process -FilePath $Wscript -ArgumentList "`"$Vbs`"" -WorkingDirectory $Worker
   Write-Host 'Bandeja abierta: busca el círculo de color junto al reloj (puede estar en la flecha ^).'

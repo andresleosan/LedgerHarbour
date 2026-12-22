@@ -7,7 +7,7 @@
   «LedgerHarbour Lector», la configuración y la carpeta de estado. Si está la bandeja
   (instalar-bandeja.ps1), primero la cierra (el lector termina limpio y descarga su
   modelo; la app local que arrancó la bandeja se para) y quita su tarea «LedgerHarbour
-  Bandeja» y sus registros (carpeta bandeja\); bandeja.json se conserva salvo con -BorrarTodo. El token, los
+  Bandeja», el acceso directo del escritorio y sus registros (carpeta bandeja\); bandeja.json se conserva salvo con -BorrarTodo. El token, los
   borradores cifrados y las carpetas de intercambio y de salida (con el registro de
   lo que salió) se conservan, salvo con -BorrarTodo, que borra la carpeta de datos
   entera y, si config.json las sitúa fuera de ella, la carpeta de salida (stateDir)
@@ -57,6 +57,10 @@ if (Get-ScheduledTask -TaskName $TrayTask -ErrorAction SilentlyContinue) {
   if ($PSCmdlet.ShouldProcess($TrayTask, 'Quitar la tarea de inicio de sesión de la bandeja')) {
     Unregister-ScheduledTask -TaskName $TrayTask -Confirm:$false
   }
+}
+$Acceso = Join-Path ([Environment]::GetFolderPath('Desktop')) 'LedgerHarbour - Historial y modelos.lnk'
+if ((Test-Path -LiteralPath $Acceso) -and $PSCmdlet.ShouldProcess($Acceso, 'Quitar el acceso directo del escritorio')) {
+  Remove-Item -LiteralPath $Acceso -Force
 }
 $TrayLogs = Join-Path $Carpeta 'bandeja'
 if (-not $BorrarTodo -and (Test-Path -LiteralPath $TrayLogs) -and $PSCmdlet.ShouldProcess($TrayLogs, 'Quitar los registros de la bandeja')) {

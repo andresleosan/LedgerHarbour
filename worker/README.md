@@ -129,7 +129,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\instalar.ps1
 
 ## Historial y modelos
 
-Mientras `run` está en marcha sirve una página solo para este PC (`127.0.0.1`, puerto libre, con una clave nueva en cada arranque). Se abre desde la bandeja: «Historial y modelos…». Si el lector se reinicia, hay que volver a abrirla desde ahí. Si la página no puede arrancar, el lector trabaja igual.
+Mientras `run` está en marcha sirve una página solo para este PC (`127.0.0.1`, puerto libre, con una clave nueva en cada arranque). Se abre desde la bandeja («Historial y modelos…») o con el acceso directo del escritorio «LedgerHarbour - Historial y modelos», que crea `instalar-bandeja.ps1` y que arranca la bandeja si estaba cerrada. Si el lector se reinicia, hay que volver a abrirla de una de esas dos formas. Si la página no puede arrancar, el lector trabaja igual.
 
 - **Historial**: qué se procesó, cuándo, con qué modelo, cuánto tardó, cómo acabó y **lo que se leyó**. Son datos de clientes: se guardan en `dataDir\historial\` cifrados con AES-256-GCM, con una clave que DPAPI protege para este usuario de Windows, y se borran solos a los 90 días. Se pueden borrar uno a uno o todos; eso no toca nada en LedgerHarbour. Los trabajos anteriores a esta función salen de `registro.log`, sin contenido. Si se pierde la clave (otro usuario u otra instalación de Windows), el historial guardado no se puede recuperar.
 - **Modelos**: un modelo para facturas, otro para extractos y otro para propuestas. Se ofrecen los `.gguf` completos de `~\LedgerHarbour-Models` y `~\.lmstudio\models`; el de `config.json` es el predeterminado. Solo funciona con `runtime.engine: "llama-server"` y `manage: true`.
@@ -151,6 +151,7 @@ Requiere lo de «Probar contra la app en este equipo» (configuración, token y 
 
 - `%LOCALAPPDATA%\LedgerHarbour\bandeja.json` (si no existe): `appLocal` (por defecto `true`: la bandeja arranca también la app local), `puerto` (3000), `config`, `huellaToken`, `nodeLector` (Node 24) y `rutaApp` (carpetas que se anteponen al `PATH` de la app: Node 26 y `corepack`). Admite `%VARIABLES%`.
 - La tarea programada **«LedgerHarbour Bandeja»**: al iniciar sesión este usuario, con 30 s de retraso, solo con la sesión iniciada y sin elevación, ejecuta `wscript.exe scripts\windows\bandeja.vbs`, que abre `bandeja.ps1` (PowerShell 5.1 + `NotifyIcon`) **sin ninguna ventana**. Queda anotada en `instalacion.json`.
+- El acceso directo del escritorio **«LedgerHarbour - Historial y modelos»** (`bandeja.vbs historial`).
 - Y abre la bandeja ahora (salvo `-NoArrancar`).
 
 **Qué hace la bandeja.** Una sola por sesión (mutex con nombre). Arranca sin ventana la app local (`scripts\dev-reader.ps1`, solo `127.0.0.1`; si el puerto ya lo usa otro programa no la arranca y lo dice) y, en cuanto la app abre su puerto, el lector (`lh-reader run`). Si uno de los dos se cae, lo vuelve a arrancar con espera creciente (5 s, 10 s… hasta 5 min) y lo dice en el icono. La pausa es la bandera del lector, así que **sobrevive a reinicios**: si lo dejaste en pausa, vuelve en pausa.
@@ -167,13 +168,13 @@ Requiere lo de «Probar contra la app en este equipo» (configuración, token y 
 - **Clic izquierdo**: interruptor. Pausa o reanuda al momento (`pause` / `resume`) con un globo: «Lector en pausa: la tarjeta gráfica queda libre» / «Lector encendido».
 - **Clic derecho**: «Pausar lector» / «Reanudar lector», «Estado…» (la salida de `status` y lo de la bandeja), «Historial y modelos…» (la página local, ver abajo), «Abrir LedgerHarbour» (`http://127.0.0.1:3000`), «Arrancar / Parar la app local», «Arrancar con Windows» (activa o desactiva la tarea), «Abrir carpeta de datos» y «Salir».
 - **Salir** pide `stop` al lector, espera a que descargue **su** modelo (si en 150 s no ha terminado, cierra el árbol de procesos que lanzó la bandeja) y para la app local si la arrancó ella. Nunca toca otros procesos.
-- Desde un script, la misma función que el menú: `bandeja.ps1 -Orden pausar|reanudar|alternar|arrancar-app|parar-app|salir` (deja la orden en `bandeja\orden`, espera a que la bandeja la tome e imprime `bandeja\estado-bandeja.json`).
+- Desde un script, la misma función que el menú: `bandeja.ps1 -Orden pausar|reanudar|alternar|arrancar-app|parar-app|salir|historial` (deja la orden en `bandeja\orden`, espera a que la bandeja la tome e imprime `bandeja\estado-bandeja.json`).
 
 Registros, en `%LOCALAPPDATA%\LedgerHarbour\bandeja\` (cada uno hasta ~5 MB más una copia `.1`): `bandeja.log` (hora y código de cada evento), `lector-salida.log` (los mensajes del lector y sus líneas de registro: códigos, tiempos y páginas) y `app-local.log` (la salida de `next dev`: rutas y tiempos). Ninguno lleva contenido de documentos ni el token.
 
 **La app local con `next dev`, no `next build` + `next start`.** `next build` fija `NODE_ENV=production`, y el acceso de prueba de `dev-reader.ps1` solo existe con `NODE_ENV=test`: con un build, no se podría entrar. Medido en este PC: la app responde en ~18 s la primera vez (con la caché de `.next`, menos) y el lector queda «Encendido» unos 20–30 s después de abrir la bandeja; tras iniciar sesión, ~1 min contando el retraso de 30 s. Los datos de la app siguen en memoria: se pierden al pararla (los archivos subidos quedan en `dev-storage`).
 
-**Quitarla**: «Arrancar con Windows» desmarcado solo desactiva la tarea; `scripts\windows\desinstalar.ps1` cierra la bandeja (lector limpio y su app), quita la tarea y los registros; `bandeja.json` se conserva salvo con `-BorrarTodo`.
+**Quitarla**: «Arrancar con Windows» desmarcado solo desactiva la tarea; `scripts\windows\desinstalar.ps1` cierra la bandeja (lector limpio y su app), quita la tarea, el acceso directo y los registros; `bandeja.json` se conserva salvo con `-BorrarTodo`.
 
 ## Contrato
 
