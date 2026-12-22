@@ -1,4 +1,5 @@
 // Shapes shared by the job history, the model choice and the local page.
+import type { AuditView } from "../audit/view.ts";
 import type { WorkerFailure, WorkerJobKind } from "../contract.ts";
 import type { RuntimeFailure } from "../model/runtime.ts";
 
@@ -129,4 +130,6 @@ export interface PanelBackend {
   status(): PanelStatus;
   history: Pick<HistoryStore, "list" | "get" | "remove" | "clear">;
   models: ModelChooser;
+  /** The audit history, only to look at it and export it; null when this reader keeps none. */
+  audit?: AuditView | null;
 }

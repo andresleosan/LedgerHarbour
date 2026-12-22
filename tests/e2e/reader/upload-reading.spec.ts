@@ -5,6 +5,7 @@ import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { ceiling, upTo } from "../helpers/ceilings";
 import { signIn } from "../helpers/session";
+import { api, expectNoOverflow, expectTargets, shot } from "../capture/capture-helpers";
 
 // LH-082: an invoice photo read by the local reader without the upload waiting for it: queued, being read, ready with the
 // reader's warnings in words on the phone and on the full form; a reader that never answers; and a paper discarded while it
@@ -187,4 +188,63 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   // Filling it in by hand from the list opens the guided entry.
   await notRead.getByRole("button", { name: /^Rellenar a mano/ }).click();
   await expect(page).toHaveURL(/mode=manual/, firstCompile);
+});
+
+test("a total read in two ways is asked once: one tap picks it and the invoice is approved", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s300, ceiling.s180));
+  const suffix = Date.now().toString();
+  const pc = reader(request);
+  await page.setViewportSize({ width: 360, height: 780 });
+  await signIn(page, `invoice-choice-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Dos lecturas ${suffix}`);
+  await page.goto(`/business/${businessId}/invoices?locale=es`);
+  await api(page, `/api/businesses/${businessId}/headings/standard`, "POST", { locale: "es" });
+
+  expect(await pc.claim(["line_proposal"])).toBeNull();
+  await page.goto(`/business/${businessId}/upload?locale=es`);
+  await expect(page.getByRole("radio", { name: /^Factura/ })).toBeChecked(firstCompile);
+  await uploadPhoto(page, "dos-lecturas.jpg", `choice ${suffix}`);
+  const item = page.getByRole("listitem").filter({ hasText: "dos-lecturas.jpg" });
+  await expect(item).toContainText("En cola. Es el siguiente", firstCompile);
+  const job = await pc.claim(["invoice_read"]);
+  const twoReadings = {
+    ...reading, fields: { ...reading.fields, total: "£120.60", subtotal: null, taxAmount: null },
+    warnings: [{ field: "total", code: "readers_disagree" }, { field: "dueDate", code: "readers_disagree" }],
+    crossCheck: { readers: ["model-a", "model-b"], complete: true, choices: [
+      { field: "total", values: [{ value: "£120.60", readers: [0] }, { value: "£126.00", readers: [1] }] },
+      { field: "dueDate", values: [{ value: "18/12/2026", readers: [0] }, { value: "", readers: [1] }] },
+    ] },
+  };
+  expect((await pc.result(job!.id, twoReadings)).status()).toBe(200);
+  await expect(item).toContainText("Listo para revisar: comprueba 1 dato", firstCompile);
+  const href = (await item.getByRole("link", { name: /^Revisar/ }).getAttribute("href"))!;
+  const invoiceId = href.match(/invoices\/([^?]+)\?/)![1];
+  const headings = await api<{ id: string; isActive: boolean; blockedReason: string | null }[]>(page, `/api/businesses/${businessId}/headings`);
+  await api(page, `/api/invoices/${invoiceId}/review`, "PATCH", { coding: [{ headingId: headings.find((heading) => heading.isActive && heading.blockedReason === null)!.id, amount: "120.60" }] });
+  await page.goto(href);
+
+  const question = page.getByRole("group", { name: "¿Cuál es el total?" });
+  await expect(question.getByRole("button")).toHaveText(["£120.60", "£126.00", "Otro"], firstCompile);
+  await page.getByText("Más datos").click();
+  await expect(page.getByRole("group", { name: "¿Cuándo hay que pagarla?" }).getByRole("button", { name: "No aparece en el papel" })).toBeVisible();
+  await expect(page.getByText(/model-[ab]/)).toHaveCount(0);
+  await expectNoOverflow(page, "choices at 360");
+  await expectTargets(page, "choices at 360");
+  await shot(page, "20-two-readings-es-360");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await shot(page, "21-two-readings-es-1280");
+  await page.setViewportSize({ width: 360, height: 780 });
+
+  // Approving never picks for the owner: it goes back to the question.
+  await page.getByRole("button", { name: "Aprobar", exact: true }).click();
+  await expect(page.locator("#main").getByRole("alert")).toContainText("Elige antes el correcto: total");
+  await expect(question.getByRole("button", { name: "£120.60" })).toBeFocused();
+  await question.getByRole("button", { name: "£126.00" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(page.locator('[data-detail="total"]')).toContainText("£126.00");
+  await expect(page.locator('[data-detail="total"]').getByRole("button")).toBeFocused();
+  await page.getByRole("button", { name: "Aprobar", exact: true }).click();
+  await expect(page.getByTestId("capture-done")).toBeVisible(firstCompile);
+  const approved = await api<{ invoice: Record<string, string | null> }>(page, `/api/invoices/${invoiceId}/review`);
+  expect(approved.invoice).toMatchObject({ reviewState: "approved", total: "126.00" });
 });

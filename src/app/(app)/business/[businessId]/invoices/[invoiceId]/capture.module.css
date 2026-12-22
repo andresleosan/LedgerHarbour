@@ -49,6 +49,10 @@
 
 /* The simple review: the details in one column; on a wide window the paper stays open beside them. */
 .question { padding: var(--lh-space-3) 0; border-bottom: 1px solid var(--lh-border); }
+/* One button per value read, and "Other": side by side when they fit, one per row when a name is long. */
+.choiceButtons { display: flex; flex-wrap: wrap; gap: var(--lh-space-2); }
+.choiceButtons > button { flex: 1 1 8rem; min-width: 0; max-width: 100%; padding-block: var(--lh-space-2); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.toChoose { margin-left: var(--lh-space-2); color: var(--lh-warning-ink); font-size: var(--lh-text-sm); }
 .chosen { margin: 0; font-size: var(--lh-text-xl); font-weight: 700; overflow-wrap: anywhere; }
 .reviewBody { display: grid; gap: var(--lh-space-4); align-content: start; min-width: 0; }
 .reviewPaper { min-width: 0; }

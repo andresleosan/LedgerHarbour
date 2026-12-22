@@ -253,7 +253,7 @@ interface PidRecord {
 
 export function createLlamaServerRuntime(
   config: ManagedRuntimeConfig,
-  role: Pick<RoleConfig, "model" | "images" | "extraBody">,
+  role: Pick<RoleConfig, "model" | "images" | "extraBody" | "promptFormat">,
   deps: LlamaRuntimeDeps,
   options: RuntimeOptions & {
     /** Card memory to leave for a companion engine that is not loaded yet, when it fits. */
@@ -411,6 +411,7 @@ export function createLlamaServerRuntime(
       "--log-colors", "off",
     ];
     if (place.device === "cpu") args.push("-ngl", "0", "--device", "none", "--no-mmproj-offload");
+    else if (server!.wholeLayers) args.push("-ngl", place.device === "gpu" ? "all" : String(place.gpuLayers));
     else args.push("-ngl", "all", "--n-cpu-moe", String(server!.expertLayers - place.gpuLayers));
     return [...args, ...config.args];
   }
@@ -427,12 +428,14 @@ export function createLlamaServerRuntime(
 
   async function chat(maxTokens: number, prompt: string, timeoutMs: number) {
     if (!child) throw new Error("not running");
-    const response = await deps.fetch(`http://127.0.0.1:${child.port}/v1/chat/completions`, {
+    // With the reader's own prompts the model's template is never used, so it is not what gets tried here.
+    const own = role.promptFormat !== undefined;
+    const response = await deps.fetch(`http://127.0.0.1:${child.port}${own ? "/completion" : "/v1/chat/completions"}`, {
       method: "POST",
       redirect: "error",
       headers: { "Content-Type": "application/json", Authorization: "Bearer " + child.key },
       signal: AbortSignal.timeout(Math.max(1_000, timeoutMs)),
-      body: JSON.stringify({
+      body: JSON.stringify(own ? { prompt, temperature: 0, n_predict: maxTokens, cache_prompt: false, stream: false } : {
         ...role.extraBody,
         model: role.model,
         temperature: 0,
@@ -445,7 +448,8 @@ export function createLlamaServerRuntime(
       await response.body?.cancel().catch(() => undefined);
       throw new Error("status " + response.status);
     }
-    return (await response.json()) as { usage?: { completion_tokens?: unknown } };
+    const answer = (await response.json()) as { usage?: { completion_tokens?: unknown }; tokens_predicted?: unknown };
+    return own ? { usage: { completion_tokens: answer.tokens_predicted } } : answer;
   }
   async function healthy(port: number) {
     try {
@@ -568,6 +572,7 @@ export function createLlamaServerRuntime(
   /** What stays free after loading: the margin and, when it fits, the companion's memory. */
   let margin = server.vramMarginMb;
   function choose(free: number | null): Placement {
+    if (server!.cpuOnly) return { device: "cpu", gpuLayers: 0 };
     const reserve = options.reserveMb?.() ?? 0;
     const withRoom = { ...server!, vramMarginMb: server!.vramMarginMb + reserve };
     // On a busy card this model goes first: without room for the companion, what needs it waits for a person.

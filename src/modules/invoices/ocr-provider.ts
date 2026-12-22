@@ -1,5 +1,5 @@
 import type { ReadLine } from "../purchases/lines";
-import type { InvoicePaper, InvoiceWarning } from "../worker/contract";
+import type { CrossCheck, InvoicePaper, InvoiceWarning } from "../worker/contract";
 
 export const OCR_FIELD_NAMES = [
   "supplier",
@@ -56,6 +56,8 @@ export interface OcrResult {
   warnings?: InvoiceWarning[];
   /** LH-082: what the local reader saw the paper to be; absent from an older reader and from any other provider. */
   paper?: InvoicePaper;
+  /** What the readers that compared the paper did not agree on; absent when only one read it. */
+  crossCheck?: CrossCheck;
   /** LH-082: the values could not be proven against the paper's own text, so it did not go in by itself (auto-accept on). */
   unproven?: boolean;
 }

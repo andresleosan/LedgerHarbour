@@ -161,7 +161,7 @@ describe("worker routes", () => {
     await queue.enqueue({ businessId, kind: "invoice_read", subjectId: document.id, ttlMs: 30_000 });
     const refused = await claimAs("pc-test");
     for (const answer of [empty, withJob, refused]) {
-      expect(answer.headers.get("x-reader-accepts")).toBe("agreement,checks,paper,independentReading,textEvidence");
+      expect(answer.headers.get("x-reader-accepts")).toBe("agreement,checks,paper,independentReading,textEvidence,crossCheck");
       expect(answer.headers.get("cache-control")).toBe("no-store");
       // Readers already installed refuse any other body key.
       expect(Object.keys(await answer.json())).toEqual(["job"]);

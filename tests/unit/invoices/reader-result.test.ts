@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseInvoice } from "../../../src/modules/invoices/invoice-parser";
 import { LocalOcrProvider } from "../../../src/modules/invoices/local-ocr-provider";
 import { createOcrProvider } from "../../../src/modules/invoices/ocr-provider-factory";
+import { readerChoices } from "../../../src/modules/invoices/reader-choices";
 import { LOCAL_READ_CONFIDENCE, ocrResultFromReading } from "../../../src/modules/invoices/reader-result";
 import type { InvoiceReading } from "../../../src/modules/worker/contract";
 
@@ -41,6 +42,24 @@ describe("the local reader's invoice answer", () => {
     expect(result.warnings).toEqual([{ field: "total", code: "sum_mismatch" }, { field: "lines", code: "too_many_lines" }]);
     expect(result.confidence.total).toBe(0);
     expect(result.confidence.subtotal).toBe(0.79);
+  });
+
+  it("offers the values two readers did not agree on as the field stores them, and drops a doubt that was only the way of writing it", () => {
+    const by = (value: string, reader: number) => ({ value, readers: [reader] });
+    const crossCheck = { readers: ["model-a", "model-b"], complete: true, choices: [
+      { field: "total", values: [by("£1,205.6", 0), by("1260.00", 1)] },
+      { field: "invoiceDate", values: [by("01/08/2026", 0), by("1/8/2026", 1)] },
+      { field: "dueDate", values: [by("31/02/2026", 0), by("", 1)] },
+      { field: "currencyReference", values: [by("£", 0), by("EUR", 1)] },
+    ] };
+    expect(readerChoices(crossCheck)).toEqual([
+      { field: "total", options: [{ value: "1205.60", readable: true }, { value: "1260.00", readable: true }] },
+      { field: "dueDate", options: [{ value: "31/02/2026", readable: false }, { value: "", readable: true }] },
+      { field: "currencyReference", options: [{ value: "GBP", readable: true }, { value: "EUR", readable: true }] },
+    ]);
+    const result = ocrResultFromReading({ ...reading(), crossCheck, warnings: [{ field: "total", code: "readers_disagree" }, { field: "invoiceDate", code: "readers_disagree" }] });
+    expect(result.warnings).toEqual(["total", "dueDate", "currencyReference"].map((field) => ({ field, code: "readers_disagree" })));
+    expect(result.confidence).toMatchObject({ total: 0, invoiceDate: 0.79, currencyReference: 0 });
   });
 
   it("with OCR_PROVIDER=worker a reading inside the request is the basic reader: nothing waits on the queue there", () => {

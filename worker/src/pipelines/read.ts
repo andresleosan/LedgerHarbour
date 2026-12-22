@@ -11,6 +11,8 @@ import {
   STATEMENT_WARNING_CODES,
 } from "../contract.ts";
 import type { DocumentInterpreter, DocumentTask } from "../egress/documents.ts";
+import { LOCAL_MODEL, recorded } from "../double/steps.ts";
+import type { JobAudit } from "../double/types.ts";
 import { fitImage, imageHalves, longSide, sharpness } from "../documents/image.ts";
 import { loadPdf } from "../documents/pdf.ts";
 import {
@@ -92,6 +94,8 @@ export interface ReadOptions {
    * gives back as null, and every part without it, is read by the local model as always.
    */
   external?: DocumentInterpreter | null;
+  /** Where the copies of photos made to be read outside are written down. */
+  audit?: JobAudit | null;
   signal?: AbortSignal;
   /** Page text per invoice call; defaults to BLOCK_CHARS. */
   blockChars?: number;
@@ -128,7 +132,7 @@ export const BLURRED_BELOW = 150;
  * both readings then see the same picture, so their agreement proves nothing
  * (measured: a 760 px photo with its date and GST number misread twice alike).
  */
-async function blurred(image: Uint8Array) {
+export async function blurred(image: Uint8Array) {
   const side = await longSide(image);
   if (side !== null && side <= INVOICE_CHECK_LONG_SIDE) return true;
   const value = await sharpness(image);
@@ -194,7 +198,7 @@ const invoiceTranscriptSchema = invoiceReadingSchema
   .extend({
     lines: z.array(invoiceReadingSchema.shape.lines.element).max(100),
   });
-type InvoiceTranscript = z.infer<typeof invoiceTranscriptSchema> & { paper: InvoicePaper };
+export type InvoiceTranscript = z.infer<typeof invoiceTranscriptSchema> & { paper: InvoicePaper };
 
 /**
  * What the model is asked for: every value a string, an empty string when it
@@ -256,7 +260,7 @@ const INVOICE_INSTRUCTION =
   "Extract this invoice. Use an empty string for a value that is not printed. Copy individual goods or services, excluding tax and total rows; a line's net is the amount printed on that line.";
 
 /** The same question for Codex. */
-const INVOICE_TASK: DocumentTask<InvoiceTranscript> = {
+export const INVOICE_TASK: DocumentTask<InvoiceTranscript> = {
   kind: "invoice",
   instruction: READING_SYSTEM + " " + INVOICE_INSTRUCTION + " " + PAPER_INSTRUCTION,
   schema: INVOICE_MODEL_SCHEMA,
@@ -303,7 +307,7 @@ const TRANSCRIBE_INSTRUCTION =
 const transcriptSchema = z.strictObject({ rows: z.array(z.string().max(500)).max(400) });
 
 /** The text of an image page, copied by the local model: the image itself never leaves. Null when it cannot be copied whole. */
-async function transcribe(llm: LlmClient, image: PdfPage, options: ReadOptions) {
+export async function transcribe(llm: LlmClient, image: PdfPage, options: ReadOptions) {
   try {
     const { rows } = await extract(llm, { text: null, image }, transcriptSchema, TRANSCRIBE_INSTRUCTION, options);
     return rows.map((row) => row.trimEnd()).join("\n").trim() || null;
@@ -328,12 +332,26 @@ async function askOutside<K, T>(
   const ready: { key: K; text: string }[] = [];
   for (const { key, block, header } of parts) {
     if (block.text === null) await yieldTo();
-    const text = block.text ?? (await transcribe(llm, block.image!, options));
+    const text = block.text ?? (await recorded(options.audit, { step: "copy_text", by: LOCAL_MODEL }, () => transcribe(llm, block.image!, options), (copy) => ({ ok: copy !== null })));
     if (text !== null) ready.push({ key, text: block.text === null ? header + text : text });
   }
   const answers = await options.external.interpret(ready.map((part) => part.text), task, options.signal, yieldTo);
   ready.forEach(({ key, text }, i) => out.set(key, { answer: answers[i], text }));
   return out;
+}
+
+/** The pages of a file; each image page is rendered once and shared by every reading and check. */
+export async function openPages(file: JobFile): Promise<PdfPage[]> {
+  if (!file.bytes.length || file.bytes.length > 10 * 1024 * 1024)
+    throw new UnreadableDocumentError();
+  const loaded: PdfPage[] =
+    file.mimeType === "application/pdf"
+      ? await loadPdf(file.bytes)
+      : [{ page: 1, text: null, render: () => fitImage(file.bytes) }];
+  return loaded.map((p) => {
+    let image: Promise<Uint8Array> | undefined;
+    return { ...p, render: () => (image ??= p.render()) };
+  });
 }
 
 export async function readDocument(
@@ -342,17 +360,7 @@ export async function readDocument(
   llm: LlmClient,
   options: ReadOptions = {},
 ): Promise<Reading> {
-  if (!file.bytes.length || file.bytes.length > 10 * 1024 * 1024)
-    throw new UnreadableDocumentError();
-  const loaded: PdfPage[] =
-    file.mimeType === "application/pdf"
-      ? await loadPdf(file.bytes)
-      : [{ page: 1, text: null, render: () => fitImage(file.bytes) }];
-  // An image page is rendered once and shared by the reading and its check.
-  const pages = loaded.map((p) => {
-    let image: Promise<Uint8Array> | undefined;
-    return { ...p, render: () => (image ??= p.render()) };
-  });
+  const pages = await openPages(file);
   // Without a text layer and without vision nothing on the page can be read.
   if (pages.some((p) => p.text === null) && !llm.supportsImages)
     throw new UnreadableDocumentError();
@@ -402,19 +410,19 @@ export const INVOICE_FIELD_ORDER = [
   "gst",
   "document",
 ] as const;
-const HEADER_FIELDS = [
+export const HEADER_FIELDS = [
   "supplier",
   "invoiceNumber",
   "invoiceDate",
   "dueDate",
   "currencyReference",
 ] as const;
-const TOTAL_FIELDS = ["subtotal", "taxAmount", "total"] as const;
-type FieldKey =
+export const TOTAL_FIELDS = ["subtotal", "taxAmount", "total"] as const;
+export type FieldKey =
   | (typeof HEADER_FIELDS)[number]
   | (typeof TOTAL_FIELDS)[number]
   | "supplierGstNumber";
-const FIELD_KIND: Record<FieldKey, ValueKind> = {
+export const FIELD_KIND: Record<FieldKey, ValueKind> = {
   supplier: "text",
   invoiceNumber: "identifier",
   invoiceDate: "date",
@@ -435,14 +443,14 @@ const EVIDENCE_FIELDS: FieldKey[] = [
   "total",
   "supplierGstNumber",
 ];
-const LINE_KIND = {
+export const LINE_KIND = {
   description: "text",
   quantity: "number",
   net: "amount",
   gst: "amount",
 } as const;
 
-interface Block {
+export interface Block {
   text: string | null;
   image: PdfPage | null;
 }
@@ -474,7 +482,7 @@ export function invoiceBlocks(pages: PdfPage[], limit = BLOCK_CHARS): Block[] {
   return blocks;
 }
 
-function lineField(i: number, key: string) {
+export function lineField(i: number, key: string) {
   return "lines[" + i + "]." + key;
 }
 
@@ -645,13 +653,38 @@ function notDenied(paper: InvoicePaper, printed: string | null, mark: DecimalMar
   return { kind: keep(paper.kind, seen.kind), payment: keep(paper.payment, seen.payment) };
 }
 
+/** What one reader copied of an invoice, joined from its blocks and before any check. */
+export interface InvoiceCopy {
+  fields: InvoiceTranscript["fields"];
+  supplierGstNumber: string | null;
+  /** The block each value was taken from. */
+  source: Partial<Record<FieldKey, Block>>;
+  lines: { line: InvoiceTranscript["lines"][number]; block: Block; local: number }[];
+  blocks: Block[];
+  /** What was copied of each block; empty when the copy joins several readings. */
+  parts: Map<Block, InvoiceTranscript>;
+  /** The copied text of the image blocks that were read outside: their values have to be in it. */
+  transcripts: Map<Block, string>;
+  mark: DecimalMark;
+}
+
 async function readInvoice(
   pages: PdfPage[],
   llm: LlmClient,
   second: SecondReader,
   options: ReadOptions,
 ): Promise<InvoiceReading> {
-  const blocks = invoiceBlocks(pages, options.blockChars);
+  return checkInvoice(pages, await copyInvoice(pages, llm, options), llm, second, options);
+}
+
+/** One reading of the whole invoice. `of` are its blocks when they are shared with another reading. */
+export async function copyInvoice(
+  pages: PdfPage[],
+  llm: LlmClient,
+  options: ReadOptions,
+  of: Block[] = invoiceBlocks(pages, options.blockChars),
+): Promise<InvoiceCopy> {
+  const blocks = [...of];
   const parts: InvoiceTranscript[] = [];
   let splits = 0;
   const outside = await askOutside(
@@ -661,7 +694,6 @@ async function readInvoice(
     options,
     () => options.onStep?.(1, blocks.length),
   );
-  /** The copied text of the image blocks that were read outside: their values have to be in it. */
   const transcripts = new Map<Block, string>();
   // An answer that does not fit (many short lines) is never kept: its text is read again in two halves.
   for (let i = 0; i < blocks.length; i++) {
@@ -701,6 +733,11 @@ async function readInvoice(
       i--;
     }
   }
+  return joinInvoice(pages, blocks, parts, transcripts);
+}
+
+/** The blocks of one reading as one invoice. Throws when there is nothing in it. */
+export function joinInvoice(pages: PdfPage[], blocks: Block[], parts: InvoiceTranscript[], transcripts = new Map<Block, string>()): InvoiceCopy {
   // Amounts are compared the way this document writes them ("1,250.00" or "1.250,00").
   const mark = detectDecimalMark(
     ...pages.map((p) => p.text),
@@ -708,37 +745,54 @@ async function readInvoice(
   );
   // Header from the first part that prints it, totals from the last one.
   const fields = { ...parts[0].fields };
-  const source = {} as Record<FieldKey, number>;
+  const source: InvoiceCopy["source"] = {};
   for (const key of HEADER_FIELDS) {
     const at = parts.findIndex((p) => p.fields[key]);
-    if (at >= 0) [fields[key], source[key]] = [parts[at].fields[key], at];
+    if (at >= 0) [fields[key], source[key]] = [parts[at].fields[key], blocks[at]];
   }
   for (const key of TOTAL_FIELDS) {
     const at = parts.findLastIndex((p) => p.fields[key]);
-    if (at >= 0) [fields[key], source[key]] = [parts[at].fields[key], at];
+    if (at >= 0) [fields[key], source[key]] = [parts[at].fields[key], blocks[at]];
   }
   const gstAt = parts.findIndex((p) => p.supplierGstNumber);
   const supplierGstNumber = gstAt >= 0 ? parts[gstAt].supplierGstNumber : null;
-  if (gstAt >= 0) source.supplierGstNumber = gstAt;
-  const lines = parts.flatMap((p, block) =>
-    p.lines.map((line, local) => ({ line, block, local })),
+  if (gstAt >= 0) source.supplierGstNumber = blocks[gstAt];
+  const lines = parts.flatMap((p, b) =>
+    p.lines.map((line, local) => ({ line, block: blocks[b], local })),
   );
   if (!fields.supplier && !fields.total && !lines.length)
     throw new UnreadableDocumentError();
+  return { fields, supplierGstNumber, source, lines, blocks, parts: new Map(blocks.map((block, b) => [block, parts[b]])), transcripts, mark };
+}
 
+/**
+ * Every check of a copy against its pages, and the reading that is delivered. With `both`, the copy joins what two
+ * different models read and was compared already: the second look is only asked what the paper shows about its payment,
+ * and only when both called it unpaid (they do so alike with a part-paid invoice; what is written about a payment is
+ * there to copy).
+ */
+export async function checkInvoice(
+  pages: PdfPage[],
+  copy: InvoiceCopy,
+  llm: LlmClient,
+  second: SecondReader,
+  options: ReadOptions,
+  both?: { paper: InvoicePaper; /** Rows of the photos copied to be read outside. */ copied: string[] },
+): Promise<InvoiceReading> {
+  const { fields, supplierGstNumber, source, lines, blocks, parts, transcripts, mark } = copy;
   const warnings: InvoiceWarning[] = [];
   // Which checks covered every block (the app may skip the owner's review only on what really ran).
   let confirmed = 0;
   let proven = 0;
   const papers: InvoicePaper[] = [];
   const copied: string[] = [];
-  for (const [b, block] of blocks.entries()) {
+  for (const block of blocks) {
     const mine = (Object.keys(source) as FieldKey[]).filter(
-      (k) => source[k] === b,
+      (k) => source[k] === block,
     );
     const myLines = lines
       .map((l, global) => ({ ...l, global }))
-      .filter((l) => l.block === b && l.global < MAX_INVOICE_LINES);
+      .filter((l) => l.block === block && l.global < MAX_INVOICE_LINES);
     const printed = block.text ?? transcripts.get(block);
     if (printed !== undefined) {
       const evidence = pageEvidence(printed, mark);
@@ -755,11 +809,11 @@ async function readInvoice(
         }
     }
     if (block.text !== null) {
-      papers.push(parts[b].paper);
+      papers.push(both?.paper ?? parts.get(block)!.paper);
       continue;
     }
     const image = await block.image!.render();
-    const check = await secondReading(
+    const check = both && both.paper.payment !== "unpaid" ? null : await secondReading(
       () => second.readInvoice(image, options.signal),
       options.signal,
     );
@@ -775,20 +829,25 @@ async function readInvoice(
       ),
     );
     // On a photo both readings have to say the same; a check that says nothing confirms nothing.
-    papers.push(check ? notDenied(agreedPaper(parts[b].paper, check.paper), look?.text ?? null, mark, fields.total) : UNSURE);
+    const said = !both
+      ? check && agreedPaper(parts.get(block)!.paper, check.paper)
+      : both.paper.payment === "unpaid"
+        ? { ...both.paper, payment: agreedPaper(both.paper, check?.paper).payment }
+        : both.paper;
+    papers.push(said ? notDenied(said, look?.text ?? null, mark, fields.total) : UNSURE);
     if (look) {
       copied.push(...rowsOf(look.text));
       if (!look.missing.length) proven++;
       for (const field of look.missing) warnings.push({ field, code: "readers_disagree" });
     }
-    if (!check) {
+    if (!check && !both) {
       warnings.push({ field: "document", code: "readers_disagree" });
       continue;
     }
     confirmed++;
-    warnings.push(
+    if (check && !both) warnings.push(
       ...compareInvoice(
-        parts[b],
+        parts.get(block)!,
         check,
         mine,
         myLines.map(({ local, global }) => ({ local, global })),
@@ -836,7 +895,7 @@ async function readInvoice(
     paper = { ...paper, payment: seen === paper.payment ? paper.payment : "unsure" };
   }
   // The printed words have the last say, over the whole paper: a page that cannot tell is left out above.
-  paper = vetoed(paper, paperVeto([...text.split("\n"), ...copied], mark, fields.total));
+  paper = vetoed(paper, paperVeto([...text.split("\n"), ...copied, ...(both?.copied ?? [])], mark, fields.total));
   // Over a large blank the other model stops copying and leaves out the foot of the page, where a small "Received with
   // thanks" is (measured): before "unpaid" stands on a photo it reads the lower half apart. A look that fails confirms nothing.
   const { independent } = options;
@@ -859,7 +918,7 @@ async function readInvoice(
     }
   // The name decides whose cost it is, and the app files it by that name. One that is only in a logo, or that the model
   // completed (the legal name of a trading name), is not proven by the text: it is kept as read, and waits for the owner.
-  const supplierDenied = !!fields.supplier?.trim() && blocks[source.supplier].text !== null && !nameInWords(text, fields.supplier);
+  const supplierDenied = !!fields.supplier?.trim() && source.supplier?.text !== null && !nameInWords(text, fields.supplier);
   if (supplierDenied) warnings.push({ field: "supplier", code: "not_in_document" });
   // Read as pounds, but the paper prints another currency: neither proof says anything of the currency, so neither stands.
   const deniedInText = currencyDenied(fields.currencyReference, text);

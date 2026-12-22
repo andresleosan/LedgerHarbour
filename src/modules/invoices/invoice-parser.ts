@@ -1,4 +1,5 @@
-import { OCR_FIELD_NAMES, type OcrConfidenceData, type OcrExtractedFields, type OcrResult } from "./ocr-provider";
+import { formatPence, parsePounds } from "../accounting/money";
+import { OCR_FIELD_NAMES, type OcrConfidenceData, type OcrExtractedFields, type OcrFieldName, type OcrResult } from "./ocr-provider";
 
 export type { OcrResult } from "./ocr-provider";
 
@@ -117,6 +118,21 @@ function printedAmount(value: string): string | null {
 
 function printedCurrency(value: string): string | null {
   return CURRENCY_SYMBOLS[value] ?? (/^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : null);
+}
+
+/** One printed value as its field stores it (ISO day, pounds with two decimals, ISO currency code), or null when it cannot be. */
+export function normalizePrintedField(field: OcrFieldName, printed: string): string | null {
+  const value = text(printed);
+  if (value === null) return null;
+  if (field === "invoiceDate" || field === "dueDate") return printedDate(value);
+  if (field === "currencyReference") return printedCurrency(value);
+  if (field !== "subtotal" && field !== "taxAmount" && field !== "total") return value;
+  const amount = printedAmount(value);
+  try {
+    return amount === null ? null : formatPence(parsePounds(amount));
+  } catch {
+    return null;
+  }
 }
 
 function confidence(value: unknown): number {

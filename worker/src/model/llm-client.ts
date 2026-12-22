@@ -4,6 +4,7 @@ import {
   type LlmRequest,
   type RoleConfig,
 } from "../types.ts";
+import { createPromptClient } from "./prompt-client.ts";
 
 /** Longest a single model request may take when the config does not say. */
 export const DEFAULT_REQUEST_TIMEOUT_SECONDS = 600;
@@ -60,6 +61,13 @@ export function createLlmClient(
   localEndpoint(role.baseUrl);
   const timeoutMs =
     (role.requestTimeoutSeconds ?? DEFAULT_REQUEST_TIMEOUT_SECONDS) * 1000;
+  if (role.promptFormat)
+    return createPromptClient(
+      { ...role, promptFormat: role.promptFormat },
+      timeoutMs,
+      fetchImpl,
+      source ?? (() => ({ baseUrl: role.baseUrl, apiKey: null })),
+    );
   return {
     supportsImages: role.images,
     async completeJson<T>(request: LlmRequest<T>) {

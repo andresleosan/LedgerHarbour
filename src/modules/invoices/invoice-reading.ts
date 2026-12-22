@@ -25,6 +25,7 @@ import type { DocumentId } from "./ocr-provider";
 import { basicReaderAvailable } from "./tool-probe";
 import { paymentMayBeFiled, possibleDuplicate, supplierKnown } from "./reader-doubts";
 import { isInPounds, isUnpaidInvoice, valuesProven } from "./reader-paper";
+import { readersLeftDoubt } from "./reader-choices";
 import { ocrResultFromReading } from "./reader-result";
 
 /**
@@ -39,8 +40,11 @@ import { ocrResultFromReading } from "./reader-result";
  * With any other OCR_PROVIDER nothing here runs: «process» reads as it always did.
  */
 
-/** How long a queued invoice may wait for the reader, all attempts included: 15 minutes unless configured. */
-export const INVOICE_READ_TIMEOUT_DEFAULT_SECONDS = 900;
+/**
+ * How long a queued invoice may wait for the reader, all attempts included: 1 hour unless configured. Two models read each
+ * paper (40-90 s), one paper at a time, so the last of a batch of thirty waits most of that.
+ */
+export const INVOICE_READ_TIMEOUT_DEFAULT_SECONDS = 3600;
 const TIMEOUT_MIN_SECONDS = 10;
 const TIMEOUT_MAX_SECONDS = 24 * 60 * 60;
 
@@ -204,8 +208,8 @@ export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOut
   // Taken from the owner's hands before anything is written: when the owner stopped it first, this finds it moved.
   if (!(await documents.setStatusIf(document.id, "processing", "needs_review"))) return;
   const reading = outcome.output as InvoiceReading;
-  // Said on the review only in a business that lets readings in by themselves: a photo no second reading confirmed.
-  const unproven = reading.checks !== undefined && !valuesProven(reading) && await businessAutoAccepts(document.businessId, dependencies.readerSettings);
+  // Said on the review only in a business that lets readings in by themselves: a photo no second reading confirmed, or one a reader did not finish.
+  const unproven = ((reading.checks !== undefined && !valuesProven(reading)) || reading.crossCheck?.complete === false) && await businessAutoAccepts(document.businessId, dependencies.readerSettings);
   let invoiceState: "approved" | "needs_review";
   let invoice: Invoice;
   try {
@@ -248,6 +252,7 @@ async function autoApprovalBlock(invoice: Invoice, reading: InvoiceReading, depe
   if (!isUnpaidInvoice(reading.paper)) return "paper_not_unpaid_invoice";
   if (!isInPounds(invoice.currencyReference)) return "not_in_pounds";
   if (reading.warnings.length > 0 || (invoice.readerWarnings?.length ?? 0) > 0) return "reader_warning";
+  if (readersLeftDoubt(reading.crossCheck) || readersLeftDoubt(invoice.readerCrossCheck)) return "readers_differ";
   if (!readerChecksPassed(reading)) return "checks_not_run";
   if (!requiredFieldsPresent(invoice)) return "field_missing";
   const { purchases, codings: runtimeCodings } = await resolvePurchases(input);

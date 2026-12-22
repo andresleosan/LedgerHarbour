@@ -16,9 +16,14 @@ import {
   saveDraft,
   type DraftOptions,
 } from "./drafts.ts";
+import type { AuditLog } from "./audit/trail.ts";
+import { createAuditView } from "./audit/view.ts";
+import { readTwice } from "./double/read-twice.ts";
+import { LOCAL_MODEL, PROGRAM, recorded } from "./double/steps.ts";
+import type { JobAudit, Matcher } from "./double/types.ts";
 import type { EgressBoundary } from "./egress/boundary.ts";
 import { createSensitiveFinder } from "./egress/cleaner.ts";
-import { createDocumentInterpreter } from "./egress/documents.ts";
+import { CODEX, createDocumentInterpreter, type FindSensitive } from "./egress/documents.ts";
 import { RESPONDER_PROBLEM_ES, type CodexResponder, type ResponderProblem } from "./egress/codex-responder.ts";
 import { appDataDir } from "./egress/config.ts";
 import { runLoop } from "./loop.ts";
@@ -261,6 +266,12 @@ export function formatStatus(status: ReaderStatus | null, running: boolean, now:
     if (status.responder.problem)
       out.push(`  Último fallo: ${RESPONDER_PROBLEM_ES[status.responder.problem as ResponderProblem] ?? status.responder.problem}`);
   }
+  if (status.audit)
+    out.push(
+      status.audit.reason === "write"
+        ? `Historial de auditoría: NO se puede escribir (${status.audit.waiting} anotaciones esperan en memoria). Comprueba el disco.`
+        : "Historial de auditoría: no se puede leer el registro de salida. Comprueba el disco.",
+    );
   out.push(`Actualizado: ${ago(status.updatedAt, now)}`);
   return out.join("\n");
 }
@@ -292,6 +303,8 @@ export interface PipelineOptions {
   read?: typeof readDocument;
   /** The other model that confirms photos and scans; without it they are never proven. */
   independent?: IndependentReader | null;
+  /** The small local model that pairs the two readings of an invoice; without it only code does. */
+  matcher?: Matcher | null;
   /** Told when a job starts; the handle tracks its page. */
   onJob?(kind: WorkerJobKind): JobHandle;
 }
@@ -310,6 +323,43 @@ export function proposeWithEgress(
     createProposalPipeline({ egress: egress.forRequest(input), logger: log, awaitAnswer })(input, deps);
 }
 
+/** Who answers a line query when the reader has no responder of its own: a task of the owner's, unknown here. */
+const OUTSIDE = "external responder";
+/** The boundary, writing down for the audit what is hidden in each line and what leaves. */
+function audited(egress: EgressBoundary, audit: JobAudit | null | undefined, by: string): EgressBoundary {
+  if (!audit) return egress;
+  return {
+    ...egress,
+    forRequest(request) {
+      const own = egress.forRequest(request);
+      return {
+        ...own,
+        async enqueue(privacy, row, options, clean = {}) {
+          const { findSensitive } = clean;
+          const watched: FindSensitive | undefined =
+            findSensitive &&
+            ((text, signal) =>
+              recorded(audit, { step: "find_private", by: LOCAL_MODEL }, () => findSensitive(text, signal), (found) => {
+                const hidden: Record<string, number> = {};
+                for (const { kind } of found) hidden[kind] = (hidden[kind] ?? 0) + 1;
+                return { hidden };
+              }));
+          const started = Date.now();
+          const queued = await own.enqueue(privacy, row, options, { ...clean, findSensitive: watched });
+          if (queued.status !== "pending") return queued;
+          // Only what the egress ledger says left: a query may also be waiting for the owner, or be there from before.
+          const left = (await own.listEgress().catch(() => [])).flatMap((entry) =>
+            "sha256" in entry && entry.reason === "line" && Date.parse(entry.at) >= started ? [{ id: entry.id, sha256: entry.sha256 }] : [],
+          );
+          if (left.length)
+            audit.step({ step: "send", where: "external", by, startedAt: new Date(started).toISOString(), ms: Date.now() - started, ok: true, packets: left });
+          return queued;
+        },
+      };
+    },
+  };
+}
+
 /** The real pipelines: one egress boundary, the local readers and the proposal cascade. */
 /**
  * How long a proposal may wait for the built-in responder. The app waits PROPOSAL_WAIT_MS (40 s) from enqueueing,
@@ -319,10 +369,10 @@ export const RESPONDER_WAIT_MS = 20_000;
 export const RESPONDER_DEADLINE_MS = 28_000;
 const RESPONDER_MIN_WAIT_MS = 2_000;
 
-export function createPipelines({ egress, log, read = readDocument, onJob, responder, independent, now = Date.now }: PipelineOptions): Pipelines {
-  const propose = (started: number) =>
+export function createPipelines({ egress, log, read = readDocument, onJob, responder, independent, matcher, now = Date.now }: PipelineOptions): Pipelines {
+  const propose = (started: number, audit: PipelineDeps["audit"]) =>
     proposeWithEgress(
-      egress,
+      audited(egress, audit, responder ? CODEX : OUTSIDE),
       log,
       responder
         ? async (signal) => {
@@ -341,13 +391,16 @@ export function createPipelines({ egress, log, read = readDocument, onJob, respo
     }
   };
   /** Codex for the text of a document, when both keys, the scope and automatic approval allow it; null reads locally. */
-  const external = (input: DocumentInput | undefined, deps: PipelineDeps) =>
+  const external = (input: DocumentInput | undefined, deps: PipelineDeps, find?: FindSensitive) =>
     responder && input?.privacy === "hybrid"
       ? createDocumentInterpreter({
           egress: egress.forRequest({ ...input, privacy: input.privacy }),
           input,
           codex: responder,
-          findSensitive: createSensitiveFinder(deps.llm),
+          findSensitive: find ?? createSensitiveFinder(deps.llm),
+          // With two models the program joins what each one found.
+          finder: find ? PROGRAM : LOCAL_MODEL,
+          audit: deps.audit,
           log,
           now,
         })
@@ -359,31 +412,50 @@ export function createPipelines({ egress, log, read = readDocument, onJob, respo
         // Answers that arrived since the last look are picked up before deciding.
         if (egress.enabled() && input.privacy === "hybrid")
           await egress.collect().catch(() => log.warn("egress_unavailable", { kind: "line_proposal" }));
-        return propose(started)(input, deps);
+        return recorded(deps.audit, { step: "read", by: LOCAL_MODEL }, () => propose(started, deps.audit)(input, deps), (out) =>
+          out.source === "table" ? { by: PROGRAM } : {},
+        );
       }),
     invoice_read: (file, deps, input) =>
       track("invoice_read", async (job) => {
-        const reading = await read("invoice_read", file, deps.llm, {
-          independent,
-          external: external(input, deps),
-          signal: deps.ctx.signal,
-          onStep: (step, steps) => job.step(step, steps),
-        });
+        if (deps.readers)
+          return readTwice(file, {
+            readers: deps.readers,
+            matcher,
+            independent,
+            audit: deps.audit,
+            outside: (find) => external(input, deps, find),
+            log,
+            signal: deps.ctx.signal,
+            onStep: (step, steps) => job.step(step, steps),
+          });
+        const reading = await recorded(deps.audit, { step: "read", by: LOCAL_MODEL }, () =>
+          read("invoice_read", file, deps.llm, {
+            independent,
+            external: external(input, deps),
+            audit: deps.audit,
+            signal: deps.ctx.signal,
+            onStep: (step, steps) => job.step(step, steps),
+          }),
+        );
         return reading.output as InvoiceReading;
       }),
     statement_read: (file, deps, input) =>
       track("statement_read", async (job) => {
-        const reading = await read("statement_read", file, deps.llm, {
-          independent,
-          external: external(input, deps),
-          signal: deps.ctx.signal,
-          // Between pages: report where it is and let waiting proposals and invoices run.
-          onStep: async (page, pages) => {
-            job.step(page, pages);
-            deps.ctx.progress(page, pages);
-            await deps.ctx.betweenSteps();
-          },
-        });
+        const reading = await recorded(deps.audit, { step: "read", by: LOCAL_MODEL }, () =>
+          read("statement_read", file, deps.llm, {
+            independent,
+            external: external(input, deps),
+            audit: deps.audit,
+            signal: deps.ctx.signal,
+            // Between pages: report where it is and let waiting proposals and invoices run.
+            onStep: async (page, pages) => {
+              job.step(page, pages);
+              deps.ctx.progress(page, pages);
+              await deps.ctx.betweenSteps();
+            },
+          }),
+        );
         return reading.output as StatementReadingOutput;
       }),
   };
@@ -395,8 +467,12 @@ export interface RunDeps {
   models: ModelSwitch;
   /** Keeps what was read, encrypted, and serves the local page that shows it. Null: neither. */
   history: HistoryStore | null;
+  /** Writes down what is done with each document, for a data protection audit (audit/trail.ts). */
+  audit?: AuditLog | null;
   /** The other model that confirms photos and scans, whichever model reads them. */
   independent?: IndependentReader | null;
+  /** The small local model that pairs the two readings of an invoice; without it only code does. */
+  matcher?: Matcher | null;
   client: ServerClient;
   egress: EgressBoundary;
   log: Logger;
@@ -473,6 +549,7 @@ export async function runReader(d: RunDeps): Promise<number> {
       status.engine = { state: runtime.state(), reason: runtime.reason(), device: runtime.device() };
       status.external = await egress.counts().catch(() => status.external);
       status.responder = { kind: config.egress.responder.kind, problem: responder?.problem() ?? null };
+      status.audit = d.audit?.problem() ?? undefined;
       await writeStatus(config.dataDir, status);
     } catch {
       log.warn("status_write_failed");
@@ -515,6 +592,8 @@ export async function runReader(d: RunDeps): Promise<number> {
   };
   const purgeHistory = () => void history?.purge().catch(historyFailed("history_purge_failed"));
   try {
+    // Before anything can leave: nothing is done in a mode that is not written down.
+    await d.audit?.start();
     if (history) {
       purgeHistory();
       timers.push(setInterval(purgeHistory, DAY_MS));
@@ -529,6 +608,7 @@ export async function runReader(d: RunDeps): Promise<number> {
           }),
           history,
           models: d.models,
+          audit: d.audit ? createAuditView(d.audit) : null,
         },
         dataDir: config.dataDir,
         log,
@@ -600,6 +680,7 @@ export async function runReader(d: RunDeps): Promise<number> {
       now,
       read: d.read,
       independent: d.independent,
+      matcher: d.matcher,
       onJob(kind) {
         const entry: ReaderStatus["jobs"][number] = { kind, page: null, pages: null };
         status.jobs.push(entry);
@@ -621,6 +702,7 @@ export async function runReader(d: RunDeps): Promise<number> {
         client,
         pipelines,
         models: d.models,
+        audit: d.audit,
         log,
         config,
         onFinished(job) {
@@ -657,6 +739,7 @@ export async function runReader(d: RunDeps): Promise<number> {
       }),
     ]);
     clearTimeout(limit);
+    await d.audit?.stop();
     while (writing) await new Promise((done) => setTimeout(done, 10));
     status.jobs = [];
     status.stoppedAt = iso();

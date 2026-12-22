@@ -60,6 +60,8 @@ export const readerStatusSchema = z.strictObject({
       problem: z.string().max(40).nullable(),
     })
     .optional(),
+  /** Anotaciones de la auditoría que esperan en memoria porque no se pudieron escribir. Falta si todo va bien. */
+  audit: z.strictObject({ waiting: z.int().nonnegative(), reason: z.enum(["write", "ledger"]) }).optional(),
 });
 export type ReaderStatus = z.infer<typeof readerStatusSchema>;
 

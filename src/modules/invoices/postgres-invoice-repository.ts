@@ -17,7 +17,7 @@ import type { InvoiceDraft } from "./invoice-parser";
 import type { BusinessId } from "../tenancy/types";
 import type { DocumentId, InvoiceId } from "./ocr-provider";
 import { OCR_FIELD_NAMES, type OcrConfidenceData } from "./ocr-provider";
-import { invoiceReadingSchema, type InvoicePaper, type InvoiceWarning } from "../worker/contract";
+import { crossCheckSchema, invoiceReadingSchema, type CrossCheck, type InvoicePaper, type InvoiceWarning } from "../worker/contract";
 
 function id<T extends string>(value: string): T {
   return value as T;
@@ -93,6 +93,11 @@ function readerPaper(value: unknown): InvoicePaper | undefined {
   return isRecord(value) ? invoiceReadingSchema.shape.paper.safeParse(value.readerPaper).data : undefined;
 }
 
+/** What the readers did not agree on, there too; a damaged one reads as none. */
+function readerCrossCheck(value: unknown): CrossCheck | undefined {
+  return isRecord(value) ? crossCheckSchema.safeParse(value.readerCrossCheck).data : undefined;
+}
+
 function dateValue(value: string | null): string | null {
   return value;
 }
@@ -163,6 +168,7 @@ async function mapInvoice(database: Database, row: typeof invoices.$inferSelect)
     confidenceData: confidenceData(row.confidenceData),
     ...(readerWarnings(row.confidenceData).length > 0 ? { readerWarnings: readerWarnings(row.confidenceData) } : {}),
     ...(readerPaper(row.confidenceData) ? { readerPaper: readerPaper(row.confidenceData) } : {}),
+    ...(readerCrossCheck(row.confidenceData) ? { readerCrossCheck: readerCrossCheck(row.confidenceData) } : {}),
     ...(isRecord(row.confidenceData) && row.confidenceData.readerUnproven === true ? { readerUnproven: true as const } : {}),
     // LH-082 (AUT-4): the reader's automatic approval rides in the same JSON, so it needs no column either.
     ...(isRecord(row.confidenceData) && row.confidenceData.approvedBy === "reader" ? { approvedBy: "reader" as const } : {}),
@@ -199,6 +205,7 @@ async function valuesFor(database: Database, invoice: Invoice) {
       ...invoice.confidenceData,
       ...(invoice.readerWarnings?.length ? { readerWarnings: invoice.readerWarnings } : {}),
       ...(invoice.readerPaper ? { readerPaper: invoice.readerPaper } : {}),
+      ...(invoice.readerCrossCheck ? { readerCrossCheck: invoice.readerCrossCheck } : {}),
       ...(invoice.readerUnproven ? { readerUnproven: true } : {}),
       ...(invoice.approvedBy === "reader" ? { approvedBy: "reader" } : {}),
     },

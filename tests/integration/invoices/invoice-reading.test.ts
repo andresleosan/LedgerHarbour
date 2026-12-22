@@ -105,11 +105,11 @@ describe("LH-082 invoice reading through the local reader's queue", () => {
     return { job, result: await startInvoiceReading(job, document, deps, { canPrepare: async () => true }) };
   }
 
-  it("reads the timeout from INVOICE_READ_TIMEOUT_SECONDS, 15 minutes by default, and maps the reader's failures", () => {
+  it("reads the timeout from INVOICE_READ_TIMEOUT_SECONDS, 1 hour by default, and maps the reader's failures", () => {
     expect(invoiceReadTimeoutMs({})).toBe(INVOICE_READ_TIMEOUT_DEFAULT_SECONDS * 1000);
-    expect(INVOICE_READ_TIMEOUT_DEFAULT_SECONDS).toBe(900);
+    expect(INVOICE_READ_TIMEOUT_DEFAULT_SECONDS).toBe(3600);
     expect(invoiceReadTimeoutMs({ INVOICE_READ_TIMEOUT_SECONDS: "30" })).toBe(30_000);
-    for (const odd of ["0", "5", "abc", "-30", "1.5", "999999"]) expect(invoiceReadTimeoutMs({ INVOICE_READ_TIMEOUT_SECONDS: odd })).toBe(900_000);
+    for (const odd of ["0", "5", "abc", "-30", "1.5", "999999"]) expect(invoiceReadTimeoutMs({ INVOICE_READ_TIMEOUT_SECONDS: odd })).toBe(3_600_000);
     expect(invoiceFailureOf("worker_offline")).toBe("reader_offline");
     expect(invoiceFailureOf("expired")).toBe("reader_offline");
     expect(invoiceFailureOf("unreadable")).toBe("unreadable");

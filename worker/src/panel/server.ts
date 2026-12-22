@@ -7,6 +7,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { z } from "zod";
+import { dayStart } from "../audit/day.ts";
 import { WORKER_JOB_KINDS } from "../contract.ts";
 import type { Logger } from "../types.ts";
 import { PAGE_CSP, PAGE_HTML } from "./page.ts";
@@ -42,6 +43,9 @@ const listQuery = z.strictObject({
     .pipe(z.int().min(1).max(200))
     .optional(),
 });
+const day = z.string().refine((text) => dayStart(text) !== null);
+const auditRange = z.strictObject({ from: day.optional(), to: day.optional() });
+const auditQuery = auditRange.extend({ before: z.string().regex(/^\d{1,12}$/).transform(Number).optional() });
 const idOnly = z.strictObject({ id: recordId });
 const clearBody = z.strictObject({ confirm: z.literal(true) });
 const chooseBody = z.strictObject({
@@ -95,10 +99,18 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
   }
 }
 
-type Route = { method: "GET" | "POST"; run(input: unknown): Promise<unknown> | unknown };
+/** `file`: the answer is text to be saved with that name, not JSON. */
+type Route = { method: "GET" | "POST"; file?: string; run(input: unknown): Promise<unknown> | unknown };
 
-function routes({ status, history, models }: PanelBackend): Record<string, Route> {
+function routes({ status, history, models, audit }: PanelBackend): Record<string, Route> {
+  const trail = () => {
+    if (!audit) throw new HttpError(404, "not_found");
+    return audit;
+  };
   return {
+    // Only to look and to copy: the page has no way to change or delete the audit history.
+    "api/audit": { method: "GET", run: (q) => trail().page(parse(auditQuery, q)) },
+    "api/audit/csv": { method: "GET", file: "auditoria-ledgerharbour.csv", run: (q) => trail().csv(parse(auditRange, q)) },
     "api/status": { method: "GET", run: (q) => (parse(nothing, q), status()) },
     "api/history": {
       method: "GET",
@@ -230,7 +242,12 @@ export async function startPanel({ backend, dataDir, log }: PanelOptions): Promi
     const route = table.get(path);
     if (!route) throw new HttpError(404, "not_found");
     if (request.method !== route.method) throw new HttpError(405, "method");
-    if (route.method === "GET") return json(response, 200, await route.run(queryObject(url.searchParams)));
+    if (route.method === "GET") {
+      const answer = await route.run(queryObject(url.searchParams));
+      return route.file
+        ? send(response, 200, "text/csv", String(answer), { "Content-Disposition": `attachment; filename="${route.file}"` })
+        : json(response, 200, answer);
+    }
 
     if (from !== origin) return forbid(response);
     if (!/^application\/json(; ?charset=utf-8)?$/i.test(request.headers["content-type"] ?? ""))

@@ -5,6 +5,7 @@ import {
   type ServerClient,
 } from "../src/api-client.ts";
 import type { ClaimedJob, ResultRequest, WorkerJobKind } from "../src/contract.ts";
+import type { AuditDocument, AuditJob, AuditOutcome, AuditTrail, ReaderPair } from "../src/double/types.ts";
 import { runLoop, type FinishedJob, type LoopDeps } from "../src/loop.ts";
 import {
   LlmError,
@@ -53,6 +54,7 @@ function harness(
     maxSleeps?: number;
     input?: () => Promise<never>;
     models?: Partial<LoopDeps["models"]>;
+    audit?: AuditTrail;
     result?: () => Promise<"ok" | "lease_lost" | "invalid_output">;
   } = {},
 ) {
@@ -113,6 +115,7 @@ function harness(
       ...options.pipelines,
     } as Pipelines,
     models: runtime,
+    audit: options.audit,
     onFinished: (job) => finished.push(job),
     log: {
       info: (event, fields) => events.push([event, fields]),
@@ -366,4 +369,56 @@ it("a document's privacy reaches its pipeline, and its names and scope stay out 
   expect(seen).toEqual(jobs.map((job) => job.input));
   expect(h.finished.map((job) => job.input)).toEqual([null, null]);
   expect(JSON.stringify([h.finished, h.events, h.delivered])).not.toMatch(/Secret Person|a1b2c3d4e5f60718/);
+});
+
+it("closes the audit of each job once, and names both models when two read it", async () => {
+  const llm = { supportsImages: true, completeJson: async () => ({}) as never };
+  const pair: ReaderPair = {
+    nameOf: (role) => (role === "first" ? "one" : "two"),
+    order: () => ["second", "first"],
+    use: (_role, work) => work(llm),
+  };
+  const run = async (extra: Parameters<typeof harness>[0]) => {
+    const seen = { jobs: [] as AuditJob[], files: [] as AuditDocument[], closed: [] as AuditOutcome[] };
+    const h = harness({
+      jobs: [file("i1", "invoice_read")],
+      models: { readersFor: () => pair },
+      audit: {
+        open(job) {
+          seen.jobs.push(job);
+          return { step() {}, document: (f) => void seen.files.push(f), close: (o) => void seen.closed.push(o) };
+        },
+      },
+      ...extra,
+    });
+    await h.run();
+    return { h, seen };
+  };
+  const output = {
+    fields: { supplier: "Synthetic", invoiceNumber: "1", invoiceDate: null, dueDate: null, subtotal: null, taxAmount: null, total: "2.00", currencyReference: "GBP" },
+    supplierGstNumber: null,
+    lines: [],
+    textLayer: false,
+    warnings: [],
+    crossCheck: { readers: ["one", "two"], complete: true, choices: [{ field: "total", values: [{ value: "2.00", readers: [0] }, { value: "3.00", readers: [1] }] }] },
+  };
+  const good = await run({
+    pipelines: {
+      invoice_read: async (_file, { readers, audit }) => {
+        expect(audit).toBeTruthy();
+        for (const role of readers!.order()) await readers!.use(role, async () => undefined);
+        return output as never;
+      },
+    },
+  });
+  expect(good.h.runtime.prepare).not.toHaveBeenCalled();
+  expect(good.seen.jobs).toEqual([{ jobId: "i1", kind: "invoice_read", attempt: 1, privacy: "local", scope: null }]);
+  expect(good.seen.files).toMatchObject([{ bytes: 4, mimeType: "application/pdf" }]);
+  expect(good.seen.closed).toEqual([{ result: "ok", failure: null, forPerson: ["total"] }]);
+  expect(good.h.finished[0].model).toBe("one + two");
+
+  const bad = await run({ pipelines: { invoice_read: async () => Promise.reject(new LlmError("cut_off")) } });
+  expect(bad.seen.closed).toEqual([{ result: "failed", failure: "cut_off", forPerson: [] }]);
+  const lost = await run({ input: () => Promise.reject(new ServerError(409)) });
+  expect(lost.seen.closed).toEqual([{ result: "not_delivered", failure: null, forPerson: [] }]);
 });

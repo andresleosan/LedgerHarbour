@@ -120,6 +120,31 @@ const independentReader = z.strictObject({
   vramMb: z.int().positive().default(2400),
   vramMarginMb: z.int().nonnegative().default(400),
 });
+const secondReader = z
+  .strictObject({
+    model: name,
+    mmproj: name,
+    executable: name.optional(),
+    libraryDirs: z.array(name).optional(),
+    contextLength: z.int().min(4096).default(8192),
+    vramMb: z.int().positive(),
+    vramMarginMb: z.int().nonnegative(),
+    layers: z.int().positive().optional(),
+    vramPerLayerMb: z.int().positive().optional(),
+  })
+  .refine(
+    (r) =>
+      (r.layers === undefined) === (r.vramPerLayerMb === undefined) &&
+      (r.layers ?? 0) * (r.vramPerLayerMb ?? 0) < r.vramMb,
+    "secondReader.layers and vramPerLayerMb go together and their product stays under vramMb",
+  );
+const matcher = z.strictObject({
+  model: name,
+  executable: name.optional(),
+  libraryDirs: z.array(name).optional(),
+  contextLength: z.int().min(2048).default(4096),
+  device: z.enum(["cpu", "gpu"]).default("cpu"),
+});
 const schema = z.strictObject({
   serverUrl: z.string().refine(isAllowedServerUrl),
   workerId: claimRequestSchema.shape.workerId,
@@ -140,6 +165,10 @@ const schema = z.strictObject({
   runtime,
   /** Off unless its files are given (see README). */
   independentReader: independentReader.optional(),
+  /** Reads every invoice a second time, after the main one. */
+  secondReader: secondReader.optional(),
+  /** Pairs the two readings of an invoice. */
+  matcher: matcher.optional(),
   /** What may leave this PC. Absent means local only. */
   egress: egressConfigSchema.optional(),
 })
@@ -154,7 +183,17 @@ const schema = z.strictObject({
   .refine(
     (c) => !c.independentReader || c.independentReader.model !== c.runtime.llamaServer?.model,
     "independentReader must be another model, not the main one",
-  );
+  )
+  .refine(
+    (c) => (!c.secondReader && !c.matcher) || (c.runtime.manage && c.runtime.engine === "llama-server"),
+    "secondReader and matcher need runtime.engine llama-server, managed",
+  )
+  .refine((c) => {
+    const used = [c.runtime.llamaServer?.model, c.secondReader?.model, c.matcher?.model].filter((m) => m !== undefined);
+    return new Set(used).size === used.length;
+  }, "secondReader and matcher must be other models, not the main one nor each other")
+  .refine((c) => !c.secondReader || c.roles.reader.images, "secondReader needs a main reader that sees images")
+  .refine((c) => !OCR_MODEL.test(c.secondReader?.model ?? ""), "the OCR model cannot be the second reader: it only copies text");
 /**
  * Reads and checks the reader's single configuration file. Relative paths
  * (token, data, exchange and state folders) start at the file's folder.

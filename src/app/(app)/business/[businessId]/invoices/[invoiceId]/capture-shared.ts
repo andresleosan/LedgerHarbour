@@ -9,7 +9,7 @@ import type { GstTreatment } from "@/modules/gst/contract";
 import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
 import type { ReadyTally } from "@/ui/primitives/reader-ready";
 
-import { ISO_DAY, penceOf, REQUIRED_FIELDS, type FieldKey, type MoneyAccount, type Payment } from "./review-shared";
+import { ISO_DAY, penceOf, REQUIRED_FIELDS, type FieldChoice, type FieldKey, type MoneyAccount, type Payment } from "./review-shared";
 
 export type InvoicePaper = Exclude<PaperKind, "bank_statement">;
 export type ReaderWarning = { field: string; code: string };
@@ -79,6 +79,12 @@ export const isEssential = (field: string) => (ESSENTIAL_FIELDS as readonly stri
 /** The only details the review asks about: an essential one that is missing, or that the reader itself doubted. */
 export function questionsFor(values: Record<string, string>, warnings: readonly ReaderWarning[]): FieldKey[] {
   return ESSENTIAL_FIELDS.filter((field) => (values[field] ?? "").trim() === "" || warningsFor(field, warnings).length > 0);
+}
+
+/** The values to offer for one detail, or null when there is nothing to choose. "Not on the paper" is no answer to a detail the books need. */
+export function optionsFor(field: FieldKey, choices: readonly FieldChoice[]): FieldChoice["options"] | null {
+  const options = choices.find((choice) => choice.field === field)?.options.filter((option) => option.value !== "" || !isRequired(field)) ?? [];
+  return options.length > 0 ? options : null;
 }
 
 /** The notes on the paper that would put wrong money in the books; the rest is not worth the owner's attention. */

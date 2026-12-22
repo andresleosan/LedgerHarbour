@@ -157,6 +157,19 @@ describe("an invoice read by the local reader, with the business's auto-accept",
     expect(await approvals()).toEqual([]);
   });
 
+  it("waits for the person while two readers differ or one did not finish, though every other check passed", async () => {
+    const { settle, approvals } = await world();
+    const crossCheck = { readers: ["model-a", "model-b"], complete: true, choices: [] };
+    const differ = [{ field: "dueDate", values: [{ value: "2026-12-04", readers: [0] }, { value: "", readers: [1] }] }];
+    for (const doubt of [{ ...crossCheck, choices: differ }, { ...crossCheck, complete: false }]) {
+      expect((await settle(reading({ invoiceNumber: `INV-${randomUUID().slice(0, 6)}` }, { crossCheck: doubt }))).reviewState).not.toBe("approved");
+    }
+    // Agreeing proves nothing by itself: a photo no independent model confirmed still waits.
+    expect((await settle(reading({ invoiceNumber: "INV-77" }, { crossCheck, checks: photoVerified, textLayer: false }))).reviewState).not.toBe("approved");
+    expect(await approvals()).toEqual([]);
+    expect((await settle(reading({ invoiceNumber: "INV-88", invoiceDate: "2026-11-05" }, { crossCheck }))).reviewState).toBe("approved");
+  });
+
   it("waits for the person when the reader does not say its checks ran, or one of them did not", async () => {
     const { settle, approvals } = await world();
     const unchecked = reading();

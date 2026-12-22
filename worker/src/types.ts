@@ -1,3 +1,4 @@
+import type { JobAudit, ReaderPair } from "./double/types.ts";
 import type { EgressConfig } from "./egress/config.ts";
 import type {
   WorkerJobKind,
@@ -62,6 +63,10 @@ export interface JobContext {
 export interface PipelineDeps {
   llm: LlmClient;
   ctx: JobContext;
+  /** invoice_read only, when a second local model is set up: `llm` is then the first one, and may not be loaded. */
+  readers?: ReaderPair | null;
+  /** Writes down what is done with the document, for an audit. Never its content. */
+  audit?: JobAudit | null;
 }
 export interface ModelRuntime {
   ensureReady(): Promise<void>;
@@ -72,6 +77,8 @@ export interface Logger {
   info(event: string, fields?: LogFields): void;
   warn(event: string, fields?: LogFields): void;
 }
+/** Prompts the reader writes itself instead of the model's own chat template (model/prompt-format.ts). */
+export type PromptFormat = "muse" | "gemma";
 export interface RoleConfig {
   baseUrl: string;
   model: string;
@@ -82,6 +89,8 @@ export interface RoleConfig {
   thinkingLowBody: Record<string, unknown>;
   /** Longest one request may take before the engine counts as not answering. Default 600. */
   requestTimeoutSeconds?: number;
+  /** Set by the program, never by the file: only the managed llama-server takes these prompts. */
+  promptFormat?: PromptFormat;
 }
 export interface RuntimeConfig {
   manage: boolean;
@@ -172,6 +181,10 @@ export interface LlamaServerConfig {
   vramPerLayerMb: number;
   /** Card memory always left free for other programs and the engine's own growth. */
   vramMarginMb: number;
+  /** Not a mixture of experts: `expertLayers` counts whole layers, and those that do not fit run on the CPU. */
+  wholeLayers?: boolean;
+  /** Never on the card. */
+  cpuOnly?: boolean;
 }
 /** RuntimeConfig plus the settings the managed runtimes need. */
 export interface ManagedRuntimeConfig extends RuntimeConfig {
@@ -210,10 +223,43 @@ export interface IndependentReaderConfig {
   /** Card memory that must still be free once it is loaded. */
   vramMarginMb: number;
 }
+/**
+ * A second main reader (Muse Glimmer 1.5) that reads every invoice again, on its own. It does not fit on the card
+ * beside the first one: each leaves before the other is loaded.
+ */
+export interface SecondReaderConfig {
+  /** GGUF of the model and of its vision projector. Paths may start with "~/". */
+  model: string;
+  mmproj: string;
+  /** The main engine's program and libraries unless given. */
+  executable?: string;
+  libraryDirs?: string[];
+  contextLength: number;
+  /** Card memory it takes whole (measured). */
+  vramMb: number;
+  /** Card memory that must still be free once it is loaded. */
+  vramMarginMb: number;
+  /** Its layers and what each takes: with both, a busy card gets part of the model instead of none. */
+  layers?: number;
+  vramPerLayerMb?: number;
+}
+/** A small Gemma 4 that pairs the two readings of an invoice. It only sees texts, never the paper. */
+export interface MatcherConfig {
+  model: string;
+  executable?: string;
+  libraryDirs?: string[];
+  contextLength: number;
+  /** "gpu": on the card when it fits, on the CPU when it does not. */
+  device: "cpu" | "gpu";
+}
 export interface ReaderConfig extends WorkerConfig {
   runtime: ManagedRuntimeConfig;
   /** Absent: nothing confirms a photo and it always waits for a person. */
   independentReader?: IndependentReaderConfig;
+  /** Absent: one model reads each invoice. */
+  secondReader?: SecondReaderConfig;
+  /** Absent: only code pairs the two readings. */
+  matcher?: MatcherConfig;
   /** What may leave this PC; local only unless the file says "hybrid". */
   egress: EgressConfig;
 }

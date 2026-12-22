@@ -1,0 +1,285 @@
+// Two pretend local models read the same invoice, one after the other. Everything is invented.
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCanvas } from "@napi-rs/canvas";
+import PDFDocument from "pdfkit";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createPipelines } from "../src/commands.ts";
+import { invoiceReadingSchema, type DocumentInput } from "../src/contract.ts";
+import type { AuditStep, Matcher, ReaderPair, ReaderRole } from "../src/double/types.ts";
+import { createEgressBoundary } from "../src/egress/boundary.ts";
+import type { CodexQuestion, CodexResponder } from "../src/egress/codex-responder.ts";
+import { parseEgressConfig } from "../src/egress/config.ts";
+import { sha256 } from "../src/egress/ledger.ts";
+import { LlmError, type JobFile, type LlmClient, type LlmRequest } from "../src/types.ts";
+import { isFinder, type Sensitive } from "./support/local-model.ts";
+
+let root: string;
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "lh-twice-"));
+});
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+const ROWS = [
+  "INVOICE",
+  "Brindlewick Timber   Invoice No: INV-T-0077",
+  "Invoice date: 12/11/2026   Due date: 12/12/2026",
+  "Served by Quorrin Vellacott for Osmeric Thripp",
+  "Oak decking   2   100.00",
+  "Subtotal   £100.00",
+  "GST   £20.00",
+  "Total   £120.00",
+];
+async function pdf(): Promise<JobFile> {
+  const doc = new PDFDocument({ autoFirstPage: false });
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<void>((resolve) => doc.on("end", resolve));
+  doc.addPage().fontSize(9);
+  ROWS.forEach((row, i) => doc.text(row, 40, 50 + i * 16, { lineBreak: false }));
+  doc.end();
+  await done;
+  return { mimeType: "application/pdf", bytes: new Uint8Array(Buffer.concat(chunks)) };
+}
+function photo(): JobFile {
+  const canvas = createCanvas(1000, 1400);
+  const x = canvas.getContext("2d");
+  x.fillStyle = "#fff";
+  x.fillRect(0, 0, 1000, 1400);
+  x.fillStyle = "#000";
+  x.font = "20px sans-serif";
+  for (let i = 0; i < 40; i++) x.fillText("Invented row " + i + " | 12.34 | ABCDEFG", 40, 40 + i * 32);
+  return { mimeType: "image/jpeg", bytes: new Uint8Array(canvas.toBuffer("image/jpeg", 92)) };
+}
+const LINE = { description: "Oak decking", quantity: 2, net: "100.00", gst: "" };
+const invoice = (over: Record<string, string> = {}, lines = [LINE]) => ({
+  fields: {
+    supplier: "Brindlewick Timber", invoiceNumber: "INV-T-0077", invoiceDate: "12/11/2026", dueDate: "12/12/2026", subtotal: "100.00", taxAmount: "20.00", total: "120.00", currencyReference: "GBP", ...over,
+  },
+  supplierGstNumber: "",
+  lines,
+  paperKind: "invoice",
+  payment: "unsure",
+});
+
+type Kind = "find" | "copy" | "read" | "again" | "payment";
+const kindOf = (request: LlmRequest<unknown>): Kind => {
+  const properties = (request.schema.properties ?? {}) as Record<string, unknown>;
+  return isFinder(request) ? "find" : "rows" in properties ? "copy" : "v1" in properties ? "again" : "paymentNote" in properties ? "payment" : "read";
+};
+interface Model {
+  reads: unknown;
+  finds?: Sensitive[] | Error;
+  /** The answer to a narrow question, by what is asked. */
+  again?: (question: string) => string;
+  /** What it copies about a payment when that is looked for. */
+  paymentNote?: string;
+}
+function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, matcher = null as Matcher | null, codex = (text: string): unknown => text && invoice() } = {}) {
+  const calls: string[] = [];
+  let loaded: ReaderRole = "first";
+  let swaps = 0;
+  const llm = (role: ReaderRole, model: Model): LlmClient => ({
+    supportsImages: true,
+    completeJson: async (request) => {
+      const kind = kindOf(request as LlmRequest<unknown>);
+      calls.push(role + " " + kind);
+      if (kind === "find") {
+        if (model.finds instanceof Error) throw model.finds;
+        return request.parse.parse({ items: (model.finds ?? []).filter(({ value }) => request.user.includes(value)) });
+      }
+      if (kind === "copy") return request.parse.parse({ rows: ROWS });
+      if (kind === "payment") {
+        const none = { invoiceDate: "", dueDate: "", subtotal: "", taxAmount: "", total: "", lines: [], amountPaid: "", amountDue: "" };
+        return request.parse.parse({ ...none, paymentNote: model.paymentNote ?? "", paperKind: "invoice", payment: "unpaid" });
+      }
+      if (kind === "read") return request.parse.parse(model.reads);
+      const asked = [...request.system.matchAll(/(v\d+) = ([^;]+?)(?=;|\. Use)/g)];
+      return request.parse.parse(Object.fromEntries(asked.map(([, key, question]) => [key, model.again?.(question) ?? ""])));
+    },
+  });
+  const readers: ReaderPair = {
+    nameOf: (role) => (role === "first" ? "Model A" : "Model B"),
+    order: () => ["first", "second"],
+    async use(role, work) {
+      const model = models[role];
+      if (model instanceof Error) throw model;
+      if (role !== loaded) swaps++;
+      loaded = role;
+      return work(llm(role, model));
+    },
+  };
+  const steps: AuditStep[] = [];
+  const questions: CodexQuestion[] = [];
+  const ask = vi.fn(async (question: CodexQuestion) => {
+    questions.push(question);
+    const { text } = JSON.parse(question.prompt.slice(question.prompt.indexOf("Packet:\n") + 8)) as { text: string };
+    return { value: codex(text) };
+  });
+  const log = { info: vi.fn(), warn: vi.fn() };
+  const egress = createEgressBoundary(
+    parseEgressConfig({ mode: "hybrid", approval: "auto", exchangeDir: join(root, "Intercambio"), stateDir: join(root, "Salida"), responder: { kind: "codex" } }),
+  );
+  const pipelines = createPipelines({ egress, log, matcher, responder: { ask } as unknown as CodexResponder });
+  const input: DocumentInput = { mimeType: "application/pdf", ...(hybrid ? { privacy: "hybrid", scope: "a1b2c3d4e5f60718293a4b5c" } : {}) };
+  const read = async (file: JobFile, signal = new AbortController().signal) => {
+    const out = await pipelines.invoice_read(
+      file,
+      { llm: {} as LlmClient, ctx: { signal, progress() {}, betweenSteps: async () => {} }, readers, audit: { step: (step) => void steps.push(step), close() {} } },
+      input,
+    );
+    return invoiceReadingSchema.parse(out);
+  };
+  return { read, calls, steps, questions, egress, log, swaps: () => swaps };
+}
+const NOTHING_PRIVATE = /brindlewick|inv-t|oak|100\.00|120\.00|quorrin|thripp/i;
+
+it("both agree: one reading each, one change of model, and nothing left to ask", async () => {
+  const s = setup({ first: { reads: invoice() }, second: { reads: invoice({ currencyReference: "£", supplier: "BRINDLEWICK TIMBER" }) } });
+  const out = await s.read(await pdf());
+  expect(s.calls).toEqual(["first read", "second read"]);
+  expect(s.swaps()).toBe(1);
+  expect(out).toMatchObject({
+    fields: { supplier: "Brindlewick Timber", total: "120.00" },
+    warnings: [],
+    checks: { evidence: true, sums: true },
+    crossCheck: { readers: ["Model A", "Model B"], complete: true, choices: [] },
+  });
+  expect(s.steps.map(({ step, by, ok }) => [step, by, ok])).toEqual([["read", "Model A", true], ["read", "Model B", true], ["compare", "program", true]]);
+  expect(JSON.stringify(s.steps)).not.toMatch(NOTHING_PRIVATE);
+});
+
+it("what is printed and the exact sums settle a difference without asking again; other words are paired by the small model", async () => {
+  const match = vi.fn<Matcher["match"]>(async ({ fields }) => ({ same: fields.map((f) => f.field), lines: [] }));
+  const s = setup(
+    { first: { reads: invoice({ invoiceDate: "12/01/2026", total: "126.00" }) }, second: { reads: invoice({ supplier: "Brindlewick Timbers" }, [LINE, { ...LINE, description: "GST", net: "20.00" }]) } },
+    { matcher: { name: "Small", match } },
+  );
+  const out = await s.read(await pdf());
+  expect(out).toMatchObject({ fields: { supplier: "Brindlewick Timber", invoiceDate: "12/11/2026", total: "120.00" } });
+  // The tax row the second one took for a line is kept, for the person to look at: neither reading ties by itself.
+  expect(out.lines).toHaveLength(2);
+  expect(out.warnings).toContainEqual({ field: "lines", code: "readers_disagree" });
+  expect(out.crossCheck!.choices).toEqual([]);
+  expect(match).toHaveBeenCalledOnce();
+  expect(s.calls).toEqual(["first read", "second read"]);
+  expect(s.steps.at(-1)).toMatchObject({ step: "compare", by: "program", settled: expect.arrayContaining(["invoiceDate", "total"]) });
+
+  // On a photo only the sums can tell; and a reading that ties decides which lines there are.
+  const p = setup({ first: { reads: invoice() }, second: { reads: invoice({ total: "126.00" }, [LINE, { ...LINE, description: "GST", net: "20.00" }]) } });
+  const seen = await p.read(photo());
+  expect(seen).toMatchObject({ fields: { total: "120.00" }, lines: [{ description: "Oak decking" }], warnings: [], crossCheck: { choices: [] } });
+  expect(seen.independentReading).toBeUndefined();
+});
+
+it("a photo nothing proves: asked again closer, then the other model, and at last the person chooses", async () => {
+  const stubborn = { first: { reads: invoice({ invoiceDate: "12/11/2026" }), again: () => "12/11/2026" }, second: { reads: invoice({ invoiceDate: "13/11/2026" }), again: () => "13/11/2026" } };
+  const s = setup(stubborn);
+  const out = await s.read(photo());
+  expect(s.calls).toEqual(["first read", "second read", "second again", "first again"]);
+  expect(s.swaps()).toBe(2);
+  expect(out.warnings).toEqual([{ field: "invoiceDate", code: "readers_disagree" }]);
+  expect(out.crossCheck!.choices).toEqual([{ field: "invoiceDate", values: [{ value: "12/11/2026", readers: [0] }, { value: "13/11/2026", readers: [1] }] }]);
+  // One that sees it differently up close agrees with the other: two models, settled, no second change.
+  const t = setup({ ...stubborn, second: { ...stubborn.second, again: () => "12 Nov 2026" } });
+  expect(await t.read(photo())).toMatchObject({ fields: { invoiceDate: "12/11/2026" }, warnings: [], crossCheck: { choices: [] } });
+  expect(t.swaps()).toBe(1);
+  // Something that is not essential is not worth another change of model.
+  const u = setup({ first: { reads: invoice({ invoiceNumber: "INV-T-0071" }) }, second: { reads: invoice() } });
+  expect((await u.read(photo())).crossCheck!.choices).toHaveLength(1);
+  expect(u.swaps()).toBe(1);
+});
+
+it("both call a photo unpaid: what it says about a payment is copied once more before that stands", async () => {
+  const reads = { ...invoice(), payment: "unpaid" };
+  for (const [paymentNote, payment] of [["", "unpaid"], ["Paid by card", "unsure"]]) {
+    const s = setup({ first: { reads }, second: { reads, paymentNote } });
+    expect((await s.read(photo())).paper).toEqual({ kind: "invoice", payment });
+    expect(s.calls).toEqual(["first read", "second read", "second payment"]);
+  }
+});
+
+it("hybrid: what only one of them finds is hidden too, and the answer from outside is a third reading", async () => {
+  const s = setup(
+    {
+      first: { reads: invoice({ invoiceNumber: "INV-T-0071" }), finds: [{ kind: "PERSONA", value: "Quorrin Vellacott" }] },
+      second: { reads: invoice(), finds: [{ kind: "PERSONA", value: "Osmeric Thripp" }] },
+    },
+    { hybrid: true },
+  );
+  const out = await s.read(photo());
+  // The photo is copied once, by the first.
+  expect(s.calls).toEqual(["first copy", "first find", "first read", "second find", "second read"]);
+  expect(s.questions).toHaveLength(1);
+  expect(s.questions[0].prompt).not.toMatch(/quorrin|vellacott|osmeric|thripp/i);
+  expect(out).toMatchObject({ fields: { invoiceNumber: "INV-T-0077" }, warnings: [], crossCheck: { readers: ["Model A", "Model B", "Codex"], choices: [] } });
+  const [entry] = (await s.egress.listEgress()) as { id: string; packet: string }[];
+  expect(s.steps.filter((step) => step.step === "find_private").map(({ by, hidden }) => [by, hidden])).toEqual([
+    ["Model A", { PERSONA: 1 }], ["Model B", { PERSONA: 1 }], ["program", { PERSONA: 2 }],
+  ]);
+  expect(s.steps.find((step) => step.step === "send")).toMatchObject({ where: "external", ok: true, packets: [{ id: entry.id, sha256: sha256(entry.packet) }] });
+  expect(JSON.stringify(s.steps)).not.toMatch(NOTHING_PRIVATE);
+});
+
+it("hybrid: nothing leaves unless both looked for what is private", async () => {
+  const s = setup({ first: { reads: invoice() }, second: { reads: invoice(), finds: new LlmError("invalid_answer") } }, { hybrid: true });
+  expect((await s.read(await pdf())).crossCheck).toEqual({ readers: ["Model A", "Model B"], complete: true, choices: [] });
+  const t = setup({ first: { reads: invoice() }, second: new LlmError("model_unavailable") }, { hybrid: true });
+  expect((await t.read(await pdf())).crossCheck!.complete).toBe(false);
+  for (const each of [s, t]) {
+    expect(each.questions).toEqual([]);
+    expect(await each.egress.listEgress()).toEqual([]);
+    expect(each.steps).toContainEqual(expect.objectContaining({ step: "find_private", by: "program", ok: false, failure: "not_cleaned" }));
+    expect(each.log.warn).toHaveBeenCalledWith("document_kept_local", { failure: "not_cleaned" });
+  }
+});
+
+it("without one of the models the other's reading is delivered as always, and a cancelled job delivers nothing", async () => {
+  for (const [first, second, name] of [
+    [{ reads: invoice() }, new LlmError("model_unavailable"), "Model A"],
+    [new LlmError("model_unavailable"), { reads: invoice() }, "Model B"],
+  ] as [Model | Error, Model | Error, string][]) {
+    const s = setup({ first, second });
+    const out = await s.read(await pdf());
+    expect(out).toMatchObject({ fields: { total: "120.00" }, warnings: [], crossCheck: { readers: [name], complete: false, choices: [] } });
+    expect(s.steps).toContainEqual(expect.objectContaining({ step: "read", ok: false, failure: "model_unavailable" }));
+  }
+  const none = setup({ first: new LlmError("model_unavailable"), second: new LlmError("model_unavailable") });
+  await expect(none.read(await pdf())).rejects.toMatchObject({ reason: "model_unavailable" });
+  const stopped = new AbortController();
+  stopped.abort();
+  await expect(setup({ first: { reads: invoice() }, second: { reads: invoice() } }).read(await pdf(), stopped.signal)).rejects.toThrow();
+});
+
+it("the whole tax copied on every line is not each line's tax, and two names that only share a word are asked", async () => {
+  const lines = [LINE, { ...LINE, description: "Brass screws", quantity: 1, net: "40.00" }];
+  const totals = { subtotal: "140.00", taxAmount: "7.00", total: "147.00" };
+  const taxed = lines.map((line) => ({ ...line, gst: "7.00" }));
+  const s = setup({ first: { reads: invoice(totals, taxed) }, second: { reads: invoice(totals, lines) } });
+  const out = await s.read(photo());
+  expect(out.lines.map(({ gst }) => gst)).toEqual([null, null]);
+  expect(out).toMatchObject({ warnings: [], crossCheck: { choices: [] } });
+  expect(s.calls).toEqual(["first read", "second read"]);
+
+  const all: Matcher = { name: "Small", match: async ({ fields }) => ({ same: fields.map((f) => f.field), lines: [] }) };
+  const asked = async (supplier: string) =>
+    (await setup({ first: { reads: invoice() }, second: { reads: invoice({ supplier }) } }, { matcher: all }).read(photo())).crossCheck!.choices.map(({ field }) => field);
+  expect(await asked("Brindlewick Tiles")).toEqual(["supplier"]);
+  expect(await asked("Brindlewick Timber (Jersey) Ltd")).toEqual([]);
+});
+
+it("on a blurred photo a model that changes its answer proves nothing: both values reach the person, without asking again", async () => {
+  const small = createCanvas(760, 1000);
+  small.getContext("2d").fillStyle = "#eee";
+  small.getContext("2d").fillRect(0, 0, 760, 1000);
+  const file: JobFile = { mimeType: "image/jpeg", bytes: new Uint8Array(small.toBuffer("image/jpeg", 60)) };
+  // The text the first one copied for the way out says 12/11, the value of the second: it contradicts itself.
+  const s = setup({ first: { reads: invoice({ invoiceDate: "13/11/2026" }), again: () => "12/11/2026" }, second: { reads: invoice(), again: () => "13/11/2026" } }, { hybrid: true });
+  const out = await s.read(file);
+  expect(s.calls.filter((call) => call.endsWith("again"))).toEqual([]);
+  expect(s.swaps()).toBe(1);
+  expect(out.crossCheck!.choices).toEqual([{ field: "invoiceDate", values: [{ value: "13/11/2026", readers: [0] }, { value: "12/11/2026", readers: [1, 2] }] }]);
+});

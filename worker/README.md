@@ -24,11 +24,13 @@ Copia `config.example.json` (o usa `scripts\windows\instalar.ps1`, que lo copia 
 | `serverUrl` | Dirección de la app. `https://…`, o `http://127.0.0.1:<puerto>` / `http://localhost:<puerto>` solo para pruebas en este equipo. Sin ruta. |
 | `workerId` | Nombre del lector ante la app: minúsculas, cifras y guiones (3 a 40). |
 | `tokenFile` | Archivo del token. Lo crea `token`; nunca se imprime ni se registra. |
-| `dataDir` | Historial cifrado (`historial\`), modelos elegidos (`modelos.json`), dirección de la página local (`panel.json`), estado (`estado.json`), bloqueo de instancia única (`lector.lock`), bandera de pausa (`paused`) y registro sin contenido (`registro.log`). |
+| `dataDir` | Historial cifrado (`historial\`), historial de auditoría sin contenido (`auditoria\`, no se borra solo), modelos elegidos (`modelos.json`), dirección de la página local (`panel.json`), estado (`estado.json`), bloqueo de instancia única (`lector.lock`), bandera de pausa (`paused`) y registro sin contenido (`registro.log`). |
 | `kinds` | Tipos de trabajo que acepta: `line_proposal`, `invoice_read`, `statement_read`. |
 | `roles.reader` | Servidor del modelo (solo `127.0.0.1`/`localhost`), nombre del modelo, si ve imágenes y opciones del cuerpo de la petición. |
 | `runtime` | Cómo se gestiona el modelo (ver «Motor local» abajo). `engine: "llama-server"` (el del ejemplo y el recomendado, medido) o `"lmstudio"` (de reserva; es el valor si falta el campo, por compatibilidad). Con `allowCpu: false` (por defecto) una tarjeta ocupada significa **esperar** con el motivo visible, no pasar a la CPU. |
 | `independentReader` | Opcional, apagado si falta. Otro modelo (PaddleOCR-VL, solo copia texto) que confirma lo leído en fotos y escaneados: `model` y `mmproj` (GGUF); con valores por defecto `contextLength` (8192), `vramMb` (2400) y `vramMarginMb` (400); `executable` y `libraryDirs` son los del motor principal si no se dan. Exige `runtime.engine: "llama-server"`. Ver «Lectura independiente». |
+| `secondReader` | Opcional, apagado si falta. Segundo modelo (Muse Glimmer 1.5) que vuelve a leer cada factura cuando el principal ha terminado; no caben juntos, así que uno sale de la tarjeta antes de que entre el otro. `model`, `mmproj`, `vramMb` (lo que ocupa entero, medido) y `vramMarginMb`; por defecto `contextLength` 8192. Con `layers` y `vramPerLayerMb`, si la tarjeta está ocupada carga solo parte de sus capas (al menos el 60 %); sin ellos, entero o nada. Exige `runtime.engine: "llama-server"`. Ver «Doble lectura». |
+| `matcher` | Opcional. Modelo pequeño (Gemma 4 E2B) que empareja las dos lecturas: `model`; por defecto `device: "cpu"` (no usa memoria de la tarjeta) y `contextLength` 4096. Sin él empareja solo el programa. |
 | `egress` | Qué puede salir del equipo y quién contesta (`egress.responder`: `none` por defecto o `codex`). Ver abajo. Sin esta sección: solo local. |
 
 ## Motor local
@@ -59,6 +61,15 @@ Copia `config.example.json` (o usa `scripts\windows\instalar.ps1`, que lo copia 
     "mmproj": "~/LedgerHarbour-Models/PaddleOCR-VL-1.8-GGUF/PaddleOCR-VL-1.8-GGUF-mmproj.gguf"
   }
   ```
+- **Doble lectura** (`secondReader`): empieza el modelo que ya está cargado y luego lee el otro; si hay otra factura esperando, empieza el que quedó en la tarjeta. El cambio tarda unos 11 s (medido). Si el segundo no cabe o falla, el principal sigue solo y el segundo descansa 5 minutos. Mientras se lee un extracto, las facturas esperan a que acabe. El lector escribe él mismo las indicaciones de Muse y de Gemma (`src/model/prompt-format.ts`): con las plantillas que traen, el esquema de la respuesta no se cumple.
+
+  ```json
+  "secondReader": { "model": "~/…/Muse-Glimmer-1.5-30B-Q4_K_M.gguf", "mmproj": "~/…/mmproj-Muse-Glimmer-1.5-30B-INT4.gguf",
+                    "vramMb": 17800, "vramMarginMb": 700, "layers": 52, "vramPerLayerMb": 300 },
+  "matcher": { "model": "~/…/gemma-4-E2B-it-Q4_K_M.gguf" }
+  ```
+
+  Con la 2.89 del motor, el proyector F16 de Muse falla en la tarjeta; usa el INT4.
 - **Qué prueba los valores**: un extracto lleva `textEvidence` (todas las páginas tienen capa de texto y todo se encontró en ella) y, si tiene páginas en imagen y hay lector independiente, `independentReading`; una factura, `checks.evidence` y, con imágenes, `independentReading`. El nombre del proveedor también tiene que estar escrito en el texto, como palabras enteras: si solo está en un logotipo, o el modelo puso el nombre legal de un nombre comercial, se avisa (`not_in_document` en `supplier`), `checks.evidence` es falso y la factura espera al dueño con el nombre leído. Son campos opcionales: una app que no los anuncia no los recibe.
 - **Salida a la app**: periodo y fechas como `AAAA-MM-DD` e importes y saldos como decimal con punto, sin separadores (la única forma que la app acepta); lo que no se puede interpretar va tal cual, para que la app lo marque.
 
@@ -85,6 +96,8 @@ Todas aceptan `--help`. Los mensajes son en español; los resultados que un scri
 | `pending <config.json>` | Muestra **exactamente** los paquetes limpios que esperan aprobación. |
 | `approve` / `reject <config.json> <id>` | Aprueba (sale a `outbox/` y se anota) o rechaza (no sale; no se vuelve a preguntar por esa línea). |
 | `egress-log <config.json>` | Todo lo que ha salido, con hora, motivo, aprobación, paquete y huella. Señala líneas dañadas. |
+| `audit <config.json> [--desde AAAA-MM-DD] [--hasta AAAA-MM-DD] [--csv archivo] [--json archivo]` | Historial de auditoría: qué se hizo con cada documento, qué se tapó y qué salió. Lo muestra o lo exporta a un archivo nuevo. Código 1 si hay daños. Ver [docs/auditoria.md](docs/auditoria.md). |
+| `audit-check <config.json>` | Comprueba que al historial de auditoría no le falta ni le cambia nada y que coincide con el registro de salida. Código 1 si hay daños. |
 | `respond <config.json> [--una-vez]` | El respondedor Codex a solas, para diagnóstico: contesta lo que haya en `outbox/`, recoge la respuesta y dice cuántas y el último fallo, sin contenido. Se niega si hay un `run` en marcha. |
 | `simulate-responder <config.json> [--una-vez]` | **Simulación** del respondedor con una regla fija, para probar el modo híbrido sin ningún servicio. |
 | `read invoice\|statement <config.json> <original> [carpeta]` | Lee un PDF o JPEG en este equipo y guarda un borrador cifrado (por defecto en `%LOCALAPPDATA%\LedgerHarbour\Borradores`). Espera si la tarjeta está ocupada. |
@@ -132,6 +145,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\windows\instalar.ps1
 Mientras `run` está en marcha sirve una página solo para este PC (`127.0.0.1`, puerto libre, con una clave nueva en cada arranque). Se abre desde la bandeja («Historial y modelos…») o con el acceso directo del escritorio «LedgerHarbour - Historial y modelos», que crea `instalar-bandeja.ps1` y que arranca la bandeja si estaba cerrada. Si el lector se reinicia, hay que volver a abrirla de una de esas dos formas. Si la página no puede arrancar, el lector trabaja igual.
 
 - **Historial**: qué se procesó, cuándo, con qué modelo, cuánto tardó, cómo acabó y **lo que se leyó**. Son datos de clientes: se guardan en `dataDir\historial\` cifrados con AES-256-GCM, con una clave que DPAPI protege para este usuario de Windows, y se borran solos a los 90 días. Se pueden borrar uno a uno o todos; eso no toca nada en LedgerHarbour. Los trabajos anteriores a esta función salen de `registro.log`, sin contenido. Si se pierde la clave (otro usuario u otra instalación de Windows), el historial guardado no se puede recuperar.
+- **Auditoría**: qué se hizo con cada documento, sin su contenido, el estado del historial y su descarga en CSV. No se borra solo ni desde la página: [docs/auditoria.md](docs/auditoria.md).
 - **Modelos**: un modelo para facturas, otro para extractos y otro para propuestas. Se ofrecen los `.gguf` completos de `~\LedgerHarbour-Models` y `~\.lmstudio\models`; el de `config.json` es el predeterminado. Solo funciona con `runtime.engine: "llama-server"` y `manage: true`.
   - Un modelo sin probar se prueba antes, entre dos trabajos; hasta que pasa, sigue el anterior. La prueba mide que carga, responde y su velocidad, **no la calidad**: para eso, `bench` con ese modelo en una copia de la configuración.
   - Si el elegido no carga, el trabajo se hace con el predeterminado. Si la causa es la tarjeta ocupada, se vuelve a intentar más tarde; si es el modelo, queda marcado como fallido.

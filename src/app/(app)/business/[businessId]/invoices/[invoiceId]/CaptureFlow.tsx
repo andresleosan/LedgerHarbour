@@ -16,11 +16,11 @@ import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCateg
 import { FieldInput } from "./FieldInput";
 import styles from "./capture.module.css";
 import {
-  accountsFor, answerFromStored, automaticTreatment, ESSENTIAL_FIELDS, importantNotes, isEssential, isRequired, manualSteps, paymentFrom, problemWith, proposedPayment, questionsFor,
+  accountsFor, answerFromStored, automaticTreatment, DATE_FIELDS, ESSENTIAL_FIELDS, importantNotes, isEssential, isRequired, manualSteps, optionsFor, paymentFrom, problemWith, proposedPayment, questionsFor,
   rememberRecent, resumeIndex, paperWarningTexts, warningText as warningTextFor, type InvoicePaper, type PaymentAnswer, type ReaderWarning, type StepId,
 } from "./capture-shared";
 import {
-  codingMessageFor, gstMessageFor, invoiceDescription, ISO_DAY, messageForError, paymentMessageFor, penceOf, type ApprovalReason, type FieldKey, type Invoice, type Kind, type MoneyAccount, type ReviewPayload,
+  codingMessageFor, gstMessageFor, invoiceDescription, ISO_DAY, messageForError, paymentMessageFor, penceOf, type ApprovalReason, type FieldChoice, type FieldKey, type Invoice, type Kind, type MoneyAccount, type ReviewPayload,
 } from "./review-shared";
 
 export type FlowView = "review" | "manual" | "done";
@@ -75,6 +75,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const [values, setValues] = useState<Record<FieldKey, string>>(() => valuesOf(payload.invoice));
   const [drafts, setDrafts] = useState<Partial<Record<FieldKey, string>>>({});
   const [warnings, setWarnings] = useState<ReaderWarning[]>(payload.warnings ?? []);
+  /** Details read in more than one way, until the owner taps one. */
+  const [choices, setChoices] = useState<FieldChoice[]>(payload.choices ?? []);
   const [kind, setKind] = useState<Kind>((payload.warnings ?? []).some((warning) => warning.code === "paper_credit_note") ? "credit_note" : payload.kind ?? "invoice");
   const [paper, setPaperState] = useState<InvoicePaper>(props.initialPaper);
   const split = payload.coding.length > 1;
@@ -229,6 +231,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     const previous = stored ? JSON.parse(stored) as Partial<Record<FieldKey, string>> : {};
     storage.set("session", draftKey, JSON.stringify({ ...previous, ...fields }));
     setValues((current) => ({ ...current, ...fields }));
+    setChoices((current) => current.filter((choice) => !(choice.field in fields)));
     setOffline(true);
   };
 
@@ -256,6 +259,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     setInvoice(saved);
     setValues((current) => ({ ...current, ...Object.fromEntries(fields.map((field) => [field, saved[field] ?? ""])) }));
     setWarnings((current) => current.filter((warning) => !fields.includes(warning.field as FieldKey)));
+    setChoices((current) => current.filter((choice) => !fields.includes(choice.field as FieldKey)));
     setDrafts((current) => { const next = { ...current }; for (const field of fields) delete next[field]; return next; });
     onInvoice(saved);
   };
@@ -455,6 +459,14 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const current = (field: FieldKey) => (drafts[field] ?? values[field] ?? "").trim();
   const approve = async () => {
     setFlowError(null); setPaymentError(null); setCodingError(null);
+    // A detail the books need and that was read in two ways is the owner's to choose: approving never picks one in silence.
+    const pending = ESSENTIAL_FIELDS.filter((field) => optionsFor(field, choices) && drafts[field] === undefined);
+    if (pending.length > 0) {
+      setFlowError(fillText(capture.choice.pending, { fields: pending.map((field) => label(field).toLowerCase()).join(", ") }));
+      setOpen(null);
+      focusAfter.current = `[data-detail="${pending[0]}"] button`;
+      return;
+    }
     const missing = ESSENTIAL_FIELDS.filter((field) => current(field) === "" || (field === "total" && !((penceOf(current(field)) ?? 0) > 0)));
     if (missing.length > 0) {
       setFlowError(fillText(capture.simple.missing, { fields: missing.map((field) => label(field).toLowerCase()).join(", ") }));
@@ -695,9 +707,42 @@ export function CaptureFlow(props: CaptureFlowProps) {
     setOpen(null);
     focusAfter.current = `[data-detail="${field}"] button`;
   };
+  const editSelector = (field: FieldKey) => `[data-detail="${field}"] input, [data-detail="${field}"] textarea`;
+  /** One tap on a value read settles the detail; one that is not a valid value opens the box with it, to correct it. */
+  const chooseValue = async (field: FieldKey, option: FieldChoice["options"][number]) => {
+    setStepError(null); setFlowError(null);
+    const correct = () => {
+      // A date box cannot hold a text that is no date.
+      if (!DATE_FIELDS.includes(field)) setDrafts((all) => ({ ...all, [field]: option.value }));
+      setOpen(field);
+      focusAfter.current = editSelector(field);
+    };
+    if (!option.readable) { correct(); return; }
+    setBusy("field");
+    const problem = await saveFields({ [field]: option.value });
+    setBusy(null);
+    if (problem) { correct(); setStepError(problem); return; }
+    focusAfter.current = `[data-detail="${field}"] button`;
+  };
+  const choiceQuestion = (field: FieldKey, options: FieldChoice["options"]) => (
+    <div className={`${styles.controlStack} ${styles.question}`} key={field} data-detail={field} role="group" aria-labelledby={`choice-${field}`} aria-describedby={`choice-${field}-hint`}>
+      <p className={`lh-field-label ${styles.line}`} id={`choice-${field}`}>{words(field).question}</p>
+      <p className={`lh-field-hint ${styles.line}`} id={`choice-${field}-hint`}>{capture.choice.hint}</p>
+      <div className={styles.choiceButtons}>
+        {options.map((option) => (
+          <Button key={option.value} disabled={busy !== null} onClick={() => void chooseValue(field, option)}>
+            {option.value === "" ? capture.choice.notOnPaper : option.readable ? display(field, option.value) : option.value}
+          </Button>
+        ))}
+        <Button variant="quiet" disabled={busy !== null} onClick={() => { setStepError(null); setOpen(field); focusAfter.current = editSelector(field); }}>{capture.choice.other}</Button>
+      </div>
+    </div>
+  );
   const detail = (field: FieldKey) => {
     const asked = questions.includes(field);
     const editing = open === field;
+    const options = optionsFor(field, choices);
+    if (options && !editing) return choiceQuestion(field, options);
     if (!asked && !editing) {
       return (
         <dl className={styles.checkRow} key={field} data-detail={field}>
@@ -721,13 +766,14 @@ export function CaptureFlow(props: CaptureFlowProps) {
         {editing || values[field].trim() !== "" ? (
           <div className="lh-actions">
             <Button variant="secondary" busy={busy === "field" && editing} busyLabel={capture.common.saving} onClick={() => void saveDetail(field)}>{editing ? capture.common.save : capture.common.looksRight}<span className="sr-only"> {label(field)}</span></Button>
-            {editing && !asked ? <Button variant="quiet" onClick={() => closeDetail(field)}>{capture.common.cancel}</Button> : null}
+            {editing && (!asked || options) ? <Button variant="quiet" onClick={() => closeDetail(field)}>{capture.common.cancel}</Button> : null}
           </div>
         ) : null}
       </div>
     );
   };
 
+  const toChoose = EXTRA_FIELDS.filter((field) => optionsFor(field, choices)).length;
   return (
     <div className={`${styles.flow} ${styles.review}`}>
       {live}
@@ -776,7 +822,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
         )}
 
         <details className={styles.otherCases} open={EXTRA_FIELDS.includes(open as FieldKey) || undefined}>
-          <summary>{capture.simple.more}</summary>
+          <summary>{capture.simple.more}{toChoose > 0 ? <span className={styles.toChoose}>{fillText(capture.choice.toChoose, { n: toChoose })}</span> : null}</summary>
           <div className={`${styles.otherCasesBody} ${styles.controlStack}`}>
             {kindDoubt ? null : kindChoice}
             <div className={styles.checkList}>{EXTRA_FIELDS.map(detail)}</div>

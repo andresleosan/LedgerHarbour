@@ -57,7 +57,7 @@ export const STATEMENT_WARNING_CODES = [
  * refuse them. A new optional output field needs only its name here.
  */
 export const READER_ACCEPTS_HEADER = "X-Reader-Accepts";
-export const OPTIONAL_OUTPUT_FIELDS = ["agreement", "checks", "paper", "independentReading", "textEvidence"] as const;
+export const OPTIONAL_OUTPUT_FIELDS = ["agreement", "checks", "paper", "independentReading", "textEvidence", "crossCheck"] as const;
 export type OptionalOutputField = (typeof OPTIONAL_OUTPUT_FIELDS)[number];
 /**
  * Optional things this reader can take in a job, named in this header of every
@@ -178,6 +178,29 @@ export const statementReadingSchema = z.strictObject({
    */
   independentReading: z.boolean().optional(),
 });
+/**
+ * Two different local models (and, in hybrid mode, the external one) read the same invoice and were compared.
+ * readers = their names, in the order they are numbered below; complete = both local models read the whole paper.
+ * choices = only the values that stayed in doubt after every test: each field (named as in the warnings, where it also
+ * carries "readers_disagree") with the values read, as printed, and who read each ("" = not printed). The value in
+ * `fields` or `lines` is the likeliest one; the person decides.
+ */
+export const crossCheckSchema = z.strictObject({
+  readers: z.array(z.string().min(1).max(60)).min(1).max(4),
+  complete: z.boolean(),
+  choices: z
+    .array(
+      z.strictObject({
+        field: z.string().min(1).max(60),
+        values: z
+          .array(z.strictObject({ value: z.string().max(300), readers: z.array(z.int().min(0).max(3)).min(1).max(4) }))
+          .min(2)
+          .max(4),
+      }),
+    )
+    .max(50),
+});
+export type CrossCheck = z.infer<typeof crossCheckSchema>;
 const field = z.string().max(300).nullable();
 const short = z.string().max(40).nullable();
 export const invoiceReadingSchema = z.strictObject({
@@ -248,6 +271,8 @@ export const invoiceReadingSchema = z.strictObject({
    * agreeing with itself.
    */
   independentReading: z.boolean().optional(),
+  /** Optional: sent only when a second local model is set up. */
+  crossCheck: crossCheckSchema.optional(),
 });
 export const claimRequestSchema = z.strictObject({
   contractVersion: z.int(),

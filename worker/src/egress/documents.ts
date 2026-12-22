@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { DocumentInput } from "../contract.ts";
+import { failureOf, LOCAL_MODEL, recorded } from "../double/steps.ts";
+import type { AuditStep, JobAudit } from "../double/types.ts";
 import type { Logger } from "../types.ts";
 import type { EgressBoundary } from "./boundary.ts";
 import { cleanText, type CleanOptions, type CleanResult } from "./cleaner.ts";
-import { printsCodes, restoreCodes } from "./codes.ts";
+import { codesIn, printsCodes, restoreCodes } from "./codes.ts";
 import type { CodexResponder } from "./codex-responder.ts";
+import { sha256 } from "./ledger.ts";
 import { CODES_RULE, DOCUMENT_SCHEMA, EXCHANGE_VERSION, MAX_DOCUMENT_CHARS } from "./packet.ts";
 
 // Un documento interpretado por Codex: el texto (sacado en este PC) se limpia aquí, sale por la
@@ -12,7 +15,10 @@ import { CODES_RULE, DOCUMENT_SCHEMA, EXCHANGE_VERSION, MAX_DOCUMENT_CHARS } fro
 // repuestos. La tabla de códigos vive en memoria mientras dura el trabajo. Ante cualquier duda la
 // respuesta es null y quien llama lee en local: nunca sale nada sin limpiar ni se pierde un documento.
 
-type FindSensitive = NonNullable<CleanOptions["findSensitive"]>;
+/** Cómo se llama en la auditoría y en la comparación de lecturas. */
+export const CODEX = "Codex";
+
+export type FindSensitive = NonNullable<CleanOptions["findSensitive"]>;
 
 /** Qué se le pide a Codex de cada parte: lo mismo que se pediría al modelo local. */
 export interface DocumentTask<T> {
@@ -71,6 +77,17 @@ export function documentPrompt(instruction: string, body: string) {
   ].join("\n");
 }
 
+/** Cuántos valores distintos quedaron ocultos en todas las partes, por tipo. */
+function hiddenIn(parts: CleanResult[]): Record<string, number> {
+  const values = new Set(parts.flatMap(({ text, restore }) => [...codesIn(text)].map((code) => code.slice(1, code.lastIndexOf("_")) + " " + restore(code))));
+  const hidden: Record<string, number> = {};
+  for (const value of values) {
+    const kind = value.slice(0, value.indexOf(" "));
+    hidden[kind] = (hidden[kind] ?? 0) + 1;
+  }
+  return hidden;
+}
+
 export function createDocumentInterpreter(options: {
   /** La frontera de esta petición (`forRequest`). */
   egress: EgressBoundary;
@@ -79,8 +96,12 @@ export function createDocumentInterpreter(options: {
   findSensitive: FindSensitive;
   log?: Logger;
   now?: () => number;
+  /** Donde se anota, sin contenido, qué se ocultó y qué salió. */
+  audit?: JobAudit | null;
+  /** Quién buscó los datos privados, para la auditoría. */
+  finder?: string;
 }): DocumentInterpreter | null {
-  const { egress, codex, findSensitive, log } = options;
+  const { egress, codex, findSensitive, log, audit } = options;
   const privacy = options.input.privacy ?? "local";
   const now = options.now ?? Date.now;
   if (!egress.allowsDocuments(privacy)) return null;
@@ -111,7 +132,9 @@ export function createDocumentInterpreter(options: {
       if (!texts.length) return [];
       let cleaned: CleanResult[] | null;
       try {
-        cleaned = await clean(texts, signal, onClean);
+        cleaned = await recorded(audit, { step: "find_private", by: options.finder ?? LOCAL_MODEL }, () => clean(texts, signal, onClean), (parts) =>
+          parts ? { hidden: hiddenIn(parts) } : { ok: false, failure: "not_cleaned" },
+        );
       } catch {
         signal?.throwIfAborted();
         cleaned = null;
@@ -128,16 +151,27 @@ export function createDocumentInterpreter(options: {
         const { text, restore } = cleaned[index];
         const left = deadline - now();
         if (failed || signal?.aborted || left <= 0) return null;
+        const id = randomUUID();
+        const started = now();
+        // Desde que la frontera lo suelta cuenta como salido, conteste Codex o no.
+        let packets: AuditStep["packets"];
+        const sent = (failure?: string) =>
+          audit?.step({
+            step: "send", where: "external", by: CODEX, startedAt: new Date(started).toISOString(), ms: now() - started, ok: !failure,
+            ...(failure ? { failure } : {}),
+            ...(packets ? { packets } : {}),
+          });
         try {
           const body = await egress.releaseDocument(privacy, {
             schema: DOCUMENT_SCHEMA,
             version: EXCHANGE_VERSION,
-            id: randomUUID(),
+            id,
             kind: task.kind,
             part: index + 1,
             parts: texts.length,
             text,
           });
+          packets = [{ id, sha256: sha256(body) }];
           const reply = await codex.ask({
             prompt: documentPrompt(task.instruction, body),
             schema,
@@ -147,11 +181,20 @@ export function createDocumentInterpreter(options: {
           });
           if ("value" in reply) {
             const restored = restoreCodes(reply.value, text, restore);
-            if (restored !== null) return task.parse.parse(restored);
+            if (restored !== null) {
+              const answer = task.parse.parse(restored);
+              sent();
+              return answer;
+            }
             log?.warn("document_kept_local", { failure: "foreign_code" });
-          } else log?.warn("document_kept_local", { failure: reply.problem });
-        } catch {
+            sent("foreign_code");
+          } else {
+            log?.warn("document_kept_local", { failure: reply.problem });
+            sent(reply.problem);
+          }
+        } catch (error) {
           log?.warn("document_kept_local", { failure: "invalid_answer" });
+          sent(!packets ? "blocked" : failureOf(error) === "internal" ? "invalid_answer" : failureOf(error));
         }
         failed = true;
         return null;

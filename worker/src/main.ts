@@ -36,6 +36,9 @@ import { loadConfig, readToken } from "./config.ts";
 import { defaultDiagnoseDeps, diagnose, formatDiagnosis } from "./diagnose.ts";
 import { loadPdf } from "./documents/pdf.ts";
 import { DpapiUnavailableError } from "./drafts.ts";
+import { auditCheckCommand, auditCommand, auditDir } from "./audit/commands.ts";
+import { createAuditTrail } from "./audit/trail.ts";
+import { readerIdentity } from "./audit/version.ts";
 import { createEgressBoundary } from "./egress/boundary.ts";
 import { createCodexResponder, RESPONDER_PROBLEM_ES, resolveCodexCommand, type CodexConfig } from "./egress/codex-responder.ts";
 import { respondOnce } from "./egress/simulated-responder.ts";
@@ -43,9 +46,11 @@ import { defaultFixturesDir, generateFixtures, loadFixtures } from "./fixtures/g
 import { createLogger } from "./log.ts";
 import { createLlmClient } from "./model/llm-client.ts";
 import { createOcrReader } from "./model/ocr-client.ts";
+import { createMatcher, type ManagedMatcher } from "./double/matcher.ts";
 import type { IndependentReader } from "./pipelines/independent.ts";
 import { createLlamaServerRuntime, llamaServerVersion, realLlamaDeps } from "./model/llama-server.ts";
-import { createModelSwitch } from "./model/model-switch.ts";
+import type { ModelSettings } from "./model/catalog.ts";
+import { createModelSwitch, type ModelSwitch } from "./model/model-switch.ts";
 import { createRuntime, defaultTools, execHidden, launchHidden, RuntimeError, type LocalRuntime } from "./model/runtime.ts";
 import { appDataDir } from "./egress/config.ts";
 import { createHistoryStore } from "./panel/history.ts";
@@ -76,6 +81,9 @@ Modo híbrido (carpeta de intercambio):
   approve <config.json> <id>        Aprueba una consulta: sale a la carpeta de intercambio.
   reject <config.json> <id>         La rechaza: no sale y no se vuelve a preguntar.
   egress-log <config.json>          Todo lo que ha salido de este equipo (líneas y documentos), con su huella.
+  audit <config.json> [--desde AAAA-MM-DD] [--hasta AAAA-MM-DD] [--csv archivo] [--json archivo]
+                                    Historial de auditoría: qué se hizo con cada documento y qué salió. Lo muestra o lo exporta.
+  audit-check <config.json>         Comprueba que a ese historial no le falta ni le cambia nada (código 1 si hay daños).
   respond <config.json> [--una-vez] Respondedor Codex a solas (diagnóstico): contesta lo que haya en outbox/.
   simulate-responder <config.json> [--una-vez]
                                     SIMULACIÓN de la tarea externa para probar sin ningún servicio.
@@ -217,6 +225,106 @@ export function makeEngines(
   };
 }
 
+/** At least this part of the second reader goes on the card; with less it is too slow to be worth the change. */
+const SECOND_MIN_SHARE = 0.6;
+/** Settings of the second reader of invoices, or null when there is none. Whole on the card unless its layers are given. */
+export function secondSettings(config: Pick<ReaderConfig, "runtime" | "roles" | "secondReader">): ModelSettings | null {
+  const extra = config.secondReader;
+  const main = config.runtime.llamaServer;
+  if (!extra || !main) return null;
+  const layers = extra.layers ?? 0;
+  const perLayer = extra.vramPerLayerMb ?? 1;
+  const base = extra.vramMb - layers * perLayer;
+  return {
+    runtime: {
+      ...config.runtime,
+      allowCpu: false,
+      fullGpuFreeVramMb: undefined,
+      minFreeVramMb: base + Math.ceil(layers * SECOND_MIN_SHARE) * perLayer + extra.vramMarginMb,
+      llamaServer: {
+        executable: extra.executable ?? main.executable,
+        libraryDirs: extra.libraryDirs ?? main.libraryDirs,
+        model: extra.model,
+        mmproj: extra.mmproj,
+        contextLength: extra.contextLength,
+        expertLayers: layers,
+        wholeLayers: true,
+        vramBaseMb: base,
+        vramPerLayerMb: perLayer,
+        vramMarginMb: extra.vramMarginMb,
+      },
+    },
+    roles: { reader: { ...config.roles.reader, model: "second", images: true, extraBody: {}, thinkingLowBody: {}, promptFormat: "muse" } },
+  };
+}
+
+/** Card memory of the small model whole, with its context (weights of 3.3 GB). */
+const MATCHER_VRAM_MB = 4_200;
+/** The small model that pairs two readings, in an engine of its own, or null when there is none. */
+export function makeMatcher(
+  config: Pick<ReaderConfig, "runtime" | "roles" | "matcher">,
+  log: Logger,
+  make: typeof makeRuntime = makeRuntime,
+): ManagedMatcher | null {
+  const extra = config.matcher;
+  const main = config.runtime.llamaServer;
+  if (!extra || !main) return null;
+  const role: RoleConfig = { ...config.roles.reader, model: "matcher", images: false, extraBody: {}, thinkingLowBody: {}, promptFormat: "gemma" };
+  const runtime = make(
+    {
+      runtime: {
+        ...config.runtime,
+        // More threads gain nothing and slow down whoever is using the PC (measured).
+        args: ["-t", "8"],
+        allowCpu: true,
+        minTokensPerSecond: 0,
+        minFreeVramMb: MATCHER_VRAM_MB + main.vramMarginMb,
+        llamaServer: {
+          executable: extra.executable ?? main.executable,
+          libraryDirs: extra.libraryDirs ?? main.libraryDirs,
+          model: extra.model,
+          contextLength: extra.contextLength,
+          expertLayers: 0,
+          vramBaseMb: MATCHER_VRAM_MB,
+          vramPerLayerMb: 1,
+          vramMarginMb: main.vramMarginMb,
+          cpuOnly: extra.device === "cpu",
+        },
+      },
+      roles: { reader: role },
+    },
+    {
+      info: (event, fields) => log.info("matcher_" + event, fields),
+      warn: (event, fields) => log.warn("matcher_" + event, fields),
+    },
+    { probe: false },
+  );
+  return createMatcher({ name: modelFileName(extra.model), runtime, llm: readerLlm(role, runtime), log });
+}
+/** The matcher starts loading with the first invoice it will serve and stops when the main engines do. */
+export function withMatcher(models: ModelSwitch, matcher: ManagedMatcher | null): ModelSwitch {
+  if (!matcher) return models;
+  return {
+    ...models,
+    readersFor(kind) {
+      const pair = models.readersFor(kind);
+      return (
+        pair && {
+          ...pair,
+          use(role, work, signal) {
+            matcher.warm();
+            return pair.use(role, work, signal);
+          },
+        }
+      );
+    },
+    async stop() {
+      const stopped = await Promise.allSettled([matcher.stop(), models.stop()]);
+      for (const s of stopped) if (s.status === "rejected") throw s.reason;
+    },
+  };
+}
+
 /** Model and engine named in a bench report; no paths. */
 function engineLabel(runtime: ManagedRuntimeConfig, fallback: string) {
   if (runtime.engine === "llama-server" && runtime.llamaServer)
@@ -268,6 +376,21 @@ export function readerResponder(
   });
 }
 
+const modelFileName = (path: string) => path.split(/[\\/]/).pop()!.replace(/(-0+1-of-\d+)?\.gguf$/i, "");
+/** Names, without folders, of every model file in the configuration and of those chosen for each kind of job. */
+export function auditModels(config: object, chosen: readonly string[] = []) {
+  const files: string[] = [];
+  const walk = (value: unknown) => {
+    if (!value || typeof value !== "object") return;
+    for (const [key, item] of Object.entries(value))
+      if (key === "model" && typeof item === "string" && /\.gguf$/i.test(item))
+        files.push(modelFileName(item));
+      else walk(item);
+  };
+  walk(config);
+  return [...new Set([...chosen.filter(Boolean), ...files])];
+}
+
 export async function runCommand(configPath: string, io: Io = consoleIo) {
   const config = loadConfig(configPath);
   let token: string;
@@ -279,18 +402,33 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
   }
   const log = readerLogger(config.dataDir);
   const { runtimeFor, independent } = makeEngines(config, log);
-  const models = createModelSwitch({
-    config,
-    log,
-    makeRuntime: runtimeFor,
-    makeLlm: readerLlm,
-  });
+  const matcher = makeMatcher(config, log);
+  const models = withMatcher(
+    createModelSwitch({
+      config,
+      log,
+      makeRuntime: runtimeFor,
+      makeLlm: readerLlm,
+      second: secondSettings(config),
+    }),
+    matcher,
+  );
   const history = createHistoryStore({
     dir: join(config.dataDir, HISTORY_DIR),
     logFile: join(config.dataDir, LOG_FILE),
   });
   const client = createServerClient(config, token);
-  const egress = createEgressBoundary(config.egress, { logger: log });
+  const audit = createAuditTrail({
+    dir: auditDir(config),
+    egress: config.egress,
+    workerId: config.workerId,
+    reader: readerIdentity(),
+    models: auditModels(config, config.kinds.map((kind) => models.modelNameFor(kind))),
+    modelFor: models.modelNameFor,
+    independentModel: config.independentReader ? modelFileName(config.independentReader.model) : null,
+    log,
+  });
+  const egress = createEgressBoundary(config.egress, { logger: log, onRecorded: audit.sync });
   const responder = readerResponder(config, log);
   const stop = interruptible(io);
   try {
@@ -299,7 +437,9 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
       config,
       models,
       history,
+      audit,
       independent,
+      matcher,
       client,
       egress,
       log,
@@ -592,11 +732,17 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
   const positional: string[] = [];
   let out: string | null = null;
   let solo: string | null = null;
+  const values: Record<string, string | null> = { "--desde": null, "--hasta": null, "--csv": null, "--json": null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--salida") {
       out = argv[++i] ?? null;
     } else if (argv[i] === "--solo") {
       solo = argv[++i] ?? null;
+    } else if (argv[i] in values) {
+      // Without its value it would silently list everything.
+      const next = argv[i + 1];
+      if (next === undefined || next.startsWith("--")) flags.add("--sin-valor");
+      else values[argv[i++]] = next;
     } else if (!argv[i].startsWith("--")) positional.push(argv[i]);
   }
   const [command, a, b, c, d] = positional;
@@ -631,6 +777,13 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
         const egress = createEgressBoundary(config.egress);
         return command === "pending" ? await pendingCommand(config, egress, io) : await egressLogCommand(egress, io);
       }
+      case "audit":
+        if (a && only(Object.keys(values), 2))
+          return await auditCommand(loadConfig(a), { from: values["--desde"], to: values["--hasta"], csv: values["--csv"], json: values["--json"] }, io);
+        break;
+      case "audit-check":
+        if (a && only([], 2)) return await auditCheckCommand(loadConfig(a), io);
+        break;
       case "approve":
       case "reject": {
         if (!a || !b || !only([], 3)) break;

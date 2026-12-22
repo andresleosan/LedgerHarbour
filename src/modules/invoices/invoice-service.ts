@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { InvoicePaper, InvoiceWarning } from "../worker/contract";
+import type { CrossCheck, InvoicePaper, InvoiceWarning } from "../worker/contract";
 import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
 
 import {
@@ -18,6 +18,7 @@ import {
   parseInvoice,
 } from "./invoice-parser";
 import type { DocumentId, InvoiceId, OcrResult } from "./ocr-provider";
+import { isInvoiceField, readingChoiceAudit, type ReadingChoiceAudit } from "./reader-choices";
 export type { InvoiceId } from "./ocr-provider";
 import type { Document, DocumentRepository } from "../documents/document-service";
 import { createDocumentRepository } from "../documents/document-service";
@@ -154,6 +155,8 @@ export interface Invoice extends InvoiceDraft {
   readerWarnings?: InvoiceWarning[];
   /** LH-082: what the local reader saw the paper to be (an invoice, a credit note, paid…); absent when it did not say. */
   readerPaper?: InvoicePaper;
+  /** What the readers that compared the paper did not agree on, as printed; absent when only one read it. */
+  readerCrossCheck?: CrossCheck;
   /** LH-082: it waits because its values could not be proven against the paper's own text (a photo or a scan), with auto-accept on. */
   readerUnproven?: true;
   /** The supplier as a contact (CON-1); read through `survivingContact` because contacts can be merged. */
@@ -514,6 +517,7 @@ export async function createInvoiceFromOcr(
       ...draft, id: randomUUID() as InvoiceId, businessId, documentId, createdAt: now, updatedAt: now,
       ...(result.warnings?.length ? { readerWarnings: result.warnings.map(({ field, code }) => ({ field, code })) } : {}),
       ...(result.paper ? { readerPaper: { ...result.paper } } : {}),
+      ...(result.crossCheck ? { readerCrossCheck: result.crossCheck } : {}),
       ...(result.unproven ? { readerUnproven: true as const } : {}),
     };
     if (!purchases) return resolved.invoices.create(base);
@@ -663,12 +667,26 @@ export async function updateInvoice(
     const { purchases } = await resolvePurchases(input);
     if (purchases) updated.contactId = (await contactForSupplier(purchases, current.businessId, updated.supplier, current.supplierGstNumber ?? null, updated.updatedAt))?.id ?? null;
   }
-  if (lines === null) return resolved.invoices.updateIfUnchanged(updated, current.reviewState, current.updatedAt);
-  return resolved.invoices.transaction(() => resolved.codings.transaction(async () => {
-    const saved = await resolved.invoices.updateIfUnchanged(updated, current.reviewState, current.updatedAt);
-    await resolved.codings.replace(saved.businessId, saved.id, lines, saved.updatedAt);
+  const saveInvoice = () => resolved.invoices.updateIfUnchanged(updated, current.reviewState, current.updatedAt);
+  const saveWithLines = (coded: InvoiceCodingLine[]) => resolved.codings.transaction(async () => {
+    const saved = await saveInvoice();
+    await resolved.codings.replace(saved.businessId, saved.id, coded, saved.updatedAt);
     return saved;
-  }));
+  });
+  // A detail the readers did not agree on, settled now or changed afterwards.
+  const settled = readingChoiceAudit(current.readerCrossCheck, "saved", updated, updated.confidenceData, (field) =>
+    isInvoiceField(field) && field in fieldPatch && ((current.confidenceData[field] ?? 0) < 1 || current[field] !== updated[field]));
+  if (lines === null && !settled) return saveInvoice();
+  return resolved.invoices.transaction(async () => {
+    const saved = lines === null ? await saveInvoice() : await saveWithLines(lines);
+    if (settled) await resolved.tenancyRepository.transaction((transaction) => auditReadingChoice(transaction, saved, actorId, settled));
+    return saved;
+  });
+}
+
+/** For data protection: which fields the readers did not agree on and whose reading was kept. Never a value. */
+async function auditReadingChoice(tenancy: OnboardingRepository, invoice: Invoice, actorId: UserId, audit: ReadingChoiceAudit): Promise<void> {
+  await tenancy.appendAuditEvent({ businessId: invoice.businessId, actorId, type: "invoice_reading_checked", entityId: invoice.id, metadata: { ...audit } });
 }
 
 /** The invoice's coding lines in order, for a member of its business. */
@@ -861,6 +879,8 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
         entityId: saved.id,
         metadata: { ...paymentAudit(answer), ...(auto ? AUTO_ACCEPT_AUDIT : {}) },
       });
+      const choices = readingChoiceAudit(saved.readerCrossCheck, "approved", saved, saved.confidenceData);
+      if (choices) await auditReadingChoice(transactionTenancy, saved, actorId, choices);
       return saved;
     } catch (error) {
       if (previousDocumentStatus) await setDocumentState(resolved.documentRepository, latest.documentId, previousDocumentStatus);

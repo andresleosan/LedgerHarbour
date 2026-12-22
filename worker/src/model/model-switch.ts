@@ -10,6 +10,7 @@ import { z } from "zod";
 import { WORKER_JOB_KINDS, type WorkerJobKind } from "../contract.ts";
 import { nodeEgressFs, writeAtomic } from "../egress/fs.ts";
 import type { ChooseError, ModelChooser, ModelTest, ModelsView } from "../panel/types.ts";
+import type { ReaderPair, ReaderRole } from "../double/types.ts";
 import { LlmError, type LlmClient, type Logger, type ReaderConfig, type RoleConfig } from "../types.ts";
 import { configuredModel, scanCatalog, type CatalogModel, type ModelSettings } from "./catalog.ts";
 import { RuntimeError, type LocalRuntime, type RuntimeFailure } from "./runtime.ts";
@@ -91,11 +92,20 @@ export interface ModelSwitch extends LocalRuntime, ModelChooser {
   modelNameFor(kind: WorkerJobKind): string;
   /** The kinds worth claiming now: not those whose model would not load a moment ago. */
   readyKinds(kinds: readonly WorkerJobKind[]): WorkerJobKind[];
+  /**
+   * The two readers of a job of this kind, or null when one model does it alone. Nothing is loaded until one is used,
+   * and the first one is the model chosen for that kind at this moment.
+   */
+  readersFor(kind: WorkerJobKind): ReaderPair | null;
+  /** Kinds that can start with the second reader, while it is still on the card: claiming one saves a change of model. */
+  secondCanStart(): WorkerJobKind[];
 }
 
 export interface ModelSwitchOptions {
   config: Pick<ReaderConfig, "runtime" | "roles" | "kinds" | "dataDir">;
   makeRuntime(settings: ModelSettings): LocalRuntime;
+  /** The second reader of invoices; without it, or without a managed llama-server, one model reads. */
+  second?: ModelSettings | null;
   makeLlm(role: RoleConfig, runtime: LocalRuntime): LlmClient;
   log: Logger;
   now?: () => number;
@@ -143,6 +153,8 @@ function singleRuntime({ config, makeRuntime, makeLlm }: ModelSwitchOptions): Mo
     llmFor: () => llm,
     modelNameFor: () => model.name,
     readyKinds: (kinds) => [...kinds],
+    readersFor: () => null,
+    secondCanStart: () => [],
     view: async () => ({
       models: [
         { id: model.id, name: model.name, source: model.source, sizeMb: model.sizeMb, images: model.images, isDefault: true, test: { state: "none" } },
@@ -164,6 +176,10 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
 
   let models: CatalogModel[] = [configuredModel(settings)];
   const main = () => models[0];
+  /** Never listed nor chosen on the page: it only reads after (or before) the chosen one. */
+  const second: CatalogModel | null = options.second
+    ? { ...configuredModel(options.second), isDefault: false, source: "config.json" }
+    : null;
   const byId = (id: string | null | undefined) => (id ? models.find((m) => m.id === id) : undefined);
 
   const choices = new Map<WorkerJobKind, { modelId: string | null; pendingModelId: string | null }>();
@@ -203,6 +219,7 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
     const model = chosen(kind);
     return isResting(model) ? main() : model;
   }
+  const onCard = (model: CatalogModel) => !moving && engine?.model.id === model.id && engine.runtime.state() === "ready";
   const inUse = (model: CatalogModel) => config.kinds.some((kind) => target(kind).id === model.id);
 
   // ---------------------------------------------------------------- file
@@ -312,8 +329,10 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
       }
       resting.delete(model.id);
       if (fresh) {
-        tests.set(model.id, { state: "ok", at: new Date(now()).toISOString(), tokensPerSecond: own.tokensPerSecond() });
-        void save();
+        if (model !== second) {
+          tests.set(model.id, { state: "ok", at: new Date(now()).toISOString(), tokensPerSecond: own.tokensPerSecond() });
+          void save();
+        }
         if (change) log.info("model_switched", { status: model.id, ms: now() - started });
       }
     } finally {
@@ -435,6 +454,53 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
     },
   });
 
+  /** The second reader, or why not. A failed load leaves it alone for a while, so the first is not unloaded in vain. */
+  async function bringSecond(model: CatalogModel, gate: Gate) {
+    if (isResting(model)) throw new RuntimeError("load");
+    try {
+      await bring(model, gate);
+    } catch (error) {
+      if (!gaveUp(error, gate)) {
+        rest(model, reasonOf(error));
+        log.warn("second_reader_failed", { failure: reasonOf(error) });
+      }
+      throw error;
+    }
+  }
+  function readersFor(kind: WorkerJobKind): ReaderPair | null {
+    if (!second || kind !== "invoice_read") return null;
+    const other = second;
+    bound.set(kind, target(kind));
+    const first = () => bound.get(kind)!;
+    return {
+      nameOf: (role) => (role === "first" ? first() : other).name,
+      order: () => (onCard(other) ? ["second", "first"] : ["first", "second"]),
+      async use<T>(role: ReaderRole, work: (llm: LlmClient) => Promise<T>, signal?: AbortSignal) {
+        const gate = gateFor(signal);
+        const model = await orAbort(
+          exclusive(async () => {
+            try {
+              if (role === "second") {
+                await bringSecond(other, gate);
+                return other;
+              }
+              const loaded = (await bringOrDefault(first(), gate, kind)).model;
+              failure = null;
+              bound.set(kind, loaded);
+              return loaded;
+            } catch (error) {
+              if (role === "first" && !gaveUp(error, gate)) failure = reasonOf(error);
+              signal?.throwIfAborted();
+              throw new LlmError("model_unavailable");
+            }
+          }),
+          signal,
+        );
+        return work(clientFor(model));
+      },
+    };
+  }
+
   function testOf(id: string): ModelTest {
     if (testing === id) return { state: "running" };
     if (config.kinds.some((kind) => pending(kind)?.id === id)) return { state: "queued" };
@@ -511,6 +577,9 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
         const model = target(kind);
         return engine?.model.id === model.id || !model.isDefault || !resting.has(model.id);
       }),
+    readersFor,
+    secondCanStart: () =>
+      second && onCard(second) && config.kinds.includes("invoice_read") && !resting.has(target("invoice_read").id) ? ["invoice_read"] : [],
 
     async view(): Promise<ModelsView> {
       await open();

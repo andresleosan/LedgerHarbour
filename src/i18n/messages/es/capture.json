@@ -66,7 +66,7 @@
     "queuedNone": "En cola. Es el siguiente",
     "reading": "Leyendo…",
     "readingPages": "Leyendo… página {page} de {pages}",
-    "canLeave": "Puedes salir: seguirá leyendo",
+    "canLeave": "Puede tardar un minuto o dos. Puedes salir: seguirá leyendo",
     "ready": "Listo para revisar: comprueba {n} datos",
     "readyOne": "Listo para revisar: comprueba 1 dato",
     "readyNone": "Listo para revisar: se leyó todo",
@@ -462,6 +462,13 @@
     "sampleQuestion": "¿Cuál es el total?",
     "sampleHint": "Lo que pagas, con impuestos",
     "sampleSupplier": "Papelería Ejemplo Ltd"
+  },
+  "choice": {
+    "hint": "Lo leímos de formas distintas. Toca lo que pone en el papel",
+    "other": "Otro",
+    "notOnPaper": "No aparece en el papel",
+    "toChoose": "{n} por elegir",
+    "pending": "Elige antes el correcto: {fields}"
   },
   "simple": {
     "missing": "Falta: {fields}",

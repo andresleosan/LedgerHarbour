@@ -11,7 +11,7 @@ Es la fase D de [plan.md](plan.md), puesta al día con lo construido. Cada paso 
 | ¿En qué país está el PC del lector? Tiene que estar en Jersey, el Reino Unido o el EEE (SEC-4). | Operador | No se enciende. |
 | ¿El motor del PC es fiable? Hoy la carga del modelo se atasca a menudo con la tarjeta compartida ([medicion-lectura.md](../../../../worker/docs/medicion-lectura.md), punto 6). | Operador, con la medición | No se enciende para facturas ni extractos de clientes. |
 | ¿Se permite el modo híbrido en este servidor? | Operador | `READER_HYBRID_ALLOWED` sin poner: todo se queda en el PC. |
-| ¿Cuánto espera una factura al lector? | Operador | 15 minutos (`INVOICE_READ_TIMEOUT_SECONDS` sin poner). |
+| ¿Cuánto espera una factura al lector? | Operador | 1 hora (`INVOICE_READ_TIMEOUT_SECONDS` sin poner). |
 
 ## Los pasos
 
@@ -79,7 +79,7 @@ En `production.env` de la VPS, nunca en el repositorio. La comprobación de prod
 | `WORKER_HOST` | El host exacto por el que llega el lector, p. ej. `reader.example.ts.net` (con `:puerto` si no es el de por defecto), en minúsculas. | Las rutas solo responden a peticiones que entran por ese host. |
 | `STATEMENT_READER` | `worker` | Extractos en PDF y propuestas de «Por revisar» por el lector. Excluye `vertex`: uno u otro, nunca los dos. |
 | `OCR_PROVIDER` | `worker` | Facturas por la cola del lector; con el lector apagado al subir, lee Tesseract como hasta ahora. |
-| `INVOICE_READ_TIMEOUT_SECONDS` | Opcional, de 10 a 86400; 900 si no se pone. | Lo que espera una factura en cola, todos los intentos incluidos. Después falla limpia y el dueño elige. |
+| `INVOICE_READ_TIMEOUT_SECONDS` | Opcional, de 10 a 86400; 3600 si no se pone. | Lo que espera una factura en cola, todos los intentos incluidos. Después falla limpia y el dueño elige. |
 | `READER_HYBRID_ALLOWED` | Sin poner (o `true` solo con su «sí» aparte). | Con `true`, cada negocio puede elegir «Híbrido» en Ajustes › Lector; el PC sigue teniendo la última palabra con su `egress.mode`. |
 
 `LOCAL_STORAGE_DIR` **no se pone en producción**: solo sirve en desarrollo para guardar los archivos subidos fuera de la copia del repositorio. Producción usa R2 (`STORAGE_MODE=r2`).

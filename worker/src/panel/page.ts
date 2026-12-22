@@ -111,6 +111,13 @@ details ul { padding-left: 1.25rem; }
 .choice label { font-size: 1.125rem; }
 .choice p { grid-column: 1 / -1; max-width: 44rem; overflow-wrap: anywhere; }
 
+.range { display: flex; flex-wrap: wrap; align-items: end; gap: 0.75rem; }
+.range label { flex: 0 1 12rem; }
+#audit-list details { border-top: 1px solid var(--border); }
+#audit-list summary { display: grid; grid-template-columns: 11.5rem minmax(0, 14rem) minmax(0, 1fr); gap: 0.125rem 1rem; padding: 0.625rem 0; font-weight: 400; color: var(--ink); }
+#audit-list summary strong { color: var(--brand-strong); }
+#audit-list ul { padding-bottom: 1rem; overflow-wrap: anywhere; }
+
 dialog { width: min(100% - 2rem, 30rem); padding: 1.5rem; border: 0; border-radius: 16px; background: var(--surface); color: var(--ink); }
 dialog::backdrop { background: var(--overlay); }
 dialog[open] { display: grid; gap: 1rem; }
@@ -138,6 +145,7 @@ dialog[open] { display: grid; gap: 1rem; }
   .jobs td.c-model { max-width: none; }
   .lbl { display: inline; }
   .choice { grid-template-columns: minmax(0, 1fr); }
+  #audit-list summary { grid-template-columns: minmax(0, 1fr); }
   dialog .actions button { flex: 1 1 100%; }
 }
 @media (prefers-reduced-motion: no-preference) { button, nav a { transition: background-color 160ms ease-out; } }
@@ -781,12 +789,73 @@ const JS = String.raw`
     }, function (error) { say($("rescan-state"), problem(error.code)); }).then(function () { trigger.removeAttribute("aria-disabled"); });
   });
 
+  // ----------------------------------------------------------------- audit
+  // Not refreshed by itself: a row someone is reading must not move or close.
+  var audit = { next: null, seq: 0 };
+  function auditRange() {
+    var query = new URLSearchParams();
+    if ($("a-from").value) query.set("from", $("a-from").value);
+    if ($("a-to").value) query.set("to", $("a-to").value);
+    return query;
+  }
+  function drawAuditState(state) {
+    var box = $("audit-state");
+    box.className = "notice" + (state.ok ? (state.waiting ? " warning" : "") : " error");
+    box.replaceChildren(h("div", null,
+      h("p", null, h("strong", null, "Estado del historial: "), str(state.title) + "."),
+      state.waiting ? h("p", null, "Hay anotaciones que no se han podido escribir y esperan en memoria. Comprueba que el disco tiene sitio y no cierres el lector.") : null,
+      arr(state.problems).map(function (text) { return h("p", null, str(text)); }),
+      arr(state.notes).map(function (text) { return h("p", { class: "small" }, str(text)); })));
+    box.hidden = false;
+  }
+  function auditRow(item) {
+    return h("details", null,
+      h("summary", null, h("span", { class: "num" }, when(item.at)), h("strong", null, str(item.title)), h("span", { class: "muted" }, str(item.summary))),
+      h("ul", null, arr(item.lines).map(function (line) { return h("li", null, str(line)); }),
+        h("li", { class: "small muted" }, "Anotación " + item.seq + ". " + str(item.reader) + ". Huella de la anotación: " + str(item.hash))));
+  }
+  function refreshAudit(before) {
+    var seq = ++audit.seq, query = auditRange();
+    if (before) query.set("before", String(before));
+    $("audit-more").disabled = true;
+    $("audit-error").hidden = true;
+    return call("api/audit?" + query).then(function (page) {
+      if (seq !== audit.seq) return;
+      var rows = arr(page.items).map(auditRow), box = $("audit-list");
+      if (before) box.append.apply(box, rows);
+      else box.replaceChildren.apply(box, rows);
+      audit.next = page.next;
+      $("audit-more").hidden = !page.next;
+      $("audit-more").disabled = false;
+      say($("audit-count"), page.total ? plural(page.total, "anotación", "anotaciones") : "No hay anotaciones en esas fechas.");
+      drawAuditState(obj(page.state));
+      if (before && rows.length) rows[0].querySelector("summary").focus({ preventScroll: true });
+    }, function (error) {
+      if (seq !== audit.seq) return;
+      $("audit-more").disabled = false;
+      say($("audit-problem"), error.code === "not_found" ? "Este lector no guarda el historial de auditoría." : problem(error.code));
+      $("audit-error").hidden = false;
+      say($("audit-count"), "");
+    });
+  }
+  $("audit-range").addEventListener("submit", function (event) { event.preventDefault(); refreshAudit(); });
+  $("a-from").addEventListener("change", function () { refreshAudit(); });
+  $("a-to").addEventListener("change", function () { refreshAudit(); });
+  $("audit-more").addEventListener("click", function () { refreshAudit(audit.next); });
+  $("audit-retry").addEventListener("click", function () { refreshAudit(); });
+  $("audit-csv").addEventListener("click", function () {
+    var link = h("a", { href: "api/audit/csv?" + auditRange(), download: "auditoria-ledgerharbour.csv" });
+    document.body.append(link);
+    link.click();
+    link.remove();
+  });
+
   // ---------------------------------------------------------------- routes
   var view = "", listScroll = 0;
   function route(first) {
     var hash = location.hash, id = null;
     if (hash.indexOf("#/historial/") === 0) { try { id = decodeURIComponent(hash.slice(12)); } catch { id = ""; } }
-    var next = hash === "#/modelos" ? "models" : id ? "detail" : "history";
+    var next = hash === "#/modelos" ? "models" : hash === "#/auditoria" ? "audit" : id ? "detail" : "history";
     if (view === "history" && next !== "history") listScroll = lastScroll;
     var from = view;
     view = next;
@@ -794,10 +863,12 @@ const JS = String.raw`
     $("history").hidden = view !== "history";
     $("detail").hidden = view !== "detail";
     $("models").hidden = view !== "models";
+    $("audit").hidden = view !== "audit";
     $("nav-history").toggleAttribute("aria-current", false);
     $("nav-models").toggleAttribute("aria-current", false);
-    $(view === "models" ? "nav-models" : "nav-history").setAttribute("aria-current", view === "detail" ? "true" : "page");
-    document.title = (view === "models" ? "Modelos" : "Historial") + " · Lector de LedgerHarbour";
+    $("nav-audit").toggleAttribute("aria-current", false);
+    $(view === "models" ? "nav-models" : view === "audit" ? "nav-audit" : "nav-history").setAttribute("aria-current", view === "detail" ? "true" : "page");
+    document.title = (view === "models" ? "Modelos" : view === "audit" ? "Auditoría" : "Historial") + " · Lector de LedgerHarbour";
     if (view === "detail") { scrollTo(0, 0); openDetail(id); }
     if (view === "history") {
       drawList();
@@ -806,6 +877,10 @@ const JS = String.raw`
       else if (!first) scrollTo(0, 0);
       if (!first) $("history-title").focus({ preventScroll: true });
     }
+    if (view === "audit") {
+      refreshAudit();
+      if (!first) { scrollTo(0, 0); $("audit-title").focus({ preventScroll: true }); }
+    }
     if (view === "models") {
       refreshModels();
       if (!first) { scrollTo(0, 0); $("models-title").focus({ preventScroll: true }); }
@@ -813,7 +888,7 @@ const JS = String.raw`
   }
   // The browser may move the page before hashchange: the last position seen on the list is what counts.
   var lastScroll = 0;
-  addEventListener("scroll", function () { if (view === "history" && !/^#\/(historial\/|modelos)/.test(location.hash)) lastScroll = scrollY; }, { passive: true });
+  addEventListener("scroll", function () { if (view === "history" && !/^#\/(historial\/|modelos|auditoria)/.test(location.hash)) lastScroll = scrollY; }, { passive: true });
   addEventListener("hashchange", function () { route(false); });
 
   // Its address would count as a view, so it only moves the focus.
@@ -838,7 +913,7 @@ const JS = String.raw`
 const HTML = String.raw`<a id="skip" class="skip" href="#main">Ir al contenido</a>
 <header><div class="wrap bar">
   <div class="brand">LedgerHarbour <span>· Lector de este PC</span></div>
-  <nav aria-label="Secciones"><a id="nav-history" href="#/historial">Historial</a><a id="nav-models" href="#/modelos">Modelos</a></nav>
+  <nav aria-label="Secciones"><a id="nav-history" href="#/historial">Historial</a><a id="nav-models" href="#/modelos">Modelos</a><a id="nav-audit" href="#/auditoria">Auditoría</a></nav>
 </div></header>
 <div class="wrap"><div id="lost" class="notice error" role="alert" hidden><div><strong>El lector no responde.</strong> Puede que se haya cerrado o reiniciado. Abre esta página otra vez desde el icono de LedgerHarbour, junto al reloj: «Historial y modelos…».</div></div></div>
 <main id="main" class="wrap" tabindex="-1">
@@ -867,6 +942,23 @@ const HTML = String.raw`<a id="skip" class="skip" href="#main">Ir al contenido</
   <div id="detail" class="view" hidden>
     <div><a class="back" href="#/historial">← Volver al historial</a></div>
     <div id="detail-body" class="view"></div>
+  </div>
+  <div id="audit" class="view" hidden>
+    <div class="head">
+      <h1 id="audit-title" tabindex="-1">Auditoría</h1>
+      <p class="prose">Qué se hizo con cada documento, qué modelos lo leyeron, qué datos privados se taparon y qué salió de este PC.</p>
+      <p class="prose muted small">Aquí no hay nombres, importes ni texto de los documentos: solo fechas, tipos de dato, cantidades y huellas. No se borra solo ni se puede borrar desde esta página.</p>
+    </div>
+    <div id="audit-state" role="status" hidden></div>
+    <form id="audit-range" class="range" aria-label="Fechas de la auditoría">
+      <label>Desde<input id="a-from" type="date"></label>
+      <label>Hasta<input id="a-to" type="date"></label>
+      <button id="audit-csv" type="button">Descargar CSV de estas fechas</button>
+    </form>
+    <p id="audit-count" class="muted small" role="status">Cargando…</p>
+    <div id="audit-error" class="notice error" role="alert" hidden><div id="audit-problem"></div><button id="audit-retry" type="button">Reintentar</button></div>
+    <div id="audit-list"></div>
+    <button id="audit-more" class="more" type="button" hidden>Cargar más</button>
   </div>
   <div id="models" class="view" hidden>
     <div class="head">

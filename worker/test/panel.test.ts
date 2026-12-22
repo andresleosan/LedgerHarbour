@@ -44,6 +44,13 @@ function fakeBackend() {
       choose: vi.fn<PanelBackend["models"]["choose"]>(async () => null),
       rescan: vi.fn(async () => {}),
     },
+    audit: {
+      page: vi.fn<NonNullable<PanelBackend["audit"]>["page"]>(async () => ({
+        items: [{ seq: 1, at: "2026-12-20T10:00:00.000Z", type: "job", title: "Factura o recibo", summary: HOSTILE, lines: [HOSTILE], reader: "Lector", hash: "0".repeat(64) }],
+        total: 1, next: null, state: { ok: true, title: "Completo, sin cambios", problems: [], notes: [], waiting: 0 },
+      })),
+      csv: vi.fn(async () => "numero;fecha\r\n"),
+    },
   };
 }
 
@@ -248,6 +255,18 @@ it("leaves the panel.json of a later reader alone, and gives each start its own 
   await later.close();
 });
 
+it("shows and exports the audit history, only with the session and never to change it", async () => {
+  const c = await client();
+  expect(JSON.parse((await c.get("api/audit?from=2026-12-01&before=9")).text).state.title).toBe("Completo, sin cambios");
+  expect(backend.audit.page).toHaveBeenCalledWith({ from: "2026-12-01", before: 9 });
+  const csv = await c.get("api/audit/csv?from=2026-12-01&to=2026-12-31");
+  expect(csv.headers).toMatchObject({ "content-type": "text/csv; charset=utf-8", "content-disposition": 'attachment; filename="auditoria-ledgerharbour.csv"', "cache-control": "no-store" });
+  expect((await c.get("api/audit?from=2026-02-31")).status).toBe(400);
+  expect((await c.post("api/audit", {})).status).toBe(405);
+  expect((await c.get("api/audit/csv", { "Sec-Fetch-Site": "cross-site" })).status).toBe(403);
+  expect((await send(c.base + "api/audit/csv")).status).toBe(403);
+});
+
 it("rejects when it cannot write panel.json", async () => {
   const blocked = join(dataDir, "archivo");
   await writeFile(blocked, "");
@@ -289,6 +308,12 @@ it.skipIf(!browser)("shows document text with HTML and scripts as plain text in 
   expect(html).toContain("&lt;img src=x onerror=");
   expect(html).toContain("No aparece así en el documento");
   for (const shown of ["Nota de abono", "Sin pagar", "No pudo confirmar todos los datos"]) expect(html).toContain(shown);
+  expect(html).not.toMatch(/<img|<title>HACKED/);
+});
+it.skipIf(!browser)("shows the audit history as plain text in a browser", { timeout: 60_000 }, async () => {
+  const html = await rendered("#/auditoria");
+  expect(html).toContain("Completo, sin cambios.");
+  expect(html).toContain("&lt;img src=x onerror=");
   expect(html).not.toMatch(/<img|<title>HACKED/);
 });
 it.skipIf(!browser)("says that the history's key cannot be opened", { timeout: 60_000 }, async () => {

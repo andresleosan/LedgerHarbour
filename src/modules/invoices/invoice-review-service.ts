@@ -3,6 +3,7 @@ import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provid
 import type { InvoiceWarning } from "../worker/contract";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
 import { paymentMayBeFiled, possibleDuplicate, supplierKnown } from "./reader-doubts";
+import { isInvoiceField, readerChoices, type ReaderChoice } from "./reader-choices";
 import { isInPounds, paperNotes, type PaperNoteCode } from "./reader-paper";
 import type { Document } from "../documents/document-service";
 import type { ProfileRepository } from "../profile/repository";
@@ -39,10 +40,17 @@ export interface InvoiceReview {
   documentDownloadUrl: string;
   /** LH-082: the local reader's warnings on fields the owner has not yet confirmed or changed; the screen translates `code`. */
   warnings: ReviewWarning[];
+  /** The details the readers did not agree on and the owner has not settled yet, with the values to choose from. The lines are not asked: they stay a warning on the paper. */
+  choices: ReaderChoice[];
 }
 
 /** The reader's warning, or a note on why the paper waits for the owner: on the "document", or on the currency when it has none. */
 export type ReviewWarning = InvoiceWarning | { field: "document" | "currencyReference"; code: PaperNoteCode };
+
+function openChoices(invoice: Invoice): ReaderChoice[] {
+  if (invoice.reviewState === "approved" || invoice.voidedAt) return [];
+  return readerChoices(invoice.readerCrossCheck).filter(({ field }) => isInvoiceField(field) && (invoice.confidenceData[field] ?? 0) < 1);
+}
 
 /** A field the owner confirmed or changed has confidence 1: its warning has been dealt with. */
 async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDependencies): Promise<ReviewWarning[]> {
@@ -113,7 +121,7 @@ export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingAc
   const safeDocument = { ...document };
   Reflect.deleteProperty(safeDocument, "privateObjectKey");
   const payment = { status: invoice.paymentStatus ?? null, accountId: invoice.paidAccountId ?? null, paidOn: invoice.paidOn ?? null, amountDebited: invoice.amountDebited ?? null };
-  return { invoice, coding, suggestedHeadingId, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies) };
+  return { invoice, coding, suggestedHeadingId, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies), choices: openChoices(invoice) };
 }
 
 export async function listInvoices(businessId: BusinessId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceListItem[]> {

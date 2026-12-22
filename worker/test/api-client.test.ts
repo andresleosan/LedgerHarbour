@@ -74,10 +74,10 @@ describe("optional output fields", () => {
     }
   });
   it("an app that announces them gets them, whatever else it announces", async () => {
-    const f = fake(claimed(" Agreement , future_field,checks,Paper,independentReading, TEXTEVIDENCE"), json(200, {}));
+    const f = fake(claimed(" Agreement , future_field,checks,Paper,independentReading, TEXTEVIDENCE, crossCheck"), json(200, {}));
     const client = createServerClient(config, TOKEN, f.impl);
     await client.claim(["invoice_read"], 0);
-    const output = { ...proposal, agreement: "table", checks, paper, independentReading: false, textEvidence: false };
+    const output = { ...proposal, agreement: "table", checks, paper, independentReading: false, textEvidence: false, crossCheck: { readers: ["A", "B"], complete: true, choices: [] } };
     await client.result("job-1", { ok: true, output });
     expect(sent(f.calls[1])).toEqual(output);
     // The caller's object is never changed.

@@ -42,7 +42,7 @@ function setup() {
   const failures: Record<string, RuntimeFailure[]> = {};
   const holds: Record<string, Promise<void>> = {};
   const stuck = new Set<string>();
-  const world = { models: [QWEN, GEMMA, TEXT] };
+  const world: { models: CatalogModel[]; second: ModelSettings | null } = { models: [QWEN, GEMMA, TEXT], second: null };
   const makeRuntime = (s: ModelSettings): LocalRuntime => {
     const name = s.runtime.llamaServer!.model.replace(".gguf", "");
     let state: "stopped" | "starting" | "ready" = "stopped";
@@ -91,6 +91,7 @@ function setup() {
       log: { info: (e, f) => events.push([e, f]), warn: (e, f) => events.push([e, f]) },
       now: () => clock,
       scan: async () => world.models,
+      second: world.second,
     });
     opened.push(made);
     return made;
@@ -434,4 +435,36 @@ it("leaves an engine it does not manage exactly as it was", async () => {
   await s.stop();
   expect(calls).toEqual(["ready", "stop"]);
   expect(await readdir(dir)).toEqual([]);
+});
+
+it("loads the two readers of an invoice in turn, starts with the one on the card, and goes on without the second", async () => {
+  const w = setup();
+  w.world.second = settings("muse", true);
+  const s = w.open();
+  await s.ensureReady();
+  const pair = s.readersFor("invoice_read")!;
+  expect(s.readersFor("statement_read")).toBeNull();
+  expect(pair.order()).toEqual(["first", "second"]);
+  await pair.use("first", (llm) => llm.completeJson(request));
+  await pair.use("second", (llm) => llm.completeJson(request));
+  expect(w.served).toEqual(["qwen", "muse"]);
+  expect(pair.order()).toEqual(["second", "first"]);
+  expect(s.secondCanStart()).toEqual(["invoice_read"]);
+  expect((await s.view()).models.map((m) => m.name)).not.toContain("muse");
+  await s.ensureReady();
+  expect(w.trace).toEqual(["start qwen", "stop qwen", "start muse", "stop muse", "start qwen"]);
+
+  w.failures.muse = ["vram"];
+  await expect(pair.use("second", async () => 1)).rejects.toMatchObject({ reason: "model_unavailable" });
+  expect(await pair.use("first", async () => 1)).toBe(1);
+  w.trace.length = 0;
+  // Left alone for a while: the first one is not taken off the card for nothing.
+  await expect(pair.use("second", async () => 1)).rejects.toMatchObject({ reason: "model_unavailable" });
+  expect(w.trace).toEqual([]);
+  await pair.use("first", async () => 1);
+  w.tick(REST_MS + 1);
+  w.failures.muse = [];
+  await pair.use("second", async () => 1);
+  await s.stop();
+  expect([...w.alive]).toEqual([]);
 });

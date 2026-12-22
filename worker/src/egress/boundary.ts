@@ -101,6 +101,8 @@ export interface BoundaryDeps {
   createTransport?: (exchangeDir: string, fs: EgressFs) => EgressTransport;
   now?: () => Date;
   logger?: Logger;
+  /** Se llama tras cada línea nueva del registro de salida, antes de entregar el paquete. No debe lanzar ni esperar. */
+  onRecorded?: () => void;
 }
 
 interface OutgoingOption {
@@ -197,6 +199,11 @@ export function createEgressBoundary(
     rejected: join(config.stateDir, "rejected"),
   };
   const ledger = createEgressLedger(config.stateDir, fs);
+  const writeEntry: typeof ledger.append = async (entry) => {
+    const line = await ledger.append(entry);
+    deps.onRecorded?.();
+    return line;
+  };
   let transport: EgressTransport | undefined;
   const configAllows = () => config.mode === "hybrid";
   function getTransport() {
@@ -265,7 +272,7 @@ export function createEgressBoundary(
       const names = [...config.privateNames, ...(record.names ?? [])];
       refuseLeaks(texts, names);
       const target = getTransport();
-      await ledger.append({
+      await writeEntry({
         at: now().toISOString(),
         id: record.id,
         transport: target.name,
@@ -411,7 +418,7 @@ export function createEgressBoundary(
       await fs.rm(join(dirs.pending, record.id + ".json"));
       if (record.state === "sent" && present.has(record.id + ".json")) {
         await folder.withdraw(record.id);
-        await ledger.append({
+        await writeEntry({
           at: now().toISOString(),
           id: record.id,
           transport: folder.name,
@@ -466,7 +473,7 @@ export function createEgressBoundary(
           deps.logger?.warn("egress_blocked", { status: "blocked" });
           throw error;
         }
-        await ledger.append({
+        await writeEntry({
           at: now().toISOString(),
           id: packet.id,
           transport: "codex",

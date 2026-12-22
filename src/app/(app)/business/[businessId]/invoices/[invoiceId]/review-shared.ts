@@ -16,8 +16,12 @@ export type ReviewPayload = {
   documentDownloadUrl: string;
   /** LH-082: the reader's open warnings, by field (`document`, `lines` or `lines[i].net` are about the whole paper). */
   warnings?: { field: string; code: string }[];
+  /** The details the readers did not agree on, with the values to choose from ("" = not on the paper); absent from an older server. */
+  choices?: FieldChoice[];
   error?: { code?: string };
 };
+/** `readable` false: the text printed is no valid value, so choosing it opens the box to correct it. */
+export type FieldChoice = { field: string; options: { value: string; readable: boolean }[] };
 export type MoneyAccount = { id: string; name: string; kind: "bank" | "cash"; isActive: boolean };
 export type PaymentChoice = "" | "paid" | "unpaid" | "paid_privately";
 export type Payment = { status: "paid"; accountId: string; paidOn: string; amountDebited: string } | { status: "unpaid" } | { status: "paid_privately" };

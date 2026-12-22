@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import {
   CLAIM_WAIT_MAX_MS,
   LEASE_MS,
   type ClaimedJob,
   outputSchemaFor,
+  type InvoiceReading,
   type ResultRequest,
   type LineProposalInput,
   type WorkerFailure,
@@ -13,6 +15,7 @@ import {
   ServerError,
   type ServerClient,
 } from "./api-client.ts";
+import { fieldsForPerson, type AuditTrail, type ReaderPair, type ReaderRole } from "./double/types.ts";
 import { LeaseLostError, withLease } from "./lease.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
 import type { HistoryDetail } from "./panel/types.ts";
@@ -34,7 +37,10 @@ export interface LoopDeps {
   models: Pick<
     ModelSwitch,
     "ensureReady" | "stop" | "readyKinds" | "sameModel" | "borrow" | "prepare" | "llmFor" | "modelNameFor"
-  >;
+  > &
+    Partial<Pick<ModelSwitch, "readersFor" | "secondCanStart">>;
+  /** Writes down what is done with each job. Null: nobody does. */
+  audit?: AuditTrail | null;
   log: Logger;
   config: Pick<WorkerConfig, "kinds">;
   isPaused(): boolean;
@@ -63,6 +69,22 @@ function codeOf(error: unknown) {
     ? reason
     : "internal";
 }
+/** The same pair, telling which of its models were really loaded for the job. */
+function watched(pair: ReaderPair, loaded: (role: ReaderRole) => void): ReaderPair {
+  return {
+    nameOf: (role) => pair.nameOf(role),
+    order: () => pair.order(),
+    use: (role, work, signal) =>
+      pair.use(
+        role,
+        (llm) => {
+          loaded(role);
+          return work(llm);
+        },
+        signal,
+      ),
+  };
+}
 /** The history keeps the line and its options, not the list of people to hide. */
 function withoutNames(input: LineProposalInput): LineProposalInput {
   const kept = { ...input };
@@ -87,6 +109,8 @@ export async function runLoop(
   const interactive = INTERACTIVE_KINDS.filter((kind) =>
     deps.config.kinds.includes(kind),
   );
+  /** Two models read each invoice. */
+  const paired = models.readersFor?.("invoice_read") != null;
   let fatal = false;
   let backoff = 0;
   let paused = false;
@@ -156,8 +180,22 @@ export async function runLoop(
   async function runJob(job: ClaimedJob, within?: WorkerJobKind) {
     const started = deps.now();
     let model = "";
+    const audit = deps.audit?.open({
+      jobId: job.id,
+      kind: job.kind,
+      attempt: job.attempt,
+      privacy: job.input.privacy ?? "local",
+      scope: job.input.scope ?? null,
+    });
     const finish = (body: ResultRequest | null, delivered: boolean) => {
       const ended = deps.now();
+      const result = !delivered ? "not_delivered" : body?.ok ? "ok" : "failed";
+      const failure = body && !body.ok ? body.failure : null;
+      audit?.close({
+        result,
+        failure,
+        forPerson: body?.ok && job.kind === "invoice_read" ? fieldsForPerson(body.output as InvoiceReading) : [],
+      });
       deps.onFinished?.({
         jobId: job.id,
         kind: job.kind,
@@ -165,8 +203,8 @@ export async function runLoop(
         startedAt: new Date(started).toISOString(),
         finishedAt: new Date(ended).toISOString(),
         ms: ended - started,
-        result: !delivered ? "not_delivered" : body?.ok ? "ok" : "failed",
-        failure: body && !body.ok ? body.failure : null,
+        result,
+        failure,
         model,
         output: body?.ok ? body.output : null,
         input: job.kind === "line_proposal" ? withoutNames(job.input) : null,
@@ -181,7 +219,8 @@ export async function runLoop(
       if (within || job.kind !== "statement_read") return;
       while (!signal.aborted && !fatal) {
         // Looked at every time: the owner may choose another model meanwhile.
-        const nestable = interactive.filter((kind) => models.sameModel(job.kind, kind));
+        // An invoice that two models read would take this one off the card: it waits for its turn.
+        const nestable = interactive.filter((kind) => models.sameModel(job.kind, kind) && !(kind === "invoice_read" && paired));
         if (!nestable.length) return;
         let next: ClaimedJob | null;
         try {
@@ -205,16 +244,31 @@ export async function runLoop(
         { betweenSteps },
         async (ctx) => {
           // Under the lease, so the app hears from us while a model loads.
-          try {
-            if (within) models.borrow(job.kind, within);
-            else await models.prepare(job.kind, ctx.signal);
-          } finally {
-            model = models.modelNameFor(job.kind);
-          }
-          const pipelineDeps: PipelineDeps = { llm: models.llmFor(job.kind), ctx };
+          const pair = within ? null : (models.readersFor?.(job.kind) ?? null);
+          const used = new Set<ReaderRole>();
+          const readers =
+            pair &&
+            watched(pair, (role) => {
+              used.add(role);
+              model = (["first", "second"] as const).filter((r) => used.has(r)).map((r) => pair.nameOf(r)).join(" + ");
+            });
+          // With two readers the pipeline loads each one when its turn comes.
+          if (!readers)
+            try {
+              if (within) models.borrow(job.kind, within);
+              else await models.prepare(job.kind, ctx.signal);
+            } finally {
+              model = models.modelNameFor(job.kind);
+            }
+          const pipelineDeps: PipelineDeps = { llm: models.llmFor(job.kind), ctx, readers, audit };
           if (job.kind === "line_proposal")
             return deps.pipelines.line_proposal(job.input, pipelineDeps);
           const file = await client.input(job.id, ctx.signal);
+          audit?.document({
+            sha256: createHash("sha256").update(file.bytes).digest("hex"),
+            bytes: file.bytes.byteLength,
+            mimeType: file.mimeType,
+          });
           return job.kind === "invoice_read"
             ? deps.pipelines.invoice_read(file, pipelineDeps, job.input)
             : deps.pipelines.statement_read(file, pipelineDeps, job.input);
@@ -259,6 +313,16 @@ export async function runLoop(
     }
     if (paused) log.info("resumed");
     paused = false;
+    // Another invoice that is already waiting starts with the model the last one ended with.
+    const startable = models.secondCanStart?.() ?? [];
+    if (startable.length) {
+      const next = await client.claim(startable, 0, signal).catch(() => null);
+      if (next) {
+        await runJob(next);
+        continue;
+      }
+      if (signal.aborted) break;
+    }
     // Never claim without the model ready: a busy card spends no attempts.
     try {
       await models.ensureReady(signal);
