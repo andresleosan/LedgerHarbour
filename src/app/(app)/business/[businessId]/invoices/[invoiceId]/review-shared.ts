@@ -27,7 +27,7 @@ export type GstCopy = typeof messages.en.purchases.gst;
 export const fields = ["supplier", "invoiceNumber", "invoiceDate", "dueDate", "subtotal", "taxAmount", "total", "currencyReference", "notes"] as const;
 export type FieldKey = (typeof fields)[number];
 /** What the server insists on at approval: filled in, and not marked low confidence (invoice-service.ts). */
-export const REQUIRED_FIELDS = ["supplier", "invoiceNumber", "invoiceDate", "total", "currencyReference"] as const satisfies readonly FieldKey[];
+export const REQUIRED_FIELDS = ["supplier", "invoiceDate", "total", "currencyReference"] as const satisfies readonly FieldKey[];
 export const MIN_APPROVAL_CONFIDENCE = 0.8;
 export const MAX_LINES = 20;
 export const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;

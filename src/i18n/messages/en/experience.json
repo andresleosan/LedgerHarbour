@@ -210,6 +210,7 @@
       "statement_reading_confirmed": "A bank statement was imported.",
       "statement_read": "A bank statement PDF was read. Reading it enters nothing in your books.",
       "review_proposal_accepted": "A bank line was filed as proposed.",
+      "invoice_discarded": "An invoice was discarded before approving it.",
       "invoice_voided": "An invoice was cancelled.",
       "invoice_payment_changed": "The payment on an invoice changed.",
       "invoice_created_manually": "An invoice was typed in.",

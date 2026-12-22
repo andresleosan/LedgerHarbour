@@ -306,6 +306,8 @@
     "retry": "Reintentar",
     "badgeNeedsReview": "Necesita revisión",
     "badgeApproved": "Aprobada",
+    "badgeDiscarded": "Descartada",
+    "discardedBanner": "Descartaste este papel: no está en tus cuentas.",
     "badgeVoided": "Anulada",
     "readOnly": "Puedes ver esta factura, pero no tienes permiso para cambiarla.",
     "seeSuppliers": "Ver tus proveedores",

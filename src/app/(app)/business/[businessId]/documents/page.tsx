@@ -74,7 +74,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                   <article className={`${styles.row} ${styles.rowWide}`} key={document.id}>
                     <div className={styles.stackTight}>
                       <p className={styles.rowTitle}>{document.originalFileName}</p>
-                      <div className={styles.badges}><Badge tone={STATUS_TONE[document.status]}>{statusLabel[document.status]}</Badge></div>
+                      <div className={styles.badges}>{document.discarded ? <Badge tone="neutral">{messages[locale].invoices.badgeDiscarded}</Badge> : <Badge tone={STATUS_TONE[document.status]}>{statusLabel[document.status]}</Badge>}</div>
                       <p className={styles.rowMeta}><time dateTime={document.createdAt}>{copy.uploadedOn.replace("{date}", formatDateTime(document.createdAt, locale))}</time></p>
                       {document.status === "failed" && !document.canRetry && !document.invoiceId && <p className={styles.rowMeta}>{copy.noAttemptsLeft}</p>}
                       <div>

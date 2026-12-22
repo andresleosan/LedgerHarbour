@@ -33,13 +33,13 @@ const waiting = (view: InvoiceReadingView | null) => view === null || view.state
  * What a paper just read still asks of the owner ("Ready for review: 1 detail missing, and check 3"), or undefined when
  * it cannot be counted (the screen then says only "Ready for review", never "everything was read").
  */
-export async function detailsToCheck(invoiceId: string, paper: InvoicePaper): Promise<ReadyTally | undefined> {
+export async function detailsToCheck(invoiceId: string): Promise<ReadyTally | undefined> {
   try {
     const response = await fetch(`/api/invoices/${invoiceId}/review`);
     if (!response.ok) return undefined;
     const review = await response.json() as ReviewPayload;
     const values = Object.fromEntries(Object.entries(review.invoice).map(([key, value]) => [key, typeof value === "string" ? value : ""]));
-    return readingTally(paper, values, review.invoice.confidenceData, review.warnings ?? []);
+    return readingTally(values, review.warnings ?? []);
   } catch {
     return undefined;
   }
@@ -84,7 +84,7 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
       // A paper just read is counted before it is shown ready, so "everything was read" never flashes over a gap.
       if (next.state === "ready" && next.invoiceId && !next.autoApproved) {
         try { window.localStorage.setItem(`lh-paper:${next.invoiceId}`, paper); } catch { /* private mode */ }
-        const count = await detailsToCheck(next.invoiceId, paper);
+        const count = await detailsToCheck(next.invoiceId);
         if (!alive.current) return;
         setTally(count);
       }

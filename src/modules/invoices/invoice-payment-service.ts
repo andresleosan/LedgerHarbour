@@ -136,6 +136,27 @@ export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, 
   }, { allowVoided: true, emits: "invoice_voided" });
 }
 
+/**
+ * The owner throws away a paper that was read but not approved: it leaves everything that waits for them, its document stays
+ * kept, and nothing had reached the books. An approved invoice is voided instead (voidInvoice). Twice changes nothing.
+ */
+export async function discardInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<Invoice> {
+  const resolved = resolve(input);
+  const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
+  const current = await getInvoice(invoiceId, actorId, input);
+  await requireBusinessCapability(resolved.tenancyRepository, current.businessId, actorId, "edit_finance");
+  if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
+  if (current.voidedAt) return current;
+  const inTransaction = async (transactionTenancy: OnboardingRepository) => {
+    const at = new Date().toISOString();
+    const saved = await resolved.invoices.updateIfUnchanged({ ...current, voidedAt: at, updatedAt: at }, current.reviewState, current.updatedAt);
+    await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_discarded", entityId: saved.id });
+    return saved;
+  };
+  if (resolved.transaction) return resolved.transaction(inTransaction);
+  return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(inTransaction));
+}
+
 async function listByPaymentStatus(businessId: BusinessId, status: PaymentStatus, actor: OnboardingActor, input: InvoiceDependencies): Promise<InvoiceCreditorItem[]> {
   const resolved = resolve(input);
   const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);

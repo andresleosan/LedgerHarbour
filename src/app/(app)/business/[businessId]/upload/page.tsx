@@ -199,7 +199,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
       if (invoiceId) {
         try { window.localStorage.setItem(`lh-paper:${invoiceId}`, item.paper); } catch { /* private mode */ }
       }
-      update(key, { state: "done", invoiceId, tally: invoiceId ? await detailsToCheck(invoiceId, item.paper) : undefined });
+      update(key, { state: "done", invoiceId, tally: invoiceId ? await detailsToCheck(invoiceId) : undefined });
     } catch {
       fail(key, "UPLOAD_FAILED");
     }

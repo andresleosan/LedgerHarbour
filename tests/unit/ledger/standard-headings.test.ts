@@ -9,7 +9,7 @@ import { addAccount, mapHeading, renameAccount } from "../../../src/modules/ledg
 import { ledgerDepsFrom } from "../../../src/modules/ledger/ledger-deps";
 import { handleLedgerEvent } from "../../../src/modules/ledger/ledger-posting";
 import { standardAccount } from "../../../src/modules/ledger/account-seed";
-import { ensureStandardHeadings } from "../../../src/modules/ledger/standard-headings";
+import { addExpenseCategory, ensureStandardHeadings } from "../../../src/modules/ledger/standard-headings";
 import { createPersistenceContext } from "../../../src/modules/persistence/repository-factory";
 import { overrideEventHandlers } from "../../../src/modules/registry/contract";
 import { defaultOnboardingRepository } from "../../../src/modules/tenancy/business-service";
@@ -35,6 +35,28 @@ async function world() {
   const business = await createApprovedBusiness(defaultOnboardingRepository, `Standard ${Date.now()} ${Math.random()}`, owner);
   return { deps, dependencies, business, context };
 }
+
+describe("a category added while filing an invoice", () => {
+  it("becomes an expense category ready to choose, once, even in a business that had none", async () => {
+    const { deps, business } = await world();
+    const added = await addExpenseCategory(business.id, "  Building   materials ", "en", owner, deps);
+    expect(added).toMatchObject({ displayName: "Building materials", group: "expenses", isActive: true, blockedReason: null });
+    expect((await deps.repository.listHeadingMap(business.id)).get(added.id)).toBe(added.templateValue);
+    await expect(addExpenseCategory(business.id, "building materials", "en", owner, deps)).resolves.toMatchObject({ id: added.id });
+    await expect(addExpenseCategory(business.id, " ", "en", owner, deps)).rejects.toMatchObject({ code: "INVALID_REQUEST" });
+    await expect(addExpenseCategory(business.id, "Theirs", "en", identity("stranger"), deps)).rejects.toMatchObject({ code: "ACCESS_DENIED" });
+  });
+
+  it("takes a spare column of a workbook, so the export still fits, and says when none is left", async () => {
+    const { deps, dependencies, business } = await world();
+    const column = (position: number, templateValue: string) => ({ position, templateValue, valueType: "text" as const, group: "expenses" as const, order: position, blockedReason: null });
+    await importHeadings(business.id, [column(1, "Rent"), column(2, "41")], owner, dependencies);
+    const spare = (await deps.headings.listByBusinessId(business.id)).find((heading) => heading.position === 2)!;
+    expect(spare.isActive).toBe(false);
+    await expect(addExpenseCategory(business.id, "Materials", "en", owner, deps)).resolves.toMatchObject({ id: spare.id, displayName: "Materials", isActive: true });
+    await expect(addExpenseCategory(business.id, "Tools", "en", owner, deps)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
+});
 
 describe("standard categories for a business without a workbook", () => {
   it("creates one active heading per income, cost of sales and expense account, mapped to it", async () => {

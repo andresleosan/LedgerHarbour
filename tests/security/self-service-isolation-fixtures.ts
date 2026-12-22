@@ -163,12 +163,13 @@ export async function seedBusiness(persistence: PersistenceContext, businessId: 
   const withInvoice = (documentList.documents as Array<{ id: string; invoiceId: string | null }>).find((entry) => entry.id === paper.id);
   if (!withInvoice?.invoiceId) throw new Error(`[seed ${label}] the paper made no invoice`);
   ids["invoiceId:record"] = withInvoice.invoiceId;
-  ids["invoiceId:record@POST invoices/[invoiceId]/void"] = (await (async () => {
-    const other = await ok("POST", "/documents", undefined, pdfForm(`void-${label}-${randomUUID().slice(0, 6)}`));
+  // One of its own for each write that ends an invoice.
+  for (const end of ["void", "discard"]) {
+    const other = await ok("POST", "/documents", undefined, pdfForm(`${end}-${label}-${randomUUID().slice(0, 6)}`));
     await callRoute("POST", `/api/documents/${other.id}/process`, {}, { as: owner });
     const again = await ok("GET", "/documents");
-    return (again.documents as Array<{ id: string; invoiceId: string | null }>).find((entry) => entry.id === other.id)!.invoiceId!;
-  })());
+    ids[`invoiceId:record@POST invoices/[invoiceId]/${end}`] = (again.documents as Array<{ id: string; invoiceId: string | null }>).find((entry) => entry.id === other.id)!.invoiceId!;
+  }
 
   // Bank: a coding rule, a loan.
   const rule = await ok("POST", "/bank/rules", { descriptionContains: `Rent ${label}`, headingId: heading("Premises") });

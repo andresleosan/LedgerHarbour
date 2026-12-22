@@ -1,28 +1,7 @@
 /* LH-082: layout of the phone review (cards, steps, check answers). Tokens only. */
 .flow { display: grid; gap: var(--lh-space-4); align-content: start; min-width: 0; }
-.section { display: grid; gap: var(--lh-space-3); min-width: 0; }
-.sectionTitle { margin: 0; font-size: var(--lh-text-xl); }
 .muted { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .line { margin: 0; }
-.counterRow { display: grid; gap: var(--lh-space-3); }
-.counter { margin: 0; font-size: var(--lh-text-lg); font-weight: 700; }
-.cards { display: grid; gap: var(--lh-space-3); margin: 0; padding: 0; list-style: none; }
-
-/* A field card */
-.card { display: grid; gap: var(--lh-space-3); min-width: 0; padding: var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); scroll-margin-top: var(--lh-space-4); scroll-margin-bottom: calc(var(--lh-tabbar-h) + 7rem); transition: border-color var(--lh-dur) ease-out; }
-.cardCheck { border-color: var(--lh-border-control); border-left: 4px solid var(--lh-warning-ink); }
-.cardUnread { border-left: 4px solid var(--lh-danger); }
-.cardHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--lh-space-2); }
-.cardLabel { margin: 0; font-size: var(--lh-text-md); font-weight: 600; color: var(--lh-ink-muted); }
-.cardLabel:focus { outline: none; }
-.cardLabel:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
-.cardValue { margin: 0; font-size: var(--lh-text-xl); font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.cardValueEmpty { margin: 0; color: var(--lh-ink-muted); font-style: italic; }
-.cardWarning { display: flex; gap: var(--lh-space-2); align-items: flex-start; margin: 0; padding: var(--lh-space-2) var(--lh-space-3); border-radius: var(--lh-radius-md); background: var(--lh-warning-soft); color: var(--lh-warning-ink); font-size: var(--lh-text-sm); font-weight: 600; }
-.cardWarning svg { flex: none; width: 16px; height: 16px; margin-top: 0.15em; }
-.cardActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-2); }
-.cardActions > :only-child { grid-column: 1 / -1; }
-.editor { display: grid; gap: var(--lh-space-3); }
 
 .controlStack { display: grid; gap: var(--lh-space-2); min-width: 0; }
 .inlineChoices { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); }
@@ -51,7 +30,7 @@
 .checkGroup { display: grid; gap: var(--lh-space-2); }
 .checkGroupTitle { margin: 0; font-size: var(--lh-text-lg); }
 .checkList { margin: 0; padding: 0; border-top: 1px solid var(--lh-border); }
-.checkRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--lh-space-1) var(--lh-space-3); align-items: center; padding: var(--lh-space-3) 0; border-bottom: 1px solid var(--lh-border); }
+.checkRow { display: grid; margin: 0; grid-template-columns: minmax(0, 1fr) auto; gap: var(--lh-space-1) var(--lh-space-3); align-items: center; padding: var(--lh-space-3) 0; border-bottom: 1px solid var(--lh-border); }
 .checkKey { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 600; }
 .checkValue { grid-column: 1; margin: 0; font-weight: 600; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .checkValueMissing { color: var(--lh-ink-muted); font-weight: 400; font-style: italic; }
@@ -67,4 +46,15 @@
 @media (min-width: 900px) {
   .flow { max-width: 44rem; }
 }
-.backButton { padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-weight: 600; }
+
+/* The simple review: the details in one column; on a wide window the paper stays open beside them. */
+.question { padding: var(--lh-space-3) 0; border-bottom: 1px solid var(--lh-border); }
+.chosen { margin: 0; font-size: var(--lh-text-xl); font-weight: 700; overflow-wrap: anywhere; }
+.reviewBody { display: grid; gap: var(--lh-space-4); align-content: start; min-width: 0; }
+.reviewPaper { min-width: 0; }
+.doubt { display: block; color: var(--lh-warning-ink); font-size: var(--lh-text-sm); font-weight: 400; font-style: normal; }
+.decide { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--lh-space-2); width: 100%; }
+@media (min-width: 900px) {
+  .review { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 28rem); column-gap: var(--lh-space-6); align-items: start; }
+  .reviewHead { grid-column: 1 / -1; }
+}

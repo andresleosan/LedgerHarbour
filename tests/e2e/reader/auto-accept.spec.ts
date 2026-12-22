@@ -98,7 +98,8 @@ function invoiceReading(number: string, date: string, total: string, given: { su
 /** Uploads a photo (.jpg) or a PDF, lets the simulated reader take it and answer with `reading`; returns the paper's row on the upload screen. */
 async function readPaper(page: Page, pc: ReturnType<typeof reader>, businessId: string, name: string, reading: unknown, locale: "es" | "en" = "es") {
   // The reader is on (it asks for proposals only, so the paper stays queued until it asks for invoices).
-  expect(await pc.claim(["line_proposal"])).toBeNull();
+  // (a category asked for by a review opened before may still be waiting: it is nothing of this paper)
+  await pc.claim(["line_proposal"]);
   await page.goto(`/business/${businessId}/upload?locale=${locale}`);
   await expect(page.getByRole("radio", { name: locale === "es" ? /^Factura/ : /^Invoice/ })).toBeChecked(firstCompile);
   const file = name.endsWith(".pdf")
@@ -294,7 +295,7 @@ test("LH-082 auto-accept: an invoice waits with the setting off, and with it on 
   await expect(stranger).toContainText("Listo para revisar", firstCompile);
   await expect(stranger).not.toContainText("registrado automáticamente");
   await stranger.getByRole("link", { name: /^Revisar/ }).click();
-  await expect(page.getByText("Aún no conocemos a este proveedor: elige su categoría y su GST")).toBeVisible(firstCompile);
+  await expect(page.getByTestId("simple-review")).toContainText("Invented Newcomer Ltd", firstCompile);
   await expectFits(page);
   await expectWaiting(page, businessId, 4);
 });
@@ -305,15 +306,16 @@ test("LH-082 auto-accept: a paper that is not plainly an invoice still to pay wa
   const { businessId } = await businessWithKnownSupplier(page, pc, browser);
   await setAutoAccept(page, businessId, true);
 
-  // Setting on, all of it right, but the paper is not an invoice still to pay, or the reader does not say: it waits, and the review says why.
-  const waitingPapers: Array<{ name: string; number: string; date: string; total: string; paper: { kind: string; payment: string } | null; photo?: boolean; second?: boolean; currency?: string | null; note: string | null }> = [
-    { name: "abono.pdf", number: "IQ-CN-1", date: "2026-11-19", total: "47.00", paper: { kind: "credit_note", payment: "unsure" }, note: "Parece una nota de crédito (un abono), no una factura" },
-    { name: "pagada.pdf", number: "IQ-3007", date: "2026-11-20", total: "48.00", paper: { kind: "invoice", payment: "paid" }, note: "Parece ya pagada: al aprobarla, di cómo se pagó" },
-    { name: "foto.jpg", number: "IQ-3009", date: "2026-11-25", total: "50.00", paper: { kind: "invoice", payment: "unpaid" }, photo: true, second: false, note: "No pudimos confirmar todos sus datos con una segunda lectura" },
+  // Setting on, all of it right, but the paper is not an invoice still to pay, or the reader does not say: it waits, and the review
+  // asks or says only what could put wrong money in the books.
+  const waitingPapers: Array<{ name: string; number: string; date: string; total: string; paper: { kind: string; payment: string } | null; photo?: boolean; second?: boolean; currency?: string | null; note: string | null; asks?: RegExp }> = [
+    { name: "abono.pdf", number: "IQ-CN-1", date: "2026-11-19", total: "47.00", paper: { kind: "credit_note", payment: "unsure" }, note: null, asks: /¿Qué papel es\?/ },
+    { name: "pagada.pdf", number: "IQ-3007", date: "2026-11-20", total: "48.00", paper: { kind: "invoice", payment: "paid" }, note: null, asks: /¿Cómo se pagó\?/ },
+    { name: "foto.jpg", number: "IQ-3009", date: "2026-11-25", total: "50.00", paper: { kind: "invoice", payment: "unpaid" }, photo: true, second: false, note: null },
     { name: "dolares.pdf", number: "IQ-3010", date: "2026-11-26", total: "51.00", paper: { kind: "invoice", payment: "unpaid" }, currency: "USD", note: "No está en libras" },
-    { name: "sello-dudoso.pdf", number: "IQ-3012", date: "2026-11-12", total: "53.00", paper: { kind: "invoice", payment: "unsure" }, note: "No está claro si ya se pagó: míralo en el papel antes de aprobarla" },
-    { name: "tipo-dudoso.pdf", number: "IQ-3013", date: "2026-11-13", total: "54.00", paper: { kind: "unsure", payment: "unpaid" }, note: "No está claro qué tipo de papel es: comprueba que sea una factura" },
-    { name: "sin-moneda.pdf", number: "IQ-3014", date: "2026-11-14", total: "55.00", paper: { kind: "invoice", payment: "unpaid" }, currency: null, note: "El papel no dice en qué moneda está: elígela" },
+    { name: "sello-dudoso.pdf", number: "IQ-3012", date: "2026-11-12", total: "53.00", paper: { kind: "invoice", payment: "unsure" }, note: null, asks: /¿Cómo se pagó\?/ },
+    { name: "tipo-dudoso.pdf", number: "IQ-3013", date: "2026-11-13", total: "54.00", paper: { kind: "unsure", payment: "unpaid" }, note: null, asks: /¿Qué papel es\?/ },
+    { name: "sin-moneda.pdf", number: "IQ-3014", date: "2026-11-14", total: "55.00", paper: { kind: "invoice", payment: "unpaid" }, currency: null, note: null },
     { name: "repetida.pdf", number: "IQ-3001", date: "2026-11-15", total: "56.00", paper: { kind: "invoice", payment: "unpaid" }, note: "Puede que ya la tengas: hay otra factura de este proveedor con el mismo número" },
     { name: "sin-papel.pdf", number: "IQ-3008", date: "2026-11-21", total: "49.00", paper: null, note: null },
   ];
@@ -321,9 +323,11 @@ test("LH-082 auto-accept: a paper that is not plainly an invoice still to pay wa
     const waits = await readPaper(page, pc, businessId, given.name, invoiceReading(given.number, given.date, given.total, { paper: given.paper, photo: given.photo, second: given.second, currency: given.currency }));
     await expect(waits).toContainText("Listo para revisar", firstCompile);
     await expect(waits).not.toContainText("registrado automáticamente");
-    if (given.note === null) continue;
+    if (given.note === null && !given.asks) continue;
     await waits.getByRole("link", { name: /^Revisar/ }).click();
-    await expect(page.getByText(given.note)).toBeVisible(firstCompile);
+    if (given.note) await expect(page.getByText(given.note)).toBeVisible(firstCompile);
+    if (given.asks) await expect(page.getByRole("group", { name: given.asks }).or(page.getByRole("heading", { name: given.asks })).first()).toBeVisible(firstCompile);
+    if (given.paper?.kind === "credit_note") await expect(page.getByRole("radio", { name: "Nota de crédito" })).toBeChecked();
     await expectFits(page);
   }
   await expectWaiting(page, businessId, waitingPapers.length);

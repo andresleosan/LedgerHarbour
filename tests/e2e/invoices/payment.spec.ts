@@ -44,7 +44,8 @@ async function reviewAndCode(page: Page, businessId: string, options: { creditNo
   await expect(link).toHaveCount(1);
   const invoiceId = (await link.getAttribute("href"))?.match(/invoices\/([^?]+)\?/)?.[1];
   expect(invoiceId).toBeTruthy();
-  await link.click();
+  // An invoice to review opens on the simple screen (LH-082); these checks are of the full form.
+  await page.goto(`${await link.getAttribute("href")}&view=form`);
   await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
   await page.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
   await expect(page.getByLabel("Invoice", { exact: true })).toBeChecked();

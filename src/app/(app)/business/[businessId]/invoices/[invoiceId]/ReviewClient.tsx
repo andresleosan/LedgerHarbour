@@ -71,8 +71,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const [reasons, setReasons] = useState<ApprovalReason[]>([]);
   const [reasonsVersion, setReasonsVersion] = useState(0);
 
-  // LH-082: on a phone the review is the guided one (cards, step by step, check and approve); "?view=form" keeps this
-  // full form, which a desktop shows by default. "?mode=manual" asks one question per screen on any width.
+  // LH-082: an invoice to review opens on the simple screen (CaptureFlow) on any width; "?view=form" is this full form,
+  // which an approved one always shows. "?mode=manual" asks one question per screen.
   const wide = useIsWide();
   const router = useRouter();
   const pathname = usePathname();
@@ -152,8 +152,9 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const dirty = snapshot !== "" && current !== snapshot;
   const approved = payload?.invoice.reviewState === "approved";
   const voided = Boolean(payload?.invoice.voidedAt);
+  const discarded = voided && !approved;
   const locked = approved || voided || readOnly;
-  const flowWanted = modeParam === "manual" || viewParam === "check" || viewParam === "cards" || (!wide && viewParam !== "form");
+  const flowWanted = modeParam === "manual" || viewParam !== "form";
   const flowActive = Boolean(payload) && !readOnly && !voided && (!approved || flowApproved) && flowWanted;
   // Leaving the guided review for the full form reads the invoice again, so the form shows what the flow saved.
   const wasFlow = useRef(false);
@@ -369,10 +370,11 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   );
 
   const title = invoice?.supplier ? fill(copy.reviewTitleKnown, { supplier: invoice.supplier }) : copy.reviewTitleUnknown;
-  const stateBadge = voided ? <Badge tone="neutral">{copy.badgeVoided}</Badge> : approved ? <Badge tone="positive">{copy.badgeApproved}</Badge> : <Badge tone="warning">{copy.badgeNeedsReview}</Badge>;
+  const stateBadge = voided ? <Badge tone="neutral">{discarded ? copy.badgeDiscarded : copy.badgeVoided}</Badge> : approved ? <Badge tone="positive">{copy.badgeApproved}</Badge> : <Badge tone="warning">{copy.badgeNeedsReview}</Badge>;
   const anyBusy = busy !== null;
   // LH-082 (AUT-4): entered by the reader by itself, as the invoices list says.
   const autoApproved = approved && invoice?.approvedBy === "reader";
+  const readAsReceipt = (invoice as unknown as { readerPaper?: { kind?: string } } | undefined)?.readerPaper?.kind === "receipt";
   const chosenPaper = kind === "credit_note" ? "credit_note" : isPaperParam(paperParam) ? paperParam : storedPaper ?? "invoice";
 
   if (flowActive && payload) {
@@ -380,8 +382,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
       <CaptureFlow
         key={invoiceId}
         businessId={businessId} invoiceId={invoiceId} payload={payload} headings={headings} accounts={accounts} hasOpenYear={hasOpenYear} locale={locale} hrefFor={hrefFor}
-        initialPaper={isPaperParam(paperParam) ? paperParam : storedPaper ?? "invoice"}
-        initialView={(modeParam === "manual" ? "manual" : viewParam === "check" ? "check" : "cards") satisfies FlowView}
+        initialPaper={readAsReceipt ? "receipt" : isPaperParam(paperParam) ? paperParam : storedPaper ?? "invoice"} wide={wide} onHeadingsChanged={() => setReloadKey((key) => key + 1)}
+        initialView={(modeParam === "manual" ? "manual" : "review") satisfies FlowView}
         onInvoice={(next) => { flowSaved.current = true; setPayload((previous) => previous && { ...previous, invoice: next }); }}
         onApproved={(next) => { setFlowApproved(true); setPayload((previous) => previous && { ...previous, invoice: next }); }}
         onOpenForm={() => { setFlowApproved(false); router.replace(urlWith({ view: "form", mode: null })); }}
@@ -390,7 +392,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   }
 
   const guidedLink = !readOnly && !locked && payload ? (
-    <Button variant="quiet" onClick={() => router.replace(urlWith(wide ? { view: null, mode: "manual" } : { view: null, mode: null }))}>{wide ? messages[locale].capture.review.fillStart : messages[locale].capture.review.guided}</Button>
+    <Button variant="quiet" onClick={() => router.replace(urlWith({ view: null, mode: null }))}>{messages[locale].capture.review.guided}</Button>
   ) : null;
 
   return (
@@ -413,7 +415,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
           <section className="lh-card" aria-labelledby="fields-title">
             <form ref={formRef} className={moneyStyles.stack} noValidate onSubmit={(event) => event.preventDefault()}>
               <h2 className={moneyStyles.sectionTitle} id="fields-title">{copy.extractedFields}</h2>
-              {voided ? <Notice tone="warning">{copy.voidedBanner}</Notice> : approved ? <Notice tone="info">{copy.approvedNotice}</Notice> : null}
+              {voided ? <Notice tone="warning">{discarded ? copy.discardedBanner : copy.voidedBanner}</Notice> : approved ? <Notice tone="info">{copy.approvedNotice}</Notice> : null}
               {/* LH-082: what the reader noted about the paper as a whole (its lines, or the document), as on the phone. */}
               {!approved && paperWarnings(payload.warnings ?? [], chosenPaper).length > 0 ? (
                 <Notice tone="warning">{paperWarningTexts(payload.warnings ?? [], messages[locale].capture.warnings, chosenPaper).join(". ")}</Notice>
@@ -454,7 +456,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                 </Notice>
               ) : null}
               {error ? <div ref={errorRef}><Notice tone="error">{error}</Notice></div> : null}
-              {!readOnly ? (
+              {!readOnly && !voided ? (
                 <>
                   {dirty && !approved ? <p className={moneyStyles.muted}>{copy.unsavedHint}</p> : null}
                   <div className="lh-actions">

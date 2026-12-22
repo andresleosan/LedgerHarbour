@@ -127,7 +127,7 @@ export async function saveInvoiceLines(invoiceId: string, lines: readonly ReadLi
   const actorId = await resolveOnboardingActor(input.tenancyRepository ?? defaultOnboardingRepository, actor);
   const invoice = await getInvoice(invoiceId as never, actorId, input);
   await authorise(invoice.businessId, actorId, "edit_finance", input);
-  if (invoice.reviewState === "approved") throw new PurchasesError("INVALID_LINES");
+  if (invoice.reviewState === "approved" || invoice.voidedAt) throw new PurchasesError("INVALID_LINES");
   const purchases = await purchasesOf(input);
   const check = settleLines(lines.map((line) => ({ ...line, confidence: 1 })), { gst: invoice.taxAmount, total: invoice.total });
   const stored = check.status === "no_lines" ? [] : check.lines;

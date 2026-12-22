@@ -107,30 +107,18 @@
     "notRead": "No se pudieron leer"
   },
   "review": {
-    "counter": "Te faltan {n} de {total}",
-    "allChecked": "Todos los datos comprobados",
-    "filterLabel": "Mostrar",
-    "filterPending": "Por revisar",
-    "filterAll": "Todos",
-    "tapHint": "Confirma cada dato o cámbialo. «¿Dónde lo encuentro?» te enseña dónde está en el papel",
     "status": {
       "check": "Revísalo",
       "ok": "Bien",
       "empty": "Vacío",
       "unread": "No se pudo leer"
     },
-    "confirmAll": "Confirmar los {n} que están bien",
-    "next": "Ir al siguiente",
     "paperQuestion": "¿Qué papel es?",
     "documentTitle": "El papel",
     "showPaper": "Ver el papel",
     "fullForm": "Ver todo en un formulario",
     "guided": "Volver a la revisión guiada",
     "saveError": "No se pudo guardar {field}. Tu respuesta sigue aquí: prueba otra vez",
-    "nothingLeft": "No queda nada por revisar aquí",
-    "allFilter": "Ver todos los datos",
-    "fillStart": "Rellenarlo paso a paso",
-    "fillStartHint": "Faltan algunos datos: te los pedimos de uno en uno",
     "titleReceipt": "Ticket de {supplier}",
     "titleReceiptUnknown": "Ticket por revisar"
   },
@@ -227,12 +215,6 @@
         "hint": "Elige para qué era",
         "where": "No está en la factura: piensa en qué es lo que compraste. Las líneas de la tabla te dan la pista"
       },
-      "gstTreatment": {
-        "label": "GST",
-        "question": "¿Llevaba GST?",
-        "hint": "Elige lo que dice el papel",
-        "where": "Si la factura trae un «GST no.» del proveedor y una línea de GST, es tarifa estándar"
-      },
       "payment": {
         "label": "Pago",
         "question": "¿Cómo se pagó?",
@@ -300,12 +282,6 @@
         "question": "¿Qué compraste?",
         "hint": "Elige para qué era",
         "where": "No está en el ticket: piensa en qué es lo que compraste. Las líneas te dan la pista"
-      },
-      "gstTreatment": {
-        "label": "GST",
-        "question": "¿Llevaba GST?",
-        "hint": "Elige lo que dice el ticket",
-        "where": "Si el ticket trae un número de GST y una línea de GST, es tarifa estándar"
       },
       "payment": {
         "label": "Pago",
@@ -376,8 +352,6 @@
     "noMatch": "Ninguna categoría coincide con «{q}»",
     "chosen": "Elegida: {name}",
     "none": "Todavía sin categoría",
-    "gstQuestion": "¿Llevaba GST?",
-    "otherCases": "Otros casos",
     "split": "Repartir entre varias categorías",
     "splitHint": "El reparto se hace en el formulario completo"
   },
@@ -469,7 +443,7 @@
     "open": "Abrir el original",
     "regionMarked": "Zona de {field} marcada en la página {page}",
     "cannotShow": "Este archivo no se puede mostrar aquí. Ábrelo para verlo",
-    "pdfNote": "Tu teléfono abre el PDF en su propia pestaña"
+    "pdfNote": "El PDF se abre en su propia pestaña"
   },
   "kit": {
     "title": "Captura",
@@ -483,11 +457,26 @@
     "stickyActions": "Barra de acción",
     "categoryPicker": "Selector de categoría",
     "checkAnswers": "Comprueba tus respuestas",
-    "fieldCard": "Tarjeta de dato",
     "sampleChoice": "¿Cómo se pagó?",
     "sampleDate": "Fecha de la factura",
     "sampleQuestion": "¿Cuál es el total?",
     "sampleHint": "Lo que pagas, con impuestos",
     "sampleSupplier": "Papelería Ejemplo Ltd"
+  },
+  "simple": {
+    "missing": "Falta: {fields}",
+    "more": "Más datos",
+    "choosing": "Eligiendo la categoría…",
+    "addCategory": "+ Agregar categoría",
+    "categoryName": "Nombre de la nueva categoría",
+    "add": "Agregar",
+    "categoryNeedsName": "Escribe un nombre para la categoría",
+    "categoryFailed": "No se pudo agregar la categoría. Prueba otra vez",
+    "categoryNoRoom": "Tu plantilla no tiene más categorías libres. Cambia el nombre de una en Ajustes: Plantilla de cuentas",
+    "paymentSkip": "Si no lo sabes, déjalo vacío: podrás emparejarlo con tu banco más tarde",
+    "gstNotClaimed": "El papel no trae número de GST, así que su GST no se reclama",
+    "discard": "Descartar",
+    "discardTitle": "¿Descartar este papel?",
+    "discardBody": "No entrará en tus cuentas. El archivo se queda en Documentos"
   }
 }

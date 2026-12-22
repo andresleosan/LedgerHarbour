@@ -58,8 +58,10 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
     }
   }
   const unpaid = (invoice: InvoiceListItem) => invoice.reviewState === "approved" && !invoice.voidedAt && invoice.paymentStatus === "unpaid";
+  // Thrown away by the owner before approving it: kept, and only listed under "all".
+  const discarded = (invoice: InvoiceListItem) => invoice.reviewState !== "approved" && Boolean(invoice.voidedAt);
   // An invoice that was read and saved but not approved yet ("draft") still waits for the owner: it counts as needing review, as on its own page.
-  const matches = (invoice: InvoiceListItem, filter: Filter) => filter === "all" || (filter === "approved" && invoice.reviewState === "approved") || (filter === "needs_review" && invoice.reviewState !== "approved") || (filter === "failed" && invoice.documentStatus === "failed") || (filter === "unpaid" && unpaid(invoice));
+  const matches = (invoice: InvoiceListItem, filter: Filter) => filter === "all" || (filter === "approved" && invoice.reviewState === "approved") || (filter === "needs_review" && invoice.reviewState !== "approved" && !invoice.voidedAt) || (filter === "failed" && invoice.documentStatus === "failed") || (filter === "unpaid" && unpaid(invoice));
   // With no status in the address the list opens on what needs the owner's attention, if anything does.
   const filter: Filter = requested ?? (invoices.some((invoice) => matches(invoice, "needs_review")) ? "needs_review" : "all");
   const visible = invoices.filter((invoice) => matches(invoice, filter));
@@ -74,10 +76,10 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   // How an approved invoice was paid, or that it was voided; nothing for older approvals without an answer.
   const payment = (invoice: InvoiceListItem): { tone: "warning" | "positive" | "neutral"; text: string } | null => invoice.reviewState !== "approved" ? null : invoice.voidedAt ? { tone: "neutral", text: copy.stateVoided }
     : invoice.paymentStatus === "paid" ? { tone: "positive", text: copy.statePaid } : invoice.paymentStatus === "unpaid" ? { tone: "warning", text: copy.stateUnpaid } : invoice.paymentStatus === "paid_privately" ? { tone: "neutral", text: copy.statePaidPrivately } : null;
-  const status = (invoice: InvoiceListItem): { tone: "warning" | "positive" | "negative" | "neutral"; text: string } => invoice.documentStatus === "failed" ? { tone: "negative", text: copy.failed }
+  const status = (invoice: InvoiceListItem): { tone: "warning" | "positive" | "negative" | "neutral"; text: string } => discarded(invoice) ? { tone: "neutral", text: copy.badgeDiscarded } : invoice.documentStatus === "failed" ? { tone: "negative", text: copy.failed }
     : invoice.reviewState === "approved" ? { tone: "positive", text: copy.approvedFilter } : { tone: "warning", text: copy.needsReview };
   // LH-082: a paper the owner started checking (a detail confirmed or changed) and left for later.
-  const halfDone = (invoice: InvoiceListItem) => invoice.reviewState !== "approved" && invoice.documentStatus !== "failed" && Object.values(invoice.confidenceData ?? {}).some((score) => score >= 1);
+  const halfDone = (invoice: InvoiceListItem) => !discarded(invoice) && invoice.reviewState !== "approved" && invoice.documentStatus !== "failed" && Object.values(invoice.confidenceData ?? {}).some((score) => score >= 1);
   // The local reader is set up but not answering: invoices are read with the basic reader meanwhile (L11).
   let readerOff = false;
   try { readerOff = workerConfigured() && !(await getPersistenceContext().workerQueue.online()); } catch { readerOff = false; }
@@ -176,7 +178,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
                   </div>
                   <div className="lh-row-actions">
                     <ButtonLink variant="secondary" href={`/business/${businessId}/invoices/${invoice.id}?${preservedQuery.toString()}`}>{copy.openReview}<span className="sr-only"> {rowTitle(invoice)}</span></ButtonLink>
-                    {invoice.documentStatus === "failed" && invoice.reviewState !== "approved" ? (
+                    {invoice.documentStatus === "failed" && invoice.reviewState !== "approved" && !invoice.voidedAt ? (
                       <ButtonLink variant="primary" href={`/business/${businessId}/invoices/${invoice.id}?locale=${locale}&mode=manual`}>{captureCopy.list.fillByHand}<span className="sr-only"> {rowTitle(invoice)}</span></ButtonLink>
                     ) : null}
                   </div>

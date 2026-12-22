@@ -306,6 +306,8 @@
     "retry": "Try again",
     "badgeNeedsReview": "Needs review",
     "badgeApproved": "Approved",
+    "badgeDiscarded": "Discarded",
+    "discardedBanner": "You discarded this paper: it is not in your books.",
     "badgeVoided": "Voided",
     "readOnly": "You can see this invoice, but you do not have permission to change it.",
     "seeSuppliers": "See your suppliers",

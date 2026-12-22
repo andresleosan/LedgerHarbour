@@ -164,6 +164,9 @@ test.describe("invoice review workspace", () => {
     await expect(page.getByRole("listitem").filter({ hasText: "review-invoice.pdf" }).getByRole("status")).toContainText("Ready for review");
     await page.getByRole("link", { name: "Review this invoice" }).click();
     await expect(page).toHaveURL(new RegExp(`/business/${businessId}/invoices/[^/?]+\\?locale=en$`));
+    // The simple screen first (LH-082); this check is of the full form.
+    await expect(page.getByTestId("simple-review")).toBeVisible();
+    await page.goto(`${page.url()}&view=form`);
     await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible();
     await expect(page.getByText(/low confidence/i).first()).toBeVisible();
 

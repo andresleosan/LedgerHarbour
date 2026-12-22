@@ -107,30 +107,18 @@
     "notRead": "Could not be read"
   },
   "review": {
-    "counter": "{n} of {total} left to check",
-    "allChecked": "All details checked",
-    "filterLabel": "Show",
-    "filterPending": "To check",
-    "filterAll": "All",
-    "tapHint": "Confirm each detail or change it. “Where do I find it?” shows where it is on the paper",
     "status": {
       "check": "Check this",
       "ok": "OK",
       "empty": "Empty",
       "unread": "Could not be read"
     },
-    "confirmAll": "Confirm the {n} that look right",
-    "next": "Go to the next one",
     "paperQuestion": "What paper is it?",
     "documentTitle": "The paper",
     "showPaper": "See the paper",
     "fullForm": "See everything in one form",
     "guided": "Back to the guided check",
     "saveError": "{field} could not be saved. Your answer is still here: try again",
-    "nothingLeft": "Nothing left to check here",
-    "allFilter": "Show all details",
-    "fillStart": "Fill it in step by step",
-    "fillStartHint": "A few details are missing: we ask them one at a time",
     "titleReceipt": "Receipt from {supplier}",
     "titleReceiptUnknown": "Receipt to check"
   },
@@ -227,12 +215,6 @@
         "hint": "Pick what it was for",
         "where": "It is not on the invoice: think of what you bought. The lines of the table give you a clue"
       },
-      "gstTreatment": {
-        "label": "GST",
-        "question": "Did it carry GST?",
-        "hint": "Pick the one that fits the paper",
-        "where": "If the invoice shows the supplier's “GST no.” and a GST line, it is the standard rate"
-      },
       "payment": {
         "label": "Payment",
         "question": "How was it paid?",
@@ -300,12 +282,6 @@
         "question": "What did you buy?",
         "hint": "Pick what it was for",
         "where": "It is not on the receipt: think of what you bought. The lines give you a clue"
-      },
-      "gstTreatment": {
-        "label": "GST",
-        "question": "Did it carry GST?",
-        "hint": "Pick the one that fits the receipt",
-        "where": "If the receipt shows a GST number and a GST line, it is the standard rate"
       },
       "payment": {
         "label": "Payment",
@@ -376,8 +352,6 @@
     "noMatch": "No category matches “{q}”",
     "chosen": "Chosen: {name}",
     "none": "No category yet",
-    "gstQuestion": "Did it carry GST?",
-    "otherCases": "Other cases",
     "split": "Split between several categories",
     "splitHint": "Splitting is done in the full form"
   },
@@ -469,7 +443,7 @@
     "open": "Open the original",
     "regionMarked": "Zone of the {field} marked on page {page}",
     "cannotShow": "This file cannot be shown here. Open it to look at it",
-    "pdfNote": "Your phone opens the PDF in its own tab"
+    "pdfNote": "The PDF opens in its own tab"
   },
   "kit": {
     "title": "Capture",
@@ -483,11 +457,26 @@
     "stickyActions": "Action bar",
     "categoryPicker": "Category picker",
     "checkAnswers": "Check answers",
-    "fieldCard": "Field card",
     "sampleChoice": "How was it paid?",
     "sampleDate": "Invoice date",
     "sampleQuestion": "What is the total?",
     "sampleHint": "What you pay, tax included",
     "sampleSupplier": "Example Stationery Ltd"
+  },
+  "simple": {
+    "missing": "Still missing: {fields}",
+    "more": "More details",
+    "choosing": "Choosing the category…",
+    "addCategory": "+ Add category",
+    "categoryName": "Name of the new category",
+    "add": "Add",
+    "categoryNeedsName": "Write a name for the category",
+    "categoryFailed": "The category could not be added. Try again",
+    "categoryNoRoom": "Your workbook has no spare category left. Rename one in Workbook settings",
+    "paymentSkip": "If you are not sure, leave it empty: you can match it with your bank later",
+    "gstNotClaimed": "The paper has no GST number, so its GST is not claimed",
+    "discard": "Discard",
+    "discardTitle": "Discard this paper?",
+    "discardBody": "It will not go into your books. The file stays in Documents"
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  accountsFor, answerFromStored, blockingFields, cardStatus, cardsFor, confirmableFields, manualSteps, paperWarnings, paperWarningTexts, paymentFrom, problemWith, proposedPayment, proposedSubtotal,
+  accountsFor, answerFromStored, automaticTreatment, importantNotes, manualSteps, paperWarnings, paperWarningTexts, paymentFrom, problemWith, proposedPayment, proposedSubtotal, questionsFor,
   readingTally, rememberRecent, resumeIndex, warningText,
 } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/capture-shared";
 import type { MoneyAccount } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/review-shared";
@@ -15,29 +15,31 @@ import { readySentence } from "@/ui/primitives/reader-ready";
 
 // Invented values only (LH-082 examples): Example Stationery Ltd, INV-00123, 84.00.
 const read = { supplier: "Example Stationery Ltd", invoiceNumber: "INV-00123", invoiceDate: "2026-03-14", dueDate: "", subtotal: "80.00", taxAmount: "4.00", total: "84.00", currencyReference: "GBP", notes: "" };
-const local = { supplier: 0.79, invoiceNumber: 0.79, invoiceDate: 0.79, dueDate: 0.79, subtotal: 0.79, taxAmount: 0.79, total: 0.79, currencyReference: 0.79, notes: 0.79 };
 const accounts: MoneyAccount[] = [
   { id: "bank-1", name: "Main bank", kind: "bank", isActive: true },
   { id: "cash-1", name: "Till", kind: "cash", isActive: true },
   { id: "bank-old", name: "Old bank", kind: "bank", isActive: false },
 ];
 
-describe("LH-082 card status", () => {
-  it("says Check this for every local reading (0.79 is under the 0.8 the server needs)", () => {
-    expect(cardStatus("total", "84.00", local, [])).toBe("check");
+describe("LH-082 what the review asks", () => {
+  it("asks nothing when the date, the supplier and the total were read, whatever else is missing", () => {
+    expect(questionsFor({ ...read, invoiceNumber: "", dueDate: "", taxAmount: "" }, [{ field: "invoiceNumber", code: "not_in_document" }])).toEqual([]);
   });
 
-  it("says OK once the owner confirmed it (confidence 1)", () => {
-    expect(cardStatus("total", "84.00", { ...local, total: 1 }, [])).toBe("ok");
+  it("asks only about an essential detail that is missing or that the reader doubted", () => {
+    expect(questionsFor({ ...read, invoiceDate: "" }, [{ field: "total", code: "sum_mismatch" }])).toEqual(["invoiceDate", "total"]);
   });
 
-  it("always says Check this when the reader warned about the field, even at full confidence", () => {
-    expect(cardStatus("total", "84.00", { ...local, total: 1 }, [{ field: "total", code: "sum_mismatch" }])).toBe("check");
+  it("keeps only the notes that would put wrong money in the books", () => {
+    const codes = ["paper_new_supplier", "paper_not_proven", "paper_possible_duplicate", "readers_disagree", "paper_not_pounds"];
+    expect(importantNotes(codes.map((code) => ({ field: "document", code }))).map((note) => note.code)).toEqual(["paper_possible_duplicate", "paper_not_pounds"]);
   });
 
-  it("tells an empty required field (could not be read) from an empty optional one", () => {
-    expect(cardStatus("invoiceNumber", "", local, [])).toBe("unread");
-    expect(cardStatus("dueDate", "", local, [])).toBe("empty");
+  it("takes the GST from the paper: none printed is none included", () => {
+    expect(automaticTreatment("4.00")).toBe("standard");
+    expect(automaticTreatment("4.00", "unregistered_supplier")).toBe("standard");
+    for (const none of ["", "0.00", null, undefined]) expect(automaticTreatment(none, "standard")).toBe("unregistered_supplier");
+    expect(automaticTreatment("", "exempt")).toBe("exempt");
   });
 
   it("keeps warnings about the lines or the document for the paper, not for a field card", () => {
@@ -109,21 +111,18 @@ describe("LH-082 warning words", () => {
 });
 
 describe("LH-082 ready for review", () => {
-  const confirmed = { supplier: 1, invoiceNumber: 1, invoiceDate: 1, dueDate: 1, subtotal: 1, taxAmount: 1, total: 1, currencyReference: 1, notes: 1 };
-
-  it("counts a required detail left empty as missing, apart from the details to check", () => {
+  it("counts an essential detail left empty as missing, apart from the ones to check", () => {
     // A receipt whose handwritten total was not read: the reader warned and left it empty.
-    const tally = readingTally("receipt", { ...read, total: "" }, local, [{ field: "total", code: "not_in_document" }]);
-    expect(tally).toEqual({ missing: 1, toCheck: 5, notes: 0 });
-    expect(readySentence(tally, esCapture.reader)).toBe("Listo para revisar: falta 1 dato y comprueba 5");
-    expect(readySentence(tally, enCapture.reader)).toBe("Ready for review: 1 detail missing, and check 5");
+    const tally = readingTally({ ...read, total: "" }, [{ field: "total", code: "not_in_document" }, { field: "supplier", code: "not_in_document" }]);
+    expect(tally).toEqual({ missing: 1, toCheck: 1, notes: 0 });
   });
 
-  it("says everything was read only when nothing is missing, nothing waits and the reader noted nothing", () => {
-    expect(readySentence(readingTally("invoice", read, confirmed, []), esCapture.reader)).toBe("Listo para revisar: se leyó todo");
-    expect(readySentence(readingTally("invoice", read, confirmed, [{ field: "lines", code: "sum_mismatch" }]), esCapture.reader)).toBe("Listo para revisar: mira los avisos del lector");
-    expect(readySentence(readingTally("invoice", { ...read, total: "" }, confirmed, []), esCapture.reader)).toBe("Listo para revisar: falta 1 dato");
-    expect(readySentence(readingTally("invoice", { ...read, total: "", supplier: "" }, confirmed, []), esCapture.reader)).toBe("Listo para revisar: faltan 2 datos");
+  it("says everything was read when nothing essential is missing or doubted and no note matters", () => {
+    expect(readySentence(readingTally(read, []), esCapture.reader)).toBe("Listo para revisar: se leyó todo");
+    expect(readySentence(readingTally(read, [{ field: "lines", code: "sum_mismatch" }]), esCapture.reader)).toBe("Listo para revisar: se leyó todo");
+    expect(readySentence(readingTally(read, [{ field: "document", code: "paper_possible_duplicate" }]), esCapture.reader)).toBe("Listo para revisar: mira los avisos del lector");
+    expect(readySentence(readingTally({ ...read, total: "" }, []), esCapture.reader)).toBe("Listo para revisar: falta 1 dato");
+    expect(readySentence(readingTally({ ...read, total: "", supplier: "" }, []), esCapture.reader)).toBe("Listo para revisar: faltan 2 datos");
     expect(readySentence({ missing: 2, toCheck: 3, notes: 0 }, esCapture.reader)).toBe("Listo para revisar: faltan 2 datos y comprueba 3");
     expect(readySentence({ missing: 0, toCheck: 1, notes: 0 }, esCapture.reader)).toBe("Listo para revisar: comprueba 1 dato");
     expect(readySentence({ missing: 0, toCheck: 2, notes: 0 }, enCapture.reader)).toBe("Ready for review: check 2 details");
@@ -135,32 +134,13 @@ describe("LH-082 ready for review", () => {
   });
 });
 
-describe("LH-082 confirming", () => {
-  it("confirms in one go only the filled, unwarned fields still waiting", () => {
-    const warnings = [{ field: "total", code: "sum_mismatch" }];
-    expect(confirmableFields("invoice", { ...read, invoiceNumber: "" }, local, warnings)).toEqual(["supplier", "invoiceDate", "currencyReference", "taxAmount", "subtotal"]);
-  });
-
-  it("blocks approval while a required field is empty, warned or unconfirmed", () => {
-    expect(blockingFields(read, local, [])).toEqual(["supplier", "invoiceNumber", "invoiceDate", "total", "currencyReference"]);
-    const confirmed = { ...local, supplier: 1, invoiceNumber: 1, invoiceDate: 1, total: 1, currencyReference: 1 };
-    expect(blockingFields(read, confirmed, [])).toEqual([]);
-    expect(blockingFields(read, confirmed, [{ field: "total", code: "readers_disagree" }])).toEqual(["total"]);
-  });
-
-  it("shows a receipt's cards in the receipt's order, plus its currency while that still blocks approval", () => {
-    expect(cardsFor("receipt", read, local, []).map((card) => card.field)).toEqual(["supplier", "invoiceDate", "total", "taxAmount", "invoiceNumber", "currencyReference"]);
-    expect(cardsFor("receipt", read, { ...local, currencyReference: 0.95 }, []).map((card) => card.field)).toEqual(["supplier", "invoiceDate", "total", "taxAmount", "invoiceNumber"]);
-  });
-});
-
 describe("LH-082 step-by-step entry", () => {
   const nothing = { supplier: "", invoiceNumber: "", invoiceDate: "", dueDate: "", subtotal: "", taxAmount: "", total: "", currencyReference: "", notes: "" };
-  const unanswered = { category: false, gstTreatment: false, payment: false };
+  const unanswered = { category: false, payment: false };
 
-  it("asks only what is missing or warned, then the category, GST and payment", () => {
-    expect(manualSteps("receipt", nothing, [], unanswered)).toEqual(["supplier", "invoiceDate", "total", "taxAmount", "invoiceNumber", "category", "gstTreatment", "payment"]);
-    expect(manualSteps("invoice", read, [{ field: "total", code: "sum_mismatch" }], { category: true, gstTreatment: true, payment: false })).toEqual(["dueDate", "total", "payment"]);
+  it("asks only what is missing or warned, then the category and payment, never the GST", () => {
+    expect(manualSteps("receipt", nothing, [], unanswered)).toEqual(["supplier", "invoiceDate", "total", "taxAmount", "invoiceNumber", "category", "payment"]);
+    expect(manualSteps("invoice", read, [{ field: "total", code: "sum_mismatch" }], { category: true, payment: false })).toEqual(["dueDate", "total", "payment"]);
   });
 
   it("resumes at the first question still unanswered after a reload", () => {
@@ -170,7 +150,7 @@ describe("LH-082 step-by-step entry", () => {
     // An optional question answered "not on the paper" is not asked again.
     expect(resumeIndex(steps, { ...nothing, supplier: "Example Café", invoiceDate: "2026-03-14", total: "8.40" }, unanswered, new Set(["taxAmount"]))).toBe(4);
     const all = { ...nothing, supplier: "A", invoiceDate: "2026-03-14", total: "8.40", taxAmount: "0.00", invoiceNumber: "T-1" };
-    expect(resumeIndex(steps, all, { category: true, gstTreatment: true, payment: true })).toBe(steps.length);
+    expect(resumeIndex(steps, all, { category: true, payment: true })).toBe(steps.length);
   });
 
   it("checks each answer the way the server will read it", () => {

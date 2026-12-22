@@ -1,22 +1,22 @@
 /**
- * LH-082: the pure rules of the phone review (cards, one question per screen, check answers). No React here, so the
+ * LH-082: the pure rules of the invoice review (one simple screen, or one question per screen by hand). No React here, so the
  * unit tests read the same rules the screens use.
  */
-import { guideEntry, guideFor, INVOICE_FIELDS, invoiceFieldOrder, type FieldGuideEntry, type PaperKind } from "@/modules/documents/field-guide";
+import { guideFor, INVOICE_FIELDS, type PaperKind } from "@/modules/documents/field-guide";
 
 import { PAPER_NOTE_CODES } from "@/modules/invoices/reader-paper";
+import type { GstTreatment } from "@/modules/gst/contract";
 import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
 import type { ReadyTally } from "@/ui/primitives/reader-ready";
 
-import { ISO_DAY, MIN_APPROVAL_CONFIDENCE, penceOf, REQUIRED_FIELDS, type FieldKey, type MoneyAccount, type Payment } from "./review-shared";
+import { ISO_DAY, penceOf, REQUIRED_FIELDS, type FieldKey, type MoneyAccount, type Payment } from "./review-shared";
 
 export type InvoicePaper = Exclude<PaperKind, "bank_statement">;
-export type CardStatus = "check" | "ok" | "empty" | "unread";
 export type ReaderWarning = { field: string; code: string };
 /** The owner's answer to "How was it paid?", in the words of the paper: a receipt says card / cash / own money. */
 export type PaymentAnswer = "" | "account" | "cash" | "unpaid" | "own";
 /** A step of the one-question-per-screen entry: a stored field or one of the blocks. */
-export type StepId = FieldKey | "category" | "gstTreatment" | "payment";
+export type StepId = FieldKey | "category" | "payment";
 
 export const AMOUNT_FIELDS: readonly FieldKey[] = ["subtotal", "taxAmount", "total"];
 export const DATE_FIELDS: readonly FieldKey[] = ["invoiceDate", "dueDate"];
@@ -72,73 +72,46 @@ export function paperWarnings(warnings: readonly ReaderWarning[], chosen?: Invoi
   return warnings.filter((warning) => !isField(warning.field) && !(chosen && ALREADY_SAID[chosen]?.includes(warning.code)));
 }
 
-/**
- * The status of a field card, in words (never a percentage): a warning always means "Check this"; an empty required
- * field "Could not be read"; an empty optional one "Empty"; a value below the approval confidence (every local reading
- * is 0.79 today) "Check this"; anything else "OK".
- */
-export function cardStatus(field: FieldKey, value: string, confidence: Record<string, number> | undefined, warnings: readonly ReaderWarning[]): CardStatus {
-  if (warningsFor(field, warnings).length > 0) return "check";
-  if (value.trim() === "") return isRequired(field) ? "unread" : "empty";
-  const score = confidence?.[field];
-  if (score !== undefined && score < MIN_APPROVAL_CONFIDENCE) return "check";
-  return "ok";
+/** What a paper cannot go into the books without; anything else missing never stops it. */
+export const ESSENTIAL_FIELDS = ["supplier", "invoiceDate", "total"] as const satisfies readonly FieldKey[];
+export const isEssential = (field: string) => (ESSENTIAL_FIELDS as readonly string[]).includes(field);
+
+/** The only details the review asks about: an essential one that is missing, or that the reader itself doubted. */
+export function questionsFor(values: Record<string, string>, warnings: readonly ReaderWarning[]): FieldKey[] {
+  return ESSENTIAL_FIELDS.filter((field) => (values[field] ?? "").trim() === "" || warningsFor(field, warnings).length > 0);
 }
 
-/** True while the card still waits for the owner. An empty optional field does not. */
-export const isPending = (status: CardStatus) => status === "check" || status === "unread";
-
-/**
- * The cards a paper shows, in its order, each with its status. A required field kept for the summary (a receipt's
- * currency) gets a card too while it still waits, so nothing that blocks approval is out of sight.
- */
-export function cardsFor(paper: InvoicePaper, values: Record<string, string>, confidence: Record<string, number> | undefined, warnings: readonly ReaderWarning[]): { field: FieldKey; status: CardStatus; entry: FieldGuideEntry }[] {
-  const card = (field: FieldKey) => ({ field, status: cardStatus(field, values[field] ?? "", confidence, warnings), entry: guideEntry(paper, field)! });
-  const shown = invoiceFieldOrder(paper).map(card);
-  const waiting = invoiceFieldOrder(paper, { includeSummaryOnly: true })
-    .filter((field) => isRequired(field) && !shown.some((existing) => existing.field === field))
-    .map(card)
-    .filter((candidate) => isPending(candidate.status));
-  return [...shown, ...waiting];
+/** The notes on the paper that would put wrong money in the books; the rest is not worth the owner's attention. */
+const IMPORTANT_NOTES: readonly string[] = ["paper_other", "paper_not_pounds", "paper_possible_duplicate", "paper_payment_filed"];
+export function importantNotes(warnings: readonly ReaderWarning[]): ReaderWarning[] {
+  return warnings.filter((warning) => IMPORTANT_NOTES.includes(warning.code));
 }
 
 /**
- * What a paper just read still asks of the owner, for "Ready for review: …": `missing` required details left empty
- * (warned or not: they block approval until filled in), `toCheck` the other cards waiting for a look, and `notes` the
- * reader's warnings about the paper as a whole. "Everything was read" only when all three are 0.
+ * The GST of a purchase, from the paper: GST printed on it is the standard rate; none printed is none included, so nothing
+ * is claimed, whatever the supplier's last invoice carried. Another treatment already chosen stays.
  */
-export function readingTally(paper: InvoicePaper, values: Record<string, string>, confidence: Record<string, number> | undefined, warnings: readonly ReaderWarning[]): ReadyTally {
-  let missing = 0;
-  let toCheck = 0;
-  for (const card of cardsFor(paper, values, confidence, warnings)) {
-    if (!isPending(card.status)) continue;
-    if (isRequired(card.field) && (values[card.field] ?? "").trim() === "") missing += 1;
-    else toCheck += 1;
-  }
-  return { missing, toCheck, notes: paperWarnings(warnings, paper).length };
+export function automaticTreatment(taxAmount: string | null | undefined, stored?: GstTreatment): GstTreatment {
+  if ((penceOf(taxAmount) ?? 0) > 0) return "standard";
+  return stored && stored !== "standard" ? stored : "unregistered_supplier";
 }
 
 /**
- * The fields "Confirm the ones that look right" confirms in one go: still waiting, filled in, and with no warning
- * (a warned field always gets its own look).
+ * What a paper just read still asks of the owner, for "Ready for review: …": essential details `missing`, the ones the
+ * reader doubted (`toCheck`), and the `notes` that matter. "Everything was read" only when all three are 0.
  */
-export function confirmableFields(paper: InvoicePaper, values: Record<string, string>, confidence: Record<string, number> | undefined, warnings: readonly ReaderWarning[]): FieldKey[] {
-  return cardsFor(paper, values, confidence, warnings)
-    .filter((card) => card.status === "check" && (values[card.field] ?? "").trim() !== "" && warningsFor(card.field, warnings).length === 0)
-    .map((card) => card.field);
-}
-
-/** The required fields a summary row would still flag: empty, warned or not yet confirmed. Shown before approving. */
-export function blockingFields(values: Record<string, string>, confidence: Record<string, number> | undefined, warnings: readonly ReaderWarning[]): FieldKey[] {
-  return REQUIRED_FIELDS.filter((field) => isPending(cardStatus(field, values[field] ?? "", confidence, warnings)));
+export function readingTally(values: Record<string, string>, warnings: readonly ReaderWarning[]): ReadyTally {
+  const asked = questionsFor(values, warnings);
+  const missing = asked.filter((field) => (values[field] ?? "").trim() === "").length;
+  return { missing, toCheck: asked.length - missing, notes: importantNotes(warnings).length };
 }
 
 /**
  * The questions of the step-by-step entry: only what is missing or failed (read details are checked on the summary).
- * Fields first, in the paper's order (not the ones kept for "More details"), then the category, the GST treatment and
- * the payment when they are not answered yet.
+ * Fields first, in the paper's order (not the ones kept for "More details"), then the category and the payment when they
+ * are not answered yet.
  */
-export function manualSteps(paper: InvoicePaper, values: Record<string, string>, warnings: readonly ReaderWarning[], answered: { category: boolean; gstTreatment: boolean; payment: boolean }): StepId[] {
+export function manualSteps(paper: InvoicePaper, values: Record<string, string>, warnings: readonly ReaderWarning[], answered: { category: boolean; payment: boolean }): StepId[] {
   const steps: StepId[] = [];
   for (const entry of guideFor(paper)) {
     // Kept for the summary, unless the server needs it and the reader warned about it.
@@ -146,16 +119,15 @@ export function manualSteps(paper: InvoicePaper, values: Record<string, string>,
     if (isField(entry.field)) {
       if ((values[entry.field] ?? "").trim() === "" || warningsFor(entry.field, warnings).length > 0) steps.push(entry.field);
     } else if (entry.field === "category" && !answered.category) steps.push("category");
-    else if (entry.field === "gstTreatment" && !answered.gstTreatment) steps.push("gstTreatment");
     else if (entry.field === "payment" && !answered.payment) steps.push("payment");
   }
   return steps;
 }
 
 /** Where to resume: the first step not answered yet (a field still empty, a block not chosen), or the end. */
-export function resumeIndex(steps: readonly StepId[], values: Record<string, string>, answered: { category: boolean; gstTreatment: boolean; payment: boolean }, visited: ReadonlySet<StepId> = new Set()): number {
+export function resumeIndex(steps: readonly StepId[], values: Record<string, string>, answered: { category: boolean; payment: boolean }, visited: ReadonlySet<StepId> = new Set()): number {
   const index = steps.findIndex((step) => {
-    if (step === "category" || step === "gstTreatment" || step === "payment") return !answered[step];
+    if (step === "category" || step === "payment") return !answered[step];
     return (values[step] ?? "").trim() === "" && !(visited.has(step) && !isRequired(step));
   });
   return index === -1 ? steps.length : index;

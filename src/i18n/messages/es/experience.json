@@ -210,6 +210,7 @@
       "statement_reading_confirmed": "Se importó un extracto bancario.",
       "statement_read": "Se leyó un extracto bancario en PDF. Leerlo no registra nada en tus libros.",
       "review_proposal_accepted": "Se colocó una línea del banco según la propuesta.",
+      "invoice_discarded": "Se descartó una factura antes de aprobarla.",
       "invoice_voided": "Se anuló una factura.",
       "invoice_payment_changed": "Cambió el pago de una factura.",
       "invoice_created_manually": "Se escribió una factura a mano.",

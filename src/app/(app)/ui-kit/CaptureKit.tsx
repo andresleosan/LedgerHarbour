@@ -11,7 +11,6 @@ import {
 } from "@/ui/primitives";
 
 import { CheckAnswers } from "../business/[businessId]/invoices/[invoiceId]/CheckAnswers";
-import { ReviewFieldCard } from "../business/[businessId]/invoices/[invoiceId]/ReviewFieldCard";
 
 /** A sample page drawn in the browser: a grey sheet with lines, nothing from any real document. */
 const SAMPLE_IMAGE = `data:image/svg+xml;utf8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800"><rect width="600" height="800" fill="#ffffff"/><rect x="40" y="40" width="80" height="80" fill="#cbd9d5"/><rect x="140" y="50" width="200" height="20" fill="#49636b"/><rect x="380" y="50" width="180" height="16" fill="#cbd9d5"/><rect x="380" y="80" width="140" height="16" fill="#cbd9d5"/><rect x="40" y="200" width="520" height="16" fill="#49636b"/><rect x="40" y="240" width="320" height="14" fill="#cbd9d5"/><rect x="460" y="240" width="100" height="14" fill="#cbd9d5"/><rect x="40" y="280" width="320" height="14" fill="#cbd9d5"/><rect x="460" y="280" width="100" height="14" fill="#cbd9d5"/><rect x="340" y="600" width="220" height="24" fill="#49636b"/></svg>')}`;
@@ -30,7 +29,6 @@ export function CaptureKit() {
   const [category, setCategory] = useState("kit-rent");
   const [step, setStep] = useState(2);
   const [total, setTotal] = useState("84.00");
-  const [status, setStatus] = useState<"check" | "ok">("check");
   const today = todayIso();
   const groupLabels = messages[locale].workbookSettings.groups;
   // Drawn in the browser only: the samples use today's date and the phone's own settings.
@@ -92,14 +90,6 @@ export function CaptureKit() {
       ))}
       {section("kit-viewer", k.viewer, (
         <DocumentViewer src={SAMPLE_IMAGE} openHref={SAMPLE_IMAGE} mimeType="image/png" label={`${capture.viewer.label}: sample.png`} highlight={{ page: 1, box: [0.56, 0.74, 0.38, 0.05], field: capture.fields.invoice.total.label }} />
-      ))}
-      {section("kit-field-card", k.fieldCard, (
-        <ReviewFieldCard
-          field="total" label={capture.fields.invoice.total.label} display={`£${total}`} status={status} warning={status === "check" ? capture.warnings.sum_mismatch_total : undefined}
-          guide={{ field: "total", control: "amount", required: true, zones: ["bottom-right"], helpKey: "invoice.total" }} paper="invoice" whereText={capture.fields.invoice.total.where}
-          editor={(control) => <AmountInput id={control.id} aria-describedby={control["aria-describedby"]} aria-invalid={control["aria-invalid"]} value={total} onValueChange={setTotal} />}
-          onSave={async () => { setStatus("ok"); return null; }} onConfirm={async () => { setStatus("ok"); return null; }} onStartEdit={() => undefined} onCancelEdit={() => undefined} disabled={false}
-        />
       ))}
       {section("kit-category", k.categoryPicker, (
         <CategoryPicker name="kit-category" legend={capture.bought.title} headings={SAMPLE_HEADINGS} groupLabels={groupLabels} value={category} onChange={setCategory} suggestedId="kit-office" recentIds={["kit-rent", "kit-travel"]} />

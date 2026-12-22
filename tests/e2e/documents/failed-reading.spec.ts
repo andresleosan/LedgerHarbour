@@ -98,6 +98,7 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   await row(page, file.name).getByRole("button", { name: "Fill in by hand" }).click();
   await expect(page).toHaveURL(new RegExp(`/business/${businessId}/invoices/[^/?]+\\?locale=en$`), ocrCompile);
   expect(relayed.at(-1)?.status).toBe(201);
+  await page.goto(`${page.url()}&view=form`);
   await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible();
   await expect(page.getByLabel(/supplier/i)).toHaveValue("");
   await expect(page.getByLabel(/invoice number/i)).toHaveValue("");

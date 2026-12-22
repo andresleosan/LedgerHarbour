@@ -144,6 +144,8 @@ const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "POST gst/corrections": () => ({ body: { originalFrom: "2026-01-01", originalTo: "2026-03-31", description: "Second claim", gstEffectPence: 100, box: 7, date: "2026-05-10" } }),
   "PATCH gst/corrections/[adjustmentId]": () => ({ body: { reportedOn: "2026-06-01" } }),
   "PATCH headings/[headingId]": () => ({ body: { displayName: "Renamed heading" } }),
+  "POST headings": () => ({ body: { name: "Second heading", locale: "en" } }),
+  "POST invoices/[invoiceId]/category": () => ({ body: { locale: "en" } }),
   "POST headings/standard": () => ({ body: { locale: "en" } }),
   "POST invitations": () => ({ body: { email: "another-invitee@example.test", role: "viewer" } }),
   "POST join-requests": () => ({ body: { requestedRole: "administrator" } }),

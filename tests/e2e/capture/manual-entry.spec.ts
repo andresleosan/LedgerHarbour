@@ -30,7 +30,7 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
 
   // P5, step 1: the question is the page's h1; the answer box has the right keyboard and gets focus.
   await expect(page.getByRole("heading", { level: 1, name: "Which shop is it from?" })).toBeVisible(firstCompile);
-  await expect(page.getByText("Step 1 of 8")).toBeVisible();
+  await expect(page.getByText("Step 1 of 7")).toBeVisible();
   const shop = page.getByLabel("Shop", { exact: true });
   await expect(shop).toBeFocused();
   await expect(shop).toHaveAttribute("enterkeyhint", "next");
@@ -60,7 +60,7 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
   await expect(page.getByRole("heading", { level: 1, name: "What is the total?" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "What is the total?" })).toBeVisible(firstCompile);
-  await expect(page.getByText("Step 3 of 8")).toBeVisible();
+  await expect(page.getByText("Step 3 of 7")).toBeVisible();
   const total = page.getByLabel("Total", { exact: true });
   await expect(total).toHaveAttribute("inputmode", "decimal");
   await total.fill("8.40");
@@ -74,14 +74,12 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
   await page.getByRole("button", { name: "No number" }).click();
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // The category, the GST treatment and the payment: taps only.
+  // The category and the payment: taps only. Nobody asks about the GST: it is what the paper shows.
   await expect(page.getByRole("heading", { level: 1, name: "What did you buy?" })).toBeFocused();
   await page.getByRole("button", { name: "See all categories" }).click();
   await page.getByLabel("Search categories").fill("prem");
   await page.getByRole("button", { name: "Premises" }).click();
   await shot(page, "13-manual-step-category-390");
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Did it carry GST?" })).toBeVisible();
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "How did you pay?" })).toBeVisible();
   await page.getByRole("radio", { name: "With my own money" }).check();
@@ -90,18 +88,17 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
   await shot(page, "14-manual-step-payment-390");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // P7: check answers. "Change" opens only that question and comes back to its row.
-  await expect(page.getByRole("heading", { level: 1, name: "Check and approve" })).toBeVisible();
-  await expect(page.locator('[data-check-row="supplier"]')).toContainText("Example Café");
-  await expect(page.locator('[data-check-row="invoiceNumber"]')).toContainText("TICKET-20260801-");
-  await page.locator('[data-check-row="total"]').getByRole("button", { name: /^Change/ }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "What is the total?" })).toBeVisible();
+  // The review: what was typed, and "Change" corrects it in place.
+  await expect(page.getByTestId("simple-review")).toBeVisible();
+  await expect(page.locator('[data-detail="supplier"]')).toContainText("Example Café");
+  await page.locator('[data-detail="total"]').getByRole("button", { name: /^Change/ }).click();
   await page.getByLabel("Total", { exact: true }).fill("8.50");
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.locator('[data-check-row="total"]')).toContainText("£8.50");
-  await expect(page.locator('[data-check-row="total"]').getByRole("button")).toBeFocused();
-  await expectNoOverflow(page, "check answers");
-  await shot(page, "15-manual-check-answers-390");
+  await page.locator('[data-detail="total"]').getByRole("button", { name: /^Save/ }).click();
+  await expect(page.locator('[data-detail="total"]')).toContainText("£8.50");
+  await expect(page.locator('[data-detail="total"]').getByRole("button")).toBeFocused();
+  await expect(page.getByTestId("chosen-category")).toHaveText("Premises");
+  await expectNoOverflow(page, "review after filling in");
+  await shot(page, "15-manual-review-390");
 
   const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
   await page.getByRole("button", { name: "Approve", exact: true }).click();
@@ -125,12 +122,14 @@ test("LH-082 the list marks a paper left half way and offers to fill a failed on
   const row = page.getByRole("listitem").filter({ hasText: "later-invoice.pdf" });
   await expect(row.getByRole("status")).toContainText("Ready for review", firstCompile);
   await row.getByRole("link", { name: "Review this invoice" }).click();
-  await expect(page.getByTestId("capture-counter")).toBeVisible(firstCompile);
-  // A PDF on a phone: the viewer says so and opens it in its own tab.
+  await expect(page.getByTestId("simple-review")).toBeVisible(firstCompile);
+  // A PDF on a phone: the paper is folded away; the viewer says so and opens it in its own tab.
+  await page.getByText("See the paper", { exact: true }).click();
   await expect(page.getByRole("link", { name: /Open the original/ })).toBeVisible();
-  await page.locator('[data-card="supplier"]').getByRole("button", { name: /looks right/ }).click();
-  await expect(page.getByTestId("capture-counter")).toHaveText(/1 of \d+ left to check/);
-  await page.getByRole("link", { name: "Finish later" }).click();
+  await page.locator('[data-detail="supplier"]').getByRole("button", { name: /^Change/ }).click();
+  await page.locator('[data-detail="supplier"]').getByRole("button", { name: /^Save/ }).click();
+  await expect(page.locator('[data-detail="supplier"]').getByRole("button", { name: /^Change/ })).toBeVisible();
+  await page.goto(`/business/${businessId}/invoices?locale=en`);
   await expect(page.getByTestId("invoice-half-done")).toHaveText("Half done", firstCompile);
   await expectNoOverflow(page, "invoice list");
   await shot(page, "16-list-half-done-390");

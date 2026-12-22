@@ -56,7 +56,7 @@ export const INVOICE_FIELDS = ["supplier", "invoiceNumber", "invoiceDate", "dueD
 export type InvoiceFieldKey = (typeof INVOICE_FIELDS)[number];
 
 /** The blocks of the review that are not a single stored field. */
-export const REVIEW_BLOCKS = ["kind", "category", "gstTreatment", "payment"] as const;
+export const REVIEW_BLOCKS = ["kind", "category", "payment"] as const;
 export type ReviewBlock = (typeof REVIEW_BLOCKS)[number];
 
 /** The statement reading's fields (statementReadingSchema) plus the account it goes to. */
@@ -67,7 +67,7 @@ const entry = (paper: PaperKind, field: string, control: FieldControl, required:
 const INVOICE_GUIDE: readonly FieldGuideEntry[] = [
   entry("invoice", "kind", "choice", true, ["header-centre"], { defaultFrom: "invoice" }),
   entry("invoice", "supplier", "text", true, ["top-left"]),
-  entry("invoice", "invoiceNumber", "text", true, ["top-right"], { capitals: true }),
+  entry("invoice", "invoiceNumber", "text", false, ["top-right"], { capitals: true }),
   entry("invoice", "invoiceDate", "date", true, ["top-right"], { shortcuts: ["today", "yesterday"] }),
   entry("invoice", "dueDate", "date", false, ["top-right"], { shortcuts: ["same-as-invoice", "plus-30-days"] }),
   entry("invoice", "currencyReference", "currency", true, ["bottom-right"], { defaultFrom: "gbp" }),
@@ -76,7 +76,6 @@ const INVOICE_GUIDE: readonly FieldGuideEntry[] = [
   entry("invoice", "subtotal", "amount", false, ["bottom-right"], { defaultFrom: "total-minus-tax" }),
   entry("invoice", "notes", "text", false, ["whole-page"], { summaryOnly: true }),
   entry("invoice", "category", "category", true, ["table"]),
-  entry("invoice", "gstTreatment", "choice", false, ["top-left", "bottom-right"]),
   entry("invoice", "payment", "choice", true, ["footer"], { defaultFrom: "only-account" }),
 ];
 
@@ -85,13 +84,12 @@ const RECEIPT_GUIDE: readonly FieldGuideEntry[] = [
   entry("receipt", "invoiceDate", "date", true, ["footer"], { shortcuts: ["today", "yesterday"] }),
   entry("receipt", "total", "amount", true, ["bottom-right"]),
   entry("receipt", "taxAmount", "amount", false, ["bottom-right"], { shortcuts: ["no-tax"] }),
-  entry("receipt", "invoiceNumber", "text", true, ["footer"], { capitals: true, shortcuts: ["no-number"] }),
+  entry("receipt", "invoiceNumber", "text", false, ["footer"], { capitals: true, shortcuts: ["no-number"] }),
   entry("receipt", "currencyReference", "currency", true, ["bottom-right"], { defaultFrom: "gbp", summaryOnly: true }),
   entry("receipt", "dueDate", "date", false, ["top-right"], { summaryOnly: true }),
   entry("receipt", "subtotal", "amount", false, ["bottom-right"], { summaryOnly: true, defaultFrom: "total-minus-tax" }),
   entry("receipt", "notes", "text", false, ["whole-page"], { summaryOnly: true }),
   entry("receipt", "category", "category", true, ["table"]),
-  entry("receipt", "gstTreatment", "choice", false, ["bottom-right"]),
   entry("receipt", "payment", "choice", true, ["footer"], { defaultFrom: "only-account" }),
 ];
 

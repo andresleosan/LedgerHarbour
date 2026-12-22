@@ -110,8 +110,8 @@ function registerInvoiceReview(viewport: GateViewport) {
     });
     await hideDevIndicatorEverywhere(context);
     const page = await context.newPage();
-    // LH-082: a phone opens the guided review (cards, step by step); "view=form" is the full form these tests check.
-    await page.goto(`/business/${seed.businessId}/invoices/${invoiceId}?locale=en${wide ? "" : "&view=form"}`, { timeout: 90_000 });
+    // LH-082: an invoice to review opens on the simple screen; "view=form" is the full form these tests check.
+    await page.goto(`/business/${seed.businessId}/invoices/${invoiceId}?locale=en&view=form`, { timeout: 90_000 });
     await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
     return { context, page };
   }
@@ -146,12 +146,10 @@ function registerInvoiceReview(viewport: GateViewport) {
 
       await runUiGates(page, width, { wholePage: true });
 
-      // Without "view=form" a phone gets the guided review and the desktop the same full form.
+      // Without "view=form" every width gets the simple review.
       await page.goto(`/business/${seed.businessId}/invoices/${seed.invoices.preview}?locale=en`, { timeout: 90_000 });
-      if (wide) await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
-      else {
-        await expect(page.getByTestId("capture-counter")).toBeVisible(firstCompile);
-      }
+      await expect(page.getByTestId("simple-review")).toBeVisible(firstCompile);
+      await runUiGates(page, width, { wholePage: true });
       await context.close();
     });
 
@@ -178,11 +176,11 @@ function registerInvoiceReview(viewport: GateViewport) {
       await context.close();
     });
 
-    test("approving with an empty invoice number marks the field; the payment step moves focus and gives it back", async ({ browserWithDiagnostics: browser, diagnostics }) => {
+    test("approving with an empty total marks the field; the payment step moves focus and gives it back", async ({ browserWithDiagnostics: browser, diagnostics }) => {
       // The server refuses the first approval on purpose (400); Chromium logs a refused request as a console error.
       diagnostics.allowConsoleError(/status of 400/);
       const { context, page } = await openReview(browser, seed.invoices.missing);
-      await page.getByLabel("Invoice number", { exact: true }).fill("");
+      await page.getByLabel("Total", { exact: true }).fill("");
       await page.getByRole("button", { name: "Approve invoice" }).click();
       const question = page.getByText("How was it paid?");
       await expect(question).toBeFocused();
@@ -195,14 +193,14 @@ function registerInvoiceReview(viewport: GateViewport) {
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       await expect(page.getByText("Fill this in before approving.")).toBeVisible();
       await expect(page.getByText("Some details are missing or not checked yet. They are marked above.")).toBeVisible();
-      await expect(page.getByLabel("Invoice number", { exact: true })).toBeFocused();
+      await expect(page.getByLabel("Total", { exact: true })).toBeFocused();
 
-      await page.getByLabel("Invoice number", { exact: true }).fill("NUM-0001");
+      await page.getByLabel("Total", { exact: true }).fill("120.00");
       await page.getByRole("button", { name: "Approve invoice" }).click();
       await page.getByLabel("Not paid yet").check();
       await page.getByRole("button", { name: "Approve", exact: true }).click();
       await expectToast(page, "Invoice approved.");
-      expect((await reviewOf(page, seed.invoices.missing)).invoice.invoiceNumber).toBe("NUM-0001");
+      expect((await reviewOf(page, seed.invoices.missing)).invoice.total).toBe("120.00");
       await context.close();
     });
 
@@ -272,7 +270,7 @@ function registerInvoiceReview(viewport: GateViewport) {
       await expect(page.getByText("This invoice was voided.")).toBeVisible();
       await expect(page.getByTestId("review-state")).toHaveText("Voided");
       await expect(page.getByLabel("Supplier", { exact: true })).toBeDisabled();
-      await expect(page.getByRole("button", { name: "Save correction" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Save correction" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /Change payment|Mark as paid|^Void invoice$/ })).toHaveCount(0);
       await runUiGates(page, width, { wholePage: true });
       await context.close();

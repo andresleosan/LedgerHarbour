@@ -11,6 +11,8 @@ import { mapBoundaryError, toSafeDocument, type DocumentRepository, type SafeDoc
 export interface DocumentListItem extends SafeDocumentDto {
   invoiceId: string | null;
   canRetry: boolean;
+  /** Read, and then thrown away by the owner. */
+  discarded: boolean;
 }
 
 export interface DocumentListDependencies {
@@ -46,6 +48,7 @@ export async function listDocuments(businessId: BusinessId, actor: OnboardingAct
       ...toSafeDocument(document),
       invoiceId: invoice?.id ?? null,
       canRetry: document.status === "failed" && !invoice && (job?.retryCount ?? 0) < MAX_RETRY_COUNT,
+      discarded: Boolean(invoice?.voidedAt) && invoice?.reviewState !== "approved",
     };
   }));
 }

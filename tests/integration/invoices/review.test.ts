@@ -10,6 +10,10 @@ import { approveInvoice } from "../../../src/modules/invoices/invoice-service";
 import { createInMemoryOnboardingRepository, createOnboardingServices, defaultOnboardingRepository, type MemoryOnboardingRepository } from "../../../src/modules/tenancy/business-service";
 import { createCategory, deactivateCategory, type CategoryDependencies } from "../../../src/modules/accounting/category-service";
 import { PATCH as currenciesPatch } from "../../../src/app/api/businesses/[businessId]/currencies/route";
+import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
+import { StatementAiUnavailableError } from "../../../src/modules/ai/statement-ai-contract";
+import { suggestInvoiceCategory } from "../../../src/modules/invoices/category-suggestion";
+import { discardInvoice } from "../../../src/modules/invoices/invoice-payment-service";
 import { getInvoiceReview, listInvoices, updateInvoiceDraft } from "../../../src/modules/invoices/invoice-review-service";
 import { MAX_REVIEW_PATCH_BYTES } from "../../../src/modules/invoices/review-validation";
 import type { DocumentId, InvoiceId } from "../../../src/modules/invoices/ocr-provider";
@@ -97,6 +101,58 @@ describe("invoice review boundaries", () => {
     await expect(updateInvoiceDraft({ invoiceId: invoice.id, coding: [] }, user("reviewer"), dependencies)).rejects.toMatchObject({ code: "INVALID_INVOICE_STATE" });
     expect((await invoices.findById(invoice.id))?.notes).toBe("Checked");
     await expect(getInvoiceReview(invoice.id, user("reviewer"), dependencies)).resolves.toMatchObject({ coding: [{ headingId: "heading-rent", amount: "120.00" }] });
+  });
+
+  const heading = (id: string, group: "expenses" | "income", position: number) => {
+    const now = new Date().toISOString();
+    return { id, businessId: business.id, position, templateValue: id, valueType: "text" as const, group, sortOrder: position, displayName: id, isActive: true, blockedReason: null, createdAt: now, updatedAt: now };
+  };
+
+  it("approves a paper with no number, but not one with no date", async () => {
+    const headings = createHeadingRepository();
+    await headings.create(heading("rent", "expenses", 1));
+    const dependencies = { tenancyRepository: tenancy, documentRepository: documents, invoices, headings };
+    await updateInvoiceDraft({ invoiceId: invoice.id, fields: { invoiceNumber: null, invoiceDate: null }, coding: [{ headingId: "rent", amount: "120.00" }] }, user("reviewer"), dependencies);
+    await expect(approveInvoice(invoice.id, user("reviewer"), dependencies, { status: "unpaid" })).rejects.toMatchObject({ code: "INVOICE_INVALID_FOR_APPROVAL" });
+    await updateInvoiceDraft({ invoiceId: invoice.id, fields: { invoiceDate: "2026-08-11" } }, user("reviewer"), dependencies);
+    await expect(approveInvoice(invoice.id, user("reviewer"), dependencies, { status: "unpaid" })).resolves.toMatchObject({ reviewState: "approved", invoiceNumber: null });
+  });
+
+  it("discards a paper not approved yet: it can no longer be changed or approved, and an approved one is not discarded", async () => {
+    const headings = createHeadingRepository();
+    await headings.create(heading("rent", "expenses", 1));
+    const dependencies = { tenancyRepository: tenancy, documentRepository: documents, invoices, headings };
+    await tenancy.createMembership({ membershipId: "membership-viewer", userId: user("viewer"), businessId: business.id, role: "viewer", isActive: true, status: "active" });
+    await updateInvoiceDraft({ invoiceId: invoice.id, coding: [{ headingId: "rent", amount: "120.00" }] }, user("reviewer"), dependencies);
+    await expect(discardInvoice(invoice.id, user("viewer"), dependencies)).rejects.toMatchObject({ code: "INSUFFICIENT_CAPABILITY" });
+    await expect(discardInvoice(invoice.id, user("stranger"), dependencies)).rejects.toMatchObject({ code: "BUSINESS_ACCESS_DENIED" });
+    const discarded = await discardInvoice(invoice.id, user("reviewer"), dependencies);
+    expect(discarded.voidedAt).toEqual(expect.any(String));
+    expect(discarded.reviewState).not.toBe("approved");
+    await expect(discardInvoice(invoice.id, user("reviewer"), dependencies)).resolves.toMatchObject({ voidedAt: discarded.voidedAt });
+    await expect(updateInvoiceDraft({ invoiceId: invoice.id, fields: { notes: "Back" } }, user("reviewer"), dependencies)).rejects.toMatchObject({ code: "INVOICE_VOIDED" });
+    await expect(approveInvoice(invoice.id, user("reviewer"), dependencies, { status: "unpaid" })).rejects.toMatchObject({ code: "INVOICE_VOIDED" });
+    expect((await tenancy.listAuditEvents(business.id)).filter((event) => event.type === "invoice_discarded")).toHaveLength(1);
+
+    const other = { ...invoice, id: "approved-invoice" as InvoiceId, reviewState: "approved" as const };
+    await documents.create({ ...(await documents.findById("review-document"))!, id: "approved-document", checksum: "other" });
+    await invoices.create({ ...other, documentId: "approved-document" as DocumentId });
+    await expect(discardInvoice(other.id, user("reviewer"), dependencies)).rejects.toMatchObject({ code: "INVALID_INVOICE_STATE" });
+  });
+
+  it("asks the model for a category only among purchases, and answers none rather than fail", async () => {
+    const headings = createHeadingRepository();
+    await headings.create(heading("sales", "income", 1));
+    await headings.create(heading("materials", "expenses", 2));
+    const base = { tenancyRepository: tenancy, documentRepository: documents, invoices, headings, aiLimiter: { limit: async () => ({ success: true, limit: 1, remaining: 1, resetAt: 0 }) } };
+    const ai = new FakeStatementAi();
+    await expect(suggestInvoiceCategory(invoice.id, "en", user("reviewer"), { ...base, ai })).resolves.toEqual({ headingId: "materials" });
+    expect(ai.requests[0]).toMatchObject({ line: { date: "2026-08-11", description: "Supplier", amountPence: -12000 }, options: [{ label: "materials (expenses)" }] });
+    await expect(suggestInvoiceCategory(invoice.id, "en", user("reviewer"), { ...base, ai: null })).resolves.toEqual({ headingId: null });
+    const off = new FakeStatementAi(() => { throw new StatementAiUnavailableError("worker_offline"); });
+    await expect(suggestInvoiceCategory(invoice.id, "en", user("reviewer"), { ...base, ai: off })).resolves.toEqual({ headingId: null });
+    const outside = new FakeStatementAi(() => ({ optionId: "c9", reason: "x", ruleText: "" }));
+    await expect(suggestInvoiceCategory(invoice.id, "en", user("reviewer"), { ...base, ai: outside })).resolves.toEqual({ headingId: null });
   });
 
   it("resolves an AuthIdentity before listing invoices", async () => {

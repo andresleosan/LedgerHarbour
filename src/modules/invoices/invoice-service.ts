@@ -380,10 +380,12 @@ async function setDocumentState(repository: DocumentRepository, documentId: Docu
 }
 
 const requiredFields: readonly (keyof Pick<InvoiceDraft, "supplier" | "invoiceNumber" | "invoiceDate" | "total" | "currencyReference">)[] = ["supplier", "invoiceNumber", "invoiceDate", "total", "currencyReference"];
+/** What a person's approval needs: a paper may simply have no number, so only the reader's automatic entry insists on one. */
+const personRequiredFields = requiredFields.filter((field) => field !== "invoiceNumber");
 const minimumApprovalConfidence = 0.8;
 
 function validForApproval(invoice: Invoice): boolean {
-  return requiredFields.every((field) => invoice[field] !== null && (invoice.confidenceData[field] ?? 0) >= minimumApprovalConfidence);
+  return personRequiredFields.every((field) => invoice[field] !== null && (invoice.confidenceData[field] ?? 0) >= minimumApprovalConfidence);
 }
 
 /** Every field an approval needs is there, whatever the confidence: the reader's automatic entry only (AUT-4). */
@@ -628,6 +630,7 @@ export async function updateInvoice(
     throw new InvoiceError(INVOICE_ERROR_CODES.INSUFFICIENT_CAPABILITY);
   }
   if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
+  if (current.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
   const { kind, ...fieldPatch } = patch;
   if (kind !== undefined && !INVOICE_KINDS.includes(kind)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_INVOICE);
   const fields = { ...current, ...fieldPatch };
@@ -821,6 +824,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
     throw new InvoiceError(INVOICE_ERROR_CODES.INSUFFICIENT_CAPABILITY);
   }
   if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
+  if (current.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
   if (!ready(current)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
   await requireApprovableCoding(current, resolved.codings);
   const answer = normalizePayment(payment);
@@ -837,7 +841,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
 
   const approveInTransaction: ApprovalTransaction = async (transactionTenancy) => {
       const latest = await resolved.invoices.findById(invoiceId);
-      if (!latest || latest.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
+      if (!latest || latest.reviewState === "approved" || latest.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
       if (!ready(latest) || (auto && !(await auto.stillClear(latest)))) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
       const document = await resolved.documentRepository.findById(current.documentId);
       if (!document || document.businessId !== current.businessId) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);

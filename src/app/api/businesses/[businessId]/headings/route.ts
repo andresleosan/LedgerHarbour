@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { HeadingError, HEADING_ERROR_CODES, listHeadings } from "../../../../../modules/accounting/heading-service";
+import { LedgerServiceError } from "../../../../../modules/ledger/ledger-access";
+import { ledgerRoute } from "../../../../../modules/ledger/ledger-route-support";
+import { addExpenseCategory } from "../../../../../modules/ledger/standard-headings";
+import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 
@@ -27,4 +32,17 @@ export async function GET(_request: Request, context: RouteContext) {
       headings: persistence.headingRepository,
     }));
   } catch (error) { return responseFor(error); }
+}
+
+const newCategory = z.object({ name: z.string().max(200), locale: z.enum(["en", "es"]) }).strict();
+
+/** «Add category»: an expense category with the owner's own name, ready to choose. */
+export async function POST(request: Request, context: RouteContext) {
+  const readOnly = await refuseReadOnlyMember(context);
+  if (readOnly) return readOnly;
+  return ledgerRoute(context, request, async ({ actor, params, body }) => {
+    const parsed = newCategory.safeParse(body);
+    if (!parsed.success) throw new LedgerServiceError("INVALID_REQUEST");
+    return addExpenseCategory(params.businessId as BusinessId, parsed.data.name, parsed.data.locale, actor);
+  }, { status: 201, body: true });
 }

@@ -84,12 +84,13 @@ test("LH-082: a photo waits in the reader's queue, is read, and arrives with the
   expect((await pc.heartbeat(job!.id)).status()).toBe(200);
   await expect(beingRead).toContainText("Leyendo…", firstCompile);
 
-  // It delivers: ready, with what is left to check, and the review link.
+  // It delivers: nothing essential is missing or in doubt, so it is ready with nothing to check.
   expect((await pc.result(job!.id, reading)).status()).toBe(200);
-  await expect(beingRead).toContainText(/Listo para revisar: comprueba \d+ datos/, firstCompile);
+  await expect(beingRead).toContainText("Listo para revisar: se leyó todo", firstCompile);
   await beingRead.getByRole("link", { name: /^Revisar/ }).click();
 
-  // On the phone the guided review says the reader's warning in words.
+  // A doubt about a detail that stops nothing waits, in words, behind "Más datos".
+  await page.getByText("Más datos", { exact: true }).click(firstCompile);
   await expect(page.getByText("No encontramos este dato en el papel").first()).toBeVisible(firstCompile);
   await expectNoHorizontalOverflow(page);
 
@@ -128,7 +129,7 @@ test("LH-082: a paper whose total was not read says what is missing, never that 
   expect(job).toMatchObject({ kind: "invoice_read" });
   const missingTotal = { ...reading, fields: { ...reading.fields, total: null }, warnings: [{ field: "total", code: "not_in_document" }] };
   expect((await pc.result(job!.id, missingTotal)).status()).toBe(200);
-  await expect(item).toContainText(/Listo para revisar: falta 1 dato y comprueba \d+/, firstCompile);
+  await expect(item).toContainText("Listo para revisar: falta 1 dato", firstCompile);
   await expect(item).not.toContainText("se leyó todo");
   await expectNoHorizontalOverflow(page);
 });
