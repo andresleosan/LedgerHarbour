@@ -1,6 +1,7 @@
 .page { display: grid; gap: var(--lh-space-6); max-width: 60rem; min-width: 0; }
 .card { display: grid; gap: var(--lh-space-4); min-width: 0; scroll-margin-top: var(--lh-space-4); }
 .card h2 { scroll-margin-top: var(--lh-space-4); }
+.card h2, .card h3, .card p { margin: 0; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--lh-space-4); align-items: start; }
 .stack { display: grid; gap: var(--lh-space-4); min-width: 0; }
 .plainFieldset { display: grid; gap: var(--lh-space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -21,3 +22,9 @@
 .openingDisclosure { border-top: 0; }
 .busy { opacity: 0.6; }
 .page caption:global(.sr-only) { width: 1px; }
+.next { display: none; }
+@media (max-width: 639.98px) {
+  .away { display: none; }
+  .next { display: block; }
+  .current { background: var(--lh-brand-soft); }
+}

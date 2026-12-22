@@ -1,4 +1,5 @@
 import { formatPence, parsePounds } from "../accounting/money";
+import type { LegalForm } from "../profile/contract";
 
 /** A field of an owner form. Money is typed in pounds and kept in pence; a percentage is typed as 33.33 and kept in hundredths of a percent. */
 export type SimpleField = { name: string; type: "text" | "date" | "pounds" | "percent" | "lines" | "boolean" | "choice"; options?: readonly string[] };
@@ -9,22 +10,29 @@ export interface InputForm {
   key: string;
   /** The saved value is the list itself, not an object holding it. */
   root?: "array";
+  /** The only kind of business it is for; left out when it is for any. */
+  only?: LegalForm;
   fields: readonly FormField[];
 }
 
 export const BENEFIT_KIND_OPTIONS = ["company_car", "private_medical", "accommodation", "loan", "other"] as const;
 
 export const INPUT_FORMS: readonly InputForm[] = [
-  { key: "class2_contributions", fields: [{ name: "standardPence", type: "pounds" }, { name: "additionalPence", type: "pounds" }] },
-  { key: "trading_details", fields: [{ name: "natureOfBusiness", type: "text" }, { name: "tradingAddress", type: "text" }] },
-  { key: "assessment", fields: [{ name: "firstPaymentPence", type: "pounds" }, { name: "secondPaymentPence", type: "pounds" }, { name: "balancePence", type: "pounds" }] },
-  { key: "partners", fields: [{ name: "partners", type: "rows", fields: [{ name: "name", type: "text" }, { name: "shareBasisPoints", type: "percent" }] }] },
-  { key: "company_accounts", fields: [{ name: "signingDirector", type: "text" }, { name: "approvalDate", type: "date" }, { name: "accountingPrinciples", type: "text" }] },
-  { key: "corporate_return", fields: [{ name: "sicCode", type: "text" }] },
+  { key: "class2_contributions", only: "sole_trader", fields: [{ name: "standardPence", type: "pounds" }, { name: "additionalPence", type: "pounds" }] },
+  { key: "trading_details", only: "sole_trader", fields: [{ name: "natureOfBusiness", type: "text" }, { name: "tradingAddress", type: "text" }] },
+  { key: "assessment", only: "sole_trader", fields: [{ name: "firstPaymentPence", type: "pounds" }, { name: "secondPaymentPence", type: "pounds" }, { name: "balancePence", type: "pounds" }] },
+  { key: "partners", only: "partnership", fields: [{ name: "partners", type: "rows", fields: [{ name: "name", type: "text" }, { name: "shareBasisPoints", type: "percent" }] }] },
+  { key: "company_accounts", only: "company", fields: [{ name: "signingDirector", type: "text" }, { name: "approvalDate", type: "date" }, { name: "accountingPrinciples", type: "text" }] },
+  { key: "corporate_return", only: "company", fields: [{ name: "sicCode", type: "text" }] },
   { key: "benefits_in_kind", root: "array", fields: [{ name: "items", type: "rows", fields: [{ name: "employeeId", type: "text" }, { name: "kind", type: "choice", options: BENEFIT_KIND_OPTIONS }, { name: "description", type: "text" }, { name: "valuePence", type: "pounds" }] }] },
   { key: "manpower_owners", root: "array", fields: [{ name: "items", type: "rows", fields: [{ name: "name", type: "text" }, { name: "socialSecurityNumber", type: "text" }, { name: "residentialStatus", type: "text" }, { name: "over25Hours", type: "boolean" }] }] },
-  { key: "annual_confirmation", fields: [{ name: "registeredOffice", type: "text" }, { name: "directors", type: "lines" }, { name: "secretary", type: "text" }, { name: "beneficialOwners", type: "lines" }, { name: "members", type: "lines" }, { name: "lastReviewedOn", type: "date" }] },
+  { key: "annual_confirmation", only: "company", fields: [{ name: "registeredOffice", type: "text" }, { name: "directors", type: "lines" }, { name: "secretary", type: "text" }, { name: "beneficialOwners", type: "lines" }, { name: "members", type: "lines" }, { name: "lastReviewedOn", type: "date" }] },
 ];
+
+/** What this business can be asked: a business that has changed its legal form still has the sheets of both. Not said yet: everything. */
+export function inputFormsFor(legalForms: readonly LegalForm[]): readonly InputForm[] {
+  return legalForms.length === 0 ? INPUT_FORMS : INPUT_FORMS.filter((form) => !form.only || legalForms.includes(form.only));
+}
 
 export class FormValueError extends Error {
   readonly name = "FormValueError";

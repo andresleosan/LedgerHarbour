@@ -1,4 +1,4 @@
-import { messages, type SupportedLocale } from "../../../i18n/config";
+import type { SupportedLocale } from "../../../i18n/config";
 import { formatDate, formatMonth } from "../../../ui/format";
 import type { InboxItem } from "../../registry/contract";
 
@@ -19,8 +19,8 @@ export function humanizeServerText(text: string, locale: SupportedLocale): strin
     .replace(MONTH_KEY, (match) => formatMonth(match, locale));
 }
 
-/** The sentences of an inbox item. The server writes them in English; the one that asks to set up the business is translated. */
-export function inboxItemText(item: Pick<InboxItem, "kind" | "title" | "why" | "ifSkipped">, locale: SupportedLocale): Pick<InboxItem, "title" | "why" | "ifSkipped"> {
-  if (item.kind === "setup") return messages[locale].setup.inbox;
-  return { title: humanizeServerText(item.title, locale), why: humanizeServerText(item.why, locale), ifSkipped: humanizeServerText(item.ifSkipped, locale) };
+/** The sentences of an inbox item in the reader's language. */
+export function inboxItemText(item: InboxItem, locale: SupportedLocale): InboxItem["es"] {
+  const { title, why, ifSkipped } = locale === "es" ? item.es : item;
+  return { title: humanizeServerText(title, locale), why: humanizeServerText(why, locale), ifSkipped: humanizeServerText(ifSkipped, locale) };
 }

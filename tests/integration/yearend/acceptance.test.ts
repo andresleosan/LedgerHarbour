@@ -257,8 +257,8 @@ function describeYearEnd(mode: string, create: Create) {
       await postOpeningPosition(h.deps, h.businessId, h.yearId, { bank: [{ accountId: h.bank.slice("bank:".length), pence: 100_000 }], unpaidSuppliers: [{ reference: "OPEN-1", date: "2025-12-10", pence: 20_000, contactName: "Old Supplier" }], assets: [{ description: "Oven", acquiredOn: "2024-05-01", costPence: 300_000 }] }, h.ownerId as never);
       await h.post("2026-05-01", "sales", [dr(h.bank, 400_000), cr(SYSTEM.sales, 400_000)]);
       await h.post("2026-06-01", "costs", [dr("expense.premises", 150_000), cr(h.bank, 150_000)]);
-      h.checks.push({ key: "bank_covered", run: async () => ({ status: "open", detail: "March has no statement." }) });
-      h.checks.push({ key: "gst_filed", run: async () => ({ status: "not_applicable", detail: "Not registered." }) });
+      h.checks.push({ key: "bank_covered", run: async () => ({ status: "open", detail: "March has no statement.", es: "March has no statement." }) });
+      h.checks.push({ key: "gst_filed", run: async () => ({ status: "not_applicable", detail: "Not registered.", es: "Not registered." }) });
 
       await expect(approveYear(h.deps, h.businessId, h.yearId, h.ownerId as never)).rejects.toMatchObject({ code: "CHECKS_OPEN", detail: [{ key: "bank_covered", detail: "March has no statement." }] });
       expect(await yearSnapshot(h.deps, h.businessId, h.yearId)).toBeNull();

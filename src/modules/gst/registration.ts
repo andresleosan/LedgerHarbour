@@ -25,21 +25,22 @@ export function createGstPeriodsFiledCheck(overrides: Partial<GstDependencies> =
     async run(businessId, range) {
       const { ledger, profiles, obligations } = await resolveGstDependencies(overrides, ["ledger", "profiles", "obligations"]);
       const profile = await profiles.profileAt(businessId, range.to);
-      if (!profile.gst.registered) return { status: "not_applicable", detail: "The business is not registered for GST." };
+      if (!profile.gst.registered) return { status: "not_applicable", detail: "The business is not registered for GST.", es: "El negocio no está registrado en GST." };
       const candidates = profile.gst.scheme === "annual" ? [range] : periodsEndingIn(range, profile.gst.frequency);
       const registered: GstPeriod[] = [];
       for (const period of candidates) if ((await profiles.profileAt(businessId, period.to)).gst.registered) registered.push(period);
-      if (registered.length === 0) return { status: "not_applicable", detail: "No GST return falls in this range." };
+      if (registered.length === 0) return { status: "not_applicable", detail: "No GST return falls in this range.", es: "No toca ninguna declaración de GST en estas fechas." };
       const isFiled = await filedCheck({ ledger, obligations }, businessId);
       const unfiled: GstPeriod[] = [];
       for (const period of registered) if (!(await isFiled(period))) unfiled.push(period);
-      if (unfiled.length === 0) return { status: "done", detail: "Every GST return in this range is filed." };
-      return { status: "open", detail: `GST returns not filed: ${unfiled.map((period) => `${period.from} to ${period.to}`).join(", ")}.` };
+      if (unfiled.length === 0) return { status: "done", detail: "Every GST return in this range is filed.", es: "Todas las declaraciones de GST de estas fechas están presentadas." };
+      return { status: "open", detail: `GST returns not filed: ${unfiled.map((period) => `${period.from} to ${period.to}`).join(", ")}.`, es: `Declaraciones de GST sin presentar: ${unfiled.map((period) => `del ${period.from} al ${period.to}`).join(", ")}.` };
     },
   };
 }
 
 const DAY_MS = 86_400_000;
+const LATE_RETURN_ES = "Presentar el GST tarde puede costar una multa.";
 const daysBetween = (from: string, to: string) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
 const urgencyFor = (dueDate: string, today: string): 1 | 2 | 3 => (dueDate < today ? 3 : daysBetween(today, dueDate) <= 14 ? 2 : 1);
 
@@ -60,11 +61,11 @@ export function createGstInboxSource(overrides: Partial<GstDependencies> = {}, t
         const last: GstPeriod = { from: `${year - 1}-01-01`, to: `${year - 1}-12-31` };
         const dates = await annualAccountingDates(last);
         if (!(await isFiled(last))) {
-          items.push({ id: `gst-return-${last.to}`, kind: "gst_return", title: `GST annual return for ${last.from} to ${last.to}`, why: `It is due on ${dates.returnDue}.`, ifSkipped: "A late GST return can cost a penalty.", href: href(last), urgency: urgencyFor(dates.returnDue, now), dueDate: dates.returnDue });
+          items.push({ id: `gst-return-${last.to}`, kind: "gst_return", title: `GST annual return for ${last.from} to ${last.to}`, why: `It is due on ${dates.returnDue}.`, ifSkipped: "A late GST return can cost a penalty.", es: { title: `Declaración anual de GST del ${last.from} al ${last.to}`, why: `Vence el ${dates.returnDue}.`, ifSkipped: LATE_RETURN_ES }, href: href(last), urgency: urgencyFor(dates.returnDue, now), dueDate: dates.returnDue });
         }
         const current = await annualAccountingDates({ from: `${year}-01-01`, to: `${year}-12-31` });
         if (current.interimPaymentDue >= now) {
-          items.push({ id: `gst-interim-${current.interimPaymentDue}`, kind: "gst_interim_payment", title: "GST interim payment", why: `The interim payment is due on ${current.interimPaymentDue}.`, ifSkipped: "A late GST payment can cost a penalty.", href: `/business/${businessId}/gst`, urgency: urgencyFor(current.interimPaymentDue, now), dueDate: current.interimPaymentDue });
+          items.push({ id: `gst-interim-${current.interimPaymentDue}`, kind: "gst_interim_payment", title: "GST interim payment", why: `The interim payment is due on ${current.interimPaymentDue}.`, ifSkipped: "A late GST payment can cost a penalty.", es: { title: "Pago a cuenta de GST", why: `El pago a cuenta vence el ${current.interimPaymentDue}.`, ifSkipped: "Pagar el GST tarde puede costar una multa." }, href: `/business/${businessId}/gst`, urgency: urgencyFor(current.interimPaymentDue, now), dueDate: current.interimPaymentDue });
         }
       } else {
         // The two most recent periods that have ended and are not filed.
@@ -75,13 +76,13 @@ export function createGstInboxSource(overrides: Partial<GstDependencies> = {}, t
           if (!(await profiles.profileAt(businessId, cursor.to)).gst.registered) break;
           if (await isFiled(cursor)) continue;
           const due = await gstReturnDueDate(cursor.to);
-          items.push({ id: `gst-return-${cursor.to}`, kind: "gst_return", title: `GST return for ${cursor.from} to ${cursor.to}`, why: `It is due on ${due}.`, ifSkipped: "A late GST return can cost a penalty.", href: href(cursor), urgency: urgencyFor(due, now), dueDate: due });
+          items.push({ id: `gst-return-${cursor.to}`, kind: "gst_return", title: `GST return for ${cursor.from} to ${cursor.to}`, why: `It is due on ${due}.`, ifSkipped: "A late GST return can cost a penalty.", es: { title: `Declaración de GST del ${cursor.from} al ${cursor.to}`, why: `Vence el ${due}.`, ifSkipped: LATE_RETURN_ES }, href: href(cursor), urgency: urgencyFor(due, now), dueDate: due });
         }
       }
 
       for (const adjustment of await repository.list(businessId, { route: "revenue_jersey" })) {
         if (adjustment.reportedOn) continue;
-        items.push({ id: `gst-disclosure-${adjustment.id}`, kind: "gst_disclosure", title: "A GST correction is waiting for Revenue Jersey", why: `${adjustment.description} (${adjustment.originalPeriodFrom} to ${adjustment.originalPeriodTo}).`, ifSkipped: "The error stays in the filed return.", href: `/business/${businessId}/gst`, urgency: 2, dueDate: null });
+        items.push({ id: `gst-disclosure-${adjustment.id}`, kind: "gst_disclosure", title: "A GST correction is waiting for Revenue Jersey", why: `${adjustment.description} (${adjustment.originalPeriodFrom} to ${adjustment.originalPeriodTo}).`, ifSkipped: "The error stays in the filed return.", es: { title: "Hay una corrección de GST por comunicar a Revenue Jersey", why: `${adjustment.description} (del ${adjustment.originalPeriodFrom} al ${adjustment.originalPeriodTo}).`, ifSkipped: "El error se queda en la declaración presentada." }, href: `/business/${businessId}/gst`, urgency: 2, dueDate: null });
       }
       return items;
     },

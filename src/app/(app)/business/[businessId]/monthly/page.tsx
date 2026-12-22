@@ -84,11 +84,11 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
       {state === "ready" && view && (
         <>
           <div className={styles.monthRow}>
-            <Button iconOnly variant="secondary" aria-label={t(locale, "monthly.previous")} onClick={() => goTo(shift(shown, -1))}>‹</Button>
+            <Button iconOnly variant="secondary" aria-label={t(locale, "monthly.previous")} onClick={() => goTo(shift(shown, -1))} icon={<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>} />
             <Field label={t(locale, "monthly.month")} hint={t(locale, "monthly.monthHint")}>
               {(control) => <TextInput {...control} type="month" value={typed} onChange={(event) => { setTyped(event.target.value); if (MONTH.test(event.target.value)) goTo(event.target.value); }} />}
             </Field>
-            <Button iconOnly variant="secondary" aria-label={t(locale, "monthly.next")} disabled={shown >= currentMonth()} onClick={() => goTo(shift(shown, 1))}>›</Button>
+            <Button iconOnly variant="secondary" aria-label={t(locale, "monthly.next")} disabled={shown >= currentMonth()} onClick={() => goTo(shift(shown, 1))} icon={<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>} />
           </div>
           <div className={styles.busy} aria-busy={reloading || undefined}>
             {view.steps.length === 0 ? <EmptyState title={t(locale, "monthly.emptyTitle")} body={t(locale, "monthly.emptyBody")} /> : (
@@ -104,7 +104,7 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
                             <h2 className={styles.stepTitle}>{labelFrom(steps, step.key, t(locale, "monthly.stepUnknown"))}</h2>
                             <Badge tone={tone(step)}>{labelFrom(statuses, step.status, t(locale, "monthly.statusUnknown"))}</Badge>
                           </div>
-                          <p className={styles.text}>{humanizeServerText(step.detail, locale)}</p>
+                          <p className={styles.text}>{humanizeServerText(locale === "es" ? step.es : step.detail, locale)}</p>
                           {link && <div className="lh-row-actions"><ButtonLink href={localeHref(`/business/${businessId}${link.path}`, locale)}>{link.label}</ButtonLink></div>}
                         </div>
                       </li>

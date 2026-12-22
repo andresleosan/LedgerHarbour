@@ -1,3 +1,4 @@
+import { messages } from "../../i18n/config";
 import { emptyRegistration, type InboxItem, type InboxSource, type Registration } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
 import type { FilingDeps } from "./deps";
@@ -22,15 +23,16 @@ export function createFilingInboxSource(resolve: () => Promise<FilingDeps> | Fil
         const pack = await withEffectiveStatus(deps, stored);
         const href = `/business/${businessId}/filings?pack=${pack.id}`;
         const title = `${pack.kind.replace(/_/g, " ")} ${pack.periodKey}`;
+        const titleEs = `${messages.es.filings.kinds[pack.kind]} ${pack.periodKey}`;
         if (pack.status === "draft") {
-          items.push({ id: `filing-draft-${pack.id}`, kind: "filing_draft", title: `Check and approve: ${title}`, why: "The figures are prepared from your books and wait for your check.", ifSkipped: "Nothing is filed for you, so the filing date can pass.", href, urgency: 2, dueDate: pack.payByDate });
+          items.push({ id: `filing-draft-${pack.id}`, kind: "filing_draft", title: `Check and approve: ${title}`, why: "The figures are prepared from your books and wait for your check.", ifSkipped: "Nothing is filed for you, so the filing date can pass.", es: { title: `Revisar y aprobar: ${titleEs}`, why: "Las cifras salen de tus libros y esperan a que las revises.", ifSkipped: "Aquí no se presenta nada por ti: la fecha puede pasar." }, href, urgency: 2, dueDate: pack.payByDate });
         } else if (pack.status === "invalid") {
-          items.push({ id: `filing-invalid-${pack.id}`, kind: "filing_invalid", title: `Prepare again: ${title}`, why: pack.invalidReason ?? "The year it was prepared from has changed.", ifSkipped: "The old figures no longer match your books.", href, urgency: 2, dueDate: null });
+          items.push({ id: `filing-invalid-${pack.id}`, kind: "filing_invalid", title: `Prepare again: ${title}`, why: pack.invalidReason ?? "The year it was prepared from has changed.", ifSkipped: "The old figures no longer match your books.", es: { title: `Preparar otra vez: ${titleEs}`, why: "El año del que salió ha cambiado.", ifSkipped: "Las cifras antiguas ya no coinciden con tus libros." }, href, urgency: 2, dueDate: null });
         } else if (pack.status === "approved") {
           const obligation = obligationKindFor(pack.kind);
           const period = obligation ? await deps.profile.repository.findPeriod(businessId, obligation, pack.periodKey) : null;
           if (period && period.status === "approved") {
-            items.push({ id: `filing-to-file-${pack.id}`, kind: "filing_to_file", title: `File and record: ${title}`, why: `It is approved and due on ${period.dueDate}.`, ifSkipped: "A late filing can cost a penalty.", href, urgency: period.dueDate < today() ? 3 : 2, dueDate: period.dueDate });
+            items.push({ id: `filing-to-file-${pack.id}`, kind: "filing_to_file", title: `File and record: ${title}`, why: `It is approved and due on ${period.dueDate}.`, ifSkipped: "A late filing can cost a penalty.", es: { title: `Presentar y anotar: ${titleEs}`, why: `Está aprobada y vence el ${period.dueDate}.`, ifSkipped: "Presentarla tarde puede costar una multa." }, href, urgency: period.dueDate < today() ? 3 : 2, dueDate: period.dueDate });
           }
         }
       }

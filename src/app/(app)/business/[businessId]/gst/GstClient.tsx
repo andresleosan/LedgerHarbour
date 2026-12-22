@@ -7,6 +7,7 @@ import { messages } from "@/i18n/config";
 import { withLocale } from "@/i18n/locale";
 import { parsePounds } from "@/modules/accounting/money";
 import { ExplainLink } from "@/modules/experience/ui/ExplainLink";
+import { humanizeServerText } from "@/modules/experience/ui/server-text";
 import type { GstReturnView } from "@/modules/gst/gst-service";
 import type { GstAdjustment } from "@/modules/gst/repository";
 import { formatDate, formatDateRange, formatDateTime, formatMoney } from "@/ui/format";
@@ -245,7 +246,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
                 <li className={styles.blocker} key={blocker.key}>
                   <div>
                     <p>{copy.review.blockers[blocker.key]}</p>
-                    {blocker.key !== "uncoded_lines" && blocker.detail && <p className={styles.muted}>{blocker.detail}</p>}
+                    {blocker.key !== "uncoded_lines" && blocker.detail && <p className={styles.muted}>{humanizeServerText(locale === "es" ? blocker.es : blocker.detail, locale)}</p>}
                   </div>
                   {link && <div className={styles.blockerAction}><ButtonLink href={link.href}>{link.label}</ButtonLink></div>}
                 </li>

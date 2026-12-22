@@ -4,7 +4,8 @@ import { use, useCallback, useEffect, useRef, useState, type FormEvent, type Rea
 
 import { messages, type SupportedLocale } from "@/i18n/config";
 import { formatPence, parsePounds } from "@/modules/accounting/money";
-import { formToValue, FormValueError, INPUT_FORMS, valueToForm, type InputForm, type SimpleField } from "@/modules/filings/input-forms";
+import type { LegalForm } from "@/modules/profile/contract";
+import { formToValue, FormValueError, inputFormsFor, valueToForm, type InputForm, type SimpleField } from "@/modules/filings/input-forms";
 import type { PackView } from "@/modules/filings/pack";
 import type { FilingRow } from "@/modules/filings/service";
 import type { PackFigure } from "@/modules/filings/types";
@@ -41,6 +42,7 @@ const tidyNumber = (text: unknown) => (typeof text === "string" ? text.trim().re
 
 /** What the forms need from the page. They are components of their own so that typing in one is not lost when the page redraws. */
 interface Ctx {
+  legalForms: readonly LegalForm[];
   api: string;
   copy: Copy;
   locale: SupportedLocale;
@@ -114,8 +116,9 @@ function RecordForm({ ctx, packId, mode, defaults }: { ctx: Ctx; packId: string;
 function InputsEditor({ ctx }: { ctx: Ctx }) {
   const { api, copy, yearId } = ctx;
   const toast = useToast();
-  const [formKey, setFormKey] = useState(INPUT_FORMS[0].key);
-  const form = INPUT_FORMS.find((candidate) => candidate.key === formKey) as InputForm;
+  const forms = inputFormsFor(ctx.legalForms);
+  const [formKey, setFormKey] = useState(forms[0].key);
+  const form = forms.find((candidate) => candidate.key === formKey) as InputForm;
   const [values, setValues] = useState<Record<string, unknown>>({});
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -241,7 +244,7 @@ function InputsEditor({ ctx }: { ctx: Ctx }) {
         <Field label={copy.inputs.form}>
           {(props) => (
             <Select {...props} value={formKey} onChange={(event) => setFormKey(event.target.value)}>
-              {INPUT_FORMS.map((candidate) => <option key={candidate.key} value={candidate.key}>{(copy.inputs.forms[candidate.key as keyof typeof copy.inputs.forms] as { title: string }).title}</option>)}
+              {forms.map((candidate) => <option key={candidate.key} value={candidate.key}>{(copy.inputs.forms[candidate.key as keyof typeof copy.inputs.forms] as { title: string }).title}</option>)}
             </Select>
           )}
         </Field>
@@ -364,6 +367,8 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
   const copy: Copy = messages[locale].filings;
   const api = `/api/businesses/${businessId}/filings`;
   const [rows, setRows] = useState<FilingRow[] | null>(null);
+  const [legalForms, setLegalForms] = useState<LegalForm[]>([]);
+  const [allShown, setAllShown] = useState(false);
   const [years, setYears] = useState<Year[]>([]);
   const [yearsState, setYearsState] = useState<"loading" | "ready" | "failed">("loading");
   const [yearId, setYearId] = useState("");
@@ -411,7 +416,9 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
       if (response.status === 403) { setState("forbidden"); return; }
       if (response.status === 404) { setState("notFound"); return; }
       if (!response.ok) { setState("failed"); return; }
-      setRows((await response.json() as { rows: FilingRow[] }).rows);
+      const loaded = await response.json() as { rows: FilingRow[]; legalForms: LegalForm[] };
+      setRows(loaded.rows);
+      setLegalForms(loaded.legalForms);
       setState("ready");
     } catch { setState("failed"); }
   }, [api]);
@@ -521,8 +528,10 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
     setRefreshing(false);
   };
 
-  const ctx: Ctx = { api, copy, locale, yearId, years, setYearId, errorText, post, open, load };
+  const ctx: Ctx = { api, copy, locale, legalForms, yearId, years, setYearId, errorText, post, open, load };
   const today = new Date().toISOString().slice(0, 10);
+  // Only a company pays its shareholders.
+  const hasShareholders = legalForms.length === 0 || legalForms.includes("company");
 
   const renderGroup = (bucket: Bucket, grouped: FilingRow[]) => {
     const caption = fill(copy.rows.groups[bucket], { count: grouped.length });
@@ -572,7 +581,14 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
         }}
       />
     );
-    return closed ? <details className="lh-disclosure" key={bucket}><summary>{caption}</summary>{table}</details> : <div key={bucket}>{table}</div>;
+    if (closed) return <details className="lh-disclosure" key={bucket}><summary>{caption}</summary>{table}</details>;
+    const short = grouped.length > 4 && !allShown;
+    return (
+      <div key={bucket} className={short ? styles.firstThree : undefined}>
+        {table}
+        {short ? <div className={styles.showAll}><Button variant="secondary" fullWidth onClick={() => setAllShown(true)}>{fill(copy.rows.showAll, { count: grouped.length })}</Button></div> : null}
+      </div>
+    );
   };
 
   const renderRows = () => {
@@ -714,16 +730,16 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
         <>
           <nav className={styles.jump} aria-label={copy.jump.label}>
             <ButtonLink variant="quiet" href="#due">{copy.rows.title}</ButtonLink>
-            <ButtonLink variant="quiet" href="#distributions">{copy.distributions.title}</ButtonLink>
+            {hasShareholders ? <ButtonLink variant="quiet" href="#distributions">{copy.distributions.title}</ButtonLink> : null}
             <ButtonLink variant="quiet" href="#inputs">{copy.inputs.title}</ButtonLink>
             <ButtonLink variant="quiet" href="#handoff">{copy.handoff.title}</ButtonLink>
           </nav>
           {view ? renderPack(view) : null}
           {renderRows()}
-          <section className={`lh-card ${styles.stack} ${styles.section}`} id="distributions" aria-labelledby="filings-distributions-title">
+          {hasShareholders ? <section className={`lh-card ${styles.stack} ${styles.section}`} id="distributions" aria-labelledby="filings-distributions-title">
             <h2 id="filings-distributions-title">{copy.distributions.title}</h2>
             <Distributions ctx={ctx} />
-          </section>
+          </section> : null}
           <section className={`lh-card ${styles.stack} ${styles.section}`} id="inputs" aria-labelledby="filings-inputs-title">
             <h2 id="filings-inputs-title">{copy.inputs.title}</h2>
             <p className={styles.hint}>{copy.inputs.intro}</p>

@@ -1,6 +1,7 @@
 "use client";
 
-import { use, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { createContext, use, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 
 import { messages } from "@/i18n/config";
 import { ExplainLink } from "@/modules/experience/ui/ExplainLink";
@@ -11,6 +12,7 @@ import type { Apportionment, CoverageSuggestion } from "@/modules/yearend/prepay
 import type { StockPosition } from "@/modules/yearend/stock";
 import type { TaxBridge } from "@/modules/yearend/tax-bridge";
 import type { YearEndUnpaid } from "@/modules/yearend/unpaid";
+import { humanizeServerText } from "@/modules/experience/ui/server-text";
 import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
 import {
   AmountInput, Badge, Button, ButtonLink, Chips, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader,
@@ -24,7 +26,7 @@ import styles from "./year-end.module.css";
 
 type Overview = {
   year: { id: string; startDate: string; endDate: string };
-  checks: Array<{ key: string; status: "done" | "open" | "not_applicable"; detail: string }>;
+  checks: Array<{ key: string; status: "done" | "open" | "not_applicable"; detail: string; es: string }>;
   unpaid: YearEndUnpaid;
   stock: StockPosition;
   taxBridge: TaxBridge;
@@ -67,8 +69,11 @@ function goTo(id: string): void {
   section.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
 }
 
-function JumpLink({ id, children, variant = "quiet" }: { id: string; children: ReactNode; variant?: "quiet" | "secondary" }) {
-  return <a className={`lh-button lh-button-${variant}`} href={`#${id}`} onClick={(event) => { event.preventDefault(); goTo(id); }}>{children}</a>;
+const GoTo = createContext<(id: string) => void>(goTo);
+
+function JumpLink({ id, children, variant = "quiet", current }: { id: string; children: ReactNode; variant?: "quiet" | "secondary"; current?: boolean }) {
+  const go = useContext(GoTo);
+  return <a className={`lh-button lh-button-${variant} ${current ? styles.current : ""}`} href={`#${id}`} aria-current={current || undefined} onClick={(event) => { event.preventDefault(); go(id); }}>{children}</a>;
 }
 
 export default function YearEndPage({ params }: { params: Promise<{ businessId: string }> }) {
@@ -102,6 +107,10 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   const [approveOpen, setApproveOpen] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const latest = useRef(0);
+  // On the phone one section fills the screen and the menu on top changes it; on a wide screen they are all in the page.
+  const [shownSection, setShownSection] = useState<string>(SECTIONS[0]);
+  const showSection = (id: string) => { flushSync(() => setShownSection(id)); goTo(id); };
+  const away = (id: string) => (shownSection === id ? "" : styles.away);
 
   const explain = (figureKey: string) => <ExplainLink businessId={businessId} figureKey={figureKey} locale={locale} />;
   const clear = (key: string) => setErrors((current) => { if (!(key in current)) return current; const next = { ...current }; delete next[key]; return next; });
@@ -285,11 +294,12 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   }
 
   const openChecks = data.checks.filter((check) => check.status === "open");
+  const nextSection = SECTIONS[SECTIONS.findIndex((id) => id === shownSection) + 1];
   const approved = data.snapshot !== null && data.snapshot.valid;
   const bridge = data.taxBridge;
   const range = formatDateRange(data.year.startDate, data.year.endDate, locale);
   const section = (id: (typeof SECTIONS)[number], title: string, why: string | null, children: ReactNode) => (
-    <section className={`lh-card ${styles.card}`} id={id} aria-labelledby={`${id}-title`}>
+    <section className={`lh-card ${styles.card} ${away(id)}`} id={id} aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} tabIndex={-1}>{title}</h2>
       {why ? <p className={styles.detail}>{why}</p> : null}
       <fieldset className={styles.plainFieldset} disabled={approved}>{children}</fieldset>
@@ -414,6 +424,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   const strong = (row: BridgeRow, content: ReactNode) => (row.total ? <strong>{content}</strong> : content);
 
   return (
+    <GoTo.Provider value={showSection}>
     <div className={styles.page}>
       {pageHeader}
 
@@ -434,7 +445,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
         {approved ? <Notice tone="info" action={<JumpLink id="approve">{copy.jump.approve}</JumpLink>}>{copy.status.locked}</Notice> : null}
         <p>{openChecks.length === 0 ? copy.checks.allDone : fill(copy.checks.progress, { open: openChecks.length, total: data.checks.length })}</p>
         <nav aria-label={copy.jump.label} className={styles.jump}>
-          {SECTIONS.map((id) => <JumpLink key={id} id={id}>{copy.jump[id]}</JumpLink>)}
+          {SECTIONS.map((id) => <JumpLink key={id} id={id} current={shownSection === id}>{copy.jump[id]}</JumpLink>)}
         </nav>
       </div>
 
@@ -452,7 +463,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                     {checkBadge(check.status)}
                   </div>
                   {check.status === "open" && todo ? <p>{todo}</p> : null}
-                  <p className={styles.detail} lang={locale === "es" ? "en" : undefined}>{check.detail}</p>
+                  <p className={styles.detail}>{humanizeServerText(locale === "es" ? check.es : check.detail, locale)}</p>
                   {check.status === "open" && !approved ? (
                     <>
                       {fix && fixLabel ? (fix.anchor
@@ -653,7 +664,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
           </>
         ))}
 
-        <section className={`lh-card ${styles.card}`} id="opening" aria-labelledby="opening-title">
+        <section className={`lh-card ${styles.card} ${away("opening")}`} id="opening" aria-labelledby="opening-title">
           <details className={`lh-disclosure ${styles.openingDisclosure}`}>
             <summary><h2 id="opening-title" tabIndex={-1} className={styles.summaryTitle}>{copy.opening.title}</h2></summary>
             <fieldset className={styles.plainFieldset} disabled={approved}>
@@ -711,14 +722,14 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
           </details>
         </section>
 
-        <section className={`lh-card ${styles.card}`} id="approve" aria-labelledby="approve-title">
+        <section className={`lh-card ${styles.card} ${away("approve")}`} id="approve" aria-labelledby="approve-title">
           <h2 id="approve-title" tabIndex={-1}>{copy.approve.title}</h2>
           <p className={styles.detail}>{copy.approve.why}</p>
           {openChecks.length > 0 && !approved ? (
             <Notice tone="warning">
               {copy.approve.refused}
               <ul className={styles.figures}>
-                {openChecks.map((check) => <li key={check.key}><a href={`#check-${check.key}`} onClick={(event) => { event.preventDefault(); document.getElementById(`check-${check.key}`)?.scrollIntoView({ block: "start" }); }}>{checkName(check.key, locale)}</a></li>)}
+                {openChecks.map((check) => <li key={check.key}><a href={`#check-${check.key}`} onClick={(event) => { event.preventDefault(); showSection("checks"); document.getElementById(`check-${check.key}`)?.scrollIntoView({ block: "start" }); }}>{checkName(check.key, locale)}</a></li>)}
               </ul>
             </Notice>
           ) : null}
@@ -737,6 +748,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
             </form>
           ) : null}
         </section>
+        {nextSection ? <div className={styles.next}><Button variant="secondary" fullWidth onClick={() => showSection(nextSection)}>{fill(copy.jump.next, { name: copy.jump[nextSection] })}</Button></div> : null}
       </div>
 
       <ConfirmDialog
@@ -752,5 +764,6 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
         onCancel={() => setApproveOpen(false)}
       />
     </div>
+    </GoTo.Provider>
   );
 }

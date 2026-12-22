@@ -227,7 +227,8 @@
     "prepayments": "Pagado por adelantado",
     "bridge": "Impuestos",
     "opening": "Posición inicial",
-    "approve": "Aprobar"
+    "approve": "Aprobar",
+    "next": "Siguiente: {name}"
   },
   "fields": {
     "amountRequired": "Escribe un importe, por ejemplo 1250.50.",

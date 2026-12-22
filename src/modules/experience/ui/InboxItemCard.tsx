@@ -23,8 +23,8 @@ export function InboxItemCard({ item, locale }: { item: InboxItem; locale: Suppo
           <h3 className={styles.itemTitle}>{title}</h3>
           <Badge tone={tone}>{labelFrom(urgency, String(item.urgency), urgency["1"])}{item.dueDate ? ` · ${t(locale, "inbox.due", { date: longDate(item.dueDate, locale) })}` : ""}</Badge>
         </div>
-        <p className={styles.text}><span className={styles.strong}>{t(locale, "inbox.why")}</span> {why}</p>
-        <p className={styles.text}><span className={styles.strong}>{t(locale, "inbox.ifSkipped")}</span> {ifSkipped}</p>
+        <p className={styles.text}><span className={styles.ask}>{t(locale, "inbox.why")}</span> {why}</p>
+        <p className={styles.text}><span className={styles.ask}>{t(locale, "inbox.ifSkipped")}</span> {ifSkipped}</p>
         <div className="lh-row-actions"><ButtonLink href={localeHref(item.href, locale)}>{t(locale, "inbox.open")}<span className="sr-only">: {title}</span></ButtonLink></div>
       </div>
     </li>

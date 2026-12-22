@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import type { InboxItem } from "../../../src/modules/registry/contract";
 import type { Dashboard } from "../../../src/modules/experience/dashboard";
 import { DashboardSections } from "../../../src/modules/experience/ui/DashboardSections";
 import { ExplainLink } from "../../../src/modules/experience/ui/ExplainLink";
@@ -31,12 +32,17 @@ describe("a statement-line question (EXP-2)", () => {
 
 describe("an inbox item (EXP-1)", () => {
   it("shows what is asked, why, what happens if it is skipped, and when it is due", () => {
-    const markup = renderToStaticMarkup(createElement(InboxItemCard, { locale: "en", item: { id: "x", kind: "gst_return", title: "GST return for 2026-10-01 to 2026-12-31", why: "It is due on 2027-01-31.", ifSkipped: "A late GST return can cost a penalty.", href: "/business/b1/gst?from=2026-10-01&to=2026-12-31", urgency: 3, dueDate: "2027-01-31" } }));
+    const item: InboxItem = { id: "x", kind: "gst_return", title: "GST return for 2026-10-01 to 2026-12-31", why: "It is due on 2027-01-31.", ifSkipped: "A late GST return can cost a penalty.", es: { title: "Declaración de GST del 2026-10-01 al 2026-12-31", why: "Vence el 2027-01-31.", ifSkipped: "Puede costar una multa." }, href: "/business/b1/gst?from=2026-10-01&to=2026-12-31", urgency: 3, dueDate: "2027-01-31" };
+    const markup = renderToStaticMarkup(createElement(InboxItemCard, { locale: "en", item }));
     const plain = text(markup);
     expect(plain).toContain("GST return for 1 Oct 2026 to 31 Dec 2026");
     expect(plain).toContain("Why we ask It is due on 31 Jan 2027.");
     expect(plain).toContain("If you leave it A late GST return can cost a penalty.");
     expect(plain).toContain("Most urgent");
+    const spanish = text(renderToStaticMarkup(createElement(InboxItemCard, { locale: "es", item })));
+    expect(spanish).toContain("Declaración de GST del 1 oct 2026 al 31 dic 2026");
+    expect(spanish).toContain("Vence el 31 ene 2027.");
+    expect(spanish).not.toMatch(/GST return|penalty/);
     expect(markup).toContain('href="/business/b1/gst?from=2026-10-01&amp;to=2026-12-31&amp;locale=en"');
   });
 });
@@ -49,7 +55,7 @@ describe("the dashboard sections (REP-7)", () => {
     setup: { done: true, dates: "known" },
     nextObligations: [{ kind: "gst_return", periodKey: "2026-Q4", dueDate: "2027-01-31", status: "not_started" }, { kind: "personal_return", periodKey: "2026", dueDate: "2027-07-31", status: "not_started" }, { kind: "class2_contribution", periodKey: "2027-01", dueDate: "2027-01-15", status: "not_started" }],
     setAside: { totalPence: 48_500, parts: [{ key: "class2", pence: 48_500 }], assumptions: [{ key: "class2", excluded: false, params: { standard: "12.5", upper: "2.5" }, sourceUrl: "https://www.gov.je/class2" }, { key: "income_tax_not_included", excluded: true, params: {}, sourceUrl: null }, { key: "left_out", excluded: true, params: {}, sourceUrl: null }] },
-    attention: { total: 4, top: [{ id: "a", kind: "k", title: "Check the invoice from Acme", why: "w", ifSkipped: "s", href: "/x", urgency: 2, dueDate: null }], unavailableSources: 0 },
+    attention: { total: 4, top: [{ id: "a", kind: "k", title: "Check the invoice from Acme", why: "w", ifSkipped: "s", es: { title: "Revisar la factura de Acme", why: "m", ifSkipped: "s" }, href: "/x", urgency: 2, dueDate: null }], unavailableSources: 0 },
   };
 
   it("shows the bank balance, the profit, the next three obligations, and a set-aside figure labelled estimate with its assumptions", () => {

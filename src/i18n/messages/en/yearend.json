@@ -227,7 +227,8 @@
     "prepayments": "Paid in advance",
     "bridge": "Tax",
     "opening": "Opening position",
-    "approve": "Approve"
+    "approve": "Approve",
+    "next": "Next: {name}"
   },
   "fields": {
     "amountRequired": "Enter an amount, for example 1250.50.",

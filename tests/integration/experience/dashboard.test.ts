@@ -13,7 +13,7 @@ import { createExperienceWorld, type ExperienceMode } from "../../helpers/experi
 const seedWithout = (name: string) => ({ rows: (rule: string) => RULES_SEED.filter((row) => row.name === rule && row.name !== name) });
 const personalRate: Rule = { name: "tax.personal_standard_rate", value: "20/100", validFrom: "2026-01-01", startVerified: true, sourceUrl: "https://example.test/personal-rate", readOn: "2026-12-07" };
 
-const inboxItem = (id: string, urgency: 1 | 2 | 3): InboxItem => ({ id, kind: "test", title: id, why: "why", ifSkipped: "skipped", href: "/x", urgency, dueDate: null });
+const inboxItem = (id: string, urgency: 1 | 2 | 3): InboxItem => ({ id, kind: "test", title: id, why: "why", ifSkipped: "skipped", es: { title: id, why: "motivo", ifSkipped: "si no" }, href: "/x", urgency, dueDate: null });
 
 function describeDashboard(mode: ExperienceMode) {
   describe(`dashboard and monthly check: ${mode}`, () => {
@@ -101,10 +101,10 @@ function describeDashboard(mode: ExperienceMode) {
 
     it("runs the monthly check on the month before today and reports each registered step", async () => {
       const checks: CloseCheck[] = [
-        { key: "bank_covered", run: async (_business, range) => ({ status: "done", detail: `Covered ${range.from} to ${range.to}` }) },
-        { key: "tray_empty", run: async () => ({ status: "open", detail: "2 lines waiting" }) },
+        { key: "bank_covered", run: async (_business, range) => ({ status: "done", detail: `Covered ${range.from} to ${range.to}`, es: `Del ${range.from} al ${range.to}` }) },
+        { key: "tray_empty", run: async () => ({ status: "open", detail: "2 lines waiting", es: "2 lines waiting" }) },
         { key: "suspense_nil", run: async () => { throw new Error("boom"); } },
-        { key: "stock_entered", run: async () => ({ status: "open", detail: "year-end only" }) },
+        { key: "stock_entered", run: async () => ({ status: "open", detail: "year-end only", es: "year-end only" }) },
       ];
       const world = await createExperienceWorld(mode, "2026-01-09", { checks });
       try {

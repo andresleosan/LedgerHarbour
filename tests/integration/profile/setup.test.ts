@@ -26,7 +26,7 @@ describe.each(["memory", "postgres"] as const)("the business setup, saved and re
   async function setUp(draft: SetupDraft, today: string) {
     const books = await syntheticBusiness("S1", persistence);
     const deps = profileDepsFor(persistence, today);
-    expect(await getSetupState(books.businessId, books.ownerId, deps)).toEqual({ done: false, answered: [], dates: "known" });
+    expect(await getSetupState(books.businessId, books.ownerId, deps)).toEqual({ done: false, answered: [], legalForms: [], dates: "known" });
     await saveProfileAnswers(books.businessId, setupRequest(draft, EMPTY_NUMBERS, { today, answered: [] }), books.ownerId, deps);
     expect((await getSetupState(books.businessId, books.ownerId, deps)).done).toBe(true);
     return listObligationPeriods(books.businessId, { from: today, to: "2027-12-31" }, deps);

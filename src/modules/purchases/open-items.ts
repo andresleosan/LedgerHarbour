@@ -110,6 +110,11 @@ export function createPurchaseInboxSource(resolve: () => Promise<{ invoices: Inv
           title: `Check the invoice from ${name}`,
           why: invoice.reviewState === "needs_review" ? "Part of it could not be read with confidence." : "It was read and needs your category and approval.",
           ifSkipped: "It is left out of your books and of any GST you could claim.",
+          es: {
+            title: `Revisar la factura de ${invoice.supplier?.trim() || "un proveedor"}`,
+            why: invoice.reviewState === "needs_review" ? "Una parte no se pudo leer con seguridad." : "Está leída y espera tu categoría y tu visto bueno.",
+            ifSkipped: "Se queda fuera de tus libros y del GST que podrías recuperar.",
+          },
           href: `/business/${businessId}/invoices/${invoice.id}`,
           urgency: invoice.reviewState === "needs_review" ? 2 : 3,
           dueDate: invoice.dueDate,
@@ -138,11 +143,11 @@ export function createUnpaidSuppliersCheck(resolve: () => Promise<{ invoices: In
       const { invoices, tenancy } = await resolve();
       const unpaid = (await invoices.listByBusinessId(businessId)).filter((invoice) =>
         invoice.reviewState === "approved" && !invoice.voidedAt && invoice.paymentStatus === "unpaid" && (invoice.invoiceDate ?? invoice.createdAt.slice(0, 10)) <= range.to);
-      if (unpaid.length === 0) return { status: "done", detail: "No supplier invoices are waiting to be paid." };
+      if (unpaid.length === 0) return { status: "done", detail: "No supplier invoices are waiting to be paid.", es: "No hay facturas de proveedores por pagar." };
       const confirmed = (await tenancy.listAuditEvents(businessId)).some((event) => event.type === CONFIRMED_ACTION && event.entityId === `${range.from}..${range.to}`);
       return confirmed
-        ? { status: "done", detail: `${unpaid.length} unpaid supplier invoice(s) confirmed by the owner.` }
-        : { status: "open", detail: `${unpaid.length} supplier invoice(s) are unpaid. Confirm the list is complete.` };
+        ? { status: "done", detail: `${unpaid.length} unpaid supplier invoice(s) confirmed by the owner.`, es: `Facturas de proveedores por pagar, confirmadas por el dueño: ${unpaid.length}.` }
+        : { status: "open", detail: `${unpaid.length} supplier invoice(s) are unpaid. Confirm the list is complete.`, es: `Facturas de proveedores por pagar: ${unpaid.length}. Confirma que la lista está completa.` };
     },
   };
 }

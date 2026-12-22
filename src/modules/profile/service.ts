@@ -1,7 +1,7 @@
 import { decryptIdentifier, encryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { invalidAnswer, isAnswerKey, type Answers } from "./answers";
-import type { GstScheme, ProfileAt } from "./contract";
+import type { GstScheme, LegalForm, ProfileAt } from "./contract";
 import { validateGstSchemeChange } from "./gst-scheme";
 import { annualConfirmationWindow } from "./obligations";
 import { generateObligations, isObligationKind, OBLIGATION_KINDS, type GeneratorContext } from "./obligations";
@@ -88,6 +88,8 @@ export interface SetupState {
   done: boolean;
   /** The keys that already have an answer. */
   answered: string[];
+  /** Every legal form the business has had: the sheets of a past one can still be needed. Empty until it is said. */
+  legalForms: LegalForm[];
   /** Whether the app knows this business's deadlines: an empty calendar means "nothing due" only when it is "known". */
   dates: "known" | "partnership" | "unsupported";
 }
@@ -98,7 +100,8 @@ export async function getSetupState(businessId: BusinessId, actorId: UserId, dep
   const state = await loadProfileState(deps.repository, businessId);
   const { code } = (await decideFromState(state, todayOf(deps))).profile;
   const answered = [...new Set(state.facts.map((fact) => fact.key))];
-  return { done: answered.includes("legal_form"), answered, dates: code === "unsupported" ? "unsupported" : code === "P" ? "partnership" : "known" };
+  const legalForms = [...new Set(state.facts.filter((fact) => fact.key === "legal_form").map((fact) => fact.value as LegalForm))];
+  return { done: legalForms.length > 0, answered, legalForms, dates: code === "unsupported" ? "unsupported" : code === "P" ? "partnership" : "known" };
 }
 
 /**
