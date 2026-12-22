@@ -51,7 +51,7 @@ export const RESPONDER_PROBLEM_ES: Record<ResponderProblem, string> = {
   not_json: "Codex devolvió algo que no es JSON",
   too_large: "Codex devolvió una respuesta demasiado grande",
   tools_not_disabled:
-    "esta versión de Codex no permite confirmar que sus herramientas estén apagadas, así que no se le manda nada (actualiza el lector o usa Codex 0.169)",
+    "esta versión de Codex no permite confirmar que sus herramientas estén apagadas, así que no se le manda nada (actualiza el lector o usa Codex 0.179)",
   tool_used: "Codex intentó usar una herramienta; su respuesta se descartó",
   bad_packet: "una consulta de outbox no tiene el formato esperado",
 };
@@ -190,13 +190,14 @@ export function resolveCodexCommand(
 }
 
 /**
- * Lo que daría herramientas al modelo, apagado una a una. Comprobado con Codex 0.169 mirando la petición
- * que envía: `code_mode_host` es quien ejecuta cualquier herramienta anidada, `shell_tool` las órdenes,
+ * Lo que daría herramientas al modelo, apagado una a una. Comprobado con Codex 0.179 mirando la petición
+ * que envía: `code_mode_host` es quien ejecuta cualquier herramienta anidada, `shell_tool` las órdenes (`unified_exec` no se deja apagar, pero sin ella no aparece),
  * `view_image` lee imágenes del disco (sin dejar evento) y `apps` son las cuentas conectadas del dueño.
  * Un nombre que la CLI no conozca la hace terminar con error antes de enviar nada.
  */
 export const CODEX_DISABLED_FEATURES = [
   "shell_tool",
+  "sleep_tool",
   "view_image",
   "code_mode_host",
   "apps",
@@ -205,8 +206,11 @@ export const CODEX_DISABLED_FEATURES = [
   "hooks",
   "tool_suggest",
   "browser_use",
+  "browser_use_external",
+  "browser_use_full_cdp_access",
   "computer_use",
   "in_app_browser",
+  "in_app_local_automation",
   "image_generation",
   "goals",
 ] as const;
@@ -458,6 +462,7 @@ export function createCodexResponder(options: CodexResponderOptions): CodexRespo
         "--color",
         "never",
         ...(options.config.model ? ["-m", options.config.model] : []),
+        ...(options.config.effort ? ["-c", `model_reasoning_effort="${options.config.effort}"`] : []),
         "--output-schema",
         schemaFile,
         "-o",

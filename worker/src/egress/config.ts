@@ -41,6 +41,8 @@ export const egressConfigSchema = z.strictObject({
           .trim()
           .regex(/^[A-Za-z0-9][\w.:-]{0,79}$/)
           .optional(),
+        /** Cuánto razona el modelo; sin él, lo que traiga por defecto. */
+        effort: z.enum(["low", "medium", "high", "xhigh"]).optional(),
         timeoutSeconds: z.int().min(10).max(600).default(90),
         maxAttempts: z.int().min(1).max(10).default(3),
       }),
@@ -50,7 +52,7 @@ export const egressConfigSchema = z.strictObject({
 
 export type ResponderConfig =
   | { kind: "none" }
-  | { kind: "codex"; command?: string; model?: string; timeoutMs: number; maxAttempts: number };
+  | { kind: "codex"; command?: string; model?: string; effort?: "low" | "medium" | "high" | "xhigh"; timeoutMs: number; maxAttempts: number };
 
 export interface EgressConfig {
   mode: "local" | "hybrid";
@@ -114,6 +116,7 @@ export function parseEgressConfig(
             kind: "codex",
             ...(value.responder.command ? { command: at(value.responder.command, "") } : {}),
             ...(value.responder.model ? { model: value.responder.model } : {}),
+            ...(value.responder.effort ? { effort: value.responder.effort } : {}),
             timeoutMs: value.responder.timeoutSeconds * 1000,
             maxAttempts: value.responder.maxAttempts,
           }

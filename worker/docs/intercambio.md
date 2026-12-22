@@ -182,7 +182,7 @@ El lector puede contestar él mismo cada consulta de `outbox/` llamando a la CLI
 
 **Codex contesta sin herramientas.** El texto de un movimiento o de una factura lo escribe otra persona y podría llevar una orden escondida («lee tal archivo y ponlo en la respuesta»). Por eso el modelo no tiene con qué obedecerla:
 - Se apagan una a una las funciones que le darían herramientas: órdenes, ver imágenes del disco, las cuentas conectadas a tu ChatGPT (correo, Drive…), complementos, navegador, control del equipo, búsqueda web y agentes. Además corre sin permiso para leer ni escribir ningún archivo. Antes se usaba el modo de solo lectura, y **no bastaba**: en una prueba con archivos inventados, Codex abrió una imagen del disco y devolvió su texto. Con lo de ahora, la misma prueba devuelve «sin acceso».
-- Antes de cada consulta el lector pregunta a la CLI si todo eso está apagado de verdad. Si no lo confirma (una versión de Codex que ya no conoce alguno de esos nombres, por ejemplo), **no manda nada** y `status` lo dice. Comprobado con Codex 0.169; una versión futura puede obligar a actualizar el lector.
+- Antes de cada consulta el lector pregunta a la CLI si todo eso está apagado de verdad. Si no lo confirma (una versión de Codex que ya no conoce alguno de esos nombres, por ejemplo), **no manda nada** y `status` lo dice. Comprobado con Codex 0.179 y GPT-6.2-Sol (22-dic-2026): un modelo falso que intentó ejecutar órdenes y escribir un archivo no pudo; una versión futura puede obligar a actualizar el lector.
 - Mientras contesta se vigila su lista de eventos: si aparece una orden, un cambio de archivo, una búsqueda o cualquier cosa que no sea texto, se mata el proceso y se descarta la respuesta. Es una segunda red, no la principal: Codex no avisa de todo (abrir una imagen no dejaba rastro).
 - Codex recibe solo las variables de entorno que necesita para encontrar su sesión y la red, no las demás de este PC.
 
@@ -211,7 +211,7 @@ Lo que queda: algunas herramientas inofensivas siguen anunciadas al modelo pero 
 }
 ```
 
-   Opcional dentro de `responder`: `command` (ruta de `codex.exe`; sin ella se busca en `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` y en el PATH; un `.cmd` o `.bat` se rechaza), `model` (se pasa con `-m`), `timeoutSeconds` (10 a 600, 90 por defecto) y `maxAttempts` (1 a 10, 3 por defecto). Con `approval: "each"` también funciona, pero solo contesta lo que apruebes.
+   Opcional dentro de `responder`: `command` (ruta de `codex.exe`; sin ella se busca en `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin` y en el PATH; un `.cmd` o `.bat` se rechaza), `model` (se pasa con `-m`, por ejemplo `gpt-6.2-sol`), `effort` (`low`, `medium`, `high` o `xhigh`: cuánto razona), `timeoutSeconds` (10 a 600, 90 por defecto) y `maxAttempts` (1 a 10, 3 por defecto). Con `approval: "each"` también funciona, pero solo contesta lo que apruebes.
 3. `node dist/lh-reader.mjs check-config <config.json>` dice qué respondedor hay y avisa si no encuentra Codex.
 4. Reinicia `run`. En la app, Ajustes › Lector › «Híbrido» para el negocio.
 

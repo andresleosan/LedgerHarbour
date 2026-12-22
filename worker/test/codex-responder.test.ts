@@ -141,7 +141,7 @@ it("happy path: only the packet goes to Codex, the answer lands in inbox and the
   const [call] = codex.calls;
   expect(call.command).toBe("C:\\Fake\\codex.exe");
   // The exact argument list: every tool off, no file readable, nothing of this PC added by Codex itself.
-  const off = ["shell_tool", "view_image", "code_mode_host", "apps", "plugins", "remote_plugin", "hooks", "tool_suggest", "browser_use", "computer_use", "in_app_browser", "image_generation", "goals"];
+  const off = ["shell_tool", "sleep_tool", "view_image", "code_mode_host", "apps", "plugins", "remote_plugin", "hooks", "tool_suggest", "browser_use", "browser_use_external", "browser_use_full_cdp_access", "computer_use", "in_app_browser", "in_app_local_automation", "image_generation", "goals"];
   const settings = [
     'default_permissions="nada"',
     'permissions.nada.filesystem={":root"="deny"}',

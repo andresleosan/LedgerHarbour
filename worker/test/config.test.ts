@@ -156,12 +156,13 @@ it("egress.responder: none by default, codex with bounded settings, strict", () 
     expect(loadConfig(path).egress.responder).toEqual({ kind: "codex", timeoutMs: 90_000, maxAttempts: 3 }),
   );
   withFile(
-    { ...raw, egress: { mode: "hybrid", responder: { kind: "codex", command: "bin/codex.exe", model: "gpt-5.5-mini", timeoutSeconds: 30, maxAttempts: 1 } } },
+    { ...raw, egress: { mode: "hybrid", responder: { kind: "codex", command: "bin/codex.exe", model: "gpt-5.5-mini", effort: "high", timeoutSeconds: 30, maxAttempts: 1 } } },
     (path) =>
       expect(loadConfig(path).egress.responder).toEqual({
         kind: "codex",
         command: join(dirname(path), "bin", "codex.exe"),
         model: "gpt-5.5-mini",
+        effort: "high",
         timeoutMs: 30_000,
         maxAttempts: 1,
       }),
@@ -173,6 +174,7 @@ it("egress.responder: none by default, codex with bounded settings, strict", () 
     { kind: "codex", timeoutSeconds: 3600 },
     { kind: "codex", maxAttempts: 0 },
     { kind: "codex", model: "-c evil" },
+    { kind: "codex", effort: "max; evil" },
     { kind: "codex", other: true },
   ])
     withFile({ ...raw, egress: { mode: "hybrid", responder } }, (path) => expect(() => loadConfig(path)).toThrow());
