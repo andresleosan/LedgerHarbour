@@ -13,8 +13,10 @@ import {
   systemMemorySampler,
   type BenchLlm,
 } from "./bench.ts";
+import { formatConsistency, llamaServers, loadClock, loadReport, measureConsistency, saveReport } from "./consistency.ts";
 import {
   consoleIo,
+  createPipelines,
   decideCommand,
   defaultDraftsDir,
   egressLogCommand,
@@ -43,6 +45,7 @@ import { createEgressBoundary } from "./egress/boundary.ts";
 import { createCodexResponder, RESPONDER_PROBLEM_ES, resolveCodexCommand, type CodexConfig } from "./egress/codex-responder.ts";
 import { respondOnce } from "./egress/simulated-responder.ts";
 import { defaultFixturesDir, generateFixtures, loadFixtures } from "./fixtures/generate.ts";
+import { generateHardFixtures } from "./fixtures/hard.ts";
 import { createLogger } from "./log.ts";
 import { createLlmClient } from "./model/llm-client.ts";
 import { createOcrReader } from "./model/ocr-client.ts";
@@ -100,6 +103,11 @@ En este equipo, sin la app:
   bench <config.json> [carpeta] [--simulado] [--salida informe.json] [--solo id,id]
                                     Mide la lectura con los documentos inventados
                                     (--solo: solo esos documentos, por id o prefijo).
+  constancia <config.json> <carpeta> --salida informe.json [--repeticiones 3] [--solo id,id] [--categorias] [--minutos 7] [--respuestas archivo]
+                                    Lee varias veces los documentos inventados (también los difíciles y sus fotos) con los
+                                    mismos pasos que «run» y dice qué cambia, qué está mal sin aviso y qué entraría solo.
+                                    Solo en modo local. Suelta la tarjeta cada --minutos y no empieza con otro motor en ella.
+                                    Con el mismo --salida sigue donde se quedó.
   windows                           Menú de Lector.cmd.
 
 Más detalles en README.md y docs/intercambio.md.`;
@@ -558,6 +566,58 @@ export async function benchCommand(
   return report.verdict === "pass" ? 0 : 1;
 }
 
+/** How long the card is left free between two batches of `constancia`, for the reader that really works on this PC. */
+const REST_MS = 45_000;
+/** Reads the invented papers several times with the pipeline of `run` and says what is not constant (consistency.ts). */
+export async function consistencyCommand(
+  configPath: string,
+  dir: string,
+  flags: { out: string; repeats: number; only: string[] | null; lines: boolean; minutes: number; answers: string | null },
+  io: Io = consoleIo,
+) {
+  const config = loadConfig(configPath);
+  if (config.egress.mode !== "local") {
+    io.err("«constancia» solo mide en local: pon egress.mode «local» en una copia de la configuración.");
+    return 2;
+  }
+  const corpus = await loadFixtures(dir).catch(() => (io.err("Generando los documentos inventados…"), generateHardFixtures({ outDir: dir })));
+  const entries = corpus.entries.filter((e) => !flags.only || flags.only.some((id) => e.id === id || e.id.startsWith(id + ".") || (id.endsWith("*") && e.id.startsWith(id.slice(0, -1)))));
+  const clock = loadClock(readerLogger(config.dataDir, () => undefined));
+  const { runtimeFor, independent } = makeEngines(config, clock.log);
+  const matcher = makeMatcher(config, clock.log);
+  const models = withMatcher(createModelSwitch({ config, log: clock.log, makeRuntime: runtimeFor, makeLlm: readerLlm, second: secondSettings(config) }), matcher);
+  const pipelines = createPipelines({ egress: createEgressBoundary(config.egress), log: clock.log, independent, matcher });
+  const stop = interruptible(io);
+  stop.signal.addEventListener("abort", () => void models.stop().finally(() => process.exit(130)), { once: true });
+  try {
+    const report = await measureConsistency(
+      { entries, dir, repeats: flags.repeats, lines: flags.lines, batchMs: flags.minutes * 60_000, restMs: REST_MS, before: await loadReport(flags.out) },
+      {
+        models,
+        pipelines,
+        clock,
+        readBytes: (path) => fsp.readFile(path),
+        async mayStart() {
+          // Ours are gone by now: whatever is left belongs to someone else, who goes first.
+          for (let told = false; (await llamaServers()).length; told = true) {
+            if (!told) io.err("Hay otro motor local en marcha: se espera a que termine.");
+            await new Promise((done) => setTimeout(done, 15_000));
+          }
+        },
+        save: (report) => saveReport(flags.out, report),
+        say: (line) => io.err(line),
+        ...(flags.answers
+          ? { keep: (id, repeat, call, answer) => appendFileSync(flags.answers!, JSON.stringify({ id, repeat, by: call.by, asked: call.asked, answer }) + "\n") }
+          : {}),
+      },
+    );
+    io.out(formatConsistency(report, corpus.entries));
+    return 0;
+  } finally {
+    stop.dispose();
+  }
+}
+
 /** Spanish line about the configured responder, for check-config. Never content. */
 export function responderLine(config: Pick<ReaderConfig, "egress">, find = resolveCodexCommand) {
   const responder = config.egress.responder;
@@ -732,12 +792,18 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
   const positional: string[] = [];
   let out: string | null = null;
   let solo: string | null = null;
+  let answers: string | null = null;
+  const numbers: Record<string, number> = { "--repeticiones": 3, "--minutos": 7 };
   const values: Record<string, string | null> = { "--desde": null, "--hasta": null, "--csv": null, "--json": null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--salida") {
       out = argv[++i] ?? null;
     } else if (argv[i] === "--solo") {
       solo = argv[++i] ?? null;
+    } else if (argv[i] === "--respuestas") {
+      answers = argv[++i] ?? null;
+    } else if (argv[i] in numbers) {
+      numbers[argv[i]] = Number(argv[++i]);
     } else if (argv[i] in values) {
       // Without its value it would silently list everything.
       const next = argv[i + 1];
@@ -842,6 +908,17 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
             { simulated: flags.has("--simulado"), out, only: solo ? solo.split(",").filter(Boolean) : null },
             io,
           );
+        break;
+      case "constancia":
+        if (a && b && out && only(["--salida", "--solo", "--categorias", "--repeticiones", "--minutos", "--respuestas"], 3) && Object.values(numbers).every((n) => n >= 1 && n <= 60))
+          return await consistencyCommand(a, b, {
+            out,
+            repeats: Math.floor(numbers["--repeticiones"]),
+            only: solo ? solo.split(",").filter(Boolean) : null,
+            lines: flags.has("--categorias"),
+            minutes: numbers["--minutos"],
+            answers,
+          }, io);
         break;
       case "windows":
         if (only([], 1)) return await (await import("./windows.ts")).windowsMenu(io);
