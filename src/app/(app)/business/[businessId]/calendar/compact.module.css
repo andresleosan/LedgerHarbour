@@ -1,0 +1,99 @@
+/* Compact rows, folds and tables shared by the tax, report, payroll and sales screens. Layout only: colours and controls come from the tokens and primitives. */
+.page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-5); max-width: 60rem; min-width: 0; }
+.page > :global(.lh-page-header) { margin-bottom: 0; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); min-width: 0; }
+.tight { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-2); min-width: 0; }
+.stack p, .tight p { margin: 0; }
+.title { margin: 0; font-size: var(--lh-text-lg); font-weight: 700; }
+.subtitle { margin: 0; font-size: var(--lh-text-md); font-weight: 700; }
+.muted { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 400; }
+.busy { opacity: 0.6; }
+
+/* One row per thing: what it is, a line under it, and one action. */
+.rows { margin: 0; padding: 0; list-style: none; }
+.rows > li + li { border-top: 1px solid var(--lh-border); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2) var(--lh-space-4); min-height: 3.5rem; padding: var(--lh-space-2) 0; }
+.main { flex: 1 1 13rem; display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.name { margin: 0; font-size: var(--lh-text-md); font-weight: 600; }
+.side { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); max-width: 100%; }
+
+/* A row that opens: the summary is the row. */
+.entry > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 2px var(--lh-space-3); min-height: 3.5rem; padding: var(--lh-space-2) 0; cursor: pointer; list-style: none; }
+.entry > summary::-webkit-details-marker { display: none; }
+.entry > summary::after { content: ""; grid-column: 3; grid-row: 1 / span 2; width: 0.6rem; height: 0.6rem; margin-inline: var(--lh-space-1); border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform var(--lh-dur) ease-out; }
+.entry[open] > summary::after { transform: rotate(-135deg); }
+.entry > summary:hover .name { color: var(--lh-brand-strong); }
+.entry > summary .name { grid-column: 1; overflow-wrap: anywhere; }
+.when { grid-column: 1; grid-row: 2; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.status { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
+.entryBody { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-1) 0 var(--lh-space-4); min-width: 0; }
+.late { color: var(--lh-danger-strong); font-weight: 600; }
+@media (min-width: 640px) {
+  .entry > summary { grid-template-columns: minmax(0, 1fr) auto 8.5rem auto; column-gap: var(--lh-space-5); min-height: 3rem; }
+  .entry > summary::after { grid-column: 4; grid-row: 1; }
+  .when { grid-column: 2; grid-row: 1; text-align: end; }
+  .status { grid-column: 3; grid-row: 1; }
+}
+
+/* Sections that stay closed until they are needed, one under the other in a single card. */
+.folds { padding-block: var(--lh-space-1); }
+.fold { min-width: 0; scroll-margin-top: calc(var(--lh-header-h) + var(--lh-space-4)); }
+.fold > details { border-top: 0; }
+.fold + .fold > details { border-top: 1px solid var(--lh-border); }
+.fold > details > summary { min-height: 3.25rem; padding: var(--lh-space-2) 0; }
+.foldTitle { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--lh-text-md); font-weight: 600; overflow-wrap: anywhere; }
+.foldSide { flex: none; white-space: nowrap; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 400; text-align: end; font-variant-numeric: tabular-nums; }
+.foldBody { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); min-width: 0; padding: var(--lh-space-2) 0 var(--lh-space-5); }
+.foldBody p { margin: 0; }
+
+/* The controls of a page in one line. */
+.facts { display: flex; flex-wrap: wrap; gap: var(--lh-space-2) var(--lh-space-6); margin: 0; }
+.facts dt { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.facts dd { margin: 0; }
+.bar { display: grid; gap: var(--lh-space-3); min-width: 0; }
+@media (min-width: 640px) {
+  .bar { display: flex; flex-wrap: wrap; align-items: end; gap: var(--lh-space-3) var(--lh-space-4); }
+  .bar > * { flex: 0 1 17rem; min-width: 0; }
+  .bar > button { flex: none; }
+}
+
+/* Figures: a label and its amount. */
+.figures { display: grid; gap: 0; margin: 0; }
+.figures > div { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-height: var(--lh-target); border-top: 1px solid var(--lh-border); }
+.figures > div:first-child { border-top: 0; }
+.figures dt { min-width: 0; overflow-wrap: anywhere; }
+.figures dd { margin: 0; font-variant-numeric: tabular-nums; text-align: end; }
+.strong, .figures > .strong { font-weight: 700; }
+
+/* An amount that is also the link to how it was worked out. */
+.amountLink { display: inline-flex; align-items: center; justify-content: flex-end; min-width: var(--lh-target); min-height: var(--lh-target); color: inherit; font-variant-numeric: tabular-nums; text-decoration: underline; text-decoration-color: var(--lh-border-control); text-decoration-thickness: 1px; text-underline-offset: 0.25em; }
+.amountLink:hover { color: var(--lh-brand-strong); text-decoration-color: currentColor; }
+
+/* Tables: lower rows, and on the phone rows in one box instead of one card per row. */
+.table { position: relative; min-width: 0; }
+.table caption:global(.sr-only) { width: 1px; }
+.table td { padding-block: var(--lh-space-1); height: var(--lh-target); }
+.plain :global(.lh-table-wrap) { border: 0; border-radius: 0; background: transparent; }
+.plain :global(.lh-table th) { background: transparent; border-bottom: 1px solid var(--lh-border); }
+.plain :global(.lh-table th:first-child), .plain :global(.lh-table td:first-child) { padding-left: 0; }
+.plain :global(.lh-table th:last-child), .plain :global(.lh-table td:last-child) { padding-right: 0; }
+.plain :global(.lh-table caption) { padding-inline: 0; }
+.plain :global(.lh-table tbody tr:first-child td) { border-top: 0; }
+@media (max-width: 639.98px) {
+  .table :global(.lh-table tbody) { gap: 0; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
+  .plain :global(.lh-table tbody) { border: 0; border-radius: 0; }
+  .table :global(.lh-table tbody tr) { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--lh-space-1) var(--lh-space-3); align-items: center; padding: var(--lh-space-2) var(--lh-space-4); border: 0; border-radius: 0; background: transparent; }
+  .plain :global(.lh-table tbody tr) { padding-inline: 0; }
+  .table :global(.lh-table tbody tr + tr) { border-top: 1px solid var(--lh-border); }
+  .table :global(.lh-table tbody td) { display: block; width: auto; height: auto; padding: 0; text-align: start; }
+  .table :global(.lh-table tbody td.lh-table-primary) { grid-column: 1 / -1; font-weight: 600; }
+  .table :global(.lh-table tbody td.lh-table-actions) { grid-column: 1 / -1; justify-self: start; }
+  .table :global(.lh-table-label) { font-size: var(--lh-text-xs); }
+  /* Two columns: the name on the left and its amount on the right. */
+  .pairs :global(.lh-table tbody tr) { grid-template-columns: minmax(0, 1fr) auto; min-height: var(--lh-target); }
+  .pairs :global(.lh-table tbody td.lh-table-primary) { grid-column: 1; }
+  .pairs :global(.lh-table tbody td) { text-align: end; }
+  .pairs :global(.lh-table tbody td.lh-table-primary) { text-align: start; }
+  .pairs :global(.lh-table tbody td .lh-table-label) { display: none; }
+}
+.warningList { display: grid; gap: var(--lh-space-1); margin: var(--lh-space-2) 0 0; padding-left: var(--lh-space-5); }

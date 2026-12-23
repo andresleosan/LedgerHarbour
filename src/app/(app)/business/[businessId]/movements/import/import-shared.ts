@@ -4,10 +4,7 @@ import type { StatementMapping } from "@/modules/accounting/statement-csv";
 export type Copy = (typeof messages)["en"]["statementImport"];
 export type Columns = { kind: "single" | "pair"; date: string; description: string; amount: string; moneyIn: string; moneyOut: string; reference?: number };
 export type Result = { ok: true; body: unknown } | { ok: false; code?: string };
-/** A row's problem: about its category control (shown under it) or about the request (shown in the row). */
-export type RowError = { on: "field" | "row"; text: string };
 
-export const PAGE = 50;
 export const noColumns: Columns = { kind: "single", date: "", description: "", amount: "", moneyIn: "", moneyOut: "" };
 
 export const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);

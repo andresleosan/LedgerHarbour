@@ -28,9 +28,10 @@ test("an owner opens the reports, switches report and language, and the page doe
   await page.waitForTimeout(2000);
   await expect(page.getByText("Loading the report…")).toHaveCount(0);
 
-  // Desktop width: the six reports are buttons. The balance sheet needs no year.
+  // One select chooses the report at every width. The balance sheet needs no year.
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole("button", { name: "What you own and owe" }).click();
+  const chooser = page.getByRole("combobox", { name: "Report", exact: true });
+  await chooser.selectOption({ label: "What you own and owe" });
   await expect(page.getByRole("heading", { level: 2, name: "Balance sheet" })).toBeVisible(firstCompile);
   await expect(page.getByText("The balance sheet balances.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", /format=csv/);
@@ -40,11 +41,10 @@ test("an owner opens the reports, switches report and language, and the page doe
   await expect(page).toHaveURL(/report=balance-sheet/);
   await page.reload();
   await expect(page.getByRole("heading", { level: 2, name: "Balance sheet" })).toBeVisible(firstCompile);
-  await expect(page.getByRole("button", { name: "What you own and owe" })).toHaveAttribute("aria-pressed", "true");
+  await expect(chooser.locator("option:checked")).toHaveText("What you own and owe");
 
-  // Phone width: one "Report" select replaces the buttons, and it switches the report.
+  // Phone width: the same select.
   await page.setViewportSize({ width: 390, height: 844 });
-  const chooser = page.getByRole("combobox", { name: "Report", exact: true });
   await chooser.selectOption({ label: "Customers owe you" });
   await expect(page.getByRole("heading", { level: 2, name: "Money owed by customers" })).toBeVisible(firstCompile);
   await expect(page).toHaveURL(/report=customers/);
@@ -99,7 +99,7 @@ test("a figure lists the entries behind it, with the document link, and a wrong 
   await expect(figure).toBeFocused();
 
   // The other dates are behind a disclosure, and a start date after the end date is said at the field.
-  await page.getByText("Choose other dates").click();
+  await page.getByText("Other dates and options").click();
   await page.getByLabel("From", { exact: true }).fill(`${year}-12-31`);
   await page.getByLabel("To", { exact: true }).fill(`${year}-01-01`);
   await expect(page.getByText("The end date is before the start date.")).toBeVisible();

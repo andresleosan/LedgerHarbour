@@ -63,7 +63,7 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
   await owner.getByRole("button", { name: "Approve request" }).click();
 
   await owner.goto(`/business/${businessId}/settings/members`);
-  await expect(owner.getByRole("heading", { level: 1, name: "Members" })).toBeVisible();
+  await expect(owner.getByRole("heading", { level: 1, name: "People" })).toBeVisible();
   const membersBeforeRoleChanges = await readMembers(owner, businessId);
   // The owner sees every address, so each bookkeeper is found by the email they signed in with.
   const administrators = membersBeforeRoleChanges.filter((candidate) => candidate.role === "administrator") as Array<E2EMember & { email: string }>;
@@ -177,7 +177,7 @@ test("owner and General Admin manage roles, transfer ownership, and localize mem
   owner.on("request", (request) => { if (request.url().endsWith("/members/list")) listRequests.push(request.url()); });
   await expect(owner.getByText(/Only the owner and managers can see who has access/)).toBeVisible();
   await owner.goto(`/business/${businessId}/settings/members?locale=es`);
-  await expect(owner.getByRole("heading", { level: 1, name: "Miembros" })).toBeVisible();
+  await expect(owner.getByRole("heading", { level: 1, name: "Personas" })).toBeVisible();
   expect(listRequests).toEqual([]);
   await expect(owner.locator("html")).toHaveJSProperty("scrollWidth", await owner.evaluate(() => document.documentElement.clientWidth));
 

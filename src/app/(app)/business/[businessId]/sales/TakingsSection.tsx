@@ -7,6 +7,7 @@ import type { AccountHeading } from "@/modules/accounting/heading-service";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import { AmountInput, Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, SegmentedChoice, Select, TextInput, useConfirm, useFormSteps, useToast, withFields } from "@/ui/primitives";
 
+import compact from "../calendar/compact.module.css";
 import { dateText, fill, poundsText, todayIso, typedPence } from "./money-format";
 import { callApi, errorText, focusInvalidSoon, useMounted, writer, type SectionProps, type Taking } from "./sales-api";
 import styles from "./sales.module.css";
@@ -30,6 +31,9 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
   const [accounts, setAccounts] = useState<MoneyAccountWithOpening[]>([]);
   const [headings, setHeadings] = useState<AccountHeading[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // With nothing recorded yet, or a list that did not load, the form is what the person came for. Decided once, so a save does not close it.
+  const [startOpen, setStartOpen] = useState(false);
+  const decided = useRef(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [date, setDate] = useState(todayIso());
   const [rows, setRows] = useState<Row[]>(() => [{ key: 0, method: "card", kind: "sales", amount: "", compulsory: "", passed: "", note: "" }]);
@@ -62,6 +66,8 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
     setCashAccountId((current) => (cash.some((account) => account.id === current) ? current : cash.length === 1 ? cash[0].id : ""));
     setHeadingId((current) => (income.some((heading) => heading.id === current) ? current : income.length === 1 ? income[0].id : ""));
     if (list.ok) setTakings(list.data);
+    if (!decided.current) setStartOpen(!list.ok || list.data.length === 0);
+    decided.current = true;
     setLoadFailed(!list.ok);
     setLoaded(true);
   };
@@ -149,7 +155,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
   else {
     list = (
       <>
-        <div className={styles.tableBox}>
+        <div className={compact.table}>
           <DataTable
             caption={text.tableCaption}
             captionHidden
@@ -192,13 +198,11 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
   }
 
   return (
-    <section className={`lh-card ${styles.card}`} aria-labelledby="takings-title">
-      <h2 className={styles.title} id="takings-title">{text.title}</h2>
-      <p className={styles.intro}>{text.intro}</p>
-      {list}
-
+    <section className={styles.list} aria-labelledby="takings-title">
+      <h2 className="sr-only" id="takings-title">{text.title}</h2>
+      <p className={`${compact.muted} ${styles.about}`}>{text.intro}</p>
       {canEdit && mounted && (
-        <details className="lh-disclosure" open>
+        <details className={styles.create} open={startOpen}>
           <summary>{text.formTitle}</summary>
           <form className={styles.form} ref={formRef} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
             <FormSteps
@@ -221,7 +225,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
             <fieldset className={styles.fieldset}>
               <legend>{text.rowsLegend}</legend>
               {rows.map((row, index) => (
-                <div className="lh-inset" key={row.key}>
+                <div className={styles.line} key={row.key}>
                   <p className={styles.rowTitle}>{fill(text.rowLabel, { n: index + 1 })}</p>
                   <div className={styles.lineGridTakings}>
                     <FormStep n={1}><Field label={text.method}>
@@ -325,6 +329,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
           </form>
         </details>
       )}
+      {list}
     </section>
   );
 }

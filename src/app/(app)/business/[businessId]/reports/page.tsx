@@ -8,14 +8,16 @@ import { withLocale } from "@/i18n/locale";
 import type { FinancialYear } from "@/modules/accounting/money-repository";
 import type { DrillEntry } from "@/modules/reports/ledger-read";
 import type { Drill } from "@/modules/reports/types";
-import { buildReportView, formatMoney, type ReportData, type ViewCell, type ViewRow } from "@/modules/reports/view";
-import { formatDate, formatDateRange } from "@/ui/format";
-import { Button, ButtonLink, Chips, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, Sheet, TextInput } from "@/ui/primitives";
+import type { ReportData, ViewCell, ViewRow } from "@/modules/reports/view";
+import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
+import { Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, Sheet, TextInput } from "@/ui/primitives";
 import type { Column } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import compact from "../calendar/compact.module.css";
+
 import styles from "./reports.module.css";
-import { splitSections } from "./sections";
+import { screenView, splitSections } from "./sections";
 import { readReportState, REPORT_NAMES, usesAt, usesComparative, usesMonthly, usesRange, usesYear, writeReportState, type ReportName } from "./url-state";
 
 const TAB_KEYS = {
@@ -51,7 +53,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
   const [yearId, setYearId] = useState(initial.yearId);
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
-  const [datesOpen, setDatesOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(initial.comparative || initial.monthly);
   const [at, setAt] = useState(initial.at);
   const [comparative, setComparative] = useState(initial.comparative);
   const [monthly, setMonthly] = useState(initial.monthly);
@@ -83,7 +85,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
           setYearId(chosen.id);
           setFrom(nextFrom);
           setTo(nextTo);
-          if (nextFrom !== chosen.startDate || nextTo !== chosen.endDate) setDatesOpen(true);
+          if (nextFrom !== chosen.startDate || nextTo !== chosen.endDate) setOptionsOpen(true);
         }
         setYearsState("ready");
       } catch {
@@ -137,7 +139,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
   }, [api, report, query, key, ready, tick]);
 
   const shown = loaded && loaded.report === report ? loaded : null;
-  const view = useMemo(() => (shown ? buildReportView(shown.data, locale) : null), [shown, locale]);
+  const view = useMemo(() => (shown ? screenView(shown.data, locale) : null), [shown, locale]);
   const busy = state === "loading" || (shown !== null && shown.key !== key);
 
   const open = useCallback(async (label: string, figure: Drill) => {
@@ -201,23 +203,18 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
     return (
       <>
         {splitSections(current.rows).map((section, sectionIndex) => (
-          <DataTable
-            key={sectionIndex}
+          <div className={`${compact.table} ${compact.plain} ${single ? `${compact.pairs} ${styles.single}` : ""} ${styles.section}`} key={sectionIndex}><DataTable
             caption={section.title ?? current.title}
             captionHidden={section.title === null}
             columns={columns}
             rows={section.rows.map((row, index) => ({ row, index }))}
             rowKey={(line) => String(line.index)}
             empty={null}
-          />
+          /></div>
         ))}
         {current.notes.map((note, index) => (data.kind === "balanceSheet" && balanceOff && index === 0
           ? <Notice key={note} tone="warning">{note}</Notice>
-          : <p key={note} className="lh-page-description">{note}</p>))}
-        <div className="lh-actions">
-          <ButtonLink href={href("pdf")} variant="secondary" download>{copy.controls.downloadPdf}</ButtonLink>
-          <ButtonLink href={href("csv")} variant="secondary" download>{copy.controls.downloadCsv}</ButtonLink>
-        </div>
+          : <p key={note} className={compact.muted}>{note}</p>))}
       </>
     );
   };
@@ -239,92 +236,92 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
     else if (state === "error") body = <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: copy.retry, onClick: () => setTick((value) => value + 1) }} />;
     else if (shown && view) {
       body = (
-        <div className={busy ? styles.busy : undefined} aria-busy={busy}>
+        <div className={`${compact.stack} ${busy ? compact.busy : ""}`} aria-busy={busy}>
           {busy ? <p className="sr-only" role="status">{copy.loading}</p> : null}
-          <h2 id="report-title">{view.title}</h2>
-          <p className="lh-page-description">{view.subtitle}</p>
+          <div className={styles.head}>
+            <div>
+              <h2 className={compact.title} id="report-title">{view.title}</h2>
+              <p className={compact.muted}>{view.subtitle}</p>
+            </div>
+            {view.rows.length === 0 ? null : (
+              <div className={styles.downloads}>
+                <ButtonLink href={href("pdf")} variant="secondary" aria-label={copy.controls.downloadPdf} download>PDF</ButtonLink>
+                <ButtonLink href={href("csv")} variant="secondary" aria-label={copy.controls.downloadCsv} download>CSV</ButtonLink>
+              </div>
+            )}
+          </div>
           {view.rows.length === 0 ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : reportBody(view, shown.data)}
         </div>
       );
     } else body = <LoadingState label={copy.loading} />;
   }
 
-  const drillTotal = drill?.status === "ready" ? <strong>{copy.drill.total} {formatMoney(drill.totalPence, locale)}</strong> : null;
+  const drillTotal = drill?.status === "ready" ? <strong>{copy.drill.total} {formatMoney(drill.totalPence)}</strong> : null;
 
   return (
-    <div className={styles.page}>
+    <div className={compact.page}>
       <PageHeader title={copy.title} description={copy.description} />
 
-      <section className="lh-card" aria-labelledby="chooser-title">
-        <div className={styles.controls}>
-          <h2 id="chooser-title">{copy.chooser.title}</h2>
-          <div className={styles.wideOnly}>
-            <Chips label={copy.chooser.label} options={REPORT_NAMES.map((name) => ({ value: name, label: copy.tabs[TAB_KEYS[name]] }))} value={report} onChange={(value) => setReport(value as ReportName)} />
-          </div>
-          <div className={styles.narrowOnly}>
-            <Field label={copy.chooser.label}>
+      <div className={compact.tight}>
+        <div className={compact.bar}>
+          <Field label={copy.chooser.label}>
+            {(control) => (
+              <Select {...control} value={report} onChange={(event) => setReport(event.target.value as ReportName)}>
+                {REPORT_NAMES.map((name) => <option key={name} value={name}>{copy.tabs[TAB_KEYS[name]]}</option>)}
+              </Select>
+            )}
+          </Field>
+          {usesYear(report) && years.length > 0 ? (
+            <Field label={copy.controls.year}>
               {(control) => (
-                <Select {...control} value={report} onChange={(event) => setReport(event.target.value as ReportName)}>
-                  {REPORT_NAMES.map((name) => <option key={name} value={name}>{copy.tabs[TAB_KEYS[name]]}</option>)}
+                <Select {...control} value={yearId} onChange={(event) => pickYear(event.target.value)}>
+                  {years.map((year) => <option key={year.id} value={year.id}>{formatDateRange(year.startDate, year.endDate, locale)}</option>)}
                 </Select>
               )}
             </Field>
-          </div>
-
-          {(usesYear(report) && years.length > 0) || usesAt(report) ? (
-            <div className={styles.fields}>
-              {usesYear(report) && years.length > 0 ? (
-                <Field label={copy.controls.year}>
-                  {(control) => (
-                    <Select {...control} value={yearId} onChange={(event) => pickYear(event.target.value)}>
-                      {years.map((year) => <option key={year.id} value={year.id}>{formatDateRange(year.startDate, year.endDate, locale)}</option>)}
-                    </Select>
-                  )}
-                </Field>
-              ) : null}
-              {usesAt(report) ? (
-                <Field label={copy.controls.at}>
-                  {(control) => <TextInput {...control} type="date" value={at} onChange={(event) => setAt(event.target.value)} />}
-                </Field>
-              ) : null}
-            </div>
           ) : null}
-
-          {usesRange(report) ? (
-            <details className="lh-disclosure" open={datesOpen} onToggle={(event) => setDatesOpen(event.currentTarget.open)}>
-              <summary>{copy.controls.otherDates}</summary>
-              <div className={`${styles.fields} ${styles.nested}`}>
-                <Field label={copy.controls.from}>
-                  {(control) => <TextInput {...control} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />}
-                </Field>
-                <Field label={copy.controls.to} error={rangeInvalid ? copy.controls.rangeInvalid : null}>
-                  {(control) => <TextInput {...control} type="date" value={to} onChange={(event) => setTo(event.target.value)} />}
-                </Field>
-              </div>
-            </details>
+          {usesAt(report) ? (
+            <Field label={copy.controls.at}>
+              {(control) => <TextInput {...control} type="date" value={at} onChange={(event) => setAt(event.target.value)} />}
+            </Field>
           ) : null}
+        </div>
 
-          {usesComparative(report) || usesMonthly(report) ? (
-            <div>
+        {usesRange(report) || usesComparative(report) ? (
+          <details className={`lh-disclosure ${styles.options}`} open={optionsOpen} onToggle={(event) => setOptionsOpen(event.currentTarget.open)}>
+            <summary>{copy.controls.options}</summary>
+            <div className={styles.optionsBody}>
+              {usesRange(report) ? (
+                <div className={styles.fields}>
+                  <Field label={copy.controls.from}>
+                    {(control) => <TextInput {...control} type="date" value={from} onChange={(event) => setFrom(event.target.value)} />}
+                  </Field>
+                  <Field label={copy.controls.to} error={rangeInvalid ? copy.controls.rangeInvalid : null}>
+                    {(control) => <TextInput {...control} type="date" value={to} onChange={(event) => setTo(event.target.value)} />}
+                  </Field>
+                </div>
+              ) : null}
               {usesComparative(report) ? <label className="lh-choice"><input type="checkbox" checked={comparative} onChange={(event) => setComparative(event.target.checked)} />{copy.controls.comparative}</label> : null}
               {usesMonthly(report) ? <label className="lh-choice"><input type="checkbox" checked={monthly} onChange={(event) => setMonthly(event.target.checked)} />{copy.controls.monthly}</label> : null}
             </div>
-          ) : null}
-        </div>
-      </section>
+          </details>
+        ) : null}
+      </div>
 
-      {body ? <section className="lh-card" aria-labelledby={view && shown ? "report-title" : undefined} aria-label={view && shown ? undefined : copy.title}><div className={styles.report}>{body}</div></section> : null}
+      {body && shown && view && state !== "forbidden" && state !== "error"
+        ? <section className="lh-card" aria-labelledby="report-title">{body}</section>
+        : body}
 
       <Sheet open={drill !== null} onClose={closeDrill} title={fill(copy.drill.title, { row: drill?.label ?? "" })}>
         {drill?.status === "loading" ? <LoadingState label={copy.drill.loading} rows={2} /> : null}
         {drill?.status === "error" ? (
-          <div className={styles.report}>
+          <div className={compact.stack}>
             <Notice tone="error">{copy.drill.loadError}</Notice>
             <div className="lh-actions"><Button variant="secondary" onClick={() => void open(drill.label, drill.figure)}>{copy.drill.retry}</Button></div>
           </div>
         ) : null}
         {drill?.status === "ready" ? (
-          <div className={styles.report}>
+          <div className={compact.stack}>
             <DataTable
               caption={fill(copy.drill.title, { row: drill.label })}
               captionHidden
@@ -341,7 +338,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
                   ),
                 },
                 { key: "date", header: copy.drill.date, cell: (entry: DrillEntry) => formatDate(entry.date, locale) },
-                { key: "amount", header: copy.drill.amount, align: "end", cell: (entry: DrillEntry) => formatMoney(entry.pence, locale) },
+                { key: "amount", header: copy.drill.amount, align: "end", cell: (entry: DrillEntry) => formatMoney(entry.pence) },
               ]}
               rows={drill.entries}
               rowKey={(entry) => entry.id}

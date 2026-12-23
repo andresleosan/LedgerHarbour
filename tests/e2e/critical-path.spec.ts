@@ -21,9 +21,7 @@ test("verifies the local MVP critical path and cross-tenant access block", async
 
   await owner.goto(`/business/${businessId}?locale=en`);
   await expect(owner.getByRole("heading", { name: "Task Eleven Harbour" })).toBeVisible();
-  await expect(owner.getByRole("main").getByText("Documents")).toBeVisible();
-  await expect(owner.getByRole("main").getByText("Invoices needing review")).toBeVisible();
-  await expect(owner.getByText("0", { exact: true }).first()).toBeVisible();
+  await expect(owner.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Upload" })).toBeVisible();
 
   await owner.goto(`/business/${businessId}/upload`);
   const processResponsePromise = owner.waitForResponse((response) => response.url().endsWith("/process") && response.request().method() === "POST");
@@ -118,7 +116,7 @@ test("verifies the local MVP critical path and cross-tenant access block", async
   await expect(owner.getByRole("link", { name: "Español" })).toBeVisible();
 
   await owner.goto(`/business/${businessId}/upload?locale=es`);
-  await expect(owner.getByRole("heading", { name: "Cargar un documento" })).toBeVisible();
+  await expect(owner.getByRole("heading", { name: "Subir papeles" })).toBeVisible();
   // The language switcher is in the More sheet on a phone, opened here from the keyboard so the focus ring shows.
   await (await hydrated(owner.getByRole("button", { name: "Más", exact: true }))).focus();
   await owner.keyboard.press("Enter");

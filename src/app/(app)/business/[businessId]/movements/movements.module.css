@@ -2,23 +2,46 @@
 .kinds { display: grid; gap: var(--lh-space-1); min-width: 0; margin: 0; padding: 0; border: 0; }
 .kinds legend { padding: 0; margin-bottom: var(--lh-space-1); font-weight: 600; }
 .focusTarget:focus { outline: none; }
-.listHead { display: grid; gap: var(--lh-space-3); }
 .moreRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-3); }
-.editForm { padding: var(--lh-space-3) 0; }
-.balanceList { display: grid; gap: var(--lh-space-2); margin: var(--lh-space-2) 0 0; }
-.balanceList > div { display: flex; justify-content: space-between; gap: var(--lh-space-3); }
-.balance .balanceList dt { font-weight: 400; color: var(--lh-ink-muted); }
-.balance .balanceList dd { margin: 0; font-weight: 600; }
-/* LH-081: the Movements / To review tabs, and a line in «Por revisar». */
-.tabs { display: flex; gap: var(--lh-space-1); overflow-x: auto; border-bottom: 1px solid var(--lh-border); }
-.tab { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 var(--lh-space-3); border-bottom: 2px solid transparent; color: var(--lh-ink-muted); font-weight: 600; text-decoration: none; white-space: nowrap; }
-.tab[aria-current="page"] { border-bottom-color: var(--lh-brand); color: var(--lh-ink); }
-.tab:focus-visible { outline: 2px solid var(--lh-focus); outline-offset: 2px; }
-.reviewBody { display: grid; gap: var(--lh-space-3); }
-.answers { display: flex; flex-wrap: wrap; gap: var(--lh-space-2); }
-.ask { display: grid; gap: var(--lh-space-2); max-width: 36rem; }
-.proposal { display: grid; gap: var(--lh-space-2); padding: var(--lh-space-3); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-brand-soft); }
-.proposal p { margin: 0; }
-.byHand { display: grid; gap: var(--lh-space-2); max-width: 36rem; }
-.byHand summary { cursor: pointer; font-weight: 600; }
-.handRow { display: grid; gap: var(--lh-space-2); margin-top: var(--lh-space-2); }
+
+/* The accounts with their balance: each one filters the list. */
+.accounts { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--lh-space-2); }
+.account { display: grid; gap: var(--lh-space-1); min-height: var(--lh-target); padding: var(--lh-space-2) var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-md); background: var(--lh-surface); color: var(--lh-ink); cursor: pointer; font: inherit; font-size: var(--lh-text-sm); text-align: start; overflow-wrap: anywhere; }
+.account strong { font-size: var(--lh-text-lg); font-variant-numeric: tabular-nums; }
+.account:hover { background: var(--lh-surface-sunken); }
+.account[aria-pressed="true"] { border-color: var(--lh-brand); background: var(--lh-brand-soft); }
+.account:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
+.totals { display: flex; flex-wrap: wrap; gap: var(--lh-space-1) var(--lh-space-6); margin: var(--lh-space-3) 0 0; font-size: var(--lh-text-sm); }
+.totals > div { display: flex; gap: var(--lh-space-2); }
+.totals dt { color: var(--lh-ink-muted); }
+.totals dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* One line per movement, by month. */
+.month { margin: 0; font-size: var(--lh-text-md); }
+.month::first-letter { text-transform: uppercase; }
+.list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); list-style: none; }
+.item { border-top: 1px solid var(--lh-border); }
+.item:first-child { border-top: 0; }
+.rowButton { display: grid; grid-template-areas: "what amount" "meta meta"; grid-template-columns: minmax(0, 1fr) auto; gap: var(--lh-space-1) var(--lh-space-4); align-items: baseline; width: 100%; min-height: var(--lh-target); padding: var(--lh-space-3) var(--lh-space-4); border: 0; background: none; color: inherit; cursor: pointer; font: inherit; text-align: start; }
+.rowButton:hover { background: var(--lh-surface-sunken); }
+.rowButton:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
+.what { font-weight: 600; overflow-wrap: anywhere; }
+.date, .from { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.place { font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
+.missing { white-space: nowrap; color: var(--lh-warning-ink); font-weight: 600; }
+.amount { font-weight: 700; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.in { color: var(--lh-brand-strong); }
+.detail { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-3) var(--lh-space-4) var(--lh-space-4); background: var(--lh-surface-sunken); }
+@media (min-width: 760px) {
+  .rowButton { grid-template-areas: none; grid-template-columns: 6.5rem minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 9rem; }
+}
+@media (max-width: 759.98px) {
+  .rowButton { grid-template-areas: "what what amount" "date place from"; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--lh-space-2); }
+  .what { grid-area: what; }
+  .date { grid-area: date; }
+  .place { grid-area: place; }
+  .from { grid-area: from; text-align: end; }
+  .amount { grid-area: amount; }
+}
+/* One of the two has a hint: their boxes stay level. */
+.pair { align-items: end; }

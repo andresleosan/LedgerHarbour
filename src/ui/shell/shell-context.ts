@@ -1,6 +1,6 @@
-import type { ShellNavItem } from "@/modules/registry/shell-nav";
 import type { SupportedLocale } from "@/i18n/config";
 import type { BusinessSummary } from "@/modules/tenancy/portfolio-service";
+import type { NavPlace, NavSection } from "./nav-model";
 
 /** What every part of the shell needs to know about where the user is. Built once in AppShell. */
 export interface ShellState {
@@ -11,7 +11,9 @@ export interface ShellState {
   activeBusiness: BusinessSummary | undefined;
   /** The path after /business/<id>, "" for the dashboard. */
   businessPath: string;
-  tabs: ShellNavItem[];
-  groups: Array<{ id: string; items: ShellNavItem[] }>;
+  sections: NavSection[];
+  place: NavPlace | null;
+  /** What waits in "To review"; null while it is not known. */
+  pending: number | null;
   platformAdmin: boolean;
 }

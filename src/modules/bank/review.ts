@@ -19,9 +19,8 @@ import type { CodingRule } from "./repository";
 import { readerFiled, standsAsReaderLeft } from "./reader-filed";
 import { createCodingRule, listCodingRules, setCodingRuleActive } from "./rules";
 import { suggestForMovement } from "./suggestions";
-import { AUTO_ACCEPT_AUDIT, businessAutoAccepts } from "../worker/auto-accept";
-import type { ProfileRepository } from "../profile/repository";
-import { AUTO_CLASSIFY_MAX_PENCE, linesBeingClassified } from "../worker/auto-proposal";
+import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
+import { AUTO_CLASSIFY_MAX_PENCE, linesBeingClassified, type KeptProposal } from "../worker/auto-proposal";
 import type { WorkerQueue } from "../worker/queue";
 
 export const OWNER_TEXT_MAX = 200;
@@ -63,8 +62,24 @@ export interface ReviewDependencies extends BankDependencies {
   aiEnabled?: boolean;
   /** LH-082: the local reader's queue, for the list to say which lines are still being classified by themselves. */
   workerQueue?: WorkerQueue | null;
-  /** LH-082: tells whether the business lets the reader file lines by itself, to say why a big one waits. */
-  readerSettings?: Pick<ProfileRepository, "listFacts"> | null;
+}
+
+/** The answer already marked on a waiting line, which the owner confirms with a tap. Nothing of it is applied before. */
+export interface LineProposalView {
+  choice: ReviewChoice;
+  /** The category, contact, lender or account name; empty for owner money. */
+  label: string;
+  /** Who proposes it: the reader, an unpaid item that fits, a rule of the owner's, or what was done with the same description before. */
+  basis: "reader" | "invoice" | "rule" | "history";
+  /** The reader's sentence and the language it is in; null for the others. */
+  reason: string | null;
+  locale: "en" | "es" | null;
+  ruleText: string | null;
+  source: LineProposal["source"] | null;
+  /** False when nothing backs the reader's answer: the screen says so. */
+  sure: boolean;
+  /** May be confirmed together with others: an everyday amount, paying nothing open, with nothing else to say about it. */
+  together: boolean;
 }
 
 export interface RuleCodedLine {
@@ -97,11 +112,19 @@ export interface ReviewQueue {
   byReader?: ReaderCodedLine[];
   /** LH-082: the shown lines the reader is still classifying by itself (an automatic proposal is queued for them). */
   classifying?: string[];
-  /** LH-082: the shown lines the reader leaves to the owner for their amount, where it files others by itself. */
+  /** LH-082: the shown lines that are confirmed one by one for their amount. */
   tooBig?: string[];
-  /** LH-082: the shown lines the reader leaves to the owner because they may pay something still open, where it files others by itself. */
+  /** LH-082: the shown lines that are confirmed one by one because they may pay something still open. */
   mayPay?: string[];
+  /** The answer proposed for each shown line that has one, by movement. */
+  proposals?: Record<string, LineProposalView>;
+  /** Shown lines with the same key say the same and are proposed the same: one row for all of them. */
+  alike?: Record<string, string>;
   aiEnabled: boolean;
+  /** Whether this person may file lines. */
+  canEdit?: boolean;
+  /** LH-082: whether the local reader is on now, so what it is still to classify will not take long. */
+  readerOnline?: boolean;
 }
 
 export interface KeptRule {
@@ -285,6 +308,8 @@ export interface ReviewApplication {
   ruleText?: string | null;
   /** Whether the owner took the AI's proposal or chose something else; recorded without content. */
   proposal?: "accepted" | "changed" | null;
+  /** False files the line without keeping a rule. */
+  keepRule?: boolean;
 }
 
 /** Applies what the owner tapped, through the same paths as the rest of the app. A category also keeps a rule (AUT-3). */
@@ -302,7 +327,7 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
       const text = describable ? acceptedRuleText(wanted ?? line.narrative, line.narrative) : null;
       if (wanted !== null && text === null) throw new BankError(BANK_ERROR_CODES.INVALID_RULE);
       await codeStatementMovement(context.businessId, line.id, choice.headingId, actor, dependencies);
-      if (text) rule = await keepRule(context, line, choice.headingId, text, actor, dependencies);
+      if (text && application.keepRule !== false) rule = await keepRule(context, line, choice.headingId, text, actor, dependencies);
       break;
     }
     case "invoice": {
@@ -345,6 +370,36 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
     await appendAudit(context, { type: application.proposal === "accepted" ? "review_proposal_accepted" : "review_proposal_changed", entityId: line.id, metadata: { kind: choice.kind } });
   }
   return { movementId: line.id, rule, transferGroupId };
+}
+
+export interface TogetherResult {
+  movementId: string;
+  ok: boolean;
+  /** Why this line was left waiting; the others still went through. */
+  code?: string;
+}
+
+/**
+ * «Confirmar las N»: files several lines as proposed, one by one through the same path as a single tap. What must be looked
+ * at on its own is refused here too, whatever the screen sent: a big amount, a line that may pay something open, or a
+ * choice that needs more than a tap. It keeps no rules: a mistake in a batch must not file later lines by itself.
+ */
+export async function confirmTogether(businessId: BusinessId, lines: readonly { movementId: string; choice: ReviewChoice }[], actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<TogetherResult[]> {
+  const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
+  const openItems = await openItemsOf(context.businessId, await openItemSources(context));
+  const results: TogetherResult[] = [];
+  for (const { movementId, choice } of lines) {
+    try {
+      const line = await guarded(() => waitingLine(context, movementId));
+      if (!TOGETHER_KINDS.includes(choice.kind) || Math.abs(penceOf(line)) > AUTO_CLASSIFY_MAX_PENCE || mayPayOpenItem(line, openItems)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      await applyReviewChoice(context.businessId, movementId, { choice, proposal: "accepted", keepRule: false }, actor, dependencies);
+      results.push({ movementId, ok: true });
+    } catch (error) {
+      const code = (error as { code?: unknown } | null)?.code;
+      results.push({ movementId, ok: false, code: typeof code === "string" ? code : "FAILED" });
+    }
+  }
+  return results;
 }
 
 /** What an automatic classification records beside the choice: who decided and what agreed with the proposal. */
@@ -412,7 +467,64 @@ export async function undoRuleCoding(businessId: BusinessId, movementId: string,
   return codeStatementMovement(context.businessId, line.id, null, actor, dependencies);
 }
 
-/** «Por revisar»: the waiting lines with their one-tap answers, and the latest lines a rule filed. */
+/** Loans need their interest and transfers their other side: neither is a tap among many. */
+const TOGETHER_KINDS: readonly ReviewChoice["kind"][] = ["category", "owner_in", "owner_out"];
+
+/** The answers the reader gave by itself for lines still as they were when it was asked, by movement. */
+async function keptProposals(queue: WorkerQueue | null | undefined, businessId: BusinessId): Promise<Map<string, KeptProposal>> {
+  const kept = new Map<string, KeptProposal>();
+  for (const job of (queue ? await queue.autoProposals(businessId).catch(() => []) : [])) {
+    const value = job.result as KeptProposal | null | undefined;
+    if (value && typeof value.movementId === "string" && value.choice && !kept.has(value.movementId)) kept.set(value.movementId, value);
+  }
+  return kept;
+}
+
+/**
+ * The proposed answer of each line, checked again now: a category still usable, a loan still owed, an item that still fits.
+ * An unpaid item with this very name and amount comes first (filed as a cost, it would count twice), then the reader's
+ * answer, then the owner's rules and history. A line none of them knows has no proposal.
+ */
+async function proposalsFor(context: BankContext, questions: readonly StatementQuestion[], alone: ReadonlySet<string>, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<Record<string, LineProposalView>> {
+  const kept = await keptProposals(dependencies.workerQueue, context.businessId);
+  const headings = new Map((await context.headings.listByBusinessId(context.businessId)).filter((heading) => heading.isActive && heading.blockedReason === null).map((heading) => [heading.id, heading.displayName]));
+  const kinds = new Set([...kept.values()].map((value) => value.choice.kind));
+  const loans = kinds.has("loan") ? new Map((await listLoans(context.businessId, actor, dependencies)).filter((loan) => loan.isActive && loan.outstandingPence > 0).map((loan) => [loan.id, loan.lender])) : new Map<string, string>();
+  const accounts = kinds.has("transfer") ? new Map((await context.money.listAccounts(context.businessId)).filter((account) => account.isActive).map((account) => [account.id, account.name])) : new Map<string, string>();
+  const labelOf = (choice: ReviewChoice, question: StatementQuestion): string | null => {
+    switch (choice.kind) {
+      case "category": return headings.get(choice.headingId) ?? null;
+      case "invoice": return question.answers.find((answer) => answer.kind === "item" && answer.source === choice.source && answer.itemId === choice.itemId)?.label ?? null;
+      case "owner_in": return question.direction === "in" ? "" : null;
+      case "owner_out": return question.direction === "out" ? "" : null;
+      case "loan": return question.direction === "out" ? loans.get(choice.loanId) ?? null : null;
+      case "transfer": return choice.accountId === question.accountId ? null : accounts.get(choice.accountId) ?? null;
+      default: return null;
+    }
+  };
+  const proposals: Record<string, LineProposalView> = {};
+  for (const question of questions) {
+    const together = (choice: ReviewChoice) => TOGETHER_KINDS.includes(choice.kind) && !alone.has(question.movementId);
+    const fromReader = kept.get(question.movementId);
+    const label = fromReader && fromReader.updatedAt === question.updatedAt ? labelOf(fromReader.choice, question) : null;
+    if (fromReader && label !== null && question.suggested?.basis !== "invoice") {
+      // The transfer category may have been learned since the reader was asked.
+      const choice: ReviewChoice = fromReader.choice.kind === "transfer" && !headings.has(fromReader.choice.headingId ?? "") ? { ...fromReader.choice, headingId: null } : fromReader.choice;
+      proposals[question.movementId] = {
+        choice, label, basis: "reader", reason: fromReader.reason, locale: fromReader.locale,
+        ruleText: choice.kind === "category" ? acceptedRuleText(fromReader.ruleText, question.narrative) : null,
+        source: fromReader.source, sure: fromReader.agreement !== "none", together: together(choice),
+      };
+    } else if (question.suggested) {
+      const { basis, answer } = question.suggested;
+      const choice: ReviewChoice = answer.kind === "heading" ? { kind: "category", headingId: answer.headingId } : { kind: "invoice", source: answer.source, itemId: answer.itemId };
+      proposals[question.movementId] = { choice, label: answer.label, basis, reason: null, locale: null, ruleText: null, source: null, sure: true, together: together(choice) };
+    }
+  }
+  return proposals;
+}
+
+/** «Por revisar»: the waiting lines with their proposed and one-tap answers, and the latest lines a rule or the reader filed. */
 export async function reviewQueue(businessId: BusinessId, limit: number, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<ReviewQueue> {
   const context = await authorizeBank(businessId, actor, dependencies, "read_finance");
   const data = { money: context.money, bank: context.bank };
@@ -445,11 +557,22 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
   }
   const withReader = await linesBeingClassified(dependencies.workerQueue, context.businessId);
   const classifying = questions.map((question) => question.movementId).filter((id) => withReader.has(id));
-  const filesAlone = dependencies.workerQueue ? await businessAutoAccepts(context.businessId, dependencies.readerSettings) : false;
-  const tooBig = filesAlone ? questions.filter((question) => question.amountPence > AUTO_CLASSIFY_MAX_PENCE).map((question) => question.movementId) : [];
-  const openItems = filesAlone && questions.length > 0 ? await openItemsOf(context.businessId, await openItemSources(context)) : [];
+  const tooBig = questions.filter((question) => question.amountPence > AUTO_CLASSIFY_MAX_PENCE).map((question) => question.movementId);
+  const openItems = questions.length > 0 ? await openItemsOf(context.businessId, await openItemSources(context)) : [];
   const mayPay = questions
     .filter((question) => mayPayOpenItem({ movementDate: question.date, amount: formatPence(question.direction === "out" ? -question.amountPence : question.amountPence), narrative: question.narrative }, openItems))
     .map((question) => question.movementId);
-  return { lines: questions, total, byRule, byReader: byReader.slice(0, RULE_LINES_SHOWN), classifying, tooBig, mayPay, aiEnabled: dependencies.aiEnabled ?? Boolean(dependencies.ai) };
+  const alone = new Set([...tooBig, ...mayPay]);
+  const proposals = await proposalsFor(context, questions, alone, actor, dependencies);
+  const alike: Record<string, string> = {};
+  for (const question of questions) {
+    // What is looked at one by one, or says nothing, stands on its own.
+    const proposal = proposals[question.movementId];
+    if (!question.narrative || alone.has(question.movementId) || (proposal && !proposal.together)) continue;
+    alike[question.movementId] = JSON.stringify([normaliseDescription(question.narrative), question.direction, question.accountId, proposal?.choice ?? null]);
+  }
+  return { lines: questions, total, proposals, alike, byRule, byReader: byReader.slice(0, RULE_LINES_SHOWN), classifying, tooBig, mayPay, aiEnabled: dependencies.aiEnabled ?? Boolean(dependencies.ai),
+    canEdit: await authorizeBank(businessId, actor, dependencies, "edit_finance").then(() => true, () => false),
+    readerOnline: classifying.length > 0 && await dependencies.workerQueue!.online(),
+  };
 }

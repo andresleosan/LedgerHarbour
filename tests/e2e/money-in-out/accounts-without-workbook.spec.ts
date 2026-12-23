@@ -57,16 +57,17 @@ test("an owner without the accountant's workbook adds an account, imports a stat
   await expectNoHorizontalOverflow(page);
 
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
-  await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { level: 1, name: "Importar un extracto" })).toBeVisible(firstCompile);
   await page.locator("#statement-file").setInputFiles(statementFile([`14/03/${year},Coffee Co,-3.20`, `15/03/${year},Bank fee,-7.50`]));
-  const preview = page.getByRole("region", { name: "2. Revisa lo que entendimos" });
+  const preview = page.getByRole("region", { name: "Comprueba lo que entendimos" });
   await preview.getByRole("button", { name: "Importar 2 líneas" }).click(firstCompile);
-  const trayRows = page.getByRole("region", { name: "3. Pon una categoría a cada línea" }).getByRole("listitem");
+  const trayRows = page.getByTestId("review-line");
   await expect(trayRows).toHaveCount(2, firstCompile);
   const fee = trayRows.filter({ hasText: "Bank fee" });
+  await fee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
   await fee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Comisiones y gastos del banco" });
   await fee.getByRole("button", { name: /^Guardar/ }).click();
-  await expectToast(page, "Categoría guardada.");
+  await expectToast(page, "Colocada.");
   await expect(trayRows).toHaveCount(1, firstCompile);
 
   await page.goto(`/business/${businessId}/year?locale=es`);
@@ -122,13 +123,14 @@ test("when the workbook arrives later, the download names what is missing and th
   await expect(page.locator("main")).not.toContainText("expense.bank_charges");
 
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
-  await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { level: 1, name: "Importar un extracto" })).toBeVisible(firstCompile);
   await page.locator("#statement-file").setInputFiles(statementFile([`15/03/${year},Bank fee,-7.50`]));
-  await page.getByRole("region", { name: "2. Revisa lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
-  const fee = page.getByRole("region", { name: "3. Pon una categoría a cada línea" }).getByRole("listitem").filter({ hasText: "Bank fee" });
+  await page.getByRole("region", { name: "Comprueba lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
+  const fee = page.getByTestId("review-line").filter({ hasText: "Bank fee" });
+  await fee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
   await fee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Comisiones y gastos del banco" }, firstCompile);
   await fee.getByRole("button", { name: /^Guardar/ }).click();
-  await expectToast(page, "Categoría guardada.");
+  await expectToast(page, "Colocada.");
 
   // The accountant's workbook arrives after the owner has been sorting with the standard categories.
   await uploadTemplate(page, base, await buildSyntheticTemplate());
@@ -141,7 +143,8 @@ test("when the workbook arrives later, the download names what is missing and th
 
   // A sheet chosen by mistake can be changed or taken back on the same screen.
   await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
-  const sheet = page.getByLabel("Hoja del libro de Banco principal", { exact: true });
+  await page.getByRole("button", { name: "Hoja del libro de Banco principal", exact: true }).click(firstCompile);
+  const sheet = page.getByRole("combobox", { name: "Hoja del libro de Banco principal", exact: true });
   await sheet.selectOption("Deposit Account", firstCompile);
   await expect(sheet).toHaveValue("Deposit Account");
   await expect(page.getByText("Banco · hoja Deposit Account", { exact: true })).toBeVisible();
@@ -151,14 +154,17 @@ test("when the workbook arrives later, the download names what is missing and th
   await sheet.selectOption("Current Account");
   await expect(page.getByText("Banco · hoja Current Account", { exact: true })).toBeVisible();
 
-  // The line sorted with a standard category goes back to the tray and gets one of the workbook's headings.
+  // The line sorted with a standard category goes back to «Por revisar» and gets one of the workbook's headings.
   await page.goto(`/business/${businessId}/movements?locale=es`);
-  await page.getByRole("listitem").filter({ hasText: "Bank fee" }).getByRole("button", { name: /^Cambiar categoría/ }).click(firstCompile);
-  await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible(firstCompile);
-  const again = page.getByRole("region", { name: "3. Pon una categoría a cada línea" }).getByRole("listitem").filter({ hasText: "Bank fee" });
+  const sorted = page.getByRole("listitem").filter({ hasText: "Bank fee" });
+  await sorted.locator("[data-row-for]").click(firstCompile);
+  await sorted.getByRole("button", { name: /^Cambiar categoría/ }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Líneas del banco" })).toBeVisible(firstCompile);
+  const again = page.getByTestId("review-line").filter({ hasText: "Bank fee" });
+  await again.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
   await again.getByLabel("Categoría", { exact: true }).selectOption({ label: "Phone" }, firstCompile);
   await again.getByRole("button", { name: /^Guardar/ }).click();
-  await expectToast(page, "Categoría guardada.");
+  await expectToast(page, "Colocada.");
 
   await page.goto(`/business/${businessId}/year?locale=es`);
   await expect(page.getByRole("region", { name: "Tu libro de cuentas" }).getByRole("link", { name: "Descargar libro" })).toBeVisible(firstCompile);
@@ -190,13 +196,14 @@ test("an owner without a workbook adds a category of their own, renames it, and 
   await expectToast(page, "Ahora se llama Café y té.");
 
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
-  await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { level: 1, name: "Importar un extracto" })).toBeVisible(firstCompile);
   await page.locator("#statement-file").setInputFiles(statementFile([`14/03/${year},Coffee Co,-3.20`]));
-  await page.getByRole("region", { name: "2. Revisa lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
-  const trayRows = page.getByRole("region", { name: "3. Pon una categoría a cada línea" }).getByRole("listitem");
+  await page.getByRole("region", { name: "Comprueba lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
+  const trayRows = page.getByTestId("review-line");
   const coffee = trayRows.filter({ hasText: "Coffee Co" });
+  await coffee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
   await coffee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Café y té" }, firstCompile);
   await coffee.getByRole("button", { name: /^Guardar/ }).click();
-  await expectToast(page, "Categoría guardada.");
+  await expectToast(page, "Colocada.");
   await expect(trayRows).toHaveCount(0, firstCompile);
 });

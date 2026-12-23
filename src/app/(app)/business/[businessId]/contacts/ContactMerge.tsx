@@ -55,12 +55,10 @@ export default function ContactMerge({ businessId, contacts, copy }: { businessI
   };
 
   return (
-    <section className="lh-card" aria-labelledby="contact-merge-title">
-      <form ref={formRef} noValidate className={`${styles.stack} ${styles.narrow}`} onSubmit={(event) => { event.preventDefault(); void merge(); }}>
-        <div className={styles.stackTight}>
-          <h2 className={styles.sectionTitle} id="contact-merge-title">{copy.mergeTitle}</h2>
-          <p className={styles.muted}>{copy.mergeHelp}</p>
-        </div>
+    <details className="lh-disclosure">
+      <summary>{copy.mergeTitle}</summary>
+      <form ref={formRef} noValidate className={`${styles.disclosureBody} ${styles.narrow}`} onSubmit={(event) => { event.preventDefault(); void merge(); }}>
+        <p className={styles.muted}>{copy.mergeHelp}</p>
         <div className={styles.grid2}>
           <Field label={copy.mergeFrom}>
             {(control) => (
@@ -82,6 +80,6 @@ export default function ContactMerge({ businessId, contacts, copy }: { businessI
         {error && <Notice tone="error">{error}</Notice>}
         <div className="lh-actions"><Button variant="primary" type="submit" busy={busy} busyLabel={copy.merging}>{copy.mergeButton}</Button></div>
       </form>
-    </section>
+    </details>
   );
 }

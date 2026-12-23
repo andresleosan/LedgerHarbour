@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
@@ -181,6 +181,17 @@ function createRepository(database: Database): DocumentRepository {
       try {
         const [row] = await db.update(documents).set({ status: to, updatedAt: new Date() })
           .where(and(eq(documents.id, documentId), eq(documents.status, from))).returning();
+        return row ? mapDocument(row) : null;
+      } catch (error) {
+        return preserveOrMap(error);
+      }
+    },
+
+    async setDocumentType(documentId, type, year) {
+      const db = databaseForOperation(database);
+      try {
+        const [row] = await db.update(documents).set({ documentType: type, documentYear: year, status: "uploaded", updatedAt: new Date() })
+          .where(and(eq(documents.id, documentId), isNull(documents.documentType))).returning();
         return row ? mapDocument(row) : null;
       } catch (error) {
         return preserveOrMap(error);

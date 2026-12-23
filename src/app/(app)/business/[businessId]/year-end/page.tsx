@@ -1,10 +1,8 @@
 "use client";
 
-import { createContext, use, useCallback, useContext, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { use, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
-import { ExplainLink } from "@/modules/experience/ui/ExplainLink";
 import { parsePounds } from "@/modules/accounting/money";
 import type { FinancialYear } from "@/modules/accounting/money-repository";
 import type { AssetRegisterRow } from "@/modules/yearend/assets";
@@ -21,7 +19,11 @@ import {
 import { labelFrom } from "@/ui/labels/human-label";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
-import { CHECK_FIX, checkFixLabel, checkName, checkTodo } from "./checks";
+import compact from "../calendar/compact.module.css";
+import { Fold, goToSection } from "../calendar/Fold";
+import { FigureLink } from "../gst/FigureLink";
+
+import { CHECK_FIX, checkFixLabel, checkName, checkTodo, openSteps } from "./checks";
 import styles from "./year-end.module.css";
 
 type Overview = {
@@ -40,7 +42,6 @@ type Problem = { section: string; text: string };
 type ActResult = { ok: boolean; json: unknown; text: string | null };
 type ActOptions = { success?: string | ((json: unknown) => string) | null; after?: () => Promise<string | null> };
 
-const SECTIONS = ["checks", "unpaid", "stock", "assets", "prepayments", "bridge", "opening", "approve"] as const;
 const EMPTY_ASSET = { description: "", acquiredOn: "", cost: "", rate: "", isCar: false, privateUse: "" };
 const EMPTY_SALE = { assetId: "", date: "", proceeds: "" };
 const EMPTY_OPENING = { banks: {} as Record<string, string>, ref: "", date: "", amount: "", stock: "" };
@@ -60,20 +61,8 @@ function percentOf(text: string): number | null {
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : Number.NaN;
 }
 
-/** Moves to a section of this page: scrolls it into view, opens its disclosure if it has one, and puts focus on its heading. */
-function goTo(id: string): void {
-  const section = document.getElementById(id);
-  if (!section) return;
-  section.querySelector("details")?.setAttribute("open", "");
-  section.scrollIntoView({ block: "start" });
-  section.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
-}
-
-const GoTo = createContext<(id: string) => void>(goTo);
-
-function JumpLink({ id, children, variant = "quiet", current }: { id: string; children: ReactNode; variant?: "quiet" | "secondary"; current?: boolean }) {
-  const go = useContext(GoTo);
-  return <a className={`lh-button lh-button-${variant} ${current ? styles.current : ""}`} href={`#${id}`} aria-current={current || undefined} onClick={(event) => { event.preventDefault(); go(id); }}>{children}</a>;
+function JumpLink({ id, children }: { id: string; children: ReactNode }) {
+  return <a className="lh-button lh-button-secondary" href={`#${id}`} onClick={(event) => { event.preventDefault(); goToSection(id); }}>{children}</a>;
 }
 
 export default function YearEndPage({ params }: { params: Promise<{ businessId: string }> }) {
@@ -96,6 +85,8 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   const [problem, setProblem] = useState<Problem | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
+  // The one thing left whose detail and note are open.
+  const [moreKey, setMoreKey] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [asset, setAsset] = useState(EMPTY_ASSET);
   const [sale, setSale] = useState(EMPTY_SALE);
@@ -107,12 +98,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   const [approveOpen, setApproveOpen] = useState(false);
   const [approveError, setApproveError] = useState<string | null>(null);
   const latest = useRef(0);
-  // On the phone one section fills the screen and the menu on top changes it; on a wide screen they are all in the page.
-  const [shownSection, setShownSection] = useState<string>(SECTIONS[0]);
-  const showSection = (id: string) => { flushSync(() => setShownSection(id)); goTo(id); };
-  const away = (id: string) => (shownSection === id ? "" : styles.away);
-
-  const explain = (figureKey: string) => <ExplainLink businessId={businessId} figureKey={figureKey} locale={locale} />;
+  const figure = (key: string, pence: number, context: string) => <FigureLink businessId={businessId} figureKey={key} pence={pence} locale={locale} context={context} />;
   const clear = (key: string) => setErrors((current) => { if (!(key in current)) return current; const next = { ...current }; delete next[key]; return next; });
 
   const assetErrors = () => {
@@ -253,17 +239,17 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
 
   const problemFor = (section: string) => (problem?.section === section ? <div id={`problem-${section}`}><Notice tone="error">{problem.text}</Notice></div> : null);
 
-  const pageHeader = <PageHeader title={copy.title} description={copy.intro} />;
-  if (view === "loading") return <div className={styles.page}>{pageHeader}<LoadingState label={copy.loading} /></div>;
+  const pageHeader = <PageHeader title={copy.title} />;
+  if (view === "loading") return <div className={compact.page}>{pageHeader}<LoadingState label={copy.loading} /></div>;
   if (view === "forbidden") {
-    return <div className={styles.page}>{pageHeader}<EmptyState title={copy.forbiddenTitle} body={copy.forbidden} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}`)}>{copy.backHome}</ButtonLink>} /></div>;
+    return <div className={compact.page}>{pageHeader}<EmptyState title={copy.forbiddenTitle} body={copy.forbidden} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}`)}>{copy.backHome}</ButtonLink>} /></div>;
   }
   if (view === "failed") {
-    return <div className={styles.page}>{pageHeader}<ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: copy.retry, onClick: () => void init() }} /></div>;
+    return <div className={compact.page}>{pageHeader}<ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: copy.retry, onClick: () => void init() }} /></div>;
   }
   if (years.length === 0) {
     return (
-      <div className={styles.page}>
+      <div className={compact.page}>
         {pageHeader}
         <EmptyState title={copy.noYearTitle} body={copy.noYearBody} action={<ButtonLink variant="primary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.noYearLink}</ButtonLink>} />
       </div>
@@ -283,9 +269,9 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   );
   if (!data) {
     return (
-      <div className={styles.page}>
+      <div className={compact.page}>
         {pageHeader}
-        <div className={`lh-card ${styles.card}`}>{picker}</div>
+        {picker}
         {yearError
           ? <ErrorState title={copy.loadErrorTitle} body={yearError} retry={{ label: copy.retry, onClick: () => void changeYear(yearId) }} />
           : <LoadingState label={copy.loading} />}
@@ -294,17 +280,25 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   }
 
   const openChecks = data.checks.filter((check) => check.status === "open");
-  const nextSection = SECTIONS[SECTIONS.findIndex((id) => id === shownSection) + 1];
+  const settled = data.checks.filter((check) => check.status !== "open");
+  const steps = openSteps(data.checks);
+  const unexplained = openChecks.filter((check) => !notes[check.key]?.trim()).length;
   const approved = data.snapshot !== null && data.snapshot.valid;
   const bridge = data.taxBridge;
   const range = formatDateRange(data.year.startDate, data.year.endDate, locale);
-  const section = (id: (typeof SECTIONS)[number], title: string, why: string | null, children: ReactNode) => (
-    <section className={`lh-card ${styles.card} ${away(id)}`} id={id} aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} tabIndex={-1}>{title}</h2>
-      {why ? <p className={styles.detail}>{why}</p> : null}
+  const checkState = (key: string) => data.checks.find((check) => check.key === key)?.status;
+  const stateBadge = (keys: string[]) => {
+    const open = keys.some((key) => checkState(key) === "open");
+    return <Badge tone={open ? "warning" : "positive"}>{open ? copy.checks.open : copy.checks.done}</Badge>;
+  };
+  const section = (id: string, title: string, side: ReactNode, why: string, children: ReactNode) => (
+    <Fold id={id} title={title} side={side}>
+      <p className={compact.muted}>{why}</p>
       <fieldset className={styles.plainFieldset} disabled={approved}>{children}</fieldset>
-    </section>
+    </Fold>
   );
+
+  const toSort = data.apportionments.proposals.length + data.apportionments.suggestions.length;
 
   const confirmUnpaid = () => act("unpaid", { action: "confirm_unpaid" }, {
     success: copy.done.confirm_unpaid,
@@ -382,14 +376,10 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     if (result.ok) setReason("");
   };
 
-  const checkBadge = (status: Overview["checks"][number]["status"]) => (
-    <Badge tone={status === "open" ? "warning" : status === "done" ? "positive" : "neutral"}>{status === "open" ? copy.checks.open : copy.checks[status]}</Badge>
-  );
-
   const unpaidTable = (key: "owed" | "owedToYou", side: YearEndUnpaid["creditors"]) => (
-    <div className={styles.stack} key={key}>
-      <h3>{copy.unpaid[key]}</h3>
-      <DataTable
+    <div className={compact.stack} key={key}>
+      <h3 className={compact.subtitle}>{copy.unpaid[key]}</h3>
+      <div className={compact.table}><DataTable
         caption={copy.unpaid[key]}
         captionHidden
         rows={side.items}
@@ -401,89 +391,90 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
           { key: "date", header: copy.unpaid.date, cell: (item) => formatDate(item.date, locale) },
           { key: "amount", header: copy.unpaid.amount, align: "end", cell: (item) => formatMoney(item.owedPence) },
         ]}
-      />
-      <p>{fill(copy.unpaid.total, { amount: formatMoney(side.totalPence) })} {explain(key === "owed" ? "yearend.unpaid_owed" : "yearend.unpaid_owed_to_you")}</p>
+      /></div>
+      <p className={compact.strong}>{copy.unpaid.total} {figure(key === "owed" ? "yearend.unpaid_owed" : "yearend.unpaid_owed_to_you", side.totalPence, copy.unpaid[key])}</p>
       {!side.ties ? <Notice tone="warning">{fill(copy.unpaid.mismatch, { listed: formatMoney(side.totalPence), books: formatMoney(side.ledgerPence) })}</Notice> : null}
     </div>
   );
 
-  type BridgeRow = { key: string; label: string; more: ReactNode; value: string; total?: boolean };
-  const negative = (value: number) => formatMoney(value === 0 ? 0 : -value);
+  type BridgeRow = { key: string; label: string; guidance?: string | null; figure: string; pence: number; total?: boolean };
   const bridgeRows: BridgeRow[] = [
-    { key: "profit", label: copy.bridge.profit, more: explain("yearend.profit"), value: formatMoney(bridge.accountingProfitPence) },
-    ...bridge.addBacks.map((line) => ({
-      key: `addback:${line.label}`,
-      label: `${copy.bridge.addBack}: ${line.label}`,
-      more: <>{line.guidanceUrl ? <ButtonLink variant="quiet" external href={line.guidanceUrl}>{copy.bridge.guidance}</ButtonLink> : null} {explain("yearend.add_back")}</>,
-      value: formatMoney(line.pence),
-    })),
-    { key: "allowances", label: copy.bridge.allowances, more: explain("yearend.allowances"), value: negative(bridge.capitalAllowancesPence) },
-    { key: "losses", label: copy.bridge.losses, more: explain("yearend.losses"), value: negative(bridge.lossesBroughtForwardPence) },
-    { key: "taxable", label: copy.bridge.taxable, more: explain("yearend.taxable"), value: formatMoney(bridge.taxableProfitPence), total: true },
+    { key: "profit", label: copy.bridge.profit, figure: "yearend.profit", pence: bridge.accountingProfitPence },
+    ...bridge.addBacks.map((line) => ({ key: `addback:${line.label}`, label: `${copy.bridge.addBack}: ${line.label}`, guidance: line.guidanceUrl, figure: "yearend.add_back", pence: line.pence })),
+    { key: "allowances", label: copy.bridge.allowances, figure: "yearend.allowances", pence: -bridge.capitalAllowancesPence },
+    { key: "losses", label: copy.bridge.losses, figure: "yearend.losses", pence: -bridge.lossesBroughtForwardPence },
+    { key: "taxable", label: copy.bridge.taxable, figure: "yearend.taxable", pence: bridge.taxableProfitPence, total: true },
   ];
-  const strong = (row: BridgeRow, content: ReactNode) => (row.total ? <strong>{content}</strong> : content);
 
   return (
-    <GoTo.Provider value={showSection}>
-    <div className={styles.page}>
+    <div className={compact.page}>
       {pageHeader}
 
-      <div className={`lh-card ${styles.card}`}>
+      <div className={styles.top}>
         {picker}
-        {yearLoading ? <LoadingState label={copy.loading} rows={1} /> : null}
-        <div className={styles.checkHead}>
+        <div className={styles.state}>
           <Badge tone={approved ? "positive" : data.snapshot ? "warning" : "neutral"}>{approved ? copy.status.badgeApproved : data.snapshot ? copy.status.badgeReopened : copy.status.badgeNot}</Badge>
-          {approved ? <span>{fill(copy.status.approved, { date: formatDate(data.snapshot!.approvedAt, locale) })}</span> : data.snapshot ? null : <span>{copy.status.notApproved}</span>}
+          {approved ? <span className={compact.muted}>{fill(copy.status.approved, { date: formatDate(data.snapshot!.approvedAt, locale) })}</span> : null}
         </div>
-        {approved ? (
-          <details className="lh-disclosure">
-            <summary>{copy.status.fingerprint}</summary>
-            <p className={styles.detail}>{data.snapshot!.sha256.slice(0, 12)}</p>
-          </details>
-        ) : null}
-        {!approved && data.snapshot ? <Notice tone="warning">{copy.status.invalid}</Notice> : null}
-        {approved ? <Notice tone="info" action={<JumpLink id="approve">{copy.jump.approve}</JumpLink>}>{copy.status.locked}</Notice> : null}
-        <p>{openChecks.length === 0 ? copy.checks.allDone : fill(copy.checks.progress, { open: openChecks.length, total: data.checks.length })}</p>
-        <nav aria-label={copy.jump.label} className={styles.jump}>
-          {SECTIONS.map((id) => <JumpLink key={id} id={id} current={shownSection === id}>{copy.jump[id]}</JumpLink>)}
-        </nav>
       </div>
+      {yearLoading ? <LoadingState label={copy.loading} rows={1} /> : null}
+      {!approved && data.snapshot ? <Notice tone="warning">{copy.status.invalid}</Notice> : null}
+      {approved ? <Notice tone="info">{copy.status.locked}</Notice> : null}
 
-      <div className={`${styles.page} ${yearLoading ? styles.busy : ""}`} aria-busy={yearLoading}>
-        {section("checks", copy.checks.title, null, (
-          <ul className={styles.checks}>
-            {data.checks.map((check) => {
-              const fix = CHECK_FIX[check.key];
-              const fixLabel = checkFixLabel(check.key, locale);
-              const todo = checkTodo(check.key, locale);
-              return (
-                <li key={check.key} id={`check-${check.key}`} className="lh-inset">
-                  <div className={styles.checkHead}>
-                    <strong>{checkName(check.key, locale)}</strong>
-                    {checkBadge(check.status)}
-                  </div>
-                  {check.status === "open" && todo ? <p>{todo}</p> : null}
-                  <p className={styles.detail}>{humanizeServerText(locale === "es" ? check.es : check.detail, locale)}</p>
-                  {check.status === "open" && !approved ? (
-                    <>
-                      {fix && fixLabel ? (fix.anchor
-                        ? <JumpLink id={fix.href.slice(1)} variant="secondary">{fixLabel}</JumpLink>
-                        : <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}${fix.href}`)}>{fixLabel}</ButtonLink>) : null}
-                      <details className={`lh-disclosure ${styles.notes}`} open={notes[check.key] !== undefined}>
-                        <summary>{copy.checks.noteToggle}</summary>
-                        <Field label={copy.checks.note}>
-                          {(control) => <Textarea {...control} rows={3} value={notes[check.key] ?? ""} onChange={(event) => setNotes({ ...notes, [check.key]: event.target.value })} />}
-                        </Field>
-                      </details>
-                    </>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        ))}
+      <div className={`${compact.stack} ${yearLoading ? compact.busy : ""}`} aria-busy={yearLoading}>
+        {steps.length > 0 && !approved ? (
+          <section className={`lh-card ${compact.tight}`} id="checks" aria-labelledby="checks-title">
+            <h2 className={compact.title} id="checks-title" tabIndex={-1}>{fill(steps.length === 1 ? copy.checks.pendingOne : copy.checks.pending, { count: steps.length })}</h2>
+            <ul className={compact.rows}>
+              {steps.map((step) => {
+                const fix = CHECK_FIX[step.key];
+                const fixLabel = checkFixLabel(step.key, locale);
+                const todo = checkTodo(step.key, locale);
+                const note = notes[step.key] ?? "";
+                const names = step.checks.map((check) => checkName(check.key, locale)).join(", ");
+                const more = moreKey === step.key;
+                return (
+                  <li key={step.key} id={`check-${step.key}`} data-checks={step.checks.map((check) => check.key).join(" ")}>
+                    <div className={compact.row}>
+                      <p className={compact.main}>{todo ?? checkName(step.key, locale)}</p>
+                      <div className={compact.side}>
+                        <Button variant="quiet" aria-expanded={more} aria-controls={`more-${step.key}`} onClick={() => setMoreKey(more ? null : step.key)}>{note.trim() ? copy.checks.moreNoted : copy.checks.more}<span className="sr-only">: {names}</span></Button>
+                        {fix && fixLabel ? (fix.anchor ? <JumpLink id={fix.href.slice(1)}>{fixLabel}</JumpLink> : <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}${fix.href}`)}>{fixLabel}</ButtonLink>) : null}
+                      </div>
+                    </div>
+                    <div className={styles.moreBody} id={`more-${step.key}`} hidden={!more}>
+                      {step.checks.map((check) => <p className={compact.muted} key={check.key}><strong>{checkName(check.key, locale)}.</strong> {humanizeServerText(locale === "es" ? check.es : check.detail, locale)}</p>)}
+                      <Field label={copy.checks.noteToggle} hint={copy.checks.note}>
+                        {(control) => <Textarea {...control} rows={2} value={note} onChange={(event) => { const text = event.target.value; setNotes((current) => ({ ...current, ...Object.fromEntries(step.checks.map((check) => [check.key, text])) })); }} />}
+                      </Field>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        ) : null}
 
-        {section("unpaid", copy.unpaid.title, copy.unpaid.why, (
+        {settled.length > 0 ? (
+          <div className={`lh-card ${compact.folds}`}>
+            <Fold id="checks-done" title={openChecks.length === 0 ? copy.checks.allDone : fill(settled.length === 1 ? copy.checks.fineOne : copy.checks.fine, { count: settled.length })}>
+              <ul className={compact.rows}>
+                {settled.map((check) => (
+                  <li className={compact.row} key={check.key} id={`check-${check.key}`} data-checks={check.key}>
+                    <div className={compact.main}>
+                      <p className={compact.name}>{checkName(check.key, locale)}</p>
+                      <p className={compact.muted}>{humanizeServerText(locale === "es" ? check.es : check.detail, locale)}</p>
+                    </div>
+                    <Badge tone={check.status === "done" ? "positive" : "neutral"}>{check.status === "done" ? copy.checks.done : copy.checks.not_applicable}</Badge>
+                  </li>
+                ))}
+              </ul>
+            </Fold>
+          </div>
+        ) : null}
+
+        <div className={`lh-card ${compact.folds}`}>
+        {section("unpaid", copy.unpaid.title, stateBadge(["unpaid_suppliers_confirmed", "unpaid_customers_confirmed", "unpaid_lists_confirmed"]), copy.unpaid.why, (
           <>
             {unpaidTable("owed", data.unpaid.creditors)}
             {unpaidTable("owedToYou", data.unpaid.debtors)}
@@ -494,15 +485,15 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
           </>
         ))}
 
-        {section("stock", copy.stock.title, copy.stock.why, (
+        {section("stock", copy.stock.title, stateBadge(["stock_entered"]), copy.stock.why, (
           <>
-            <ul className={styles.figures}>
-              <li>{fill(copy.stock.opening, { amount: formatMoney(data.stock.openingPence) })}</li>
-              <li>{fill(copy.stock.purchases, { amount: formatMoney(data.stock.purchasesPence) })}</li>
-              <li>{fill(copy.stock.closing, { amount: formatMoney(data.stock.closingPence) })} {explain("yearend.stock_closing")}</li>
-              <li><strong>{fill(copy.stock.sold, { amount: formatMoney(data.stock.costOfGoodsSoldPence) })}</strong> {explain("yearend.cost_of_goods_sold")}</li>
-            </ul>
-            <form className={styles.stack} onSubmit={saveStock} noValidate>
+            <dl className={compact.figures}>
+              <div><dt>{copy.stock.opening}</dt><dd>{formatMoney(data.stock.openingPence)}</dd></div>
+              <div><dt>{copy.stock.purchases}</dt><dd>{formatMoney(data.stock.purchasesPence)}</dd></div>
+              <div><dt>{copy.stock.closing}</dt><dd>{figure("yearend.stock_closing", data.stock.closingPence, copy.stock.closing)}</dd></div>
+              <div className={compact.strong}><dt>{copy.stock.sold}</dt><dd>{figure("yearend.cost_of_goods_sold", data.stock.costOfGoodsSoldPence, copy.stock.sold)}</dd></div>
+            </dl>
+            <form className={compact.stack} onSubmit={saveStock} noValidate>
               <div className={styles.fields}>
                 <Field label={copy.stock.label} error={errors.stock}>
                   {(control) => <AmountInput {...control} value={stockText} onValueChange={(value) => { setStockText(value); clear("stock"); }} />}
@@ -514,9 +505,9 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
           </>
         ))}
 
-        {section("assets", copy.assets.title, copy.assets.why, (
+        {section("assets", copy.assets.title, stateBadge(["assets_reviewed"]), copy.assets.why, (
           <>
-            <DataTable
+            <div className={compact.table}><DataTable
               caption={copy.assets.title}
               captionHidden
               rows={data.assets}
@@ -526,16 +517,22 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                 { key: "what", header: copy.assets.description, primary: true, cell: (row) => row.asset.description },
                 { key: "date", header: copy.assets.date, cell: (row) => formatDate(row.asset.acquiredOn, locale) },
                 { key: "cost", header: copy.assets.cost, align: "end", cell: (row) => formatMoney(row.asset.costPence) },
-                { key: "book", header: copy.assets.bookValue, align: "end", cell: (row) => formatMoney(row.bookValuePence) },
+                { key: "book", header: copy.assets.bookValue, align: "end", cell: (row) => figure("yearend.asset_book_value", row.bookValuePence, row.asset.description) },
               ]}
-            />
-            {data.assets.length > 0 ? <p>{explain("yearend.asset_book_value")}</p> : null}
-            <form className={styles.stack} ref={assetForm} onSubmit={assetFlow.onSubmit(addAsset)} noValidate>
+            /></div>
+            {problemFor("assets")}
+            <div className="lh-actions">
+              <Button variant="secondary" busy={busy === "confirm_assets"} onClick={() => void act("assets", { action: "confirm_assets" })}>{copy.assets.reviewed}</Button>
+              <Button variant="quiet" busy={busy === "depreciation"} onClick={() => void act("assets", { action: "depreciation" }, { success: (json) => fill(copy.done.depreciation, { amount: formatMoney((json as { totalPence: number }).totalPence) }) })}>{copy.assets.depreciation}</Button>
+              <Button variant="quiet" busy={busy === "allowances"} onClick={() => void act("assets", { action: "allowances" })}>{copy.assets.allowances}</Button>
+            </div>
+            <details className="lh-disclosure">
+            <summary>{copy.assets.addTitle}</summary>
+            <form className={compact.stack} ref={assetForm} onSubmit={assetFlow.onSubmit(addAsset)} noValidate>
               <FormSteps
                 flow={assetFlow}
                 end={(
                   <>
-                    {problemFor("assets")}
                     <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "create_asset"}>{copy.assets.add}</Button></div>
                   </>
                 )}
@@ -568,8 +565,10 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
               </FormStep>
               </FormSteps>
             </form>
-            <form className={styles.stack} onSubmit={sellAsset} noValidate>
-              <h3>{copy.assets.soldTitle}</h3>
+            </details>
+            {data.assets.length > 0 ? <details className="lh-disclosure">
+            <summary>{copy.assets.soldTitle}</summary>
+            <form className={compact.stack} onSubmit={sellAsset} noValidate>
               <div className={styles.fields}>
                 <Field label={copy.assets.choose} error={errors["sale.asset"]}>
                   {(control) => (
@@ -588,17 +587,13 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
               </div>
               <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "dispose_asset"}>{copy.assets.sold}</Button></div>
             </form>
-            <div className="lh-actions">
-              <Button variant="secondary" busy={busy === "depreciation"} onClick={() => void act("assets", { action: "depreciation" }, { success: (json) => fill(copy.done.depreciation, { amount: formatMoney((json as { totalPence: number }).totalPence) }) })}>{copy.assets.depreciation}</Button>
-              <Button variant="secondary" busy={busy === "allowances"} onClick={() => void act("assets", { action: "allowances" })}>{copy.assets.allowances}</Button>
-              <Button variant="secondary" busy={busy === "confirm_assets"} onClick={() => void act("assets", { action: "confirm_assets" })}>{copy.assets.reviewed}</Button>
-            </div>
+            </details> : null}
           </>
         ))}
 
-        {section("prepayments", copy.prepayments.title, copy.prepayments.why, (
+        {section("prepayments", copy.prepayments.title, toSort > 0 ? <Badge tone="warning">{fill(toSort === 1 ? copy.prepayments.toSortOne : copy.prepayments.toSort, { count: toSort })}</Badge> : copy.prepayments.none, copy.prepayments.why, (
           <>
-            {data.apportionments.proposals.length === 0 ? <p>{copy.prepayments.none}</p> : (
+            {data.apportionments.proposals.length === 0 ? null : (
               <ul className={styles.proposals}>
                 {data.apportionments.proposals.map((proposal) => (
                   <li key={proposal.key}>
@@ -612,7 +607,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
               const key = `${suggestion.sourceId}:${suggestion.account}`;
               const value = coverage[key] ?? { from: suggestion.invoiceDate, months: "12" };
               return (
-                <form key={key} className={styles.stack} onSubmit={(event) => saveCoverage(event, suggestion, key, value)} noValidate>
+                <form key={key} className={compact.stack} onSubmit={(event) => saveCoverage(event, suggestion, key, value)} noValidate>
                   <p>{fill(copy.prepayments.suggestion, { description: suggestion.description, amount: formatMoney(suggestion.netPence) })}</p>
                   <div className={styles.fields}>
                     <Field label={copy.prepayments.from} error={errors[`cov:${key}:from`]}>
@@ -630,20 +625,16 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
           </>
         ))}
 
-        {section("bridge", copy.bridge.title, copy.bridge.why, (
+        {section("bridge", copy.bridge.title, formatMoney(bridge.taxableProfitPence), copy.bridge.why, (
           <>
-            <DataTable
-              caption={copy.bridge.title}
-              captionHidden
-              rows={bridgeRows}
-              rowKey={(row) => row.key}
-              empty={null}
-              columns={[
-                { key: "line", header: copy.bridge.line, primary: true, cell: (row) => strong(row, row.label) },
-                { key: "amount", header: copy.bridge.amount, align: "end", cell: (row) => strong(row, row.value) },
-                { key: "more", header: copy.bridge.more, hideLabelInCard: true, cell: (row) => row.more },
-              ]}
-            />
+            <dl className={compact.figures}>
+              {bridgeRows.map((row) => (
+                <div className={row.total ? compact.strong : undefined} key={row.key}>
+                  <dt>{row.label}{row.guidance ? <> <ButtonLink variant="quiet" external href={row.guidance}>{copy.bridge.guidance}</ButtonLink></> : null}</dt>
+                  <dd>{figure(row.figure, row.pence === 0 ? 0 : row.pence, row.label)}</dd>
+                </div>
+              ))}
+            </dl>
             {bridge.questions.map((question) => {
               const answer = answers[question.key];
               return (
@@ -656,7 +647,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                       void act("bridge", { action: "entertaining", allowable: choice === "yes" }).then((result) => { if (result.ok) setAnswers((current) => ({ ...current, [question.key]: choice === "yes" })); });
                     }}
                   />
-                  {answer === undefined ? <p className={styles.detail}>{question.answered ? copy.bridge.answered : copy.bridge.unanswered}</p> : null}
+                  {answer === undefined ? <p className={compact.muted}>{question.answered ? copy.bridge.answered : copy.bridge.unanswered}</p> : null}
                 </div>
               );
             })}
@@ -664,12 +655,8 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
           </>
         ))}
 
-        <section className={`lh-card ${styles.card} ${away("opening")}`} id="opening" aria-labelledby="opening-title">
-          <details className={`lh-disclosure ${styles.openingDisclosure}`}>
-            <summary><h2 id="opening-title" tabIndex={-1} className={styles.summaryTitle}>{copy.opening.title}</h2></summary>
-            <fieldset className={styles.plainFieldset} disabled={approved}>
-              <p className={styles.detail}>{copy.opening.why}</p>
-              <form className={styles.stack} ref={openingForm} onSubmit={openingFlow.onSubmit(saveOpening)} noValidate>
+        {section("opening", copy.opening.title, copy.opening.side, copy.opening.why, (
+              <form className={compact.stack} ref={openingForm} onSubmit={openingFlow.onSubmit(saveOpening)} noValidate>
                 <FormSteps
                   flow={openingFlow}
                   end={(
@@ -718,37 +705,34 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                 </FormStep>
                 </FormSteps>
               </form>
-            </fieldset>
-          </details>
-        </section>
+        ))}
+        </div>
 
-        <section className={`lh-card ${styles.card} ${away("approve")}`} id="approve" aria-labelledby="approve-title">
-          <h2 id="approve-title" tabIndex={-1}>{copy.approve.title}</h2>
-          <p className={styles.detail}>{copy.approve.why}</p>
-          {openChecks.length > 0 && !approved ? (
-            <Notice tone="warning">
-              {copy.approve.refused}
-              <ul className={styles.figures}>
-                {openChecks.map((check) => <li key={check.key}><a href={`#check-${check.key}`} onClick={(event) => { event.preventDefault(); showSection("checks"); document.getElementById(`check-${check.key}`)?.scrollIntoView({ block: "start" }); }}>{checkName(check.key, locale)}</a></li>)}
-              </ul>
-            </Notice>
-          ) : null}
-          {problemFor("approve")}
-          <div className="lh-actions">
-            <Button variant="primary" disabled={approved} onClick={() => { setApproveError(null); setApproveOpen(true); }}>{copy.approve.button}</Button>
-          </div>
+        <section className={`lh-card ${compact.stack}`} id="approve" aria-labelledby="approve-title">
+          <h2 className={compact.title} id="approve-title" tabIndex={-1}>{approved ? copy.approve.reopenTitle : copy.approve.title}</h2>
           {approved ? (
-            <form className={styles.stack} onSubmit={(event) => void reopen(event)} noValidate>
-              <h3>{copy.approve.reopenTitle}</h3>
-              <p className={styles.detail}>{copy.approve.reopenWhy}</p>
+            <form className={compact.stack} onSubmit={(event) => void reopen(event)} noValidate>
+              <p className={compact.muted}>{copy.approve.reopenWhy}</p>
               <Field label={copy.approve.reason} error={errors.reason}>
                 {(control) => <TextInput {...control} maxLength={500} value={reason} onChange={(event) => { setReason(event.target.value); clear("reason"); }} />}
               </Field>
+              {problemFor("approve")}
               <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "reopen"}>{copy.approve.reopen}</Button></div>
+              <details className="lh-disclosure">
+                <summary>{copy.status.fingerprint}</summary>
+                <p className={compact.muted}>{data.snapshot!.sha256.slice(0, 12)}</p>
+              </details>
             </form>
-          ) : null}
+          ) : (
+            <>
+              <p className={unexplained > 0 ? undefined : compact.muted} id="approve-why">{unexplained > 0 ? fill(steps.length === 1 ? copy.approve.notYetOne : copy.approve.notYet, { count: steps.length }) : copy.approve.why}</p>
+              {problemFor("approve")}
+              <div className="lh-actions">
+                <Button variant="primary" disabled={unexplained > 0} aria-describedby="approve-why" onClick={() => { setApproveError(null); setApproveOpen(true); }}>{copy.approve.button}</Button>
+              </div>
+            </>
+          )}
         </section>
-        {nextSection ? <div className={styles.next}><Button variant="secondary" fullWidth onClick={() => showSection(nextSection)}>{fill(copy.jump.next, { name: copy.jump[nextSection] })}</Button></div> : null}
       </div>
 
       <ConfirmDialog
@@ -764,6 +748,5 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
         onCancel={() => setApproveOpen(false)}
       />
     </div>
-    </GoTo.Provider>
   );
 }

@@ -17,6 +17,7 @@
 .choiceLabel { font-weight: 600; overflow-wrap: anywhere; }
 .choiceDescription { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
 .choiceBadge { justify-self: start; margin-top: var(--lh-space-1); }
+.choice:has(input:checked) .choiceBadge > * { background: var(--lh-surface); }
 .choicesError { margin-top: var(--lh-space-2); }
 
 /* DateQuick */

@@ -12,11 +12,11 @@ test("LH-082 a receipt read by the reader: one simple screen, the category chose
   const businessId = await createApprovedBusiness(browser, page, `Capture Receipt ${suffix}`);
   const { cashId } = await setUpBooks(page, businessId);
 
-  // P1: choose "Receipt", see the photo tips, upload a photo.
+  // P1: one big area, no question about what the paper is; the photo tips fit in a line.
   await page.goto(`/business/${businessId}/upload?locale=en`);
-  await expect(page.getByRole("group", { name: "What are you uploading?" })).toBeVisible(firstCompile);
-  await page.getByRole("radio", { name: /Receipt/ }).check();
-  await expect(page.getByText("All four edges in view")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Take photo" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("main").getByRole("radio")).toHaveCount(0);
+  await expect(page.getByText("all four edges in view", { exact: false })).toBeVisible();
   await expectNoOverflow(page, "upload");
   await expectTargets(page, "upload");
   await shot(page, "01-upload-receipt-390");
@@ -25,9 +25,12 @@ test("LH-082 a receipt read by the reader: one simple screen, the category chose
   await expect(row.getByRole("status")).toContainText("Ready for review: everything was read", firstCompile);
   await shot(page, "02-upload-ready-390");
   const review = row.getByRole("link", { name: "Review this invoice" });
-  await expect(review).toHaveAttribute("href", /&paper=receipt$/);
   const invoiceId = (await review.getAttribute("href"))!.match(/invoices\/([^?]+)\?/)![1];
   await review.click();
+
+  // The test reader does not say what the paper is: the owner says it is a receipt, in "More details".
+  await page.getByText("More details", { exact: true }).click(firstCompile);
+  await page.getByRole("radio", { name: "Receipt" }).check();
 
   // One screen: what was read, with nothing to confirm; the reader's low score alone asks nothing.
   await expect(page.getByRole("heading", { level: 1, name: "Receipt from Example Cafe" })).toBeVisible(firstCompile);
@@ -56,7 +59,7 @@ test("LH-082 a receipt read by the reader: one simple screen, the category chose
   await page.getByRole("button", { name: "Approve", exact: true }).click();
   await expectToast(page, "Invoice approved.");
   await expect(page.getByTestId("capture-done")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Upload another" })).toHaveAttribute("href", /paper=receipt/);
+  await expect(page.getByTestId("capture-done")).toContainText("All up to date");
   await shot(page, "06-approved-390");
 
   const approved = await api<{ invoice: { reviewState: string; paymentStatus: string; paidAccountId: string; invoiceNumber: string | null } }>(page, `/api/invoices/${invoiceId}/review`);
@@ -68,7 +71,7 @@ test("LH-082 a receipt read by the reader: one simple screen, the category chose
   await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
   await expectNoOverflow(page, "review at 1280");
   await page.goto(`/business/${businessId}/upload?locale=en`);
-  await expect(page.getByRole("radio", { name: /Receipt/ })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible(firstCompile);
   await expectNoOverflow(page, "upload at 1280");
 });
 
@@ -104,6 +107,11 @@ test("LH-082 an invoice on a desktop: asks only for what is missing, adds a cate
   await date.fill("2026-08-01");
   await page.getByLabel("What is the total?").fill("120.00");
 
+  // The category is one line, never under the buttons; tapping it changes it.
+  const category = page.locator('[data-detail="category"]');
+  const [categoryBox, decideBox] = [await category.boundingBox(), await page.getByRole("button", { name: "Approve", exact: true }).boundingBox()];
+  expect(categoryBox!.y + categoryBox!.height).toBeLessThanOrEqual(decideBox!.y);
+  await category.getByRole("button").click();
   await page.getByRole("button", { name: "+ Add category" }).click();
   await page.getByLabel("Name of the new category").fill("Building materials");
   await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -119,11 +127,12 @@ test("LH-082 an invoice on a desktop: asks only for what is missing, adds a cate
   // Discarding asks once, leaves the ones to review and stays listed as discarded.
   const second = await upload("simple-second.pdf");
   await page.goto(second.href.replace("locale=en", "locale=es"));
-  await expect(page.getByRole("button", { name: "+ Agregar categoría" })).toBeVisible(firstCompile);
+  await expect(page.getByTestId("chosen-category")).toBeVisible(firstCompile);
   await shot(page, "09-simple-review-es-1280");
   await page.getByRole("button", { name: "Descartar", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Descartar", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/business/${businessId}/invoices\\?locale=es`), firstCompile);
+  await expect(page.getByTestId("capture-done")).toContainText("Descartada", firstCompile);
+  await expect(page.getByTestId("capture-done")).toContainText("Todo al día");
   await page.goto(`/business/${businessId}/invoices?locale=es&status=needs_review`);
   await expect(page.getByTestId("invoice-row")).toHaveCount(0);
   await page.goto(`/business/${businessId}/invoices?locale=es&status=all`);
@@ -131,4 +140,39 @@ test("LH-082 an invoice on a desktop: asks only for what is missing, adds a cate
   await page.goto(second.href);
   await expect(page.getByText("You discarded this paper: it is not in your books.")).toBeVisible(firstCompile);
   await expect(page.getByRole("button", { name: "Approve invoice" })).toHaveCount(0);
+});
+
+test("the list approves what has no doubt with one tap, or all at once, and says in a few words what the rest needs", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(300_000);
+  const suffix = Date.now().toString();
+  await page.setViewportSize(PHONE);
+  await signIn(page, `capture-list-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Capture List ${suffix}`);
+  await page.goto(`/business/${businessId}/invoices?locale=es`);
+  await api(page, `/api/businesses/${businessId}/headings/standard`, "POST", { locale: "es" });
+  await page.goto(`/business/${businessId}/upload?locale=es`);
+  const names = ["Alpha_Example", "Beta_Example", "Gamma_Example", "Delta_Example"];
+  await page.locator('input[type="file"][multiple]').setInputFiles(names.map((name) => ({ name: `supplier-${name}-1.pdf`, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.7\n% ${name}\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n`) })));
+  for (const name of names) await expect(page.getByRole("listitem").filter({ hasText: name }).getByRole("status")).toContainText("Listo para revisar", firstCompile);
+  const listed = await api<{ invoices: { id: string; supplier: string }[] }>(page, `/api/businesses/${businessId}/invoices/pending`);
+  await api(page, `/api/invoices/${listed.invoices.find((invoice) => invoice.supplier === "Delta Example")!.id}/review`, "PATCH", { invoiceDate: null });
+
+  await page.goto(`/business/${businessId}/invoices?locale=es`);
+  const rows = page.getByTestId("invoice-row");
+  await expect(rows).toHaveCount(4, firstCompile);
+  await expect(rows.filter({ hasText: "Delta Example" })).toContainText("Falta la fecha");
+  await expect(rows.filter({ hasText: "Delta Example" }).getByRole("button", { name: /Aprobar/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Aprobar las 3 listas" })).toBeVisible(firstCompile);
+  await expectNoOverflow(page, "pending list");
+  await expectTargets(page, "pending list");
+  await rows.filter({ hasText: "Alpha Example" }).getByRole("button", { name: /^Aprobar/ }).click();
+  await expect(rows).toHaveCount(3, firstCompile);
+  await page.getByRole("button", { name: "Aprobar las 2 listas" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("Suman £240.00");
+  await dialog.getByRole("button", { name: "Aprobar las 2 listas" }).click();
+  await expect(page.getByText("2 facturas aprobadas")).toBeVisible(firstCompile);
+  await expect(rows).toHaveCount(1);
+  await page.getByRole("button", { name: "Sin pagar (3)" }).click(firstCompile);
+  await expect(rows).toHaveCount(3, firstCompile);
 });

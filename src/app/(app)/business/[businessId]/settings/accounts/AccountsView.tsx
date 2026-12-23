@@ -61,6 +61,8 @@ export default function AccountsView({ businessId, access }: { businessId: strin
   const [opening, setOpening] = useState<{ id: string; amount: string } | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, { place: RowErrorPlace; message: string }>>({});
   const [newAccount, setNewAccount] = useState<{ name: string; kind: MoneyAccountKind; sheetName: string | null }>({ name: "", kind: "bank", sheetName: null });
+  const [adding, setAdding] = useState(false);
+  const [sheetId, setSheetId] = useState<string | null>(null);
   const [addError, setAddError] = useState<{ place: "name" | "action"; message: string } | null>(null);
 
   const roleName = access ? humanLabel("role", access.role, locale) : null;
@@ -149,7 +151,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
       <form className={s.rowForm} noValidate onKeyDown={onKeyDown} onSubmit={(event) => { event.preventDefault(); submitDates(key, dates, onCancel ? key : undefined); }}>
         <div className={s.grid2}>
           <Field label={copy.startDate}>
-            {(control) => <TextInput {...control} type="date" required value={dates.startDate} disabled={submitting} onChange={(event) => onChange({ ...dates, startDate: event.target.value })} />}
+            {(control) => <TextInput {...control} type="date" required autoFocus={onCancel !== undefined} value={dates.startDate} disabled={submitting} onChange={(event) => onChange({ ...dates, startDate: event.target.value })} />}
           </Field>
           <Field label={copy.endDate} error={failed ? yearError?.message : null}>
             {(control) => <TextInput {...control} type="date" required value={dates.endDate} disabled={submitting} onChange={(event) => onChange({ ...dates, endDate: event.target.value })} />}
@@ -170,16 +172,25 @@ export default function AccountsView({ businessId, access }: { businessId: strin
     const changeId = `year-${year.id}-change`;
     const cancel = () => { setEditingYear(null); setYearError(null); focusLater(changeId); };
     return (
-      <li className={s.row} key={year.id}>
+      <li className={`${s.row} ${s.rowInline}`} key={year.id}>
         <div className={s.rowMain}>
           <p className={s.rowTitle}>{formatDateRange(year.startDate, year.endDate, locale)}</p>
           <Badge tone={year.status === "open" ? "positive" : "neutral"}>{year.status === "open" ? copy.open : copy.closed}</Badge>
         </div>
         {!readOnly && !editing ? (
-          <div className="lh-row-actions">
-            <Button id={changeId} disabled={rowBusy} onClick={() => { setEditingYear({ id: year.id, startDate: year.startDate, endDate: year.endDate }); setYearError(null); }}>{copy.changeDates}</Button>
-            {year.status === "open" ? <Button busy={busyOn(year.id, "close")} disabled={rowBusy} onClick={() => void setStatus(year, "closed")}>{copy.closeYear}</Button> : null}
-            {year.status === "closed" && !openYear ? <Button busy={busyOn(year.id, "reopen")} disabled={rowBusy} onClick={() => void setStatus(year, "open")}>{copy.reopenYear}</Button> : null}
+          <div>
+            <RowMore
+              id={changeId}
+              disabled={rowBusy}
+              label={fill(copy.moreForYear, { name: formatDateRange(year.startDate, year.endDate, locale) })}
+              title={formatDateRange(year.startDate, year.endDate, locale)}
+              more={copy.more}
+              actions={[
+                { label: copy.changeDates, onSelect: () => { setEditingYear({ id: year.id, startDate: year.startDate, endDate: year.endDate }); setYearError(null); } },
+                ...(year.status === "open" ? [{ label: copy.closeYear, onSelect: () => void setStatus(year, "closed") }] : []),
+                ...(year.status === "closed" && !openYear ? [{ label: copy.reopenYear, onSelect: () => void setStatus(year, "open") }] : []),
+              ]}
+            />
           </div>
         ) : null}
         {editing ? renderDates(year.id, editingYear, (dates) => setEditingYear({ ...dates, id: year.id }), cancel) : null}
@@ -214,7 +225,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
     try { pence = parsePounds(amount.trim()); } catch { setRowError(account.id, "opening", copy.errors.INVALID_AMOUNT); return; }
     if (await saveAccount(account, { openingBalance: { yearId: openYear.id, amount: formatPence(pence) } }, "opening", "opening", copy.openingSaved)) {
       setOpening(null);
-      focusLater(`account-${account.id}-opening-trigger`);
+      focusLater(`account-${account.id}-more`);
     }
   };
 
@@ -237,7 +248,9 @@ export default function AccountsView({ businessId, access }: { businessId: strin
     const result = await send<MoneyAccount>(`${api}/money-accounts`, "POST", { name, kind: newAccount.kind, sheetName: chosenSheet || null, locale });
     if (result.ok) {
       setNewAccount({ name: "", kind: newAccount.kind, sheetName: null });
+      setAdding(false);
       await load();
+      focusLater("account-add");
       toast.show({ message: copy.accountAdded });
     } else {
       setAddError({ place: "action", message: result.message });
@@ -250,41 +263,56 @@ export default function AccountsView({ businessId, access }: { businessId: strin
     const rowBusy = scopeBusy(account.id);
     const renaming = renamingId === account.id;
     const openingOpen = opening?.id === account.id;
-    const renameId = `account-${account.id}-rename-trigger`;
-    const openingId = `account-${account.id}-opening-trigger`;
+    const choosingSheet = sheetId === account.id;
+    const moreId = `account-${account.id}-more`;
+    const canChooseSheet = sheets !== null && (freeSheets.length > 0 || account.sheetName !== null);
     const canSetOpening = openYear !== undefined && account.openingBalance !== null;
-    const closeEditors = () => { setRenamingId(null); setOpening(null); clearRowError(account.id); };
-    const cancelOpening = () => { setOpening(null); clearRowError(account.id); focusLater(openingId); };
+    const closeEditors = () => { setRenamingId(null); setOpening(null); setSheetId(null); clearRowError(account.id); };
+    const cancelOpening = () => { setOpening(null); clearRowError(account.id); focusLater(moreId); };
+    const chooseSheet = () => { closeEditors(); setSheetId(account.id); };
+    const facts = [
+      account.sheetName === null ? copy.kinds[account.kind] : fill(copy.accountLine, { kind: copy.kinds[account.kind], sheet: account.sheetName }),
+      account.bankName,
+      account.accountNumberMasked,
+      openYear && account.openingBalance !== null ? fill(copy.openingLine, { amount: pounds(account.openingBalance) }) : null,
+    ];
     return (
-      <li className={s.row} key={account.id}>
+      <li className={`${s.row} ${s.rowInline}`} key={account.id}>
         <div className={s.rowMain}>
           <p className={s.rowTitle}>{account.name}</p>
-          <p className={s.rowMeta}>{account.sheetName === null ? copy.kinds[account.kind] : fill(copy.accountLine, { kind: copy.kinds[account.kind], sheet: account.sheetName })}</p>
-          {account.bankName || account.accountNumberMasked ? <p className={s.rowMeta}>{[account.bankName, account.accountNumberMasked].filter(Boolean).join(" · ")}</p> : null}
-          {sheets !== null && !readOnly ? (
-            <Field label={fill(copy.chooseSheetFor, { name: account.name })}>
+          <p className={s.rowFacts}>{facts.filter(Boolean).map((fact) => <span key={fact}>{fact}</span>)}</p>
+          {account.isActive ? null : <Badge tone="neutral">{copy.inactive}</Badge>}
+          {!readOnly && !choosingSheet && canChooseSheet && account.isActive && account.sheetName === null ? <Button aria-label={fill(copy.chooseSheetFor, { name: account.name })} disabled={rowBusy} onClick={chooseSheet}>{copy.chooseSheet}</Button> : null}
+        </div>
+        {!readOnly && !renaming && !openingOpen && !choosingSheet ? (
+          <div>
+            <RowMore
+              id={moreId}
+              disabled={rowBusy}
+              label={fill(copy.moreFor, { name: account.name })}
+              title={account.name}
+              more={copy.more}
+              actions={[
+                { label: copy.rename, onSelect: () => { closeEditors(); setRenamingId(account.id); } },
+                ...(canSetOpening ? [{ label: copy.setOpening, onSelect: () => { closeEditors(); setOpening({ id: account.id, amount: account.openingBalance === "0.00" ? "" : account.openingBalance ?? "" }); requestAnimationFrame(() => document.querySelector<HTMLElement>(`#account-${account.id}-opening .lh-amount-input`)?.focus()); } }] : []),
+                ...(canChooseSheet && account.sheetName !== null ? [{ label: copy.changeSheet, onSelect: chooseSheet }] : []),
+                account.isActive ? { label: copy.deactivate, onSelect: () => void stopUsing(account) } : { label: copy.activate, onSelect: () => void useAgain(account) },
+              ]}
+            />
+          </div>
+        ) : null}
+        {choosingSheet ? (
+          <div className={s.rowForm}>
+            <Field label={fill(copy.chooseSheetFor, { name: account.name })} hint={copy.sheetHint}>
               {(control) => (
                 // Saved on change; the current sheet and "no sheet" stay in the list, so a wrong pick is undone here.
-                <Select {...control} value={account.sheetName ?? ""} disabled={rowBusy} onChange={(event) => void saveAccount(account, { sheetName: event.target.value || null }, "sheet", "action", copy.sheetSet)}>
+                <Select {...control} autoFocus value={account.sheetName ?? ""} disabled={rowBusy} onChange={(event) => void saveAccount(account, { sheetName: event.target.value || null }, "sheet", "action", copy.sheetSet)}>
                   <option value="">{copy.sheetNone}</option>
                   {[...new Set([...(account.sheetName === null ? [] : [account.sheetName]), ...freeSheets])].map((name) => <option key={name} value={name}>{name}</option>)}
                 </Select>
               )}
             </Field>
-          ) : null}
-          {openYear && account.openingBalance !== null ? <p className={s.rowMeta}>{fill(copy.openingLine, { amount: pounds(account.openingBalance) })}</p> : null}
-          <Badge tone={account.isActive ? "positive" : "neutral"}>{account.isActive ? copy.active : copy.inactive}</Badge>
-        </div>
-        {!readOnly && !renaming && !openingOpen ? (
-          <div className="lh-row-actions">
-            <Button id={renameId} aria-label={fill(copy.renameFor, { name: account.name })} disabled={rowBusy} onClick={() => { closeEditors(); setRenamingId(account.id); }}>{copy.rename}</Button>
-            {canSetOpening ? <Button id={openingId} aria-label={fill(copy.setOpeningFor, { name: account.name })} disabled={rowBusy} onClick={() => { closeEditors(); setOpening({ id: account.id, amount: account.openingBalance === "0.00" ? "" : account.openingBalance ?? "" }); }}>{copy.setOpening}</Button> : null}
-            <RowMore
-              label={fill(copy.moreFor, { name: account.name })}
-              title={account.name}
-              more={copy.more}
-              actions={[account.isActive ? { label: copy.deactivate, onSelect: () => void stopUsing(account) } : { label: copy.activate, onSelect: () => void useAgain(account) }]}
-            />
+            <div className="lh-actions"><Button variant="primary" onClick={() => { setSheetId(null); focusLater(moreId); }}>{copy.done}</Button></div>
           </div>
         ) : null}
         {renaming ? (
@@ -297,7 +325,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
               error={rowError?.place === "rename" ? rowError.message : null}
               saveLabel={copy.save}
               cancelLabel={copy.cancel}
-              triggerId={renameId}
+              triggerId={moreId}
               onSave={(name) => void rename(account, name)}
               onCancel={() => { setRenamingId(null); clearRowError(account.id); }}
             />
@@ -305,6 +333,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
         ) : null}
         {openingOpen ? (
           <form
+            id={`account-${account.id}-opening`}
             className={s.rowForm}
             noValidate
             onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); cancelOpening(); } }}
@@ -333,6 +362,8 @@ export default function AccountsView({ businessId, access }: { businessId: strin
     );
   };
 
+  // The first account is the one thing to do here, so its form is already open.
+  const addOpen = adding || accounts.length === 0;
   const retry = { label: copy.retry, onClick: () => { setLoadError(null); setLoaded(false); void load(); } };
 
   return (
@@ -348,7 +379,6 @@ export default function AccountsView({ businessId, access }: { businessId: strin
               <h2 id="year-title">{copy.yearTitle}</h2>
               <p className={s.hint}>{copy.yearHint}</p>
               {currentYear ? <ul className={s.rows}>{renderYear(currentYear)}</ul> : <p className={s.line}>{copy.yearEmpty}</p>}
-              {openYear && !readOnly ? <p className={s.hint}>{copy.oneOpenYear}</p> : null}
               {!openYear && !readOnly && !editingYear ? (
                 <>
                   {years.length > 0 ? <p className={s.hint}>{copy.nextYearHint}</p> : null}
@@ -369,16 +399,16 @@ export default function AccountsView({ businessId, access }: { businessId: strin
           <section className="lh-card" aria-labelledby="accounts-title">
             <div className={s.section}>
               <h2 id="accounts-title">{copy.accountsTitle}</h2>
-              <p className={s.hint}>{copy.accountsHint}</p>
               {!openYear ? <Notice tone="info">{copy.noOpenYear}</Notice> : null}
               {accounts.length > 0 ? <ul className={s.rows}>{accounts.map(renderAccount)}</ul> : <p className={s.line}>{copy.accountsEmpty}</p>}
-              {!readOnly ? (
+              {!readOnly && !addOpen ? <div><Button id="account-add" onClick={() => setAdding(true)}>{copy.addAccount}</Button></div> : null}
+              {!readOnly && addOpen ? (
                 <form className={s.stack} noValidate onSubmit={(event) => { event.preventDefault(); void addAccount(); }}>
                   <h3 className={s.sectionTitle}>{copy.addTitle}</h3>
                   {sheets !== null && freeSheets.length === 0 ? <Notice tone="info">{copy.noFreeSheet}</Notice> : null}
-                  <div className={s.grid2}>
+                  <div className={s.stack}>
                     <Field label={copy.accountName} error={addError?.place === "name" ? addError.message : null}>
-                      {(control) => <TextInput {...control} value={newAccount.name} maxLength={100} autoComplete="off" disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, name: event.target.value })} />}
+                      {(control) => <TextInput {...control} value={newAccount.name} maxLength={100} autoComplete="off" autoFocus={adding} disabled={busyOn("new-account", "add")} onChange={(event) => setNewAccount({ ...newAccount, name: event.target.value })} />}
                     </Field>
                     {sheets !== null ? (
                       <Field label={copy.sheetLabel} hint={copy.sheetHint}>
@@ -401,6 +431,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
                   {addError?.place === "action" ? <Notice tone="error">{addError.message}</Notice> : null}
                   <div className="lh-actions">
                     <Button variant="primary" type="submit" busy={busyOn("new-account", "add")}>{copy.addAccount}</Button>
+                    {accounts.length > 0 ? <Button disabled={busyOn("new-account", "add")} onClick={() => { setAdding(false); setAddError(null); focusLater("account-add"); }}>{copy.cancel}</Button> : null}
                   </div>
                 </form>
               ) : null}

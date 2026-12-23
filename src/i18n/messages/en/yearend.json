@@ -3,14 +3,12 @@
     "yearEnd": "Year end"
   },
   "title": "Year end",
-  "intro": "A guided close of your books. Each step is a question in plain words, with the reason we ask it. Figures are yours to confirm; the app does not give tax advice.",
   "loading": "Loading the year-end questions…",
   "loadError": "The year-end questions could not be loaded. Try again.",
   "forbidden": "You do not have access to the year end for this business.",
   "year": "Financial year",
   "status": {
     "approved": "Approved and locked on {date}.",
-    "notApproved": "Not approved yet.",
     "invalid": "This year was reopened. The earlier approval and any filing built on it no longer stand.",
     "fingerprint": "Approval fingerprint",
     "locked": "This year is approved and locked. Reopen it to change anything.",
@@ -19,11 +17,10 @@
     "badgeNot": "Not approved"
   },
   "checks": {
-    "title": "Before you approve",
     "done": "Done",
-    "open": "Needs you",
+    "open": "Pending",
     "not_applicable": "Not needed",
-    "note": "Why is this still open? Your note is kept with the approval.",
+    "note": "It is kept with the approval.",
     "names": {
       "suspense_nil": "Nothing parked as unknown",
       "ledger_in_step": "Books match your bank and cash",
@@ -39,22 +36,21 @@
       "stock_entered": "Stock counted",
       "assets_reviewed": "Assets reviewed"
     },
-    "noteToggle": "Leave a note instead",
-    "progress": "{open} of {total} checks still need you.",
-    "allDone": "Every check is done.",
+    "noteToggle": "Leave a note: why it stays open",
+    "allDone": "Every check is done",
     "todo": {
-      "suspense_nil": "Some money in your books has no category yet. Give each payment one.",
+      "suspense_nil": "Some money in your books has no category yet.",
       "ledger_in_step": "Your books and your bank and cash accounts do not agree. Open your books to see where.",
-      "bank_covered": "A bank account has no statement for part of the year. Import it, or mark the account as not used.",
-      "bank_reconciled": "A statement does not match what is recorded. Check it in Bank and cash.",
+      "bank_covered": "A bank account is missing the statement for part of the year.",
+      "bank_reconciled": "A statement does not match what is recorded.",
       "tray_empty": "Some statement lines are still waiting for a category.",
       "loans_split": "A loan repayment is not split into the part that repays the loan and the interest.",
-      "unpaid_suppliers_confirmed": "Look at the two unpaid lists below and confirm they are complete.",
-      "unpaid_customers_confirmed": "Look at the two unpaid lists below and confirm they are complete.",
-      "unpaid_lists_confirmed": "Look at the two unpaid lists below and confirm they are complete.",
+      "unpaid_suppliers_confirmed": "Look at what you owe and what you are owed, and confirm it.",
+      "unpaid_customers_confirmed": "Look at what you owe and what you are owed, and confirm it.",
+      "unpaid_lists_confirmed": "Look at what you owe and what you are owed, and confirm it.",
       "gst_periods_filed": "A GST return for this year is not recorded as filed.",
       "payroll_tied": "A pay run is not posted, or it does not match your books.",
-      "stock_entered": "Count your stock at cost on the last day of the year, or enter 0 if you hold none.",
+      "stock_entered": "Count your stock at cost on the last day, or enter 0 if you have none.",
       "assets_reviewed": "Check the list of things the business owns and confirm it."
     },
     "fix": {
@@ -64,14 +60,20 @@
       "bank_reconciled": "Go to Bank and cash",
       "tray_empty": "Give them a category",
       "loans_split": "Go to Bank and cash",
-      "unpaid_suppliers_confirmed": "Check the unpaid lists",
-      "unpaid_customers_confirmed": "Check the unpaid lists",
-      "unpaid_lists_confirmed": "Check the unpaid lists",
+      "unpaid_suppliers_confirmed": "Check the lists",
+      "unpaid_customers_confirmed": "Check the lists",
+      "unpaid_lists_confirmed": "Check the lists",
       "gst_periods_filed": "Go to GST",
       "payroll_tied": "Go to Staff pay",
       "stock_entered": "Enter the stock count",
       "assets_reviewed": "Review the assets"
-    }
+    },
+    "more": "More",
+    "moreNoted": "More (with a note)",
+    "pendingOne": "1 thing left",
+    "pending": "{count} things left",
+    "fineOne": "1 check is fine",
+    "fine": "{count} checks are fine"
   },
   "unpaid": {
     "title": "Unpaid on the last day of the year",
@@ -79,7 +81,7 @@
     "owed": "Money you owe suppliers",
     "owedToYou": "Money customers owe you",
     "none": "Nothing.",
-    "total": "Total {amount}",
+    "total": "Total",
     "mismatch": "These lists show {listed} but your books hold {books}. An invoice settled after the year end may be missing from the list.",
     "confirm": "These lists are right",
     "who": "Who",
@@ -93,10 +95,10 @@
     "why": "Stock you still hold at the end of the year is not a cost of this year. Count it at what it cost you.",
     "label": "Stock on the last day, at cost (GBP)",
     "save": "Save the count",
-    "opening": "Opening stock {amount}",
-    "purchases": "Bought {amount}",
-    "closing": "Closing stock {amount}",
-    "sold": "Cost of goods sold {amount}"
+    "opening": "Opening stock",
+    "purchases": "Purchases",
+    "closing": "Closing stock",
+    "sold": "Cost of what you sold"
   },
   "assets": {
     "title": "Things the business owns",
@@ -131,11 +133,12 @@
         "title": "How do you use it?",
         "hint": "If you are not sure, leave both empty: your accountant can tell you."
       }
-    ]
+    ],
+    "addTitle": "Add something you bought"
   },
   "bridge": {
-    "title": "From your profit to your taxable profit",
-    "why": "Some costs are not allowed against tax, and capital allowances replace depreciation. Each line names the official page it follows.",
+    "title": "Taxable profit",
+    "why": "Some costs do not count for tax, and allowances take the place of depreciation. Tap an amount to see how it was worked out.",
     "profit": "Profit in your books",
     "addBack": "Add",
     "allowances": "Capital allowances",
@@ -146,9 +149,6 @@
     "yes": "Yes",
     "no": "No",
     "unanswered": "Not answered yet: this is not counted either way.",
-    "line": "Line",
-    "amount": "Amount",
-    "more": "More",
     "answered": "Answered. Choose again to change it."
   },
   "prepayments": {
@@ -162,10 +162,12 @@
     "from": "Starts on",
     "months": "Months",
     "save": "Save",
-    "none": "Nothing proposed."
+    "none": "Nothing",
+    "toSortOne": "1 to look at",
+    "toSort": "{count} to look at"
   },
   "opening": {
-    "title": "Starting mid-life? Enter your opening position",
+    "title": "Opening position",
     "why": "If you already traded before using this app, enter where the books stood the day before this year began. Your capital is worked out from the rest.",
     "bank": "Balance of {name} (GBP)",
     "supplierRef": "An unpaid supplier invoice: reference",
@@ -193,13 +195,13 @@
         "title": "How much did you owe them?",
         "hint": "Leave it empty if you owed nothing."
       }
-    ]
+    ],
+    "side": "Only if you were already trading"
   },
   "approve": {
     "title": "Approve the year",
-    "why": "Approving freezes the figures you see here and locks the year so nothing changes by accident.",
+    "why": "It freezes these figures and locks the year. You can reopen it later.",
     "button": "Approve and lock the year",
-    "refused": "Some questions are still open. Answer them or say why they stay open.",
     "reopenTitle": "Reopen the year",
     "reopenWhy": "Say why. The earlier approval and anything filed from it will be marked as no longer valid.",
     "reason": "Reason",
@@ -210,7 +212,9 @@
     "confirm": "Approve and lock",
     "cancel": "Not yet",
     "reopenConfirmTitle": "Reopen {range}?",
-    "keepLocked": "Keep it locked"
+    "keepLocked": "Keep it locked",
+    "notYetOne": "Not yet: 1 thing is left. Settle it, or leave a note on it under «More».",
+    "notYet": "Not yet: {count} things are left. Settle them, or leave a note on each under «More»."
   },
   "noYearTitle": "There is no financial year yet",
   "noYearBody": "Create the year and add your bank and cash accounts first.",
@@ -218,18 +222,6 @@
   "backHome": "Back to home",
   "retry": "Try again",
   "loadErrorTitle": "The year end could not be loaded",
-  "jump": {
-    "label": "On this page",
-    "checks": "Checks",
-    "unpaid": "Unpaid lists",
-    "stock": "Stock",
-    "assets": "Assets",
-    "prepayments": "Paid in advance",
-    "bridge": "Tax",
-    "opening": "Opening position",
-    "approve": "Approve",
-    "next": "Next: {name}"
-  },
   "fields": {
     "amountRequired": "Enter an amount, for example 1250.50.",
     "percent": "Enter a percentage from 0 to 100.",

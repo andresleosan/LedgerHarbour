@@ -16,7 +16,6 @@
 .paperBody { padding: 0 var(--lh-space-4) var(--lh-space-4); }
 
 /* Blocks (what you bought, how it was paid) */
-.block { display: grid; gap: var(--lh-space-4); min-width: 0; padding: var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); scroll-margin-top: var(--lh-space-4); }
 .blockTitle { margin: 0; font-size: var(--lh-text-lg); }
 .blockTitle:focus { outline: none; }
 .blockTitle:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
@@ -52,13 +51,31 @@
 /* One button per value read, and "Other": side by side when they fit, one per row when a name is long. */
 .choiceButtons { display: flex; flex-wrap: wrap; gap: var(--lh-space-2); }
 .choiceButtons > button { flex: 1 1 8rem; min-width: 0; max-width: 100%; padding-block: var(--lh-space-2); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+/* What was read, one line each: the whole line is the button that changes it. */
+.facts { overflow: hidden; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
+.facts > * + * { border-top: 1px solid var(--lh-border); }
+.facts > .question { padding: var(--lh-space-3) var(--lh-space-4); border-bottom: 0; }
+.factRow { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: var(--lh-space-3); align-items: center; width: 100%; min-height: 3rem; padding: var(--lh-space-2) var(--lh-space-4); border: 0; background: none; color: inherit; cursor: pointer; font: inherit; text-align: start; }
+.factRow:hover { background: var(--lh-surface-sunken); }
+.factRow:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
+.factRow .checkValue { grid-column: auto; }
+.factChange { color: var(--lh-brand-strong); font-size: var(--lh-text-sm); font-weight: 600; }
+.factOpen { display: grid; gap: var(--lh-space-3); min-width: 0; margin: 0; padding: var(--lh-space-4); }
+.agreed { display: flex; align-items: center; gap: var(--lh-space-2); margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.agreed svg { flex: none; width: 1.25rem; height: 1.25rem; color: var(--lh-brand); }
+.why > summary { display: inline-flex; align-items: center; min-width: var(--lh-target); min-height: var(--lh-target); cursor: pointer; font-size: var(--lh-text-sm); font-weight: 600; text-decoration: underline; }
+.why > p + p { margin-top: var(--lh-space-2); }
+.paperOpen { padding: var(--lh-space-3); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
+.pdf { display: block; width: 100%; height: calc(100dvh - 14rem); min-height: 24rem; border: 0; border-radius: var(--lh-radius-md); background: var(--lh-surface-sunken); }
 .toChoose { margin-left: var(--lh-space-2); color: var(--lh-warning-ink); font-size: var(--lh-text-sm); }
-.chosen { margin: 0; font-size: var(--lh-text-xl); font-weight: 700; overflow-wrap: anywhere; }
-.reviewBody { display: grid; gap: var(--lh-space-4); align-content: start; min-width: 0; }
+.reviewBody { display: grid; gap: var(--lh-space-3); align-content: start; min-width: 0; }
 .reviewPaper { min-width: 0; }
 .doubt { display: block; color: var(--lh-warning-ink); font-size: var(--lh-text-sm); font-weight: 400; font-style: normal; }
 .decide { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--lh-space-2); width: 100%; }
 @media (min-width: 900px) {
   .review { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 28rem); column-gap: var(--lh-space-6); align-items: start; }
   .reviewHead { grid-column: 1 / -1; }
+  .reviewPaper { position: sticky; top: var(--lh-space-4); }
+  /* Beside the paper everything fits: the buttons follow the details instead of floating over them. */
+  .reviewBody :global(.lh-sticky-actions) { position: static; padding: 0; border: 0; background: none; }
 }

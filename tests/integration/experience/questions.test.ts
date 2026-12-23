@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createTestDatabase } from "../../../src/db/test-database";
 import { confirmSuggestions } from "../../../src/modules/bank/confirm";
-import { questionSentence, statementQuestions } from "../../../src/modules/experience/questions";
+import { statementQuestions } from "../../../src/modules/experience/questions";
 import type { OpenItem } from "../../../src/modules/registry/contract";
 import { createBankWorld, fakeSource, importLine, type BankMode, type BankWorld } from "../../helpers/bank/world";
 
@@ -32,8 +32,6 @@ function describeQuestions(mode: BankMode) {
         expect(questions).toHaveLength(1);
         const [question] = questions;
         expect(question).toMatchObject({ direction: "out", amountPence: 24000, narrative: "GARAGE LTD" });
-        expect(questionSentence(question, "en")).toBe("What was this £240.00 to GARAGE LTD for?");
-        expect(questionSentence(question, "es")).toBe("¿Para qué fueron estos £240.00 a GARAGE LTD?");
         // Sales is an income heading: a payment out is not offered it.
         expect(question.answers).toEqual([{ kind: "heading", label: "Fuel", headingId: world.fuelId }]);
       } finally {
@@ -50,7 +48,6 @@ function describeQuestions(mode: BankMode) {
         const items: OpenItem[] = [{ source: "purchase_invoice", id: "inv-1", account: "trade_debtors", contactName: "Acme Ltd", date: "2026-03-20", reference: "INV-77", outstandingPence: 30000 }];
         const { questions } = await statementQuestions(world.businessId, deps(world, items), 5);
         expect(questions).toHaveLength(1);
-        expect(questionSentence(questions[0], "en")).toBe("What was this £300.00 from ACME LTD PAYMENT for?");
         expect(questions[0].answers[0]).toEqual({ kind: "item", source: "purchase_invoice", itemId: "inv-1", label: "Acme Ltd: INV-77" });
         expect(questions[0].answers.some((answer) => answer.kind === "heading" && answer.headingId === world.salesId)).toBe(true);
       } finally {

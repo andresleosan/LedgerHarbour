@@ -88,7 +88,6 @@ export interface NavItem {
   /** A known shell icon name, or SVG path data (the `d` of a 24 by 24 icon). */
   icon: string;
   order: number;
-  mobile: boolean;
   visible(profile: ProfileAt): boolean;
 }
 

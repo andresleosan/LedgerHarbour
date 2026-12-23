@@ -8,6 +8,7 @@ import { withLocale } from "@/i18n/locale";
 import { Badge, ButtonLink, DataTable, EmptyState, ErrorState, LoadingState, Notice, PageHeader, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import compact from "../../../calendar/compact.module.css";
 import type { ViewerAccess } from "../../access-rules";
 import { statusOf } from "../../invoice-status";
 import { dateText, fill, invoiceNumber, poundsText, todayIso } from "../../money-format";
@@ -64,7 +65,7 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
 
   if (!invoice) {
     return (
-      <div className={styles.page} ref={rootRef}>
+      <div className={compact.page} ref={rootRef}>
         {failure?.notFound ? (
           <>
             <PageHeader title={copy.title} back={back} />
@@ -92,7 +93,7 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
   const state = statusOf(invoice, copy, todayIso());
 
   return (
-    <div className={styles.page} ref={rootRef}>
+    <div className={compact.page} ref={rootRef}>
       <PageHeader
         title={fill(credit ? copy.common.creditNoteNumber : copy.common.invoiceNumber, { number })}
         back={back}
@@ -106,7 +107,7 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
       {!canEdit && <Notice tone="info">{copy.readOnly}</Notice>}
 
       <section className={`lh-card ${styles.card}`} aria-labelledby="detail-title">
-        <h2 className={styles.title} id="detail-title">{text.detailsTitle}</h2>
+        <h2 className="sr-only" id="detail-title">{text.detailsTitle}</h2>
         {credit && invoice.creditForId && original && (
           <p className={styles.intro}>
             {fill(text.creditFor, { number: invoiceNumber(original) })}{" "}
@@ -120,11 +121,7 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
           {invoice.reference && <div><dt>{text.reference}</dt><dd>{invoice.reference}</dd></div>}
           {invoice.notes && <div><dt>{text.notes}</dt><dd>{invoice.notes}</dd></div>}
         </dl>
-      </section>
-
-      <section className={`lh-card ${styles.card}`} aria-labelledby="detail-lines-title">
-        <h2 className={styles.title} id="detail-lines-title">{text.linesTitle}</h2>
-        <div className={styles.tableBox}>
+        <div className={`${compact.table} ${compact.plain}`}>
           <DataTable
             caption={text.linesCaption}
             captionHidden
@@ -139,7 +136,6 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
             ]}
           />
         </div>
-        <h3 className={styles.subtitle}>{text.totalsTitle}</h3>
         <dl className={styles.totals}>
           <div><dt>{text.net}</dt><dd>{poundsText(sign * invoice.netPence)}</dd></div>
           <div><dt>{text.gst}</dt><dd>{poundsText(sign * invoice.gstPence)}</dd></div>
@@ -168,7 +164,7 @@ export function InvoiceDetailClient({ businessId, invoiceId, access }: { busines
 
       {canEdit && (
         <section className={`lh-card ${styles.card}`} aria-labelledby="detail-actions-title">
-          <h2 className={styles.title} id="detail-actions-title">{text.actionsTitle}</h2>
+          <h2 className={compact.title} id="detail-actions-title">{text.actionsTitle}</h2>
           <InvoiceActions key={actionsVersion} copy={copy} locale={locale} businessId={businessId} invoice={invoice} onForbidden={() => setForbidden(true)} onDone={done} />
         </section>
       )}

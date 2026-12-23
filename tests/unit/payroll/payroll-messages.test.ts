@@ -44,8 +44,8 @@ describe("payroll screen messages", () => {
     expect(es.title).toBe("Nóminas");
   });
 
-  it("is written to the owner as usted in Spanish", () => {
-    for (const [key, text] of leaves(es)) expect(text, key).not.toMatch(/\b(tu|tus|tú|revisa|escribe|pega|inténtalo|elige|marca|déjalo)\b/i);
+  it("is written to the owner as tú in Spanish, like the rest of the app", () => {
+    for (const [key, text] of leaves(es)) expect(text, key).not.toMatch(/\b(usted|ustedes|añada|escriba|elija|revise|pegue|marque|pague|calcule|inténtelo|déjelo|pídalo|desmárquelo)\b/i);
   });
 
   it("has every key the page reads", () => {
@@ -59,7 +59,7 @@ describe("payroll screen messages", () => {
 
   it("has no success sentence that names a status badge", () => {
     for (const text of [en.runs.done.calculated, en.runs.done.posted, en.runs.done.voided, es.runs.done.calculated, es.runs.done.posted, es.runs.done.voided, en.import.done, es.import.done, en.employees.saved, en.employees.savedNoNumbers]) {
-      expect(text).not.toMatch(/in your books|en sus libros|not yet in your books/i);
+      expect(text).not.toMatch(/in your books|en tus libros|not yet in your books/i);
     }
   });
 

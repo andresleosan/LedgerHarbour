@@ -1,22 +1,25 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 
 import { messages } from "@/i18n/config";
 import { withLocale } from "@/i18n/locale";
 import { parsePounds } from "@/modules/accounting/money";
-import { ExplainLink } from "@/modules/experience/ui/ExplainLink";
 import { humanizeServerText } from "@/modules/experience/ui/server-text";
 import type { GstReturnView } from "@/modules/gst/gst-service";
 import type { GstAdjustment } from "@/modules/gst/repository";
-import { formatDate, formatDateRange, formatDateTime, formatMoney } from "@/ui/format";
+import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
 import { AmountInput, Badge, Button, ButtonLink, DataTable, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import compact from "../calendar/compact.module.css";
+import { Fold } from "../calendar/Fold";
 import type { ViewerAccess } from "../sales/access-rules";
 import { fill, todayIso } from "../sales/money-format";
 
+import { pendingSteps } from "./blockers";
+import { FigureLink } from "./FigureLink";
 import styles from "./gst.module.css";
 
 type Period = { from: string; to: string };
@@ -59,7 +62,6 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [loadedAt, setLoadedAt] = useState<string | null>(null);
   // A 403 on a write: the person may still read the page, but the writing controls go away.
   const [writeForbidden, setWriteForbidden] = useState(false);
   const [originalFrom, setOriginalFrom] = useState("");
@@ -93,7 +95,6 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       const view = await response.json() as GstReturnView;
       if (mine !== latest.current) return;
       setData(view);
-      setLoadedAt(new Date().toJSON());
     } catch {
       if (mine === latest.current) setLoadError(true);
     } finally {
@@ -190,43 +191,37 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     }
   };
 
-  const renderPeriod = (current: GstReturnView, owe: ReactNode) => {
+  const chevron = (d: string) => <svg viewBox="0 0 24 24" focusable="false"><path d={d} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+
+  const renderNav = (current: GstReturnView) => {
     const ended = current.period.to < todayIso();
-    const blockers = current.checks.blockers.length;
     return (
-      <section className={`lh-card ${styles.card}`} aria-labelledby="gst-period-title">
-        <h2 id="gst-period-title">{copy.period.title}</h2>
-        <div className={styles.periodNav}>
-          <Button disabled={loading} onClick={() => goTo(shiftPeriod(current.period, -1))}>{copy.period.previous}</Button>
-          <p className={styles.range}>{formatDateRange(current.period.from, current.period.to, locale)}</p>
-          <Button disabled={loading || !ended} onClick={() => goTo(shiftPeriod(current.period, 1))}>{copy.period.next}</Button>
-        </div>
-        {!ended && <p className={styles.muted}>{copy.period.nextNotEnded}</p>}
-        {!current.registered ? (
-          <Notice tone="info" title={copy.notRegisteredTitle}>{copy.notRegisteredBody}</Notice>
-        ) : (
-          <>
-            {current.dueDate !== null && <p>{fill(copy.period.due, { date: date(current.dueDate) })}</p>}
-            {current.dueDate === null && current.annualDates === null && <p className={styles.muted}>{copy.period.noDue}</p>}
-            {owe}
-            <div className={styles.readiness}>
-              {current.checks.canApprove
-                ? <Badge tone="positive">{copy.review.ready}</Badge>
-                : <Badge tone="warning">{fill(plural(copy.period.notReady, blockers), { count: blockers })}</Badge>}
-              <ButtonLink variant="quiet" href="#gst-review-title">{current.checks.canApprove ? copy.period.seeChecks : copy.period.seeWhy}</ButtonLink>
-            </div>
-          </>
-        )}
-        <div className={styles.updated}>
-          <p className={styles.muted}>{loadedAt ? fill(copy.loadedAt, { time: formatDateTime(loadedAt, locale) }) : ""}</p>
-          <Button variant="quiet" busy={loading} busyLabel={copy.common.working} onClick={() => void load(current.period)}>{copy.refresh}</Button>
-        </div>
-      </section>
+      <div className={styles.periodNav}>
+        <Button iconOnly aria-label={copy.period.previous} disabled={loading} icon={chevron("M15 6l-6 6 6 6")} onClick={() => goTo(shiftPeriod(current.period, -1))} />
+        <h2 className={styles.range} id="gst-period-title">{formatDateRange(current.period.from, current.period.to, locale)}</h2>
+        <Button iconOnly aria-label={copy.period.next} aria-describedby={ended ? undefined : "gst-next-hint"} disabled={loading || !ended} icon={chevron("M9 6l6 6-6 6")} onClick={() => goTo(shiftPeriod(current.period, 1))} />
+        {ended ? null : <span className="sr-only" id="gst-next-hint">{copy.period.nextNotEnded}</span>}
+      </div>
     );
   };
 
+  const renderOwe = (current: GstReturnView) => {
+    const { settlement, dueDate, annualDates } = current;
+    const [before, after = ""] = copy.settlement[settlement.kind].split("{amount}");
+    return (
+      <div className={styles.oweLine}>
+        <p className={styles.owe}>{before}<FigureLink businessId={businessId} figureKey="gst.settlement" pence={settlement.amountPence} locale={locale} context={copy.boxes.short["8"]} />{after}</p>
+        {annualDates
+          ? <p className={compact.muted}>{fill(copy.scheme.returnDue, { date: date(annualDates.returnDue) })} {fill(copy.scheme.interimDue, { date: date(annualDates.interimPaymentDue) })}</p>
+          : current.registered ? <p className={compact.muted}>{dueDate === null ? copy.period.noDue : fill(copy.period.due, { date: date(dueDate) })}</p> : null}
+      </div>
+    );
+  };
+
+  /** One state, and under it only what is left to do, each thing once with its button. */
   const renderReview = (current: GstReturnView) => {
     const { checks } = current;
+    const pending = pendingSteps(checks.blockers);
     const warnings = [...new Set([...current.return.warnings, ...checks.warnings])];
     const fix: Record<string, { href: string; label: string } | undefined> = {
       uncoded_lines: { href: pageHref("/movements/review"), label: copy.review.fixTray },
@@ -234,69 +229,73 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       bank_not_reconciled: { href: pageHref("/bank"), label: copy.review.fixBank },
     };
     return (
-      <section className={`lh-card ${styles.card}`} aria-labelledby="gst-review-title">
-        <h2 id="gst-review-title">{copy.review.title}</h2>
-        <p className={styles.verdict}>{checks.canApprove ? copy.review.ready : copy.review.notReady}</p>
-        <p className={styles.muted}>{checks.canApprove ? copy.review.readyHint : copy.review.notReadyHint}</p>
-        {checks.blockers.length > 0 && (
-          <ul className={styles.list}>
-            {checks.blockers.map((blocker) => {
-              const link = fix[blocker.key];
+      <div className={compact.tight}>
+        <p>{pending.length === 0
+          ? <Badge tone="positive">{copy.review.ready}</Badge>
+          : <Badge tone="warning">{fill(plural(copy.review.pending, pending.length), { count: pending.length })}</Badge>}</p>
+        {pending.length > 0 ? (
+          <ul className={compact.rows}>
+            {pending.map((step) => {
+              const link = fix[step.key];
+              // The sentence of the uncategorised lines is the row's own text: it has nothing more to say.
+              const details = step.blockers.filter((blocker) => blocker.key !== "uncoded_lines" && blocker.detail);
               return (
-                <li className={styles.blocker} key={blocker.key}>
-                  <div>
-                    <p>{copy.review.blockers[blocker.key]}</p>
-                    {blocker.key !== "uncoded_lines" && blocker.detail && <p className={styles.muted}>{humanizeServerText(locale === "es" ? blocker.es : blocker.detail, locale)}</p>}
+                <li className={compact.row} key={step.key}>
+                  <div className={compact.main}>
+                    <p className={compact.name}>{copy.review.blockers[step.key]}</p>
+                    {details.map((blocker) => <p className={compact.muted} key={blocker.key}>{humanizeServerText(locale === "es" ? blocker.es : blocker.detail, locale)}</p>)}
                   </div>
-                  {link && <div className={styles.blockerAction}><ButtonLink href={link.href}>{link.label}</ButtonLink></div>}
+                  {link && <div className={compact.side}><ButtonLink href={link.href}>{link.label}</ButtonLink></div>}
                 </li>
               );
             })}
           </ul>
+        ) : (
+          <div className={compact.row}>
+            <p className={compact.main}>{copy.review.readyHint}</p>
+            <div className={compact.side}><ButtonLink variant="primary" href={pageHref("/filings")}>{copy.review.prepare}</ButtonLink></div>
+          </div>
         )}
         {warnings.length > 0 && (
-          <>
-            <h3>{copy.review.warningsTitle}</h3>
+          <details className="lh-disclosure">
+            <summary>{fill(copy.review.warningsTitle, { count: warnings.length })}</summary>
             <ul className={styles.warnings}>{warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
-          </>
+          </details>
         )}
-      </section>
+      </div>
     );
   };
 
   const renderBoxes = (current: GstReturnView) => {
-    const entries = (number: (typeof BOXES)[number]) => {
-      if (number === 3) return copy.boxes.derived3;
+    const behind = (number: (typeof BOXES)[number]) => {
+      if (number === 3) return null;
       if (number === 8) return copy.boxes.derived8;
       const count = current.return.lines[number]?.length ?? 0;
-      return fill(plural(copy.boxes.entries, count), { count });
+      return count === 0 ? null : fill(plural(copy.boxes.entries, count), { count });
     };
-    const emphasis = (number: number, content: ReactNode) => number === 8 ? <strong>{content}</strong> : content;
     return (
-      <section className={`lh-card ${styles.card}`} aria-labelledby="gst-boxes-title">
-        <h2 id="gst-boxes-title">{copy.boxes.title}</h2>
-        <p className={styles.muted}>{copy.boxes.intro}</p>
-        <DataTable
-          caption={copy.boxes.caption}
-          captionHidden
-          rows={[...BOXES]}
-          rowKey={(number) => String(number)}
-          empty={null}
-          columns={[
-            { key: "box", header: copy.boxes.columns.box, cell: (number) => emphasis(number, number) },
-            { key: "what", header: copy.boxes.columns.what, primary: true, cell: (number) => emphasis(number, copy.boxes.labels[String(number) as keyof typeof copy.boxes.labels]) },
-            {
-              key: "amount", header: copy.boxes.columns.amount, align: "end",
-              cell: (number) => (
-                <span className={styles.figure}>
-                  <span>{emphasis(number, formatMoney(current.return.boxes[number - 1]))}</span>
-                  <span className={styles.explain}><ExplainLink businessId={businessId} figureKey={`gst.box.${number}`} locale={locale} /></span>
-                </span>
-              ),
-            },
-            { key: "entries", header: copy.boxes.columns.entries, cell: (number) => entries(number) },
-          ]}
-        />
+      <section className={compact.tight} aria-labelledby="gst-boxes-title">
+        <h2 className={compact.title} id="gst-boxes-title">{copy.boxes.title}</h2>
+        <p className={compact.muted}>{copy.boxes.intro}</p>
+        <div className={`${compact.table} ${compact.pairs}`}>
+          <DataTable
+            caption={copy.boxes.caption}
+            captionHidden
+            rows={[...BOXES]}
+            rowKey={(number) => String(number)}
+            empty={null}
+            columns={[
+              {
+                key: "what", header: copy.boxes.columns.what, primary: true,
+                cell: (number) => <span className={styles.box}><span className={number === 8 ? compact.strong : undefined}>{number}. {copy.boxes.labels[String(number) as keyof typeof copy.boxes.labels]}</span>{behind(number) ? <span className={compact.muted}>{behind(number)}</span> : null}</span>,
+              },
+              {
+                key: "amount", header: copy.boxes.columns.amount, align: "end",
+                cell: (number) => <span className={number === 8 ? compact.strong : undefined}><FigureLink businessId={businessId} figureKey={`gst.box.${number}`} pence={current.return.boxes[number - 1]} locale={locale} context={fill(copy.corrections.box, { box: number })} /></span>,
+              },
+            ]}
+          />
+        </div>
       </section>
     );
   };
@@ -305,66 +304,44 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     const previous = current.checks.previousBoxes;
     if (previous === null) return null;
     const change = (pence: number) => `${pence > 0 ? "+" : ""}${formatMoney(pence)}`;
+    const difference = current.return.boxes[7] - previous[7];
     return (
-      <section className={`lh-card ${styles.card}`} aria-labelledby="gst-compare-title">
-        <h2 id="gst-compare-title">{copy.compare.title}</h2>
-        <DataTable
-          caption={copy.compare.caption}
-          captionHidden
-          rows={[...BOXES]}
-          rowKey={(number) => String(number)}
-          empty={null}
-          columns={[
-            { key: "what", header: copy.compare.columns.box, primary: true, cell: (number) => `${number}. ${copy.boxes.short[String(number) as keyof typeof copy.boxes.short]}` },
-            { key: "current", header: copy.compare.columns.current, align: "end", cell: (number) => formatMoney(current.return.boxes[number - 1]) },
-            { key: "previous", header: copy.compare.columns.previous, align: "end", cell: (number) => formatMoney(previous[number - 1]) },
-            { key: "change", header: copy.compare.columns.change, align: "end", cell: (number) => change(current.return.boxes[number - 1] - previous[number - 1]) },
-          ]}
-        />
-      </section>
+      <Fold id="gst-compare" title={copy.compare.title} side={change(difference)}>
+        <div className={`${compact.table} ${compact.plain}`}>
+          <DataTable
+            caption={copy.compare.caption}
+            captionHidden
+            rows={[...BOXES]}
+            rowKey={(number) => String(number)}
+            empty={null}
+            columns={[
+              { key: "what", header: copy.compare.columns.box, primary: true, cell: (number) => `${number}. ${copy.boxes.short[String(number) as keyof typeof copy.boxes.short]}` },
+              { key: "current", header: copy.compare.columns.current, align: "end", cell: (number) => formatMoney(current.return.boxes[number - 1]) },
+              { key: "previous", header: copy.compare.columns.previous, align: "end", cell: (number) => formatMoney(previous[number - 1]) },
+              { key: "change", header: copy.compare.columns.change, align: "end", cell: (number) => change(current.return.boxes[number - 1] - previous[number - 1]) },
+            ]}
+          />
+        </div>
+      </Fold>
     );
   };
 
-  const renderScheme = (current: GstReturnView) => {
-    const { annualDates, partialExemption } = current;
-    if (!annualDates && partialExemption.passes) return null;
-    return (
-      <>
-        {annualDates && (
-          <section className={`lh-card ${styles.card}`} aria-labelledby="gst-annual-title">
-            <h2 id="gst-annual-title">{copy.scheme.annualTitle}</h2>
-            <p className={styles.muted}>{copy.scheme.annualIntro}</p>
-            <ul className={styles.warnings}>
-              <li>{fill(copy.scheme.returnDue, { date: date(annualDates.returnDue) })}</li>
-              <li>{fill(copy.scheme.interimDue, { date: date(annualDates.interimPaymentDue) })}</li>
-            </ul>
-          </section>
-        )}
-        {!partialExemption.passes && (
-          <section className={`lh-card ${styles.card}`} aria-labelledby="gst-unsupported-title">
-            <h2 id="gst-unsupported-title">{copy.scheme.notSupportedTitle}</h2>
-            {partialExemption.notSupportedReason && <p>{partialExemption.notSupportedReason}</p>}
-            {partialExemption.offerHandoffPack && (
-              <>
-                <p className={styles.muted}>{copy.scheme.handoff}</p>
-                <div className="lh-actions"><ButtonLink href={pageHref("/filings")}>{copy.scheme.handoffLink}</ButtonLink></div>
-              </>
-            )}
-          </section>
-        )}
-      </>
-    );
-  };
+  const renderUnsupported = ({ partialExemption }: GstReturnView) => (partialExemption.passes ? null : (
+    <Notice tone="warning" title={copy.scheme.notSupportedTitle} action={partialExemption.offerHandoffPack ? <ButtonLink href={pageHref("/filings")}>{copy.scheme.handoffLink}</ButtonLink> : undefined}>
+      {partialExemption.notSupportedReason && <p className={styles.noticeText}>{partialExemption.notSupportedReason}</p>}
+      {partialExemption.offerHandoffPack && <p className={styles.noticeText}>{copy.scheme.handoff}</p>}
+    </Notice>
+  ));
 
   const renderCorrection = (item: GstAdjustment) => {
     const effect = fill(item.gstEffectPence >= 0 ? copy.corrections.more : copy.corrections.less, { amount: formatMoney(Math.abs(item.gstEffectPence)) });
     const waiting = item.route === "revenue_jersey" && item.reportedOn === null;
     return (
-      <li className={`lh-inset ${styles.correction}`} key={item.id}>
+      <li className={styles.correction} key={item.id}>
         <p><strong>{item.description}</strong></p>
-        <p className={styles.muted}>{fill(copy.corrections.period, { start: date(item.originalPeriodFrom), end: date(item.originalPeriodTo) })}</p>
+        <p className={compact.muted}>{fill(copy.corrections.period, { start: date(item.originalPeriodFrom), end: date(item.originalPeriodTo) })}</p>
         <p>{effect}{item.box !== null && <>, {fill(copy.corrections.box, { box: item.box })}</>}</p>
-        <p className={styles.muted}>
+        <p className={compact.muted}>
           {item.route === "current_return"
             ? (item.carriedPeriodFrom && item.carriedPeriodTo ? fill(copy.corrections.carriedIn, { start: date(item.carriedPeriodFrom), end: date(item.carriedPeriodTo) }) : copy.corrections.carried)
             : item.reportedOn !== null ? fill(copy.corrections.reportedOn, { date: date(item.reportedOn) }) : copy.corrections.waiting}
@@ -380,8 +357,8 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   };
 
   const renderForm = () => (
-    <>
-      <h3 id="gst-correction-form-title">{copy.corrections.form.title}</h3>
+    <details className="lh-disclosure">
+      <summary><h3 className={compact.subtitle} id="gst-correction-form-title">{copy.corrections.form.title}</h3></summary>
       <form className={styles.form} noValidate aria-labelledby="gst-correction-form-title" onSubmit={(event) => void submit(event)}>
         <fieldset className={styles.fieldset} disabled={saving}>
           <div className={styles.dates}>
@@ -392,7 +369,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
               {(control) => <TextInput {...control} type="date" max={todayIso()} aria-describedby={[control["aria-describedby"], periodHintId].filter(Boolean).join(" ")} value={originalTo} onChange={(event) => setOriginalTo(event.target.value)} />}
             </Field>
           </div>
-          <p className={`${styles.muted}`} id={periodHintId}>{copy.corrections.form.periodHint}</p>
+          <p className={compact.muted} id={periodHintId}>{copy.corrections.form.periodHint}</p>
           <Field label={copy.corrections.form.description} hint={copy.corrections.form.descriptionHint} error={errors.description}>
             {(control) => <TextInput {...control} type="text" maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} />}
           </Field>
@@ -425,55 +402,45 @@ export default function GstClient({ businessId, access }: { businessId: string; 
           </div>
         </fieldset>
       </form>
-    </>
+    </details>
   );
 
-  const renderCorrections = (current: GstReturnView) => (
-    <section className={`lh-card ${styles.card}`} aria-labelledby="gst-corrections-title">
-      <h2 id="gst-corrections-title">{copy.corrections.title}</h2>
-      <p className={styles.muted}>{copy.corrections.hint}</p>
-      {current.corrections.length === 0 ? <p className={styles.muted}>{copy.corrections.empty}</p> : <ul className={styles.list}>{current.corrections.map(renderCorrection)}</ul>}
-      {writeForbidden && <Notice tone="info">{copy.readOnly}</Notice>}
-      {canEdit && renderForm()}
-    </section>
-  );
-
-  const renderContent = (current: GstReturnView) => {
-    const { settlement } = current;
-    const owe = (
-      <p className={styles.owe}>
-        {fill(copy.settlement[settlement.kind], { amount: formatMoney(settlement.amountPence) })}
-        <span className={styles.explain}><ExplainLink businessId={businessId} figureKey="gst.settlement" locale={locale} /></span>
-      </p>
-    );
+  const renderCorrections = (current: GstReturnView) => {
+    const waiting = current.corrections.filter((item) => item.route === "revenue_jersey" && item.reportedOn === null).length;
     return (
-      <div className={styles.stack} aria-busy={loading}>
-        {renderPeriod(current, owe)}
-        {current.registered ? (
-          <>
-            {renderReview(current)}
-            {renderBoxes(current)}
-            {renderCompare(current)}
-          </>
-        ) : (
-          <details className="lh-disclosure">
-            <summary>{copy.showFigures}</summary>
-            <div className={styles.stack}>
-              {owe}
-              {renderReview(current)}
-              {renderBoxes(current)}
-              {renderCompare(current)}
-            </div>
-          </details>
-        )}
-        {renderScheme(current)}
-        {renderCorrections(current)}
-      </div>
+      <Fold
+        id="gst-corrections"
+        title={copy.corrections.title}
+        side={waiting > 0 ? <Badge tone="warning">{copy.corrections.waiting}</Badge> : current.corrections.length > 0 ? current.corrections.length : copy.corrections.none}
+      >
+        <p className={compact.muted}>{copy.corrections.hint}</p>
+        {current.corrections.length > 0 && <ul className={compact.rows}>{current.corrections.map(renderCorrection)}</ul>}
+        {canEdit && renderForm()}
+      </Fold>
     );
   };
 
+  const renderContent = (current: GstReturnView) => (
+    <div className={compact.stack} aria-busy={loading}>
+      <section className={`lh-card ${compact.stack}`} aria-labelledby="gst-period-title">
+        {renderNav(current)}
+        {current.registered
+          ? <>{renderOwe(current)}{renderReview(current)}</>
+          : <Notice tone="info" title={copy.notRegisteredTitle}>{copy.notRegisteredBody}</Notice>}
+      </section>
+      {renderUnsupported(current)}
+      {writeForbidden && access.canEdit && <Notice tone="info">{copy.readOnly}</Notice>}
+      {current.registered ? renderBoxes(current) : null}
+      <div className={`lh-card ${compact.folds}`}>
+        {current.registered ? null : <Fold id="gst-books" title={copy.showFigures}>{renderOwe(current)}{renderReview(current)}{renderBoxes(current)}</Fold>}
+        {renderCompare(current)}
+        {renderCorrections(current)}
+      </div>
+    </div>
+  );
+
   return (
-    <div className={styles.page}>
+    <div className={compact.page}>
       <PageHeader title={copy.title} description={copy.description} />
       {!access.canEdit && !forbidden && <Notice tone="info">{copy.readOnly}</Notice>}
       {forbidden && <Notice tone="info">{copy.forbidden}</Notice>}

@@ -5,16 +5,16 @@ import { useState } from "react";
 import { messages } from "@/i18n/config";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import type { Reconciliation } from "@/modules/bank/statement-periods";
-import { ErrorState, LoadingState, Notice, PageHeader } from "@/ui/primitives";
+import { ButtonLink, ErrorState, LoadingState, Notice, PageHeader } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../_money/money.module.css";
 import { CashSection } from "./CashSection";
-import { GapsSection } from "./GapsSection";
 import { LoansSection } from "./LoansSection";
 import { OwnerSection } from "./OwnerSection";
 import { RulesSection } from "./RulesSection";
 import { StatementsSection } from "./StatementsSection";
+import local from "./bank.module.css";
 import { useLoad, type Ctx } from "./bank-shared";
 
 export function BankClient({ businessId, canEdit }: { businessId: string; canEdit: boolean }) {
@@ -32,7 +32,7 @@ export function BankClient({ businessId, canEdit }: { businessId: string; canEdi
 
   return (
     <div className={styles.page}>
-      <PageHeader title={copy.page.title} description={copy.page.description} />
+      <PageHeader title={copy.page.title} actions={editable && bankAccounts.length > 0 ? <ButtonLink variant="primary" href={hrefFor(`/business/${businessId}/movements/import`)}>{copy.statements.importLink}</ButtonLink> : undefined} />
       {editable ? null : <Notice tone="info">{copy.page.readOnly}</Notice>}
       {accounts.data === null ? (
         accounts.failed
@@ -41,11 +41,12 @@ export function BankClient({ businessId, canEdit }: { businessId: string; canEdi
       ) : (
         <>
           <StatementsSection ctx={ctx} bankAccounts={bankAccounts} periods={periods} onChanged={periods.reload} />
-          {bankAccounts.length > 0 ? <GapsSection ctx={ctx} bankAccounts={bankAccounts} onChanged={periods.reload} /> : null}
-          <CashSection ctx={ctx} cashAccounts={cashAccounts} />
-          <LoansSection ctx={ctx} bankAccountCount={bankAccounts.length} />
-          <RulesSection ctx={ctx} />
-          <OwnerSection ctx={ctx} />
+          <div className={`lh-card ${local.more}`}>
+            <CashSection ctx={ctx} cashAccounts={cashAccounts} />
+            <LoansSection ctx={ctx} bankAccountCount={bankAccounts.length} />
+            <RulesSection ctx={ctx} />
+            <OwnerSection ctx={ctx} />
+          </div>
         </>
       )}
     </div>

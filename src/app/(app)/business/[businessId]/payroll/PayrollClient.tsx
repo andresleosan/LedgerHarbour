@@ -5,16 +5,16 @@ import { useCallback, useEffect, useState } from "react";
 import { messages } from "@/i18n/config";
 import type { PayRun } from "@/modules/payroll/repository";
 import type { EmployeeView } from "@/modules/payroll/service";
-import { ButtonLink, ErrorState, LoadingState, Notice, PageHeader } from "@/ui/primitives";
+import { ErrorState, LoadingState, Notice, PageHeader } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import compact from "../calendar/compact.module.css";
 import type { ViewerAccess } from "../sales/access-rules";
 import { EmployeesSection, type EditTarget } from "./EmployeesSection";
 import { EmployerReturnSection } from "./EmployerReturnSection";
 import { ImportSummarySection } from "./ImportSummarySection";
 import { PayRunsSection } from "./PayRunsSection";
 import type { ApiResult, Send } from "./employee-form";
-import styles from "./payroll.module.css";
 
 export function PayrollClient({ businessId, access }: { businessId: string; access: ViewerAccess }) {
   const { locale } = useUrlLocale();
@@ -69,19 +69,14 @@ export function PayrollClient({ businessId, access }: { businessId: string; acce
   };
 
   return (
-    <div className={styles.page}>
+    <div className={compact.page}>
       <PageHeader title={copy.title} description={copy.description} />
       {status === "forbidden" ? <Notice tone="info">{copy.forbidden}</Notice> : null}
       {status === "loading" ? <LoadingState label={copy.loading} /> : null}
       {status === "error" ? <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: () => { setStatus("loading"); void load(true); } }} /> : null}
       {status === "ready" ? (
         <>
-          <nav className={styles.jump} aria-label={copy.sections.label}>
-            <ButtonLink variant="quiet" href="#runs-title">{copy.sections.runs}</ButtonLink>
-            <ButtonLink variant="quiet" href="#employees-title">{copy.sections.employees}</ButtonLink>
-            <ButtonLink variant="quiet" href="#return-title">{copy.sections.return}</ButtonLink>
-          </nav>
-          <PayRunsSection
+          {employees.length === 0 && runs.length === 0 ? null : <PayRunsSection
             businessId={businessId}
             api={api}
             locale={locale}
@@ -92,10 +87,12 @@ export function PayrollClient({ businessId, access }: { businessId: string; acce
             reload={reload}
             onAddNumbers={addNumbers}
             onAddEmployee={() => setAddRequest((count) => count + 1)}
-          />
+          />}
           <EmployeesSection copy={copy} employees={employees} canReadIdentifiers={access.canReadIdentifiers} send={send} reload={reload} editing={editing} setEditing={setEditing} addRequest={addRequest} />
-          <EmployerReturnSection locale={locale} copy={copy} employees={employees} runs={runs} canReadIdentifiers={access.canReadIdentifiers} send={send} onAddNumbers={addNumbers} />
+          <div className={`lh-card ${compact.folds}`}>
+          {employees.length === 0 && runs.length === 0 ? null : <EmployerReturnSection locale={locale} copy={copy} employees={employees} runs={runs} canReadIdentifiers={access.canReadIdentifiers} send={send} onAddNumbers={addNumbers} />}
           <ImportSummarySection copy={copy} send={send} reload={reload} />
+          </div>
         </>
       ) : null}
     </div>

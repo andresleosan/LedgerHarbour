@@ -80,7 +80,7 @@ export function RulesSection({ ctx }: { ctx: Ctx }) {
   const on = list.filter((rule) => rule.isActive).length;
   const count = rules.data === null ? undefined : list.length === 0 ? text.countNone : fill(text.count, { on, off: list.length - on });
   return (
-    <section className="lh-card" aria-labelledby="bank-rules-title">
+    <section aria-labelledby="bank-rules-title">
       <Disclosure id="rules" headingId="bank-rules-title" title={text.title} count={count}>
         <p className={styles.muted}>{text.help}</p>
         <LoadGate load={rules} copy={copy}>

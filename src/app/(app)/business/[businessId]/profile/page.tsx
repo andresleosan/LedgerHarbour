@@ -6,7 +6,6 @@ import { flushSync } from "react-dom";
 
 import { messages } from "@/i18n/config";
 import { localeHref } from "@/modules/experience/ui/format";
-import home from "@/modules/experience/ui/home.module.css";
 import { daysInMonth, normalizeLeadDays, planProfileSave, REMOVE_MARKER } from "@/modules/experience/ui/profile-save";
 import { formatPence, parsePounds } from "@/modules/accounting/money";
 import { BOOLEAN_ANSWERS, COMPANY_ACTIVITIES, TAKINGS_METHODS, type Answers } from "@/modules/profile/answers";
@@ -17,10 +16,12 @@ import { labelFrom } from "@/ui/labels/human-label";
 import { AmountInput, Button, ButtonLink, EmptyState, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import styles from "./profile.module.css";
+
 const SELECTS = { legal_form: ["sole_trader", "company", "partnership"], gst_scheme: ["invoice", "cash", "retail", "annual"], gst_frequency: ["quarterly", "monthly"], company_activity: [...COMPANY_ACTIVITIES] } as const;
 const DATES = ["start_date", "incorporation_date", "business_name_renewal_date", "business_licence_renewal_date"] as const;
-type SectionId = "business" | "gst" | "people" | "company" | "money" | "limits" | "dates" | "reminders" | "identifiers";
-const SECTIONS: Array<{ id: Exclude<SectionId, "identifiers">; keys: string[] }> = [
+type SectionId = "business" | "gst" | "people" | "company" | "money" | "limits" | "dates" | "reminders" | "identifiers" | "effective";
+const SECTIONS: Array<{ id: Exclude<SectionId, "identifiers" | "effective">; keys: string[] }> = [
   { id: "business", keys: ["legal_form", "trading_name", "start_date", "business_licence"] },
   { id: "gst", keys: ["gst_registered", "gst_scheme", "gst_frequency", "gst_customs_approved"] },
   { id: "people", keys: ["employer"] },
@@ -34,6 +35,8 @@ const SECTION_OF: Record<string, SectionId> = Object.fromEntries(SECTIONS.flatMa
 const COMPANY_KEYS = SECTIONS.find((section) => section.id === "company")!.keys;
 const CARD_SECTIONS = SECTIONS.filter((section) => section.id === "business" || section.id === "gst");
 const DISCLOSURE_SECTIONS = SECTIONS.filter((section) => section.id !== "business" && section.id !== "gst");
+/** Asked only of a business that is registered. */
+const GST_DETAILS = new Set(["gst_scheme", "gst_frequency", "gst_customs_approved"]);
 const LEAD_DAYS = /^\d{1,3}(,\d{1,3}){0,5}$/;
 
 type SaveNotice = { tone: "error" | "info"; title?: string; text?: string };
@@ -145,6 +148,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
   const reveal = (errors: Record<string, string>, extra: Record<string, string> = {}) => {
     const open: Record<string, boolean> = {};
     for (const key of Object.keys(errors)) { const section = SECTION_OF[key]; if (section) open[section] = true; }
+    if (errors.effectiveFrom) open.effective = true;
     flushSync(() => {
       setFieldErrors({ ...errors, ...extra });
       setOpened((current) => ({ ...current, ...open }));
@@ -258,9 +262,9 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
     if (key === "takings_methods") {
       const chosen = new Set(value.split(",").filter(Boolean));
       return (
-        <fieldset className={`${home.plainFieldset} ${home.spanBoth}`} key={key}>
-          <legend className={home.subLegend}>{label}</legend>
-          <div className={home.checkRow}>
+        <fieldset className={`${styles.plainFieldset} ${styles.spanBoth}`} key={key}>
+          <legend className={styles.subLegend}>{label}</legend>
+          <div className={styles.checkRow}>
             {TAKINGS_METHODS.map((method, index) => (
               <label className="lh-choice" key={method}>
                 <input
@@ -299,9 +303,9 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
   };
 
   const yearEndFields = (
-    <fieldset className={`${home.plainFieldset} ${home.spanBoth}`}>
-      <legend className={home.subLegend}>{page.fields.yearEnd}</legend>
-      <div className={home.yearEnd}>
+    <fieldset className={`${styles.plainFieldset} ${styles.spanBoth}`}>
+      <legend className={styles.subLegend}>{page.fields.yearEnd}</legend>
+      <div className={styles.yearEnd}>
         <Field label={page.month}>
           {(control) => (
             <Select {...control} value={yearEnd.month} onChange={(event) => {
@@ -330,7 +334,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
     const label = identifierLabels[kind];
     const removing = identifiers[kind] === REMOVE_MARKER;
     return (
-      <div className={home.identifier} key={kind}>
+      <div className={styles.identifier} key={kind}>
         <Field label={label} hint={stored ? fill(page.identifierStored, { masked: stored }) : page.identifierNone}>
           {(control) => (
             <TextInput {...control} autoComplete="off" maxLength={100} value={removing ? "" : identifiers[kind] ?? ""} disabled={removing} onChange={(event) => { touch(); setIdentifiers({ ...identifiers, [kind]: event.target.value }); }} />
@@ -349,46 +353,51 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
   });
 
   const unsupported = view?.profile.code === "unsupported";
+  const profileName = view ? `${page.profileCode}: ${labelFrom(page.codes as Record<string, string>, view.profile.code, page.codes.unsupported)}` : "";
   const reason = view?.unsupportedReasonCode ? labelFrom(copy.unsupported as Record<string, string>, view.unsupportedReasonCode, "") : "";
   const showCompany = view !== null && (valueOf("legal_form") === "company" || COMPANY_KEYS.some((key) => storedOf(key) !== ""));
   const identifiersAnswered = IDENTIFIER_KINDS.filter((kind) => (view?.identifiers[kind] ?? "") !== "" || (identifiers[kind] ?? "") !== "").length;
 
-  const disclosure = (id: SectionId, answered: number, total: number, children: ReactNode) => (
+  const today = new Date().toISOString().slice(0, 10);
+  const fold = (id: SectionId, summary: string, children: ReactNode) => (
     <details className="lh-disclosure" key={id} open={opened[id] ?? false} onToggle={(event) => { const open = event.currentTarget.open; setOpened((current) => (current[id] === open ? current : { ...current, [id]: open })); }}>
-      <summary>{fill(page.answeredCount, { section: (page.sections as Record<string, string>)[id], answered, total })}</summary>
-      <fieldset className={home.plainFieldset}>
-        <legend className="sr-only">{(page.sections as Record<string, string>)[id]}</legend>
-        <div className={home.fieldGrid}>{children}</div>
-      </fieldset>
+      <summary>{summary}</summary>
+      {children}
     </details>
   );
+  const disclosure = (id: SectionId, answered: number, total: number, children: ReactNode) => fold(id, fill(page.answeredCount, { section: (page.sections as Record<string, string>)[id], answered, total }), (
+    <fieldset className={styles.plainFieldset}>
+      <legend className="sr-only">{(page.sections as Record<string, string>)[id]}</legend>
+      <div className={styles.fieldGrid}>{children}</div>
+    </fieldset>
+  ));
 
   return (
-    <div className={home.page}>
+    <div className={styles.page}>
       <PageHeader title={page.title} description={page.intro} />
       {state === "loading" && <LoadingState label={page.loading} />}
       {state === "error" && <ErrorState title={common.loadErrorTitle} body={common.loadErrorBody} retry={{ label: common.retry, onClick: () => { setState("loading"); void load(); } }} />}
       {state === "forbidden" && <EmptyState title={common.forbiddenTitle} body={common.forbiddenBody} action={<ButtonLink href={dashboard}>{common.toHome}</ButtonLink>} />}
       {state === "ready" && view && (
         <>
-          <div className={home.resultNotice} ref={resultRef} tabIndex={-1}>
+          <div className={styles.resultNotice} ref={resultRef} tabIndex={-1}>
             {!view.facts.some((fact) => fact.key === "legal_form") ? (
               <Notice tone="info" title={messages[locale].setup.home.title} action={<ButtonLink variant="primary" href={localeHref(`/business/${businessId}/setup`, locale)}>{messages[locale].setup.home.start}</ButtonLink>}>{messages[locale].setup.home.body}</Notice>
-            ) : <Notice tone={unsupported ? "error" : "success"} title={`${page.profileCode}: ${labelFrom(page.codes as Record<string, string>, view.profile.code, page.codes.unsupported)}`}>
-              {unsupported
-                ? <><p className={home.text}>{page.unsupportedTitle}</p>{reason && <p className={home.text}>{reason}</p>}<p className={home.text}>{page.unsupportedHelp}</p></>
-                : <p className={home.text}>{page.supported}</p>}
-            </Notice>}
+            ) : unsupported ? (
+              <Notice tone="error" title={profileName}><p className={styles.text}>{page.unsupportedTitle}</p>{reason && <p className={styles.text}>{reason}</p>}<p className={styles.text}>{page.unsupportedHelp}</p></Notice>
+            ) : <p className={styles.text}><strong>{profileName}.</strong> {page.supported}</p>}
           </div>
-          <form className={home.form} ref={formRef} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+          <form className={styles.form} ref={formRef} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
             {CARD_SECTIONS.map((section) => (
-              <fieldset className={`lh-card ${home.fieldset}`} key={section.id}>
-                <legend className={home.legend}>{(page.sections as Record<string, string>)[section.id]}</legend>
-                <div className={home.fieldGrid}>
-                  {section.id === "business" && yearEndFields}
-                  {section.keys.map(renderKey)}
-                </div>
-              </fieldset>
+              <div className="lh-card" key={section.id}>
+                <h2 className={styles.legend} id={`profile-${section.id}`}>{(page.sections as Record<string, string>)[section.id]}</h2>
+                <fieldset className={styles.plainFieldset} aria-labelledby={`profile-${section.id}`}>
+                  <div className={styles.fieldGrid}>
+                    {section.keys.filter((key) => !GST_DETAILS.has(key) || valueOf("gst_registered") === "true" || fieldErrors[key]).map(renderKey)}
+                    {section.id === "business" && yearEndFields}
+                  </div>
+                </fieldset>
+              </div>
             ))}
             <div className="lh-card">
               {DISCLOSURE_SECTIONS.filter((section) => section.id !== "company" || showCompany).map((section) => disclosure(
@@ -398,16 +407,18 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
                 section.keys.map(renderKey),
               ))}
               {disclosure("identifiers", identifiersAnswered, IDENTIFIER_KINDS.length, <>
-                <p className={`${home.muted} ${home.spanBoth}`}>{page.identifierHelp}</p>
+                <p className={`${styles.muted} ${styles.spanBoth}`}>{page.identifierHelp}</p>
                 {identifierFields}
               </>)}
             </div>
-            <div className={`lh-card ${home.saveBlock}`}>
-              <div className={home.dateField}>
-                <Field label={page.effectiveFrom} hint={page.effectiveFromHint} error={fieldErrors.effectiveFrom ?? null}>
-                  {(control) => <TextInput {...control} type="date" required value={effectiveFrom} onChange={(event) => { touch(); setEffectiveFrom(event.target.value); setFieldErrors((current) => { const next = { ...current }; delete next.effectiveFrom; return next; }); }} />}
-                </Field>
-              </div>
+            <div className={styles.saveBlock}>
+              {fold("effective", effectiveFrom === today ? page.effectiveToday : fill(page.effectiveOn, { date: effectiveFrom ? formatDate(effectiveFrom, locale) : "–" }), (
+                <div className={styles.dateField}>
+                  <Field label={page.effectiveFrom} hint={page.effectiveFromHint} error={fieldErrors.effectiveFrom ?? null}>
+                    {(control) => <TextInput {...control} type="date" required value={effectiveFrom} onChange={(event) => { touch(); setEffectiveFrom(event.target.value); setFieldErrors((current) => { const next = { ...current }; delete next.effectiveFrom; return next; }); }} />}
+                  </Field>
+                </div>
+              ))}
               {notice && <Notice tone={notice.tone} title={notice.title}>{notice.text ?? null}</Notice>}
               <div className="lh-actions">
                 <Button type="submit" variant="primary" busy={saving} busyLabel={page.saving}>{page.save}</Button>

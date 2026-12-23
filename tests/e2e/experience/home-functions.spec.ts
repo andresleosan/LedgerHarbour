@@ -19,6 +19,7 @@ const first = { timeout: 90_000 };
 type Width = keyof typeof VIEWPORT;
 const WIDTHS: Width[] = ["390", "1280"];
 const ok = (data: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(data) });
+const NOTHING_WAITS = { totals: { invoices: 0, lines: 0, alerts: 0, total: 0 }, alerts: [], automatic: { papers: 0, lines: 0 }, stops: [] };
 const alertsIn = (page: Page) => page.locator("#main [role=alert]");
 
 async function ready(page: Page) {
@@ -37,49 +38,28 @@ for (const width of WIDTHS) {
         const link = page.getByRole("link", { name }).first();
         await expect(link, String(name)).toHaveAttribute("href", new RegExp(`/business/${id}${path}\\?locale=en$`));
       };
-      await href("Add invoice photos", "/upload");
-      await href("Open the inbox", "/inbox");
-      await href("Do the monthly check", "/monthly");
-      await href("See the calendar", "/calendar");
-      await href(/See activity/, "/activity");
-      await href(/Documents$/, "/documents");
-      await href(/Invoices needing review/, "/invoices");
-      await href("Open Bank and cash", "/bank");
-      await href("Open Reports", "/reports");
+      await href("Upload", "/upload");
+      await href("Review", "/inbox");
+      await href("See all dates", "/calendar");
+      await expect(page.getByTestId("bank-balance")).toHaveAttribute("href", `/business/${id}/bank?locale=en`);
+      await expect(page.getByTestId("profit")).toHaveAttribute("href", `/business/${id}/reports?locale=en`);
+      await expect(page.getByTestId("set-aside")).toHaveAttribute("href", `/business/${id}/calendar?locale=en`);
 
       for (const testId of ["bank-balance", "profit", "next-obligations", "set-aside", "set-aside-total", "assumptions", "attention"]) await expect(page.getByTestId(testId), testId).toHaveCount(1);
       await expect(page.getByTestId("set-aside")).toContainText("Estimate");
-      await page.getByText("What this figure assumes", { exact: true }).click();
+      await page.getByText("Where these figures come from", { exact: true }).click();
       await expect(page.getByTestId("assumptions").getByRole("listitem").first()).toBeVisible();
-      await page.getByText("Left out", { exact: true }).click();
       await expect(page.getByText("Left out", { exact: true })).toBeVisible();
       await expect(page.getByTestId("profit")).toContainText(/Profit this year|Loss this year/);
-      // The role in words and the Active badge sit under the business name.
-      await expect(page.locator("#main").getByText("Owner", { exact: true })).toBeVisible();
-      await expect(page.locator("#main").getByText("Active", { exact: true })).toBeVisible();
+      await expect(page.getByTestId("next-obligations").getByRole("listitem")).toHaveCount(3);
 
-      // Recent uploads: the file as a link, a date without machine characters, a status in words.
-      const uploads = page.getByRole("region", { name: "Recent uploads" });
-      await expect(uploads.getByRole("link").first()).toBeVisible();
-      await expect(uploads.locator("time").first()).not.toHaveText(/[TZ]/);
-      await expect(uploads).not.toContainText("needs_review");
-      await expect(uploads).toContainText(/Needs review|Reading the document|Uploaded/);
-
-      if (width === "390") {
-        const attention = await page.getByTestId("attention").boundingBox();
-        const bank = await page.getByTestId("bank-balance").boundingBox();
-        const profit = await page.getByTestId("profit").boundingBox();
-        expect(attention!.y).toBeLessThan(bank!.y);
-        expect(Math.abs(bank!.y - profit!.y)).toBeLessThan(2);
-      }
-
-      // The first attention item lands on that item's own page, not the inbox.
-      const item = page.getByTestId("attention").getByRole("listitem").first().getByRole("link");
-      if (await item.count()) {
-        await item.click();
-        await expect(page).not.toHaveURL(/\/inbox/);
-        await expect(page).not.toHaveURL(new RegExp(`/business/${id}\\?`));
-      }
+      // What waits comes before the figures, and its number is the one the list shows.
+      const attention = page.getByTestId("attention");
+      expect((await attention.boundingBox())!.y).toBeLessThan((await page.getByTestId("bank-balance").boundingBox())!.y);
+      const waiting = Number(/You have (\d+) things? to review/.exec(await attention.innerText())?.[1]);
+      expect(waiting).toBeGreaterThan(0);
+      await attention.getByRole("link", { name: "Review" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: `To review (${waiting})` })).toBeVisible(first);
       await close();
     });
 
@@ -101,13 +81,13 @@ for (const width of WIDTHS) {
       const id = world.ids.empty;
       await page.goto(`/business/${id}?locale=en`, { timeout: 90_000 });
       await ready(page);
-      await expect(page.locator("#main")).toContainText("No uploads yet");
+      await expect(page.locator("#main")).toContainText(/All up to date|to review|Set up your business/);
       await expect(alertsIn(page)).toHaveCount(0);
 
-      await page.route(/\/api\/businesses\/[^/]+\/inbox/, (route) => route.fulfill(ok({ items: [], questions: [], moreQuestions: 0, unavailableSources: 0, stops: [] })));
+      await page.route(/\/api\/businesses\/[^/]+\/inbox/, (route) => route.fulfill(ok({ ...NOTHING_WAITS, unavailableSources: 0 })));
       await page.goto(`/business/${id}/inbox?locale=en`);
       await ready(page);
-      await expect(page.locator("#main")).toContainText("Nothing needs you right now.");
+      await expect(page.locator("#main")).toContainText("All up to date");
       await expect(alertsIn(page)).toHaveCount(0);
       await page.route(/\/api\/businesses\/[^/]+\/activity/, (route) => route.fulfill(ok({ entries: [] })));
       await page.goto(`/business/${id}/activity?locale=en`);
@@ -145,64 +125,51 @@ for (const width of WIDTHS) {
 }
 
 test.describe("inbox", () => {
-  test("a failed save is told inside its own question and shows no toast", async ({ browserWithDiagnostics: browser, diagnostics }) => {
+  test("a failed save is told inside its own line and shows no toast", async ({ browserWithDiagnostics: browser, diagnostics }) => {
     diagnostics.allowConsoleError(/status of 500/, 5);
     const { page, close } = await openOwner(browser, world, "390");
-    await page.route(/\/bank\/suggestions/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
+    await page.route(/\/review\/[^/]+$/, (route) => route.request().method() === "POST" && !route.request().url().endsWith("/ask") ? route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : route.fallback());
     await page.goto(`/business/${world.ids.A}/inbox?locale=en`, { timeout: 90_000 });
     await ready(page);
-    const question = page.getByTestId("statement-question").first();
-    await expect(question).toBeVisible(first);
-    await question.getByRole("group").getByRole("button").first().click();
-    await expect(question.getByRole("alert")).toContainText("That was not saved");
+    const line = page.getByTestId("pending-lines").getByTestId("review-line").first();
+    await expect(line).toBeVisible(first);
+    await line.getByRole("button").last().click();
+    await line.getByRole("group", { name: "Categories you use most" }).getByRole("button").first().click();
+    await expect(line.getByRole("alert")).toBeVisible();
     await expect(page.locator(".lh-toast-region .lh-toast")).toHaveCount(0);
     await close();
   });
 
   test("a source that could not be read never reads as all clear", async ({ browserWithDiagnostics: browser }) => {
     const { page, close } = await openOwner(browser, world, "390");
-    await page.route(/\/api\/businesses\/[^/]+\/inbox/, (route) => route.fulfill(ok({ items: [], questions: [], moreQuestions: 0, unavailableSources: 1, stops: [] })));
+    await page.route(/\/api\/businesses\/[^/]+\/inbox/, (route) => route.fulfill(ok({ ...NOTHING_WAITS, unavailableSources: 1 })));
     await page.goto(`/business/${world.ids.A}/inbox?locale=en`, { timeout: 90_000 });
     await ready(page);
     await expect(page.locator("#main")).toContainText("could not be loaded");
-    await expect(page.locator("#main")).not.toContainText("Nothing needs you right now.");
+    await expect(page.locator("#main")).not.toContainText("All up to date");
     await close();
   });
 
-  test("urgent items come first, links work and one tap saves with a toast and keeps focus", async ({ browserWithDiagnostics: browser }) => {
+  test("late notices come first, say why on demand and link to their page", async ({ browserWithDiagnostics: browser }) => {
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
     await page.goto(`/business/${id}/inbox?locale=en`, { timeout: 90_000 });
     await ready(page);
     const items = page.getByTestId("inbox-item");
-    const questions = page.getByTestId("statement-question");
-    if (await items.count()) {
-      const urgent = items.filter({ hasText: "Most urgent" });
-      if (await urgent.count()) {
-        await expect(items.first()).toContainText("Most urgent");
-        if (await questions.count()) expect((await items.first().boundingBox())!.y).toBeLessThan((await questions.first().boundingBox())!.y);
-      }
-      await expect(items.first().getByRole("link", { name: /^Open/ })).toHaveAttribute("href", /locale=en/);
-    }
-    // The stop card.
-    const stops = page.getByRole("region", { name: "Where the app stops" });
+    await expect(items.first()).toBeVisible(first);
+    const late = await items.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-overdue") === "true"));
+    expect(late).toEqual([...late].sort((left, right) => Number(right) - Number(left)));
+    if (late[0]) await expect(items.first()).toContainText("Overdue");
+    await expect(items.first().getByRole("link", { name: /^Open/ })).toHaveAttribute("href", /locale=en/);
+    const why = items.first().getByRole("button", { name: /^Why/ });
+    await why.click();
+    await expect(why).toHaveAttribute("aria-expanded", "true");
+    await expect(page.locator(`[id="${await why.getAttribute("aria-controls")}"]`)).toBeVisible();
+    // Where the app stops, folded at the foot.
+    await page.getByText("Where the app stops").click();
+    const stops = page.getByTestId("app-stops");
     await expect(stops.getByRole("link", { name: /Official guidance/ }).first()).toHaveAttribute("target", "_blank");
     await expect(stops.getByRole("link", { name: /Hand your books to your accountant|Download a pack for your accountant/ }).first()).toBeVisible();
-    // Answering.
-    await expect(questions.first()).toBeVisible(first);
-    await expect(questions.first().getByRole("link", { name: "Something else" })).toHaveAttribute("href", new RegExp(`/business/${id}/movements\\?locale=en$`));
-    const more = page.getByRole("button", { name: /Show \d+ more question/ });
-    if (await more.count()) await more.click();
-    const before = await questions.count();
-    expect(before).toBeGreaterThan(0);
-    const answer = questions.first().getByRole("group").getByRole("button").first();
-    await answer.click();
-    await expectToast(page, /^Saved/);
-    await expect(questions).toHaveCount(before - 1);
-    if (before > 1) {
-      const focused = await page.evaluate(() => document.activeElement?.closest('[data-testid="statement-question"]') !== null);
-      expect(focused).toBe(true);
-    }
     await close();
   });
 });
@@ -231,38 +198,36 @@ test.describe("monthly", () => {
     const count = await open.count();
     for (let index = 0; index < count; index += 1) {
       const step = open.nth(index);
-      const title = await step.getByRole("heading").innerText();
-      if (title === "Books are up to date") continue; // no page runs the books update yet
+      const title = (await step.getAttribute("data-step")) ?? "";
+      if (title === "ledger_in_step") continue; // no page runs the books update yet
       await expect(step.getByRole("link"), title).toHaveCount(1);
     }
-    if (count > 0) await expect(page.getByRole("link", { name: "Open the inbox" })).toBeVisible();
     await expect(page.locator("#main [role=alert]")).toHaveCount(0);
     await close();
   });
 });
 
 test.describe("activity", () => {
-  test("nine chips filter the list, the choice is kept and entries speak in words", async ({ browserWithDiagnostics: browser }) => {
+  test("the filter narrows the list, the choice is kept and entries speak in words", async ({ browserWithDiagnostics: browser }) => {
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
     await page.goto(`/business/${id}/activity?locale=en`, { timeout: 90_000 });
     await ready(page);
-    await expect(page.locator(".lh-chip")).toHaveCount(9);
+    const show = page.getByLabel("Show", { exact: true });
+    await expect(show.locator("option")).toHaveCount(9);
     await expect(page.getByTestId("activity-entry").first()).toBeVisible(first);
     await expect(page.locator("#main h2").first()).toBeVisible();
     await expect(page.locator("#main")).not.toContainText("Something else changed.");
-    const downloads = page.getByRole("button", { name: "Downloads" });
-    await downloads.click();
-    await expect(downloads).toHaveAttribute("aria-pressed", "true");
+    await show.selectOption("export");
     await expect(page).toHaveURL(/category=export/);
     await page.reload();
     await ready(page);
-    await expect(page.getByRole("button", { name: "Downloads" })).toHaveAttribute("aria-pressed", "true");
-    await page.getByRole("button", { name: "Reopening" }).click();
+    await expect(show).toHaveValue("export");
+    await show.selectOption("unlock");
     await expect(page.locator("#main")).toContainText("Nothing in this filter");
     await page.getByRole("button", { name: "Show everything" }).click();
     await expect(page).not.toHaveURL(/category=/);
-    await expect(page.getByRole("button", { name: "Everything" })).toHaveAttribute("aria-pressed", "true");
+    await expect(show).toHaveValue("all");
     await close();
   });
 });
@@ -297,11 +262,12 @@ test.describe("calendar", () => {
     await page.goto(`/business/${id}/calendar?locale=en`, { timeout: 90_000 });
     await ready(page);
     await expect(page.getByRole("heading", { level: 2, name: /^(Overdue|Next 30 days) \(\d+\)$/ }).first()).toBeVisible(first);
-    const row = page.locator("#main li.lh-card").first();
+    const row = page.locator("#main li").filter({ has: page.locator("summary h3") }).first();
     const title = await row.getByRole("heading", { level: 3 }).innerText();
     expect(title).toMatch(/January|February|March|April|May|June|July|August|September|October|November|December|Oct to Dec|Jan to Mar|Apr to Jun|Jul to Sep|\d{4}/);
     await expect(page.locator("#main")).toContainText("Not tax advice.");
     // The status select holds exactly the six statuses.
+    await row.locator("summary").first().click();
     await row.getByText("Update status").click();
     const statuses = Object.values(profileEn.status);
     await expect(row.getByLabel("Status").locator("option")).toHaveText(statuses);
@@ -319,10 +285,10 @@ test.describe("calendar", () => {
     await expectToast(page, /Saved\./);
     await expect(page.locator("details", { hasText: /Filed or paid \(\d+\)/ }).first()).toContainText(title);
     // Reminders: success is a toast, failure an alert.
-    await page.getByRole("button", { name: "Send today's reminders" }).click();
+    await page.getByRole("button", { name: "Send reminders" }).click();
     await expectToast(page, /reminder|Nothing was due/);
     await page.route(/\/obligations\/reminders$/, (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
-    await page.getByRole("button", { name: "Send today's reminders" }).click();
+    await page.getByRole("button", { name: "Send reminders" }).click();
     await expect(page.getByRole("alert").filter({ hasText: "The reminders were not sent" })).toBeVisible();
     await page.getByRole("link", { name: "Change the business profile" }).click();
     await expect(page).toHaveURL(/\/profile\?locale=en/);
@@ -474,7 +440,7 @@ test.describe("profile", () => {
     await save(page).click();
     await expectToast(page, "Saved.");
     expect(sent[0].body.answers).toContainEqual(expect.objectContaining({ key: "retail_turnover_pence", value: "25000000" }));
-    await page.locator("#main").getByRole("link", { name: "Calendar" }).click();
+    await page.locator("#main").getByRole("link", { name: "Dates", exact: true }).click();
     await expect(page).toHaveURL(/\/calendar\?locale=en/);
     await close();
   });

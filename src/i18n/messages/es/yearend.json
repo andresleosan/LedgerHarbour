@@ -3,14 +3,12 @@
     "yearEnd": "Cierre del año"
   },
   "title": "Cierre del año",
-  "intro": "Un cierre guiado de tus cuentas. Cada paso es una pregunta en lenguaje sencillo, con la razón por la que se pregunta. Las cifras las confirmas tú; la aplicación no da asesoramiento fiscal.",
   "loading": "Cargando las preguntas del cierre…",
   "loadError": "No se pudieron cargar las preguntas del cierre. Inténtalo de nuevo.",
   "forbidden": "No tienes acceso al cierre del año de este negocio.",
   "year": "Año financiero",
   "status": {
     "approved": "Aprobado y bloqueado el {date}.",
-    "notApproved": "Aún sin aprobar.",
     "invalid": "Este año se reabrió. La aprobación anterior y cualquier presentación basada en ella ya no valen.",
     "fingerprint": "Huella de la aprobación",
     "locked": "Este año está aprobado y bloqueado. Reábrelo para cambiar algo.",
@@ -19,11 +17,10 @@
     "badgeNot": "Sin aprobar"
   },
   "checks": {
-    "title": "Antes de aprobar",
     "done": "Hecho",
-    "open": "Necesita tu atención",
+    "open": "Pendiente",
     "not_applicable": "No hace falta",
-    "note": "¿Por qué sigue abierto? Tu nota se guarda con la aprobación.",
+    "note": "Se guarda con la aprobación.",
     "names": {
       "suspense_nil": "Nada aparcado como desconocido",
       "ledger_in_step": "Los libros cuadran con tu banco y tu caja",
@@ -39,22 +36,21 @@
       "stock_entered": "Existencias contadas",
       "assets_reviewed": "Activos revisados"
     },
-    "noteToggle": "Dejar una nota en su lugar",
-    "progress": "{open} de {total} comprobaciones necesitan tu atención.",
-    "allDone": "Todas las comprobaciones están hechas.",
+    "noteToggle": "Dejar una nota: por qué se queda así",
+    "allDone": "Todas las comprobaciones están bien",
     "todo": {
-      "suspense_nil": "Hay dinero en tus libros que todavía no tiene categoría. Pon una a cada pago.",
+      "suspense_nil": "Hay dinero en tus libros que todavía no tiene categoría.",
       "ledger_in_step": "Tus libros y tus cuentas de banco y caja no coinciden. Abre tus libros para ver dónde.",
-      "bank_covered": "A una cuenta de banco le falta el extracto de parte del año. Impórtalo o marca la cuenta como no usada.",
-      "bank_reconciled": "Un extracto no cuadra con lo registrado. Revísalo en Banco y efectivo.",
+      "bank_covered": "A una cuenta del banco le falta el extracto de parte del año.",
+      "bank_reconciled": "Un extracto no cuadra con lo registrado.",
       "tray_empty": "Algunas líneas del extracto siguen esperando categoría.",
       "loans_split": "Una cuota de préstamo no está separada en devolución e intereses.",
-      "unpaid_suppliers_confirmed": "Mira las dos listas de pendientes de abajo y confirma que están completas.",
-      "unpaid_customers_confirmed": "Mira las dos listas de pendientes de abajo y confirma que están completas.",
-      "unpaid_lists_confirmed": "Mira las dos listas de pendientes de abajo y confirma que están completas.",
+      "unpaid_suppliers_confirmed": "Mira lo que debes y lo que te deben, y confírmalo.",
+      "unpaid_customers_confirmed": "Mira lo que debes y lo que te deben, y confírmalo.",
+      "unpaid_lists_confirmed": "Mira lo que debes y lo que te deben, y confírmalo.",
       "gst_periods_filed": "Una declaración de GST de este año no consta como presentada.",
       "payroll_tied": "Una nómina no está contabilizada o no cuadra con tus libros.",
-      "stock_entered": "Cuenta tus existencias a precio de coste el último día del año, o anota 0 si no tienes.",
+      "stock_entered": "Cuenta tus existencias a coste el último día, o anota 0 si no tienes.",
       "assets_reviewed": "Revisa la lista de lo que tiene el negocio y confírmala."
     },
     "fix": {
@@ -64,22 +60,28 @@
       "bank_reconciled": "Ir a Banco y efectivo",
       "tray_empty": "Ponerles categoría",
       "loans_split": "Ir a Banco y efectivo",
-      "unpaid_suppliers_confirmed": "Revisar las listas de pendientes",
-      "unpaid_customers_confirmed": "Revisar las listas de pendientes",
-      "unpaid_lists_confirmed": "Revisar las listas de pendientes",
+      "unpaid_suppliers_confirmed": "Revisar las listas",
+      "unpaid_customers_confirmed": "Revisar las listas",
+      "unpaid_lists_confirmed": "Revisar las listas",
       "gst_periods_filed": "Ir a GST",
       "payroll_tied": "Ir a Nóminas",
       "stock_entered": "Anotar el recuento",
       "assets_reviewed": "Revisar los activos"
-    }
+    },
+    "more": "Más",
+    "moreNoted": "Más (con nota)",
+    "pendingOne": "Falta 1 cosa",
+    "pending": "Faltan {count} cosas",
+    "fineOne": "1 comprobación está bien",
+    "fine": "{count} comprobaciones están bien"
   },
   "unpaid": {
-    "title": "Pendiente de pago el último día del año",
+    "title": "Pendiente de pago el último día",
     "why": "Las facturas que no habías pagado y las que tus clientes no habían pagado pertenecen a este año, aunque el dinero se mueva después.",
     "owed": "Dinero que debes a proveedores",
     "owedToYou": "Dinero que te deben los clientes",
     "none": "Nada.",
-    "total": "Total {amount}",
+    "total": "Total",
     "mismatch": "Estas listas suman {listed} pero tus cuentas tienen {books}. Puede faltar una factura saldada después del cierre.",
     "confirm": "Estas listas son correctas",
     "who": "Quién",
@@ -93,10 +95,10 @@
     "why": "Las existencias que aún tienes al final del año no son un gasto de este año. Cuéntalas por lo que te costaron.",
     "label": "Existencias el último día, a coste (GBP)",
     "save": "Guardar el recuento",
-    "opening": "Existencias iniciales {amount}",
-    "purchases": "Compras {amount}",
-    "closing": "Existencias finales {amount}",
-    "sold": "Coste de lo vendido {amount}"
+    "opening": "Existencias iniciales",
+    "purchases": "Compras",
+    "closing": "Existencias finales",
+    "sold": "Coste de lo vendido"
   },
   "assets": {
     "title": "Lo que posee el negocio",
@@ -131,11 +133,12 @@
         "title": "¿Cómo lo usas?",
         "hint": "Si no lo sabes, deja los dos vacíos: tu contable te lo puede decir."
       }
-    ]
+    ],
+    "addTitle": "Añadir algo que compraste"
   },
   "bridge": {
-    "title": "De tu beneficio al beneficio imponible",
-    "why": "Algunos gastos no se deducen de impuestos y las deducciones por inversión sustituyen a la depreciación. Cada línea nombra la página oficial que sigue.",
+    "title": "Beneficio para impuestos",
+    "why": "Algunos gastos no cuentan para impuestos y las deducciones sustituyen a la depreciación. Pulsa un importe para ver cómo se calculó.",
     "profit": "Beneficio en tus cuentas",
     "addBack": "Sumar",
     "allowances": "Deducciones por inversión",
@@ -146,9 +149,6 @@
     "yes": "Sí",
     "no": "No",
     "unanswered": "Sin responder: no se cuenta en ningún sentido.",
-    "line": "Línea",
-    "amount": "Importe",
-    "more": "Más",
     "answered": "Respondido. Elige otra vez para cambiarlo."
   },
   "prepayments": {
@@ -162,10 +162,12 @@
     "from": "Empieza el",
     "months": "Meses",
     "save": "Guardar",
-    "none": "No hay propuestas."
+    "none": "Nada",
+    "toSortOne": "1 por mirar",
+    "toSort": "{count} por mirar"
   },
   "opening": {
-    "title": "¿Empiezas a mitad de camino? Introduce tu posición inicial",
+    "title": "Posición inicial",
     "why": "Si ya operabas antes de usar la aplicación, introduce cómo estaban las cuentas el día anterior al comienzo de este año. Tu capital se calcula con el resto.",
     "bank": "Saldo de {name} (GBP)",
     "supplierRef": "Una factura de proveedor sin pagar: referencia",
@@ -193,13 +195,13 @@
         "title": "¿Cuánto le debías?",
         "hint": "Déjalo vacío si no debías nada."
       }
-    ]
+    ],
+    "side": "Solo si ya tenías actividad"
   },
   "approve": {
     "title": "Aprobar el año",
-    "why": "Aprobar congela las cifras que ves aquí y bloquea el año para que nada cambie por accidente.",
+    "why": "Congela estas cifras y bloquea el año. Puedes reabrirlo después.",
     "button": "Aprobar y bloquear el año",
-    "refused": "Aún hay preguntas abiertas. Respóndelas o explica por qué siguen abiertas.",
     "reopenTitle": "Reabrir el año",
     "reopenWhy": "Explica por qué. La aprobación anterior y lo presentado a partir de ella se marcarán como no válidos.",
     "reason": "Motivo",
@@ -210,7 +212,9 @@
     "confirm": "Aprobar y bloquear",
     "cancel": "Todavía no",
     "reopenConfirmTitle": "¿Reabrir {range}?",
-    "keepLocked": "Dejarlo bloqueado"
+    "keepLocked": "Dejarlo bloqueado",
+    "notYetOne": "Todavía no: falta 1 cosa. Resuélvela o deja una nota en «Más».",
+    "notYet": "Todavía no: faltan {count} cosas. Resuélvelas o deja una nota en cada una, en «Más»."
   },
   "noYearTitle": "Todavía no hay ejercicio",
   "noYearBody": "Crea el ejercicio y añade primero tus cuentas de banco y de caja.",
@@ -218,18 +222,6 @@
   "backHome": "Volver al inicio",
   "retry": "Reintentar",
   "loadErrorTitle": "No se pudo cargar el cierre del año",
-  "jump": {
-    "label": "En esta página",
-    "checks": "Comprobaciones",
-    "unpaid": "Pendientes",
-    "stock": "Existencias",
-    "assets": "Activos",
-    "prepayments": "Pagado por adelantado",
-    "bridge": "Impuestos",
-    "opening": "Posición inicial",
-    "approve": "Aprobar",
-    "next": "Siguiente: {name}"
-  },
   "fields": {
     "amountRequired": "Escribe un importe, por ejemplo 1250.50.",
     "percent": "Escribe un porcentaje de 0 a 100.",

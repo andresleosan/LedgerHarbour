@@ -1,0 +1,458 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import { messages, type SupportedLocale } from "@/i18n/config";
+import type { AccountHeading } from "@/modules/accounting/heading-service";
+import { parsePounds } from "@/modules/accounting/money";
+import type { MoneyAccount } from "@/modules/accounting/money-repository";
+import type { KeptRule, ReviewChoice, ReviewProposal, ReviewQueue, TogetherResult } from "@/modules/bank/review";
+import { formatDate, formatMoney } from "@/ui/format";
+import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, TextInput, useConfirm, useToast } from "@/ui/primitives";
+
+import { fill, usable } from "../movements-shared";
+import { LinePanel } from "./LinePanel";
+import styles from "./pending-lines.module.css";
+import { blankState, choiceText, forMany, groupLines, needsMore, reviewErrorText, signedPence, togetherSummary, type LineGroup, type LineState } from "./pending-lines-shared";
+import { PlacedLines } from "./PlacedLines";
+
+const PAGE = 50;
+// The list route answers at most 200 lines; older ones show up as these are filed.
+const MAX_LIMIT = 200;
+const JSON_HEADERS = { "Content-Type": "application/json" };
+/** While the reader works on the lines, the list is looked at again; seldom once it has taken long or is off. */
+const POLL_MS = 6_000;
+const SLOW_POLL_MS = 45_000;
+const FAST_POLLS = 30;
+
+type Kept = KeptRule & { movementId: string; headingName: string };
+type Linked = { transferGroupId: string; accountName: string };
+
+export interface PendingLinesProps {
+  businessId: string;
+  locale: SupportedLocale;
+  /** Shows only the first ones, with a link to the rest, and leaves out what was placed by itself. */
+  limit?: number;
+  /** After something was filed or undone here, or by the reader meanwhile. */
+  onChanged?: () => void;
+}
+
+/**
+ * LH-081 «Por revisar»: the bank lines waiting for the owner, one row each, with the proposed answer already marked. One tap
+ * confirms it, one button confirms all the everyday ones, and «Otra cosa» opens every other way to say what a line is.
+ */
+export function PendingLines({ businessId, locale, limit, onChanged }: PendingLinesProps) {
+  const copy = messages[locale].review;
+  const movementCopy = messages[locale].movements;
+  const ui = messages[locale].ui;
+  const toast = useToast();
+  const confirm = useConfirm();
+  const api = `/api/businesses/${businessId}`;
+  const [shown, setShown] = useState(limit ?? PAGE);
+  const [queue, setQueue] = useState<ReviewQueue | null>(null);
+  const [headings, setHeadings] = useState<AccountHeading[]>([]);
+  const [accounts, setAccounts] = useState<MoneyAccount[]>([]);
+  const [transferHeading, setTransferHeading] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  const [lines, setLines] = useState<Record<string, LineState>>({});
+  const [open, setOpen] = useState<string | null>(null);
+  const [apart, setApart] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState<string | null>(null);
+  const [kept, setKept] = useState<Kept | null>(null);
+  const [ruleDraft, setRuleDraft] = useState<string | null>(null);
+  const [ruleError, setRuleError] = useState<string | null>(null);
+  const [linked, setLinked] = useState<Linked | null>(null);
+  const [linkedError, setLinkedError] = useState<string | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
+  const [result, setResult] = useState<{ done: number; total: number; failures: string[] } | null>(null);
+  const top = useRef<HTMLDivElement>(null);
+  const latest = useRef(0);
+  const total = useRef<number | null>(null);
+  const changed = useRef(onChanged);
+  changed.current = onChanged;
+  const canEdit = queue?.canEdit ?? false;
+
+  const load = useCallback(async () => {
+    const mine = ++latest.current;
+    try {
+      const response = await fetch(`${api}/review?limit=${shown}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("load");
+      const next = await response.json() as ReviewQueue;
+      if (mine !== latest.current) return;
+      const before = total.current;
+      total.current = next.total;
+      setQueue(next);
+      setLoadError(false);
+      if (before !== null && before !== next.total) changed.current?.();
+    } catch {
+      if (mine === latest.current) setLoadError(true);
+    }
+  }, [api, shown]);
+  useEffect(() => { void load(); }, [load]);
+
+  // The lines the reader was never asked about go to it once, for whoever may file them.
+  useEffect(() => {
+    if (!canEdit) return;
+    let live = true;
+    fetch(`${api}/review/ask?locale=${locale}`, { method: "POST" })
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { queued?: number } | null) => { if (live && body?.queued) void load(); })
+      .catch(() => undefined);
+    return () => { live = false; };
+    // Once per visit: `load` changes with «Mostrar más», and asks nothing again.
+  }, [api, canEdit]);
+
+  // What the panel chooses from, when the first one opens.
+  const needOptions = open !== null && headings.length === 0;
+  useEffect(() => {
+    if (!needOptions) return;
+    let live = true;
+    void (async () => {
+      const read = async <T,>(path: string, otherwise: T): Promise<T> => {
+        try { const response = await fetch(`${api}/${path}`); return response.ok ? await response.json() as T : otherwise; } catch { return otherwise; }
+      };
+      const [allHeadings, allAccounts, suggestion] = await Promise.all([
+        read<AccountHeading[]>("headings", []), read<MoneyAccount[]>("money-accounts", []), read<{ headingId: string | null }>("transfers/suggestion", { headingId: null }),
+      ]);
+      if (!live) return;
+      setHeadings(allHeadings.filter(usable));
+      setAccounts(allAccounts.filter((account) => account.isActive));
+      setTransferHeading(suggestion.headingId);
+    })();
+    return () => { live = false; };
+  }, [api, needOptions]);
+
+  const waitingForReader = (queue?.classifying?.length ?? 0) > 0;
+  const polls = useRef(0);
+  useEffect(() => {
+    if (!waitingForReader || busy !== null) return;
+    const timer = setTimeout(() => {
+      polls.current += 1;
+      if (document.visibilityState === "visible") void load(); else setQueue((current) => current && { ...current });
+    }, queue?.readerOnline && polls.current < FAST_POLLS ? POLL_MS : SLOW_POLL_MS);
+    return () => clearTimeout(timer);
+  }, [waitingForReader, busy, load, queue]);
+
+  const groups = useMemo(() => (queue ? groupLines(queue, apart) : []), [queue, apart]);
+  const stateOf = (id: string) => lines[id] ?? blankState();
+  const patch = (id: string, change: Partial<LineState>) => setLines((current) => ({ ...current, [id]: { ...(current[id] ?? blankState()), ...change } }));
+  const signed = (pence: number) => fill(pence < 0 ? movementCopy.amountOut : movementCopy.amountIn, { amount: formatMoney(Math.abs(pence)) });
+  const amountOf = (group: LineGroup) => group.lines.reduce((sum, line) => sum + signedPence(line), 0);
+  const titleOf = (group: LineGroup) => group.lines[0].narrative || copy.noDescription;
+  const codeOf = async (response: Response) => (await response.json().catch(() => null) as { error?: { code?: string } } | null)?.error?.code;
+  const show = (id: string | null) => {
+    setOpen(id);
+    if (id) requestAnimationFrame(() => document.getElementById(`line-${id}`)?.focus());
+  };
+
+  const propose = async (id: string) => {
+    const text = stateOf(id).text.trim();
+    if (!text || text.length > 200) { patch(id, { error: copy.errors.text, late: false }); return; }
+    setBusy(id);
+    try {
+      const response = await fetch(`${api}/review/${id}/proposal`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ text, locale }) });
+      if (!response.ok) {
+        const code = await codeOf(response);
+        patch(id, { error: reviewErrorText(code, copy), late: code === "AI_TIMEOUT", proposal: null });
+        return;
+      }
+      patch(id, { proposal: await response.json() as ReviewProposal, interest: "", error: null });
+    } catch {
+      patch(id, { error: copy.errors.generic, late: false });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const apply = async (group: LineGroup, choice: ReviewChoice, options: { ruleText?: string | null; proposal?: "accepted" | "changed" | null }) => {
+    const { id } = group;
+    const at = groups.indexOf(group);
+    setBusy(id);
+    setResult(null);
+    // An answer that is about one payment only (an invoice, a loan, a transfer) never goes to the rest of its row.
+    const targets = forMany(choice) ? group.lines : group.lines.slice(0, 1);
+    let rule: KeptRule | null = null;
+    let transferGroupId: string | null = null;
+    let failure: string | null = null;
+    try {
+      for (const line of targets) {
+        const response = await fetch(`${api}/review/${line.movementId}`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ choice, ...options }) });
+        if (!response.ok) { failure = reviewErrorText(await codeOf(response), copy); break; }
+        const saved = await response.json() as { rule: KeptRule | null; transferGroupId: string | null };
+        rule ??= saved.rule;
+        transferGroupId ??= saved.transferGroupId;
+      }
+    } catch {
+      failure = copy.errors.generic;
+    }
+    setBusy(null);
+    if (failure) patch(id, { error: failure, late: false });
+    else {
+      const headingName = choice.kind === "category" ? group.proposal?.choice.kind === "category" && group.proposal.choice.headingId === choice.headingId ? group.proposal.label
+        : [...headings.map((heading) => [heading.id, heading.displayName]), ...group.lines[0].answers.map((answer) => (answer.kind === "heading" ? [answer.headingId, answer.label] : []))].find(([headingId]) => headingId === choice.headingId)?.[1] ?? "" : "";
+      setKept(rule ? { ...rule, movementId: id, headingName } : null);
+      setLinked(choice.kind === "transfer" && transferGroupId ? { transferGroupId, accountName: accounts.find((account) => account.id === choice.accountId)?.name ?? group.proposal?.label ?? "" } : null);
+      setLinkedError(null);
+      setRuleDraft(null);
+      setRuleError(null);
+      setLines((current) => { const next = { ...current }; delete next[id]; return next; });
+      setOpen(null);
+      toast.show({ message: copy.filed });
+    }
+    await load();
+    // The row is gone: the focus goes to the one that took its place.
+    if (!failure) requestAnimationFrame(() => {
+      const rows = top.current?.querySelectorAll<HTMLElement>("[data-testid='review-line'] button");
+      const next = top.current?.querySelectorAll("[data-testid='review-line']")[at]?.querySelector<HTMLElement>("button") ?? rows?.[rows.length - 1];
+      (next ?? top.current)?.focus();
+    });
+  };
+
+  /** Confirms a proposed answer; the owner's own words count as having changed the one that was marked. */
+  const confirmOne = (group: LineGroup, proposal: Pick<ReviewProposal, "choice" | "ruleText">) => {
+    const state = stateOf(group.id);
+    let { choice } = proposal;
+    if (needsMore(choice)) { patch(group.id, { error: copy.errors.transferCategory, late: false }); return; }
+    if (choice.kind === "loan" && state.interest.trim()) {
+      // Left empty, the server puts what is still owed to the loan and the rest to interest.
+      try {
+        choice = { ...choice, interestPence: parsePounds(state.interest.trim()) };
+      } catch {
+        patch(group.id, { error: copy.errors.loanSplit, late: false });
+        return;
+      }
+    }
+    void apply(group, choice, { ruleText: choice.kind === "category" ? proposal.ruleText : undefined, proposal: "accepted" });
+  };
+
+  const together = groups.filter((group) => group.proposal?.together && !stateOf(group.id).proposal);
+  const count = together.reduce((sum, group) => sum + group.lines.length, 0);
+  const confirmAll = async () => {
+    const summary = togetherSummary(together, copy);
+    const sent = together;
+    if (!await confirm({
+      title: fill(copy.allTitle, { count }), tone: "default", confirmLabel: fill(copy.confirmAll, { count }), cancelLabel: copy.cancel,
+      body: (
+        <>
+          <ul className={styles.summary}>{summary.rows.map((row) => <li key={row.label}><span>{row.label} ({row.count})</span><span className={styles.amount}>{signed(row.pence)}</span></li>)}</ul>
+          {summary.unsure > 0 && <p className={styles.note}>{fill(summary.unsure === 1 ? copy.allUnsureOne : copy.allUnsure, { count: summary.unsure })}</p>}
+        </>
+      ),
+    })) return;
+    setBusy("all");
+    setKept(null);
+    setLinked(null);
+    try {
+      const body = { lines: sent.flatMap((group) => group.lines.map((line) => ({ movementId: line.movementId, choice: group.proposal!.choice }))) };
+      const response = await fetch(`${api}/review/confirm`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+      if (!response.ok) throw new Error("confirm");
+      const { results } = await response.json() as { results: TogetherResult[] };
+      const names = new Map(sent.flatMap((group) => group.lines.map((line) => [line.movementId, titleOf(group)])));
+      setResult({
+        done: results.filter((item) => item.ok).length, total: results.length,
+        failures: results.filter((item) => !item.ok).map((item) => `${names.get(item.movementId) ?? ""}: ${reviewErrorText(item.code, copy)}`),
+      });
+    } catch {
+      setResult({ done: 0, total: count, failures: [copy.errors.generic] });
+    } finally {
+      setBusy(null);
+    }
+    await load();
+    requestAnimationFrame(() => top.current?.focus());
+  };
+
+  const saveRuleText = async () => {
+    if (!kept || ruleDraft === null) return;
+    setBusy("rule");
+    try {
+      const response = await fetch(`${api}/review/rules/${kept.id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ movementId: kept.movementId, text: ruleDraft }) });
+      if (!response.ok) { setRuleError(reviewErrorText(await codeOf(response), copy)); return; }
+      setKept({ ...kept, ...(await response.json() as KeptRule) });
+      setRuleDraft(null);
+      setRuleError(null);
+      toast.show({ message: copy.ruleSaved });
+    } catch {
+      setRuleError(copy.errors.generic);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const removeRule = async () => {
+    if (!kept) return;
+    setBusy("rule");
+    try {
+      const response = await fetch(`${api}/bank/rules/${kept.id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ isActive: false }) });
+      if (!response.ok) { setRuleError(copy.errors.generic); return; }
+      setKept(null);
+      toast.show({ message: copy.ruleRemoved });
+    } catch {
+      setRuleError(copy.errors.generic);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const undoTransfer = async () => {
+    if (!linked) return;
+    setBusy("transfer");
+    setLinkedError(null);
+    try {
+      const response = await fetch(`${api}/transfers/${linked.transferGroupId}`, { method: "DELETE" });
+      if (!response.ok) { setLinkedError(reviewErrorText(await codeOf(response), copy)); return; }
+      setLinked(null);
+      toast.show({ message: copy.transferUndone });
+      await load();
+    } catch {
+      setLinkedError(copy.errors.generic);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const undo = async (id: string) => {
+    setBusy(id);
+    setUndoError(null);
+    try {
+      const response = await fetch(`${api}/review/${id}/undo`, { method: "POST" });
+      if (!response.ok) { setUndoError(reviewErrorText(await codeOf(response), copy)); return; }
+      toast.show({ message: copy.undone });
+      await load();
+    } catch {
+      setUndoError(copy.errors.generic);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const remove = async (group: LineGroup) => {
+    const line = `${titleOf(group)}, ${signed(amountOf(group))}`;
+    if (!await confirm({ title: copy.deleteTitle, body: fill(copy.deleteBody, { line }), confirmLabel: copy.delete, cancelLabel: copy.cancel, tone: "danger" })) return;
+    setBusy(group.id);
+    try {
+      const response = await fetch(`${api}/statement-imports/tray/${group.id}`, { method: "DELETE" });
+      if (!response.ok) { patch(group.id, { error: reviewErrorText(await codeOf(response), copy), late: false }); return; }
+      setOpen(null);
+      toast.show({ message: copy.deleted });
+      await load();
+      requestAnimationFrame(() => top.current?.focus());
+    } catch {
+      patch(group.id, { error: copy.errors.generic, late: false });
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const row = (group: LineGroup) => {
+    const { id, proposal } = group;
+    const state = stateOf(id);
+    const [line] = group.lines;
+    const many = group.lines.length > 1;
+    const title = titleOf(group);
+    const context = `${title}, ${signed(amountOf(group))}`;
+    const hidden = <span className="sr-only"> {context}</span>;
+    const isOpen = open === id;
+    const disabled = busy !== null;
+    // A loan shows its split, and a transfer its missing category, before anything is written.
+    const more = proposal !== null && (proposal.choice.kind === "loan" || needsMore(proposal.choice));
+    const why = !proposal ? null : proposal.basis === "reader" ? (proposal.sure ? null : copy.unsure) : copy.basis[proposal.basis];
+    const dates = many ? `${formatDate(group.lines.at(-1)!.date, locale)} – ${formatDate(line.date, locale)}` : formatDate(line.date, locale);
+    const classifying = !proposal && group.lines.some((item) => queue?.classifying?.includes(item.movementId));
+    return (
+      <li className={proposal ? styles.row : `${styles.row} ${styles.bare}`} key={id} data-testid="review-line" data-movement={id} aria-busy={busy === id || undefined}>
+        <div className={styles.main}>
+          <span className={styles.name}>{title}{many && <span className={styles.count}>{fill(copy.alike, { count: group.lines.length })}</span>}</span>
+          <p className={styles.meta}>
+            {dates}
+            {queue?.tooBig?.includes(id) && <> · <span className={styles.note} data-testid="review-too-big">{copy.tooBig}</span></>}
+            {queue?.mayPay?.includes(id) && proposal?.choice.kind !== "invoice" && <> · <span className={styles.note} data-testid="review-may-pay">{copy.mayPay}</span></>}
+          </p>
+        </div>
+        <span className={styles.amount}>{signed(amountOf(group))}</span>
+        {proposal ? (
+          <p className={styles.answer} data-testid="review-answer">
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM8 12.5l3 3 5-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <span className={styles.answerText}>
+              <strong><span className="sr-only">{copy.proposed}: </span>{choiceText(proposal.choice, proposal.label, copy)}</strong>
+              {why && <span className={proposal.sure ? styles.muted : `${styles.muted} ${styles.note}`}>{why}</span>}
+            </span>
+          </p>
+        ) : <p className={`${styles.answer} ${styles.muted}`} data-testid={classifying ? "review-classifying" : undefined}>{classifying ? (queue?.readerOnline ? copy.classifying : copy.classifyingLater) : copy.noProposal}</p>}
+        {canEdit ? (
+          <div className={styles.actions}>
+            {proposal && !(isOpen && more) && <Button busy={busy === id} busyLabel={copy.saving} disabled={disabled} onClick={() => (more ? show(id) : confirmOne(group, proposal))}>{more ? copy.complete : copy.confirm}{hidden}</Button>}
+            <Button variant={proposal ? "quiet" : "secondary"} disabled={disabled} aria-expanded={isOpen} aria-controls={isOpen ? `line-${id}` : undefined} onClick={() => show(isOpen ? null : id)}>{isOpen ? copy.close : proposal ? copy.other : copy.choose}{hidden}</Button>
+          </div>
+        ) : null}
+        {isOpen && canEdit && (
+          <LinePanel id={`line-${id}`} group={group} pending={more ? proposal : null} state={state} patch={(change) => patch(id, change)} copy={copy} locale={locale}
+            headings={headings} accounts={accounts} transferHeading={transferHeading} aiEnabled={queue!.aiEnabled} busy={busy === id} disabled={disabled} context={context}
+            onApply={(choice) => void apply(group, choice, { proposal: proposal || state.proposal ? "changed" : null })}
+            onConfirm={(chosen) => confirmOne(group, chosen)} onPropose={() => void propose(id)}
+            onApart={() => { const key = queue?.alike?.[id]; if (key) setApart((current) => new Set([...current, key])); show(null); }} onDelete={() => void remove(group)} />
+        )}
+        {state.error && (
+          <div className={styles.wide}>
+            <Notice tone="error" action={state.late ? <Button busy={busy === id} busyLabel={copy.proposing} disabled={disabled} onClick={() => void propose(id)}>{copy.askAgain}{hidden}</Button> : undefined}>{state.error}</Notice>
+          </div>
+        )}
+      </li>
+    );
+  };
+
+  if (loadError && !queue) return <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: () => void load() }} />;
+  if (!queue) return <LoadingState label={ui.states.loadingDefault} />;
+  return (
+    <div className={styles.stack} ref={top} tabIndex={-1} data-testid="pending-lines">
+      {!canEdit && limit === undefined && <Notice tone="info">{copy.readOnly}</Notice>}
+      {result && (
+        <Notice tone={result.failures.length === 0 ? "success" : "warning"}>
+          {result.failures.length === 0 ? fill(copy.allDone, { count: result.done }) : fill(copy.someDone, { done: result.done, total: result.total })}
+          {result.failures.length > 0 && <ul className={styles.failures}>{result.failures.map((failure, index) => <li key={index}>{failure}</li>)}</ul>}
+        </Notice>
+      )}
+      {linked && (
+        <Notice tone="success" action={<Button variant="quiet" busy={busy === "transfer"} disabled={busy !== null} onClick={() => void undoTransfer()}>{copy.undoTransfer}</Button>}>
+          {fill(copy.transferLinked, { account: linked.accountName })}
+          {linkedError && <p className={styles.muted}>{linkedError}</p>}
+        </Notice>
+      )}
+      {kept && (
+        <Notice tone="info" action={ruleDraft === null ? (
+          <div className="lh-row-actions">
+            <Button variant="quiet" disabled={busy !== null} onClick={() => setRuleDraft(kept.descriptionContains)}>{copy.changeRule}</Button>
+            <Button variant="quiet" disabled={busy !== null} onClick={() => void removeRule()}>{copy.removeRule}</Button>
+          </div>
+        ) : undefined}>
+          {fill(copy.ruleKept, { text: kept.descriptionContains, heading: kept.headingName })}
+          {ruleDraft !== null && (
+            <form className={styles.ask} noValidate onSubmit={(event) => { event.preventDefault(); void saveRuleText(); }}>
+              <Field label={copy.ruleText} hint={copy.ruleTextHint} error={ruleError}>
+                {(control) => <TextInput {...control} value={ruleDraft} maxLength={200} autoComplete="off" onChange={(event) => setRuleDraft(event.target.value)} />}
+              </Field>
+              <Button variant="primary" type="submit" busy={busy === "rule"} disabled={busy !== null}>{copy.saveRule}</Button>
+            </form>
+          )}
+          {ruleError && ruleDraft === null && <p className={styles.muted}>{ruleError}</p>}
+        </Notice>
+      )}
+      {canEdit && count > 1 && (
+        <div className={styles.bar}>
+          <p className={styles.muted}>{fill(copy.readyCount, { count })}</p>
+          <Button variant="primary" busy={busy === "all"} busyLabel={copy.saving} disabled={busy !== null} onClick={() => void confirmAll()}>{fill(copy.confirmAll, { count })}</Button>
+        </div>
+      )}
+      <section aria-label={fill(copy.region, { count: queue.total })}>
+        {groups.length > 0 ? <ul className={styles.list}>{groups.map(row)}</ul>
+          : limit === undefined ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : null}
+      </section>
+      {queue.total > queue.lines.length && (limit === undefined ? (
+        <div className={styles.bar}>
+          <p className={styles.muted}>{fill(copy.showing, { shown: queue.lines.length, total: queue.total })}</p>
+          {shown < MAX_LIMIT && <Button disabled={busy !== null} onClick={() => setShown((current) => Math.min(current + PAGE, MAX_LIMIT))}>{copy.showMore}</Button>}
+        </div>
+      ) : <div><ButtonLink variant="quiet" href={`/business/${businessId}/movements/review?locale=${locale}`}>{fill(copy.seeAll, { count: queue.total })}</ButtonLink></div>)}
+      {limit === undefined && <PlacedLines queue={queue} copy={copy} locale={locale} canEdit={canEdit} busy={busy !== null} error={undoError} signed={signed} onUndo={(id) => void undo(id)} />}
+    </div>
+  );
+}

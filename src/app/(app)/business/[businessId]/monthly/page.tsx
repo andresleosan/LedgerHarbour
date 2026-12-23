@@ -3,32 +3,27 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 
-import { messages, type SupportedLocale } from "@/i18n/config";
+import { messages } from "@/i18n/config";
 import type { MonthlyStep, MonthlyView } from "@/modules/experience/monthly";
 import { t } from "@/modules/experience/text";
 import { localeHref } from "@/modules/experience/ui/format";
 import styles from "@/modules/experience/ui/home.module.css";
 import { humanizeServerText } from "@/modules/experience/ui/server-text";
 import { labelFrom } from "@/ui/labels/human-label";
-import { Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, TextInput } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, TextInput } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 
-/** The page that resolves each open step, with the words of its frozen navigation label. A step with no entry gets no link. */
-function stepLink(key: string, locale: SupportedLocale): { path: string; label: string } | null {
-  const goTo = (page: string) => t(locale, "monthly.goTo", { page });
-  const m = messages[locale];
-  switch (key) {
-    case "bank_covered": return { path: "/movements/import", label: t(locale, "monthly.importStatement") };
-    case "tray_empty": return { path: "/inbox", label: goTo(m.experience.nav.inbox) };
-    case "bank_reconciled":
-    case "loans_split": return { path: "/bank", label: goTo(m.bank.nav.bank) };
-    case "payroll_tied": return { path: "/payroll", label: goTo(m.payroll.nav.payroll) };
-    case "suspense_nil": return { path: "/movements", label: goTo(m.ui.shell.nav.movements) };
-    default: return null;
-  }
-}
+/** The page that resolves each open step. A step with no entry gets no link. */
+const STEP_PAGE: Record<string, string> = {
+  bank_covered: "/movements/import",
+  tray_empty: "/movements/review",
+  bank_reconciled: "/bank",
+  loans_split: "/bank",
+  payroll_tied: "/payroll",
+  suspense_nil: "/movements",
+};
 
 function currentMonth(): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit" }).format(new Date()).slice(0, 7);
@@ -70,10 +65,12 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
 
   const goTo = (next: string) => router.replace(localeHref(`${pathname}?month=${next}`, locale));
   const shown = view?.month ?? typed;
-  const open = view?.steps.filter((step) => step.status === "open").length ?? 0;
+  const open = view?.steps.filter((step) => step.status === "open") ?? [];
+  const fine = view?.steps.filter((step) => step.status !== "open") ?? [];
   const steps = messages[locale].experience.monthly.steps as Record<string, string>;
   const statuses = messages[locale].experience.monthly.statuses as Record<string, string>;
-  const tone = (step: MonthlyStep) => (step.status === "open" ? "warning" : step.status === "done" ? "positive" : "neutral");
+  const actions = messages[locale].experience.monthly.actions as Record<string, string>;
+  const said = (step: MonthlyStep) => humanizeServerText(locale === "es" ? step.es : step.detail, locale);
 
   return (
     <div className={`${styles.page} ${styles.narrow}`}>
@@ -85,7 +82,7 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
         <>
           <div className={styles.monthRow}>
             <Button iconOnly variant="secondary" aria-label={t(locale, "monthly.previous")} onClick={() => goTo(shift(shown, -1))} icon={<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>} />
-            <Field label={t(locale, "monthly.month")} hint={t(locale, "monthly.monthHint")}>
+            <Field label={t(locale, "monthly.month")}>
               {(control) => <TextInput {...control} type="month" value={typed} onChange={(event) => { setTyped(event.target.value); if (MONTH.test(event.target.value)) goTo(event.target.value); }} />}
             </Field>
             <Button iconOnly variant="secondary" aria-label={t(locale, "monthly.next")} disabled={shown >= currentMonth()} onClick={() => goTo(shift(shown, 1))} icon={<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>} />
@@ -93,25 +90,27 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
           <div className={styles.busy} aria-busy={reloading || undefined}>
             {view.steps.length === 0 ? <EmptyState title={t(locale, "monthly.emptyTitle")} body={t(locale, "monthly.emptyBody")} /> : (
               <div className={styles.stack}>
-                <Notice tone={view.allDone ? "success" : "warning"}>{view.allDone ? t(locale, "monthly.allDone") : open === 1 ? t(locale, "monthly.openStep") : t(locale, "monthly.openSteps", { count: open })}</Notice>
-                <ul className={styles.list}>
-                  {view.steps.map((step) => {
-                    const link = step.status === "open" ? stepLink(step.key, locale) : null;
-                    return (
-                      <li className="lh-card" key={step.key} data-testid="monthly-step" data-status={step.status}>
-                        <div className={styles.stack}>
-                          <div className={styles.itemHead}>
-                            <h2 className={styles.stepTitle}>{labelFrom(steps, step.key, t(locale, "monthly.stepUnknown"))}</h2>
-                            <Badge tone={tone(step)}>{labelFrom(statuses, step.status, t(locale, "monthly.statusUnknown"))}</Badge>
-                          </div>
-                          <p className={styles.text}>{humanizeServerText(locale === "es" ? step.es : step.detail, locale)}</p>
-                          {link && <div className="lh-row-actions"><ButtonLink href={localeHref(`/business/${businessId}${link.path}`, locale)}>{link.label}</ButtonLink></div>}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {!view.allDone && <div><ButtonLink variant="primary" href={localeHref(`/business/${businessId}/inbox`, locale)}>{t(locale, "monthly.go")}</ButtonLink></div>}
+                {open.length === 0 ? <Notice tone="success">{t(locale, "monthly.allDone")}</Notice> : (
+                  <section className={`lh-card ${styles.compactCard}`} aria-labelledby="monthly-open">
+                    <h2 className={styles.cardTitle} id="monthly-open">{open.length === 1 ? t(locale, "monthly.openTitleOne") : t(locale, "monthly.openTitle", { count: open.length })}</h2>
+                    <ul className={styles.rows}>
+                      {open.map((step) => (
+                        <li className={styles.taskRow} key={step.key} data-testid="monthly-step" data-status={step.status} data-step={step.key}>
+                          <h3 className={`${styles.taskTitle} ${styles.taskText}`}>{said(step)}</h3>
+                          {STEP_PAGE[step.key] ? <div className={styles.taskActions}><ButtonLink href={localeHref(`/business/${businessId}${STEP_PAGE[step.key]}`, locale)}>{labelFrom(actions, step.key, actions.other)}<span className="sr-only">: {said(step)}</span></ButtonLink></div> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+                {fine.length > 0 && (
+                  <details className="lh-disclosure" data-testid="monthly-done">
+                    <summary>{fine.length === 1 ? t(locale, "monthly.doneOne") : t(locale, "monthly.doneCount", { count: fine.length })}</summary>
+                    <ul className={styles.notes}>
+                      {fine.map((step) => <li key={step.key} data-testid="monthly-step" data-status={step.status}><strong>{labelFrom(steps, step.key, t(locale, "monthly.stepUnknown"))}</strong> ({labelFrom(statuses, step.status, t(locale, "monthly.statusUnknown")).toLowerCase()}). {said(step)}</li>)}
+                    </ul>
+                  </details>
+                )}
               </div>
             )}
           </div>

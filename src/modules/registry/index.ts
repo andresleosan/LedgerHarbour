@@ -25,5 +25,3 @@ export function composeRegistrations(registrations: readonly Registration[]): Re
 }
 
 export const registry: Registration = composeRegistrations(REGISTRATIONS);
-
-export const MAX_MOBILE_NAV_ITEMS = 5;

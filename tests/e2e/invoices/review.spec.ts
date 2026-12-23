@@ -30,10 +30,12 @@ test.describe("invoice review workspace", () => {
     await page.goto("/business/demo-business/invoices");
 
     await expect(page.getByRole("heading", { level: 1, name: /invoices|facturas/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: /needs review|necesita revisión/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: /approved|aprobadas/i })).toBeVisible();
-    await expect(page.getByRole("button", { name: /failed|fallidas/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /to review|por revisar/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /not paid|sin pagar/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(all|todas)$/i })).toBeVisible();
+    await page.locator(".shell-account-menu summary").click();
     await expect(page.getByRole("link", { name: /español|english/i }).first()).toBeVisible();
+    await page.keyboard.press("Escape");
 
     await page.keyboard.press("Tab");
     await expect(page.locator(":focus")).toBeVisible();
@@ -57,6 +59,7 @@ test.describe("invoice review workspace", () => {
     await page.goto("/business/demo-business/invoices/missing-invoice?locale=en");
     const loadError = page.locator(".lh-error");
     await expect(loadError).toContainText("This invoice is no longer available.");
+    await page.locator(".shell-account-menu summary").click();
     await page.getByRole("link", { name: "Español" }).first().click();
     await expect(page).toHaveURL(/locale=es/);
     await expect(loadError).toContainText("Esta factura ya no está disponible.");

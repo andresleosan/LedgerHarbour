@@ -81,6 +81,7 @@ test("shows invalid and oversized validation errors, including Spanish copy", as
   await signIn(page, "documents-validation@example.com");
   const businessId = await createApprovedBusiness(browser, page, "E2E Validation Harbour");
   await page.goto(`/business/${businessId}/upload`);
+  await page.locator(".shell-account-menu summary").click();
   await page.getByRole("link", { name: "Español" }).click();
   await expect(page.getByRole("button", { name: "Hacer foto" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible();

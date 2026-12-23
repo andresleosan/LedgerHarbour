@@ -21,7 +21,7 @@ const pdf = (name: string, marker: string) => ({
 const ocrCompile = { timeout: 60_000 };
 const filesInput = (page: Page) => page.locator('input[type="file"][multiple]');
 const queueRow = (page: Page, name: string) => page.getByRole("listitem").filter({ hasText: name });
-const row = (page: Page, name: string) => page.locator("article").filter({ hasText: name });
+const row = (page: Page, name: string) => page.getByTestId("document-row").filter({ hasText: name });
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 
 // The failed reading answers a real 502 and the duplicate a real 409: relay them past the console gate.
@@ -44,9 +44,9 @@ test("reads a document again after its first reading failed", async ({ page, bro
   await expect(failed).toContainText("Could not be read");
   await expect(failed.getByRole("button", { name: "Fill in by hand" })).toBeVisible();
   await failed.getByRole("button", { name: "Read again" }).click();
-  await expect(failed).toContainText("Needs review", ocrCompile);
+  await expect(failed).toContainText("To review", ocrCompile);
   await expect(failed.getByRole("link", { name: "Open review" })).toHaveAttribute("href", new RegExp(`^/business/${businessId}/invoices/[^/?]+\\?locale=en$`));
-  await expect(failed.getByRole("button")).toHaveCount(0);
+  await expect(failed.getByRole("button", { name: /Read again|Fill in by hand/ })).toHaveCount(0);
   await expect(failed.getByRole("status")).toHaveCount(0);
   expect(relayed.at(-1)?.status).toBe(202);
 });
@@ -73,7 +73,7 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   await expect(readAgain).toBeEnabled();
   await readAgain.click();
   await expect(readAgain).toHaveCount(0);
-  await expect(failed).toContainText("No reading attempts left. Fill it in by hand.");
+  await expect(failed).toContainText("Fill it in by hand: no attempts left");
   await expect(failed.getByRole("button", { name: "Fill in by hand" })).toHaveClass(/lh-button-secondary/);
   expect(relayed.map(({ status }) => status)).toEqual([201, 502, 502, 502]);
 
@@ -86,11 +86,11 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/business/${businessId}/documents?locale=es`);
   const fallido = row(page, file.name);
-  await expect(page.locator("article")).toHaveCount(1);
+  await expect(page.getByTestId("document-row")).toHaveCount(1);
   await expect(fallido).toContainText("No se pudo leer");
   await expect(fallido.getByRole("button", { name: "Leer de nuevo" })).toBeVisible();
   await expect(fallido.getByRole("button", { name: "Rellenar a mano" })).toBeVisible();
-  await expect(fallido).not.toContainText("No quedan intentos de lectura.");
+  await expect(fallido).not.toContainText("no quedan intentos");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -112,7 +112,7 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
 
   await page.goto(`/business/${businessId}/documents?locale=en`);
   const filled = row(page, file.name);
-  await expect(filled).toContainText("Needs review");
+  await expect(filled).toContainText("To review");
   await expect(filled.getByRole("link", { name: "Open review" })).toBeVisible();
-  await expect(filled.getByRole("button")).toHaveCount(0);
+  await expect(filled.getByRole("button", { name: /Read again|Fill in by hand/ })).toHaveCount(0);
 });

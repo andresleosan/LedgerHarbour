@@ -1,4 +1,4 @@
-import { isAutoProposal } from "./auto-proposal";
+import { isAutoInvoice, isAutoProposal } from "./auto-proposal";
 import type { WorkerJobEnd } from "./queue";
 
 /**
@@ -12,18 +12,17 @@ export const settleWorkerJob: WorkerJobEnd = async (job, outcome) => {
   // Loaded here: the persistence context builds the queue with this function, and these modules need the context.
   const { getPersistenceContext } = await import("../persistence/repository-factory");
   const persistence = getPersistenceContext();
-  if (job.kind === "line_proposal") {
+  if (job.kind === "line_proposal" && !isAutoInvoice(job)) {
     const [{ settleAutoProposal }, { bankDependencies }] = await Promise.all([import("../bank/auto-classify"), import("../bank/route-support")]);
-    // Never throws: a refusal leaves the line in «Por revisar» and the job ends as it would have.
-    await settleAutoProposal(job, outcome, { ...bankDependencies(), readerSettings: persistence.profileRepository, chart: persistence.chartReader });
-    return;
+    // Never throws: a refusal leaves the line in «Por revisar», with the answer kept as its proposal.
+    return await settleAutoProposal(job, outcome, { ...bankDependencies(), readerSettings: persistence.profileRepository, chart: persistence.chartReader }) ? "settled" : undefined;
   }
-  // The local reader, for the lines an automatic confirmation leaves in «Por revisar» (only with the business's auto-accept).
+  // The local reader, for the lines an automatic confirmation leaves in «Por revisar» and the category of a new supplier's invoice.
   const { createRuntimeWorkerStatementAi } = await import("../ai/worker-statement-ai");
   const classifier = createRuntimeWorkerStatementAi(persistence.workerQueue);
-  if (job.kind === "invoice_read") {
-    const { settleInvoiceReading } = await import("../invoices/invoice-reading");
-    await settleInvoiceReading(job, outcome, {
+  if (job.kind === "invoice_read" || job.kind === "line_proposal") {
+    const { settleInvoiceCategory, settleInvoiceReading } = await import("../invoices/invoice-reading");
+    await (job.kind === "invoice_read" ? settleInvoiceReading : settleInvoiceCategory)(job, outcome, {
       tenancyRepository: persistence.tenancyRepository,
       documentRepository: persistence.documentRepository,
       invoices: persistence.invoiceRepository,
@@ -35,6 +34,8 @@ export const settleWorkerJob: WorkerJobEnd = async (job, outcome) => {
       money: persistence.moneyRepository,
       ledger: persistence.ledgerStore,
       readerSettings: persistence.profileRepository,
+      classifier,
+      chart: persistence.chartReader,
     });
     return;
   }

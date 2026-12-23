@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { identityRequired, invalidMoneyRequest, readJson } from "../../../../../../../modules/accounting/money-route-support";
 import { getCurrentIdentity } from "../../../../../../../modules/auth/session";
+import { askAboutWaitingLines } from "../../../../../../../modules/bank/auto-classify";
 import { confirmStatementReading } from "../../../../../../../modules/bank/statement-pdf";
 import { ensureStandardHeadings } from "../../../../../../../modules/ledger/standard-headings";
 import { refuseReadOnlyMember } from "../../../../../../../modules/permissions/read-only-guard";
@@ -31,7 +32,11 @@ export async function POST(request: Request, context: RouteContext) {
   try {
     const confirmed = await confirmStatementReading(businessId as BusinessId, readingId, choice, identity, statementPdfDependencies());
     // ponytail: best effort, as when an account is added by hand: a first account brings the standard categories.
-    if (confirmed.accountCreated) await ensureStandardHeadings(businessId as BusinessId, language ?? "en", identity).catch(() => undefined);
+    if (confirmed.accountCreated) {
+      await ensureStandardHeadings(businessId as BusinessId, language ?? "en", identity).catch(() => undefined);
+      // The reader could not be asked about the lines while there was no category to choose.
+      await askAboutWaitingLines(businessId as BusinessId, identity, { ...statementPdfDependencies(), locale: language }).catch(() => undefined);
+    }
     return NextResponse.json(confirmed);
   } catch (error) { return statementPdfErrorResponse(error); }
 }

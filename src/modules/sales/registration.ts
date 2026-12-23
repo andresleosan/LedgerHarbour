@@ -18,7 +18,6 @@ export const registration: Registration = {
     labelKey: "sales.nav.sales",
     icon: "M6 3h12v18l-3-2-3 2-3-2-3 2V3zM9 8h6M9 12h6",
     order: 40,
-    mobile: false,
     visible: () => true,
   }],
 };

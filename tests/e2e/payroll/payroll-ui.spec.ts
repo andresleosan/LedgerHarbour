@@ -55,12 +55,21 @@ const payrollUrl = (businessId: string, locale = "en") => `/business/${businessI
 /** Opens the page and waits until the sections are there (the first request of a run waits for the compile). */
 async function openPayroll(page: Page, businessId: string, locale: "en" | "es" = "en") {
   await page.goto(payrollUrl(businessId, locale), { timeout: 90_000 });
-  await expect(page.getByRole("heading", { level: 2, name: locale === "en" ? "Pay runs" : "Nóminas del mes" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { level: 2, name: locale === "en" ? "Employees" : "Empleados" })).toBeVisible(firstCompile);
 }
 
 const card = (page: Page, titleId: "runs-title" | "employees-title" | "return-title") => page.locator(`section[aria-labelledby="${titleId}"]`);
 const addForm = (page: Page) => page.getByRole("form", { name: "Add an employee" });
 const runForm = (page: Page) => page.getByRole("form", { name: "New pay run" });
+/** The new run is a closed row while another one waits to go into the books. */
+async function openRunForm(page: Page) {
+  if (!(await runForm(page).isVisible())) await card(page, "runs-title").locator("summary", { hasText: "New pay run" }).click();
+  await expect(runForm(page)).toBeVisible();
+}
+async function openReturn(page: Page) {
+  await card(page, "return-title").locator("summary").first().click();
+  await expect(card(page, "return-title").getByLabel("Month", { exact: true })).toBeVisible();
+}
 const editForm = (page: Page, name: string) => page.getByRole("form", { name: `Edit ${name}` });
 const employeeRow = (page: Page, name: string) => card(page, "employees-title").locator("li").filter({ hasText: name });
 
@@ -150,14 +159,17 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
       await page.getByRole("button", { name: "Edit Alex Example" }).click();
       await expect(editForm(page, "Alex Example")).toBeVisible();
       await runUiGates(page, viewport.width, { wholePage: true });
+      await openRunForm(page);
+      await openReturn(page);
       await page.locator("summary", { hasText: "Already run payroll somewhere else?" }).click();
       await runUiGates(page, viewport.width, { wholePage: true });
     }
 
-    // The business with nobody on the payroll: an empty state in place of the form.
+    // The business with nobody on the payroll: the form to add the first person, and nothing about runs yet.
     await openPayroll(page, ids.empty);
-    await expect(page.getByRole("heading", { name: "Add an employee first" })).toBeVisible(firstCompile);
-    await expect(page.getByText("No employees yet")).toBeVisible();
+    await expect(page.getByText("Add each person you pay.")).toBeVisible(firstCompile);
+    await expect(addForm(page)).toBeVisible();
+    await expect(card(page, "runs-title")).toHaveCount(0);
     if (name === "412") await expectNoOverflow(page, viewport.width);
     else await runUiGates(page, viewport.width, { wholePage: true });
     await context.close();
@@ -211,10 +223,13 @@ test("pay runs: five explain links, a dialog before adding to the books, a diffe
 
   // Two calculations send two different ids. May and April are older than the seeded months: they stay below the newest run.
   const bodies: Array<Record<string, unknown>> = [];
+  await openRunForm(page);
+  // The month after the newest run and everybody on the payroll are already filled in.
+  await expect(runForm(page).getByLabel("Month", { exact: true })).toHaveValue("2026-12");
+  await expect(runForm(page).getByLabel("Include: Alex Example")).toBeChecked();
   for (const month of ["2026-05", "2026-04"]) {
     await runForm(page).getByLabel("Month", { exact: true }).fill(month);
     await runForm(page).getByLabel("Pay date").fill(`${month}-28`);
-    await runForm(page).getByLabel("Include: Alex Example").check();
     const [request] = await Promise.all([
       page.waitForRequest(isPayrollCall("POST", /\/payroll\/runs$/)),
       runForm(page).getByRole("button", { name: "Calculate" }).click(),
@@ -250,6 +265,8 @@ test("calculate with nobody ticked says so, puts the cursor on the first person 
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const calls = recordCalls(page);
   await openPayroll(page, ids.A);
+  await openRunForm(page);
+  await runForm(page).getByLabel("Include: Alex Example").uncheck();
   await runForm(page).getByRole("button", { name: "Calculate" }).click();
   await expect(page.getByText("Tick at least one person.")).toBeVisible();
   await expect(runForm(page).getByLabel("Include: Alex Example")).toBeFocused();
@@ -335,7 +352,8 @@ test("edit: a change of name sends no number and keeps them; the owner can show 
   expect("clientKey" in body).toBe(false);
   expect(body).toMatchObject({ fullName: "Alex Exemplar", payBasis: "salary", monthlySalary: "2400.00", isActive: true, employmentType: "employed" });
   await expectToast(page, "Alex Exemplar saved.");
-  await expect(employeeRow(page, "Alex Exemplar").getByText("Numbers on file")).toBeVisible();
+  await expect(employeeRow(page, "Alex Exemplar")).toBeVisible();
+  await expect(employeeRow(page, "Alex Exemplar").getByText("Numbers missing", { exact: true })).toHaveCount(0);
   // And back, so the later tests find the seeded name.
   await page.getByRole("button", { name: "Edit Alex Exemplar" }).click();
   await editForm(page, "Alex Exemplar").getByLabel("Full name").fill("Alex Example");
@@ -350,6 +368,7 @@ test("edit: a change of name sends no number and keeps them; the owner can show 
   await expect(editForm(admin.page, "Alex Example").getByLabel("Full name")).toBeFocused();
   await expect(editForm(admin.page, "Alex Example").getByRole("button", { name: "Show the full numbers" })).toHaveCount(0);
   // The return is masked for the administrator and the note says so; the owner never sees that note.
+  await openReturn(admin.page);
   const adminReturn = card(admin.page, "return-title");
   await adminReturn.getByLabel("Month", { exact: true }).fill("2026-10");
   await adminReturn.getByRole("button", { name: "Show the rows" }).click();
@@ -359,6 +378,7 @@ test("edit: a change of name sends no number and keeps them; the owner can show 
 
   const owner = await open(browser, states.owner, VIEWPORTS["390"]);
   await openPayroll(owner.page, ids.A);
+  await openReturn(owner.page);
   const ownerReturn = card(owner.page, "return-title");
   await ownerReturn.getByLabel("Month", { exact: true }).fill("2026-10");
   await ownerReturn.getByRole("button", { name: "Show the rows" }).click();
@@ -395,6 +415,7 @@ test("server safety net: when the page's list is out of date, the 409 names the 
     await route.fulfill({ status: response.status(), contentType: "application/json", body: JSON.stringify({ employees: json.employees.map((employee) => ({ ...employee, identifiersComplete: true, tin: employee.tin ?? "******000", socialSecurityNumber: employee.socialSecurityNumber ?? "******000" })) }) });
   });
   await openPayroll(page, ids.A);
+  await openReturn(page);
   const section = card(page, "return-title");
   await section.getByLabel("Month", { exact: true }).fill("2026-06");
   const show = section.getByRole("button", { name: "Show the rows" });
@@ -433,10 +454,13 @@ for (const name of ["390", "1280"] as const) {
     await expect(employeeRow(page, person).getByText("Numbers missing", { exact: true })).toBeVisible();
 
     // 2. Include them, work the run out for December and add it to the books through the dialog.
+    await openRunForm(page);
     await runForm(page).getByLabel("Month", { exact: true }).fill("2026-12");
     await runForm(page).getByLabel("Pay date").fill("2026-12-28");
     // The form says the numbers are missing, and offers the shortcut.
     await expect(runForm(page).getByRole("button", { name: `Add the numbers ${person}` })).toBeVisible();
+    // Everybody comes ticked: leave only this person.
+    for (const box of await runForm(page).getByRole("checkbox").all()) await box.uncheck();
     await runForm(page).getByLabel(`Include: ${person}`).check();
     await runForm(page).getByRole("button", { name: "Calculate" }).click();
     await expectToast(page, "Pay run worked out. Check it, then add it to your books.");
@@ -450,6 +474,7 @@ for (const name of ["390", "1280"] as const) {
     await expect(runsCard.getByText("In your books", { exact: true }).first()).toBeVisible();
 
     // 3. The return for that month names the person and cannot be shown yet.
+    await openReturn(page);
     const returnCard = card(page, "return-title");
     await returnCard.getByLabel("Month", { exact: true }).fill("2026-12");
     const warning = returnCard.getByRole("status").filter({ hasText: person });
@@ -474,8 +499,9 @@ for (const name of ["390", "1280"] as const) {
     expect("clientKey" in patchBody).toBe(false);
     await expectToast(page, `${person} saved.`);
 
-    // 5. The row says the numbers are on file, the warning is gone and the rows can be shown, with the person in them.
-    await expect(employeeRow(page, person).getByText("Numbers on file")).toBeVisible();
+    // 5. The row no longer says that numbers are missing, the warning is gone and the rows can be shown, with the person in them.
+    await expect(employeeRow(page, person)).toBeVisible();
+    await expect(employeeRow(page, person).getByText("Numbers missing", { exact: true })).toHaveCount(0);
     await expect(returnCard.getByRole("status").filter({ hasText: person })).toHaveCount(0);
     await expect(show).toBeEnabled();
     await show.click();

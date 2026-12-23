@@ -45,7 +45,7 @@ export function CashSection({ ctx, cashAccounts }: { ctx: Ctx; cashAccounts: Mon
 
   const difference = result?.differencePence ?? 0;
   return (
-    <section className="lh-card" aria-labelledby="bank-cash-title">
+    <section aria-labelledby="bank-cash-title">
       <Disclosure id="cash" headingId="bank-cash-title" title={text.title} forceOpen={Object.keys(fields).length > 0 || error !== ""}>
         <p className={styles.muted}>{text.help}</p>
         {cashAccounts.length === 0 ? <p className={styles.muted}>{text.none}</p> : ctx.canEdit ? (

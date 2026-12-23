@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import { expect, test } from "../fixtures";
 import { seedShell, type ShellSeed } from "../helpers/design-seed";
 import { collectGates, expectToast, hydrated, runUiGates } from "../helpers/ui-gates";
-import { EXPECTED_NAV, EXPECTED_TAB_KEYS } from "./expected-nav";
+import { EXPECTED_SECTIONS, EXPECTED_TAB_KEYS } from "./expected-nav";
 import { ceiling, upTo } from "../helpers/ceilings";
 
 export interface GateViewport { name: string; width: number; height: number; mobile: boolean; userAgent?: string }
@@ -58,7 +58,7 @@ export function registerShellGate(viewport: GateViewport) {
         for (const [name, path] of pages) {
           await owner.page.goto(path, { timeout: 90_000 });
           await expect(owner.page.locator("#main"), name).toHaveCount(1, firstCompile);
-          const chrome = [".shell-header", mobile ? ".shell-tabbar" : ".shell-aside", ".settings-nav"];
+          const chrome = [".shell-header", mobile ? ".shell-tabbar" : ".shell-aside", ".section-nav"];
           for (const scope of chrome) {
             if (await owner.page.locator(scope).count() === 0) continue;
             await runUiGates(owner.page, width, { locale, scope });
@@ -95,43 +95,58 @@ export function registerShellGate(viewport: GateViewport) {
         });
       }
 
-      // The full walk through every destination runs in English; Spanish checks that the labels fit and a sample of destinations.
-      const tabKeys = new Set<string>(EXPECTED_TAB_KEYS);
-      const destinations = es ? EXPECTED_NAV.filter((item) => ["activity", "projects", "requests", "gst"].includes(item.key)) : EXPECTED_NAV;
-      for (const item of destinations) {
-        test(`reaches ${item.key} from the ${mobile ? "bar and the More sheet" : "sidebar"}`, async ({ browserWithDiagnostics: browser }) => {
+      // The full walk through every section and its tabs runs in English; Spanish checks that the labels fit and a sample.
+      const barKeys = new Set<string>(EXPECTED_TAB_KEYS);
+      const sections = es ? EXPECTED_SECTIONS.filter((section) => ["review", "tax", "settings"].includes(section.key)) : EXPECTED_SECTIONS;
+      const at = (href: string) => new RegExp(`/business/${seed.businessA.id}${href.replace(/[/]/g, "\\/")}\\?locale=${locale}(&report=[\\w-]+)?$`);
+      for (const section of sections) {
+        test(`reaches ${section.key} from the ${mobile ? "bar or the More sheet" : "sidebar"}, and each of its tabs`, async ({ browserWithDiagnostics: browser }) => {
+          test.setTimeout(upTo(ceiling.s120));
           const { context, page } = await open(browser);
-          await page.goto(biz(item.key === "home" ? "/movements" : "", locale), { timeout: 90_000 });
-          if (mobile) {
-            if (!tabKeys.has(item.key)) {
-              await (await hydrated(page.getByRole("button", { name: es ? "Más" : "More" }))).click();
-            }
-            const link = page.locator(`[data-nav-key="${item.key}"]:visible`).first();
-            await link.click();
-          } else {
-            const link = page.locator(`.shell-sidebar-nav [data-nav-key="${item.key}"]`);
-            await link.scrollIntoViewIfNeeded();
-            await link.click();
-          }
-          await expect(page).toHaveURL(new RegExp(`/business/${seed.businessA.id}${item.href.replace(/[/]/g, "\\/")}\\?locale=${locale}(&report=[\\w-]+)?$`), firstCompile);
+          await page.goto(biz(section.key === "home" ? "/movements" : "", locale), { timeout: 90_000 });
+          if (mobile && !barKeys.has(section.key)) await (await hydrated(page.getByRole("button", { name: es ? "Más" : "More" }))).click();
+          await page.locator(`${mobile ? "" : ".shell-sidebar-nav "}[data-nav-key="${section.key}"]:visible`).first().click();
+          await expect(page).toHaveURL(at(section.tabs[0].href), firstCompile);
           await expect(page.locator("h1").first()).toBeVisible(firstCompile);
+          const nav = page.locator(".section-nav");
+          if (section.tabs.length === 1) await expect(nav).toHaveCount(0);
+          else {
+            await expect(nav.getByRole("link")).toHaveCount(section.tabs.length);
+            for (const tab of [...section.tabs.slice(1), section.tabs[0]]) {
+              await nav.locator(`[data-tab-key="${tab.key}"]`).click();
+              await expect(page).toHaveURL(at(tab.href), firstCompile);
+              await expect(nav.locator("[aria-current='page']")).toHaveAttribute("data-tab-key", tab.key);
+              await expect(page.locator("h1").first()).toBeVisible(firstCompile);
+              if (!mobile) await expect(page.locator('.shell-sidebar-nav [aria-current="page"]')).toHaveAttribute("data-nav-key", section.key);
+            }
+          }
           await context.close();
         });
       }
 
-      test("the eight settings tabs are all reached", async ({ browserWithDiagnostics: browser }) => {
+      test("Upload is one press away, and Advanced leads to the five rare settings", async ({ browserWithDiagnostics: browser }) => {
         test.setTimeout(upTo(ceiling.s120));
         const { context, page } = await open(browser);
-        await page.goto(biz("/settings/members", locale), { timeout: 90_000 });
-        const nav = page.locator(".settings-nav");
-        await expect(nav.getByRole("link")).toHaveCount(8, firstCompile);
-        for (const path of ["accounts", "workbook", "categories", "chart", "currencies", "reader", "danger-zone", "members"]) {
-          const link = nav.locator(`a[href*="/settings/${path}?"]`);
-          await link.scrollIntoViewIfNeeded();
-          await link.click();
-          await expect(page).toHaveURL(new RegExp(`/settings/${path}\\?locale=${locale}$`), firstCompile);
-          await expect(nav.locator("a[aria-current='page']")).toHaveAttribute("href", new RegExp(`/settings/${path}\\?`));
+        await page.goto(biz("", locale), { timeout: 90_000 });
+        await page.locator('[data-nav-key="upload"]:visible').click();
+        await expect(page).toHaveURL(at("/upload"), firstCompile);
+        for (const path of ["/settings/workbook", "/settings/chart", "/settings/currencies", "/projects", "/settings/danger-zone"]) {
+          await page.goto(biz("/settings/advanced", locale), { timeout: 90_000 });
+          await page.locator(`#main a[href*="${path}?"]`).click();
+          await expect(page).toHaveURL(at(path), firstCompile);
+          await expect(page.locator(".section-nav [aria-current='page']")).toHaveAttribute("data-tab-key", "advanced");
         }
+        await context.close();
+      });
+
+      test("the number beside To review is the one the server counts", async ({ browserWithDiagnostics: browser }) => {
+        const { context, page } = await open(browser);
+        const answered = page.waitForResponse((response) => response.url().endsWith("/pending-count"));
+        await page.goto(biz("", locale), { timeout: 90_000 });
+        const { total } = await (await answered).json() as { total: number };
+        const badge = page.locator('[data-nav-key="review"]:visible .shell-count > [aria-hidden]');
+        if (total === 0) await expect(badge).toHaveCount(0);
+        else await expect(badge).toHaveText(total > 99 ? "99+" : String(total));
         await context.close();
       });
 
@@ -173,15 +188,28 @@ export function registerShellGate(viewport: GateViewport) {
           await context.close();
         });
       } else {
-        test("the sidebar is sticky, scrolls inside itself and keeps the current row visible", async ({ browserWithDiagnostics: browser }) => {
+        test("the whole sidebar fits without scrolling, with Settings at the foot, under a compact header", async ({ browserWithDiagnostics: browser }) => {
           const { context, page } = await open(browser);
           await page.goto(biz("/settings/members", locale), { timeout: 90_000 });
-          const current = page.locator('.shell-sidebar-nav [aria-current="page"]');
-          await expect(current).toBeVisible(firstCompile);
-          const aside = await page.locator(".shell-aside").boundingBox();
-          const row = await current.boundingBox();
-          expect(row!.y).toBeGreaterThanOrEqual(aside!.y);
-          expect(row!.y + row!.height).toBeLessThanOrEqual(aside!.y + aside!.height + 1);
+          await expect(page.locator('.shell-sidebar-nav [aria-current="page"]')).toBeInViewport(firstCompile);
+          expect(await page.locator(".shell-aside").evaluate((aside) => aside.scrollHeight <= aside.clientHeight)).toBe(true);
+          expect((await page.locator(".shell-header").boundingBox())!.height).toBeLessThanOrEqual(60);
+          await context.close();
+        });
+
+        test("the account menu holds who is signed in, the businesses and Sign out, and closes on Escape", async ({ browserWithDiagnostics: browser }) => {
+          const { context, page } = await open(browser);
+          await page.goto(biz("", locale), { timeout: 90_000 });
+          const menu = page.locator(".shell-account-menu");
+          await expect(menu.getByRole("button", { name: es ? "Cerrar sesión" : "Sign out" })).toBeHidden();
+          await menu.locator("summary").click();
+          await expect(menu.getByRole("link", { name: es ? "Mis negocios" : "My businesses" })).toBeVisible();
+          await runUiGates(page, width, { locale, scope: ".shell-header" });
+          await page.keyboard.press("Escape");
+          await expect(menu.locator(".shell-menu-panel")).toBeHidden();
+          await menu.locator("summary").click();
+          await menu.getByRole("button", { name: es ? "Cerrar sesión" : "Sign out" }).click();
+          await expect(page).toHaveURL(/\/login/, firstCompile);
           await context.close();
         });
       }
@@ -194,6 +222,7 @@ export function registerShellGate(viewport: GateViewport) {
         await expect(page.locator("html")).toHaveAttribute("lang", locale);
         const other = es ? "en" : "es";
         if (mobile) await page.getByRole("button", { name: es ? "Más" : "More" }).click();
+        else await page.locator(".shell-account-menu summary").click();
         await page.locator(`.language-switcher a[lang="${other}"]:visible`).first().click();
         await expect(page).toHaveURL(new RegExp(`locale=${other}`));
         await expect(page.locator("html")).toHaveAttribute("lang", other);

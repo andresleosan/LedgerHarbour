@@ -32,7 +32,7 @@ export function Disclosure({ id, headingId, title, count, level = 2, forceOpen =
     <details className="lh-disclosure" id={id} ref={ref} open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
         <span className={styles.summaryHead}>
-          <Heading className={level === 2 ? styles.sectionTitle : styles.subTitle} id={headingId}>{title}</Heading>
+          <Heading className={styles.subTitle} id={headingId}>{title}</Heading>
           {count ? <span className={styles.summaryCount}>{count}</span> : null}
         </span>
       </summary>

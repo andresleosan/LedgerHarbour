@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 import type { FinancialYear } from "@/modules/accounting/money-repository";
@@ -27,10 +27,12 @@ export interface MovementFormProps {
   copy: Copy;
   onSubmit: () => void;
   onCancel?: () => void;
+  /** Another action beside the form's own. */
+  extra?: ReactNode;
 }
 
 /** The add and edit form of a movement: one kind choice, then the controls that kind needs. */
-export function MovementForm({ prefix, target, update, fields, busy, year, accounts, headings, groupLabels, suggestion, copy, onSubmit, onCancel }: MovementFormProps) {
+export function MovementForm({ prefix, target, update, fields, busy, year, accounts, headings, groupLabels, suggestion, copy, onSubmit, onCancel, extra }: MovementFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const transfer = target.kind === "transfer";
   const kinds: Kind[] = prefix === "new" ? KINDS : transfer ? [] : KINDS.filter((kind) => kind !== "transfer");
@@ -69,7 +71,7 @@ export function MovementForm({ prefix, target, update, fields, busy, year, accou
       {target.kind && (
         <>
           {transfer ? <div className={styles.grid2}>{accountField("accountId", copy.from)}{accountField("toAccountId", copy.to)}</div> : accountField("accountId", copy.account)}
-          <div className={styles.grid2}>
+          <div className={`${styles.grid2} ${local.pair}`}>
             <Field label={copy.date} error={fields.date}>
               {(control) => <TextInput {...control} type="date" required min={year?.startDate} max={year?.endDate} value={target.date} disabled={busy} onChange={(event) => update({ date: event.target.value })} />}
             </Field>
@@ -88,7 +90,8 @@ export function MovementForm({ prefix, target, update, fields, busy, year, accou
       {fields.form ? <Notice tone="error">{fields.form}</Notice> : null}
       <div className="lh-actions">
         {target.kind && <Button type="submit" variant="primary" busy={busy}>{prefix === "edit" ? copy.saveChanges : transfer ? copy.saveTransfer : copy.save}</Button>}
-        {prefix === "edit" && <Button variant="secondary" disabled={busy} onClick={onCancel}>{copy.cancel}</Button>}
+        {onCancel && <Button variant="secondary" disabled={busy} onClick={onCancel}>{copy.cancel}</Button>}
+        {extra}
       </div>
     </form>
   );

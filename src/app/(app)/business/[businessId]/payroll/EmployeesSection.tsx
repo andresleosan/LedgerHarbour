@@ -5,8 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { parsePounds } from "@/modules/accounting/money";
 import type { EmployeeView } from "@/modules/payroll/service";
 import { formatMoney } from "@/ui/format";
-import { Badge, Button, EmptyState, useToast } from "@/ui/primitives";
+import { Badge, Button, useToast } from "@/ui/primitives";
 
+import compact from "../calendar/compact.module.css";
 import { fill } from "../sales/money-format";
 import { EmployeeForm } from "./EmployeeForm";
 import { errorCopyOf, payrollErrorText, type PayrollCopy, type Send } from "./employee-form";
@@ -101,10 +102,10 @@ export function EmployeesSection({ copy, employees, canReadIdentifiers, send, re
 
   return (
     <section className="lh-card" aria-labelledby="employees-title">
-      <div className={styles.stack}>
-        <h2 className={styles.cardTitle} id="employees-title">{text.title}</h2>
-        {employees.length === 0 ? <EmptyState title={text.emptyTitle} body={text.empty} /> : (
-          <ul className={styles.list}>
+      <div className={compact.tight}>
+        <h2 className={compact.title} id="employees-title">{text.title}</h2>
+        {employees.length === 0 ? <p className={compact.muted}>{text.empty}</p> : (
+          <ul className={compact.rows}>
             {employees.map((employee) => {
               const numbersMissing = !employee.identifiersComplete;
               const facts = [
@@ -115,7 +116,7 @@ export function EmployeesSection({ copy, employees, canReadIdentifiers, send, re
               ];
               const target = editing?.id === employee.id ? editing : null;
               return (
-                <li className={`lh-inset ${styles.employee}`} id={`employee-${employee.id}`} key={employee.id}>
+                <li className={styles.employee} id={`employee-${employee.id}`} key={employee.id}>
                   {target ? (
                     <EmployeeForm
                       key={employee.id}
@@ -132,18 +133,16 @@ export function EmployeesSection({ copy, employees, canReadIdentifiers, send, re
                       onReveal={(id) => send("POST", `/employees/${encodeURIComponent(id)}/identifiers`)}
                     />
                   ) : (
-                    <div className={styles.row}>
-                      <div className={styles.rowName}>
-                        <strong>{employee.fullName}</strong>
-                        <div className={styles.badges}>
-                          <Badge tone={numbersMissing ? "warning" : "positive"}>{numbersMissing ? text.identifiersMissing : text.identifiersOk}</Badge>
-                          {employee.isActive ? null : <Badge tone="neutral">{text.inactive}</Badge>}
-                        </div>
+                    <div className={compact.row}>
+                      <div className={compact.main}>
+                        <p className={compact.name}>{employee.fullName}</p>
+                        <p className={compact.muted}>{facts.join(" · ")}</p>
                       </div>
-                      <p className={styles.facts}>{facts.map((fact) => <span className={styles.fact} key={fact}>{fact}</span>)}</p>
-                      <div className="lh-row-actions">
-                        <Button variant="secondary" id={`edit-${employee.id}`} onClick={() => open(employee, "name")}>{text.edit}<span className="sr-only"> {employee.fullName}</span></Button>
-                        {numbersMissing ? <Button variant="primary" onClick={() => open(employee, employee.tin === null ? "tin" : "ssn")}>{text.addNumbers}<span className="sr-only"> {employee.fullName}</span></Button> : null}
+                      {numbersMissing ? <Badge tone="warning">{text.identifiersMissing}</Badge> : null}
+                      {employee.isActive ? null : <Badge tone="neutral">{text.inactive}</Badge>}
+                      <div className={compact.side}>
+                        {numbersMissing ? <Button variant="secondary" onClick={() => open(employee, employee.tin === null ? "tin" : "ssn")}>{text.addNumbers}<span className="sr-only"> {employee.fullName}</span></Button> : null}
+                        <Button variant="quiet" id={`edit-${employee.id}`} onClick={() => open(employee, "name")}>{text.edit}<span className="sr-only"> {employee.fullName}</span></Button>
                       </div>
                     </div>
                   )}

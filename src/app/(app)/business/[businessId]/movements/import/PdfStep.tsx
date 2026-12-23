@@ -47,18 +47,24 @@ function problemText(problem: ReadingProblem, copy: Copy): string {
  * LH-080: a statement PDF read in the background. The screen asks every few seconds until the proposal is ready, shows
  * where it does not add up, lets the owner correct a line, choose or create the account, then confirm or discard.
  */
-export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onChanged }: {
+export function PdfStep({ api, locale, copy, accounts, chosen, disabled, reviewHref, onTaken, onActive, onChanged }: {
   api: string;
   locale: Locale;
   copy: Copy;
   /** The active bank accounts the statement can go to. */
   accounts: Array<{ id: string; name: string }>;
+  /** A PDF just dropped on the page, to be read. */
+  chosen: File | null;
   disabled: boolean;
   reviewHref: string;
+  /** The PDF was sent, or refused. */
+  onTaken: () => void;
+  /** Whether a statement is being read or waits for the owner, so the page asks for no other file. */
+  onActive: (active: boolean) => void;
   /** Reads the page's accounts and tray again after a confirmation, or after one that failed and may have made the account. */
-  onChanged: (byReader?: boolean) => Promise<void>;
+  onChanged: (imported: boolean) => Promise<void>;
 }) {
-  const fileInput = useRef<HTMLInputElement>(null);
+  const sent = useRef<File | null>(null);
   const [view, setView] = useState<StatementReadingView | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,6 +74,8 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
   const [newName, setNewName] = useState("");
   const [edit, setEdit] = useState<Edit | null>(null);
   const [retries, setRetries] = useState(0);
+  // The reading in the address (?reading=…) is gone or is not this business's.
+  const [missing, setMissing] = useState(false);
   // LH-082: whether the local reader is set up and switched on; null until known, or when the app cannot say.
   const [reader, setReader] = useState<{ enabled: boolean; online: boolean } | null>(null);
   // LH-082 (AUT-4): whether a statement with no doubts goes in by itself here; null until known, and then nothing is promised.
@@ -86,6 +94,23 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
     return () => { live = false; };
   }, [api]);
 
+  // A reading already started, from «Subir» or before leaving the page, goes on where it was.
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get("reading");
+    if (!id) return;
+    let live = true;
+    fetch(`${api}/statement-readings/${encodeURIComponent(id)}`, { cache: "no-store" })
+      .then(async (response) => (response.ok ? await response.json() as StatementReadingView : null))
+      .catch(() => null)
+      .then((found) => { if (live) { if (found) setView((current) => current ?? found); else setMissing(true); } });
+    return () => { live = false; };
+  }, [api]);
+
+  const active = view !== null && view.status !== "confirmed";
+  const tellActive = useRef(onActive);
+  tellActive.current = onActive;
+  useEffect(() => { tellActive.current(active); }, [active]);
+
   // While the server reads, ask again every few seconds; a failed ask is simply asked again.
   useEffect(() => {
     if (view?.status !== "reading") return;
@@ -96,7 +121,7 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
           const next = await response.json() as StatementReadingView;
           setView(next);
           // LH-082: entered by the reader by itself, so the page's lines to categorise have changed.
-          if (next.status === "confirmed") await onChanged(next.confirmedBy === "reader");
+          if (next.status === "confirmed") await onChanged(true);
           return;
         }
       } catch { /* asked again below */ }
@@ -124,16 +149,31 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
   const json = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const failWith = (code: string | undefined) => setError(pick(copy.errors, code, copy.requestError));
 
-  const upload = async (file: File | undefined) => {
-    if (fileInput.current) fileInput.current.value = "";
-    if (!file) return;
+  /** Keeps the reading in the address, so leaving and coming back finds it. */
+  const remember = (id: string | null) => {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("reading", id); else url.searchParams.delete("reading");
+    window.history.replaceState(window.history.state, "", url);
+  };
+
+  const upload = async (file: File) => {
     const form = new FormData();
     form.set("file", file);
-    setBusy(true); setError(null); setDone(null); setDiscarded(false); setEdit(null); setTarget(""); setNewName("");
+    setBusy(true); setError(null); setDone(null); setDiscarded(false); setMissing(false); setEdit(null); setTarget(""); setNewName(""); setView(null);
     const result = await send(`${api}/statement-readings`, { method: "POST", body: form });
-    if (result.ok) setView(result.body as StatementReadingView); else failWith(result.code);
+    if (result.ok) {
+      const started = result.body as StatementReadingView;
+      setView(started);
+      remember(started.id);
+    } else failWith(result.code);
     setBusy(false);
+    onTaken();
   };
+  useEffect(() => {
+    if (!chosen || sent.current === chosen) return;
+    sent.current = chosen;
+    void upload(chosen);
+  });
 
   const confirmReading = async () => {
     if (!view) return;
@@ -144,10 +184,11 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
       const left = confirmed.rejected.length > 0 ? ` ${fill(copy.rejected, { count: confirmed.rejected.length })}` : "";
       setDone(fill(copy.confirmed, { count: confirmed.imported, account: accounts.find((account) => account.id === confirmed.accountId)?.name ?? newName.trim() }) + left);
       setView(null); setTarget(""); setNewName("");
-      await onChanged();
+      remember(null);
+      await onChanged(true);
     } else {
       failWith(result.code);
-      await onChanged();
+      await onChanged(false);
       const fresh = await send(`${api}/statement-readings/${view.id}`, { cache: "no-store" });
       if (fresh.ok) setView(fresh.body as StatementReadingView);
     }
@@ -158,7 +199,7 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
     if (!view) return;
     setBusy(true); setError(null);
     const result = await send(`${api}/statement-readings/${view.id}`, { method: "DELETE" });
-    if (result.ok) { setView(null); setDiscarded(true); setEdit(null); } else failWith(result.code);
+    if (result.ok) { setView(null); setDiscarded(true); setEdit(null); remember(null); } else failWith(result.code);
     setBusy(false);
   };
 
@@ -191,7 +232,6 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
   const pageWarnings = (proposal?.warnings ?? []).filter((warning) => warning.line === null);
   const stage = view?.status === "reading" ? readingStage(view) : null;
   const canConfirm = proposal?.ok === true && (target === NEW ? newName.trim().length > 0 : target !== "");
-  const locked = busy || disabled || view?.status === "reading";
   const columns = [
     { key: "page", header: copy.page, cell: (row: ReadingRow) => row.page },
     { key: "date", header: copy.date, cell: (row: ReadingRow) => (ISO.test(row.date) ? formatDate(row.date, locale) : row.date || copy.notRead) },
@@ -208,28 +248,24 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
     { key: "amount", header: copy.amount, align: "end" as const, cell: (row: ReadingRow) => money(row.amountPence, copy) },
   ];
 
+  const readerOff = !view && reader?.enabled === true && !reader.online;
+  // Nothing to say until there is a PDF, or a reason not to send one now.
+  if (!view && !busy && !error && !done && !discarded && !missing && !readerOff) return null;
   return (
-    <section className={`lh-card ${styles.narrow}`} aria-labelledby="statement-pdf-title">
+    <section className={view ? `lh-card ${proposal ? "" : styles.narrow}` : styles.narrow} aria-label={copy.title}>
       <div className={styles.stack}>
-        <h2 className={styles.sectionTitle} id="statement-pdf-title">{copy.title}</h2>
-        <p className={styles.muted}>{copy.intro}{goesInAlone === null ? "" : ` ${goesInAlone ? copy.introAlone : copy.introWaits}`}</p>
-        {!proposal && (
-          <div className={local.fileRow}>
-            <label className="lh-field-label" htmlFor="statement-pdf">{copy.fileLabel}</label>
-            <p className={styles.muted} id="statement-pdf-help">{copy.fileHelp}</p>
-            <input ref={fileInput} hidden id="statement-pdf" type="file" accept=".pdf,application/pdf" disabled={locked} onChange={(event) => void upload(event.target.files?.[0])} />
-            <Button variant="secondary" aria-describedby="statement-pdf-help" disabled={locked} onClick={() => fileInput.current?.click()}>{copy.chooseFile}</Button>
-          </div>
-        )}
+        {missing && !view && <Notice tone="info">{copy.missing}</Notice>}
+        {busy && !view && <Notice tone="info">{copy.sending}</Notice>}
         {error && <Notice tone="error">{error}</Notice>}
         {done && <Notice tone="success" action={<ButtonLink variant="quiet" href={reviewHref}>{copy.toReview}</ButtonLink>}>{done}</Notice>}
         {discarded && <Notice tone="info">{copy.discarded}</Notice>}
-        {!view && reader?.enabled && !reader.online && <Notice tone="warning">{copy.readerOffNow}</Notice>}
+        {readerOff && !busy && <Notice tone="warning">{copy.readerOffNow}</Notice>}
         {/* LH-082: where the reading stands in the reader's queue. The capture work's ReaderStatus card can take this place once it lands. */}
         {view?.status === "reading" && (
           <Notice tone={stage === "readerOffline" ? "warning" : "info"}>
             <p className={styles.line}>{readingMessage(view, copy)}</p>
             {stage === "queued" || stage === "readingPage" ? <p className={styles.line}>{copy.canLeave}</p> : null}
+            {goesInAlone !== null && <p className={styles.line}>{goesInAlone ? copy.introAlone : copy.introWaits}</p>}
           </Notice>
         )}
         {view?.status === "confirming" && <Notice tone="info">{copy.confirming}</Notice>}
@@ -248,7 +284,7 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
 
         {proposal && view && (
           <div className={styles.stack}>
-            <h3 className={styles.sectionTitle} id="statement-pdf-proposal">{copy.proposalTitle}</h3>
+            <h2 className={styles.sectionTitle} id="statement-pdf-proposal">{copy.proposalTitle}</h2>
             <dl className={local.facts}>
               <div><dt>{copy.bank}</dt><dd>{proposal.bankName || copy.notRead}</dd></div>
               <div><dt>{copy.accountNumber}</dt><dd>{proposal.accountNumberMasked || copy.notRead}</dd></div>
@@ -276,7 +312,7 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
               empty={<p className={styles.muted}>{copy.noLines}</p>} />
             {edit && (
               <form className={local.correction} aria-labelledby="statement-pdf-correct" onSubmit={(event) => { event.preventDefault(); void saveCorrection(); }}>
-                <h4 className={styles.line} id="statement-pdf-correct">{fill(copy.correctTitle, { page: edit.page, line: edit.line })}</h4>
+                <h3 className={styles.line} id="statement-pdf-correct">{fill(copy.correctTitle, { page: edit.page, line: edit.line })}</h3>
                 <p className={styles.muted}>{copy.correctHint}</p>
                 <Field label={copy.date}>{(control) => <TextInput {...control} value={edit.date} onChange={(event) => setEdit({ ...edit, date: event.target.value })} />}</Field>
                 <Field label={copy.description}>{(control) => <TextInput {...control} maxLength={500} value={edit.description} onChange={(event) => setEdit({ ...edit, description: event.target.value })} />}</Field>
@@ -300,7 +336,7 @@ export function PdfStep({ api, locale, copy, accounts, disabled, reviewHref, onC
               <Field label={copy.newAccountName}>{(control) => <TextInput {...control} maxLength={100} value={newName} onChange={(event) => setNewName(event.target.value)} />}</Field>
             )}
             <div className={local.moreRow}>
-              <Button variant="primary" disabled={busy || !canConfirm} onClick={() => void confirmReading()}>{copy.confirm}</Button>
+              <Button variant="primary" disabled={busy || disabled || !canConfirm} onClick={() => void confirmReading()}>{copy.confirm}</Button>
               <Button variant="secondary" disabled={busy} onClick={() => void discard()}>{copy.discard}</Button>
             </div>
           </div>

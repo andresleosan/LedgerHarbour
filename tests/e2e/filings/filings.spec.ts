@@ -17,14 +17,21 @@ async function expectNoHorizontalOverflow(page: Page) {
   }
 }
 
-/** "Later" and "Done" are closed groups: open the one that holds this row, then hand back the row. */
+/** "Later", "Done" and the other periods of a repeated return are closed: open what holds this row, then hand back the row. */
 async function showRow(page: Page, testId: string, name: RegExp) {
   await expect(page.getByTestId(testId)).toHaveCount(1, { timeout: 90_000 });
   const closed = page.locator("details.lh-disclosure:not([open])", { has: page.getByTestId(testId) });
-  if (await closed.count() > 0) await closed.first().locator("summary").click();
-  const row = page.getByRole("row", { name });
+  while (await closed.count() > 0) await closed.first().locator("summary").first().click();
+  const row = page.getByTestId(testId);
   await expect(row).toBeVisible();
+  await expect(row).toContainText(name);
   return row;
+}
+
+/** The sections used once a year are closed rows at the end of the page. */
+async function openSection(page: Page, id: "inputs" | "distributions" | "handoff") {
+  await page.locator(`#${id} > details > summary`).click({ timeout: 90_000 });
+  await expect(page.locator(`#${id} > details`)).toHaveAttribute("open", "");
 }
 
 test("prepares a sheet, keeps it from being approved while it is not ready, and records distributions with the voucher notice, in English and Spanish", async ({ browserWithDiagnostics: browser, diagnostics }) => {
@@ -43,12 +50,14 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   await owner.goto(`/business/${businessId}/filings?locale=en`);
   await expect(owner.getByRole("heading", { name: "Returns and payments", level: 1 })).toBeVisible();
   await expect(owner.getByText("You file it yourself")).toBeVisible();
-  await expect(owner.getByRole("navigation", { name: "On this page" }).getByRole("link")).toHaveCount(3, { timeout: 90_000 });
+  await openSection(owner, "inputs");
+  await expect(owner.getByLabel("What to enter")).toBeVisible();
   // A sole trader has no shareholders to pay, and is not asked for a company's details.
   await expect(owner.getByTestId("voucher-notice")).toHaveCount(0);
   await expect(owner.getByLabel("What to enter").locator("option", { hasText: /shareholder|director|compan/i })).toHaveCount(0);
   const row = await showRow(owner, `filing-row-self_employment-${year}`, /Self-employment section/);
-  await expect(row).toContainText("Not prepared yet");
+  // A sheet that was never prepared says so with its button, not with a badge.
+  await expect(row.getByRole("button", { name: /^Prepare/ })).toBeVisible();
   // The action is never pushed off the right edge of a phone.
   const prepareBox = await row.getByRole("button", { name: /Prepare/ }).boundingBox();
   expect((prepareBox?.x ?? 999) + (prepareBox?.width ?? 999)).toBeLessThanOrEqual(390);
@@ -115,6 +124,7 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   expect(company.status, company.body).toBe(200);
   await owner.goto(`/business/${businessId}/filings?locale=en`);
 
+  await openSection(owner, "distributions");
   // Distributions: the voucher notice is on the screen, a record is listed once however many times it is sent.
   await expect(owner.getByTestId("voucher-notice")).toContainText("A voucher is required for each distribution");
   await owner.getByLabel("Date", { exact: true }).last().fill(`${year}-03-31`);
@@ -127,12 +137,14 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   // The same sheet in Spanish.
   await owner.goto(`/business/${businessId}/filings?locale=es`);
   await expect(owner.getByRole("heading", { name: "Declaraciones y pagos", level: 1 })).toBeVisible();
+  await openSection(owner, "distributions");
   await expect(owner.getByTestId("voucher-notice")).toContainText("Hace falta un comprobante");
   await expectNoHorizontalOverflow(owner);
 
-  // At desktop width the same page shows the table and the accountant archive link.
+  // At desktop width the same page shows the list and the accountant archive link.
   await owner.setViewportSize({ width: 1280, height: 800 });
   await owner.goto(`/business/${businessId}/filings?locale=en`);
+  await openSection(owner, "handoff");
   await expect(owner.getByRole("link", { name: "Download the archive" })).toHaveAttribute("href", /\/filings\/handoff\?yearId=/);
   const archive = await browserApiRequest(owner, `${base}/filings/handoff?yearId=${(JSON.parse((await browserApiRequest(owner, `${base}/financial-years`)).body) as Array<{ id: string }>)[0].id}`);
   expect(archive.status).toBe(200);

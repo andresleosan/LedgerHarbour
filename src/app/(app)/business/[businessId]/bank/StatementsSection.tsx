@@ -9,7 +9,9 @@ import { formatDate, formatMoney } from "@/ui/format";
 import { AmountInput, Badge, Button, ButtonLink, EmptyState, Field, Notice, useToast } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
+import local from "./bank.module.css";
 import { LoadGate } from "./bank-ui";
+import { AccountGaps } from "./GapsSection";
 import { errorText, fill, send, typedPounds, useFocusOnErrors, type Ctx, type Load } from "./bank-shared";
 
 function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; onChanged: () => void }) {
@@ -19,6 +21,7 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
   const { period, differencePence, ties } = item;
   const [opening, setOpening] = useState(period.openingPence === null ? "" : formatPence(period.openingPence));
   const [closing, setClosing] = useState(period.closingPence === null ? "" : formatPence(period.closingPence));
+  const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [fields, setFields] = useState<{ opening?: string; closing?: string }>({});
@@ -49,27 +52,32 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
     void patch({ action: "balances", openingPence, closingPence }, text.balancesSaved);
   };
 
-  const words = differencePence === null ? text.differenceUnknown
-    : differencePence === 0 ? text.differenceMatch
+  const words = period.noActivity ? text.notUsed
+    : differencePence === null ? text.differenceUnknown
+    : differencePence === 0 ? `${text.opening} ${formatMoney(period.openingPence!)} · ${text.closing} ${formatMoney(period.closingPence!)}`
     : fill(differencePence > 0 ? text.differenceMore : text.differenceLess, { amount: formatMoney(Math.abs(differencePence)) });
+  const state = checked ? <Badge tone="positive">{period.noActivity ? text.unused : text.checked}</Badge>
+    : period.noActivity ? <Badge tone="neutral">{text.unused}</Badge>
+    : differencePence === null ? <Badge tone="warning">{text.noBalances}</Badge>
+    : ties ? <Badge tone="positive">{text.ties}</Badge>
+    : <Badge tone="warning">{fill(differencePence > 0 ? text.missing : text.extra, { amount: formatMoney(Math.abs(differencePence)) })}</Badge>;
+  const hidden = <span className="sr-only"> {range}</span>;
+  const canAct = ctx.canEdit && !checked && !period.noActivity;
 
   return (
-    <li className={styles.row}>
-      <div className={styles.rowHead}>
+    <li className={local.period}>
+      <div className={local.periodMain}>
         <p className={styles.rowTitle}>{range}</p>
-        {checked ? <Badge tone="positive">{text.checked}</Badge> : null}
+        <p className={styles.rowMeta} id={`${id}-words`}>{words}{period.sourceFileName ? ` · ${period.sourceFileName}` : ""}</p>
       </div>
-      {period.sourceFileName ? <p className={styles.rowMeta}>{fill(text.source, { name: period.sourceFileName })}</p> : null}
-      {period.noActivity ? <p className={styles.rowMeta}>{text.notUsed}</p> : (
-        <>
-          <p className={styles.rowMeta}>{text.opening}: {period.openingPence === null ? text.notGiven : formatMoney(period.openingPence)}</p>
-          <p className={styles.rowMeta}>{text.closing}: {period.closingPence === null ? text.notGiven : formatMoney(period.closingPence)}</p>
-          <p className={styles.line} id={`${id}-words`}>{words}</p>
-        </>
-      )}
-      {ctx.canEdit && needsBalances && !checked ? (
-        <form className={styles.rowForm} ref={formRef} onSubmit={saveBalances} aria-label={`${text.enterBalances}, ${range}`} noValidate>
-          <p className={styles.muted}>{text.enterBalances}</p>
+      <div className={local.state}>{state}</div>
+      <div className={local.periodAction}>
+        {canAct && needsBalances && <Button aria-expanded={adding} disabled={busy} onClick={() => setAdding((current) => !current)}>{text.addBalances}{hidden}</Button>}
+        {canAct && !needsBalances && ties && <Button busy={busy} onClick={() => void patch({ action: "reconcile" }, text.markedChecked)}>{text.markChecked}{hidden}</Button>}
+        {canAct && !needsBalances && !ties && <ButtonLink href={ctx.hrefFor(`/business/${ctx.businessId}/movements`)}>{text.seeMovements}{hidden}</ButtonLink>}
+      </div>
+      {canAct && needsBalances && adding ? (
+        <form className={`${styles.rowForm} ${local.wide}`} ref={formRef} onSubmit={saveBalances} aria-label={`${text.enterBalances}, ${range}`} noValidate>
           <div className={styles.grid2}>
             <Field label={text.openingLabel} error={fields.opening}>
               {(control) => <AmountInput {...control} signed signLabels={signLabels} value={opening} onValueChange={setOpening} disabled={busy} />}
@@ -78,65 +86,49 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
               {(control) => <AmountInput {...control} signed signLabels={signLabels} value={closing} onValueChange={setClosing} disabled={busy} />}
             </Field>
           </div>
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          <div className="lh-row-actions">
-            <Button type="submit" variant="secondary" busy={busy}>{text.saveBalances}<span className="sr-only"> {range}</span></Button>
+          <div className="lh-actions">
+            <Button type="submit" variant="primary" busy={busy}>{text.saveBalances}{hidden}</Button>
           </div>
         </form>
       ) : null}
-      {ctx.canEdit && !checked && !period.noActivity && !needsBalances ? (
-        <div className={styles.stackTight}>
-          {error ? <Notice tone="error">{error}</Notice> : null}
-          <div className="lh-row-actions">
-            <Button variant="secondary" disabled={busy || !ties} aria-describedby={ties ? undefined : `${id}-hint`} onClick={() => void patch({ action: "reconcile" }, text.markedChecked)}>
-              {text.markChecked}<span className="sr-only"> {range}</span>
-            </Button>
-          </div>
-          {!ties ? <p className={styles.muted} id={`${id}-hint`}>{text.cannotCheck}</p> : null}
-        </div>
-      ) : null}
+      {error ? <div className={local.wide}><Notice tone="error">{error}</Notice></div> : null}
     </li>
   );
 }
 
+/** One card per bank account: its statements, one row each, and only when some are missing, the dates without one. */
 export function StatementsSection({ ctx, bankAccounts, periods, onChanged }: { ctx: Ctx; bankAccounts: MoneyAccountWithOpening[]; periods: Load<Reconciliation[]>; onChanged: () => void }) {
   const { copy } = ctx;
   const text = copy.statements;
+  if (bankAccounts.length === 0) {
+    return (
+      <section className="lh-card" aria-label={text.title}>
+        <EmptyState title={copy.page.noBankAccountsTitle} body={copy.page.noBankAccounts}
+          action={<ButtonLink variant="secondary" href={ctx.hrefFor(`/business/${ctx.businessId}/settings/accounts`)}>{copy.page.settingsLink}</ButtonLink>} />
+      </section>
+    );
+  }
   return (
-    <section className="lh-card" aria-labelledby="bank-statements-title">
-      <div className={styles.stack}>
-        <h2 className={styles.sectionTitle} id="bank-statements-title">{text.title}</h2>
-        {bankAccounts.length === 0 ? (
-          <EmptyState
-            title={copy.page.noBankAccountsTitle}
-            body={copy.page.noBankAccounts}
-            action={<ButtonLink variant="secondary" href={ctx.hrefFor(`/business/${ctx.businessId}/settings/accounts`)}>{copy.page.settingsLink}</ButtonLink>}
-          />
-        ) : (
-          <>
-            <p className={styles.muted}>{text.help}</p>
-            <div className="lh-actions"><ButtonLink variant="secondary" href={ctx.hrefFor(`/business/${ctx.businessId}/movements/import`)}>{text.importLink}</ButtonLink></div>
-            <LoadGate load={periods} copy={copy} rows={3}>
-              {(data) => {
-                const sorted = [...data].sort((left, right) => right.period.periodStart.localeCompare(left.period.periodStart));
-                return bankAccounts.map((account) => {
-                  const own = sorted.filter((item) => item.period.moneyAccountId === account.id);
-                  return (
-                    <div className={styles.stackTight} key={account.id}>
-                      <h3 className={styles.subTitle}>{account.name}</h3>
-                      {own.length === 0 ? <p className={styles.muted}>{text.empty}</p> : (
-                        <ul className={styles.rows}>
-                          {own.map((item) => <PeriodRow key={item.period.id} ctx={ctx} item={item} onChanged={onChanged} />)}
-                        </ul>
-                      )}
-                    </div>
-                  );
-                });
-              }}
-            </LoadGate>
-          </>
-        )}
-      </div>
+    <section className={styles.stack} aria-label={text.title}>
+      <LoadGate load={periods} copy={copy} rows={3}>
+        {(data) => {
+          const sorted = [...data].sort((left, right) => right.period.periodStart.localeCompare(left.period.periodStart));
+          return bankAccounts.map((account) => {
+            const own = sorted.filter((item) => item.period.moneyAccountId === account.id);
+            return (
+              <div className="lh-card" key={account.id}>
+                <h2 className={styles.sectionTitle}>{account.name}</h2>
+                {own.length === 0 ? <p className={`${styles.muted} ${local.none}`}>{text.empty}</p> : (
+                  <ul className={local.periods}>
+                    {own.map((item) => <PeriodRow key={item.period.id} ctx={ctx} item={item} onChanged={onChanged} />)}
+                  </ul>
+                )}
+                {own.length > 0 && <AccountGaps ctx={ctx} account={account} version={own.length} onChanged={onChanged} />}
+              </div>
+            );
+          });
+        }}
+      </LoadGate>
     </section>
   );
 }

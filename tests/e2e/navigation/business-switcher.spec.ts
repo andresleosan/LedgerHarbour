@@ -26,7 +26,7 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   expect(lifecycleResponse.status).toBe(200);
 
   await page.goto("/portfolio");
-  await expect(page.getByRole("heading", { name: "Portfolio", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My businesses", exact: true })).toBeVisible();
   await expect(page.getByRole("article", { name: new RegExp(firstName) })).toBeVisible();
   await expect(page.getByRole("article", { name: new RegExp(secondName) })).toBeVisible();
   const inactiveCard = page.getByRole("article", { name: new RegExp(inactiveName) });
@@ -38,8 +38,6 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   await page.getByRole("article", { name: new RegExp(firstName) }).getByRole("link").click();
   await expect(page).toHaveURL(`/business/${firstId}?locale=en`);
   await expect(page.getByRole("heading", { name: firstName })).toBeVisible();
-  await expect(page.locator("#main").getByText("Documents")).toBeVisible();
-  await expect(page.locator("#main").getByText("0").first()).toBeVisible();
 
   await openSwitcher(page);
   await page.locator(".shell-aside").getByRole("link", { name: secondName }).click();
@@ -52,8 +50,8 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   await expect(switcher.getByText(inactiveName).locator("xpath=ancestor::li[1]").getByRole("link")).toHaveCount(0);
   const nav = page.locator(".shell-sidebar-nav");
   await expect(nav.locator('[data-nav-key="upload"]')).toHaveAttribute("href", `/business/${secondId}/upload?locale=en`);
-  await expect(nav.locator('[data-nav-key="invoices"]')).toHaveAttribute("href", `/business/${secondId}/invoices?locale=en`);
-  await expect(nav.locator('[data-nav-key="settings"]')).toHaveAttribute("href", `/business/${secondId}/settings/members?locale=en`);
+  await expect(nav.locator('[data-nav-key="purchases"]')).toHaveAttribute("href", `/business/${secondId}/invoices?locale=en`);
+  await expect(nav.locator('[data-nav-key="settings"]')).toHaveAttribute("href", `/business/${secondId}/profile?locale=en`);
   const metadataContrast = await page.locator(".shell-aside .business-option-meta").first().evaluate((element) => {
     const channels = getComputedStyle(element).color.match(/\d+(?:\.\d+)?/g)?.slice(0, 3).map(Number) ?? [0, 0, 0];
     const luminance = (rgb: number[]) => rgb.map((channel) => channel / 255).map((channel) => channel <= .03928 ? channel / 12.92 : ((channel + .055) / 1.055) ** 2.4).reduce((sum, channel, index) => sum + channel * [0.2126, 0.7152, 0.0722][index], 0);
@@ -63,14 +61,15 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   });
   expect(metadataContrast).toBeGreaterThanOrEqual(4.5);
 
+  await page.locator(".shell-account-menu summary").click();
   await page.locator(".language-switcher:visible").getByRole("link", { name: "Español" }).click();
   await expect(page).toHaveURL(`/business/${secondId}?locale=es`);
   await expect(page.getByRole("heading", { name: secondName })).toBeVisible();
-  await expect(page.locator("#main").getByText("Documentos")).toBeVisible();
   await expect(page.locator(".shell-sidebar-nav").locator('[data-nav-key="upload"]')).toHaveAttribute("href", `/business/${secondId}/upload?locale=es`);
-  await page.locator(".shell-sidebar-nav").getByRole("link", { name: "Cargar" }).click();
+  await page.locator(".shell-sidebar-nav").getByRole("link", { name: "Subir" }).click();
   await expect(page).toHaveURL(`/business/${secondId}/upload?locale=es`);
-  await expect(page.getByRole("heading", { name: "Cargar un documento" })).toBeVisible();
+  await expect(page.locator("#main h1")).toBeVisible();
+  await page.locator(".shell-account-menu summary").click();
   await expect(page.locator(".language-switcher:visible")).toHaveCount(1);
   await expect(page.locator(".toolbar")).toHaveCount(0);
   await expect(page.locator(".language-switcher:visible").getByRole("link", { name: "Español" })).toHaveAttribute("href", /locale=es/);
@@ -86,14 +85,14 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   await expect(page.getByRole("status")).toContainText("Listo para revisar");
   await page.getByRole("link", { name: "Revisar facturas" }).click();
   await expect(page).toHaveURL(`/business/${secondId}/invoices?locale=es&source=review`);
-  // The dark hero and its links gave way to the set-up card: its four links show the keyboard focus ring.
-  const setup = page.getByRole("region", { name: "Configuración inicial" });
-  await expect(setup.getByRole("link")).toHaveCount(4);
-  await setup.getByRole("link").first().focus();
+  // The tabs of the section show the keyboard focus ring.
+  const tabs = page.getByRole("navigation", { name: "Compras" });
+  await expect(tabs.getByRole("link")).toHaveCount(3);
+  await tabs.getByRole("link").first().focus();
   await page.keyboard.press("Tab");
   await page.keyboard.press("Shift+Tab");
-  await expect(setup.getByRole("link").first()).toBeFocused();
-  await expect(setup.getByRole("link").first()).toHaveCSS("outline-style", "solid");
+  await expect(tabs.getByRole("link").first()).toBeFocused();
+  await expect(tabs.getByRole("link").first()).toHaveCSS("outline-style", "solid");
 
   await page.goto(`/business/${secondId}/upload?locale=es`);
   await page.setViewportSize({ width: 390, height: 844 });

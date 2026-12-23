@@ -44,7 +44,7 @@ for (const viewport of VIEWPORTS) {
     await owner.goto(`/business/${businessId}/activity?locale=en`);
     await expect(owner.getByTestId("activity-entry").filter({ hasText: "An invitation was accepted." })).toHaveCount(1, firstCompile);
     await expect(owner.getByTestId("activity-entry").filter({ hasText: "Someone was invited to the business." })).toHaveCount(1);
-    await owner.getByRole("button", { name: "Downloads" }).click();
+    await owner.locator("#main select").selectOption({ label: "Downloads" });
     await expect(owner.getByTestId("activity-entry").filter({ hasText: "An invitation was accepted." })).toHaveCount(0);
     await ownerContext.close();
     await accountantContext.close();

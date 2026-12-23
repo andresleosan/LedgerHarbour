@@ -24,6 +24,7 @@ const bodySchema = z.object({
   choice: choiceSchema,
   ruleText: z.string().max(200).nullable().optional(),
   proposal: z.enum(["accepted", "changed"]).nullable().optional(),
+  keepRule: z.boolean().optional(),
 }).strict();
 
 /** Files the line as the owner tapped: a category (keeping a rule), a suggested unpaid item, owner money, a loan repayment or a transfer. */

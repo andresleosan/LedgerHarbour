@@ -14,10 +14,12 @@ import { ConfirmProvider } from "@/ui/primitives/ConfirmDialog";
 import { ToastProvider } from "@/ui/primitives/Toast";
 import AccountMenu from "@/ui/shell/AccountMenu";
 import MoreSheet from "@/ui/shell/MoreSheet";
-import SettingsNav from "@/ui/shell/SettingsNav";
+import SectionNav from "@/ui/shell/SectionNav";
+import ShellMenu from "@/ui/shell/ShellMenu";
 import Sidebar from "@/ui/shell/Sidebar";
 import TabBar from "@/ui/shell/TabBar";
-import { buildNavModel, navHref, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
+import { buildNavSections, navHref, placeOf, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
+import { usePendingCount } from "@/ui/shell/pending-count";
 import type { ShellState } from "@/ui/shell/shell-context";
 
 interface AppShellProps {
@@ -42,16 +44,19 @@ export default function AppShell({ children, identity, businesses, locale, platf
   // No fallback: the bar never points at a business the user did not choose.
   const activeBusiness = businesses.find((business) => business.isActive && business.id === businessIdFromPath);
   const hrefFor = (targetPath: string) => navHref(targetPath, activeLocale);
-  const model = activeBusiness ? buildNavModel(SHELL_NAV_ITEMS, extraNav[activeBusiness.id] ?? []) : { tabs: [], groups: [], all: [] };
+  const sections = activeBusiness ? buildNavSections(SHELL_NAV_ITEMS, extraNav[activeBusiness.id] ?? []) : [];
+  const businessPath = activeBusiness ? pathname.slice(`/business/${activeBusiness.id}`.length) : "";
+  const pending = usePendingCount(activeBusiness?.id, pathname);
   const state: ShellState = {
     locale: activeLocale,
     pathname,
     hrefFor,
     businesses,
     activeBusiness,
-    businessPath: activeBusiness ? pathname.slice(`/business/${activeBusiness.id}`.length) : "",
-    tabs: model.tabs,
-    groups: model.groups,
+    businessPath,
+    sections,
+    place: placeOf(sections, businessPath),
+    pending,
     platformAdmin,
   };
 
@@ -63,13 +68,15 @@ export default function AppShell({ children, identity, businesses, locale, platf
         <div className="app-shell">
           <a className="lh-skip" href="#main">{copy.skipToContent}</a>
           <header className="shell-header">
-            <a className="shell-brand" href={hrefFor("/portfolio")} aria-label="LedgerHarbour"><img className="shell-brand-logo" src="/brand/ledgerharbour-logo.png" alt="LedgerHarbour" width={142} height={95} /></a>
+            <a className="shell-brand" href={hrefFor("/portfolio")} aria-label="LedgerHarbour"><span className="shell-brand-shield"><img src="/brand/ledgerharbour-logo.png" alt="LedgerHarbour" width={90} height={60} /></span><span className="shell-brand-name" aria-hidden="true">LedgerHarbour</span></a>
             <button type="button" className="shell-business-button" aria-haspopup="dialog" onClick={() => setMoreOpen(true)}>
               <span className="shell-business-name">{activeBusiness?.name ?? copy.chooseBusiness}</span>
               <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
             <div className="shell-header-account">
-              <AccountMenu variant="header" identity={identity} locale={activeLocale} firebaseConfig={firebaseConfig} signOutAction={signOutAction} />
+              <ShellMenu className="shell-account-menu" summary={<><span className="sr-only">{copy.account}: </span><span className="shell-switch-name">{identity.displayName || identity.email}</span></>}>
+                <AccountMenu state={state} identity={identity} firebaseConfig={firebaseConfig} signOutAction={signOutAction} />
+              </ShellMenu>
             </div>
           </header>
           <div className="shell-body">
@@ -77,7 +84,7 @@ export default function AppShell({ children, identity, businesses, locale, platf
               <Sidebar state={state} />
             </aside>
             <div className="shell-content">
-              <SettingsNav state={state} />
+              <SectionNav state={state} />
               <main id="main" className="shell-main">{children}</main>
             </div>
           </div>

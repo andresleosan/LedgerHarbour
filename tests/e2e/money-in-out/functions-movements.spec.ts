@@ -66,10 +66,22 @@ async function approvedInvoice(page: Page, biz: Biz): Promise<string> {
   return invoiceId as string;
 }
 
-/** The four figures of one account's balance card, as shown. */
+/** The four figures of one account, shown while its button filters the list; ends with every account shown again. */
 function balance(page: Page, name: string) {
-  const card = page.getByRole("region", { name: "Balances this year" }).getByRole("article", { name, exact: true });
-  return () => card.locator("dl > div").evaluateAll((rows) => rows.map((row) => row.querySelector("dd")?.textContent ?? ""));
+  const balances = page.getByRole("region", { name: "Balances this year" });
+  return async () => {
+    await balances.getByRole("button", { name: new RegExp(`^${name}`) }).click();
+    const figures = await balances.locator("dl > div").evaluateAll((rows) => rows.map((row) => row.querySelector("dd")?.textContent ?? ""));
+    await balances.getByRole("button", { name: /^All accounts/ }).click();
+    return figures;
+  };
+}
+
+/** Opens the form, which closes each time something is saved. */
+async function openForm(page: Page, name = "Add movement") {
+  const button = page.getByRole("button", { name, exact: true });
+  if (await button.getAttribute("aria-expanded", { timeout: 90_000 }) !== "true") await button.click();
+  return page.getByRole("region", { name });
 }
 const pence = (shown: string) => Math.round(Number(shown.replace(/[£,]/g, "")) * 100);
 
@@ -118,7 +130,7 @@ for (const viewport of VIEWPORTS) {
       const list = page.getByRole("region", { name: "Movements this year" });
       const row = (text: string) => list.getByRole("listitem").filter({ hasText: text });
       const barclays = balance(page, "Barclays");
-      await expect(add).toBeVisible(firstCompile);
+      await openForm(page);
       const before = pence((await barclays())[1]);
 
       await add.getByRole("radio", { name: "Money came in" }).check();
@@ -133,6 +145,7 @@ for (const viewport of VIEWPORTS) {
       await expect(list.getByRole("listitem").first()).toContainText("+£120.00 in");
       await expect.poll(async () => pence((await barclays())[1])).toBe(before + 12000);
 
+      await openForm(page);
       await add.getByRole("radio", { name: "I moved money between my accounts" }).check();
       await add.getByLabel("From", { exact: true }).selectOption({ label: "Barclays" });
       await add.getByLabel("To", { exact: true }).selectOption({ label: "Petty cash" });
@@ -152,17 +165,17 @@ for (const viewport of VIEWPORTS) {
       await page.reload();
       const list = page.getByRole("region", { name: "Movements this year" });
       const row = list.getByRole("listitem").filter({ hasText: "Edit me F" });
-      await row.getByRole("button", { name: /^Edit/ }).click({ timeout: 90_000 });
+      await row.locator("[data-row-for]").click({ timeout: 90_000 });
       await expect(row.locator("form :focus")).toHaveCount(1);
       await row.getByLabel("Amount (£)").fill("75");
       await row.getByRole("button", { name: "Save changes" }).click();
       await expect(row).toContainText("+£75.00 in", firstCompile);
       await expectToast(page, "Changes saved.");
-      await expect(row.getByRole("button", { name: /^Edit/ })).toBeFocused();
+      await expect(row.locator("[data-row-for]")).toBeFocused();
       // Cancel returns to the same button.
-      await row.getByRole("button", { name: /^Edit/ }).click();
+      await row.locator("[data-row-for]").click();
       await row.getByRole("button", { name: "Cancel" }).click();
-      await expect(row.getByRole("button", { name: /^Edit/ })).toBeFocused();
+      await expect(row.locator("[data-row-for]")).toBeFocused();
       await context.close();
     });
 
@@ -174,7 +187,8 @@ for (const viewport of VIEWPORTS) {
       const list = page.getByRole("region", { name: "Movements this year" });
       const row = list.getByRole("listitem").filter({ hasText: "Delete me F" });
       const dialog = page.getByRole("dialog");
-      await row.getByRole("button", { name: /^Delete/ }).click({ timeout: 90_000 });
+      await row.locator("[data-row-for]").click({ timeout: 90_000 });
+      await row.getByRole("button", { name: /^Delete/ }).click();
       await expect(dialog).toContainText("Delete this movement?");
       await expect(dialog).toContainText("Delete me F");
       await dialog.getByRole("button", { name: "Cancel" }).click();
@@ -194,7 +208,7 @@ for (const viewport of VIEWPORTS) {
       await list.getByRole("button", { name: "Show more" }).click();
       await expect(list.getByRole("listitem")).toHaveCount(52);
       await expect(list.getByRole("button", { name: "Show more" })).toHaveCount(0);
-      await list.getByLabel("Show account", { exact: true }).selectOption({ label: "Petty cash" });
+      await page.getByRole("group", { name: "Show account" }).getByRole("button", { name: /^Petty cash/ }).click();
       await expect(list.getByRole("listitem")).toHaveCount(1);
       await expect(list.getByRole("listitem")).toContainText("Cash only line");
       await context.close();
@@ -204,10 +218,12 @@ for (const viewport of VIEWPORTS) {
       const { context, page } = await open(browser);
       await page.goto(movementsUrl(world.main.id), { timeout: 90_000 });
       const list = page.getByRole("region", { name: "Movements this year" });
-      await list.getByRole("link", { name: /^Open invoice/ }).first().click({ timeout: 90_000 });
+      await list.getByRole("listitem").filter({ hasText: "Invoice" }).first().locator("[data-row-for]").click({ timeout: 90_000 });
+      await list.getByRole("link", { name: /^Open invoice/ }).click();
       await expect(page).toHaveURL(new RegExp(`/business/${world.main.id}/invoices/${world.invoiceId}`), firstCompile);
       await page.goto(movementsUrl(world.main.id));
-      await list.getByRole("link", { name: /^Give it a category/ }).first().click({ timeout: 90_000 });
+      await list.getByRole("listitem").filter({ hasText: "Waiting line" }).locator("[data-row-for]").click({ timeout: 90_000 });
+      await list.getByRole("link", { name: /^Give it a category/ }).click();
       await expect(page).toHaveURL(new RegExp(`/business/${world.main.id}/movements/review`), firstCompile);
       await context.close();
     });
@@ -217,7 +233,7 @@ for (const viewport of VIEWPORTS) {
       await page.goto(movementsUrl(world.empty.id), { timeout: 90_000 });
       await expect(page.getByRole("heading", { name: "Not ready yet" })).toBeVisible(firstCompile);
       await expect(page.getByRole("link", { name: "Money accounts and year" })).toBeVisible();
-      await expect(page.getByRole("link", { name: "Import bank statement" })).toHaveCount(0);
+      await expect(page.getByRole("main").getByRole("link", { name: "Import statement" })).toHaveCount(0);
 
       // Chromium logs the interception's 500 as a console error: it is the one this test provokes.
       diagnostics.allowConsoleError(/Failed to load resource/i, 3);
@@ -226,28 +242,30 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("heading", { name: "Movements did not load" })).toBeVisible(firstCompile);
       await page.unroute("**/financial-years");
       await page.getByRole("button", { name: "Try again" }).click();
-      await expect(page.getByRole("region", { name: "Add movement" })).toBeVisible(firstCompile);
+      await expect(page.getByRole("button", { name: "Add movement" })).toBeVisible(firstCompile);
       await context.close();
     });
 
     test("import: preview, change a column, import, and the tray", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(`/business/${world.ready.id}/movements/import?locale=en`, { timeout: 90_000 });
-      const step1 = page.getByRole("region", { name: "1. Account and file" });
-      const step2 = page.getByRole("region", { name: "2. Check what we understood" });
-      const tray = page.getByRole("region", { name: "3. Give each line a category" });
+      const step1 = page.getByRole("region", { name: "Statement file" });
+      const step2 = page.getByRole("region", { name: "Check what we understood" });
+      const tray = page.getByRole("region", { name: /^Lines to review \(\d+\)$/ });
       await expect(step1).toBeVisible(firstCompile);
-      await expect(tray).toContainText("Every statement line has a category.");
+      // Nothing was imported in this visit: the lines left from before are a tap away.
+      await expect(tray).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "See the lines to review" })).toHaveAttribute("href", `/business/${world.ready.id}/movements/review?locale=en`);
 
       // A fourth column gives the date column somewhere else to point at without two items sharing a column.
       const file = { name: "statement.csv", mimeType: "text/csv", buffer: Buffer.from(["Date,Description,Amount,Notes", `02/03/${YEAR},Coffee Co,-4.50,a`, `03/03/${YEAR},Bank fee,-7.50,b`, `04/03/${YEAR},Card takings,120.00,c`, `05/03/${YEAR},Customer refund,25.00,d`].join("\r\n"), "utf8") };
       await page.locator("#statement-file").setInputFiles(file);
       await expect(step2).toContainText("4 new lines to import", firstCompile);
-      await expect(page.getByRole("heading", { name: "2. Check what we understood" })).toBeFocused();
-      await expect(step1.getByRole("status")).toHaveText("Ready. Check the columns below.");
+      await expect(page.getByRole("heading", { name: "Check what we understood" })).toBeFocused();
 
       // Changing a column asks for a new preview, and does not move focus away from the control.
       const repreview = page.waitForResponse((response) => response.url().includes("/statement-imports/preview") && response.request().method() === "POST");
+      await step2.getByText("Change the columns").click();
       await step2.getByLabel("Date column").selectOption({ label: "Notes" });
       await repreview;
       await step2.getByLabel("Date column").selectOption({ label: "Date" });
@@ -266,37 +284,42 @@ for (const viewport of VIEWPORTS) {
       await context.close();
     });
 
-    test("import: save one line, save all suggested, delete asks first", async ({ browserWithDiagnostics: browser }) => {
+    test("lines to review: choose a category, confirm the proposal, delete asks first", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
-      await page.goto(`/business/${world.ready.id}/movements/import?locale=en`, { timeout: 90_000 });
-      const tray = page.getByRole("region", { name: "3. Give each line a category" });
-      const rows = tray.getByRole("listitem");
+      await page.goto(`/business/${world.ready.id}/movements/review?locale=en`, { timeout: 90_000 });
+      const rows = page.getByTestId("review-line");
       await expect(rows).toHaveCount(4, firstCompile);
 
       const fee = rows.filter({ hasText: "Bank fee" });
+      // Only the open row shows its controls.
+      await expect(page.getByLabel("Category", { exact: true })).toHaveCount(0);
+      await fee.getByRole("button", { name: /^(Choose|Something else)/ }).click();
       await fee.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
       await fee.getByRole("button", { name: /^Save/ }).click();
       await expect(rows).toHaveCount(3, firstCompile);
-      await expectToast(page, "Category saved.");
-      // The keyboard lands on a category select of the row now at that place, or on the tray heading.
-      await expect.poll(() => page.evaluate(() => document.activeElement?.tagName === "SELECT" || document.activeElement?.id === "statement-tray-title")).toBe(true);
+      await expectToast(page, "Filed.");
+      // The keyboard lands on the row now at that place.
+      await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-testid='review-line']") !== null)).toBe(true);
 
-      // "Coffee Co" is suggested because it was categorised by hand before.
-      await expect(rows.filter({ hasText: "Coffee Co" })).toContainText("Suggested");
-      await tray.getByRole("button", { name: "Save all suggested" }).click();
-      await expect(rows.filter({ hasText: "Coffee Co" })).toHaveCount(0, firstCompile);
-      await expectToast(page, "1 categories saved.");
+      // "Coffee Co" has its answer marked because it was categorised by hand before.
+      const coffee = rows.filter({ hasText: "Coffee Co" });
+      await expect(coffee.getByTestId("review-answer")).toContainText("Premises");
+      await expect(coffee.getByTestId("review-answer")).toContainText("Same as last time");
+      await coffee.getByRole("button", { name: /^Confirm/ }).click();
+      await expect(coffee).toHaveCount(0, firstCompile);
 
       const dialog = page.getByRole("dialog");
-      await rows.filter({ hasText: "Card takings" }).getByRole("button", { name: /^Delete/ }).click();
+      const takings = rows.filter({ hasText: "Card takings" });
+      await takings.getByRole("button", { name: /^(Choose|Something else)/ }).click();
+      await takings.getByRole("button", { name: /^Delete the line/ }).click();
       await expect(dialog).toContainText("Delete this statement line?");
       await expect(dialog).toContainText("Card takings");
       await dialog.getByRole("button", { name: "Cancel" }).click();
-      await expect(rows.filter({ hasText: "Card takings" })).toHaveCount(1);
-      await rows.filter({ hasText: "Card takings" }).getByRole("button", { name: /^Delete/ }).click();
-      await dialog.getByRole("button", { name: "Delete", exact: true }).click();
-      await expect(rows.filter({ hasText: "Card takings" })).toHaveCount(0, firstCompile);
-      await expectToast(page, "Statement line deleted.");
+      await expect(takings).toHaveCount(1);
+      await takings.getByRole("button", { name: /^Delete the line/ }).click();
+      await dialog.getByRole("button", { name: "Delete the line", exact: true }).click();
+      await expect(takings).toHaveCount(0, firstCompile);
+      await expectToast(page, "Line deleted.");
       await context.close();
     });
 
@@ -304,13 +327,13 @@ for (const viewport of VIEWPORTS) {
       const { context, page } = await open(browser);
       diagnostics.allowConsoleError(/Failed to load resource/i, 3);
       await page.goto(`/business/${world.ready.id}/movements/import?locale=en`, { timeout: 90_000 });
-      const step1 = page.getByRole("region", { name: "1. Account and file" });
+      const step1 = page.getByRole("region", { name: "Statement file" });
       await expect(step1).toBeVisible(firstCompile);
       await page.locator("#statement-file").setInputFiles({ name: "big.csv", mimeType: "text/csv", buffer: Buffer.alloc(1024 * 1024 + 10, "a") });
       await expect(step1.getByRole("alert")).toContainText("This file is too big");
       await page.locator("#statement-file").setInputFiles({ name: "broken.csv", mimeType: "text/csv", buffer: Buffer.from("Date,Description,Amount\r\n\"never closed,1.00\r\n") });
       await expect(step1.getByRole("alert")).toContainText("This file is not a valid CSV");
-      await expect(step1.getByRole("button", { name: "Choose CSV file" })).toBeVisible();
+      await expect(step1.getByRole("button", { name: "Choose file" })).toBeVisible();
       await context.close();
     });
   });

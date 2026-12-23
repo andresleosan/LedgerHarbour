@@ -93,9 +93,10 @@ async function insideViewport(page: Page, width: number, locator: ReturnType<Pag
 async function pageChecks(page: Page, name: PageName, width: number, es: boolean, populated: boolean) {
   const text = await page.locator("#main").innerText();
   if (name === "year-end") {
-    const checks = await page.locator('li[id^="check-"]').allInnerTexts();
+    const checks = await page.locator("li[data-checks]").allInnerTexts();
     for (const line of checks) expect(line, "a check shows words, not its key").not.toMatch(/\b[a-z]+(_[a-z]+)+\b/);
-    if (populated) expect(checks.length, "the thirteen checks are listed").toBe(13);
+    const keys = (await page.locator("li[data-checks]").evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.checks!.split(" ")))).flat();
+    if (populated) expect(new Set(keys).size, "the thirteen checks are listed").toBe(13);
   }
   if (name === "ledger") {
     expect(text, "no bank:<id> on the ledger").not.toContain("bank:");
@@ -105,10 +106,11 @@ async function pageChecks(page: Page, name: PageName, width: number, es: boolean
     }
   }
   if (name === "filings") {
-    const periods = await page.locator(".lh-table tbody tr td:nth-child(2)").allInnerTexts();
+    const periods = await page.locator("[data-period]").allInnerTexts();
+    if (populated) expect(periods.length, "the filings are listed").toBeGreaterThan(0);
     for (const period of periods) expect(period, "a filing period is written out").not.toMatch(/\d{4}-(Q\d|\d{2})\b/);
     if (width < 900) {
-      const action = page.locator(".lh-table tbody tr:visible").first().getByRole("button").first();
+      const action = page.locator('[data-testid^="filing-row-"]:visible').first().getByRole("button").first();
       if (await action.count()) await insideViewport(page, width, action, "the first filing action");
     }
   }

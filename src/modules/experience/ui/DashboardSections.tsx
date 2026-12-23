@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { ReactNode } from "react";
 
 import type { SupportedLocale } from "../../../i18n/config";
 import { messages } from "../../../i18n/config";
@@ -6,22 +7,32 @@ import { formatMoney } from "../../../ui/format";
 import { labelFrom } from "../../../ui/labels/human-label";
 import { Badge } from "../../../ui/primitives/Badge";
 import { ButtonLink } from "../../../ui/primitives/Button";
-import { Notice } from "../../../ui/primitives/Notice";
 import type { Dashboard } from "../dashboard";
+import type { PendingTotals } from "../pending";
 import { t } from "../text";
+import { automaticSentence } from "./automatic-text";
 import { localeHref, longDate } from "./format";
 import styles from "./home.module.css";
 import { obligationTitle } from "./period-label";
-import { inboxItemText } from "./server-text";
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (whole, key: string) => (key in values ? String(values[key]) : whole));
 
+/** "2 facturas y recibos · 3 líneas del banco": what the total is made of. */
+function breakdown({ invoices, lines, alerts }: PendingTotals, locale: SupportedLocale): ReactNode[] {
+  const part = (count: number, one: string, many: string) => (count === 0 ? [] : [t(locale, count === 1 ? one : many, { count })]);
+  return [
+    ...part(invoices, "dashboard.pendingInvoice", "dashboard.pendingInvoices"),
+    ...part(lines, "dashboard.pendingLine", "dashboard.pendingLines"),
+    ...part(alerts, "dashboard.pendingAlert", "dashboard.pendingAlerts"),
+  ].flatMap((words, index) => [index > 0 ? " · " : "", <span className={styles.part} key={words}>{words}</span>]);
+}
+
 /**
- * REP-7: the cards of the overview, as the children of the page grid: what needs you, the next deadlines,
- * the bank and the profit, and the estimate to set aside. No hooks, so it renders on the server and in unit tests.
+ * REP-7: the overview: what waits for the owner, three figures and the next three dates.
+ * No hooks, so it renders on the server and in unit tests.
  */
 export function DashboardSections({ dashboard, businessId, locale, canSetUp = false }: { dashboard: Dashboard; businessId: string; locale: SupportedLocale; /** The viewer can answer the setup questions. */ canSetUp?: boolean }) {
-  const { setAside, attention } = dashboard;
+  const { setAside, pending } = dashboard;
   const copy = messages[locale].experience.dashboard;
   const base = `/business/${businessId}`;
   const included = setAside.assumptions.filter((assumption) => !assumption.excluded);
@@ -39,112 +50,104 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
   const loss = dashboard.profit.pence < 0;
   const setup = messages[locale].setup.home;
   const noDates = !dashboard.setup.done ? (canSetUp ? setup.first : setup.waiting) : dashboard.setup.dates === "known" ? t(locale, "dashboard.noDeadlines") : messages[locale].setup.unknownDates[dashboard.setup.dates].body;
+  const asksSetup = !dashboard.setup.done && canSetUp;
+  const { total } = pending.totals;
+  const partial = pending.unavailableSources > 0;
+  const title = total === 1 ? t(locale, "dashboard.pendingOne") : total > 1 ? t(locale, "dashboard.pending", { count: total }) : t(locale, partial ? "dashboard.unknownTitle" : "dashboard.allDone");
+  const automatic = automaticSentence(dashboard.automatic, locale);
 
   return (
     <>
-      {!dashboard.setup.done && canSetUp ? (
-        <section className="lh-card" aria-labelledby="setup-title" data-testid="setup-card">
-          <div className={styles.stack}>
-            <h2 className={styles.cardTitle} id="setup-title">{setup.title}</h2>
+      {asksSetup ? (
+        <section className={`lh-card ${styles.hero}`} aria-labelledby="setup-title" data-testid="setup-card">
+          <div className={styles.tight}>
+            <h2 className={styles.heroTitle} id="setup-title">{setup.title}</h2>
             <p className={styles.text}>{setup.body}</p>
-            <div><ButtonLink variant="primary" href={localeHref(`${base}/setup`, locale)}>{setup.start}</ButtonLink></div>
           </div>
+          <ButtonLink variant="primary" href={localeHref(`${base}/setup`, locale)}>{setup.start}</ButtonLink>
         </section>
       ) : null}
-      <div className={styles.pair}>
-        <section className="lh-card" aria-labelledby="attention-title" data-testid="attention">
-          <div className={styles.stack}>
-            <h2 className={styles.cardTitle} id="attention-title">{t(locale, "dashboard.attention")}</h2>
-            {attention.unavailableSources > 0 && (
-              <Notice tone="warning">{t(locale, attention.total === 0 ? "dashboard.attentionUnknown" : "dashboard.attentionPartial")}</Notice>
-            )}
-            {attention.total === 0 && attention.unavailableSources === 0 && <p className={styles.text}>{t(locale, "dashboard.attentionNone")}</p>}
-            {attention.total > 0 && (
-              <>
-                <p className={styles.muted}>{t(locale, "dashboard.attentionCount", { count: attention.total })}</p>
-                <ul className={styles.rows}>
-                  {attention.top.map((item) => (
-                    <li className={styles.row} key={item.id}>
-                      <Link className={styles.rowLink} href={localeHref(item.href, locale)}>
-                        <span>{inboxItemText(item, locale).title}</span>
-                        <span className={styles.chevron} aria-hidden="true" />
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            )}
-            <div className="lh-actions">
-              <ButtonLink variant={dashboard.setup.done ? "primary" : "secondary"} href={localeHref(`${base}/inbox`, locale)}>{t(locale, "dashboard.seeInbox")}</ButtonLink>
-              <ButtonLink href={localeHref(`${base}/monthly`, locale)}>{t(locale, "dashboard.monthly")}</ButtonLink>
+      {/* Until the business is set up, the card above is the one thing to review. */}
+      {asksSetup && total <= 1 && !partial ? null : (
+        <div className={styles.tight}>
+          <section className={`lh-card ${styles.hero}`} aria-labelledby="attention-title" data-testid="attention">
+            <div className={styles.tight}>
+              <h2 className={styles.heroTitle} id="attention-title">{title}</h2>
+              {total > 0 ? <p className={styles.text}>{breakdown(pending.totals, locale)}</p> : null}
+              {partial ? <p className={styles.muted}>{t(locale, total > 0 ? "dashboard.attentionPartial" : "dashboard.attentionUnknown")}</p> : total === 0 ? <p className={styles.muted}>{t(locale, "dashboard.allDoneBody")}</p> : null}
             </div>
-          </div>
-        </section>
-
-        <section className="lh-card" aria-labelledby="next-title" data-testid="next-obligations">
-          <div className={styles.stack}>
-            <h2 className={styles.cardTitle} id="next-title">{t(locale, "dashboard.next")}</h2>
-            {dashboard.nextObligations.length === 0 ? <p className={styles.text}>{noDates}</p> : (
-              <ul className={styles.rows}>
-                {dashboard.nextObligations.map((obligation) => (
-                  <li className={styles.rowStack} key={`${obligation.kind}:${obligation.periodKey}`}>
-                    <span className={styles.strong}>{obligationTitle(obligation.kind, obligation.periodKey, locale)}</span>
-                    <span className={styles.muted}>{t(locale, "dashboard.due", { date: longDate(obligation.dueDate, locale) })}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <div><ButtonLink variant="quiet" href={localeHref(`${base}/calendar`, locale)}>{t(locale, "dashboard.seeCalendar")}</ButtonLink></div>
-          </div>
-        </section>
-      </div>
-
-      <div className={styles.figures}>
-        <div className={`lh-card ${styles.figureCard}`} data-testid="bank-balance">
-          <p className={`${styles.figure} ${styles.money}`}>{formatMoney(dashboard.bankBalancePence)}</p>
-          <p className={styles.figureLabel}>{t(locale, "dashboard.bank")}</p>
-          <p className={styles.muted}>{t(locale, "dashboard.bankHint")}</p>
-          <div><ButtonLink variant="quiet" href={localeHref(`${base}/bank`, locale)}>{t(locale, "dashboard.openBank")}</ButtonLink></div>
+            {total > 0 || partial ? <ButtonLink variant={asksSetup ? "secondary" : "primary"} href={localeHref(`${base}/inbox`, locale)}>{t(locale, "dashboard.review")}</ButtonLink> : null}
+          </section>
+          {automatic ? (
+            <p className={styles.automaticLine} data-testid="automatic">
+              <span>{automatic}</span> <Link className={styles.inlineLink} href={localeHref(`${base}/activity`, locale)}>{t(locale, "auto.see")}</Link>
+            </p>
+          ) : null}
         </div>
-        <div className={`lh-card ${styles.figureCard}`} data-testid="profit">
-          <p className={`${styles.figure} ${styles.money}`}>{formatMoney(Math.abs(dashboard.profit.pence))}</p>
-          <p className={styles.figureLabel}>{t(locale, loss ? "dashboard.loss" : "dashboard.profit")}</p>
-          <p className={styles.muted}>{t(locale, "dashboard.profitRange", { from: longDate(dashboard.profit.from, locale), to: longDate(dashboard.profit.to, locale) })}</p>
-          <div><ButtonLink variant="quiet" href={localeHref(`${base}/reports`, locale)}>{t(locale, "dashboard.openReports")}</ButtonLink></div>
-        </div>
-      </div>
+      )}
 
-      {/* What to set aside depends on the kind of business: no figure before the owner has said it. */}
-      {dashboard.setup.done ? <section className="lh-card" aria-labelledby="set-aside-title" data-testid="set-aside">
-        <div className={styles.stack}>
-          <div className={styles.cardTitleRow}>
-            <h2 className={styles.cardTitle} id="set-aside-title">{t(locale, "dashboard.setAside")}</h2>
-            <Badge tone="warning">{t(locale, "common.estimate")}</Badge>
-          </div>
-          <p className={styles.muted}>{t(locale, "dashboard.setAsideIntro")}</p>
-          <p className={styles.total}><span data-testid="set-aside-total">{formatMoney(setAside.totalPence)}</span></p>
-          {setAside.parts.length === 0 ? <p className={styles.text}>{t(locale, "dashboard.nothingToSet")}</p> : (
-            <ul className={styles.rows}>
-              {setAside.parts.map((part) => (
-                <li className={styles.amountRow} key={part.key}>
-                  <span>{labelFrom(copy.parts as Record<string, string>, part.key, copy.partUnknown)}</span>
-                  <span className={styles.amount}>{formatMoney(part.pence)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-          <div>
-            <details className="lh-disclosure">
-              <summary>{t(locale, "dashboard.assumptionsTitle")}</summary>
-              <div className={styles.disclosureBody}><ul data-testid="assumptions">{assumptionList(included)}</ul></div>
-            </details>
-            <details className="lh-disclosure">
-              <summary>{t(locale, "dashboard.excludedTitle")}</summary>
-              <div className={styles.disclosureBody}><ul>{assumptionList(excluded)}</ul></div>
-            </details>
-          </div>
+      <section className={styles.tight} aria-label={t(locale, "dashboard.figuresTitle")}>
+        <div className={styles.figures}>
+          <Link className={`lh-card ${styles.figureCard}`} data-testid="bank-balance" href={localeHref(`${base}/bank`, locale)}>
+            <span className={styles.figureLabel}>{t(locale, "dashboard.bank")}</span>{" "}
+            <strong className={styles.figure}>{formatMoney(dashboard.bankBalancePence)}</strong>
+          </Link>
+          <Link className={`lh-card ${styles.figureCard}`} data-testid="profit" href={localeHref(`${base}/reports`, locale)}>
+            <span className={styles.figureLabel}>{t(locale, loss ? "dashboard.loss" : "dashboard.profit")}</span>{" "}
+            <strong className={styles.figure}>{formatMoney(Math.abs(dashboard.profit.pence))}</strong>
+          </Link>
+          {/* What to set aside depends on the kind of business: no figure before the owner has said it. */}
+          {dashboard.setup.done ? (
+            <Link className={`lh-card ${styles.figureCard}`} data-testid="set-aside" href={localeHref(`${base}/calendar`, locale)}>
+              <span className={styles.figureLabel}>{t(locale, "dashboard.setAside")} <Badge tone="warning">{t(locale, "common.estimate")}</Badge></span>{" "}
+              <strong className={styles.figure} data-testid="set-aside-total">{formatMoney(setAside.totalPence)}</strong>
+            </Link>
+          ) : null}
         </div>
-      </section> : null}
+        <details className={styles.explain} data-testid="figures-explained">
+          <summary>{t(locale, "dashboard.figuresHow")}</summary>
+          <div className={`lh-card ${styles.stack}`}>
+            <p className={styles.text}><strong>{t(locale, "dashboard.bank")}.</strong> {t(locale, "dashboard.bankHint")}</p>
+            <p className={styles.text}><strong>{t(locale, loss ? "dashboard.loss" : "dashboard.profit")}.</strong> {t(locale, "dashboard.profitRange", { from: longDate(dashboard.profit.from, locale), to: longDate(dashboard.profit.to, locale) })}.</p>
+            {dashboard.setup.done ? (
+              <>
+                <h3 className={styles.stepTitle}>{t(locale, "dashboard.setAside")}</h3>
+                {setAside.parts.length === 0 ? <p className={styles.text}>{t(locale, "dashboard.nothingToSet")}</p> : (
+                  <ul className={styles.rows}>
+                    {setAside.parts.map((part) => (
+                      <li className={styles.amountRow} key={part.key}>
+                        <span>{labelFrom(copy.parts as Record<string, string>, part.key, copy.partUnknown)}</span>
+                        <span className={styles.amount}>{formatMoney(part.pence)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <h4 className={styles.smallTitle}>{t(locale, "dashboard.assumptionsTitle")}</h4>
+                <ul className={styles.notes} data-testid="assumptions">{assumptionList(included)}</ul>
+                <h4 className={styles.smallTitle}>{t(locale, "dashboard.excludedTitle")}</h4>
+                <ul className={styles.notes}>{assumptionList(excluded)}</ul>
+              </>
+            ) : null}
+          </div>
+        </details>
+      </section>
+
+      <section className={`lh-card ${styles.compactCard}`} aria-labelledby="next-title" data-testid="next-obligations">
+        <div className={styles.cardHead}>
+          <h2 className={styles.cardTitle} id="next-title">{t(locale, "dashboard.next")}</h2>
+          <Link className={styles.inlineLink} href={localeHref(`${base}/calendar`, locale)}>{t(locale, "dashboard.seeCalendar")}</Link>
+        </div>
+        {dashboard.nextObligations.length === 0 ? <p className={styles.text}>{noDates}</p> : (
+          <ul className={styles.rows}>
+            {dashboard.nextObligations.map((obligation) => (
+              <li className={styles.dateRow} key={`${obligation.kind}:${obligation.periodKey}`}>
+                <span>{obligationTitle(obligation.kind, obligation.periodKey, locale)}</span>
+                <time className={styles.when} dateTime={obligation.dueDate}>{longDate(obligation.dueDate, locale)}</time>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </>
   );
 }

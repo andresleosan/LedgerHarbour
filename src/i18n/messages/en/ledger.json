@@ -22,7 +22,6 @@
   },
   "books": {
     "title": "Your books",
-    "description": "See the balance of each category for any dates you choose, and fix the books by hand when you need to.",
     "dates": {
       "year": "Financial year",
       "other": "Other dates",
@@ -49,7 +48,7 @@
     "unmapped": {
       "title": "{count} headings from your accountant's workbook are not linked to a category yet",
       "show": "Show the {count} headings",
-      "hint": "Link each heading to a category so your figures end up in the right place.",
+      "hint": "Link each heading to a category so your figures land in the right place.",
       "link": "Link headings to categories"
     },
     "common": {
@@ -64,7 +63,7 @@
       "explanationRequired": "Write a short explanation."
     },
     "fix": {
-      "title": "Fix the books by hand",
+      "title": "Fix and close",
       "retry": "Try again"
     },
     "move": {
@@ -87,9 +86,6 @@
       "submit": "Record it",
       "saving": "Saving...",
       "success": "Done. It was recorded."
-    },
-    "periods": {
-      "title": "Close and reopen periods"
     },
     "lock": {
       "title": "Close a period",

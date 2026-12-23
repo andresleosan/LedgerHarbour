@@ -1,20 +1,14 @@
 /* Layout only for the statement import page (group C). Tokens only. */
 .focusTarget:focus { outline: none; }
-.categoryField { min-width: 0; display: grid; gap: var(--lh-space-2); }
-.fileRow { display: grid; gap: var(--lh-space-2); justify-items: start; }
+.drop { display: grid; gap: var(--lh-space-2); justify-items: center; padding: var(--lh-space-8) var(--lh-space-4); border: 2px dashed var(--lh-border-control); border-radius: var(--lh-radius-lg); text-align: center; }
+.drop[data-over] { border-color: var(--lh-brand); background: var(--lh-brand-soft); }
+.dropTitle { margin: 0; font-size: var(--lh-text-lg); font-weight: 600; }
 .summary { margin: 0; padding-left: var(--lh-space-5); display: grid; gap: var(--lh-space-1); }
 .moreRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-3); }
-.trayTop { display: grid; gap: var(--lh-space-3); justify-items: start; }
-@media (min-width: 640px) {
-  .categoryField { max-width: 20rem; }
-}
-.catRow { display: grid; gap: var(--lh-space-3); }
-@media (min-width: 640px) {
-  .catRow { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
-}
 
 /* LH-080: what a statement PDF says, and the form that corrects one of its lines. */
 .facts { margin: 0; display: grid; gap: var(--lh-space-3); grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
 .facts dt { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .correction { display: grid; gap: var(--lh-space-3); padding-top: var(--lh-space-4); border-top: 1px solid var(--lh-border); }
+.columns:global(.lh-disclosure) { border-top: 0; }

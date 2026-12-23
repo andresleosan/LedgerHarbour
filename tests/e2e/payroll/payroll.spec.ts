@@ -13,7 +13,7 @@ test("adds an employee, calculates a pay run and puts it in the books, in Englis
 
   await owner.goto(`/business/${businessId}/payroll?locale=en`);
   await expect(owner.getByRole("heading", { name: "Staff pay", level: 1 })).toBeVisible();
-  await expect(owner.getByText("No employees yet")).toBeVisible();
+  // With nobody to pay yet, the form to add the first person is already open.
 
   await owner.getByLabel("Full name").fill("Alex Example");
   await owner.getByLabel("Tax identification number (TIN)").fill("JY123456C");
@@ -23,7 +23,7 @@ test("adds an employee, calculates a pay run and puts it in the books, in Englis
   await owner.getByLabel("Rate notice date").fill(new Date().toISOString().slice(0, 4) + "-01-15");
   await owner.getByRole("button", { name: "Save employee" }).click();
   await expect(owner.getByText("Alex Example").first()).toBeVisible();
-  await expect(owner.getByText("Numbers on file")).toBeVisible();
+  await expect(owner.getByText(/numbers? (is |are )?missing/i)).toHaveCount(0);
   // The numbers themselves are never shown.
   await expect(owner.getByText("JY123456C")).toHaveCount(0);
 
@@ -40,7 +40,7 @@ test("adds an employee, calculates a pay run and puts it in the books, in Englis
 
   await owner.goto(`/business/${businessId}/payroll?locale=es`);
   await expect(owner.getByRole("heading", { name: "Nóminas", level: 1 })).toBeVisible();
-  await expect(owner.getByText("En sus libros")).toBeVisible();
+  await expect(owner.getByText("En tus libros")).toBeVisible();
   // Nothing on the page moves money: there is no pay button.
   await expect(owner.getByRole("button", { name: /^(Pay|Pagar)/ })).toHaveCount(0);
 });

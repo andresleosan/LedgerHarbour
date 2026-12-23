@@ -3,41 +3,30 @@
     "gst": "GST"
   },
   "title": "Declaración de GST",
-  "description": "Las cifras de GST de un periodo, calculadas a partir de tus libros. La declaración la presentas tú en la web de Revenue Jersey; aquí no se envía nada por ti.",
+  "description": "Se calcula con tus libros. La presentas tú en la web de Revenue Jersey; aquí no se envía nada por ti.",
   "forbidden": "No tienes acceso a las cifras de GST de este negocio.",
   "notFound": "No hemos encontrado este negocio.",
   "loadError": "No hemos podido cargar la declaración de GST. Inténtalo de nuevo en un momento.",
   "loading": "Cargando la declaración...",
-  "loadedAt": "Actualizado a las {time}.",
-  "refresh": "Actualizar",
   "period": {
-    "title": "Periodo",
     "previous": "Periodo anterior",
     "next": "Periodo siguiente",
-    "due": "La declaración vence el {date}.",
+    "due": "Vence el {date}.",
     "noDue": "Este periodo no tiene fecha de vencimiento.",
-    "nextNotEnded": "El periodo siguiente todavía no ha terminado.",
-    "notReady": {
-      "one": "No está lista: {count} cosa por arreglar",
-      "other": "No está lista: {count} cosas por arreglar"
-    },
-    "seeWhy": "Ver por qué",
-    "seeChecks": "Ver las comprobaciones"
+    "nextNotEnded": "El periodo siguiente todavía no ha terminado."
   },
   "settlement": {
-    "payable": "En este periodo debes {amount} de GST.",
-    "refundable": "En este periodo Revenue Jersey te debe {amount} de GST.",
-    "nil": "En este periodo no hay nada que pagar ni nada que recuperar."
+    "payable": "Debes {amount}",
+    "refundable": "Revenue Jersey te debe {amount}",
+    "nil": "Nada que pagar ni que recuperar: {amount}"
   },
   "boxes": {
     "title": "Las ocho casillas",
-    "intro": "Las cifras de tus libros para cada casilla del formulario de Revenue Jersey, en libras.",
+    "intro": "Pulsa un importe para ver cómo se calculó.",
     "caption": "Casillas de la declaración de GST",
     "columns": {
-      "box": "Casilla",
       "what": "Qué recoge",
-      "amount": "Importe",
-      "entries": "Qué hay detrás"
+      "amount": "Importe"
     },
     "entries": {
       "one": "{count} apunte",
@@ -53,7 +42,6 @@
       "7": "GST que puedes recuperar",
       "8": "GST a pagar o a recuperar"
     },
-    "derived3": "Casilla 1 menos casilla 2",
     "derived8": "Casilla 6 menos casilla 7",
     "short": {
       "1": "Ventas",
@@ -67,20 +55,22 @@
     }
   },
   "review": {
-    "title": "¿Puedes seguir adelante?",
-    "ready": "Lista para revisar",
-    "readyHint": "Nada en los libros impide esta declaración. Repasa las cifras y después preséntala en la web de Revenue Jersey.",
-    "notReady": "Arregla esto primero",
-    "notReadyHint": "Estos puntos impiden que la declaración esté lista. Cuando los resuelvas, actualiza esta pantalla.",
+    "ready": "Lista",
+    "readyHint": "Nada en tus libros lo impide. Repasa las cifras y prepara la hoja para presentarla.",
     "blockers": {
       "uncoded_lines": "Hay dinero de este periodo que todavía no tiene categoría.",
-      "bank_not_reconciled": "Una cuenta bancaria no está cuadrada con su extracto hasta el final del periodo.",
-      "tray_not_empty": "Hay líneas del extracto esperando en la bandeja de importación sin clasificar.",
+      "bank_not_reconciled": "Una cuenta del banco no cuadra todavía con su extracto.",
+      "tray_not_empty": "Hay líneas del extracto sin categoría.",
       "not_supported": "Este negocio queda fuera de lo que la app puede preparar para el GST."
     },
     "fixTray": "Abrir Por revisar",
-    "warningsTitle": "Cosas que conviene revisar",
-    "fixBank": "Abrir Banco y efectivo"
+    "warningsTitle": "Conviene mirar ({count})",
+    "fixBank": "Abrir Banco y efectivo",
+    "prepare": "Preparar la declaración",
+    "pending": {
+      "one": "Falta {count} cosa",
+      "other": "Faltan {count} cosas"
+    }
   },
   "compare": {
     "title": "Comparación con el periodo anterior",
@@ -93,8 +83,6 @@
     }
   },
   "scheme": {
-    "annualTitle": "Contabilidad anual",
-    "annualIntro": "Este negocio usa la contabilidad anual, así que hay dos fechas que recordar.",
     "returnDue": "La declaración anual vence el {date}.",
     "interimDue": "El pago a cuenta vence el {date}.",
     "notSupportedTitle": "Fuera de lo que la app puede preparar",
@@ -103,8 +91,7 @@
   },
   "corrections": {
     "title": "Correcciones de declaraciones anteriores",
-    "hint": "Una corrección pequeña entra en tu declaración actual. Una mayor no se añade a ninguna declaración: la comunicas tú a Revenue Jersey y después la marcas aquí. La app decide cuál es, con el límite de Revenue Jersey para errores pequeños.",
-    "empty": "Todavía no hay correcciones.",
+    "hint": "La app lleva una corrección pequeña a tu declaración actual. Una mayor la comunicas tú a Revenue Jersey y la marcas aquí.",
     "period": "Periodo corregido: del {start} al {end}",
     "more": "{amount} más de GST del declarado",
     "less": "{amount} menos de GST del declarado",
@@ -148,7 +135,8 @@
     },
     "confirmReportedTitle": "¿Registrar esta corrección como comunicada a Revenue Jersey hoy, {date}?",
     "confirmReported": "Hazlo después de haber avisado a Revenue Jersey. Aquí no se puede deshacer.",
-    "notYet": "Todavía no"
+    "notYet": "Todavía no",
+    "none": "Ninguna"
   },
   "loadErrorBody": "No se ha perdido nada. Revisa tu conexión e inténtalo de nuevo.",
   "retry": "Intentar de nuevo",

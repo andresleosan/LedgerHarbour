@@ -76,7 +76,7 @@ export function createBankInboxSource(data: DataSource): InboxSource {
           id: "bank-lines-to-code", kind: "bank_lines_to_code", title: `${plural(waiting.length, "bank line needs", "bank lines need")} a category`,
           why: "These lines came from your bank statements and are not in your accounts yet.", ifSkipped: "Your profit and your tax figures leave them out until they are coded.",
           es: { title: waiting.length === 1 ? "1 línea del banco necesita categoría" : `${waiting.length} líneas del banco necesitan categoría`, why: "Vienen de tus extractos y aún no están en tus cuentas.", ifSkipped: "Tu beneficio y tus impuestos no las cuentan hasta que tengan categoría." },
-          href: `/business/${businessId}/movements/import`, urgency: 2, dueDate: null,
+          href: `/business/${businessId}/movements/review`, urgency: 2, dueDate: null,
         });
       }
       const periods = (await resolved.bank.listStatementPeriods(businessId)).filter((period) => !period.noActivity && period.status === "open");

@@ -19,9 +19,9 @@ for (const viewport of VIEWPORTS) {
     expect((await processed).status()).toBe(202);
 
     await page.goto(`/business/${businessId}/inbox?locale=en`);
-    const item = page.getByTestId("inbox-item").filter({ hasText: "Check the invoice from" });
+    const item = page.getByTestId("pending-invoices").getByTestId("invoice-row");
     await expect(item).toHaveCount(1, firstCompile);
-    await item.getByRole("link", { name: "Open" }).click();
+    await item.getByRole("link").first().click();
     await expect(page).toHaveURL(new RegExp(`/business/${businessId}/invoices/[^?]+\\?locale=en`));
     const invoiceId = new URL(page.url()).pathname.split("/").at(-1)!;
     await expectNoHorizontalOverflow(page, `${viewport.name} review`);
@@ -33,7 +33,8 @@ for (const viewport of VIEWPORTS) {
     expect(approved.status, approved.body).toBe(200);
 
     await page.goto(`/business/${businessId}/inbox?locale=en`);
-    await expect(page.getByTestId("inbox-item").filter({ hasText: "Check the invoice from" })).toHaveCount(0, firstCompile);
+    await expect(page.getByRole("heading", { level: 1, name: /^(To review|All up to date)/ })).toBeVisible(firstCompile);
+    await expect(page.getByTestId("invoice-row")).toHaveCount(0);
     await expectNoHorizontalOverflow(page, `${viewport.name} inbox`);
     await context.close();
   });

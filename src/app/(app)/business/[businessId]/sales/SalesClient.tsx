@@ -9,6 +9,7 @@ import type { InvoiceView } from "@/modules/sales/invoices";
 import { Notice, PageHeader, Tabs } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import compact from "../calendar/compact.module.css";
 import type { ViewerAccess } from "./access-rules";
 import { InvoicesSection } from "./InvoicesSection";
 import { PayoutsSection } from "./PayoutsSection";
@@ -52,8 +53,8 @@ export function SalesClient({ businessId, access }: { businessId: string; access
   const shared = { copy, locale, businessId, canEdit, onForbidden: () => setForbidden(true) };
 
   return (
-    <div className={styles.page}>
-      <PageHeader title={copy.title} description={copy.description} />
+    <div className={compact.page}>
+      <PageHeader title={copy.title} />
       {!canEdit && <Notice tone="info">{copy.readOnly}</Notice>}
       <Tabs label={copy.tabsLabel} tabs={TABS.map((key) => ({ id: key, label: copy.tabs[key] }))} value={tab} onChange={changeTab} />
       <div role="tabpanel" id="sales-panel" aria-labelledby={`tab-${tab}`} tabIndex={0} className={styles.panel}>

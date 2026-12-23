@@ -13,7 +13,7 @@ import {
   type WorkerFailure,
   type WorkerJobKind,
 } from "./contract";
-import { claimRank, isAutoProposal } from "./auto-proposal";
+import { AUTO_PROPOSAL_KEEP_MS, claimRank, isAutoProposal, keptProposalOf } from "./auto-proposal";
 
 export { INVOICE_WAIT_MS, MAX_WORKER_ATTEMPTS, OCR_TOTAL_BUDGET_MS, ONLINE_WINDOW_MS, PROPOSAL_WAIT_MS, STATEMENT_TTL_MS };
 
@@ -35,6 +35,7 @@ export interface WorkerJob {
   /**
    * Migration 0028: a line proposal's answer (option, reason, rule text, source), kept from the end of the job until the
    * request that waits for it reads it, or RESULT_KEEP_MS at most, so a request in another app process gets it too.
+   * For an automatic proposal, a KeptProposal: kept until its line stops waiting, or AUTO_PROPOSAL_KEEP_MS at most.
    * Never set for invoices or statements: their answer is settled into the app before the job ends.
    */
   result?: unknown | null;
@@ -65,12 +66,19 @@ export interface WorkerJobStore {
   markSeen(workerId: string, at: Date): Promise<void>;
   /** When any reader last spoke to any app process; null when none ever did. */
   lastSeen(): Promise<Date | null>;
-  /** Empties the kept results of jobs that ended before `before` (nobody came for them). */
-  dropResults(before: Date): Promise<void>;
+  /** Empties the kept results of jobs that ended before `before` (nobody came for them); automatic proposals, before `autoBefore`. */
+  dropResults(before: Date, autoBefore: Date): Promise<void>;
+  /** Every automatic proposal of one business, ended ones included, without payloads, the latest first. */
+  autoProposals(businessId: string): Promise<AutoProposalJob[]>;
+  /** Empties the kept answers of these automatic proposals of one business. */
+  forgetAutoProposals(businessId: string, subjectIds: readonly string[]): Promise<void>;
 }
 
+export type AutoProposalJob = Pick<WorkerJob, "subjectId" | "status" | "attempts" | "result" | "updatedAt">;
+
 export type WorkerJobOutcome = { ok: true; output: unknown } | { ok: false; failure: string };
-export type WorkerJobEnd = (job: WorkerJob, outcome: WorkerJobOutcome) => Promise<void>;
+/** What the app does with a job's end. "settled": an automatic proposal was filed, so its answer need not be kept. */
+export type WorkerJobEnd = (job: WorkerJob, outcome: WorkerJobOutcome) => Promise<void | "settled">;
 
 export interface WorkerQueue {
   enqueue(input: { businessId: string; kind: WorkerJobKind; subjectId: string; payload?: unknown; ttlMs: number }): Promise<WorkerJob>;
@@ -85,6 +93,10 @@ export interface WorkerQueue {
   activeFor(kind: WorkerJobKind, subjectId: string): Promise<WorkerJob | null>;
   /** What a business still has waiting for, or with, the reader: the subjects of its jobs of one kind, in one look. */
   activeSubjects(kind: WorkerJobKind, businessId: string): Promise<string[]>;
+  /** A business's automatic proposals, with the answers still kept, the latest first. */
+  autoProposals(businessId: string): Promise<AutoProposalJob[]>;
+  /** Drops the kept answers whose lines no longer wait. */
+  forgetAutoProposals(businessId: string, subjectIds: readonly string[]): Promise<void>;
   /** How many jobs go before a queued one (0 when it is not queued). A count only: nothing of other businesses. */
   aheadOf(job: WorkerJob): Promise<number>;
   /** Whether a reader spoke to the app, through this process or another, in the last ONLINE_WINDOW_MS. */
@@ -240,9 +252,20 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
     async lastSeen() {
       return seen.size === 0 ? null : new Date(Math.max(...seen.values()));
     },
-    async dropResults(before) {
+    async dropResults(before, autoBefore) {
       for (const job of jobs.values()) {
-        if (job.result != null && Date.parse(job.updatedAt) < before.getTime()) jobs.set(job.id, { ...job, result: null });
+        if (job.result != null && Date.parse(job.updatedAt) < (isAutoProposal(job) ? autoBefore : before).getTime()) jobs.set(job.id, { ...job, result: null });
+      }
+    },
+    async autoProposals(businessId) {
+      return [...jobs.values()]
+        .filter((job) => job.businessId === businessId && isAutoProposal(job))
+        .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+        .map(({ subjectId, status, attempts, result, updatedAt }) => ({ subjectId, status, attempts, result: result ?? null, updatedAt }));
+    },
+    async forgetAutoProposals(businessId, subjectIds) {
+      for (const job of jobs.values()) {
+        if (job.businessId === businessId && isAutoProposal(job) && subjectIds.includes(job.subjectId)) jobs.set(job.id, { ...job, result: null });
       }
     },
   };
@@ -348,23 +371,26 @@ export function createWorkerQueue(
       };
     });
     if (!taken) return false;
+    let settled: void | "settled";
     try {
-      await onEnd(before, outcome);
+      settled = await onEnd(before, outcome);
     } catch (error) {
       await store
         .update({ ...taken, status: before.status, workerId: before.workerId, leaseUntil: before.leaseUntil, updatedAt: now().toISOString() }, expectedOf(taken))
         .catch(() => null);
       throw error;
     }
-    // An automatic proposal was settled by onEnd: nobody waits for its answer.
-    const keep = outcome.ok && job.kind === "line_proposal" && !isAutoProposal(job);
+    const automatic = isAutoProposal(job);
+    const keep = outcome.ok && job.kind === "line_proposal" && !automatic;
+    // Nobody waits for an automatic one: what onEnd did not file is shown to the owner as the proposed answer.
+    const kept = outcome.ok && automatic && settled !== "settled" ? keptProposalOf(before, outcome.output) : null;
     const ended = await store.update(
       {
         ...taken,
         status: outcome.ok ? "done" : "failed",
         failure: outcome.ok ? null : outcome.failure,
         payload: null,
-        result: keep ? outcome.output : null,
+        result: keep && outcome.ok ? outcome.output : kept,
         workerId: before.workerId,
         leaseUntil: null,
         updatedAt: now().toISOString(),
@@ -427,7 +453,7 @@ export function createWorkerQueue(
 
   async function sweep(): Promise<void> {
     const at = now().getTime();
-    await store.dropResults(new Date(at - RESULT_KEEP_MS)).catch(() => {});
+    await store.dropResults(new Date(at - RESULT_KEEP_MS), new Date(at - AUTO_PROPOSAL_KEEP_MS)).catch(() => {});
     for (const job of await store.listStale(now())) {
       try {
         // Another end is being settled: it is that one's to finish.
@@ -610,6 +636,14 @@ export function createWorkerQueue(
 
     activeSubjects(kind, businessId) {
       return store.activeSubjects(kind, businessId, now());
+    },
+
+    autoProposals(businessId) {
+      return store.autoProposals(businessId);
+    },
+
+    async forgetAutoProposals(businessId, subjectIds) {
+      if (subjectIds.length > 0) await store.forgetAutoProposals(businessId, subjectIds);
     },
 
     async aheadOf(job) {

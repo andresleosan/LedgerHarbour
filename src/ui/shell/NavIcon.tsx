@@ -1,4 +1,6 @@
 const ICONS: Record<string, string> = {
+  home: "M3 11l9-8 9 8M5 10v10h14V10",
+  bank: "M3 9l9-5 9 5M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18",
   portfolio: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
   admin: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z",
   upload: "M12 16V4M7 9l5-5 5 5M4 20h16",

@@ -14,6 +14,6 @@ export const registration: Registration = {
   closeChecks: createYearEndCloseChecks(runtimeYearEndDeps),
   openItemSources: [createOpeningItemSource(runtimeYearEndDeps)],
   navItems: [
-    { key: "year-end", href: "/year-end", labelKey: "yearend.nav.yearEnd", icon: "year", order: 70, mobile: false, visible: () => true },
+    { key: "year-end", href: "/year-end", labelKey: "yearend.nav.yearEnd", icon: "year", order: 70, visible: () => true },
   ],
 };

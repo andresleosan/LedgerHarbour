@@ -1,26 +1,25 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { formatPence, parsePounds, sumPence } from "@/modules/accounting/money";
 import type { FinancialYear, Movement } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
-import { formatDate, formatMoney } from "@/ui/format";
-import { Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, useConfirm, useToast } from "@/ui/primitives";
+import { formatDate, formatMoney, formatMonth } from "@/ui/format";
+import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Notice, PageHeader, useConfirm, useToast } from "@/ui/primitives";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../_money/money.module.css";
 import { MovementForm } from "./MovementForm";
-import { MovementsTabs } from "./MovementsTabs";
 import local from "./movements.module.css";
 import { FIELD_FOR, PAGE, emptyForm, errorFor, fill, typedPence, usable, defaultDate, type Edit, type Errors, type Form } from "./movements-shared";
 
 const NO_ERRORS: Errors = {};
-type Focus = { to: "edit"; id: string } | { to: "heading" } | { to: "add" };
+type Focus = { to: "row"; id: string } | { to: "heading" } | { to: "add" };
 
 export function MovementsClient({ businessId, canEdit }: { businessId: string; canEdit: boolean }) {
   const { locale, hrefFor } = useUrlLocale();
@@ -44,6 +43,9 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const [errors, setErrors] = useState<{ prefix: string; fields: Errors } | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  /** The one row that is open. */
+  const [open, setOpen] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [visible, setVisible] = useState(PAGE);
   const listHeading = useRef<HTMLHeadingElement>(null);
@@ -87,6 +89,11 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const retry = () => { setLoadError(false); setLoaded(false); void load(); };
   useEffect(() => { void load(); }, [businessId]);
 
+  // The add form does too, on its first question.
+  useEffect(() => {
+    if (adding) document.querySelector<HTMLElement>('form[data-movement-form="new"] input[type="radio"]')?.focus();
+  }, [adding]);
+
   // The edit form takes the keyboard when it opens.
   useEffect(() => {
     if (!edit) return;
@@ -98,8 +105,8 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const target = pendingFocus.current;
     if (!target || busy !== null || edit !== null) return;
     pendingFocus.current = null;
-    const found = target.to === "edit" ? document.querySelector<HTMLElement>(`[data-edit-for="${target.id}"]`)
-      : target.to === "add" ? document.querySelector<HTMLElement>('form[data-movement-form="new"] button[type="submit"]') : null;
+    const found = target.to === "row" ? document.querySelector<HTMLElement>(`[data-row-for="${target.id}"]`)
+      : target.to === "add" ? document.querySelector<HTMLElement>("[data-add-movement]") : null;
     (found ?? listHeading.current)?.focus();
   }, [busy, edit, movements]);
 
@@ -161,10 +168,12 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     if (prefix === "new") {
       setForm((current) => ({ ...current, amount: "", narrative: "", headingId: current.kind === "transfer" ? suggested ?? "" : "" }));
       pendingFocus.current = { to: "add" };
+      setAdding(false);
       toast.show({ message: transfer ? copy.transferSaved : copy.saved });
     } else {
-      pendingFocus.current = { to: "edit", id: edit!.rowId };
+      pendingFocus.current = { to: "row", id: edit!.rowId };
       setEdit(null);
+      setOpen(null);
       toast.show({ message: copy.changesSaved });
     }
     setBusy(null);
@@ -186,15 +195,15 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   };
 
   const cancelEdit = () => {
-    if (edit) pendingFocus.current = { to: "edit", id: edit.rowId };
-    setEdit(null); setErrors(null);
+    if (edit) pendingFocus.current = { to: "row", id: edit.rowId };
+    setEdit(null); setOpen(null); setErrors(null);
   };
 
-  // A statement line already sorted goes back to the import tray, where it gets its new category.
+  // A statement line already sorted goes back to «Por revisar», where it gets its new category.
   const recode = async (movement: Movement) => {
     setBusy(movement.id); setRowErrors({});
     const result = await send(`${api}/statement-imports/tray/${movement.id}`, "PATCH", { headingId: null });
-    if (result.ok) { router.push(hrefFor(`/business/${businessId}/movements/import`)); return; }
+    if (result.ok) { router.push(hrefFor(`/business/${businessId}/movements/review`)); return; }
     setRowErrors({ [movement.id]: errorFor(result.code, copy) });
     setBusy(null);
   };
@@ -214,6 +223,8 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     setBusy(movement.id); setRowErrors({});
     const result = await send(transfer ? `${api}/transfers/${movement.transferGroupId}` : `${api}/movements/${movement.id}`, "DELETE");
     if (result.ok) {
+      setEdit(null);
+      setOpen(null);
       await load();
       pendingFocus.current = { to: "heading" };
       toast.show({ message: undoing ? copy.transferUndone : transfer ? copy.transferDeleted : copy.deleted });
@@ -235,64 +246,92 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
 
   const newestFirst = [...movements].reverse().filter((movement) => !filter || movement.moneyAccountId === filter);
   const shown = newestFirst.slice(0, visible);
-  const originLabel = (movement: Movement) => movement.origin !== "manual" ? copy.origins[movement.origin] : movement.transferGroupId ? copy.origins.transfer : copy.origins.manual;
   const ready = year !== null && activeAccounts.length > 0;
+  const manyAccounts = accounts.length > 1;
+
+  const isWaiting = (movement: Movement) => movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary" && movement.transferGroupId === null;
+  /** Where the money went, in one or two words. */
+  const placeOf = (movement: Movement): string => {
+    const kinds = messages[locale].review.kinds;
+    if (movement.transferGroupId) return copy.origins.transfer;
+    if (movement.kind === "owner_in" || movement.kind === "owner_out") return kinds[movement.kind];
+    if (movement.kind === "loan_repayment") return kinds.loan;
+    return headingName(movement.headingId) || (isWaiting(movement) ? copy.noCategory : "");
+  };
+
+  /** Opens a row, or closes it: what can be edited opens in its form. */
+  const toggle = (movement: Movement, editable: boolean) => {
+    setRowErrors({});
+    if (open === movement.id) { setOpen(null); setEdit(null); setErrors(null); return; }
+    setOpen(movement.id);
+    if (editable) startEdit(movement); else { setEdit(null); setErrors(null); }
+  };
 
   const renderMovement = (movement: Movement) => {
-    const editing = edit !== null && (edit.movementId === movement.id || (edit.transferGroupId !== undefined && edit.transferGroupId === movement.transferGroupId));
-    const errorId = `movement-${movement.id}-error`;
     const error = rowErrors[movement.id];
     const amount = signed(movement.amount);
     const context = <span className="sr-only"> {movement.narrative}, {amount}</span>;
-    const waiting = movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary";
+    const waiting = isWaiting(movement);
     const undoable = fromStatement(movement) && !readOnly;
-    const manualActions = movement.origin === "manual" && !undoable && !readOnly && !editing;
+    const editable = movement.origin === "manual" && !undoable && !readOnly;
     const recodable = movement.origin === "statement" && movement.transferGroupId === null && movement.headingId !== null && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
+    const isOpen = open === movement.id;
+    const source = movement.origin === "manual" ? null : copy.origins[movement.origin];
+    const deleteButton: ReactNode = <Button variant="danger" disabled={busy !== null} onClick={() => void remove(movement)}>{copy.delete}{context}</Button>;
     return (
-      <li className={styles.row} key={movement.id}>
-        <div className={styles.rowHead}>
-          <strong className={styles.rowTitle}>{movement.narrative}</strong>
-          <span className={styles.amount}>{amount}</span>
-        </div>
-        <p className={styles.rowMeta}>{[formatDate(movement.movementDate, locale), accountName(movement.moneyAccountId), headingName(movement.headingId)].filter(Boolean).join(" · ")}</p>
-        <div className={styles.badges}><Badge tone="neutral">{originLabel(movement)}</Badge></div>
-        {edit?.rowId === movement.id && (
-          <div className={local.editForm}>
-            <MovementForm prefix="edit" target={edit.form} update={(patch) => setEdit((current) => current && { ...current, form: { ...current.form, ...patch } })}
-              fields={errors?.prefix === "edit" ? errors.fields : NO_ERRORS} busy={busy === "edit"} year={year} accounts={activeAccounts} headings={headings.filter((heading) => usable(heading) || heading.id === edit.form.headingId)}
-              groupLabels={groupLabels} suggestion={suggestion} copy={copy} onSubmit={() => void submit("edit")} onCancel={cancelEdit} />
-          </div>
-        )}
-        {error && <Notice tone="error">{error}</Notice>}
-        {(manualActions || undoable || (movement.origin === "invoice" && movement.sourceInvoiceId) || waiting || recodable) && (
-          <div className="lh-row-actions">
-            {manualActions && (
+      <li className={local.item} key={movement.id} data-open={isOpen || undefined}>
+        <button type="button" className={local.rowButton} data-row-for={movement.id} aria-expanded={isOpen} disabled={busy !== null} onClick={() => toggle(movement, editable)}>
+          <span className={local.date}>{formatDate(movement.movementDate, locale)}</span>
+          <span className={local.what}>{movement.narrative}</span>
+          <span className={waiting ? `${local.place} ${local.missing}` : local.place}>{placeOf(movement)}</span>
+          <span className={local.from}>{[manyAccounts && !filter ? accountName(movement.moneyAccountId) : "", source].filter(Boolean).join(" · ")}</span>
+          <span className={`${local.amount} ${movement.amount.startsWith("-") ? "" : local.in}`}>{amount}</span>
+        </button>
+        {isOpen && (
+          <div className={local.detail}>
+            {edit?.rowId === movement.id ? (
+              <MovementForm prefix="edit" target={edit.form} update={(patch) => setEdit((current) => current && { ...current, form: { ...current.form, ...patch } })}
+                fields={errors?.prefix === "edit" ? errors.fields : NO_ERRORS} busy={busy === "edit"} year={year} accounts={activeAccounts} headings={headings.filter((heading) => usable(heading) || heading.id === edit.form.headingId)}
+                groupLabels={groupLabels} suggestion={suggestion} copy={copy} onSubmit={() => void submit("edit")} onCancel={cancelEdit} extra={deleteButton} />
+            ) : (
               <>
-                <Button variant="secondary" data-edit-for={movement.id} disabled={busy !== null} aria-describedby={error ? errorId : undefined} onClick={() => startEdit(movement)}>{copy.edit}{context}</Button>
-                <Button variant="quiet" disabled={busy !== null} aria-describedby={error ? errorId : undefined} onClick={() => void remove(movement)}>{copy.delete}{context}</Button>
+                <p className={styles.muted}>{[accountName(movement.moneyAccountId), source ?? copy.byHand].join(" · ")}</p>
+                {(undoable || (movement.origin === "invoice" && movement.sourceInvoiceId) || (waiting && !readOnly) || recodable) && (
+                  <div className="lh-row-actions">
+                    {undoable && <Button disabled={busy !== null} onClick={() => void remove(movement)}>{copy.undoTransfer}{context}</Button>}
+                    {movement.origin === "invoice" && movement.sourceInvoiceId && <ButtonLink href={hrefFor(`/business/${businessId}/invoices/${movement.sourceInvoiceId}`)}>{copy.openInvoice}{context}</ButtonLink>}
+                    {waiting && !readOnly && <ButtonLink href={hrefFor(`/business/${businessId}/movements/review`)}>{copy.giveCategory}{context}</ButtonLink>}
+                    {recodable && <Button disabled={busy !== null} onClick={() => void recode(movement)}>{copy.changeCategory}{context}</Button>}
+                  </div>
+                )}
               </>
             )}
-            {undoable && <Button variant="quiet" disabled={busy !== null} aria-describedby={error ? errorId : undefined} onClick={() => void remove(movement)}>{copy.undoTransfer}{context}</Button>}
-            {movement.origin === "invoice" && movement.sourceInvoiceId && <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/invoices/${movement.sourceInvoiceId}`)}>{copy.openInvoice}{context}</ButtonLink>}
-            {waiting && <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/movements/review`)}>{copy.giveCategory}{context}</ButtonLink>}
-            {recodable && <Button variant="quiet" disabled={busy !== null} aria-describedby={error ? errorId : undefined} onClick={() => void recode(movement)}>{copy.changeCategory}{context}</Button>}
+            {error && <Notice tone="error">{error}</Notice>}
           </div>
         )}
       </li>
     );
   };
 
+  const months: { month: string; items: Movement[] }[] = [];
+  for (const movement of shown) {
+    const month = movement.movementDate.slice(0, 7);
+    if (months.at(-1)?.month !== month) months.push({ month, items: [] });
+    months.at(-1)!.items.push(movement);
+  }
+  const chosen = balances.find(({ account }) => account.id === filter);
+  const choose = (id: string) => { setFilter(id); setVisible(PAGE); setOpen(null); setEdit(null); };
+
   const actions = ready ? (
     <>
-      <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/movements/import`)}>{messages[locale].statementImport.link}</ButtonLink>
-      <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/bank`)}>{copy.checkBank}</ButtonLink>
+      {!readOnly && <Button variant="primary" data-add-movement="" aria-expanded={adding} disabled={busy !== null} onClick={() => { setErrors(null); setAdding((current) => !current); }}>{copy.addTitle}</Button>}
+      {!readOnly && <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/movements/import`)}>{messages[locale].statementImport.link}</ButtonLink>}
     </>
   ) : undefined;
 
   return (
     <div className={styles.page}>
-      <PageHeader title={copy.title} description={copy.description} actions={actions} />
-      <MovementsTabs businessId={businessId} current="movements" />
+      <PageHeader title={copy.title} actions={actions} />
       {readOnly && <Notice tone="info">{copy.readOnly}</Notice>}
       {loadError ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: retry }} />
         : !loaded ? <LoadingState label={ui.states.loadingDefault} />
@@ -300,7 +339,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
           <EmptyState title={copy.notReadyTitle} body={copy.notReady} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>} />
         ) : (
           <>
-            {!readOnly && (
+            {!readOnly && adding && (
               <section className={`lh-card ${styles.narrow}`} aria-labelledby="add-title">
                 <div className={styles.stack}>
                   <h2 className={styles.sectionTitle} id="add-title">{copy.addTitle}</h2>
@@ -319,49 +358,46 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
                     </Notice>
                   ) : (
                     <MovementForm prefix="new" target={form} update={(patch) => setForm((current) => ({ ...current, ...patch }))} fields={errors?.prefix === "new" ? errors.fields : NO_ERRORS}
-                      busy={busy === "new"} year={year} accounts={activeAccounts} headings={usableHeadings} groupLabels={groupLabels} suggestion={suggestion} copy={copy} onSubmit={() => void submit("new")} />
+                      busy={busy === "new"} year={year} accounts={activeAccounts} headings={usableHeadings} groupLabels={groupLabels} suggestion={suggestion} copy={copy} onSubmit={() => void submit("new")}
+                      onCancel={() => { setAdding(false); setErrors(null); document.querySelector<HTMLElement>("[data-add-movement]")?.focus(); }} />
                   )}
                 </div>
               </section>
             )}
 
-            <section className="lh-card" aria-labelledby="balances-title">
-              <div className={styles.stack}>
-                <h2 className={styles.sectionTitle} id="balances-title">{copy.balancesTitle}</h2>
-                <div className={styles.balances}>
-                  {balances.map(({ account, opening, moneyIn, moneyOut, now }) => (
-                    <article className={styles.balance} key={account.id} aria-labelledby={`balance-${account.id}`}>
-                      <h3 className={styles.subTitle} id={`balance-${account.id}`}>{account.name}</h3>
-                      <dl className={local.balanceList}>
-                        <div><dt>{copy.opening}</dt><dd>{formatMoney(opening)}</dd></div>
-                        <div><dt>{copy.moneyIn}</dt><dd>{formatMoney(moneyIn)}</dd></div>
-                        <div><dt>{copy.moneyOut}</dt><dd>{formatMoney(moneyOut)}</dd></div>
-                        <div><dt>{copy.balanceNow}</dt><dd>{formatMoney(now)}</dd></div>
-                      </dl>
-                    </article>
-                  ))}
-                </div>
+            <section aria-label={copy.balancesTitle}>
+              <div className={local.accounts} role="group" aria-label={copy.filterLabel}>
+                {balances.length > 1 && (
+                  <button type="button" className={local.account} aria-pressed={!filter} onClick={() => choose("")}>
+                    <span>{copy.allAccounts}</span><strong>{formatMoney(sumPence(balances.map(({ now }) => now)))}</strong>
+                  </button>
+                )}
+                {balances.map(({ account, now }) => (
+                  <button type="button" className={local.account} key={account.id} aria-pressed={filter === account.id} onClick={() => choose(filter === account.id ? "" : account.id)}>
+                    <span>{account.name}</span><strong>{formatMoney(now)}</strong>
+                  </button>
+                ))}
               </div>
+              {chosen && (
+                <dl className={local.totals}>
+                  <div><dt>{copy.opening}</dt><dd>{formatMoney(chosen.opening)}</dd></div>
+                  <div><dt>{copy.moneyIn}</dt><dd>{formatMoney(chosen.moneyIn)}</dd></div>
+                  <div><dt>{copy.moneyOut}</dt><dd>{formatMoney(chosen.moneyOut)}</dd></div>
+                  <div><dt>{copy.balanceNow}</dt><dd>{formatMoney(chosen.now)}</dd></div>
+                </dl>
+              )}
             </section>
 
-            <section className="lh-card" aria-labelledby="list-title">
+            <section aria-labelledby="list-title">
               <div className={styles.stack}>
-                <div className={local.listHead}>
-                  <h2 className={`${styles.sectionTitle} ${local.focusTarget}`} id="list-title" tabIndex={-1} ref={listHeading}>{copy.listTitle}</h2>
-                  <div className={styles.narrow}>
-                    <Field label={copy.filterLabel}>
-                      {(control) => (
-                        <Select {...control} value={filter} onChange={(event) => { setFilter(event.target.value); setVisible(PAGE); }}>
-                          <option value="">{copy.allAccounts}</option>
-                          {accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-                        </Select>
-                      )}
-                    </Field>
+                <h2 className={`sr-only ${local.focusTarget}`} id="list-title" tabIndex={-1} ref={listHeading}>{copy.listTitle}</h2>
+                {months.length > 0 ? months.map(({ month, items }) => (
+                  <div className={styles.stackTight} key={month}>
+                    <h3 className={local.month}>{formatMonth(month, locale)}</h3>
+                    <ul className={local.list}>{items.map(renderMovement)}</ul>
                   </div>
-                  {movements.some((movement) => movement.origin !== "manual") && <p className={styles.muted}>{copy.managedElsewhere}</p>}
-                </div>
-                {shown.length > 0 ? <ul className={styles.rows}>{shown.map(renderMovement)}</ul>
-                  : filter && movements.length > 0 ? <EmptyState title={copy.emptyFilteredTitle} body={copy.emptyFilteredBody} action={<Button variant="secondary" onClick={() => { setFilter(""); setVisible(PAGE); }}>{copy.showAllAccounts}</Button>} />
+                ))
+                  : filter && movements.length > 0 ? <EmptyState title={copy.emptyFilteredTitle} body={copy.emptyFilteredBody} action={<Button variant="secondary" onClick={() => choose("")}>{copy.showAllAccounts}</Button>} />
                   : <EmptyState title={copy.emptyTitle} body={copy.empty} />}
                 {newestFirst.length > shown.length && (
                   <div className={local.moreRow}>

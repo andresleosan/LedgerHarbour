@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useRef, useState } from "react";
 
 import { sumPence } from "@/modules/accounting/money";
 import { AmountInput, Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, TextInput, useFormSteps, useToast, withFields } from "@/ui/primitives";
 
+import compact from "../calendar/compact.module.css";
 import { dateText, fill, invoiceNumber, poundsText, todayIso, typedPence } from "./money-format";
 import { statusOf } from "./invoice-status";
 import { errorText, focusInvalidSoon, useMounted, writer, type InvoiceView, type SectionProps } from "./sales-api";
@@ -29,8 +31,6 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
   const toast = useToast();
   const nextKey = useRef(1);
   const formRef = useRef<HTMLFormElement>(null);
-  const customerRef = useRef<HTMLInputElement>(null);
-  const disclosureRef = useRef<HTMLDetailsElement>(null);
   const emptyLine = (): Line => ({ key: nextKey.current++, description: "", amount: "" });
   const [customer, setCustomer] = useState("");
   const [issueDate, setIssueDate] = useState(todayIso());
@@ -93,17 +93,11 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
     formRef, errors, validate, onErrors: setErrors, resetKey: clientKey,
   });
 
-  const openForm = () => {
-    if (disclosureRef.current) disclosureRef.current.open = true;
-    customerRef.current?.focus();
-  };
-
   const fieldProps = (name: string) => ({ error: errors[name] ?? null });
   const empty = (
     <EmptyState
       title={text.emptyTitle}
       body={text.empty}
-      action={canEdit ? <Button variant="primary" onClick={openForm}>{text.emptyAction}</Button> : undefined}
     />
   );
 
@@ -114,8 +108,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
     list = (
       <>
         {loadFailed && <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: onRetry }} />}
-        {invoices.length > 0 && <p className={styles.summary}>{fill(text.owedTotal, { amount: poundsText(owed) })}</p>}
-        <div className={styles.tableBox}>
+        <div className={`${compact.table} ${styles.invoices}`}>
           <DataTable
             caption={text.tableCaption}
             captionHidden
@@ -125,10 +118,15 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
             empty={empty}
             columns={[
               {
-                key: "number", header: text.columns.number, primary: true,
-                cell: (invoice) => <>{invoiceNumber(invoice)}{invoice.kind === "credit_note" && <span className={styles.subtle}>{text.creditNote}</span>}</>,
+                key: "number", header: text.columns.customer, primary: true,
+                cell: (invoice) => (
+                  <Link className={styles.rowLink} href={hrefFor(`/business/${businessId}/sales/invoices/${invoice.id}`)}>
+                    <span className="sr-only">{copy.common.view} {invoiceNumber(invoice)}: </span>
+                    <span>{invoice.customerName}</span>
+                    <span className={styles.subtle}>{invoiceNumber(invoice)}{invoice.kind === "credit_note" ? ` · ${text.creditNote}` : ""}</span>
+                  </Link>
+                ),
               },
-              { key: "customer", header: text.columns.customer, cell: (invoice) => invoice.customerName },
               { key: "date", header: text.columns.date, cell: (invoice) => dateText(invoice.issueDate, locale) },
               { key: "due", header: text.columns.due, cell: (invoice) => (invoice.dueDate ? dateText(invoice.dueDate, locale) : copy.common.none) },
               { key: "total", header: text.columns.total, align: "end", cell: (invoice) => poundsText(invoice.kind === "credit_note" ? -invoice.grossPence : invoice.grossPence) },
@@ -141,10 +139,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
             actions={(invoice) => {
               const number = invoiceNumber(invoice);
               return (
-                <div className="lh-row-actions">
-                  <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/sales/invoices/${invoice.id}`)}>{copy.common.view}<span className="sr-only"> {number}</span></ButtonLink>
-                  <ButtonLink variant="secondary" href={`${api}/invoices/${invoice.id}/pdf`} target="_blank" rel="noopener">{copy.common.pdf}<span className="sr-only"> {number}, {copy.common.opensNewTab}</span></ButtonLink>
-                </div>
+                <span className={styles.pdf}><ButtonLink variant="secondary" href={`${api}/invoices/${invoice.id}/pdf`} target="_blank" rel="noopener">{copy.common.pdf}<span className="sr-only"> {number}, {copy.common.opensNewTab}</span></ButtonLink></span>
               );
             }}
           />
@@ -154,13 +149,11 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
   }
 
   return (
-    <section className={`lh-card ${styles.card}`} aria-labelledby="invoices-title">
-      <h2 className={styles.title} id="invoices-title">{text.title}</h2>
-      <p className={styles.intro}>{text.intro}</p>
-      {list}
-
+    <section className={styles.list} aria-labelledby="invoices-title">
+      <h2 className="sr-only" id="invoices-title">{text.title}</h2>
+      {invoices.length > 0 && <p className={styles.summary}>{fill(text.owedTotal, { amount: poundsText(owed) })}</p>}
       {canEdit && mounted && (
-        <details className="lh-disclosure" id="new-invoice" ref={disclosureRef} open={loaded && invoices.length === 0}>
+        <details className={styles.create} id="new-invoice" open={loaded && invoices.length === 0}>
           <summary>{text.newTitle}</summary>
           <form className={styles.form} ref={formRef} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
             <FormSteps
@@ -176,7 +169,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
             >
             <FormStep n={0}>
             <Field label={text.customer} {...fieldProps("customer")}>
-              {(control) => <TextInput {...control} ref={customerRef} value={customer} maxLength={200} autoComplete="off" disabled={busy} onChange={(event) => setCustomer(event.target.value)} />}
+              {(control) => <TextInput {...control} value={customer} maxLength={200} autoComplete="off" disabled={busy} onChange={(event) => setCustomer(event.target.value)} />}
             </Field>
             </FormStep>
             <FormStep n={1}>
@@ -193,7 +186,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
             <fieldset className={styles.fieldset}>
               <legend>{text.linesLegend}</legend>
               {lines.map((line, index) => (
-                <div className="lh-inset" key={line.key}>
+                <div className={styles.line} key={line.key}>
                   <p className={styles.rowTitle}>{fill(text.lineLabel, { n: index + 1 })}</p>
                   <div className={styles.lineGrid}>
                     <Field label={text.lineDescription} {...fieldProps(`description-${line.key}`)}>
@@ -232,6 +225,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
           </form>
         </details>
       )}
+      {list}
     </section>
   );
 }

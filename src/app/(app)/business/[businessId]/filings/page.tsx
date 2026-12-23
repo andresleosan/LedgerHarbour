@@ -14,12 +14,15 @@ import { labelFrom } from "@/ui/labels/human-label";
 import {
   AmountInput, Badge, Button, ButtonLink, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader,
   Select, Textarea, TextInput, focusFirstInvalid, useToast,
-  type Column,
 } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import compact from "../calendar/compact.module.css";
+import { Fold } from "../calendar/Fold";
+import { relativeDay } from "../calendar/relative";
+
 import styles from "./filings.module.css";
-import { bucketOf, periodParts, sortRows, standingRecord, statusOf, type Bucket, type PeriodParts } from "./rows";
+import { bucketOf, groupByKind, periodParts, sortRows, standingRecord, statusOf, type Bucket, type PeriodParts } from "./rows";
 
 type Year = { id: string; startDate: string; endDate: string };
 type DistributionRow = { id: string; date: string; shareholderName: string; amountPence: number; notes: string | null };
@@ -30,7 +33,8 @@ type PostResult = { ok: true; json: { pack?: { id: string } } | null } | { ok: f
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
 const HIDDEN_FIGURES = new Set(["year_snapshot", "identifiers", "warnings", "blockers"]);
 const BUCKETS: Bucket[] = ["inProgress", "overdue", "soon", "later", "done"];
-const CLOSED_BUCKETS = new Set<Bucket>(["later", "done"]);
+const OPEN_BUCKETS: Bucket[] = ["inProgress", "overdue", "soon"];
+const CLOSED_BUCKETS: Bucket[] = ["later", "done"];
 
 /** What the owner typed into an amount box, as pence. "12." and ".5" are read; anything else that is not money throws. */
 function toPence(text: string): number {
@@ -249,7 +253,7 @@ function InputsEditor({ ctx }: { ctx: Ctx }) {
           )}
         </Field>
       </div>
-      <p className={styles.hint}>{meta.hint}</p>
+      <p className={compact.muted}>{meta.hint}</p>
       {loadFailed ? (
         <Notice tone="error" action={<Button variant="secondary" onClick={() => setAttempt((count) => count + 1)}>{copy.retry}</Button>}>{copy.inputs.loadError}</Notice>
       ) : !loaded ? (
@@ -329,9 +333,9 @@ function Distributions({ ctx }: { ctx: Ctx }) {
   const total = (list ?? []).reduce((sum, row) => sum + row.amountPence, 0);
   return (
     <>
-      <p className={styles.hint} data-testid="voucher-notice">{copy.distributions.notice}</p>
+      <p className={compact.muted} data-testid="voucher-notice">{copy.distributions.notice}</p>
       {loadFailed ? <Notice tone="error" action={<Button variant="secondary" onClick={() => void reload()}>{copy.retry}</Button>}>{copy.distributions.loadError}</Notice> : null}
-      {list === null ? null : list.length === 0 ? <p className={styles.hint}>{copy.distributions.empty}</p> : (
+      {list === null ? null : list.length === 0 ? <p className={compact.muted}>{copy.distributions.empty}</p> : (
         <DataTable
           caption={copy.distributions.title}
           captionHidden
@@ -368,7 +372,6 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
   const api = `/api/businesses/${businessId}/filings`;
   const [rows, setRows] = useState<FilingRow[] | null>(null);
   const [legalForms, setLegalForms] = useState<LegalForm[]>([]);
-  const [allShown, setAllShown] = useState(false);
   const [years, setYears] = useState<Year[]>([]);
   const [yearsState, setYearsState] = useState<"loading" | "ready" | "failed">("loading");
   const [yearId, setYearId] = useState("");
@@ -378,7 +381,6 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [packError, setPackError] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
   const wantFocus = useRef(false);
   const packRef = useRef<HTMLElement>(null);
   const packHeadingRef = useRef<HTMLHeadingElement>(null);
@@ -521,90 +523,96 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
     rowsHeadingRef.current?.focus();
   };
 
-  const refresh = async () => {
-    if (refreshing) return;
-    setRefreshing(true);
-    await load();
-    setRefreshing(false);
-  };
-
   const ctx: Ctx = { api, copy, locale, legalForms, yearId, years, setYearId, errorText, post, open, load };
   const today = new Date().toISOString().slice(0, 10);
   // Only a company pays its shareholders.
   const hasShareholders = legalForms.length === 0 || legalForms.includes("company");
 
-  const renderGroup = (bucket: Bucket, grouped: FilingRow[]) => {
-    const caption = fill(copy.rows.groups[bucket], { count: grouped.length });
-    const closed = CLOSED_BUCKETS.has(bucket);
-    const columns: Column<FilingRow>[] = [
-      { key: "what", header: copy.rows.columns.what, primary: true, cell: (row) => kindLabel(row.kind) },
-      { key: "period", header: copy.rows.columns.period, cell: (row) => periodText(periodParts(row)) },
-      { key: "due", header: copy.rows.columns.due, cell: (row) => formatDate(row.dueDate, locale) },
-      {
-        key: "status",
-        header: copy.rows.columns.status,
-        cell: (row) => {
-          const status = statusOf(row);
-          return (
-            <span className={styles.badges}>
-              <Badge tone={status.tone}>{statusText(status.key)}</Badge>
-              {bucket === "overdue" ? <Badge tone="negative">{copy.rows.overdue}</Badge> : null}
-            </span>
-          );
-        },
-      },
-    ];
-    const table = (
-      <DataTable
-        caption={caption}
-        captionHidden={closed}
-        columns={columns}
-        rows={grouped}
-        rowKey={(row) => `${row.kind}:${row.periodKey}`}
-        rowTestId={(row) => `filing-row-${row.kind}-${row.periodKey}`}
-        actionsHeader={copy.rows.columns.action}
-        empty={null}
-        actions={(row) => {
-          const key = `${row.kind}:${row.periodKey}`;
-          const name = kindLabel(row.kind);
-          return (
-            <div className={styles.rowAction}>
-              {rowErrors[key] ? <Notice tone="error">{rowErrors[key]}</Notice> : null}
-              <div className="lh-row-actions">
-                {row.pack ? <Button variant="secondary" disabled={busy !== ""} aria-label={`${copy.rows.open}: ${name}`} onClick={() => void openRow(row)}>{copy.rows.open}</Button> : null}
-                {!row.pack || row.pack.status === "invalid" ? (
-                  <Button variant="secondary" busy={busy === key} busyLabel={copy.pack.building} disabled={busy !== "" && busy !== key} aria-label={busy === key ? undefined : `${copy.rows.prepare}: ${name}`} onClick={() => void prepare(row.kind, row.periodKey, key)}>{copy.rows.prepare}</Button>
-                ) : null}
-              </div>
-            </div>
-          );
-        }}
-      />
-    );
-    if (closed) return <details className="lh-disclosure" key={bucket}><summary>{caption}</summary>{table}</details>;
-    const short = grouped.length > 4 && !allShown;
+  const rowActions = (row: FilingRow) => {
+    const key = `${row.kind}:${row.periodKey}`;
+    const name = `${kindLabel(row.kind)}, ${periodText(periodParts(row))}`;
     return (
-      <div key={bucket} className={short ? styles.firstThree : undefined}>
-        {table}
-        {short ? <div className={styles.showAll}><Button variant="secondary" fullWidth onClick={() => setAllShown(true)}>{fill(copy.rows.showAll, { count: grouped.length })}</Button></div> : null}
+      <div className={compact.side}>
+        {row.pack ? <Button variant="secondary" disabled={busy !== ""} aria-label={`${copy.rows.open}: ${name}`} onClick={() => void openRow(row)}>{copy.rows.open}</Button> : null}
+        {!row.pack || row.pack.status === "invalid" ? (
+          <Button variant="secondary" busy={busy === key} busyLabel={copy.pack.building} disabled={busy !== "" && busy !== key} aria-label={busy === key ? undefined : `${copy.rows.prepare}: ${name}`} onClick={() => void prepare(row.kind, row.periodKey, key)}>{copy.rows.prepare}</Button>
+        ) : null}
       </div>
     );
   };
 
+  const dueText = (row: FilingRow, bucket: Bucket) => (bucket === "done"
+    ? formatDate(row.dueDate, locale)
+    : <>{fill(row.dueDate < today ? copy.rows.wasDue : copy.rows.due, { date: formatDate(row.dueDate, locale) })}, <span className={row.dueDate < today ? compact.late : undefined}>{relativeDay(row.dueDate, today, locale)}</span></>);
+
+  /** One return in one row. `inGroup` leaves out the name, which the line above already says. */
+  const renderRow = (row: FilingRow, bucket: Bucket, inGroup = false) => {
+    const key = `${row.kind}:${row.periodKey}`;
+    const status = statusOf(row);
+    const period = periodText(periodParts(row));
+    return (
+      <li key={key} data-testid={`filing-row-${row.kind}-${row.periodKey}`}>
+        <div className={compact.row}>
+          <div className={compact.main}>
+            <p className={compact.name}>{inGroup ? period : kindLabel(row.kind)}</p>
+            <p className={compact.muted}>{inGroup ? null : <><span data-period="">{period}</span> · </>}{dueText(row, bucket)}</p>
+          </div>
+          {status.key === "rows.notPrepared" ? null : <Badge tone={status.tone}>{statusText(status.key)}</Badge>}
+          {rowActions(row)}
+        </div>
+        {rowErrors[key] ? <Notice tone="error">{rowErrors[key]}</Notice> : null}
+      </li>
+    );
+  };
+
+  const renderList = (bucket: Bucket, grouped: FilingRow[]) => (
+    <ul className={compact.rows}>
+      {(bucket === "overdue" || bucket === "later" ? groupByKind(grouped) : grouped.map((row) => ({ kind: row.kind, rows: [row] }))).map(({ kind, rows: same }) => {
+        if (same.length === 1) return renderRow(same[0], bucket);
+        const [oldest, ...others] = same;
+        const months = same.every((row) => periodParts(row).kind === "month");
+        const key = `${oldest.kind}:${oldest.periodKey}`;
+        return (
+          <li key={kind} data-testid={`filing-group-${kind}`}>
+            <div className={compact.row} data-testid={`filing-row-${oldest.kind}-${oldest.periodKey}`}>
+              <div className={compact.main}>
+                <p className={compact.name}>{kindLabel(kind)} · {fill(months ? copy.rows.months : copy.rows.periods, { count: same.length })}</p>
+                <p className={compact.muted}>{copy.rows.first} <span data-period="">{periodText(periodParts(oldest))}</span> · {dueText(oldest, bucket)}</p>
+              </div>
+              {rowActions(oldest)}
+            </div>
+            {rowErrors[key] ? <Notice tone="error">{rowErrors[key]}</Notice> : null}
+            <details className={`lh-disclosure ${styles.others}`}>
+              <summary>{fill(others.length === 1 ? copy.rows.other : copy.rows.others, { count: others.length })}</summary>
+              <ul className={compact.rows}>{others.map((row) => renderRow(row, bucket, true))}</ul>
+            </details>
+          </li>
+        );
+      })}
+    </ul>
+  );
+
   const renderRows = () => {
     const sorted = sortRows(rows ?? []);
     const byBucket = new Map<Bucket, FilingRow[]>(BUCKETS.map((bucket) => [bucket, sorted.filter((row) => bucketOf(row, today) === bucket)]));
-    const nothingSoon = (byBucket.get("overdue")?.length ?? 0) === 0 && (byBucket.get("soon")?.length ?? 0) === 0;
+    const shownBuckets = OPEN_BUCKETS.filter((bucket) => (byBucket.get(bucket)?.length ?? 0) > 0);
+    const caption = (bucket: Bucket) => fill(copy.rows.groups[bucket], { count: byBucket.get(bucket)?.length ?? 0 });
     return (
-      <section className={`lh-card ${styles.stack} ${styles.section}`} id="due" aria-labelledby="filings-rows-title">
-        <h2 id="filings-rows-title" tabIndex={-1} ref={rowsHeadingRef}>{copy.rows.title}</h2>
-        {sorted.length === 0 ? <p className={styles.hint}>{copy.rows.empty}</p> : (
-          <>
-            {nothingSoon ? <p className={styles.hint}>{copy.rows.nothingSoon}</p> : null}
-            {BUCKETS.map((bucket) => ((byBucket.get(bucket)?.length ?? 0) > 0 ? renderGroup(bucket, byBucket.get(bucket) as FilingRow[]) : null))}
-          </>
-        )}
-      </section>
+      <div className={compact.stack} id="due">
+        <h2 className="sr-only" id="filings-rows-title" tabIndex={-1} ref={rowsHeadingRef}>{copy.rows.title}</h2>
+        {shownBuckets.map((bucket) => (
+          <section className={`lh-card ${compact.tight}`} key={bucket} aria-labelledby={`filings-${bucket}-title`}>
+            <h3 className={compact.title} id={`filings-${bucket}-title`}>{caption(bucket)}</h3>
+            {renderList(bucket, byBucket.get(bucket) as FilingRow[])}
+          </section>
+        ))}
+        {shownBuckets.length === 0 ? <p className={`lh-card ${styles.quiet}`}>{sorted.length === 0 ? copy.rows.empty : copy.rows.nothingSoon}</p> : null}
+        {(byBucket.get("later")?.length ?? 0) + (byBucket.get("done")?.length ?? 0) > 0 ? (
+          <div className={`lh-card ${compact.folds}`}>
+            {CLOSED_BUCKETS.map((bucket) => ((byBucket.get(bucket)?.length ?? 0) > 0 ? <Fold key={bucket} id={`filings-${bucket}`} title={caption(bucket)}>{renderList(bucket, byBucket.get(bucket) as FilingRow[])}</Fold> : null))}
+          </div>
+        ) : null}
+      </div>
     );
   };
 
@@ -621,27 +629,27 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
     const changes = current.changes.filter((change) => !HIDDEN_FIGURES.has(change.key));
     const cell = (value: unknown) => (value === undefined || value === null ? "-" : String(value));
     return (
-      <section className={`lh-card ${styles.stack} ${styles.section}`} id="pack" aria-labelledby="filings-pack-title" data-testid="filing-pack" ref={packRef}>
+      <section className={`lh-card ${compact.stack} ${styles.section}`} id="pack" aria-labelledby="filings-pack-title" data-testid="filing-pack" ref={packRef}>
         <div className={styles.packHead}>
-          <h2 id="filings-pack-title" tabIndex={-1} ref={packHeadingRef}>{title}</h2>
-          <Button variant="quiet" onClick={closePack}>{copy.pack.close}</Button>
+          <h2 className={compact.title} id="filings-pack-title" tabIndex={-1} ref={packHeadingRef}>{title}</h2>
+          <Button variant="secondary" onClick={closePack}>{copy.pack.close}</Button>
         </div>
         <p className={styles.badges}>
           <Badge tone={tone}>{labelFrom(copy.status, pack.status, copy.rows.unknownStatus)}</Badge>
           <span>{fill(copy.pack.version, { version: pack.version })}</span>
         </p>
         {pack.status === "invalid" ? <Notice tone="warning">{copy.pack.invalidNote}</Notice> : null}
-        {identifiers === "masked" ? <p className={styles.hint}>{copy.pack.identifiersMasked}</p> : null}
-        {identifiers === "shown" ? <p className={styles.hint}>{copy.pack.identifiersShown}</p> : null}
+        {identifiers === "masked" ? <p className={compact.muted}>{copy.pack.identifiersMasked}</p> : null}
+        {identifiers === "shown" ? <p className={compact.muted}>{copy.pack.identifiersShown}</p> : null}
         {blockers ? <Notice tone="error" title={copy.pack.blockers}>{blockers}</Notice> : null}
         {warnings ? <Notice tone="warning" title={copy.pack.warnings}>{warnings}</Notice> : null}
         {pack.payPence !== null && pack.payByDate ? (
-          <div className="lh-inset">
-            <h3>{copy.pack.payTitle}</h3>
-            <p>{fill(copy.pack.pay, { amount: formatMoney(pack.payPence), date: formatDate(pack.payByDate, locale) })}</p>
+          <div>
+            <h3 className={compact.subtitle}>{copy.pack.payTitle}</h3>
+            <p className={compact.strong}>{fill(copy.pack.pay, { amount: formatMoney(pack.payPence), date: formatDate(pack.payByDate, locale) })}</p>
           </div>
         ) : null}
-        <DataTable
+        <div className={`${compact.table} ${compact.pairs}`}><DataTable
           caption={copy.pack.figures}
           rows={visibleFigures}
           rowKey={(figure) => figure.key}
@@ -650,28 +658,28 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
             { key: "figure", header: copy.pack.figure, primary: true, cell: (figure) => figure.label },
             { key: "value", header: copy.pack.value, align: "end", hideLabelInCard: true, cell: (figure) => shown(figure) },
           ]}
-        />
+        /></div>
         {changes.length > 0 ? (
-          <div className="lh-inset">
-            <h3>{copy.pack.changes}</h3>
+          <details className="lh-disclosure">
+            <summary>{copy.pack.changes}</summary>
             <ul className={styles.list}>
               {changes.map((change) => <li key={change.key}>{fill(copy.pack.changeRow, { label: change.label, before: cell(change.before), after: cell(change.after) })}</li>)}
             </ul>
-          </div>
+          </details>
         ) : null}
         {current.versions.length > 1 ? (
-          <div className="lh-inset">
-            <h3>{copy.pack.versions}</h3>
+          <details className="lh-disclosure">
+            <summary>{copy.pack.versions}</summary>
             <ul className={styles.list}>
               {current.versions.map((entry) => <li key={entry.id}>{fill(copy.pack.versionRow, { version: entry.version, status: labelFrom(copy.status, entry.status, copy.rows.unknownStatus) })}</li>)}
             </ul>
-          </div>
+          </details>
         ) : null}
         {!confirming && packError ? <Notice tone="error">{packError}</Notice> : null}
         <div className="lh-actions">
           {pack.status === "draft" ? <Button variant="primary" disabled={busy !== ""} onClick={() => { setPackError(""); setConfirming(true); }}>{copy.pack.approve}</Button> : null}
           {pack.status !== "approved" ? <Button variant="secondary" busy={busy === `${pack.kind}:${pack.periodKey}`} busyLabel={copy.pack.building} disabled={busy !== "" && busy !== `${pack.kind}:${pack.periodKey}`} onClick={() => void prepare(pack.kind, pack.periodKey, "pack")}>{copy.pack.rebuild}</Button> : null}
-          {pack.status === "approved" ? <p className={styles.hint}>{copy.pack.approvedNote}</p> : null}
+          {pack.status === "approved" ? <p className={compact.muted}>{copy.pack.approvedNote}</p> : null}
         </div>
         <div className="lh-actions">
           <ButtonLink variant="secondary" href={file("pdf")}>{copy.pack.downloadPdf}</ButtonLink>
@@ -714,12 +722,8 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
   };
 
   return (
-    <div className={styles.page}>
-      <PageHeader
-        title={copy.title}
-        description={copy.description}
-        actions={state === "ready" ? <Button variant="secondary" busy={refreshing} onClick={() => void refresh()}>{copy.refresh}</Button> : undefined}
-      />
+    <div className={compact.page}>
+      <PageHeader title={copy.title} description={copy.description} />
       {state === "loading" ? <LoadingState label={copy.loadingRows} /> : null}
       {state === "forbidden" ? (
         <EmptyState title={copy.forbiddenTitle} body={copy.forbidden} action={<ButtonLink variant="primary" href={hrefFor(`/business/${businessId}`)}>{copy.backHome}</ButtonLink>} />
@@ -728,35 +732,24 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
       {state === "failed" ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: copy.retry, onClick: () => { setState("loading"); void load(); } }} /> : null}
       {state === "ready" ? (
         <>
-          <nav className={styles.jump} aria-label={copy.jump.label}>
-            <ButtonLink variant="quiet" href="#due">{copy.rows.title}</ButtonLink>
-            {hasShareholders ? <ButtonLink variant="quiet" href="#distributions">{copy.distributions.title}</ButtonLink> : null}
-            <ButtonLink variant="quiet" href="#inputs">{copy.inputs.title}</ButtonLink>
-            <ButtonLink variant="quiet" href="#handoff">{copy.handoff.title}</ButtonLink>
-          </nav>
           {view ? renderPack(view) : null}
           {renderRows()}
-          {hasShareholders ? <section className={`lh-card ${styles.stack} ${styles.section}`} id="distributions" aria-labelledby="filings-distributions-title">
-            <h2 id="filings-distributions-title">{copy.distributions.title}</h2>
-            <Distributions ctx={ctx} />
-          </section> : null}
-          <section className={`lh-card ${styles.stack} ${styles.section}`} id="inputs" aria-labelledby="filings-inputs-title">
-            <h2 id="filings-inputs-title">{copy.inputs.title}</h2>
-            <p className={styles.hint}>{copy.inputs.intro}</p>
-            {withYear(<InputsEditor ctx={ctx} />)}
-          </section>
-          <section className={`lh-card ${styles.stack} ${styles.section}`} id="handoff" aria-labelledby="filings-handoff-title">
-            <h2 id="filings-handoff-title">{copy.handoff.title}</h2>
-            <p className={styles.hint}>{copy.handoff.intro}</p>
-            {withYear(
-              <div className={styles.form}>
-                <YearSelect ctx={ctx} label={copy.handoff.year} />
-                <div className="lh-actions">
+          <div className={`lh-card ${compact.folds}`}>
+            <Fold id="inputs" title={copy.inputs.title}>
+              <p className={compact.muted}>{copy.inputs.intro}</p>
+              {withYear(<InputsEditor ctx={ctx} />)}
+            </Fold>
+            {hasShareholders ? <Fold id="distributions" title={copy.distributions.title}><Distributions ctx={ctx} /></Fold> : null}
+            <Fold id="handoff" title={copy.handoff.title}>
+              <p className={compact.muted}>{copy.handoff.intro}</p>
+              {withYear(
+                <div className={compact.bar}>
+                  <YearSelect ctx={ctx} label={copy.handoff.year} />
                   <ButtonLink variant="secondary" href={`${api}/handoff?yearId=${encodeURIComponent(yearId)}`}>{copy.handoff.download}</ButtonLink>
-                </div>
-              </div>,
-            )}
-          </section>
+                </div>,
+              )}
+            </Fold>
+          </div>
         </>
       ) : null}
     </div>

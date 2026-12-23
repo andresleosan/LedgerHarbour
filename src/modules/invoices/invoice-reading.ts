@@ -1,7 +1,7 @@
 import { OCR_TOTAL_BUDGET_MS } from "../worker/contract";
 import { workerCanPrepare } from "../worker/input";
 import { WorkerJobConflictError, type WorkerJob, type WorkerJobOutcome, type WorkerQueue } from "../worker/queue";
-import type { InvoiceReading } from "../worker/contract";
+import type { InvoiceReading, LineProposalOutput } from "../worker/contract";
 import type { Document, DocumentRepository } from "../documents/document-service";
 import type { StorageAdapter } from "../documents/storage-adapter";
 import { MAX_RETRY_COUNT, type Job, type JobRepository } from "../jobs/job-service";
@@ -19,12 +19,19 @@ import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { resolveInvoiceCodingRepository } from "./invoice-coding-repository";
 import { survivingContact } from "../purchases/repository";
 import type { ProfileRepository } from "../profile/repository";
+import type { WorkerStatementAi } from "../ai/worker-statement-ai";
+import { parsePounds } from "../accounting/money";
+import { resolveDefaultHeadingRepository, type HeadingGroup } from "../accounting/heading-service";
+import type { ChartReader } from "../ledger/contract";
+import type { PurchasesRepository } from "../purchases/repository";
+import type { RateLimiter } from "../security/rate-limit";
 import { businessAutoAccepts } from "../worker/auto-accept";
+import { AUTO_CLASSIFY_MAX_PENCE, AUTO_PROPOSAL_TTL_MS, autoInvoicePayload, autoInvoiceSubject, isAutoInvoice, type AutoInvoicePayload } from "../worker/auto-proposal";
 import { IMAGE_FORMATS } from "./local-ocr-provider";
 import type { DocumentId } from "./ocr-provider";
 import { basicReaderAvailable } from "./tool-probe";
 import { paymentMayBeFiled, possibleDuplicate, supplierKnown } from "./reader-doubts";
-import { isInPounds, isUnpaidInvoice, valuesProven } from "./reader-paper";
+import { isInPounds, isUnpaidInvoice, twoReadersAgree, valuesProven } from "./reader-paper";
 import { readersLeftDoubt } from "./reader-choices";
 import { ocrResultFromReading } from "./reader-result";
 
@@ -183,6 +190,12 @@ export type InvoiceSettleDependencies = Omit<InvoiceReadingDependencies, "storag
   & {
     /** LH-082: the profile facts that hold the business's auto-accept choice; without them every invoice waits for a person. */
     readerSettings?: Pick<ProfileRepository, "listFacts"> | null;
+    /** The local reader, asked for the category of a new supplier's invoice; without it that invoice waits for a person. */
+    classifier?: WorkerStatementAi | null;
+    /** The books' accounts behind the categories (see ownerJudges in ../bank/auto-classify.ts). */
+    chart?: Pick<ChartReader, "listAccounts" | "accountForHeading">;
+    /** Caps the questions asked by themselves per business; the default is the imported lines' own. */
+    autoLimiter?: RateLimiter;
   };
 
 export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOutcome, dependencies: InvoiceSettleDependencies): Promise<void> {
@@ -247,7 +260,7 @@ export function readerChecksPassed(reading: InvoiceReading): boolean {
  * person's approval makes runs again inside the approval: these are the doubts only a person can settle. Only reads, so it
  * can also be asked inside the approval's transaction.
  */
-async function autoApprovalBlock(invoice: Invoice, reading: InvoiceReading, dependencies: InvoiceSettleDependencies, input: InvoiceDependencies): Promise<string | null> {
+async function autoApprovalBlock(invoice: Invoice, reading: InvoiceReading, dependencies: InvoiceSettleDependencies, input: InvoiceDependencies, supplier: "known" | "new" | "new_uncoded" = "known"): Promise<string | null> {
   // It would go in as an unpaid invoice, so the reader must have seen exactly that: an older reader, which does not say, waits.
   if (!isUnpaidInvoice(reading.paper)) return "paper_not_unpaid_invoice";
   if (!isInPounds(invoice.currencyReference)) return "not_in_pounds";
@@ -257,9 +270,9 @@ async function autoApprovalBlock(invoice: Invoice, reading: InvoiceReading, depe
   if (!requiredFieldsPresent(invoice)) return "field_missing";
   const { purchases, codings: runtimeCodings } = await resolvePurchases(input);
   const contact = purchases && invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null;
-  if (!supplierKnown(contact)) return "supplier_unknown";
+  if (supplier === "known" ? !supplierKnown(contact) : !newSupplierMayEnter(invoice, reading) || contact?.defaultHeadingId) return "supplier_unknown";
   const codings = input.codings ?? runtimeCodings ?? resolveInvoiceCodingRepository(dependencies.invoices);
-  if (!codingCoversTotal(await codings.list(invoice.businessId, invoice.id), invoice.total)) return "coding_missing";
+  if (supplier !== "new_uncoded" && !codingCoversTotal(await codings.list(invoice.businessId, invoice.id), invoice.total)) return "coding_missing";
   const money = input.money ?? resolveDefaultMoneyRepository();
   const years = await money.listYears(invoice.businessId);
   if (!years.some((year) => year.status === "open" && year.startDate <= invoice.invoiceDate! && invoice.invoiceDate! <= year.endDate)) return "outside_open_year";
@@ -271,7 +284,93 @@ async function autoApprovalBlock(invoice: Invoice, reading: InvoiceReading, depe
 }
 
 /**
- * LH-082 (AUT-4): an invoice just read enters the books by itself when the business turned auto-accept on and the reading
+ * A supplier the business never filed has nobody's word on it, so its invoice needs more than a known one's: two whole
+ * readings by different models that agree on everything, and a small total.
+ */
+function newSupplierMayEnter(invoice: Invoice, reading: InvoiceReading): boolean {
+  if (!twoReadersAgree(reading.crossCheck) || !invoice.total) return false;
+  const pence = parsePounds(invoice.total);
+  return pence > 0 && pence <= AUTO_CLASSIFY_MAX_PENCE;
+}
+
+const COST_GROUPS: readonly HeadingGroup[] = ["expenses", "cost_of_sales"];
+
+/**
+ * The invoice of a new supplier with no doubt left but its category: the reader is asked for it as for a bank line, and
+ * settleInvoiceCategory enters the invoice when the answer is sure. Returns whether it was asked.
+ */
+async function askInvoiceCategory(invoice: Invoice, reading: InvoiceReading, uploaderId: UserId, dependencies: InvoiceSettleDependencies, input: InvoiceDependencies): Promise<boolean> {
+  const { classifier } = dependencies;
+  if (!classifier) return false;
+  const headings = (await (input.headings ?? resolveDefaultHeadingRepository()).listByBusinessId(invoice.businessId))
+    .filter((heading) => heading.isActive && heading.blockedReason === null && COST_GROUPS.includes(heading.group));
+  const description = [invoice.supplier, ...reading.lines.map((line) => line.description)].map((text) => text?.trim()).filter(Boolean).join(", ").replace(/\s+/g, " ");
+  if (headings.length === 0 || !description) return false;
+  const options = headings.map((heading, index) => ({ id: `c${index + 1}`, kind: "category" as const, label: `${heading.displayName} (${heading.group})` }));
+  const asked = await classifier.inputFor({ line: { date: invoice.invoiceDate!, description, amountPence: -parsePounds(invoice.total!) }, ownerText: "", options, locale: "es" }, { businessId: invoice.businessId });
+  const { createAutoClassifyRateLimiter } = await import("../security/rate-limit");
+  if (!(await (dependencies.autoLimiter ?? createAutoClassifyRateLimiter()).limit(invoice.businessId)).success) return false;
+  const payload: AutoInvoicePayload = { input: asked, invoice: {
+    invoiceId: invoice.id, actorId: uploaderId, updatedAt: invoice.updatedAt, reading, categories: Object.fromEntries(headings.map((heading, index) => [`c${index + 1}`, heading.id])),
+  } };
+  await classifier.queue.enqueue({ businessId: invoice.businessId, kind: "line_proposal", subjectId: autoInvoiceSubject(invoice.id), payload, ttlMs: AUTO_PROPOSAL_TTL_MS });
+  return true;
+}
+
+/** Only the code of what went wrong, never the paper. */
+function leftForOwner(error: unknown): void {
+  const coded = error as { code?: unknown; name?: unknown } | null;
+  console.warn("invoice reading left for the owner", typeof coded?.code === "string" ? coded.code : typeof coded?.name === "string" ? coded.name : "error");
+}
+
+/**
+ * The reader's category for a new supplier's invoice arrived. The invoice enters with it when the reader is sure, the
+ * category is an everyday cost, and every doubt of an automatic entry is still clear; otherwise it waits for the person as
+ * it was. The supplier learns nothing from it: until a person files one, the next invoice is a new supplier's too. Never throws.
+ */
+export async function settleInvoiceCategory(job: WorkerJob, outcome: WorkerJobOutcome, dependencies: InvoiceSettleDependencies): Promise<void> {
+  try {
+    const payload = isAutoInvoice(job) && outcome.ok ? autoInvoicePayload(job.payload) : null;
+    if (!payload || !outcome.ok || !(await businessAutoAccepts(job.businessId, dependencies.readerSettings))) return;
+    const { invoiceId, actorId, updatedAt, categories, reading } = payload.invoice;
+    const output = outcome.output as LineProposalOutput;
+    const headingId = Object.hasOwn(categories, output.optionId) ? categories[output.optionId] : null;
+    // Loaded here: the bank's rules bring the registry with them.
+    const { ownerJudges, sure } = await import("../bank/auto-classify");
+    const businessId = job.businessId as BusinessId;
+    const input = invoiceDependenciesOf(dependencies);
+    const heading = headingId ? await (input.headings ?? resolveDefaultHeadingRepository()).findById(headingId, businessId) : null;
+    if (!heading || !heading.isActive || heading.blockedReason !== null || !COST_GROUPS.includes(heading.group)) return;
+    if (!sure(output) || await ownerJudges(businessId, heading.id, dependencies)) return;
+    const { purchases, profileReader, codings: runtimeCodings } = await resolvePurchases(input);
+    const codings = input.codings ?? runtimeCodings ?? resolveInvoiceCodingRepository(dependencies.invoices);
+    /** Writes the coding only while the invoice is still the one that was asked about and waits. */
+    const code = (lines: Parameters<typeof codings.replace>[2]) => dependencies.invoices.transaction(async () => {
+      const latest = await dependencies.invoices.findById(invoiceId as Invoice["id"]);
+      if (!latest || latest.businessId !== businessId || latest.updatedAt !== updatedAt || latest.reviewState === "approved" || latest.voidedAt) return null;
+      await codings.replace(businessId, latest.id, lines, new Date().toISOString());
+      return latest;
+    });
+    const waiting = await dependencies.invoices.findById(invoiceId as Invoice["id"]);
+    if (!waiting?.total || waiting.businessId !== businessId || (await codings.list(businessId, waiting.id)).length > 0) return;
+    if (await autoApprovalBlock(waiting, reading, dependencies, input, "new_uncoded")) return;
+    const invoice = await code([{ headingId: heading.id, amount: waiting.total }]);
+    if (!invoice) return;
+    const teachesNothing = purchases ? Object.create(purchases, { updateContact: { value: async (contact: unknown) => contact } }) as PurchasesRepository : purchases;
+    try {
+      await approveReaderInvoice(invoice.id, actorId as UserId, { ...input, codings, profileReader, ...(teachesNothing ? { purchases: teachesNothing } : {}) }, async (latest) =>
+        latest.updatedAt === updatedAt && (await businessAutoAccepts(businessId, dependencies.readerSettings)) && (await autoApprovalBlock(latest, reading, dependencies, input, "new")) === null);
+    } catch (error) {
+      await code([]);
+      throw error;
+    }
+  } catch (error) {
+    leftForOwner(error);
+  }
+}
+
+/**
+ * LH-082 (AUT-4): an invoice just read enters the books by itself when the business has auto-accept on and the reading
  * has no doubt left; otherwise, or when the approval refuses it (GST evidence, lines that do not add up…), it waits for
  * the person exactly as before. The doubts are asked twice: before, and inside the approval's transaction, where a person
  * may have changed the invoice, the supplier or the setting, or the same invoice may have come in. It never fails the
@@ -283,6 +382,10 @@ async function autoApproveReaderInvoice(invoice: Invoice, reading: InvoiceReadin
     const allowed = () => businessAutoAccepts(invoice.businessId, dependencies.readerSettings);
     if (!(await allowed())) return false;
     const block = await autoApprovalBlock(invoice, reading, dependencies, input);
+    if (block === "supplier_unknown" && (await autoApprovalBlock(invoice, reading, dependencies, input, "new_uncoded")) === null) {
+      await askInvoiceCategory(invoice, reading, uploaderId, dependencies, input);
+      return false;
+    }
     if (block) {
       // Only the code, never the paper.
       console.info("invoice reading left for the owner", block);
@@ -292,8 +395,7 @@ async function autoApproveReaderInvoice(invoice: Invoice, reading: InvoiceReadin
       latest.updatedAt === invoice.updatedAt && (await allowed()) && (await autoApprovalBlock(latest, reading, dependencies, input)) === null);
     return true;
   } catch (error) {
-    const coded = error as { code?: unknown; name?: unknown } | null;
-    console.warn("invoice reading left for the owner", typeof coded?.code === "string" ? coded.code : typeof coded?.name === "string" ? coded.name : "error");
+    leftForOwner(error);
     return false;
   }
 }

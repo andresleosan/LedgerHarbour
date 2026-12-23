@@ -46,49 +46,46 @@ test("LH-081: the owner says what a line is, confirms the proposal, the rule fil
   const [bank] = await api<{ id: string }[]>(page, `${base}/money-accounts?yearId=${openYear.id}`, "GET", undefined);
   await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n${year}-03-14,TPV 4471 COMISION MANTENIMIENTO,-7.50\n${year}-03-15,Coffee Co,-3.20\n` });
 
-  // Movements shows the tab with its count; the tab opens «Por revisar».
-  await page.goto(`/business/${businessId}/movements?locale=es`);
-  const tab = page.getByRole("navigation", { name: "Vistas de movimientos" }).getByRole("link", { name: "Por revisar (2)" });
-  await expect(tab).toBeVisible(firstCompile);
-  await tab.click();
-  await expect(page).toHaveURL(new RegExp(`/business/${businessId}/movements/review`), firstCompile);
-  const list = page.getByRole("region", { name: "Por revisar (2)" });
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
+  const list = page.getByRole("region", { name: "Líneas por revisar (2)" });
   await expect(list.getByRole("listitem")).toHaveCount(2, firstCompile);
   await expectNoHorizontalOverflow(page);
   await page.setViewportSize({ width: 390, height: 844 });
 
   // The owner says what it is; the AI proposes; nothing is filed until Confirmar.
   const fee = list.getByRole("listitem").filter({ hasText: "TPV 4471 COMISION MANTENIMIENTO" });
+  await expect(page.getByLabel("¿Qué es?")).toHaveCount(0);
+  await fee.getByRole("button", { name: /^Elegir/ }).click();
   await fee.getByLabel("¿Qué es?").fill("comisiones");
   await fee.getByRole("button", { name: /^Proponer dónde va/ }).click();
-  await expect(fee).toContainText("Propuesta", firstCompile);
-  await expect(fee).toContainText("Categoría: Comisiones y gastos del banco");
+  await expect(fee.getByTestId("review-proposal")).toContainText("Comisiones y gastos del banco", firstCompile);
   // The rule it would keep is shown before Confirmar.
   await expect(fee).toContainText("Al confirmar se guarda una regla: las próximas que contengan «MANTENIMIENTO» irán a Comisiones y gastos del banco.");
   await expect(list.getByRole("listitem")).toHaveCount(2);
   await fee.getByRole("button", { name: /^Confirmar/ }).click();
   await expectToast(page, "Colocada.");
   await expect(page.getByText("Las próximas que contengan «MANTENIMIENTO» irán a Comisiones y gastos del banco.")).toBeVisible(firstCompile);
-  await expect(page.getByRole("region", { name: "Por revisar (1)" }).getByRole("listitem")).toHaveCount(1);
+  await expect(page.getByRole("region", { name: "Líneas por revisar (1)" }).getByRole("listitem")).toHaveCount(1);
 
   // The next equal line is filed by the rule, marked so, and undo brings it back.
   await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n${year}-04-14,TPV 9120 COMISION MANTENIMIENTO,-7.50\n` });
   await page.reload();
-  const byRule = page.getByRole("region", { name: "Colocadas por una regla" });
+  const byRule = page.getByRole("region", { name: "Colocadas solas" });
+  await byRule.getByText("Colocadas solas (1)").click(firstCompile);
   const filed = byRule.getByRole("listitem").filter({ hasText: "TPV 9120 COMISION MANTENIMIENTO" });
-  await expect(filed).toContainText("por regla «MANTENIMIENTO» → Comisiones y gastos del banco", firstCompile);
+  await expect(filed).toContainText("Comisiones y gastos del banco, por tu regla «MANTENIMIENTO»");
   await expectNoHorizontalOverflow(page);
   await page.setViewportSize({ width: 390, height: 844 });
   await filed.getByRole("button", { name: /^Deshacer/ }).click();
   await expectToast(page, "De vuelta en Por revisar.");
-  await expect(page.getByRole("region", { name: "Por revisar (2)" }).getByRole("listitem")).toHaveCount(2, firstCompile);
+  await expect(page.getByRole("region", { name: "Líneas por revisar (2)" }).getByRole("listitem")).toHaveCount(2, firstCompile);
 
   // By hand, without the AI: money the owner took out.
-  const coffee = page.getByRole("region", { name: "Por revisar (2)" }).getByRole("listitem").filter({ hasText: "Coffee Co" });
-  await coffee.getByText("O elige a mano").click();
+  const coffee = page.getByRole("region", { name: "Líneas por revisar (2)" }).getByRole("listitem").filter({ hasText: "Coffee Co" });
+  await coffee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
   await coffee.getByRole("button", { name: /^Es dinero que saqué para mí/ }).click();
   await expectToast(page, "Colocada.");
-  await expect(page.getByRole("region", { name: "Por revisar (1)" }).getByRole("listitem")).toHaveCount(1, firstCompile);
+  await expect(page.getByRole("region", { name: "Líneas por revisar (1)" }).getByRole("listitem")).toHaveCount(1, firstCompile);
 });
 
 test("LH-081: a bank line marked as a transfer to the till adds the till's side, and undoing it from either page brings the line back", async ({ page, browserWithDiagnostics: browser }) => {
@@ -114,18 +111,19 @@ test("LH-081: a bank line marked as a transfer to the till adds the till's side,
 
   // By hand: a transfer to the till, with the category both sides take.
   await page.goto(`/business/${businessId}/movements/review?locale=es`);
-  const line = page.getByRole("region", { name: "Por revisar (1)" }).getByRole("listitem").filter({ hasText: "TRASPASO A CAJA" });
+  const line = page.getByRole("region", { name: "Líneas por revisar (1)" }).getByRole("listitem").filter({ hasText: "TRASPASO A CAJA" });
   await expect(line).toBeVisible(firstCompile);
   const fileAsTransfer = async () => {
-    await line.getByText("O elige a mano").click();
-    await line.getByLabel("Traspaso a otra cuenta tuya").selectOption({ label: "Caja" });
+    await line.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
+    await line.getByText("Traspaso a otra cuenta tuya").click();
+    await line.getByLabel("Cuenta", { exact: true }).selectOption({ label: "Caja" });
     await line.getByLabel("Categoría del traspaso").selectOption({ label: "Comisiones y gastos del banco" });
     await line.getByRole("button", { name: /^Guardar como traspaso/ }).click();
     await expectToast(page, "Colocada.");
   };
   await fileAsTransfer();
   await expect(page.getByText("Colocada como traspaso con Caja.")).toBeVisible(firstCompile);
-  await expect(page.getByRole("region", { name: "Por revisar (0)" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Líneas por revisar (0)" })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await page.setViewportSize({ width: 390, height: 844 });
 
@@ -140,14 +138,16 @@ test("LH-081: a bank line marked as a transfer to the till adds the till's side,
   const rows = page.getByRole("listitem").filter({ hasText: "TRASPASO A CAJA" });
   await expect(rows).toHaveCount(2, firstCompile);
   for (const row of await rows.all()) {
+    await row.locator("[data-row-for]").click();
     await expect(row.getByRole("button", { name: /^Deshacer el traspaso/ })).toBeVisible();
-    await expect(row.getByRole("button", { name: /^(Editar|Eliminar|Cambiar categoría)/ })).toHaveCount(0);
+    await expect(row.getByRole("button", { name: /^(Eliminar|Cambiar categoría)/ })).toHaveCount(0);
   }
   await expectNoHorizontalOverflow(page);
   await page.setViewportSize({ width: 390, height: 844 });
-  await rows.first().getByRole("button", { name: /^Deshacer el traspaso/ }).click();
+  await rows.last().getByRole("button", { name: /^Deshacer el traspaso/ }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Deshacer el traspaso" }).click();
   await expectToast(page, "Traspaso deshecho.");
   await expect(rows).toHaveCount(1, firstCompile);
+  await rows.first().locator("[data-row-for]").click();
   await expect(rows.first().getByRole("link", { name: /^Ponle una categoría/ })).toBeVisible();
 });

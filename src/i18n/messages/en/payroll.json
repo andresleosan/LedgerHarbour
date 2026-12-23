@@ -3,7 +3,7 @@
     "payroll": "Staff pay"
   },
   "title": "Staff pay",
-  "description": "Work out each person's pay, tax and social security, keep the records and prepare the monthly return. This page never pays anyone: you pay your staff and the authorities yourself, then match the payments to your bank lines.",
+  "description": "The app works out the pay, the tax and the social security. You make the payments yourself.",
   "loading": "Loading staff pay…",
   "loadError": "Staff pay could not be loaded.",
   "loadErrorBody": "Nothing was lost. Check your connection and try again.",
@@ -15,12 +15,6 @@
     "working": "Working…",
     "opensNewTab": "opens in a new tab"
   },
-  "sections": {
-    "label": "On this page",
-    "runs": "Pay runs",
-    "employees": "Employees",
-    "return": "Monthly return"
-  },
   "errors": {
     "importRow": "Line {row} of the summary could not be read, or its employee does not match exactly one of your employees.",
     "import": "The summary could not be read. Check the columns and that each employee appears once.",
@@ -29,8 +23,7 @@
   },
   "employees": {
     "title": "Employees",
-    "emptyTitle": "No employees yet",
-    "empty": "Add each person you pay. You need at least one to work out a pay run.",
+    "empty": "Add each person you pay. One is enough to work out a pay run.",
     "add": "Add an employee",
     "save": "Save employee",
     "saveChanges": "Save changes",
@@ -51,7 +44,6 @@
     "method": "Payment method",
     "contract": "Contract",
     "identifiersMissing": "Numbers missing",
-    "identifiersOk": "Numbers on file",
     "noNotice": "No rate notice: the standard rate is used",
     "numbersHint": "Needed for the monthly employer return. You can save without it and add it later.",
     "keepStored": "Leave empty to keep the number on file",
@@ -119,7 +111,6 @@
   },
   "runs": {
     "title": "Pay runs",
-    "empty": "No pay runs yet.",
     "new": "New pay run",
     "period": "Month",
     "payDate": "Pay date",
@@ -127,19 +118,18 @@
     "create": "Calculate",
     "who": "Who is paid this month",
     "include": "Include",
-    "numbersWarning": "Numbers missing. You can pay this person, but the monthly return for this month will be blocked until you add them.",
+    "numbersWarning": "Numbers missing. You can pay this person, but this month's return is blocked until you add them.",
     "noEmployeesTitle": "Add an employee first",
     "noEmployees": "A pay run needs at least one person.",
     "noEmployeesAction": "Add an employee",
     "gross": "Pay before deductions",
     "tax": "Income tax",
     "contributions": "Social security taken from staff pay",
-    "employer": "Social security you pay as employer",
+    "employer": "Social security you pay",
     "net": "Pay to staff",
     "payToStaffLine": "Pay to staff {amount}",
     "post": "Add to my books",
     "void": "Cancel this run",
-    "payslips": "Payslips",
     "payslip": "Payslip (PDF)",
     "imported": "Imported",
     "calculated": "Calculated",
@@ -188,7 +178,7 @@
   },
   "return": {
     "title": "Monthly employer return",
-    "description": "The details to type into the online return, one row per employee, due 15 days after the end of the month. The XML upload will follow once Revenue Jersey has accepted a real file.",
+    "description": "The details for the online return, one row per employee. Due 15 days after the end of the month.",
     "month": "Month",
     "show": "Show the rows",
     "emptyTitle": "No rows for this month",

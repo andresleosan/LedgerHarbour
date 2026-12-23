@@ -18,11 +18,11 @@ const firstCompile = { timeout: 90_000 };
 // The eight pages of group C: path after /business/{id}, and the h1 of each language.
 const PAGES: Array<{ key: string; path: (ids: Ids) => string; en: string; es: string; populatedOnly?: boolean }> = [
   { key: "movements", path: () => "/movements", en: "Movements", es: "Movimientos" },
-  { key: "import", path: () => "/movements/import", en: "Import bank statement", es: "Importar extracto bancario" },
-  { key: "bank", path: () => "/bank", en: "Bank and cash", es: "Banco y efectivo" },
-  { key: "upload", path: () => "/upload", en: "Upload a paper", es: "Cargar un documento" },
+  { key: "import", path: () => "/movements/import", en: "Import a statement", es: "Importar un extracto" },
+  { key: "bank", path: () => "/bank", en: "Accounts and statements", es: "Cuentas y extractos" },
+  { key: "upload", path: () => "/upload", en: "Upload papers", es: "Subir papeles" },
   { key: "documents", path: () => "/documents", en: "Documents", es: "Documentos" },
-  { key: "invoices", path: () => "/invoices", en: "Supplier invoices", es: "Facturas de proveedores" },
+  { key: "invoices", path: () => "/invoices", en: "Supplier invoices", es: "Facturas de compra" },
   { key: "invoice review", path: (ids) => `/invoices/${ids.invoiceId}`, en: "Invoice", es: "Factura", populatedOnly: true },
   { key: "contacts", path: () => "/contacts", en: "Suppliers", es: "Proveedores" },
 ];
@@ -112,20 +112,20 @@ export function registerMoneyGates(viewport: GateViewport) {
 
   stateGate("movements, the transfer form open", async (page) => {
     await go(page, "/movements");
+    await page.getByRole("button", { name: "Add movement", exact: true }).click({ timeout: 90_000 });
     await page.getByRole("radio", { name: /moved money between/i }).check({ timeout: 90_000 });
     await expect(page.getByRole("button", { name: "Save transfer" })).toBeVisible();
   });
   stateGate("movements, one row in edit mode", async (page) => {
     await go(page, "/movements");
-    await page.getByRole("button", { name: /^Edit/ }).first().click({ timeout: 90_000 });
+    await page.locator("[data-row-for]").filter({ hasText: "Rent January" }).click({ timeout: 90_000 });
     await expect(page.getByRole("button", { name: "Save changes" })).toBeVisible();
   });
   stateGate("import, after a file is previewed", async (page) => {
     await go(page, "/movements/import");
     const csv = ["Date,Description,Amount", "12/12/2026,GATE PROBE ONE,-10.00", "13/12/2026,GATE PROBE TWO,25.00"].join("\r\n");
     await page.locator("#statement-file").setInputFiles({ name: "gate.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
-    await expect(page.getByRole("region", { name: "2. Check what we understood" })).toBeVisible(firstCompile);
-    await expect(page.getByRole("status").filter({ hasText: /Ready/ })).toBeVisible(firstCompile);
+    await expect(page.getByRole("region", { name: "Check what we understood" })).toBeVisible(firstCompile);
   });
   stateGate("bank, every section open", async (page) => {
     await go(page, "/bank");

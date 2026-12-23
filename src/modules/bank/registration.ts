@@ -17,5 +17,5 @@ export const registration: Registration = {
   openItemSources: [createLoanSource(runtimeData)],
   closeChecks: createBankCloseChecks(runtimeData),
   inboxSources: [createBankInboxSource(runtimeData)],
-  navItems: [{ key: "bank", href: "/bank", labelKey: "bank.nav.bank", icon: "M3 9l9-5 9 5M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18", order: 30, mobile: false, visible: () => true }],
+  navItems: [{ key: "bank", href: "/bank", labelKey: "bank.nav.bank", icon: "M3 9l9-5 9 5M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18", order: 30, visible: () => true }],
 };

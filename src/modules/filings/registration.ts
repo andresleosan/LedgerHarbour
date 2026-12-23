@@ -44,5 +44,5 @@ export function createFilingInboxSource(resolve: () => Promise<FilingDeps> | Fil
 export const registration: Registration = {
   ...emptyRegistration(),
   inboxSources: [createFilingInboxSource()],
-  navItems: [{ key: "filings", href: "/filings", labelKey: "filings.nav.filings", icon: "M6 3h9l3 3v15H6zM9 11h6M9 15h6M9 7h3", order: 80, mobile: false, visible: () => true }],
+  navItems: [{ key: "filings", href: "/filings", labelKey: "filings.nav.filings", icon: "M6 3h9l3 3v15H6zM9 11h6M9 15h6M9 7h3", order: 80, visible: () => true }],
 };

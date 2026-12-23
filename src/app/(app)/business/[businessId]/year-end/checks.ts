@@ -6,11 +6,11 @@ import { humanLabel, labelFrom } from "@/ui/labels/human-label";
  * paths under the business that go through `hrefFor`. The keys are exactly the keys of `registry.closeChecks`.
  */
 export const CHECK_FIX: Record<string, { href: string; anchor: boolean }> = {
-  suspense_nil: { href: "/movements/import", anchor: false },
+  suspense_nil: { href: "/movements/review", anchor: false },
   ledger_in_step: { href: "/ledger", anchor: false },
   bank_covered: { href: "/bank", anchor: false },
   bank_reconciled: { href: "/bank", anchor: false },
-  tray_empty: { href: "/movements/import", anchor: false },
+  tray_empty: { href: "/movements/review", anchor: false },
   loans_split: { href: "/bank", anchor: false },
   unpaid_suppliers_confirmed: { href: "#unpaid", anchor: true },
   unpaid_customers_confirmed: { href: "#unpaid", anchor: true },
@@ -36,4 +36,20 @@ export function checkTodo(key: string, locale: SupportedLocale): string | null {
 export function checkFixLabel(key: string, locale: SupportedLocale): string | null {
   const fix = messages[locale].yearend.checks.fix as Record<string, string>;
   return labelFrom(fix, key, "") || null;
+}
+
+/** Checks settled together: one confirmation closes the three unpaid lists, and sorting the lines closes both checks on money with no category. */
+const TOGETHER: readonly (readonly string[])[] = [["unpaid_suppliers_confirmed", "unpaid_customers_confirmed", "unpaid_lists_confirmed"], ["suspense_nil", "tray_empty"]];
+
+/** The open checks as things to do: those settled together are one step, under the first of them. */
+export function openSteps<C extends { key: string; status: string }>(checks: readonly C[]): Array<{ key: string; checks: C[] }> {
+  const steps: Array<{ key: string; checks: C[] }> = [];
+  for (const check of checks) {
+    if (check.status !== "open") continue;
+    const group = TOGETHER.find((keys) => keys.includes(check.key));
+    const same = group && steps.find((step) => group.includes(step.key));
+    if (same) same.checks.push(check);
+    else steps.push({ key: check.key, checks: [check] });
+  }
+  return steps;
 }

@@ -162,6 +162,7 @@ test("runs the complete platform administration lifecycle with test-only provide
     }
 
     await owner.goto("/portfolio");
+    await owner.locator(".shell-account-menu summary").click();
     await expect(owner.getByRole("button", { name: "Sign out" })).toBeVisible();
     await owner.getByRole("button", { name: "Sign out" }).click();
     await expect(owner).toHaveURL(/\/login(?:\?|$)/);

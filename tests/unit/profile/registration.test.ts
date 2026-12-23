@@ -23,7 +23,6 @@ describe("profile registration", () => {
     const items = nav[books.businessId];
     expect(items.map((item) => item.href)).toEqual(["/calendar", "/profile"]);
     expect(items[0].label).toEqual({ en: messages.en.profile.nav.calendar, es: messages.es.profile.nav.calendar });
-    expect(items.filter((item) => item.mobile).map((item) => item.key)).toEqual(["calendar"]);
   });
 
   it("puts deadlines and threshold warnings in the inbox, and nothing for a non-member", async () => {

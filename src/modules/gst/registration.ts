@@ -93,5 +93,5 @@ export const registration: Registration = {
   ...emptyRegistration(),
   closeChecks: [createGstPeriodsFiledCheck()],
   inboxSources: [createGstInboxSource()],
-  navItems: [{ key: "gst", href: "/gst", labelKey: "gst.nav.gst", icon: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", order: 60, mobile: false, visible: (profile) => profile.gst.registered }],
+  navItems: [{ key: "gst", href: "/gst", labelKey: "gst.nav.gst", icon: "M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6", order: 60, visible: (profile) => profile.gst.registered }],
 };

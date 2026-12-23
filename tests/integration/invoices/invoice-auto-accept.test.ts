@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { settleInvoiceReading, type InvoiceSettleDependencies } from "../../../src/modules/invoices/invoice-reading";
+import { settleInvoiceCategory, settleInvoiceReading, type InvoiceSettleDependencies } from "../../../src/modules/invoices/invoice-reading";
 import { getInvoiceReview, updateInvoiceDraft } from "../../../src/modules/invoices/invoice-review-service";
 import { approveInvoice, type Invoice } from "../../../src/modules/invoices/invoice-service";
 import type { DocumentId } from "../../../src/modules/invoices/ocr-provider";
@@ -10,7 +10,9 @@ import type { StoredFact } from "../../../src/modules/profile/repository";
 import { normalizeContactName } from "../../../src/modules/purchases/repository";
 import { READER_AUTO_ACCEPT_KEY } from "../../../src/modules/worker/auto-accept";
 import type { InvoiceReading } from "../../../src/modules/worker/contract";
-import type { WorkerJob } from "../../../src/modules/worker/queue";
+import { autoInvoicePayload, proposalInputOf } from "../../../src/modules/worker/auto-proposal";
+import { createMemoryWorkerJobStore, createWorkerQueue, type WorkerJob } from "../../../src/modules/worker/queue";
+import { WorkerStatementAi } from "../../../src/modules/ai/worker-statement-ai";
 import { purchasesFixture, type PurchasesFixture } from "../../helpers/synthetic/purchases";
 
 // LH-082 (AUT-4): an invoice read by the local reader is entered by itself only when the business turned auto-accept on
@@ -141,8 +143,9 @@ describe("an invoice read by the local reader, with the business's auto-accept",
     expect((await getInvoiceReview(invoice.id, f.ownerId, f.deps)).warnings).toEqual([note]);
   });
 
-  it("waits for the person when the business has not turned it on, or turned it off", async () => {
-    for (const autoAccept of [null, "off"] as const) {
+  it("waits for the person only when the business turned it off", async () => {
+    expect((await (await world({ autoAccept: null })).settle(reading())).reviewState).toBe("approved");
+    for (const autoAccept of ["off"] as const) {
       const { settle, approvals, documentStatus } = await world({ autoAccept });
       const invoice = await settle(reading());
       expect(invoice.reviewState).not.toBe("approved");
@@ -164,9 +167,13 @@ describe("an invoice read by the local reader, with the business's auto-accept",
     for (const doubt of [{ ...crossCheck, choices: differ }, { ...crossCheck, complete: false }]) {
       expect((await settle(reading({ invoiceNumber: `INV-${randomUUID().slice(0, 6)}` }, { crossCheck: doubt }))).reviewState).not.toBe("approved");
     }
-    // Agreeing proves nothing by itself: a photo no independent model confirmed still waits.
-    expect((await settle(reading({ invoiceNumber: "INV-77" }, { crossCheck, checks: photoVerified, textLayer: false }))).reviewState).not.toBe("approved");
+    // One model asked twice proves nothing, nor two that agree while something carries a warning.
+    const photo = { checks: photoVerified, textLayer: false };
+    expect((await settle(reading({ invoiceNumber: "INV-76" }, { ...photo, crossCheck: { ...crossCheck, readers: ["model-a", "model-a"] } }))).reviewState).not.toBe("approved");
+    expect((await settle(reading({ invoiceNumber: "INV-75" }, { ...photo, crossCheck, independentReading: false, warnings: [{ field: "invoiceDate", code: "readers_disagree" }] }))).reviewState).not.toBe("approved");
     expect(await approvals()).toEqual([]);
+    // Two different models that agree on everything are proof enough, also when the copying model could not help.
+    expect((await settle(reading({ invoiceNumber: "INV-77", invoiceDate: "2026-11-06" }, { ...photo, crossCheck, independentReading: false }))).reviewState).toBe("approved");
     expect((await settle(reading({ invoiceNumber: "INV-88", invoiceDate: "2026-11-05" }, { crossCheck }))).reviewState).toBe("approved");
   });
 
@@ -234,6 +241,59 @@ describe("an invoice read by the local reader, with the business's auto-accept",
     // With the setting off every reading waits, so a new supplier explains nothing.
     const off = await world({ autoAccept: "off", knownSupplier: false });
     expect((await getInvoiceReview((await off.settle(reading())).id, off.f.ownerId, off.deps)).warnings).toEqual([]);
+  });
+
+  describe("from a new supplier", () => {
+    const crossCheck = { readers: ["model-a", "model-b"], complete: true, choices: [] };
+    /** The paper read, and the reader's answer about its category. */
+    async function arrive(given: InvoiceReading, agreement: "table" | "external" | "two_pass" = "external", pick: "fuel" | "equity" = "fuel") {
+      const w = await world({ knownSupplier: false });
+      const queue = createWorkerQueue(createMemoryWorkerJobStore(), { onEnd: (job, outcome) => settleInvoiceCategory(job, outcome, w.deps) });
+      w.deps.classifier = new WorkerStatementAi(queue);
+      const invoice = await w.settle(given);
+      expect(invoice.reviewState).not.toBe("approved");
+      const job = await queue.claim({ workerId: "pc-1", kinds: ["line_proposal"], waitMs: 0 });
+      if (job) {
+        const { input, invoice: about } = autoInvoicePayload(job.payload)!;
+        // The reader is told who sold it and for how much, never the app's own notes.
+        expect(proposalInputOf(job)).toEqual(input);
+        expect(input.options.every((option) => /\((expenses|cost_of_sales)\)$/.test(option.label))).toBe(true);
+        const optionId = pick === "fuel" ? Object.keys(about.categories).find((id) => about.categories[id] === w.f.headings.fuel)! : "owner";
+        await queue.complete(job.id, "pc-1", { optionId, reason: "Invented reason.", ruleText: "", source: "external", externalPending: false, agreement });
+      }
+      return { ...w, asked: job !== null, invoice: (await w.f.context.invoiceRepository.findById(invoice.id))! };
+    }
+
+    it("enters by itself with the category the reader is sure of, and teaches the supplier nothing", async () => {
+      const { f, invoice, asked, approvals } = await arrive(reading({}, { crossCheck }));
+      expect(asked).toBe(true);
+      expect(invoice).toMatchObject({ reviewState: "approved", paymentStatus: "unpaid", approvedBy: "reader" });
+      expect(await f.context.invoiceCodingRepository.list(f.businessId, invoice.id)).toEqual([expect.objectContaining({ headingId: f.headings.fuel, amount: "100.00" })]);
+      expect((await approvals()).map((event) => event.metadata)).toEqual([{ paymentStatus: "unpaid", by: "reader" }]);
+      expect(await f.context.purchasesRepository.findContactById(f.businessId, invoice.contactId!)).toMatchObject({ defaultHeadingId: null });
+    });
+
+    it.each<[string, InvoiceReading, boolean]>([
+      ["was read by one model only", reading(), false],
+      ["was not read whole by both", reading({}, { crossCheck: { ...crossCheck, complete: false } }), false],
+      ["is of more than £1,000", reading({ subtotal: "1000.01", total: "1000.01" }, { crossCheck }), false],
+      ["is a paid receipt", reading({}, { crossCheck, paper: { kind: "receipt", payment: "paid" } }), false],
+      ["is in euros", reading({ currencyReference: "EUR" }, { crossCheck }), false],
+    ])("waits without even asking when it %s", async (_name, given, asks) => {
+      const { invoice, asked, approvals } = await arrive(given);
+      expect(asked).toBe(asks);
+      expect(invoice.reviewState).not.toBe("approved");
+      expect(await approvals()).toEqual([]);
+    });
+
+    it("waits as it was, with no category, when the reader is not sure of it or answers outside the list", async () => {
+      for (const [agreement, pick] of [["two_pass", "fuel"], ["external", "equity"]] as const) {
+        const { f, invoice, asked } = await arrive(reading({}, { crossCheck }), agreement, pick);
+        expect(asked).toBe(true);
+        expect(invoice.reviewState).not.toBe("approved");
+        expect(await f.context.invoiceCodingRepository.list(f.businessId, invoice.id)).toEqual([]);
+      }
+    });
   });
 
   it("waits for the person when the coding cannot cover the total", async () => {

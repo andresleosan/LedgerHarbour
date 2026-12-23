@@ -61,7 +61,7 @@ test("LH-082: a photo waits in the reader's queue, is read, and arrives with the
   // The reader is on (it asks for proposals only, so the photo stays queued).
   expect(await pc.claim(["line_proposal"])).toBeNull();
   await page.goto(`/business/${businessId}/upload?locale=es`);
-  await expect(page.getByRole("radio", { name: /^Factura/ })).toBeChecked(firstCompile);
+  await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
   await uploadPhoto(page, "factura-inventada.jpg", `ready ${suffix}`);
   const item = page.getByRole("listitem").filter({ hasText: "factura-inventada.jpg" });
   await expect(item).toContainText("En cola. Es el siguiente", firstCompile);
@@ -120,7 +120,7 @@ test("LH-082: a paper whose total was not read says what is missing, never that 
 
   expect(await pc.claim(["line_proposal"])).toBeNull();
   await page.goto(`/business/${businessId}/upload?locale=es`);
-  await expect(page.getByRole("radio", { name: /^Factura/ })).toBeChecked(firstCompile);
+  await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
   await uploadPhoto(page, "total-a-mano.jpg", `missing ${suffix}`);
   const item = page.getByRole("listitem").filter({ hasText: "total-a-mano.jpg" });
   await expect(item).toContainText("En cola. Es el siguiente", firstCompile);
@@ -144,7 +144,7 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   const businessId = await createApprovedBusiness(browser, page, `Lector callado ${suffix}`);
 
   await page.goto(`/business/${businessId}/upload?locale=es`);
-  await expect(page.getByRole("radio", { name: /^Factura/ })).toBeChecked(firstCompile);
+  await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
   // The reader says it is there just before the uploads (it asks for proposals only, so the photos stay queued).
   expect(await pc.claim(["line_proposal"])).toBeNull();
 
@@ -175,7 +175,7 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   await page.goto(`/business/${businessId}/invoices?locale=es`);
   const notRead = page.getByTestId("invoices-not-read");
   for (let pass = 0; pass < 2; pass += 1) {
-    await expect(notRead).toContainText("No se pudieron leer", firstCompile);
+    await expect(page.getByRole("button", { name: "No leídas (1)" })).toHaveAttribute("aria-pressed", "true", firstCompile);
     await expect(notRead).toContainText("sin-respuesta.jpg");
     await expect(notRead).toContainText("no terminó a tiempo");
     await expect(notRead.getByRole("button", { name: /^Volver a intentarlo/ })).toBeVisible();
@@ -202,7 +202,7 @@ test("a total read in two ways is asked once: one tap picks it and the invoice i
 
   expect(await pc.claim(["line_proposal"])).toBeNull();
   await page.goto(`/business/${businessId}/upload?locale=es`);
-  await expect(page.getByRole("radio", { name: /^Factura/ })).toBeChecked(firstCompile);
+  await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
   await uploadPhoto(page, "dos-lecturas.jpg", `choice ${suffix}`);
   const item = page.getByRole("listitem").filter({ hasText: "dos-lecturas.jpg" });
   await expect(item).toContainText("En cola. Es el siguiente", firstCompile);

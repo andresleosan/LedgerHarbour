@@ -1,10 +1,9 @@
-import type { InboxItem } from "../registry/contract";
 import { profitAndLoss } from "../reports";
 import type { ObligationPeriodView, SetupState } from "../profile/service";
 import { getSetupState, listObligationPeriodsFor } from "../profile/service";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { requireAccess } from "./access";
-import { loadInbox } from "./inbox";
+import { automaticThisMonth, loadPending, type AutomaticWork, type Pending } from "./pending";
 import type { ExperienceDependencies } from "./runtime";
 import { estimateSetAside, type SetAside } from "./set-aside";
 
@@ -17,12 +16,13 @@ export interface Dashboard {
   setup: Pick<SetupState, "done" | "dates">;
   nextObligations: Array<Pick<ObligationPeriodView, "kind" | "periodKey" | "dueDate" | "status">>;
   setAside: SetAside;
-  attention: { total: number; top: InboxItem[]; unavailableSources: number };
+  pending: Pick<Pending, "totals" | "unavailableSources">;
+  /** What the app entered by itself this month. */
+  automatic: AutomaticWork;
 }
 
 const NEXT_OBLIGATIONS = 3;
 const LOOK_AHEAD_DAYS = 400;
-const ATTENTION_SHOWN = 3;
 const OPEN_STATUSES = new Set(["filed", "paid"]);
 
 const addDays = (date: string, days: number) => new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -33,7 +33,7 @@ async function profitRange(businessId: BusinessId, today: string, deps: Experien
   return year ? { from: year.startDate, to: today } : { from: `${today.slice(0, 4)}-01-01`, to: today };
 }
 
-/** REP-7: money in the bank, profit so far, the next three deadlines, an estimate to set aside, and what needs attention. */
+/** REP-7: money in the bank, profit so far, the next three deadlines, an estimate to set aside, and how much waits for the owner. */
 export async function loadDashboard(businessId: BusinessId, actorId: UserId, deps: ExperienceDependencies): Promise<Dashboard> {
   await requireAccess(businessId, actorId, deps.tenancy, "read_finance");
   const today = deps.today();
@@ -55,7 +55,10 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
 
   const setAside = await estimateSetAside({ businessId, today, profile: await deps.profile.profileAt(businessId, today), profitPence: profit, ledger: deps.ledger });
 
-  const inbox = await loadInbox(businessId, actorId, { sources: deps.inboxSources });
+  const [{ totals, unavailableSources }, automatic] = await Promise.all([
+    loadPending(businessId, actorId, deps),
+    automaticThisMonth(businessId, deps),
+  ]);
   return {
     today,
     bankBalancePence,
@@ -63,6 +66,7 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
     setup: { done, dates },
     nextObligations,
     setAside,
-    attention: { total: inbox.items.length, top: inbox.items.slice(0, ATTENTION_SHOWN), unavailableSources: inbox.unavailableSources },
+    pending: { totals, unavailableSources },
+    automatic,
   };
 }

@@ -101,7 +101,7 @@ async function readPaper(page: Page, pc: ReturnType<typeof reader>, businessId: 
   // (a category asked for by a review opened before may still be waiting: it is nothing of this paper)
   await pc.claim(["line_proposal"]);
   await page.goto(`/business/${businessId}/upload?locale=${locale}`);
-  await expect(page.getByRole("radio", { name: locale === "es" ? /^Factura/ : /^Invoice/ })).toBeChecked(firstCompile);
+  await expect(page.getByRole("button", { name: locale === "es" ? "Elegir archivos" : "Choose files" })).toBeVisible(firstCompile);
   const file = name.endsWith(".pdf")
     ? { name, mimeType: "application/pdf", buffer: inventedPdf(`${name} ${Date.now()}`) }
     : { name, mimeType: "image/jpeg", buffer: Buffer.from(inventedJpeg({ width: 1600, height: 1200, comment: `${name} ${Date.now()}` })) };
@@ -141,7 +141,7 @@ const sentStatements = new Map<string, { name: string; mimeType: string; buffer:
 async function seeStatementInEnglish(page: Page, businessId: string, name: string) {
   await page.goto(`/business/${businessId}/movements/import?locale=en`);
   const card = page.getByRole("region", { name: "Statement as a PDF" });
-  await card.locator("#statement-pdf").setInputFiles(sentStatements.get(name)!, firstCompile);
+  await page.locator("#statement-file").setInputFiles(sentStatements.get(name)!, firstCompile);
   return card;
 }
 
@@ -153,7 +153,7 @@ async function readStatement(page: Page, pc: ReturnType<typeof reader>, business
   const card = page.getByRole("region", { name: "Extracto en PDF" });
   const file = { name, mimeType: "application/pdf", buffer: inventedPdf(`${name} ${Date.now()}`) };
   sentStatements.set(name, file);
-  await card.locator("#statement-pdf").setInputFiles(file, firstCompile);
+  await page.locator("#statement-file").setInputFiles(file, firstCompile);
   await expect(card).toContainText("En cola para leerlo…", firstCompile);
   const job = await pc.claim(["statement_read"]);
   expect(job).toMatchObject({ kind: "statement_read" });
@@ -161,19 +161,39 @@ async function readStatement(page: Page, pc: ReturnType<typeof reader>, business
   return card;
 }
 
+/** Answers every bank line waiting for the simulated reader: sure of the ones `sure` names, unsure of the rest. Returns the category given to each. */
+async function answerLines(pc: ReturnType<typeof reader>, sure: (description: string) => boolean) {
+  const answered: Record<string, string> = {};
+  for (let job = await pc.claim(["line_proposal"]); job; job = await pc.claim(["line_proposal"])) {
+    const input = job.input as unknown as ProposalInput;
+    expect(input).toMatchObject({ ownerText: "" });
+    const categories = input.options.filter((option) => option.kind === "category");
+    const category = categories.find((option) => option.label.startsWith("Vehículo: combustible")) ?? categories[0];
+    expect(category, `a category to choose for ${input.line.description}, among ${input.options.map((option) => option.label).join(" | ")}`).toBeTruthy();
+    const known = sure(input.line.description);
+    // The reader is shown the category with its kind in brackets; the screen shows its name.
+    answered[input.line.description] = category!.label.replace(/ \([a-z_]+\)$/, "");
+    const output = { optionId: category!.id, reason: "Invented reason.", ruleText: "", source: known ? "table" : "local", externalPending: false, agreement: known ? "table" : "none" };
+    expect((await pc.result(job.id, output)).status()).toBe(200);
+  }
+  return answered;
+}
+
 async function setAutoAccept(page: Page, businessId: string, on: boolean) {
   await page.goto(`/business/${businessId}/settings/reader?locale=es`);
-  const section = page.getByRole("region", { name: "Lecturas que pasan todas las comprobaciones" });
-  const radio = section.getByRole("radio", { name: on ? "Registrarla sola" : "Esperar a que yo la revise" });
+  const section = page.getByRole("region", { name: "Qué hace con lo que está comprobado" });
+  const radio = section.getByRole("radio", { name: on ? "Lo registra sola" : "Espera a que yo lo mire" });
   await expect(radio).toBeEnabled(firstCompile);
+  // It is on unless the business turned it off.
+  if (await radio.isChecked()) return section;
   // The choice is saved first and shown checked once the server answers.
   await radio.click();
   await expect(radio).toBeChecked();
-  await expectToast(page, on ? "Guardado. Las lecturas que pasen todas las comprobaciones entrarán solas." : "Guardado. Cada lectura volverá a esperarte.");
+  await expectToast(page, on ? "Guardado. Lo que esté comprobado entrará solo." : "Guardado. Todo volverá a esperarte.");
   return section;
 }
 
-test("LH-082 auto-accept: off by default, kept after a reload, and only who may change the settings can change it", async ({ page, browserWithDiagnostics: browser }) => {
+test("LH-082 auto-accept: on by default, a choice is kept after a reload, and only who may change the settings can change it", async ({ page, browserWithDiagnostics: browser }) => {
   test.setTimeout(upTo(ceiling.s240, ceiling.s120));
   const suffix = Date.now().toString();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -181,28 +201,31 @@ test("LH-082 auto-accept: off by default, kept after a reload, and only who may 
   const businessId = await createApprovedBusiness(browser, page, `Registro solo ${suffix}`);
 
   await page.goto(`/business/${businessId}/settings/reader?locale=es`);
-  const section = page.getByRole("region", { name: "Lecturas que pasan todas las comprobaciones" });
-  await expect(section.getByRole("radio", { name: "Esperar a que yo la revise" })).toBeChecked(firstCompile);
-  await expect(section.getByRole("radio", { name: "Registrarla sola" })).not.toBeChecked();
-  await expect(section).toContainText("Todo lo dudoso te sigue esperando");
-  await expect(section).toContainText("Un extracto del banco entra solo si se lee sin dudas, sus saldos cuadran");
-  await expect(section).toContainText("Las fotos y los papeles escaneados entran solos cuando una segunda lectura confirma todos sus datos; si no, te esperan.");
+  const section = page.getByRole("region", { name: "Qué hace con lo que está comprobado" });
+  await expect(section.getByRole("radio", { name: "Lo registra sola" })).toBeChecked(firstCompile);
+  await expect(section.getByRole("radio", { name: "Espera a que yo lo mire" })).not.toBeChecked();
+  await expect(section).toContainText("lo dudoso te espera");
+  await expect(section).toContainText("Un extracto entra solo si se lee sin dudas, sus saldos cuadran");
+  await expect(section).toContainText("Las fotos y los papeles escaneados entran solos cuando una segunda lectura confirma todos sus datos.");
   await expect(section).toContainText("Te deja las de más de £1.000 y las que solo tú puedes decidir");
   await expect(section).not.toContainText("Solo quien puede cambiar los ajustes");
   await expectNotUnderlined(section.locator("fieldset"));
   await expectFits(page);
 
+  await setAutoAccept(page, businessId, false);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Qué hace con lo que está comprobado" }).getByRole("radio", { name: "Espera a que yo lo mire" })).toBeChecked(firstCompile);
   await setAutoAccept(page, businessId, true);
   await page.reload();
-  await expect(page.getByRole("region", { name: "Lecturas que pasan todas las comprobaciones" }).getByRole("radio", { name: "Registrarla sola" })).toBeChecked(firstCompile);
+  await expect(page.getByRole("region", { name: "Qué hace con lo que está comprobado" }).getByRole("radio", { name: "Lo registra sola" })).toBeChecked(firstCompile);
   await expectFits(page);
 
   await page.goto(`/business/${businessId}/settings/reader?locale=en`);
-  const english = page.getByRole("region", { name: "Readings that pass every check" });
-  await expect(english.getByRole("radio", { name: "Enter it by itself" })).toBeChecked(firstCompile);
-  await expect(english.getByRole("radio", { name: "Wait for me" })).toBeEnabled();
-  await expect(english).toContainText("Anything doubtful still waits for you");
-  await expect(english).toContainText("Photos and scanned papers go in by themselves when a second reading confirms all their details; if not, they wait for you.");
+  const english = page.getByRole("region", { name: "What it does with what has been checked" });
+  await expect(english.getByRole("radio", { name: "Enters it by itself" })).toBeChecked(firstCompile);
+  await expect(english.getByRole("radio", { name: "Waits for me to look" })).toBeEnabled();
+  await expect(english).toContainText("anything doubtful waits for you");
+  await expect(english).toContainText("Photos and scanned papers go in by themselves when a second reading confirms all their details.");
   await expectFits(page);
 
   // A viewer sees the choice but cannot change it, on screen or through the route.
@@ -215,9 +238,9 @@ test("LH-082 auto-accept: off by default, kept after a reload, and only who may 
     await signIn(viewer, viewerEmail);
     await api(viewer, "/api/invitations/accept", "POST", { token: inviteToken });
     await viewer.goto(`/business/${businessId}/settings/reader?locale=es`);
-    const seen = viewer.getByRole("region", { name: "Lecturas que pasan todas las comprobaciones" });
-    await expect(seen.getByRole("radio", { name: "Registrarla sola" })).toBeChecked(firstCompile);
-    await expect(seen.getByRole("radio", { name: "Esperar a que yo la revise" })).toBeDisabled();
+    const seen = viewer.getByRole("region", { name: "Qué hace con lo que está comprobado" });
+    await expect(seen.getByRole("radio", { name: "Lo registra sola" })).toBeChecked(firstCompile);
+    await expect(seen.getByRole("radio", { name: "Espera a que yo lo mire" })).toBeDisabled();
     await expect(seen).toContainText("Solo quien puede cambiar los ajustes de este negocio puede cambiar esto.");
     const refused = await browserApiRequest(viewer, `/api/businesses/${businessId}/reader-auto-accept`, { method: "PUT", data: { mode: "off" } });
     expect(refused.status).toBe(403);
@@ -232,7 +255,7 @@ test("LH-082 auto-accept: off by default, kept after a reload, and only who may 
 });
 
 /**
- * A business with its year open that already knows one supplier: its first invoice was read with the setting off and the
+ * A business with its year open that already knows one supplier: its first invoice waited because the supplier was new, and the
  * owner approved it by hand. The invoice tests below each start here, so none of them is long enough to run out of time in CI.
  */
 async function businessWithKnownSupplier(page: Page, pc: ReturnType<typeof reader>, browser: DiagnosticBrowser) {
@@ -249,7 +272,7 @@ async function businessWithKnownSupplier(page: Page, pc: ReturnType<typeof reade
   const premises = headings.find((heading) => heading.displayName === "Premises")!;
   expect(premises).toBeTruthy();
 
-  // The first invoice of the supplier: read with the setting off, the owner approves it by hand, so the supplier is learned.
+  // The first invoice of the supplier waits, new as it is and read by one model only: the owner approves it by hand, so the supplier is learned.
   const first = await readPaper(page, pc, businessId, "primera.pdf", invoiceReading("IQ-3001", "2026-11-02", "40.00"));
   await expect(first).toContainText("Listo para revisar", firstCompile);
   const firstId = (await first.getByRole("link", { name: /^Revisar/ }).getAttribute("href"))?.match(/invoices\/([^?&/]+)/)?.[1];
@@ -265,7 +288,7 @@ async function businessWithKnownSupplier(page: Page, pc: ReturnType<typeof reade
 /** The invoices still to review: this many, none of them marked as automatic. */
 async function expectWaiting(page: Page, businessId: string, count: number) {
   await page.goto(`/business/${businessId}/invoices?status=needs_review&locale=es`);
-  await expect(page.getByRole("link", { name: /^Abrir revisión/ })).toHaveCount(count, firstCompile);
+  await expect(page.getByRole("link", { name: /Abrir revisión$/ })).toHaveCount(count, firstCompile);
   await expect(page.getByTestId("invoice-auto-approved")).toHaveCount(0);
 }
 
@@ -275,6 +298,7 @@ test("LH-082 auto-accept: an invoice waits with the setting off, and with it on 
   const { businessId } = await businessWithKnownSupplier(page, pc, browser);
 
   // Setting off: a clean second reading of the same supplier still waits for the owner.
+  await setAutoAccept(page, businessId, false);
   const off = await readPaper(page, pc, businessId, "ajuste-apagado.pdf", invoiceReading("IQ-3002", "2026-11-09", "41.00"));
   await expect(off).toContainText("Listo para revisar", firstCompile);
   await expect(off).not.toContainText("registrado automáticamente");
@@ -290,7 +314,7 @@ test("LH-082 auto-accept: an invoice waits with the setting off, and with it on 
   await expect(unchecked).toContainText("Listo para revisar", firstCompile);
   await expect(unchecked).not.toContainText("registrado automáticamente");
 
-  // Setting on, a supplier this business has never approved: it waits.
+  // Setting on, a supplier this business has never approved, read by one model only: it waits.
   const stranger = await readPaper(page, pc, businessId, "proveedor-nuevo.pdf", invoiceReading("NC-1", "2026-11-18", "45.00", { supplier: "Invented Newcomer Ltd" }));
   await expect(stranger).toContainText("Listo para revisar", firstCompile);
   await expect(stranger).not.toContainText("registrado automáticamente");
@@ -325,7 +349,11 @@ test("LH-082 auto-accept: a paper that is not plainly an invoice still to pay wa
     await expect(waits).not.toContainText("registrado automáticamente");
     if (given.note === null && !given.asks) continue;
     await waits.getByRole("link", { name: /^Revisar/ }).click();
-    if (given.note) await expect(page.getByText(given.note)).toBeVisible(firstCompile);
+    if (given.note) {
+      // One short warning; why it is there opens with a tap.
+      await page.getByTestId("simple-review").getByText(/^Por qué/).click(firstCompile);
+      await expect(page.getByText(given.note)).toBeVisible();
+    }
     if (given.asks) await expect(page.getByRole("group", { name: given.asks }).or(page.getByRole("heading", { name: given.asks })).first()).toBeVisible(firstCompile);
     if (given.paper?.kind === "credit_note") await expect(page.getByRole("radio", { name: "Nota de crédito" })).toBeChecked();
     await expectFits(page);
@@ -378,11 +406,11 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
   await expect(photo.getByRole("link", { name: /^Revisar/ })).toHaveCount(0);
 
   // The invoices list: the automatic ones carry their badge among the approved; the waiting one is still to review.
-  await page.goto(`/business/${businessId}/invoices?status=approved&locale=es`);
+  await page.goto(`/business/${businessId}/invoices?status=all&locale=es`);
   await expect(page.getByTestId("invoice-auto-approved")).toHaveText(["Registrada automáticamente", "Registrada automáticamente", "Registrada automáticamente"], firstCompile);
   await expectNotUnderlined(page.getByTestId("invoice-auto-approved"));
   await expectFits(page);
-  await page.goto(`/business/${businessId}/invoices?status=approved&locale=en`);
+  await page.goto(`/business/${businessId}/invoices?status=all&locale=en`);
   await expect(page.getByTestId("invoice-auto-approved")).toHaveText(["Entered automatically", "Entered automatically", "Entered automatically"], firstCompile);
   await page.goto(`${cleanPath}?locale=en`);
   await expect(page.getByTestId("review-auto-approved")).toHaveText("Entered automatically", firstCompile);
@@ -420,12 +448,11 @@ test("LH-082 auto-accept: a statement whose every value was found in the PDF's o
   const inText = { textEvidence: true };
 
   // Setting off: it waits, though its values are proven, and the owner's confirmation gives the account its number.
-  // The lines are over £1,000, so none of them is put to the reader and nothing is left in its queue.
+  await setAutoAccept(page, businessId, false);
   const october = await readStatement(page, pc, businessId, "octubre-texto.pdf", statement(number, "2026-10-01", "2026-10-31", "9000.00", [
     { date: "2026-10-05", description: "INVENTED ROOF REPAIRS", amount: "-2000.00", balance: "7000.00" },
   ], inText));
   await expect(october.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
-  await expect(october).toContainText("No entra nada hasta que lo confirmas.");
   await expect(october).not.toContainText("No entró solo");
   await october.getByRole("button", { name: "Confirmar e importar" }).click();
   await expect(october).toContainText("Se importaron 1 movimientos en Banco Ejemplo.", firstCompile);
@@ -436,13 +463,17 @@ test("LH-082 auto-accept: a statement whose every value was found in the PDF's o
     { date: "2026-11-04", description: "INVENTED BIG SALE", amount: "1500.00", balance: "8500.00" },
   ], inText));
   await expect(november).toContainText("Leído y registrado automáticamente", firstCompile);
-  await expect(november).toContainText("Si se lee sin ninguna duda, entra solo en tus libros; si no, espera a que lo confirmes.");
-  await expect(november).not.toContainText("No entra nada hasta que lo confirmas.");
   await expect(november.getByRole("button", { name: "Confirmar e importar" })).toHaveCount(0);
   await expectFits(page);
   const english = await seeStatementInEnglish(page, businessId, "noviembre-texto.pdf");
   await expect(english).toContainText("Read and entered automatically", firstCompile);
-  await expect(english).toContainText("If it reads with no doubts, it goes into your books by itself");
+
+  // Both lines are over £1,000: however sure the reader is, it only proposes, and they are not confirmed in a batch.
+  expect(Object.keys(await answerLines(pc, () => true)).sort()).toEqual(["INVENTED BIG SALE", "INVENTED ROOF REPAIRS"]);
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
+  await expect(page.getByTestId("review-line")).toHaveCount(2, firstCompile);
+  await expect(page.getByTestId("review-too-big")).toHaveCount(2);
+  await expect(page.getByRole("button", { name: /^Confirmar las/ })).toHaveCount(0);
 
   await page.goto(`/business/${businessId}/movements?locale=es`);
   await expect(page.getByText("INVENTED BIG SALE").first()).toBeVisible(firstCompile);
@@ -453,7 +484,7 @@ test("LH-082 auto-accept: a statement whose every value was found in the PDF's o
   await expectFits(page);
 });
 
-test("LH-082 auto-accept: a scanned statement no second reading confirmed waits for the owner and says why; once confirmed, its lines are classified by the reader, and «Cambiar» puts one back", async ({ page, request, browserWithDiagnostics: browser }) => {
+test("LH-082 auto-accept: a scanned statement no second reading confirmed waits for the owner and says why; once confirmed, its lines are classified by the reader, and «Deshacer» puts one back", async ({ page, request, browserWithDiagnostics: browser }) => {
   test.setTimeout(upTo(ceiling.s360, ceiling.s180));
   const suffix = Date.now().toString();
   const pc = reader(request);
@@ -464,7 +495,7 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   await api(page, `/api/businesses/${businessId}/financial-years`, "POST", { startDate: "2026-01-01", endDate: "2026-12-31" });
   const number = "40001234567821";
 
-  // October, setting off: the owner confirms it into a new account, which now holds the account number.
+  // October: no account holds its number yet, so the owner confirms it into a new account, which now holds the account number.
   const october = await readStatement(page, pc, businessId, "octubre.pdf", statement(number, "2026-10-01", "2026-10-31", "1000.00", [
     { date: "2026-10-05", description: "QUAYSIDE OFFICE SUPPLIES", amount: "-20.00", balance: "980.00" },
   ]));
@@ -481,23 +512,19 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   ], { textEvidence: false, independentReading: false }));
   await expect(waiting.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
   await expect(waiting).toContainText("No entró solo: no pudimos confirmar todos sus datos con una segunda lectura.");
-  await expect(waiting).not.toContainText("No entra nada hasta que lo confirmas.");
   await expect(waiting).not.toContainText("registrado automáticamente");
   await expectFits(page);
   await expect(await seeStatementInEnglish(page, businessId, "noviembre.pdf")).toContainText("It did not go in by itself: we could not confirm all its details with a second reading.", firstCompile);
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
   const november = page.getByRole("region", { name: "Extracto en PDF" });
-  await november.locator("#statement-pdf").setInputFiles(sentStatements.get("noviembre.pdf")!, firstCompile);
+  await page.locator("#statement-file").setInputFiles(sentStatements.get("noviembre.pdf")!, firstCompile);
   await expect(november.getByRole("button", { name: "Confirmar e importar" })).toBeEnabled(firstCompile);
   await november.getByRole("button", { name: "Confirmar e importar" }).click();
   await expect(november).toContainText("Se importaron 3 movimientos en Banco Ejemplo.", firstCompile);
-  // They can be given a category by hand already, and the page says the reader is on it.
-  await expect(page.getByTestId("tray-classifying")).toContainText("El lector está poniendo categoría a algunas de estas líneas por su cuenta.");
-  const trayLine = page.getByRole("listitem").filter({ hasText: "TPV 4471 ISLAND FUEL NORTH" });
-  await expect(trayLine).toContainText("El lector la está clasificando");
-  await expect(trayLine.getByRole("combobox")).toBeEnabled();
-  await page.goto(`/business/${businessId}/movements/import?locale=en`);
-  await expect(page.getByTestId("tray-classifying")).toContainText("You do not have to wait", firstCompile);
+  // The page says the reader is on them, and they can be given a category by hand already.
+  const trayLine = page.getByTestId("review-line").filter({ hasText: "TPV 4471 ISLAND FUEL NORTH" });
+  await expect(trayLine.getByTestId("review-classifying")).toHaveText("La IA lo está mirando…", firstCompile);
+  await expect(trayLine.getByRole("button", { name: /^Elegir/ })).toBeEnabled();
   await expectFits(page);
 
   // A statement whose account number no account holds waits for the person.
@@ -522,54 +549,34 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   await expect(page.getByText("TPV 4471 ISLAND FUEL NORTH").first()).toBeVisible(firstCompile);
   await expect(page.getByText("HARBOUR CAFE CARD TAKINGS").first()).toBeVisible();
   await page.goto(`/business/${businessId}/movements/review?locale=es`);
-  await expect(page.getByTestId("review-classifying")).toHaveCount(2, firstCompile);
-  // The big one was never put to the reader.
-  await expect(page.getByTestId("review-too-big")).toHaveText("El lector no pone solo la categoría de importes de más de £1.000: elígela tú.");
+  await expect(page.getByTestId("review-classifying")).toHaveCount(4, firstCompile);
+  await expect(page.getByTestId("review-too-big")).toHaveText("Más de £1,000");
   await expectFits(page);
   await page.goto(`/business/${businessId}/movements/review?locale=en`);
-  await expect(page.getByTestId("review-classifying").first()).toHaveText("The reader is classifying it by itself. If it is not sure, it stays here for you.", firstCompile);
+  await expect(page.getByTestId("review-classifying").first()).toHaveText("The AI is looking at it…", firstCompile);
 
-  // The reader answers the two automatic proposals: sure (its table) for the fuel, unsure for the café.
-  const answered: Record<string, string> = {};
-  for (let turn = 0; turn < 2; turn += 1) {
-    const job = await pc.claim(["line_proposal"]);
-    expect(job).toMatchObject({ kind: "line_proposal" });
-    const input = job!.input as unknown as ProposalInput;
-    expect(input).toMatchObject({ ownerText: "" });
-    const categories = input.options.filter((option) => option.kind === "category");
-    const category = categories.find((option) => option.label.startsWith("Vehículo: combustible")) ?? categories[0];
-    expect(category, "a category to choose").toBeTruthy();
-    const sure = input.line.description.includes("ISLAND FUEL");
-    // The reader is shown the category with its kind in brackets; the screen shows its name.
-    answered[input.line.description] = category!.label.replace(/ \([a-z_]+\)$/, "");
-    const output = { optionId: category!.id, reason: "Invented reason.", ruleText: "", source: sure ? "table" : "local", externalPending: false, agreement: sure ? "table" : "none" };
-    expect((await pc.result(job!.id, output)).status()).toBe(200);
-  }
-  expect(Object.keys(answered).sort()).toEqual(["HARBOUR CAFE CARD TAKINGS", "TPV 4471 ISLAND FUEL NORTH"]);
-  expect(await pc.claim(["line_proposal"])).toBeNull();
+  // The reader answers every line: sure (its table) for the fuel, unsure for the rest.
+  const answered = await answerLines(pc, (description) => description.includes("ISLAND FUEL"));
+  expect(Object.keys(answered).sort()).toEqual(["HARBOUR CAFE CARD TAKINGS", "INVENTED HOUSE LAWYERS", "QUAYSIDE OFFICE SUPPLIES", "TPV 4471 ISLAND FUEL NORTH"]);
 
   await page.goto(`/business/${businessId}/movements/review?locale=es`);
-  const byReader = page.getByTestId("review-by-reader");
-  await expect(byReader).toBeVisible(firstCompile);
-  await expect(byReader.getByRole("heading", { name: "Clasificadas automáticamente" })).toBeVisible();
+  const byReader = page.getByTestId("review-placed");
+  await byReader.getByText("Colocadas solas (1)").click(firstCompile);
   const fuel = byReader.getByRole("listitem").filter({ hasText: "TPV 4471 ISLAND FUEL NORTH" });
-  await expect(fuel).toContainText(`Clasificado automáticamente → ${answered["TPV 4471 ISLAND FUEL NORTH"]}`);
-  await expect(fuel).toContainText("Automático");
+  await expect(fuel).toContainText(`${answered["TPV 4471 ISLAND FUEL NORTH"]}, por la IA`);
   await expect(byReader).not.toContainText("HARBOUR CAFE CARD TAKINGS");
   await expect(page.getByTestId("review-classifying")).toHaveCount(0);
-  const pending = page.getByRole("region", { name: /^Por revisar \(\d+\)$/ });
+  const pending = page.getByRole("region", { name: /^Líneas por revisar \(\d+\)$/ });
   await expect(pending).toContainText("HARBOUR CAFE CARD TAKINGS");
   await expect(pending).not.toContainText("TPV 4471 ISLAND FUEL NORTH");
   // What the reader filed by itself is not offered as if it were the owner's habit.
   const office = pending.getByRole("listitem").filter({ hasText: "QUAYSIDE OFFICE SUPPLIES" });
-  await expect(office).toBeVisible();
+  await expect(office.getByTestId("review-answer")).toContainText("No es seguro: míralo");
+  // The unsure ones can be confirmed together; the one over £1,000 stays out of it.
+  await expect(page.getByRole("button", { name: "Confirmar las 2" })).toBeVisible();
+  await office.getByRole("button", { name: /^Otra cosa/ }).click();
   await expect(office.getByRole("button", { name: answered["TPV 4471 ISLAND FUEL NORTH"] })).toHaveCount(0);
-  await expectNotUnderlined(byReader.getByRole("button", { name: /^Cambiar/ }));
-
-  // The import page no longer says the reader is on any line.
-  await page.goto(`/business/${businessId}/movements/import?locale=es`);
-  await expect(page.getByText("HARBOUR CAFE CARD TAKINGS", { exact: true })).toBeVisible(firstCompile);
-  await expect(page.getByTestId("tray-classifying")).toHaveCount(0);
+  await expectNotUnderlined(byReader.getByRole("button", { name: /^Deshacer/ }));
 
   // Activity: what the owner did (both imports) is «Tú»; everything the reader did is the reader's.
   await page.goto(`/business/${businessId}/activity?locale=es`);
@@ -589,9 +596,10 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   await expect(byReader).toBeVisible(firstCompile);
   await expectFits(page);
 
-  // «Cambiar» puts it back in «Por revisar».
-  await fuel.getByRole("button", { name: /^Cambiar/ }).click();
-  await expect(page.getByTestId("review-by-reader")).toHaveCount(0, firstCompile);
+  // «Deshacer» puts it back in the list.
+  await byReader.getByText("Colocadas solas (1)").click();
+  await fuel.getByRole("button", { name: /^Deshacer/ }).click();
+  await expect(page.getByTestId("review-placed")).toHaveCount(0, firstCompile);
   await expect(pending).toContainText("TPV 4471 ISLAND FUEL NORTH");
   await expect(pending).toContainText("HARBOUR CAFE CARD TAKINGS");
   await expectFits(page);
@@ -621,21 +629,22 @@ test("LH-082 auto-accept: imported lines go to the reader with the privacy chose
     const output = { optionId: option.id, reason: "Invented reason.", ruleText: "", source: agreement === "none" ? "local" : agreement, externalPending: false, agreement };
     expect((await pc.result(job.id, output)).status()).toBe(200);
   };
-  const choosePrivacy = async (name: "Híbrido" | "Local privado") => {
+  const choosePrivacy = async (name: "Híbrido" | "Solo en el PC") => {
     await page.goto(`/business/${businessId}/settings/reader?locale=es`);
-    const radio = page.getByRole("region", { name: "Privacidad del lector" }).getByRole("radio", { name });
+    const radio = page.getByRole("region", { name: "Cómo lee la app tus papeles" }).getByRole("radio", { name });
     await expect(radio).toBeEnabled(firstCompile);
     await radio.click();
     await expect(radio).toBeChecked();
-    await expectToast(page, "Privacidad del lector guardada.");
+    await expectToast(page, "Guardado.");
   };
 
   // Whatever a failed test before this one left in the queue is answered first, so it does not fail this one too.
   for (let left = await pc.claim(["line_proposal"]); left; left = await pc.claim(["line_proposal"])) await answer(left, "none");
 
-  // Setting off: an imported line asks the reader nothing.
+  // Setting off: the reader is asked all the same, and even its surest answer is only proposed.
+  await setAutoAccept(page, businessId, false);
   await importLine("2026-10-02", "OCTOBER INVENTED SHOP", "-3.20");
-  expect(await pc.claim(["line_proposal"])).toBeNull();
+  await answer((await pc.claim(["line_proposal"]))!, "table");
 
   // Setting on, private by default: nothing in the job lets the line out of the reader's PC.
   await setAutoAccept(page, businessId, true);
@@ -656,7 +665,7 @@ test("LH-082 auto-accept: imported lines go to the reader with the privacy chose
 
   // Back to private with a line already queued as hybrid: it is handed over as private, with no scope.
   await importLine("2026-10-07", "PRIVATE AGAIN SHOP", "-6.20");
-  await choosePrivacy("Local privado");
+  await choosePrivacy("Solo en el PC");
   const again = (await pc.claim(["line_proposal"]))!;
   expect(again.input).toMatchObject({ privacy: "local" });
   expect(again.input).not.toHaveProperty("scope");
@@ -664,14 +673,14 @@ test("LH-082 auto-accept: imported lines go to the reader with the privacy chose
 
   // Only the line both readers agreed on was filed; the three others wait for the owner.
   await page.goto(`/business/${businessId}/movements/review?locale=en`);
-  const byReader = page.getByTestId("review-by-reader");
-  await expect(byReader.getByRole("heading", { name: "Classified automatically" })).toBeVisible(firstCompile);
+  const byReader = page.getByTestId("review-placed");
+  await byReader.getByText("Filed by themselves (1)").click(firstCompile);
   await expect(byReader.getByRole("listitem")).toHaveCount(1);
   await expect(byReader.getByRole("listitem")).toContainText("HYBRID INVENTED SHOP");
-  await expect(byReader.getByRole("listitem")).toContainText("Classified automatically →");
-  await expect(byReader.getByRole("button", { name: /^Change/ })).toBeVisible();
+  await expect(byReader.getByRole("listitem")).toContainText("by the AI");
+  await expect(byReader.getByRole("button", { name: /^Undo/ })).toBeVisible();
   await expect(page.getByTestId("review-classifying")).toHaveCount(0);
-  const pending = page.getByRole("region", { name: "To review (3)" });
+  const pending = page.getByRole("region", { name: "Lines to review (3)" });
   for (const description of ["OCTOBER INVENTED SHOP", "LOCAL INVENTED SHOP", "PRIVATE AGAIN SHOP"]) await expect(pending).toContainText(description);
   await expectFits(page);
 });

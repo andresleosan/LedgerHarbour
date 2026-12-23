@@ -201,7 +201,6 @@ export const registration: Registration = {
     labelKey: "payroll.nav.payroll",
     icon: "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4.4 3.6-8 8-8s8 3.6 8 8",
     order: 60,
-    mobile: false,
     visible: (profile) => profile.employer,
   }],
 };

@@ -1,30 +1,12 @@
-.page { display: grid; gap: var(--lh-space-6); max-width: 60rem; min-width: 0; }
-.card { display: grid; gap: var(--lh-space-4); min-width: 0; scroll-margin-top: var(--lh-space-4); }
-.card h2 { scroll-margin-top: var(--lh-space-4); }
-.card h2, .card h3, .card p { margin: 0; }
+.top { display: flex; flex-wrap: wrap; align-items: end; gap: var(--lh-space-3) var(--lh-space-5); }
+.picker { flex: 0 1 20rem; min-width: 0; }
+.state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); min-height: var(--lh-target); }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--lh-space-4); align-items: start; }
-.stack { display: grid; gap: var(--lh-space-4); min-width: 0; }
-.plainFieldset { display: grid; gap: var(--lh-space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
-.picker { max-width: 24rem; }
-.jump { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-2); }
-@media (min-width: 640px) { .jump { display: flex; flex-wrap: wrap; } }
-.checks { display: grid; gap: var(--lh-space-3); margin: 0; padding: 0; list-style: none; }
-.checks > li { display: grid; gap: var(--lh-space-3); justify-items: start; min-width: 0; scroll-margin-top: var(--lh-space-4); }
-.checkHead { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); }
-.detail { margin: 0; font-size: var(--lh-text-sm); color: var(--lh-ink-muted); }
-.notes { width: 100%; }
-.notes .lh-field { margin-top: var(--lh-space-2); }
-.figures { display: grid; gap: var(--lh-space-2); margin: 0; padding: 0; list-style: none; }
+.plainFieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
 .proposals { display: grid; gap: var(--lh-space-4); margin: 0; padding: 0; list-style: none; }
 .proposals > li { display: grid; gap: var(--lh-space-3); }
 .question { display: grid; gap: var(--lh-space-2); }
-.summaryTitle { margin: 0; font-size: var(--lh-text-xl); }
-.openingDisclosure { border-top: 0; }
-.busy { opacity: 0.6; }
-.page caption:global(.sr-only) { width: 1px; }
-.next { display: none; }
-@media (max-width: 639.98px) {
-  .away { display: none; }
-  .next { display: block; }
-  .current { background: var(--lh-brand-soft); }
-}
+/* What is known about a check and the note that can stand in for it. */
+.moreBody { display: grid; gap: var(--lh-space-3); padding-bottom: var(--lh-space-4); }
+.moreBody[hidden] { display: none; }
+@media (max-width: 639.98px) { .picker { flex-basis: 100%; } }

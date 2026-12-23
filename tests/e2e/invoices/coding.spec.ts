@@ -81,6 +81,8 @@ test("owner categorises invoices from the chart of accounts, gets the supplier's
   // Confirm the extracted fields first so that the only thing missing for approval is the category.
   await page.getByRole("button", { name: "Save correction" }).click();
   await expectToast(page, "Correction saved.");
+  // The list files the model's category by itself; without one the approval is refused.
+  expect((await browserApiRequest(page, `/api/invoices/${firstId}/review`, { method: "PATCH", data: { coding: [] } })).status).toBe(200);
   const uncoded = await browserApiRequest(page, `/api/invoices/${firstId}/review`, { method: "PATCH", data: { action: "approve" } });
   expect(uncoded.status).toBe(409);
   expect(JSON.parse(uncoded.body).error.code).toBe("CODING_REQUIRED");

@@ -82,6 +82,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const paperParam = searchParams?.get("paper") ?? null;
   const [storedPaper, setStoredPaper] = useState<InvoicePaper | null>(null);
   const [flowApproved, setFlowApproved] = useState(false);
+  const [flowDiscarded, setFlowDiscarded] = useState(false);
   useEffect(() => {
     try { const stored = window.localStorage.getItem(`lh-paper:${invoiceId}`); if (isPaperParam(stored)) setStoredPaper(stored); } catch { /* private mode */ }
   }, [invoiceId]);
@@ -155,7 +156,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const discarded = voided && !approved;
   const locked = approved || voided || readOnly;
   const flowWanted = modeParam === "manual" || viewParam !== "form";
-  const flowActive = Boolean(payload) && !readOnly && !voided && (!approved || flowApproved) && flowWanted;
+  const flowActive = Boolean(payload) && !readOnly && ((!voided && (!approved || flowApproved)) || flowDiscarded) && flowWanted;
   // Leaving the guided review for the full form reads the invoice again, so the form shows what the flow saved.
   const wasFlow = useRef(false);
   const flowSaved = useRef(false);
@@ -386,6 +387,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
         initialView={(modeParam === "manual" ? "manual" : "review") satisfies FlowView}
         onInvoice={(next) => { flowSaved.current = true; setPayload((previous) => previous && { ...previous, invoice: next }); }}
         onApproved={(next) => { setFlowApproved(true); setPayload((previous) => previous && { ...previous, invoice: next }); }}
+        onDiscarded={() => setFlowDiscarded(true)}
         onOpenForm={() => { setFlowApproved(false); router.replace(urlWith({ view: "form", mode: null })); }}
       />
     );

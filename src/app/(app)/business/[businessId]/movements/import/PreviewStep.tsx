@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+
 import type { SupportedLocale, messages } from "@/i18n/config";
 import type { DateFormat } from "@/modules/accounting/statement-csv";
 import type { StatementPreview } from "@/modules/accounting/statement-import-service";
@@ -33,6 +35,10 @@ export function PreviewStep({ preview, columns, dateFormat, busy, blocked, local
   const signed = (pence: number) => fill(pence < 0 ? movementCopy.amountOut : movementCopy.amountIn, { amount: formatMoney(Math.abs(pence)) });
   const skipped = preview.counts.skipped.zero + preview.counts.skipped.notSterling + preview.counts.skipped.notCompleted;
   const rejected = preview.rejected ?? [];
+  // The columns are asked about only when they were not found, or something in the file does not fit them.
+  const asks = !preview.mapping || preview.needsDateFormat || preview.errors.length > 0;
+  const [columnsOpen, setColumnsOpen] = useState(asks);
+  useEffect(() => { if (asks) setColumnsOpen(true); }, [asks]);
   const columnSelect = (name: ColumnName, label: string) => (
     <Field label={label}>
       {(control) => (
@@ -48,7 +54,9 @@ export function PreviewStep({ preview, columns, dateFormat, busy, blocked, local
     <section className={`lh-card ${styles.narrow}`} aria-labelledby="statement-preview-title">
       <div className={styles.stack}>
         <h2 className={`${styles.sectionTitle} ${local.focusTarget}`} id="statement-preview-title" tabIndex={-1}>{copy.stepPreview}</h2>
-        <p className={styles.muted}>{preview.mapping ? copy.columnsHelp : copy.columnsNeeded}</p>
+        {!preview.mapping && <p className={styles.muted}>{copy.columnsNeeded}</p>}
+        <details className={`lh-disclosure ${local.columns}`} open={columnsOpen} onToggle={(event) => setColumnsOpen(event.currentTarget.open)}>
+        <summary>{copy.columnsHelp}</summary>
         <div className={styles.rowForm}>
           <div className={styles.grid2}>
             {columnSelect("date", copy.dateColumn)}
@@ -77,6 +85,7 @@ export function PreviewStep({ preview, columns, dateFormat, busy, blocked, local
             </Field>
           )}
         </div>
+        </details>
 
         {preview.rows.length > 0 && (
           <div className={styles.stackTight}>
@@ -100,9 +109,9 @@ export function PreviewStep({ preview, columns, dateFormat, busy, blocked, local
           <h3 className={styles.subTitle}>{copy.summaryTitle}</h3>
           <ul className={local.summary}>
             <li>{fill(copy.summary.new, { count: preview.counts.toImport })}</li>
-            <li>{fill(copy.summary.alreadyImported, { count: preview.counts.alreadyImported })}</li>
-            <li>{fill(copy.summary.alreadyRecorded, { count: preview.counts.alreadyRecorded })}</li>
-            <li>{fill(copy.summary.skipped, { count: skipped, ...preview.counts.skipped })}</li>
+            {preview.counts.alreadyImported > 0 && <li>{fill(copy.summary.alreadyImported, { count: preview.counts.alreadyImported })}</li>}
+            {preview.counts.alreadyRecorded > 0 && <li>{fill(copy.summary.alreadyRecorded, { count: preview.counts.alreadyRecorded })}</li>}
+            {skipped > 0 && <li>{fill(copy.summary.skipped, { count: skipped, ...preview.counts.skipped })}</li>}
           </ul>
         </div>
 

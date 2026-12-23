@@ -1,6 +1,6 @@
 {
   "nav": {
-    "inbox": "Inbox",
+    "inbox": "To review",
     "monthly": "Monthly check",
     "activity": "Activity"
   },
@@ -18,46 +18,24 @@
     "toHome": "Back to Home"
   },
   "inbox": {
-    "title": "Inbox",
-    "intro": "Everything that needs you. The most urgent comes first.",
-    "empty": "Nothing needs you right now.",
-    "emptyHint": "New items appear here when a document has been read, a bank line needs a category or a deadline gets close.",
-    "why": "Why we ask",
-    "ifSkipped": "If you leave it",
+    "title": "To review",
+    "why": "Why",
     "due": "Due {date}",
     "open": "Open",
     "unavailable": "{count} source of items could not be loaded, so some items may be missing. Try again in a moment.",
     "unavailableMany": "{count} sources of items could not be loaded, so some items may be missing. Try again in a moment.",
-    "urgency": {
-      "3": "Most urgent",
-      "2": "Soon",
-      "1": "When you can"
-    },
-    "questionsTitle": "Questions about your bank lines",
-    "questionsIntro": "Tap the answer that fits. One tap saves it.",
-    "more": "{count} more bank lines are waiting.",
-    "seeAll": "See all bank lines",
-    "somethingElse": "Something else",
-    "noSuggestion": "We have no suggestion for this line.",
-    "on": "On {date}",
-    "saveError": "That was not saved. Try again.",
-    "loading": "Loading your inbox…",
-    "urgentTitle": "Most urgent",
-    "urgentList": "Most urgent",
-    "restTitle": "Also waiting",
-    "showMore": "Show {count} more questions",
-    "showMoreOne": "Show 1 more question",
-    "moreOne": "1 more bank line is waiting.",
-    "savedAs": "Saved as {label}.",
-    "savedMatch": "Saved. Matched with {label}.",
-    "notAllowed": "Your role can look at this but cannot answer it.",
-    "emptyAfterAnswers": "That was the last question."
-  },
-  "question": {
-    "out": "What was this {amount} to {who} for?",
-    "in": "What was this {amount} from {who} for?",
-    "outUnnamed": "What was this {amount} payment for?",
-    "inUnnamed": "What was this {amount} you received for?"
+    "loading": "Loading what is left to review…",
+    "titleCount": "To review ({count})",
+    "invoices": "Invoices and receipts ({count})",
+    "lines": "Bank lines ({count})",
+    "alerts": "Dates and notices ({count})",
+    "late": "Overdue",
+    "wasDue": "Was due {date}",
+    "oldestDue": "The first was due {date}",
+    "lateGroup": "{name} ({count})",
+    "unpaidGroup": "{count} sales invoices not paid yet",
+    "emptyTitle": "All up to date",
+    "emptyBody": "You have nothing to review."
   },
   "stops": {
     "title": "Where the app stops",
@@ -82,18 +60,10 @@
     "bankHint": "What your bank accounts hold today, from your books.",
     "profit": "Profit this year",
     "profitRange": "From {from} to {to}",
-    "next": "Next deadlines",
+    "next": "Next dates",
     "noDeadlines": "Nothing is due in the coming year.",
-    "due": "Due {date}",
-    "attention": "Needs you",
-    "attentionNone": "Nothing needs you right now.",
-    "attentionCount": "{count} in your inbox",
-    "seeInbox": "Open the inbox",
-    "monthly": "Do the monthly check",
     "setAside": "To set aside",
-    "setAsideIntro": "A rough figure to keep aside for tax, GST and contributions. It is an estimate, not a bill.",
     "assumptionsTitle": "What this figure assumes",
-    "includedTitle": "Included",
     "excludedTitle": "Left out",
     "nothingToSet": "Nothing to set aside from what your books show.",
     "parts": {
@@ -112,25 +82,12 @@
       "company_tax": "Company tax is worked out at the standard rate of {rate}%.",
       "profit_basis": "Profit is the profit so far this year as your books show it, before any year-end adjustments.",
       "left_out": "Left out: long-term care contributions, payments on account you have already made and anything the app cannot see in your books."
-    },
-    "add": "Add invoice photos",
+    },
     "loss": "Loss this year",
-    "attentionPartial": "We could not check everything, so there may be more than this list shows.",
-    "attentionUnknown": "We could not check what needs you. Open the inbox and try again in a moment.",
-    "openBank": "Open Bank and cash",
-    "openReports": "Open Reports",
-    "seeCalendar": "See the calendar",
-    "seeActivity": "See activity: who did what, and when",
-    "documents": "Documents",
-    "review": "Invoices needing review",
-    "recent": "Recent uploads",
-    "colFile": "File",
-    "colUploaded": "Uploaded",
-    "colStatus": "Status",
-    "noRecent": "No uploads yet",
-    "noRecentHint": "Take a photo of an invoice or add one from your computer and it will appear here.",
-    "active": "Active",
-    "inactive": "Inactive",
+    "attentionPartial": "We could not check everything: there may be more.",
+    "attentionUnknown": "Open “To review” and try again in a moment.",
+    "seeCalendar": "See all dates",
+    "review": "Review",
     "partUnknown": "Another amount",
     "notOpen": {
       "pendingTitle": "{name} is waiting for approval",
@@ -140,15 +97,26 @@
       "pausedTitle": "{name} is paused",
       "pausedBody": "This business cannot be opened right now. Its records are kept. Contact support to open it again.",
       "toPortfolio": "Go to your businesses"
-    }
+    },
+    "pending": "You have {count} things to review",
+    "pendingOne": "You have 1 thing to review",
+    "pendingInvoice": "1 invoice or receipt",
+    "pendingInvoices": "{count} invoices and receipts",
+    "pendingLine": "1 bank line",
+    "pendingLines": "{count} bank lines",
+    "pendingAlert": "1 date or notice",
+    "pendingAlerts": "{count} dates and notices",
+    "allDone": "All up to date",
+    "allDoneBody": "You have nothing to review.",
+    "unknownTitle": "We could not check what is left to review",
+    "figuresTitle": "Your figures",
+    "figuresHow": "Where these figures come from"
   },
   "monthly": {
     "title": "Monthly check",
-    "intro": "A short check once a month: statements in, nothing waiting, nothing unusual. Doing it monthly makes the year end a confirmation.",
+    "intro": "A look at the month, so the year end is only a confirmation.",
     "month": "Month",
     "allDone": "This month is in order.",
-    "openSteps": "{count} steps need you.",
-    "openStep": "1 step needs you.",
     "statuses": {
       "done": "Done",
       "open": "Needs you",
@@ -163,17 +131,22 @@
       "ledger_in_step": "Books are up to date",
       "payroll_tied": "Pay and payments match"
     },
-    "go": "Open the inbox",
     "loading": "Loading the monthly check…",
     "previous": "Previous month",
     "next": "Next month",
-    "monthHint": "Year and month, for example 2026-11.",
-    "goTo": "Go to {page}",
-    "importStatement": "Import a bank statement",
     "emptyTitle": "No checks to run yet",
     "emptyBody": "Checks appear once the business has bank accounts or statements.",
     "stepUnknown": "Another check",
-    "statusUnknown": "Unknown status"
+    "statusUnknown": "Unknown status",
+    "doneCount": "{count} checks are fine",
+    "doneOne": "1 check is fine",
+    "openTitle": "{count} things left",
+    "openTitleOne": "1 thing left",
+    "actions": {
+      "bank_covered": "Import",
+      "tray_empty": "Review",
+      "other": "Open"
+    }
   },
   "activity": {
     "title": "Activity",
@@ -294,7 +267,8 @@
     "emptyBody": "Every change in this business will be listed here with who made it.",
     "emptyFilterTitle": "Nothing in this filter",
     "emptyFilterBody": "There are other entries. Show everything to see them.",
-    "showAll": "Show everything"
+    "showAll": "Show everything",
+    "times": "{label} ({count} times)"
   },
   "members": {
     "title": "People with access",
@@ -347,7 +321,7 @@
       }
     },
     "people": {
-      "title": "Members",
+      "title": "People",
       "description": "Everyone who can open {business}, and what each of them can do.",
       "descriptionNoName": "Everyone who can open this business, and what each of them can do.",
       "listTitle": "People with access",
@@ -422,8 +396,8 @@
       "approved": "{person} can now open the business as a bookkeeper.",
       "rejected": "Request from {person} rejected.",
       "emptyTitle": "No one is waiting",
-      "empty": "When someone asks to join, they appear here. To add your accountant, invite them from Members.",
-      "emptyLink": "Members",
+      "empty": "When someone asks to join, they appear here. To add your accountant, invite them from People.",
+      "emptyLink": "People",
       "notAllowed": "You do not have permission to review join requests. Only the owner and managers can.",
       "errors": {
         "network": "We could not reach LedgerHarbour. Check your connection and try again.",
@@ -447,7 +421,7 @@
       "whoBody": "You cannot do it from here, and neither can anyone else in the business. Pausing stops new work; it does not delete anything. To ask for it, contact LedgerHarbour.",
       "aloneTitle": "What you can do yourself",
       "alonePeople": "Take away someone's access.",
-      "alonePeopleLink": "Members",
+      "alonePeopleLink": "People",
       "aloneArchive": "Keep a copy of every document and entry."
     },
     "projects": {
@@ -478,7 +452,6 @@
     }
   },
   "archive": {
-    "title": "Your archive",
     "description": "Every document of the business exactly as it was stored, with a list of them, every entry in the books and the activity log. The app keeps your records for ten years.",
     "download": "Download the archive"
   },
@@ -562,5 +535,14 @@
       "payroll_employer": "Staff pay, your social security",
       "payroll_net": "Staff pay, pay to staff"
     }
+  },
+  "auto": {
+    "sentence": "This month the app entered {work} by itself.",
+    "paper": "1 paper",
+    "papers": "{count} papers",
+    "line": "1 bank line",
+    "lines": "{count} bank lines",
+    "and": "{first} and {second}",
+    "see": "See activity"
   }
 }

@@ -7,7 +7,7 @@ import { Button, ButtonLink, Notice, ReaderStatus, type ReadyTally } from "@/ui/
 import { useCaptureText } from "@/ui/primitives/use-capture-text";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
-import { readingTally, type InvoicePaper } from "./[invoiceId]/capture-shared";
+import { readingTally } from "./[invoiceId]/capture-shared";
 import type { ReviewPayload } from "./[invoiceId]/review-shared";
 
 /** GET /api/documents/{id}/reading (invoice-reading.ts). */
@@ -50,7 +50,6 @@ export interface InvoiceReadingProps {
   documentId: string;
   /** For the screen-reader hint on each button. */
   fileName: string;
-  paper: InvoicePaper;
   /** The paper was discarded while it waited: the caller takes it off its list. */
   onDiscarded?: () => void;
   /** A photo that could not be read: offer another photo (phones only). */
@@ -62,7 +61,7 @@ export interface InvoiceReadingProps {
  * could not be read, always in words (queued, reading, ready, failed), and offers the way out of a failure: try again, the
  * basic reader when this machine has one, or fill it in by hand.
  */
-export function InvoiceReading({ businessId, documentId, fileName, paper, onDiscarded, onTakeAnother }: InvoiceReadingProps) {
+export function InvoiceReading({ businessId, documentId, fileName, onDiscarded, onTakeAnother }: InvoiceReadingProps) {
   const { capture } = useCaptureText();
   const { hrefFor } = useUrlLocale();
   const router = useRouter();
@@ -83,7 +82,6 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
       if (!alive.current) return;
       // A paper just read is counted before it is shown ready, so "everything was read" never flashes over a gap.
       if (next.state === "ready" && next.invoiceId && !next.autoApproved) {
-        try { window.localStorage.setItem(`lh-paper:${next.invoiceId}`, paper); } catch { /* private mode */ }
         const count = await detailsToCheck(next.invoiceId);
         if (!alive.current) return;
         setTally(count);
@@ -93,7 +91,7 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
       // Offline for a moment: the next turn asks again.
       if (alive.current) setTick((value) => value + 1);
     }
-  }, [documentId, paper]);
+  }, [documentId]);
 
   useEffect(() => {
     alive.current = true;
@@ -136,8 +134,7 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
       const response = await fetch(`/api/documents/${documentId}/manual-invoice`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       if (response.ok) {
         const { invoiceId } = await response.json() as { invoiceId: string };
-        try { window.localStorage.setItem(`lh-paper:${invoiceId}`, paper); } catch { /* private mode */ }
-        router.push(`${hrefFor(`/business/${businessId}/invoices/${invoiceId}`)}&mode=manual&paper=${paper}`);
+        router.push(`${hrefFor(`/business/${businessId}/invoices/${invoiceId}`)}&mode=manual`);
         return;
       }
       setActionError(true);
@@ -168,8 +165,7 @@ export function InvoiceReading({ businessId, documentId, fileName, paper, onDisc
   }
   if (view.state === "basic") return <ReaderStatus state="reading" fallback="tesseract" />;
   if (view.state === "ready") {
-    const base = hrefFor(`/business/${businessId}/invoices/${view.invoiceId ?? ""}`);
-    const href = paper === "receipt" ? `${base}&paper=receipt` : base;
+    const href = hrefFor(`/business/${businessId}/invoices/${view.invoiceId ?? ""}`);
     // Entered by the reader by itself: it says so, and opens the invoice instead of asking for a review.
     if (view.autoApproved) {
       return <ReaderStatus state="ready" registered actions={<ButtonLink variant="secondary" href={href}>{capture.reader.open}{hint}</ButtonLink>} />;

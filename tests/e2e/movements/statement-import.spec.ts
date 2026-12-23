@@ -50,16 +50,18 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   await api(page, `${base}/movements`, "POST", { accountId: bank.id, date: `${year}-03-10`, narrative: "Rent March", headingId: premises.id, amount: "-45.00" });
 
   await page.reload();
-  const link = page.getByRole("link", { name: "Import bank statement" });
+  const link = page.getByRole("link", { name: "Import statement" });
   await expect(link).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`, firstCompile);
   await page.goto(`/business/${businessId}/movements/import?locale=en`);
-  await expect(page.getByRole("heading", { level: 1, name: "Import bank statement" })).toBeVisible();
-  const tray = page.getByRole("region", { name: "3. Give each line a category" });
-  await expect(tray).toContainText("Every statement line has a category.", firstCompile);
-  const step1 = page.getByRole("region", { name: "1. Account and file" });
-  await expect(step1).toContainText("Download the statement as CSV from your bank's website");
-  await expect(step1.getByLabel("Account", { exact: true })).toHaveValue(bank.id);
-  await expect(step1.getByRole("button", { name: "Choose CSV file" })).toBeEnabled();
+  await expect(page.getByRole("heading", { level: 1, name: "Import a statement" })).toBeVisible();
+  const step1 = page.getByRole("region", { name: "Statement file" });
+  await expect(step1).toContainText("CSV", firstCompile);
+  await expect(step1.getByRole("button", { name: "Choose file" })).toBeEnabled();
+  // One account: there is nothing to ask.
+  await expect(step1.getByRole("combobox")).toHaveCount(0);
+  // Anything that is not a statement says so.
+  await page.locator("#statement-file").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from("x") });
+  await expect(step1.getByRole("alert")).toContainText("Choose the statement as PDF or CSV.");
 
   // The same rent payment two days later, plus four new lines.
   const statement = statementFile([
@@ -70,13 +72,15 @@ test("owner imports a bank statement, skips what is already recorded and gives i
     `16/03/${year},"Customer, refund",25.00`,
   ]);
   await page.locator("#statement-file").setInputFiles(statement);
-  // The first preview of a file takes the keyboard to step 2, and region 1 holds the one status.
-  await expect(page.getByRole("heading", { name: "2. Check what we understood" })).toBeFocused(firstCompile);
-  await expect(step1.getByRole("status")).toHaveText("Ready. Check the columns below.");
-  const preview = page.getByRole("region", { name: "2. Check what we understood" });
+  // The first preview of a file takes the keyboard to step 2.
+  await expect(page.getByRole("heading", { name: "Check what we understood" })).toBeFocused(firstCompile);
+  const preview = page.getByRole("region", { name: "Check what we understood" });
   await expect(preview).toContainText("4 new lines to import", firstCompile);
   await expect(preview).toContainText("1 already recorded from invoices or by hand");
-  await expect(preview).toContainText("0 already imported before");
+  await expect(preview).not.toContainText("already imported before");
+  // Found on their own, the columns stay behind one tap.
+  await expect(preview.getByLabel("Date column")).toBeHidden();
+  await preview.getByText("Change the columns").click();
   await expect(preview.getByLabel("Date column").locator("option:checked")).toHaveText("Date");
   await expect(preview.getByLabel("Description column").locator("option:checked")).toHaveText("Description");
   await expect(preview.getByLabel("Amount column").locator("option:checked")).toHaveText("Amount");
@@ -89,16 +93,17 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   await expect(step1.getByRole("status")).toContainText("4 lines imported.");
   await expect(preview).toHaveCount(0);
 
-  // The tray: four lines waiting; give one a category.
-  const trayRows = tray.getByRole("listitem");
+  // The lines it left to review are right there: four waiting; give one a category.
+  const trayRows = page.getByTestId("review-line");
   await expect(trayRows).toHaveCount(4);
   await expect(trayRows.filter({ hasText: "Customer, refund" })).toContainText("+£25.00 in");
   const coffee = trayRows.filter({ hasText: "Coffee Co" });
-  expect(await coffee.getByLabel("Category", { exact: true }).locator("optgroup").evaluateAll((groups) => groups.length)).toBeGreaterThan(1);
+  await coffee.getByRole("button", { name: /^Choose/ }).click();
+  await expect(coffee.getByLabel("Category", { exact: true }).locator("optgroup").nth(1)).toBeAttached();
   await coffee.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
   await coffee.getByRole("button", { name: /^Save/ }).click();
   await expect(trayRows).toHaveCount(3, firstCompile);
-  await expectToast(page, "Category saved.");
+  await expectToast(page, "Filed.");
   await expect(trayRows.filter({ hasText: "Coffee Co" })).toHaveCount(0);
 
   // The same file again imports nothing.
@@ -121,10 +126,10 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   await expectNoHorizontalOverflow(page);
 
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
-  await expect(page.getByRole("heading", { level: 1, name: "Importar extracto bancario" })).toBeVisible();
-  const bandeja = page.getByRole("region", { name: "3. Pon una categoría a cada línea" });
-  await expect(bandeja.getByRole("listitem")).toHaveCount(3, firstCompile);
-  await expect(bandeja.getByRole("listitem").filter({ hasText: "Bank fee" })).toContainText("sale");
-  await expect(page.getByRole("region", { name: "1. Cuenta y archivo" }).getByRole("button", { name: "Elegir archivo CSV" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Importar un extracto" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Archivo del extracto" }).getByRole("button", { name: "Elegir archivo" })).toBeVisible(firstCompile);
+  await page.getByRole("link", { name: "Ver las líneas por revisar" }).click();
+  await expect(trayRows).toHaveCount(3, firstCompile);
+  await expect(trayRows.filter({ hasText: "Bank fee" })).toContainText("sale");
   await expectNoHorizontalOverflow(page);
 });

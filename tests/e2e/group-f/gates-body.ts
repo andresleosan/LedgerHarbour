@@ -14,7 +14,9 @@ const ROUTES: Array<[string, string, string]> = [
   ["categories", "/settings/categories", "Invoice categories"],
   ["chart", "/settings/chart", "Book categories"],
   ["currencies", "/settings/currencies", "Currencies"],
-  ["members", "/settings/members", "Members"],
+  ["members", "/settings/members", "People"],
+  ["advanced", "/settings/advanced", "Advanced"],
+  ["reader", "/settings/reader", "Reader"],
   ["danger zone", "/settings/danger-zone", "Danger zone"],
   ["join requests", "/members", "Join requests"],
   ["projects", "/projects", "Projects"],
@@ -57,7 +59,7 @@ export function registerGroupFGates(viewport: GateViewport) {
 
   const locales = mobile && width === 390 ? (["en", "es"] as const) : (["en"] as const);
   for (const locale of locales) {
-    test(`${viewport.name} ${locale}: the nine pages pass the gates as the owner`, async ({ browserWithDiagnostics: browser }) => {
+    test(`${viewport.name} ${locale}: the settings pages pass the gates as the owner`, async ({ browserWithDiagnostics: browser }) => {
       const owner = await open(browser);
       for (const [name, path] of ROUTES) {
         await owner.page.goto(url(path, locale), { timeout: 90_000 });
@@ -77,7 +79,8 @@ export function registerGroupFGates(viewport: GateViewport) {
     // accounts: the opening-balance form, then the More sheet
     await page.goto(url("/settings/accounts"), { timeout: 90_000 });
     await settled(page);
-    await page.getByRole("button", { name: /Set opening balance for Barclays/ }).click();
+    await page.getByRole("button", { name: /More actions for Barclays/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Opening balance" }).click();
     await expect(page.getByRole("group", { name: "The account was" })).toBeVisible();
     await gates();
     await page.getByRole("button", { name: "Cancel" }).first().click();
@@ -85,6 +88,9 @@ export function registerGroupFGates(viewport: GateViewport) {
     await expect(page.getByRole("dialog")).toBeVisible();
     await gates();
     await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Add account" }).click();
+    await expect(page.getByLabel("Account name")).toBeFocused();
+    await gates();
 
     // categories: a confirmation dialog
     await page.goto(url("/settings/categories"), { timeout: 90_000 });
@@ -142,17 +148,16 @@ export function registerGroupFGates(viewport: GateViewport) {
   });
 
   if (mobile) {
-    test(`${viewport.name}: the two visible actions of an account row share a line`, async ({ browserWithDiagnostics: browser }) => {
+    test(`${viewport.name}: an account row keeps its More button beside the name`, async ({ browserWithDiagnostics: browser }) => {
       const owner = await open(browser);
       await owner.page.goto(url("/settings/accounts"), { timeout: 90_000 });
       await settled(owner.page);
       const row = owner.page.getByRole("listitem").filter({ hasText: "Barclays" }).first();
-      const rename = await row.getByRole("button", { name: /^Rename/ }).boundingBox();
-      const opening = await row.getByRole("button", { name: /opening balance/i }).boundingBox();
-      expect(rename && opening).toBeTruthy();
-      expect(Math.abs(rename!.y - opening!.y)).toBeLessThan(1);
-      expect(rename!.height).toBeGreaterThanOrEqual(44);
-      expect(opening!.height).toBeGreaterThanOrEqual(44);
+      const box = (await row.boundingBox())!;
+      const more = (await row.getByRole("button", { name: /^More actions/ }).boundingBox())!;
+      expect(more.height).toBeGreaterThanOrEqual(44);
+      expect(more.x).toBeGreaterThan(box.x + box.width / 2);
+      expect(box.height).toBeLessThan(120);
       await owner.context.close();
     });
   }

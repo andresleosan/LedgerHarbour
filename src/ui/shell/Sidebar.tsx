@@ -1,76 +1,42 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
 
-import { humanLabel } from "@/ui/labels/human-label";
 import { messages } from "@/i18n/config";
 import BusinessSwitcher from "@/ui/BusinessSwitcher";
-import { Badge } from "@/ui/primitives/Badge";
 import NavIcon from "./NavIcon";
-import { ACCOUNT_NAV_ITEMS, isCurrent } from "./nav-model";
+import SectionLink from "./SectionLink";
+import ShellMenu from "./ShellMenu";
+import { UPLOAD_ITEM } from "./nav-model";
 import type { ShellState } from "./shell-context";
 
-/** The desktop sidebar: the open business, a way to switch, and every destination in its group. */
+/** The desktop sidebar: the open business and a way to switch, Upload, the sections, and Settings at the foot. */
 export default function Sidebar({ state }: { state: ShellState }) {
   const copy = messages[state.locale].ui.shell;
-  const { activeBusiness } = state;
-  const root = useRef<HTMLDivElement>(null);
-  const accountItems = ACCOUNT_NAV_ITEMS.filter((item) => item.key !== "admin" || state.platformAdmin);
-
-  // Keep the current row in view inside the sidebar's own scroll box, without moving the page.
-  useEffect(() => {
-    const aside = root.current?.closest<HTMLElement>(".shell-aside");
-    const current = root.current?.querySelector<HTMLElement>('.shell-sidebar-nav [aria-current="page"]');
-    if (!aside || !current || aside.clientHeight === 0) return;
-    const box = aside.getBoundingClientRect();
-    const row = current.getBoundingClientRect();
-    if (row.top < box.top) aside.scrollTop -= box.top - row.top + 8;
-    else if (row.bottom > box.bottom) aside.scrollTop += row.bottom - box.bottom + 8;
-  }, [state.pathname]);
+  const { activeBusiness, sections } = state;
+  const list = (items: typeof sections) => (
+    <ul className="shell-nav-list">
+      {items.map((section) => <li key={section.id}><SectionLink state={state} section={section} /></li>)}
+    </ul>
+  );
 
   return (
-    <div ref={root}>
-      {activeBusiness ? (
-        <div className="shell-current-business">
-          <span className="business-option-name">{activeBusiness.name}</span>
-          <span className="business-option-meta">
-            {humanLabel("role", activeBusiness.role, state.locale)}
-            <Badge tone="positive">{copy.active}</Badge>
-          </span>
-        </div>
-      ) : null}
+    <div className="shell-sidebar">
       {state.businesses.length > 1 || !activeBusiness ? (
-        <details className="shell-switch">
-          <summary>{copy.switchBusiness}</summary>
+        <ShellMenu className="shell-switch" summary={<><span className="shell-switch-name">{activeBusiness?.name ?? copy.chooseBusiness}</span>{activeBusiness ? <span className="sr-only">: {copy.switchBusiness}</span> : null}</>}>
           <BusinessSwitcher businesses={state.businesses} locale={state.locale} activeBusinessId={activeBusiness?.id} label={copy.businesses} />
-        </details>
-      ) : null}
+        </ShellMenu>
+      ) : <p className="shell-switch-name shell-current-business">{activeBusiness.name}</p>}
       <nav className="shell-sidebar-nav" aria-label={copy.workspace}>
-        {activeBusiness ? state.groups.map((group) => (
-          <div key={group.id}>
-            <h2 className="shell-group-title">{copy.groups[group.id as keyof typeof copy.groups]}</h2>
-            <ul className="shell-nav-list">
-              {group.items.map((item) => (
-                <li key={item.key}>
-                  <Link className="shell-nav-link" data-nav-key={item.key} href={state.hrefFor(`/business/${activeBusiness.id}${item.href}`)} aria-current={isCurrent(item, state.businessPath) ? "page" : undefined}>
-                    <NavIcon className="shell-nav-icon" name={item.icon} />{item.label[state.locale]}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )) : <p className="shell-nav-hint">{copy.chooseBusinessHint}</p>}
-        <h2 className="shell-group-title">{copy.groups.account}</h2>
-        <ul className="shell-nav-list">
-          {accountItems.map((item) => (
-            <li key={item.key}>
-              <Link className="shell-nav-link" data-nav-key={item.key} href={state.hrefFor(item.href)} aria-current={(item.key === "portfolio" ? state.pathname === "/portfolio" : state.pathname.startsWith("/admin")) ? "page" : undefined}>
-                <NavIcon className="shell-nav-icon" name={item.icon} />{item.label[state.locale]}
-              </Link>
-            </li>
-          ))}
-        </ul>
+        {activeBusiness ? (
+          <>
+            <Link className="lh-button lh-button-primary lh-button-full shell-upload" data-nav-key={UPLOAD_ITEM.key} href={state.hrefFor(`/business/${activeBusiness.id}${UPLOAD_ITEM.href}`)} aria-current={state.businessPath === UPLOAD_ITEM.href ? "page" : undefined}>
+              <NavIcon className="shell-nav-icon" name={UPLOAD_ITEM.icon} />{UPLOAD_ITEM.label[state.locale]}
+            </Link>
+            {list(sections.filter((section) => section.id !== "settings"))}
+            <div className="shell-sidebar-foot">{list(sections.filter((section) => section.id === "settings"))}</div>
+          </>
+        ) : <p className="shell-nav-hint">{copy.chooseBusinessHint}</p>}
       </nav>
     </div>
   );

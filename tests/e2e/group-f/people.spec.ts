@@ -59,20 +59,14 @@ test("the owner copies the invitation link and withdraws a waiting invitation af
   await owner.context.close();
 });
 
-test("the archive link is the owner's: on Members and on Danger zone, and not the manager's", async ({ browserWithDiagnostics: browser }) => {
-  const owner = await open(browser, "owner");
-  for (const path of ["/settings/members", "/settings/danger-zone"]) {
-    await owner.page.goto(url(path), { timeout: 90_000 });
-    await expect(owner.page.locator('#main a[href$="/archive"]'), path).toHaveCount(1, firstCompile);
+test("the archive link is on Danger zone, for the owner and not the manager", async ({ browserWithDiagnostics: browser }) => {
+  for (const [who, count] of [["owner", 1], ["manager", 0]] as const) {
+    const { context, page } = await open(browser, who);
+    await page.goto(url("/settings/danger-zone"), { timeout: 90_000 });
+    await expect(page.locator("#main h1")).toBeVisible(firstCompile);
+    await expect(page.locator('#main a[href$="/archive"]'), who).toHaveCount(count, firstCompile);
+    await context.close();
   }
-  await owner.context.close();
-  const manager = await open(browser, "manager");
-  for (const path of ["/settings/members", "/settings/danger-zone"]) {
-    await manager.page.goto(url(path), { timeout: 90_000 });
-    await expect(manager.page.locator("#main h1")).toBeVisible(firstCompile);
-    await expect(manager.page.locator('#main a[href$="/archive"]'), path).toHaveCount(0);
-  }
-  await manager.context.close();
 });
 
 test("a manager sees the bookkeepers' addresses and no one else's, with only Remove access to use", async ({ browserWithDiagnostics: browser }) => {
@@ -88,11 +82,10 @@ test("a manager sees the bookkeepers' addresses and no one else's, with only Rem
   await manager.context.close();
 });
 
-test("Members shows how many people wait, and Join requests approves once and rejects after a confirmation", async ({ browserWithDiagnostics: browser }) => {
+test("People shows how many people wait, and Join requests approves once and rejects after a confirmation", async ({ browserWithDiagnostics: browser }) => {
   const owner = await open(browser, "owner");
   const page = owner.page;
   await page.goto(url("/settings/members"), { timeout: 90_000 });
-  // The sidebar has a link of the same name: this is the row on the page.
   const row = page.locator("#main").getByRole("link", { name: /Join requests/ });
   await expect(row).toContainText("1 waiting", firstCompile);
   await row.click();

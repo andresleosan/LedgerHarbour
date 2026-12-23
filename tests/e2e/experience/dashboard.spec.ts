@@ -16,11 +16,10 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByTestId("next-obligations").getByRole("listitem").first()).toBeVisible();
     const setAside = page.getByTestId("set-aside");
     await expect(setAside).toContainText("Estimate");
-    await setAside.getByText("What this figure assumes").click();
-    await expect(setAside.getByTestId("assumptions").getByRole("listitem").first()).toBeVisible();
-    await expect(setAside).toContainText("Left out");
-    // The old overview is still there.
-    await expect(page.getByRole("main").getByText("Invoices needing review")).toBeVisible();
+    await page.getByText("Where these figures come from").click();
+    await expect(page.getByTestId("assumptions").getByRole("listitem").first()).toBeVisible();
+    await expect(page.getByTestId("figures-explained")).toContainText("Left out");
+    await expect(page.getByTestId("attention")).toContainText(/to review|All up to date/);
     await expect(page.getByRole("main")).not.toContainText(BANNED);
     await expectNoHorizontalOverflow(page, viewport.name);
 
@@ -28,7 +27,7 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByTestId("set-aside")).toContainText("Estimación");
     await page.goto(`/business/${businessId}/monthly?locale=en`);
     await expect(page.getByRole("heading", { level: 1, name: "Monthly check" })).toBeVisible();
-    await expect(page.getByTestId("monthly-step").first()).toBeVisible();
+    await expect(page.getByTestId("monthly-done").or(page.locator('[data-testid="monthly-step"][data-status="open"]')).first()).toBeVisible();
     await expectNoHorizontalOverflow(page, `${viewport.name} monthly`);
     await context.close();
   });

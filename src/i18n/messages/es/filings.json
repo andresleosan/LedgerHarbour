@@ -3,22 +3,13 @@
     "filings": "Declaraciones"
   },
   "title": "Declaraciones y pagos",
-  "description": "Cada declaración se prepara desde tus libros como una hoja para revisar, imprimir y escribir en el servicio oficial. La presentas tú; aquí no se envía nada por ti.",
+  "description": "Cada hoja se rellena con tus libros. La presentas tú; aquí no se envía nada por ti.",
   "forbidden": "No tienes acceso a las declaraciones de este negocio.",
   "notFound": "No pudimos encontrar este negocio.",
   "loadError": "No pudimos cargar las declaraciones. Inténtalo de nuevo en un momento.",
-  "refresh": "Actualizar",
   "rows": {
     "title": "Qué vence",
-    "caption": "Declaraciones y pagos que vencen",
     "empty": "No vence nada que necesite una hoja en este periodo.",
-    "columns": {
-      "what": "Declaración",
-      "period": "Periodo",
-      "due": "Vence",
-      "status": "Estado",
-      "action": "Acción"
-    },
     "prepare": "Preparar",
     "open": "Abrir",
     "notPrepared": "Aún sin preparar",
@@ -30,12 +21,17 @@
       "done": "Hechas ({count})"
     },
     "nothingSoon": "No vence nada en los próximos 60 días.",
-    "overdue": "Fuera de plazo",
     "quarter": "Trimestre {n} de {year}",
     "openError": "No se pudo abrir la hoja. Inténtalo de nuevo.",
     "unknownKind": "Otra declaración",
     "unknownStatus": "Estado desconocido",
-    "showAll": "Ver las {count}"
+    "months": "{count} meses",
+    "periods": "{count} periodos",
+    "first": "Empieza por",
+    "other": "Ver la otra",
+    "others": "Ver las otras {count}",
+    "due": "vence el {date}",
+    "wasDue": "vencía el {date}"
   },
   "kinds": {
     "gst_return": "Declaración de GST",
@@ -127,7 +123,7 @@
   },
   "inputs": {
     "title": "Lo que piden las hojas",
-    "intro": "Algunas cifras no pueden salir de tus libros, como las cotizaciones que pagaste o el director que firma. Escríbelas aquí una vez para el año.",
+    "intro": "Datos que no están en tus libros, como quién firma. Se escriben una vez al año.",
     "year": "Año financiero",
     "form": "Qué escribir",
     "save": "Guardar",
@@ -219,7 +215,7 @@
   },
   "handoff": {
     "title": "Todo para tu contable",
-    "intro": "Un archivo del año: el balance de comprobación, la lista completa de asientos, los estados, el registro de activos, las listas de pendientes, el cálculo del GST, todos los documentos y el libro de tu contable cuando haya uno cargado.",
+    "intro": "Un solo archivo con todo el año: saldos, apuntes, documentos y cálculos.",
     "year": "Año financiero",
     "download": "Descargar el archivo"
   },
@@ -246,8 +242,5 @@
   "noYearLink": "Cuentas y ejercicio",
   "backHome": "Volver al inicio",
   "retry": "Reintentar",
-  "jump": {
-    "label": "En esta página"
-  },
   "yearsError": "No se pudieron cargar tus ejercicios."
 }

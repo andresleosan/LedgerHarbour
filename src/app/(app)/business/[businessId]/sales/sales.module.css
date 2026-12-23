@@ -1,12 +1,33 @@
-.page { display: grid; gap: var(--lh-space-4); min-width: 0; }
 .panel { min-width: 0; }
 .panel:focus-visible { outline-offset: 4px; }
 
 .card { display: grid; gap: var(--lh-space-4); min-width: 0; }
-.title { margin: 0; font-size: var(--lh-text-xl); }
 .intro { margin: 0; max-width: 42rem; color: var(--lh-ink-muted); }
+.subtle { display: block; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 400; }
+
+/* A tab: what is owed or what it is for, the button that adds one, and the list. */
+.list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); align-items: center; min-width: 0; }
+.list > * { min-width: 0; }
 .summary { margin: 0; color: var(--lh-ink); font-size: var(--lh-text-lg); font-weight: 700; font-variant-numeric: tabular-nums; }
-.subtle { display: block; color: var(--lh-ink-muted); font-size: var(--lh-text-xs); font-weight: 400; }
+.about { max-width: 42rem; }
+.extra { width: 100%; }
+/* The form that adds one: a button until it is opened, then a card with its title. */
+.create > summary { display: flex; align-items: center; justify-content: center; min-height: var(--lh-target); padding: 0 var(--lh-space-5); border: 1px solid var(--lh-brand); border-radius: var(--lh-radius-md); background: var(--lh-brand); color: var(--lh-ink-inverse); font-weight: 600; cursor: pointer; list-style: none; }
+.create > summary::-webkit-details-marker { display: none; }
+.create > summary:hover { border-color: var(--lh-brand-strong); background: var(--lh-brand-strong); }
+.create[open] { padding: var(--lh-space-2) var(--lh-space-4) var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
+.create[open] > summary { justify-content: space-between; padding: 0; border: 0; background: transparent; color: var(--lh-ink); font-size: var(--lh-text-lg); font-weight: 700; }
+.create[open] > summary::after { content: ""; width: 0.6rem; height: 0.6rem; margin-inline: var(--lh-space-1); border-top: 2px solid currentColor; border-left: 2px solid currentColor; transform: translateY(25%) rotate(45deg); }
+.line { display: grid; gap: var(--lh-space-2); padding-bottom: var(--lh-space-3); border-bottom: 1px solid var(--lh-border); }
+
+/* The whole row opens the invoice; the PDF keeps its own place on top. */
+.rowLink { display: inline-flex; flex-direction: column; justify-content: center; min-width: var(--lh-target); min-height: var(--lh-target); color: inherit; font-weight: 600; text-decoration: none; }
+.rowLink::after { content: ""; position: absolute; inset: 0; }
+.rowLink:focus-visible { outline: 0; }
+.rowLink:focus-visible::after { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
+.list tbody tr { position: relative; }
+.list tbody tr:has(.rowLink):hover { background: var(--lh-surface-sunken); }
+.pdf { position: relative; z-index: 1; }
 .noticeText { margin: 0; }
 
 .form { display: grid; gap: var(--lh-space-4); padding-top: var(--lh-space-3); }
@@ -15,7 +36,7 @@
 .fieldset legend { padding: 0; margin-bottom: var(--lh-space-2); font-weight: 600; }
 /* On the phone the question of the step already says it; the legend stays for screen readers. */
 @media (max-width: 639.98px) { .fieldset legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
-.rowTitle { margin: 0 0 var(--lh-space-3); font-weight: 700; }
+.rowTitle { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 600; }
 /* The last step on the phone, before an invoice takes its number. On a wide screen the form itself is in view. */
 .check { display: grid; gap: var(--lh-space-2); margin: 0; }
 .check > div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--lh-space-1) var(--lh-space-3); padding-bottom: var(--lh-space-2); border-bottom: 1px solid var(--lh-border); }
@@ -27,7 +48,7 @@
 .previewLine { margin: 0; color: var(--lh-ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 .importResult { margin: var(--lh-space-2) 0 0; padding-left: var(--lh-space-5); display: grid; gap: var(--lh-space-1); }
 
-.detailGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: var(--lh-space-3) var(--lh-space-6); margin: 0; }
+.detailGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); gap: var(--lh-space-3) var(--lh-space-6); margin: 0; }
 .detailGrid div { min-width: 0; }
 .detailGrid dt { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .detailGrid dd { margin: 2px 0 0; overflow-wrap: anywhere; font-weight: 600; }
@@ -45,7 +66,18 @@
   .lineGrid { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .totals { max-width: 26rem; margin-left: auto; width: 100%; }
 }
-.subtitle { margin: 0; font-size: var(--lh-text-md); }
-/* DataTable hides its caption with .sr-only, which is position: absolute; under 640 px the table rule gives it width: 100%.
-   Without a positioned parent that width is the screen's, and the page scrolls sideways. */
-.tableBox { position: relative; min-width: 0; }
+@media (min-width: 640px) {
+  .list { grid-template-columns: minmax(0, 1fr) auto; }
+  .list > *:not(.summary, .about, .create) , .list > .create[open] { grid-column: 1 / -1; }
+  .create[open] { padding: var(--lh-space-3) var(--lh-space-6) var(--lh-space-6); }
+}
+/* On the phone an invoice is two lines: who and how much, then when and its state. The rest is one tap away. */
+@media (max-width: 639.98px) {
+  .invoices.invoices :global(.lh-table tbody tr) { grid-template-columns: minmax(0, 1fr) auto auto; gap: 0 var(--lh-space-3); }
+  .invoices.invoices :global(.lh-table tbody td .lh-table-label), .invoices.invoices :global(.lh-table tbody td:nth-child(3)), .invoices.invoices :global(.lh-table tbody td:nth-child(5)) { display: none; }
+  .invoices.invoices :global(.lh-table tbody td:nth-child(1)) { grid-column: 1; grid-row: 1; }
+  .invoices.invoices :global(.lh-table tbody td:nth-child(2)) { grid-column: 1; grid-row: 2; color: var(--lh-ink-muted); }
+  .invoices.invoices :global(.lh-table tbody td:nth-child(4)) { grid-column: 2; grid-row: 1; font-size: var(--lh-text-md); font-weight: 600; text-align: end; }
+  .invoices.invoices :global(.lh-table tbody td:nth-child(6)) { grid-column: 2; grid-row: 2; text-align: end; }
+  .invoices.invoices :global(.lh-table tbody td.lh-table-actions) { order: 0; grid-column: 3; grid-row: 1 / span 2; }
+}

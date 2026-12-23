@@ -78,24 +78,23 @@ test("LH-082: with the reader off, a statement waits; the reader takes it, reads
 
   // Settings: the reader is set up but switched off; the owner chooses the hybrid privacy, which this server allows.
   await page.goto(`/business/${businessId}/settings/reader?locale=es`);
-  const status = page.getByRole("region", { name: "Lector", exact: true });
-  await expect(status.getByText("Apagado", { exact: true })).toBeVisible(firstCompile);
-  const privacy = page.getByRole("region", { name: "Privacidad del lector" });
-  await expect(privacy.getByRole("radio", { name: "Local privado" })).toBeChecked(firstCompile);
-  await expect(privacy).toContainText("quita primero los nombres de personas, las direcciones y los números de cuenta");
-  await expect(privacy).toContainText("La foto o el PDF nunca salen del PC.");
+  await expect(page.locator("#main").getByText("Lector apagado", { exact: true })).toBeVisible(firstCompile);
+  const privacy = page.getByRole("region", { name: "Cómo lee la app tus papeles" });
+  await expect(privacy.getByRole("radio", { name: "Solo en el PC" })).toBeChecked(firstCompile);
+  await expect(privacy).toContainText("quita los nombres de personas, las direcciones y los números de cuenta");
+  await expect(privacy).toContainText("La foto y el PDF nunca salen del PC.");
   await privacy.getByRole("radio", { name: "Híbrido" }).click();
   await expect(privacy.getByRole("radio", { name: "Híbrido" })).toBeChecked();
-  await expect(page.getByText("Privacidad del lector guardada.")).toBeVisible();
+  await expect(page.getByText("Guardado.", { exact: true })).toBeVisible();
   await expectNoHorizontalOverflow(page);
   await page.reload();
-  await expect(page.getByRole("region", { name: "Privacidad del lector" }).getByRole("radio", { name: "Híbrido" })).toBeChecked(firstCompile);
+  await expect(page.getByRole("region", { name: "Cómo lee la app tus papeles" }).getByRole("radio", { name: "Híbrido" })).toBeChecked(firstCompile);
 
   // «Importar extracto» says the reader is off before anything is sent, and again once the statement waits for it.
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
   const card = page.getByRole("region", { name: "Extracto en PDF" });
-  await expect(card).toContainText("El lector está apagado ahora mismo.", firstCompile);
-  await card.locator("#statement-pdf").setInputFiles({ name: "noviembre.pdf", mimeType: "application/pdf", buffer: statementPdf(`reader ${suffix}`) });
+  await expect(card).toContainText("El lector está apagado. Un PDF se leerá cuando vuelva", firstCompile);
+  await page.locator("#statement-file").setInputFiles({ name: "noviembre.pdf", mimeType: "application/pdf", buffer: statementPdf(`reader ${suffix}`) });
   await expect(card).toContainText("El lector está apagado. El extracto se leerá cuando vuelva, durante un máximo de 24 horas.", firstCompile);
   await expectNoHorizontalOverflow(page);
 
@@ -128,5 +127,5 @@ test("LH-082: with the reader off, a statement waits; the reader takes it, reads
 
   // Settings now see the reader on.
   await page.goto(`/business/${businessId}/settings/reader?locale=es`);
-  await expect(page.getByRole("region", { name: "Lector", exact: true }).getByText("Encendido", { exact: true })).toBeVisible(firstCompile);
+  await expect(page.locator("#main").getByText("Lector encendido", { exact: true })).toBeVisible(firstCompile);
 });

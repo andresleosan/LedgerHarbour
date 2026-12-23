@@ -5,8 +5,8 @@ import { daysBetween, addDays } from "./dates";
 const PERSON_ICON = "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6";
 
 const navItems: NavItem[] = [
-  { key: "calendar", href: "/calendar", labelKey: "profile.nav.calendar", icon: "year", order: 20, mobile: true, visible: () => true },
-  { key: "profile", href: "/profile", labelKey: "profile.nav.profile", icon: PERSON_ICON, order: 80, mobile: false, visible: () => true },
+  { key: "calendar", href: "/calendar", labelKey: "profile.nav.calendar", icon: "year", order: 20, visible: () => true },
+  { key: "profile", href: "/profile", labelKey: "profile.nav.profile", icon: PERSON_ICON, order: 80, visible: () => true },
 ];
 
 /** How far back an overdue obligation is still shown in the inbox, and how far ahead a deadline is. */

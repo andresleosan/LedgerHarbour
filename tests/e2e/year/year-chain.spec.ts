@@ -82,7 +82,10 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   await expect(workbook).toContainText("3 movements have no category yet.");
   await expect(workbook.getByRole("link", { name: "Download workbook" })).toHaveCount(0);
   const totals = page.getByRole("region", { name: "Totals by category" });
-  await expect(totals.getByRole("link", { name: "Waiting for a category: 3 movements" })).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
+  // The totals are a closed row of the page.
+  const openTotals = () => page.locator("#totals > details > summary").click(firstCompile);
+  await openTotals();
+  await expect(totals.getByRole("link", { name: "Waiting for a category: 3 movements" })).toHaveAttribute("href", `/business/${businessId}/movements/review?locale=en`);
   const unpaid = totals.getByRole("link", { name: "Invoices not paid yet: 1" });
   await expect(unpaid).toHaveAttribute("href", `/business/${businessId}/invoices?locale=en&status=unpaid`);
   await expect(totals).toContainText("Paid with your own money: 0");
@@ -90,24 +93,24 @@ test("uncoded statement lines block the workbook until they are coded in the tra
 
   // The blocker's link opens the tray with exactly those lines; code them all there.
   const fix = workbook.getByRole("link", { name: "Give them a category" });
-  await expect(fix).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
+  await expect(fix).toHaveAttribute("href", `/business/${businessId}/movements/review?locale=en`);
   await fix.click();
-  await expect(page).toHaveURL(`/business/${businessId}/movements/import?locale=en`, firstCompile);
-  const tray = page.getByRole("region", { name: "3. Give each line a category" });
-  const trayRows = tray.getByRole("listitem");
+  await expect(page).toHaveURL(`/business/${businessId}/movements/review?locale=en`, firstCompile);
+  const trayRows = page.getByTestId("review-line");
   await expect(trayRows).toHaveCount(3, firstCompile);
   for (const [narrative, code, left] of [["Coffee Co", "Premises", 2], ["Bank fee", "Premises", 1], ["Customer payment", "Sales", 0]] as const) {
     const row = trayRows.filter({ hasText: narrative });
-    await (await hydrated(row.getByLabel("Category", { exact: true }))).selectOption({ label: code });
+    await (await hydrated(row.getByRole("button", { name: /^(Choose|Something else)/ }))).click();
+    await row.getByLabel("Category", { exact: true }).selectOption({ label: code });
     await row.getByRole("button", { name: /^Save/ }).click();
     await expect(trayRows).toHaveCount(left, firstCompile);
   }
-  await expect(tray).toContainText("Every statement line has a category.");
 
   // Back on the year: the workbook downloads again and nothing waits for a code.
   await page.goto(`/business/${businessId}/year?locale=en`);
   await expect(workbook).toContainText("Your accountant's workbook with this year's 4 movements filled in.", firstCompile);
   await expect(workbook.getByRole("heading", { name: "The workbook cannot be downloaded yet" })).toHaveCount(0);
+  await openTotals();
   await expect(totals).toContainText("Waiting for a category: 0 movements");
   await expect(totals.getByRole("link", { name: /Waiting for a category/ })).toHaveCount(0);
   expect(await totals.getByRole("article", { name: "Expenses", exact: true }).locator("dd").allTextContents()).toEqual(["-£10.70", "-£10.70"]);
@@ -135,6 +138,7 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   const earlier = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: "2020-01-01", endDate: "2020-12-31" });
   await page.goto(`/business/${businessId}/year?locale=en`);
   await expect(page.getByLabel("Financial year")).toHaveValue(earlier.id, firstCompile);
+  await openTotals();
   await expect(totals).toContainText("Invoices not paid yet: 0");
   await expect(totals).toContainText("Paid with your own money: 0");
   await page.getByLabel("Financial year").selectOption(current.id);

@@ -24,6 +24,10 @@ export interface StatementQuestion {
   /** What the bank printed for the line; empty when it printed nothing. */
   narrative: string;
   answers: QuestionAnswer[];
+  /** The answer the app's own records point to for this very line, and why; null when nothing does (the most used categories say nothing of it). */
+  suggested?: { basis: "invoice" | "rule" | "history"; answer: QuestionAnswer } | null;
+  /** The line's version, to tell whether an answer kept for it is still about it. */
+  updatedAt?: string;
 }
 
 export interface QuestionDependencies {
@@ -66,6 +70,7 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
     const direction = pence < 0 ? "out" : "in";
     const answers: QuestionAnswer[] = [];
     const taken = new Set<string>();
+    let suggested: NonNullable<StatementQuestion["suggested"]> | null = null;
     const addHeading = (headingId: string) => {
       const heading = headings.get(headingId);
       if (!heading || !heading.isActive || heading.blockedReason !== null || taken.has(headingId) || answers.length >= MAX_ANSWERS) return;
@@ -75,8 +80,16 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
     for (const suggestion of await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, sources: () => sources, tenancyRepository: deps.tenancy, byReaderOnly })) {
       if (suggestion.type === "match" && suggestion.source && suggestion.itemId && answers.length < MAX_ANSWERS) {
         const item = await itemOf(suggestion.source, suggestion.itemId);
-        answers.push({ kind: "item", source: suggestion.source, itemId: suggestion.itemId, label: item ? [item.contactName, item.reference].filter(Boolean).join(": ") : suggestion.reason });
-      } else if (suggestion.headingId) addHeading(suggestion.headingId);
+        const answer: QuestionAnswer = { kind: "item", source: suggestion.source, itemId: suggestion.itemId, label: item ? [item.contactName, item.reference].filter(Boolean).join(": ") : suggestion.reason };
+        answers.push(answer);
+        // Several items that fit equally point to none of them.
+        if (suggestion.confidence >= 0.9) suggested ??= { basis: "invoice", answer };
+      } else if (suggestion.headingId) {
+        addHeading(suggestion.headingId);
+        const answer = answers.find((candidate) => candidate.kind === "heading" && candidate.headingId === suggestion.headingId);
+        // A line somebody sent back was often filed by that very rule: it is not proposed again.
+        if (answer && !(suggestion.type === "rule" && movement.updatedAt !== movement.createdAt)) suggested ??= { basis: suggestion.type === "rule" ? "rule" : "history", answer };
+      }
     }
     const groups = direction === "out" ? OUT_GROUPS : IN_GROUPS;
     for (const heading of mostUsed) if (groups.includes(heading.group)) addHeading(heading.id);
@@ -88,9 +101,9 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
       amountPence: Math.abs(pence),
       narrative: movement.narrative === STATEMENT_DEFAULT_NARRATIVE ? "" : movement.narrative,
       answers,
+      suggested,
+      updatedAt: movement.updatedAt,
     });
   }
   return { questions, total: waiting.length };
 }
-
-export { questionSentence } from "./sentence";

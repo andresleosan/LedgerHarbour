@@ -1,7 +1,7 @@
 {
   "nav": "Reports",
   "title": "Reports",
-  "description": "Every figure here is added up from your own records. Select a figure to see the entries behind it.",
+  "description": "Tap an amount to see the entries behind it.",
   "forbidden": "You do not have access to the reports of this business.",
   "loadError": "The report could not be loaded. Try again.",
   "loading": "Loading the report…",
@@ -16,7 +16,6 @@
   "backHome": "Back to home",
   "retry": "Try again",
   "chooser": {
-    "title": "Choose a report",
     "label": "Report"
   },
   "figure": {
@@ -44,13 +43,13 @@
     "to": "To",
     "at": "At",
     "year": "Financial year",
-    "otherDates": "Choose other dates",
     "rangeInvalid": "The end date is before the start date.",
     "comparative": "Show last year alongside",
     "monthly": "Show each month",
     "show": "Show report",
     "downloadPdf": "Download PDF",
-    "downloadCsv": "Download CSV"
+    "downloadCsv": "Download CSV",
+    "options": "Other dates and options"
   },
   "periods": {
     "range": "{from} to {to}",

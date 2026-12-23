@@ -7,18 +7,20 @@ import { Button, Sheet } from "@/ui/primitives";
 import styles from "./settings.module.css";
 
 export interface RowMoreProps {
+  id?: string;     // of the button, so focus can go back to it
+  disabled?: boolean;
   label: string;   // aria-label: "More actions for Barclays"
   title: string;   // sheet title
   more: string;    // visible text: "More"
   actions: Array<{ label: string; onSelect(): void }>;
 }
 
-/** The third and later actions of a list row: a quiet "More" button that opens a sheet of full-width buttons. */
-export function RowMore({ label, title, more, actions }: RowMoreProps) {
+/** The rare actions of a list row: a "More" button that opens a sheet of full-width buttons. */
+export function RowMore({ id, disabled, label, title, more, actions }: RowMoreProps) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="quiet" aria-label={label} onClick={() => setOpen(true)}>{more}</Button>
+      <Button id={id} disabled={disabled} aria-label={label} onClick={() => setOpen(true)}>{more}</Button>
       <Sheet open={open} onClose={() => setOpen(false)} title={title}>
         <div className={styles.moreList}>
           {actions.map((action) => (

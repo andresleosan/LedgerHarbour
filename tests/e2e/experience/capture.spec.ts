@@ -7,7 +7,7 @@ test.describe.configure({ mode: "serial" });
 const PDF = { name: "garage-invoice.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n") };
 
 for (const viewport of VIEWPORTS) {
-  test(`capture: a photographed invoice appears in the inbox with what is asked, why and what happens if it is skipped, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
+  test(`capture: a photographed invoice waits in «To review» with its supplier and leads to its review, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
     const page = await context.newPage();
     await signIn(page, `capture-${viewport.width}-${Date.now()}@example.com`);
@@ -21,12 +21,10 @@ for (const viewport of VIEWPORTS) {
     await expectNoHorizontalOverflow(page, `${viewport.name} upload`);
 
     await page.goto(`/business/${businessId}/inbox?locale=en`);
-    const item = page.getByTestId("inbox-item").filter({ hasText: "Check the invoice from" });
+    await expect(page.getByRole("heading", { level: 2, name: "Invoices and receipts (1)" })).toBeVisible(firstCompile);
+    const item = page.getByTestId("pending-invoices").getByTestId("invoice-row");
     await expect(item).toHaveCount(1, firstCompile);
-    await expect(item).toContainText("Why we ask");
-    await expect(item).toContainText("If you leave it");
-    await expect(item).toContainText("It is left out of your books and of any GST you could claim.");
-    await expect(item.getByRole("link", { name: "Open" })).toHaveAttribute("href", new RegExp(`/business/${businessId}/invoices/[^?]+\\?locale=en`));
+    await expect(item.getByRole("link").first()).toHaveAttribute("href", new RegExp(`/business/${businessId}/invoices/[^?]+\\?locale=en`));
     await expect(page.getByRole("main")).not.toContainText(BANNED);
     await expectNoHorizontalOverflow(page, `${viewport.name} inbox`);
     await context.close();

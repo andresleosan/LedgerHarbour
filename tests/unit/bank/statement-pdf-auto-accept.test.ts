@@ -125,8 +125,10 @@ describe("a statement read by the local reader, with the business's auto-accept"
     expect(events.slice(from).map((event) => [event.type, event.metadata?.by])).toEqual([["statement_read", "reader"], ...lines.map(() => ["movement_created", "reader"]), ["statement_imported", "reader"], ["statement_reading_confirmed", "reader"]]);
   });
 
-  it("waits for the person when the business has not turned it on, or turned it off", async () => {
-    for (const autoAccept of [null, "off"] as const) {
+  it("waits for the person only when the business turned it off", async () => {
+    const never = await setup({ autoAccept: null });
+    expect(await never.deliver(output())).toMatchObject({ status: "confirmed" });
+    for (const autoAccept of ["off"] as const) {
       const { deliver, confirmations } = await setup({ autoAccept });
       expect(await deliver(output())).toMatchObject({ status: "ready" });
       expect(await confirmations()).toEqual([]);

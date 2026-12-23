@@ -1,0 +1,25 @@
+/* The business profile form. Layout only. */
+.page { display: grid; gap: var(--lh-space-6); max-width: 55rem; min-width: 0; }
+.page > :global(.lh-page-header) { margin-bottom: 0; }
+.text { margin: 0; }
+.muted { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.resultNotice { scroll-margin-top: calc(var(--lh-header-h) + var(--lh-space-4)); }
+.resultNotice:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
+.form { display: grid; gap: var(--lh-space-4); }
+.legend { margin: 0; font-size: var(--lh-text-xl); font-weight: 700; line-height: 1.25; }
+.plainFieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.fieldGrid { display: grid; gap: var(--lh-space-4); align-items: start; padding: var(--lh-space-3) 0; }
+.spanBoth { min-width: 0; }
+.subLegend { padding: 0; font-weight: 600; }
+.yearEnd { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-3); }
+.checkRow { display: grid; gap: var(--lh-space-2); }
+.checkRow > label { padding-block: var(--lh-space-1); }
+.identifier { display: grid; gap: var(--lh-space-2); align-content: start; }
+.saveBlock { display: grid; gap: var(--lh-space-4); }
+
+@media (min-width: 900px) {
+  .fieldGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-4) var(--lh-space-6); }
+  .spanBoth { grid-column: 1 / -1; }
+  .yearEnd { max-width: 24rem; }
+  .dateField { max-width: 14rem; }
+}

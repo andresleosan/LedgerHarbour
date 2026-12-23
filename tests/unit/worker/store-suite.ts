@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import type { WorkerJob, WorkerJobStore } from "@/modules/worker/queue";
@@ -131,10 +133,23 @@ export function storeSuite(name: string, create: () => WorkerJobStore | Promise<
       const ended = await store.update({ ...job, status: "done", payload: null, result: { optionId: "o-1" }, updatedAt: at(10).toISOString() }, job);
       expect(ended?.result).toEqual({ optionId: "o-1" });
       expect((await store.find(job.id))?.result).toEqual({ optionId: "o-1" });
-      await store.dropResults(at(10));
+      await store.dropResults(at(10), at(10));
       expect((await store.find(job.id))?.result).toEqual({ optionId: "o-1" });
-      await store.dropResults(at(11));
+      await store.dropResults(at(11), at(0));
       expect((await store.find(job.id))?.result ?? null).toBeNull();
+    });
+
+    it("keeps an automatic proposal's answer longer, lists it for its business only, and forgets it when told", async () => {
+      const store = await create();
+      const job = await store.insert(makeJob({ kind: "line_proposal", subjectId: "auto:line-1", payload: { note: "invented" } }));
+      const person = await store.insert(makeJob({ kind: "line_proposal", subjectId: "line-2" }));
+      await store.update({ ...job, status: "done", payload: null, result: { note: "answer" }, updatedAt: at(10).toISOString() }, job);
+      await store.dropResults(at(1_000), at(10));
+      expect(await store.autoProposals(job.businessId)).toEqual([{ subjectId: "auto:line-1", status: "done", attempts: 0, result: { note: "answer" }, updatedAt: at(10).toISOString() }]);
+      expect(await store.autoProposals(randomUUID())).toEqual([]);
+      await store.forgetAutoProposals(job.businessId, [person.subjectId, "auto:line-1"]);
+      // Emptied, but still there: a line is asked about once.
+      expect((await store.autoProposals(job.businessId)).map((item) => item.result)).toEqual([null]);
     });
 
     it("counts the jobs taken before a queued one, and nothing else", async () => {

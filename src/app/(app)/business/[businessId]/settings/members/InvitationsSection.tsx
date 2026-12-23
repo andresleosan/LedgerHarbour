@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import type { SupportedLocale } from "@/i18n/config";
 import type { InvitationView } from "@/modules/experience/invitations";
 import { t } from "@/modules/experience/text";
-import { Button, ButtonLink, Field, Notice, Select, TextInput, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
+import { Button, Field, Notice, Select, TextInput, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
 import { formatDate } from "@/ui/format";
 
 import s from "../_lib/settings.module.css";
@@ -98,70 +98,61 @@ export default function InvitationsSection({ businessId, locale, onChanged }: { 
   const share = () => { if (shownLink) void Promise.resolve(navigator.share({ url: shownLink })).catch(() => undefined); };
 
   return (
-    <>
-      <section className="lh-card" aria-labelledby="invite-title">
-        <div className={s.section}>
-          <h2 id="invite-title">{t(locale, "members.invite")}</h2>
-          <p className={s.hint}>{t(locale, "members.intro")}</p>
-          <form ref={formRef} className={s.stack} noValidate onSubmit={(event) => void invite(event)}>
-            <div className={s.grid2}>
-              <Field label={t(locale, "members.email")} error={emailError}>
-                {(control) => <TextInput {...control} type="email" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} />}
-              </Field>
-              <Field label={t(locale, "members.role")}>
-                {(control) => (
-                  <Select {...control} value={role} onChange={(event) => setRole(event.target.value as Role)}>
-                    <option value="accountant">{t(locale, "members.roles.accountant")}</option>
-                    <option value="viewer">{t(locale, "members.roles.viewer")}</option>
-                  </Select>
-                )}
-              </Field>
+    <section className="lh-card" aria-labelledby="invite-title">
+      <div className={s.section}>
+        <h2 id="invite-title">{t(locale, "members.invite")}</h2>
+        <p className={s.hint}>{t(locale, "members.intro")}</p>
+        <form ref={formRef} className={s.stack} noValidate onSubmit={(event) => void invite(event)}>
+          <div className={s.grid2}>
+            <Field label={t(locale, "members.email")} error={emailError}>
+              {(control) => <TextInput {...control} type="email" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={email} onChange={(event) => setEmail(event.target.value)} />}
+            </Field>
+            <Field label={t(locale, "members.role")}>
+              {(control) => (
+                <Select {...control} value={role} onChange={(event) => setRole(event.target.value as Role)}>
+                  <option value="accountant">{t(locale, "members.roles.accountant")}</option>
+                  <option value="viewer">{t(locale, "members.roles.viewer")}</option>
+                </Select>
+              )}
+            </Field>
+          </div>
+          <p className={s.hint}>{t(locale, `members.roleHelp.${role}`)}</p>
+          {sendError ? <Notice tone="error">{sendError}</Notice> : null}
+          <div className="lh-actions"><Button variant="primary" type="submit" busy={busy === "send"}>{t(locale, "members.send")}</Button></div>
+        </form>
+        {created && shownLink ? (
+          <Notice tone="success">
+            <p>{t(locale, "members.sent", { email: created.invitation.email })} {t(locale, "members.linkOnce")}</p>
+            <div className="lh-inset">
+              <code className={s.linkBox} data-testid="invitation-link" ref={linkRef}>{shownLink}</code>
             </div>
-            <p className={s.hint}>{t(locale, `members.roleHelp.${role}`)}</p>
-            {sendError ? <Notice tone="error">{sendError}</Notice> : null}
-            <div className="lh-actions"><Button variant="primary" type="submit" busy={busy === "send"}>{t(locale, "members.send")}</Button></div>
-          </form>
-          {created && shownLink ? (
-            <Notice tone="success">
-              <p>{t(locale, "members.sent", { email: created.invitation.email })} {t(locale, "members.linkOnce")}</p>
-              <div className="lh-inset">
-                <code className={s.linkBox} data-testid="invitation-link" ref={linkRef}>{shownLink}</code>
-              </div>
-              <div className="lh-row-actions">
-                <Button onClick={() => void copyLink()}>{t(locale, "members.people.copyLink")}</Button>
-                {typeof navigator !== "undefined" && typeof navigator.share === "function" ? <Button onClick={share}>{t(locale, "members.people.shareLink")}</Button> : null}
-              </div>
-            </Notice>
-          ) : null}
-          {copyHelp ? <Notice tone="info">{t(locale, "members.people.copyManually")}</Notice> : null}
-          <h3 className={s.sectionTitle}>{t(locale, "members.pending")}</h3>
-          {invitations.length === 0 ? <p className={s.hint}>{t(locale, "members.none")}</p> : (
-            <ul className={s.rows}>
-              {invitations.map((invitation) => (
-                <li className={s.row} key={invitation.id}>
-                  <div className={s.rowMain}>
-                    <p className={s.rowTitle}>{invitation.email}</p>
-                    <p className={s.rowMeta}>{t(locale, `members.roles.${invitation.role}`)} · {t(locale, `members.status.${invitation.status}`, { date: formatDate(invitation.expiresAt, locale) })}</p>
+            <div className="lh-row-actions">
+              <Button onClick={() => void copyLink()}>{t(locale, "members.people.copyLink")}</Button>
+              {typeof navigator !== "undefined" && typeof navigator.share === "function" ? <Button onClick={share}>{t(locale, "members.people.shareLink")}</Button> : null}
+            </div>
+          </Notice>
+        ) : null}
+        {copyHelp ? <Notice tone="info">{t(locale, "members.people.copyManually")}</Notice> : null}
+        <h3 className={s.sectionTitle}>{t(locale, "members.pending")}</h3>
+        {invitations.length === 0 ? <p className={s.hint}>{t(locale, "members.none")}</p> : (
+          <ul className={s.rows}>
+            {invitations.map((invitation) => (
+              <li className={s.row} key={invitation.id}>
+                <div className={s.rowMain}>
+                  <p className={s.rowTitle}>{invitation.email}</p>
+                  <p className={s.rowMeta}>{t(locale, `members.roles.${invitation.role}`)} · {t(locale, `members.status.${invitation.status}`, { date: formatDate(invitation.expiresAt, locale) })}</p>
+                </div>
+                {invitation.status === "open" ? (
+                  <div className={s.errorSlot}>
+                    {withdrawError?.id === invitation.id ? <Notice tone="error">{withdrawError.message}</Notice> : null}
+                    <div className="lh-row-actions"><Button aria-label={`${t(locale, "members.withdraw")}: ${invitation.email}`} busy={busy === `withdraw:${invitation.id}`} disabled={busy !== null} onClick={() => void withdraw(invitation)}>{t(locale, "members.withdraw")}</Button></div>
                   </div>
-                  {invitation.status === "open" ? (
-                    <div className={s.errorSlot}>
-                      {withdrawError?.id === invitation.id ? <Notice tone="error">{withdrawError.message}</Notice> : null}
-                      <div className="lh-row-actions"><Button aria-label={`${t(locale, "members.withdraw")}: ${invitation.email}`} busy={busy === `withdraw:${invitation.id}`} disabled={busy !== null} onClick={() => void withdraw(invitation)}>{t(locale, "members.withdraw")}</Button></div>
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </section>
-      <section className="lh-card" aria-labelledby="archive-title">
-        <div className={s.section}>
-          <h2 id="archive-title">{t(locale, "archive.title")}</h2>
-          <p className={s.hint}>{t(locale, "archive.description")}</p>
-          <div className="lh-actions"><ButtonLink href={`/api/businesses/${businessId}/archive`} download>{t(locale, "archive.download")}</ButtonLink></div>
-        </div>
-      </section>
-    </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
   );
 }

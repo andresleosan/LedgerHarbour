@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AmountInput, Badge, Button, DataTable, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, TextInput, useConfirm, useFormSteps, useToast, withFields } from "@/ui/primitives";
 
+import compact from "../calendar/compact.module.css";
 import { dateText, fill, poundsText, todayIso, typedPence, typedPounds } from "./money-format";
 import { callApi, errorText, focusInvalidSoon, useMounted, writer, type Settlement, type SectionProps } from "./sales-api";
 import styles from "./sales.module.css";
@@ -22,6 +23,9 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   const importForm = useRef<HTMLFormElement>(null);
   const [settlements, setSettlements] = useState<Settlement[]>([]);
   const [loaded, setLoaded] = useState(false);
+  // With nothing recorded yet, or a list that did not load, the form is what the person came for. Decided once, so a save does not close it.
+  const [startOpen, setStartOpen] = useState(false);
+  const decided = useRef(false);
   const [loadFailed, setLoadFailed] = useState(false);
   const [date, setDate] = useState(todayIso());
   const [provider, setProvider] = useState("");
@@ -42,6 +46,8 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   const load = async () => {
     const result = await callApi<Settlement[]>(`${api}/settlements`);
     if (result.ok) setSettlements(result.data);
+    if (!decided.current) setStartOpen(!result.ok || result.data.length === 0);
+    decided.current = true;
     setLoadFailed(!result.ok);
     setLoaded(true);
   };
@@ -148,7 +154,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   else {
     list = (
       <>
-        <div className={styles.tableBox}>
+        <div className={compact.table}>
           <DataTable
             caption={text.tableCaption}
             captionHidden
@@ -184,14 +190,11 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   }
 
   return (
-    <section className={`lh-card ${styles.card}`} aria-labelledby="payouts-title">
-      <h2 className={styles.title} id="payouts-title">{text.title}</h2>
-      <p className={styles.intro}>{text.intro}</p>
-      {list}
-
+    <section className={styles.list} aria-labelledby="payouts-title">
+      <h2 className="sr-only" id="payouts-title">{text.title}</h2>
+      <p className={`${compact.muted} ${styles.about}`}>{text.intro}</p>
       {canEdit && mounted && (
-        <>
-          <details className="lh-disclosure" open>
+          <details className={styles.create} open={startOpen}>
             <summary>{text.formTitle}</summary>
             <form className={styles.form} ref={recordForm} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
               <FormSteps
@@ -243,8 +246,10 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
               </FormSteps>
             </form>
           </details>
-
-          <details className="lh-disclosure">
+      )}
+      {list}
+      {canEdit && mounted && (
+          <details className={`lh-disclosure ${styles.extra}`}>
             <summary>{text.importTitle}</summary>
             <form className={styles.form} ref={importForm} noValidate onSubmit={(event) => { event.preventDefault(); void submitImport(); }}>
               <p className="lh-field-hint">{text.importHint}</p>
@@ -275,7 +280,6 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
               )}
             </form>
           </details>
-        </>
       )}
     </section>
   );

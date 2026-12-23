@@ -67,3 +67,17 @@ export function periodParts(row: Pick<FilingRow, "periodKey" | "periodStart" | "
   if (quarter) return { kind: "quarter", year: quarter[1], quarter: quarter[2] };
   return { kind: "plain", text: periodKey };
 }
+
+/** One line of a list: a single return, or the same return repeated for several periods, the oldest first. */
+export interface FilingGroup { kind: FilingRow["kind"]; rows: FilingRow[] }
+
+/** Puts the periods of a repeated return under one line, where its oldest one was. `rows` comes sorted by due date. */
+export function groupByKind(rows: FilingRow[]): FilingGroup[] {
+  const groups = new Map<string, FilingGroup>();
+  for (const row of rows) {
+    const group = groups.get(row.kind);
+    if (group) group.rows.push(row);
+    else groups.set(row.kind, { kind: row.kind, rows: [row] });
+  }
+  return [...groups.values()];
+}

@@ -42,11 +42,10 @@ test("LH-080: a statement PDF is read, corrected where it does not add up, and c
   await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
   await api(page, `${base}/financial-years`, "POST", { startDate: "2026-01-01", endDate: "2026-12-31" });
 
-  // With an open year and no account at all, the import page offers the PDF.
+  // With an open year and no account at all, the import page takes the PDF.
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
   const card = page.getByRole("region", { name: "Extracto en PDF" });
-  await expect(card).toBeVisible(firstCompile);
-  await card.locator("#statement-pdf").setInputFiles({ name: "noviembre.pdf", mimeType: "application/pdf", buffer: statementPdf(`misread ${suffix}`) });
+  await page.locator("#statement-file").setInputFiles({ name: "noviembre.pdf", mimeType: "application/pdf", buffer: statementPdf(`misread ${suffix}`) }, firstCompile);
 
   // The screen asks until the reading is ready, then shows the proposal and where it does not add up.
   await expect(card.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
@@ -56,6 +55,12 @@ test("LH-080: a statement PDF is read, corrected where it does not add up, and c
   await expect(card).toContainText("Página 2: al pie pone £1,278.30 y las líneas dan £1,269.30; hay £9.00 de diferencia.");
   await expect(card.getByRole("button", { name: "Confirmar e importar" })).toBeDisabled();
   await expectNoHorizontalOverflow(page);
+
+  // The reading is in the address: leaving and coming back goes on with it, without the PDF.
+  await expect(page).toHaveURL(/[?&]reading=/);
+  await page.reload();
+  await expect(card.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
+  await expect(page.locator("#statement-file")).toHaveCount(0);
 
   // The owner corrects the misread amount; the check runs again and the line is marked as corrected.
   await card.getByRole("button", { name: "Corregir la página 2, línea 1" }).click();
@@ -72,45 +77,32 @@ test("LH-080: a statement PDF is read, corrected where it does not add up, and c
   await expect(card).toContainText("Se importaron 3 movimientos en Banco Ejemplo.", firstCompile);
 
   // The same PDF again is not read again: it is already imported.
-  await card.locator("#statement-pdf").setInputFiles({ name: "noviembre.pdf", mimeType: "application/pdf", buffer: statementPdf(`misread ${suffix}`) });
+  await page.locator("#statement-file").setInputFiles({ name: "noviembre.pdf", mimeType: "application/pdf", buffer: statementPdf(`misread ${suffix}`) });
   await expect(card).toContainText("Este extracto ya se importó.", firstCompile);
 
   // The lines wait in «Por revisar», where the owner says what each one is.
   await card.getByRole("link", { name: "Ver lo que falta por revisar" }).first().click();
   await expect(page).toHaveURL(new RegExp(`/business/${businessId}/movements/review`), firstCompile);
-  await expect(page.getByRole("region", { name: "Por revisar (3)" }).getByRole("listitem")).toHaveCount(3, firstCompile);
+  await expect(page.getByRole("region", { name: "Líneas por revisar (3)" }).getByRole("listitem")).toHaveCount(3, firstCompile);
   await expectNoHorizontalOverflow(page);
 
   // The account made from the statement carries the bank and the masked number.
   await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
-  await expect(page.getByText("Banco Ejemplo · ***********821")).toBeVisible(firstCompile);
+  const made = page.getByRole("listitem").filter({ hasText: "***********821" });
+  await expect(made).toBeVisible(firstCompile);
+  await expect(made).toContainText("Banco Ejemplo");
 });
 
-test("LH-080: confirming a statement PDF keeps the categories chosen, and not yet saved, in the tray", async ({ page, browserWithDiagnostics: browser }) => {
+test("LH-080: a reading that is not of this business gives a short notice and the normal import", async ({ page, browserWithDiagnostics: browser, diagnostics }) => {
   test.setTimeout(upTo(ceiling.s240, ceiling.s120));
   const suffix = Date.now().toString();
-  await signIn(page, `statement-pdf-tray-${suffix}@example.com`);
-  const businessId = await createApprovedBusiness(browser, page, `Extracto PDF bandeja ${suffix}`);
-  const base = `/api/businesses/${businessId}`;
+  await signIn(page, `statement-pdf-gone-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Extracto PDF ajeno ${suffix}`);
   await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
-  await api(page, `${base}/financial-years`, "POST", { startDate: "2026-01-01", endDate: "2026-12-31" });
-  const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco principal", kind: "bank", sheetName: null, locale: "es" });
-  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: "Date,Description,Amount\n2026-03-15,Bank fee,-7.50\n" });
-
-  // The owner picks a category for a line of the tray and does not save it yet.
-  await page.goto(`/business/${businessId}/movements/import?locale=es`);
-  const tray = page.getByRole("region", { name: "3. Pon una categoría a cada línea" });
-  const category = tray.getByRole("listitem").filter({ hasText: "Bank fee" }).getByLabel("Categoría", { exact: true });
-  await category.selectOption({ label: "Comisiones y gastos del banco" }, firstCompile);
-  const chosen = await category.inputValue();
-
-  // Confirming a PDF reloads the accounts and the tray; the lines it brings join the tray and the choice stays.
-  const card = page.getByRole("region", { name: "Extracto en PDF" });
-  await card.locator("#statement-pdf").setInputFiles({ name: "noviembre.pdf", mimeType: "application/pdf", buffer: statementPdf(`tray ${suffix}`) });
-  await expect(card.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
-  await card.getByLabel("¿De qué cuenta es?").selectOption("new");
-  await card.getByRole("button", { name: "Confirmar e importar" }).click();
-  await expect(card).toContainText("Se importaron 3 movimientos en Banco Ejemplo.", firstCompile);
-  await expect(tray.getByRole("listitem")).toHaveCount(4);
-  await expect(category).toHaveValue(chosen);
+  await api(page, `/api/businesses/${businessId}/financial-years`, "POST", { startDate: "2026-01-01", endDate: "2026-12-31" });
+  // Chromium logs the 404 of the reading as a console error: it is the one this test provokes.
+  diagnostics.allowConsoleError(/Failed to load resource/i, 2);
+  await page.goto(`/business/${businessId}/movements/import?reading=00000000-0000-4000-8000-000000000000&locale=es`);
+  await expect(page.getByText("No encontramos esa lectura. Puedes subir el extracto otra vez.")).toBeVisible(firstCompile);
+  await expect(page.getByRole("button", { name: "Elegir archivo" })).toBeEnabled();
 });

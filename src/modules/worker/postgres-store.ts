@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, lte, max, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, ne, or, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { workerJobs, workerReaders } from "../../db/schema";
@@ -68,6 +68,7 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
   const priority = sql`(CASE WHEN ${workerJobs.kind} = 'line_proposal' AND left(${workerJobs.subjectId}, ${sql.raw(String(AUTO_PROPOSAL_PREFIX.length))}) = ${AUTO_PROPOSAL_PREFIX}
     THEN ${sql.raw(String(WORKER_JOB_KINDS.length + 1))}
     ELSE array_position(ARRAY[${sql.join(WORKER_JOB_KINDS.map((kind) => sql`${kind}`), sql`, `)}]::text[], ${workerJobs.kind}) END)`;
+  const automatic = sql`(${workerJobs.kind} = 'line_proposal' AND left(${workerJobs.subjectId}, ${sql.raw(String(AUTO_PROPOSAL_PREFIX.length))}) = ${AUTO_PROPOSAL_PREFIX})`;
   return {
     async insert(job) {
       try {
@@ -159,8 +160,22 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
       const [row] = await db().select({ value: max(workerReaders.lastSeenAt) }).from(workerReaders);
       return row?.value ? new Date(row.value) : null;
     },
-    async dropResults(before) {
-      await db().update(workerJobs).set({ result: null }).where(and(isNotNull(workerJobs.result), lt(workerJobs.updatedAt, before)));
+    async dropResults(before, autoBefore) {
+      await db().update(workerJobs).set({ result: null }).where(and(
+        isNotNull(workerJobs.result),
+        or(and(sql`NOT ${automatic}`, lt(workerJobs.updatedAt, before)), and(automatic, lt(workerJobs.updatedAt, autoBefore))),
+      ));
+    },
+    async autoProposals(businessId) {
+      const rows = await db().select({
+        subjectId: workerJobs.subjectId, status: workerJobs.status, attempts: workerJobs.attempts, result: workerJobs.result, updatedAt: workerJobs.updatedAt,
+      }).from(workerJobs).where(and(eq(workerJobs.businessId, businessId), automatic)).orderBy(desc(workerJobs.updatedAt));
+      return rows.map((row) => ({ ...row, status: row.status as WorkerJobStatus, result: row.result ?? null, updatedAt: row.updatedAt.toISOString() }));
+    },
+    async forgetAutoProposals(businessId, subjectIds) {
+      if (subjectIds.length === 0) return;
+      await db().update(workerJobs).set({ result: null })
+        .where(and(eq(workerJobs.businessId, businessId), automatic, isNotNull(workerJobs.result), inArray(workerJobs.subjectId, [...subjectIds])));
     },
   };
 }

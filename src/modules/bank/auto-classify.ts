@@ -8,21 +8,22 @@ import { createAutoClassifyRateLimiter, type RateLimiter } from "../security/rat
 import type { OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { businessAutoAccepts } from "../worker/auto-accept";
-import { AUTO_CLASSIFY_MAX_PENCE, AUTO_PROPOSAL_TTL_MS, autoProposalPayload, autoProposalSubject, isAutoProposal, type AutoProposalPayload } from "../worker/auto-proposal";
-import type { LineProposalOutput } from "../worker/contract";
+import { AUTO_CLASSIFY_MAX_PENCE, AUTO_PROPOSAL_PREFIX, AUTO_PROPOSAL_TTL_MS, autoProposalPayload, autoProposalSubject, isAutoProposal, type AutoProposalPayload } from "../worker/auto-proposal";
+import type { LineProposalInput, LineProposalOutput } from "../worker/contract";
 import { WorkerJobConflictError, type WorkerJob, type WorkerJobOutcome } from "../worker/queue";
+import { linesToCode } from "./checks";
 import { authorizeBank, penceOf } from "./context";
 import { mayPayOpenItem, openItemsOf } from "./open-item-doubt";
 import { applyReaderCategory, openItemSources, reviewTargets, waitingReviewLine, type ReaderFiling, type ReviewDependencies } from "./review";
 
 /**
- * LH-082 (AUT-4), the third automatic path: with the business's auto-accept on, every statement line an import leaves in
- * «Por revisar» (no rule filed it) is put to the local reader by itself, with no words from the owner. When the reader
- * is sure (see `sure`) and its answer is a category, the line is filed there as if the owner had accepted the proposal;
- * anything else leaves the line waiting exactly as before.
+ * LH-082 (AUT-4), the third automatic path: every statement line left in «Por revisar» (no rule filed it) is put to the
+ * local reader by itself, with no words from the owner. With the business's auto-accept on, when the reader is sure (see
+ * `sure`) and its answer is an everyday category, the line is filed there as if the owner had accepted the proposal.
+ * Anything else leaves the line waiting, with the answer kept and shown as the proposed one (review.ts).
  */
 
-/** At most this many lines of one import are put to the reader; the rest wait for the person as before. */
+/** At most this many lines are put to the reader at once; the rest, when «Por revisar» is opened (askAboutWaitingLines). */
 export const AUTO_CLASSIFY_PER_IMPORT = 100;
 
 /** Over AUTO_CLASSIFY_MAX_PENCE, in or out. */
@@ -56,6 +57,8 @@ export interface AutoClassifyDependencies extends ReviewDependencies {
   autoLimiter?: RateLimiter;
   /** The books' accounts behind the categories; without it only the category's own group is looked at. */
   chart?: Pick<ChartReader, "listAccounts" | "accountForHeading">;
+  /** The language the reader's reason is written in. */
+  locale?: LineProposalInput["locale"];
 }
 
 /** Only the code of what went wrong: never a line. */
@@ -66,39 +69,40 @@ function codeOf(error: unknown): string {
 }
 
 /**
- * Queues an automatic proposal for each of `movementIds` that still waits in «Por revisar», when the business has
- * auto-accept on and the local reader is configured. Never throws: an import never fails because of it. Returns how many
- * jobs were queued.
+ * Queues an automatic proposal for each of `movementIds` that still waits in «Por revisar», when the local reader is
+ * configured. Whatever the setting and the amount: whether the answer may be filed is decided when it arrives. Never
+ * throws: an import never fails because of it. Returns how many jobs were queued.
  */
 export async function queueAutoClassification(businessId: BusinessId, movementIds: readonly string[], actor: OnboardingActor, dependencies: AutoClassifyDependencies = {}): Promise<number> {
   try {
     const classifier = dependencies.classifier ?? null;
     if (!classifier || movementIds.length === 0) return 0;
-    if (!(await businessAutoAccepts(businessId, dependencies.readerSettings))) return 0;
     const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
     const limiter = dependencies.autoLimiter ?? createAutoClassifyRateLimiter();
-    const openItems = await openItemsOf(context.businessId, await openItemSources(context));
     let queued = 0;
     for (const movementId of movementIds.slice(0, AUTO_CLASSIFY_PER_IMPORT)) {
       try {
         const line = await waitingReviewLine(context, movementId);
-        // Filed as a cost while the invoice it pays stays open, it would count twice: the person says which one it is.
-        if (overAutoLimit(penceOf(line)) || mayPayOpenItem(line, openItems)) continue;
         const targets = await reviewTargets(context, line, actor, dependencies);
-        if (targets.some((target) => target.choice.kind === "invoice")) continue;
+        // A business's first account comes before its categories: with none to choose, the question waits for askAboutWaitingLines.
         if (!targets.some((target) => target.choice.kind === "category")) continue;
         const input = await classifier.inputFor({
           line: { date: line.movementDate, description: line.narrative === STATEMENT_DEFAULT_NARRATIVE ? "" : line.narrative, amountPence: penceOf(line) },
           ownerText: "",
           options: targets.map((target) => target.option),
-          locale: "en",
+          locale: dependencies.locale ?? "es",
         }, { businessId: context.businessId });
         // The day's bound for this business: once reached, the remaining lines simply wait for the person. Spent only on a
         // question that can be asked (inputFor refuses a list of options that does not fit).
         if (!(await limiter.limit(context.businessId)).success) break;
         const categories: Record<string, string> = {};
         for (const target of targets) if (target.choice.kind === "category") categories[target.option.id] = target.choice.headingId;
-        const payload: AutoProposalPayload = { input, auto: { movementId: line.id, actorId: context.actorId, updatedAt: line.updatedAt, categories } };
+        // A line somebody filed and sent back, or with an invoice it seems to pay, is the person's to decide.
+        const onlyPropose = line.updatedAt !== line.createdAt || targets.some((target) => target.choice.kind === "invoice");
+        const payload: AutoProposalPayload = { input, auto: {
+          movementId: line.id, actorId: context.actorId, updatedAt: line.updatedAt, categories,
+          choices: Object.fromEntries(targets.map((target) => [target.option.id, target.choice])), ...(onlyPropose ? { onlyPropose } : {}),
+        } };
         await classifier.queue.enqueue({ businessId: context.businessId, kind: "line_proposal", subjectId: autoProposalSubject(line.id), payload, ttlMs: AUTO_PROPOSAL_TTL_MS });
         queued += 1;
       } catch (error) {
@@ -109,6 +113,29 @@ export async function queueAutoClassification(businessId: BusinessId, movementId
     return queued;
   } catch (error) {
     console.warn("imported lines left for the owner", codeOf(error));
+    return 0;
+  }
+}
+
+/**
+ * «Por revisar» was opened: puts to the reader the waiting lines it was never asked about (they were there before it, or
+ * past a day's bound), each one once, and drops the kept answers of lines that no longer wait. A question the reader never
+ * took because it was off is asked again. Never throws. Returns how many were queued.
+ */
+export async function askAboutWaitingLines(businessId: BusinessId, actor: OnboardingActor, dependencies: AutoClassifyDependencies = {}): Promise<number> {
+  const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
+  const queue = dependencies.classifier?.queue;
+  if (!queue) return 0;
+  try {
+    const waiting = (await linesToCode({ money: context.money, bank: context.bank }, context.businessId, { from: "0000-01-01", to: "9999-12-31" }))
+      .sort((left, right) => right.movementDate.localeCompare(left.movementDate) || left.id.localeCompare(right.id));
+    const subjects = new Set(waiting.map((line) => autoProposalSubject(line.id)));
+    const jobs = await queue.autoProposals(context.businessId);
+    await queue.forgetAutoProposals(context.businessId, jobs.filter((job) => job.result != null && !subjects.has(job.subjectId)).map((job) => job.subjectId));
+    const asked = new Set(jobs.filter((job) => job.status !== "failed" || job.attempts > 0).map((job) => job.subjectId.slice(AUTO_PROPOSAL_PREFIX.length)));
+    return await queueAutoClassification(context.businessId, waiting.filter((line) => !asked.has(line.id)).map((line) => line.id), actor, dependencies);
+  } catch (error) {
+    console.warn("waiting lines left for the owner", codeOf(error));
     return 0;
   }
 }
@@ -131,7 +158,7 @@ export async function settleAutoProposal(job: WorkerJob, outcome: WorkerJobOutco
   try {
     if (!isAutoProposal(job) || !outcome.ok) return false;
     const payload = autoProposalPayload(job.payload);
-    if (!payload) return false;
+    if (!payload || payload.auto.onlyPropose || !(await businessAutoAccepts(job.businessId, dependencies.readerSettings))) return false;
     const output = outcome.output as LineProposalOutput;
     if (!sure(output) || overAutoLimit(payload.input.line.amountPence)) return false;
     const headingId = Object.hasOwn(payload.auto.categories, output.optionId) ? payload.auto.categories[output.optionId] : undefined;

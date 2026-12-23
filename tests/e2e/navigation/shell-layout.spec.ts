@@ -23,19 +23,20 @@ test("workspace navigation is a sidebar on desktop and a bottom tab bar with a M
   const main = await page.locator("#main").boundingBox();
   expect(sidebar && main && sidebar.x + sidebar.width <= main.x).toBe(true);
   await expect(workspace.getByRole("link", { name: "Home" })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("region", { name: "Needs you" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Add invoice photos" })).toHaveAttribute("href", `/business/${businessId}/upload?locale=en`);
+  await expect(workspace.getByRole("link", { name: "Upload" })).toHaveAttribute("href", `/business/${businessId}/upload?locale=en`);
   await expectNoHorizontalOverflow(page);
 
   await page.goto(`/business/${businessId}/settings/workbook?locale=en`);
   const settings = page.getByRole("navigation", { name: "Settings" });
-  await expect(settings.getByRole("link")).toHaveCount(8, firstCompile);
-  await expect(settings.getByRole("link", { name: "Workbook" })).toHaveAttribute("aria-current", "page");
+  await expect(settings.getByRole("link")).toHaveCount(6, firstCompile);
+  await expect(settings.getByRole("link", { name: "Advanced" })).toHaveAttribute("aria-current", "page");
   await expect(workspace.getByRole("link", { name: "Settings" })).toHaveAttribute("aria-current", "page");
-  await settings.getByRole("link", { name: "Book categories" }).click();
+  await settings.getByRole("link", { name: "Advanced" }).click();
+  await expect(page).toHaveURL(`/business/${businessId}/settings/advanced?locale=en`, firstCompile);
+  await page.locator("#main").getByRole("link", { name: /Book categories/ }).click();
   await expect(page).toHaveURL(`/business/${businessId}/settings/chart?locale=en`, firstCompile);
-  await settings.getByRole("link", { name: "Currencies" }).click();
-  await expect(page).toHaveURL(`/business/${businessId}/settings/currencies?locale=en`, firstCompile);
+  await settings.getByRole("link", { name: "Categories" }).click();
+  await expect(page).toHaveURL(`/business/${businessId}/settings/categories?locale=en`, firstCompile);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/business/${businessId}/movements?locale=en`);
@@ -43,16 +44,16 @@ test("workspace navigation is a sidebar on desktop and a bottom tab bar with a M
   const bar = await workspace.boundingBox();
   expect(bar && Math.round(bar.y + bar.height)).toBe(844);
   await expect(workspace.getByRole("link")).toHaveCount(4);
-  for (const name of ["Home", "Inbox", "Upload", "Calendar"]) await expect(workspace.getByRole("link", { name, exact: true })).toBeInViewport();
+  for (const name of [/^Home/, /^To review/, /^Upload/, /^Purchases/]) await expect(workspace.getByRole("link", { name })).toBeInViewport();
   await expect(workspace.getByRole("button", { name: "More" })).toHaveAttribute("data-current", "true");
   await expectNoHorizontalOverflow(page);
 
   await workspace.getByRole("button", { name: "More" }).click();
   const sheet = page.getByRole("dialog", { name: "Menu" });
   await expect(sheet).toBeVisible();
-  await expect(sheet.getByRole("link", { name: "Movements" })).toHaveAttribute("aria-current", "page");
-  await sheet.getByRole("link", { name: "Year", exact: true }).click();
-  await expect(page).toHaveURL(`/business/${businessId}/year?locale=en`, firstCompile);
+  await expect(sheet.getByRole("link", { name: "Bank" })).toHaveAttribute("aria-current", "page");
+  await sheet.getByRole("link", { name: "Reports" }).click();
+  await expect(page).toHaveURL(new RegExp(`/business/${businessId}/reports\\?locale=en`), firstCompile);
   await expect(sheet).toBeHidden();
   await expectNoHorizontalOverflow(page);
 });

@@ -63,8 +63,8 @@ test("owner uploads the accountant template, sees what to tell the accountant an
     }),
   };
 
-  await page.goto(`/business/${businessId}/invoices?locale=en`);
-  await page.getByRole("link", { name: "Your accountant's workbook" }).click();
+  await page.goto(`/business/${businessId}/settings/advanced?locale=en`);
+  await page.locator("#main").getByRole("link", { name: "Your accountant's workbook" }).click();
   await expect(page).toHaveURL(`/business/${businessId}/settings/workbook?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Your accountant's workbook" })).toBeVisible();
   const templateSection = page.getByRole("region", { name: "The file", exact: true });

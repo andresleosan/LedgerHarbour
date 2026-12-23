@@ -10,7 +10,6 @@ describe("filings registration", () => {
     expect(registration.navItems).toHaveLength(1);
     const [item] = registration.navItems;
     expect(item.href).toBe("/filings");
-    expect(item.mobile).toBe(false);
     expect(messages.en.filings.nav.filings).toBeTruthy();
     expect(messages.es.filings.nav.filings).toBeTruthy();
     expect(registration.closeChecks).toEqual([]);

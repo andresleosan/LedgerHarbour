@@ -3,22 +3,13 @@
     "filings": "Filings"
   },
   "title": "Returns and payments",
-  "description": "Each return is prepared from your books as a sheet to check, print and type into the official service. You file it yourself; nothing here is sent for you.",
+  "description": "Each sheet is filled in from your books. You file it yourself; nothing here is sent for you.",
   "forbidden": "You do not have access to the filings of this business.",
   "notFound": "We could not find this business.",
   "loadError": "We could not load the filings. Try again in a moment.",
-  "refresh": "Refresh",
   "rows": {
     "title": "What is due",
-    "caption": "Returns and payments due",
     "empty": "Nothing that needs a sheet is due in this period.",
-    "columns": {
-      "what": "Return",
-      "period": "Period",
-      "due": "Due",
-      "status": "Status",
-      "action": "Action"
-    },
     "prepare": "Prepare",
     "open": "Open",
     "notPrepared": "Not prepared yet",
@@ -30,12 +21,17 @@
       "done": "Done ({count})"
     },
     "nothingSoon": "Nothing is due in the next 60 days.",
-    "overdue": "Overdue",
     "quarter": "Quarter {n} of {year}",
     "openError": "The sheet could not be opened. Try again.",
     "unknownKind": "Another return",
     "unknownStatus": "Status not known",
-    "showAll": "See all {count}"
+    "months": "{count} months",
+    "periods": "{count} periods",
+    "first": "Start with",
+    "other": "See the other one",
+    "others": "See the other {count}",
+    "due": "due {date}",
+    "wasDue": "was due {date}"
   },
   "kinds": {
     "gst_return": "GST return",
@@ -127,7 +123,7 @@
   },
   "inputs": {
     "title": "What the sheets ask you for",
-    "intro": "Some figures cannot come from your books, such as the contributions you paid or the director who signs. Enter them here once for the year.",
+    "intro": "Figures that are not in your books, such as who signs. You enter them once a year.",
     "year": "Financial year",
     "form": "What to enter",
     "save": "Save",
@@ -219,7 +215,7 @@
   },
   "handoff": {
     "title": "Everything for your accountant",
-    "intro": "One archive of the year: the trial balance, the full list of entries, the statements, the asset register, the unpaid lists, the GST workings, every document, and your accountant's workbook when one is loaded.",
+    "intro": "One file with the whole year: balances, entries, documents and workings.",
     "year": "Financial year",
     "download": "Download the archive"
   },
@@ -246,8 +242,5 @@
   "noYearLink": "Accounts and year",
   "backHome": "Back to home",
   "retry": "Try again",
-  "jump": {
-    "label": "On this page"
-  },
   "yearsError": "Your financial years could not be loaded."
 }

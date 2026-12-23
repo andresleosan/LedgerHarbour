@@ -70,6 +70,16 @@ const tabUrl = (id: string, tab: string | null, locale = "en") => `/business/${i
 
 interface Target { name: string; url: string; ready: (page: Page) => Promise<void> }
 
+/** The form that records one is a button above the list, already open only when there was nothing in it. */
+async function openRecordForm(page: Page, summary: "Record takings" | "Record a payout") {
+  const form = page.locator("details").filter({ has: page.locator("summary", { hasText: summary }) });
+  await expect(form).toBeVisible(firstCompile);
+  await page.waitForLoadState("networkidle");
+  if ((await form.getAttribute("open")) === null) await form.locator("summary").first().click();
+  await expect(form).toHaveAttribute("open", "");
+  return form;
+}
+
 function targets(locale: "en" | "es" = "en"): Target[] {
   const es = locale === "es";
   return [
@@ -85,7 +95,7 @@ function targets(locale: "en" | "es" = "en"): Target[] {
 async function gate(page: Page, width: Width, locale: "en" | "es" = "en") {
   const h1 = (await page.locator("h1").first().innerText()).trim();
   await expect(page).toHaveTitle(new RegExp(`^${h1.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`));
-  const wide = await page.evaluate((limit) => [...document.querySelectorAll("body *")].filter((el) => { const clipped = (node: Element | null): boolean => !!node && node !== document.body && (getComputedStyle(node).overflowX !== "visible" || getComputedStyle(node).position === "fixed" || clipped(node.parentElement)); return el.getBoundingClientRect().right > limit + 1 && !clipped(el); }).slice(0, 6).map((el) => `${el.tagName.toLowerCase()}.${String((el as HTMLElement).className).slice(0, 40)} right=${Math.round(el.getBoundingClientRect().right)}`), width);
+  const wide = await page.evaluate((limit) => [...document.querySelectorAll("body *")].filter((el) => { const clipped = (node: Element | null): boolean => !!node && node !== document.body && (getComputedStyle(node).overflowX !== "visible" || getComputedStyle(node).position === "fixed" || clipped(node.parentElement)); return el.getBoundingClientRect().right > limit + 1 && !clipped(el) && el.checkVisibility(); }).slice(0, 6).map((el) => `${el.tagName.toLowerCase()}.${String((el as HTMLElement).className).slice(0, 40)} right=${Math.round(el.getBoundingClientRect().right)}`), width);
   expect(wide, `elements past the right edge at ${width}px`).toEqual([]);
   if (width === 412) {
     const report = await collectGates(page, width);
@@ -121,8 +131,7 @@ for (const width of [390, 1280] as const) {
     await gate(page, width);
 
     await page.goto(tabUrl(ids.A, "takings"), { timeout: NAV_TIMEOUT });
-    await expect(page.locator("summary", { hasText: "Record takings" })).toBeVisible(firstCompile);
-    const takings = page.locator("details").filter({ has: page.locator("summary", { hasText: "Record takings" }) });
+    const takings = await openRecordForm(page, "Record takings");
     await (await stepTo(takings, takings.getByLabel("Paid by").first())).selectOption("cash");
     await takings.getByLabel("Amount taken, GST included").first().fill("20");
     await (await stepTo(takings, takings.getByLabel("Type").first())).selectOption("service_charge");
@@ -272,7 +281,7 @@ test("takings: key renewed after success, Escape sends nothing, confirming cance
   const { context, page } = await open(browser, 1280);
   const writes = captureWrites(page);
   await page.goto(tabUrl(ids.A, "takings"), { timeout: NAV_TIMEOUT });
-  await expect(page.locator("summary", { hasText: "Record takings" })).toBeVisible(firstCompile);
+  await openRecordForm(page, "Record takings");
   const amount = page.getByLabel("Amount taken, GST included");
   await amount.fill("50");
   await page.getByRole("button", { name: "Record takings", exact: true }).click();
@@ -308,8 +317,7 @@ test("payouts: the exact request body, a live preview, an inline import result a
   const { context, page } = await open(browser, 1280);
   const writes = captureWrites(page);
   await page.goto(tabUrl(ids.A, "payouts"), { timeout: NAV_TIMEOUT });
-  const record = page.locator("details").filter({ has: page.locator("summary", { hasText: "Record a payout" }) });
-  await expect(record).toBeVisible(firstCompile);
+  const record = await openRecordForm(page, "Record a payout");
   await record.getByLabel("Card provider").fill("Square");
   await record.getByLabel("Card takings covered").fill("100");
   await record.getByLabel("Fees taken").fill("2.50");

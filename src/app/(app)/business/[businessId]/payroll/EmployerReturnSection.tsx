@@ -6,8 +6,10 @@ import type { SupportedLocale } from "@/i18n/config";
 import type { PayRun } from "@/modules/payroll/repository";
 import type { EmployeeView } from "@/modules/payroll/service";
 import { formatMonth } from "@/ui/format";
-import { Button, EmptyState, Field, Notice, TextInput } from "@/ui/primitives";
+import { Badge, Button, EmptyState, Field, Notice, TextInput } from "@/ui/primitives";
 
+import compact from "../calendar/compact.module.css";
+import { Fold } from "../calendar/Fold";
 import { fill, todayIso } from "../sales/money-format";
 import { blockedEmployees, errorCopyOf, isMonth, missingNumbers, payrollErrorText, type PayrollCopy, type Send } from "./employee-form";
 import styles from "./payroll.module.css";
@@ -63,14 +65,15 @@ export function EmployerReturnSection({ locale, copy, employees, runs, canReadId
   };
 
   return (
-    <section className="lh-card" aria-labelledby="return-title">
-      <div className={styles.stack}>
-        <h2 className={styles.cardTitle} id="return-title">{text.title}</h2>
-        <p className={styles.muted}>{text.description}</p>
-        <form noValidate onSubmit={(event) => void show(event)} className={styles.stack}>
+    <Fold id="return" title={text.title} side={blocked.length > 0 ? <Badge tone="warning">{copy.employees.identifiersMissing}</Badge> : undefined}>
+        <p className={compact.muted}>{text.description}</p>
+        <form noValidate onSubmit={(event) => void show(event)} className={compact.stack}>
+          <div className={compact.bar}>
           <Field label={text.month}>
             {(control) => <TextInput {...control} type="month" value={month} onChange={(event) => { setMonth(event.target.value); setRows(null); setServerIds(null); setError(null); }} />}
           </Field>
+          <Button variant="secondary" type="submit" disabled={blocked.length > 0} aria-describedby={blocked.length > 0 ? "return-blocked" : undefined} busy={busy} busyLabel={copy.common.working}>{text.show}</Button>
+          </div>
           {listed.length > 0 ? (
             <div id="return-blocked">
               <Notice tone="warning" title={fill(text.blockedTitle, { month: monthName })}>
@@ -86,9 +89,6 @@ export function EmployerReturnSection({ locale, copy, employees, runs, canReadId
             </div>
           ) : null}
           {error ? <Notice tone="error">{error}</Notice> : null}
-          <div className="lh-actions">
-            <Button variant="secondary" type="submit" disabled={blocked.length > 0} aria-describedby={blocked.length > 0 ? "return-blocked" : undefined} busy={busy} busyLabel={copy.common.working}>{text.show}</Button>
-          </div>
         </form>
 
         {rows ? (rows.length === 0 ? <EmptyState title={text.emptyTitle} body={text.empty} /> : (
@@ -96,7 +96,7 @@ export function EmployerReturnSection({ locale, copy, employees, runs, canReadId
             <p className={styles.muted}>{text.fieldNames}{text.fieldNamesEs ? ` ${text.fieldNamesEs}` : ""}</p>
             {canReadIdentifiers ? null : <p className={styles.muted}>{text.maskedNote}</p>}
             {rows.map((row, index) => (
-              <dl className={`lh-inset ${styles.returnRow}`} key={index}>
+              <dl className={styles.returnRow} key={index}>
                 {Object.entries(row).filter(([, value]) => value !== "").map(([field, value]) => (
                   <div className={styles.pair} key={field}><dt>{field}</dt><dd>{value}</dd></div>
                 ))}
@@ -104,7 +104,6 @@ export function EmployerReturnSection({ locale, copy, employees, runs, canReadId
             ))}
           </div>
         )) : null}
-      </div>
-    </section>
+    </Fold>
   );
 }

@@ -85,7 +85,7 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       const accounts = page.waitForResponse((response) => response.url().includes("/money-accounts") && response.request().method() === "GET", { timeout: 90_000 });
       await page.goto(`/business/${businessId}/bank?locale=en${hash}`, { timeout: 90_000 });
       expect((await accounts).status()).toBe(200);
-      await expect(page.getByRole("heading", { level: 1, name: "Bank and cash" })).toBeVisible(firstCompile);
+      await expect(page.getByRole("heading", { level: 1, name: "Accounts and statements" })).toBeVisible(firstCompile);
       await expect(page.locator(".lh-skeleton"), `requests still waiting: ${[...pending].join(", ")}`).toHaveCount(0, { timeout: 90_000 });
       return { context, page };
     }
@@ -100,15 +100,15 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
 
     test("statements: each period says in words whether it matches, Mark as checked waits for a match and then works", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
-      await expect(page.getByRole("link", { name: "Import a bank statement" }).first()).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
-      await expect(page.getByRole("listitem").filter({ hasText: /1 Jan .* to 31 Jan/ }).filter({ hasText: "Your records match this bank statement." })).toHaveCount(1);
-      const february = page.getByRole("listitem").filter({ hasText: "The bank statement shows £30.00 more than your records." });
+      await expect(page.getByRole("link", { name: "Import statement" }).first()).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
+      await expect(page.getByRole("listitem").filter({ hasText: /1 Jan .* – 31 Jan/ }).filter({ hasText: "Matches" })).toHaveCount(1);
+      const february = page.getByRole("listitem").filter({ hasText: "The statement ends with £30.00 more than your movements" });
       await expect(february).toHaveCount(1);
-      const markFebruary = february.getByRole("button", { name: /Mark as checked/ });
-      await expect(markFebruary).toBeDisabled();
-      await expect(markFebruary).toHaveAccessibleDescription("You can mark this statement as checked once your records match it.");
+      await expect(february).toContainText("£30.00 missing");
+      await expect(february.getByRole("button", { name: /Mark as checked/ })).toHaveCount(0);
+      await expect(february.getByRole("link", { name: /See movements/ })).toHaveAttribute("href", `/business/${businessId}/movements?locale=en`);
 
-      const march = page.getByRole("listitem").filter({ hasText: /1 Mar .* to 31 Mar/ });
+      const march = page.getByRole("listitem").filter({ hasText: /1 Mar .* – 31 Mar/ });
       await march.getByRole("button", { name: /Mark as checked/ }).click();
       await expectToast(page, "Marked as checked.");
       await expect(march.getByText("Checked", { exact: true })).toBeVisible();
@@ -118,7 +118,8 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
 
     test("statements: a period without balances takes a signed balance, Overdrawn shows as a negative amount, and a missing balance is flagged on its field", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
-      const form = page.getByRole("form", { name: /Enter the balances shown on the statement, 10 Jun .* to 12 Jun/ });
+      await page.getByRole("button", { name: /^Add balances 10 Jun/ }).click();
+      const form = page.getByRole("form", { name: /Enter the balances shown on the statement, 10 Jun .* – 12 Jun/ });
       await expect(form).toBeVisible();
       const opening = form.getByLabel("Balance at the start of the statement (£)");
       const closing = form.getByLabel("Balance at the end of the statement (£)");
@@ -132,16 +133,16 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       await closing.fill("250");
       await form.getByRole("button", { name: /Save balances/ }).click();
       await expectToast(page, "Balances saved.");
-      const row = page.getByRole("listitem").filter({ hasText: /10 Jun .* to 12 Jun/ }).filter({ hasText: "Balance at the end" });
-      await expect(row).toContainText("Balance at the end: -£250.00");
-      await expect(row).toContainText("Balance at the start: £1,000.00");
+      // 1,000.00 less the 19.00 of its lines is 981.00: the overdrawn 250.00 is 1,231.00 away.
+      const row = page.getByRole("listitem").filter({ hasText: /10 Jun .* – 12 Jun/ });
+      await expect(row).toContainText("The statement ends with £1,231.00 less than your movements");
       await context.close();
     });
 
-    test("dates with no statement: 'This account was not used then' covers the gap", async ({ browserWithDiagnostics: browser }) => {
+    test("dates with no statement: 'It was not used' covers the gap", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
-      const gaps = page.getByRole("region", { name: "Dates with no statement" });
-      const cover = gaps.getByRole("button", { name: /This account was not used then.*1 Apr .* to 30 Apr/ });
+      const gaps = page.getByTestId("bank-gaps");
+      const cover = gaps.getByRole("button", { name: /It was not used.*1 Apr .* – 30 Apr/ });
       await expect(cover).toBeVisible();
       const posts: string[] = [];
       page.on("response", (response) => { if (response.request().method() === "POST" && response.url().includes("/bank/coverage")) posts.push(`${response.status()}`); });
@@ -149,7 +150,7 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       await expectToast(page, "Saved. Those dates are now covered.").catch(async (error) => {
         throw new Error(`no toast after covering the gap (coverage POST answers: ${posts.join(",") || "none"}); the section says: ${(await gaps.innerText()).replace(/\s+/g, " ")}\n${error}`);
       });
-      await expect(gaps.getByRole("button", { name: /1 Apr .* to 30 Apr/ })).toHaveCount(0);
+      await expect(gaps.getByRole("button", { name: /1 Apr .* – 30 Apr/ })).toHaveCount(0);
       await context.close();
     });
 

@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { HeadingGroup } from "../../../src/modules/accounting/heading-service";
 import { codeStatementMovement, importStatement, listUncodedStatementMovements } from "../../../src/modules/accounting/statement-import-service";
 import { WorkerStatementAi } from "../../../src/modules/ai/worker-statement-ai";
-import { AUTO_CLASSIFY_PER_IMPORT, queueAutoClassification, settleAutoProposal, type AutoClassifyDependencies } from "../../../src/modules/bank/auto-classify";
-import { applyReviewChoice, proposeForLine, reviewQueue, undoRuleCoding } from "../../../src/modules/bank/review";
+import { AUTO_CLASSIFY_PER_IMPORT, askAboutWaitingLines, queueAutoClassification, settleAutoProposal, type AutoClassifyDependencies } from "../../../src/modules/bank/auto-classify";
+import { applyReviewChoice, confirmTogether, proposeForLine, reviewQueue, undoRuleCoding } from "../../../src/modules/bank/review";
 import { createCodingRule } from "../../../src/modules/bank/rules";
 import { suggestionsFor } from "../../../src/modules/bank/service";
 import { CONTROL, SYSTEM, standardChart } from "../../../src/modules/ledger/standard-chart";
@@ -38,7 +38,7 @@ async function setup(mode: "on" | "off" = "on", limiter = new InMemoryRateLimite
   const setting = { mode };
   const store = createMemoryWorkerJobStore();
   const deps: AutoClassifyDependencies = { ...w.dependencies, readerSettings: { listFacts: async () => [fact(setting.mode)] }, autoLimiter: limiter };
-  const queue = createWorkerQueue(store, { onEnd: (job, outcome) => (job.kind === "line_proposal" ? settleAutoProposal(job, outcome, deps).then(() => undefined) : Promise.resolve()) });
+  const queue = createWorkerQueue(store, { onEnd: (job, outcome) => (job.kind === "line_proposal" ? settleAutoProposal(job, outcome, deps).then((filed) => (filed ? "settled" as const : undefined)) : Promise.resolve()) });
   deps.classifier = new WorkerStatementAi(queue);
   return { w, store, queue, deps, setting };
 }
@@ -69,10 +69,16 @@ describe("automatic classification of imported lines (LH-082)", () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
   });
 
-  it("queues a job only with the setting on, and only for the lines no rule filed", async () => {
+  it("queues a job whatever the setting, only for the lines no rule filed", async () => {
     const off = await setup("off");
-    expect((await importAndQueue(off, ["2026-02-03", "TPV ISLAND FUEL NORTH", "-62.30"])).queued).toBe(0);
-    expect(await off.queue.claim({ workerId: "pc-1", kinds: ["line_proposal"], waitMs: 0 })).toBeNull();
+    expect((await importAndQueue(off, ["2026-02-03", "TPV ISLAND FUEL NORTH", "-62.30"])).queued).toBe(1);
+    // With the setting off the surest answer is only proposed.
+    await answer(off, fuel, "table");
+    const [waiting] = (await reviewQueue(off.w.businessId, 25, off.w.identity, { ...off.deps, workerQueue: off.queue })).lines;
+    expect(await movementOf(off, waiting.movementId)).toMatchObject({ headingId: null });
+    expect((await reviewQueue(off.w.businessId, 25, off.w.identity, { ...off.deps, workerQueue: off.queue })).proposals).toEqual({
+      [waiting.movementId]: expect.objectContaining({ choice: { kind: "category", headingId: off.w.fuelId }, label: "Fuel", basis: "reader", sure: true, together: true }),
+    });
 
     const s = await setup("on");
     await createCodingRule(s.w.businessId, { descriptionContains: "card fee", direction: "out", moneyAccountId: null, headingId: s.w.chargesId, priority: 0 }, s.w.identity, s.w.dependencies);
@@ -172,21 +178,25 @@ describe("automatic classification of imported lines (LH-082)", () => {
     expect(await readerAudits(s)).toEqual([]);
   });
 
-  it("leaves a line of more than £1,000, in or out, to the person: it is not even asked about, and the screen says why", async () => {
+  it("leaves a line of more than £1,000, in or out, to the person: the answer is only proposed, and the screen says why", async () => {
     const s = await setup();
     const { imported, queued } = await importAndQueue(s, ["2026-02-03", "INVENTED HOUSE LAWYERS", "-15000.00"], ["2026-02-04", "INVENTED BIG RECEIPT", "1000.01"], ["2026-02-05", "TPV ISLAND FUEL NORTH", "-1000.00"]);
-    expect(queued).toBe(1);
+    expect(queued).toBe(3);
     const [lawyers, receipt, limit] = imported.waitingMovementIds;
     const screen = { ...s.deps, workerQueue: s.queue };
     const view = await reviewQueue(s.w.businessId, 25, s.w.identity, screen);
     expect([...view.tooBig!].sort()).toEqual([lawyers, receipt].sort());
-    expect(view.classifying).toEqual([limit]);
-    // Exactly £1,000 is still filed.
-    await answer(s, fuel, "table");
+    expect([...view.classifying!].sort()).toEqual([lawyers, receipt, limit].sort());
+    // Exactly £1,000 is still filed; the others wait with the answer marked, to be confirmed one by one.
+    for (let index = 0; index < 3; index += 1) await answer(s, fuel, "table");
     expect(await movementOf(s, limit)).toMatchObject({ headingId: s.w.fuelId });
-    // With the setting off nothing is filed by itself, so there is nothing to explain.
-    s.setting.mode = "off";
-    expect((await reviewQueue(s.w.businessId, 25, s.w.identity, screen)).tooBig).toEqual([]);
+    const after = await reviewQueue(s.w.businessId, 25, s.w.identity, screen);
+    for (const id of [lawyers, receipt]) {
+      expect(await movementOf(s, id)).toMatchObject({ headingId: null });
+      expect(after.proposals![id]).toMatchObject({ choice: { kind: "category", headingId: s.w.fuelId }, together: false });
+    }
+    expect(await confirmTogether(s.w.businessId, [{ movementId: lawyers, choice: { kind: "category", headingId: s.w.fuelId } }], s.w.identity, screen)).toEqual([{ movementId: lawyers, ok: false, code: "INVALID_CHOICE" }]);
+    expect(await movementOf(s, lawyers)).toMatchObject({ headingId: null });
   });
 
   it("refuses a big amount also when the answer arrives, for a question asked before the limit", async () => {
@@ -234,14 +244,20 @@ describe("automatic classification of imported lines (LH-082)", () => {
     ["several bills in one payment, by the supplier's name", {}, ["2026-02-10", "INV ELECTRIC DD", "-240.00"]],
     ["money in for an unpaid sale", { source: "sales_invoice", account: CONTROL.tradeDebtors, contactName: "Invented Customer", outstandingPence: 12000 }, ["2026-02-10", "FPI 4471", "120.00"]],
     ["something open with no name, like pay", { source: "net_pay", contactName: null }, ["2026-02-10", "TPV 4471", "-120.00"]],
-  ])("does not ask about a line that may pay something still open, and the screen says so: %s", async (_name, item, line) => {
+  ])("only proposes for a line that may pay something still open, and the screen says so: %s", async (_name, item, line) => {
     const s = await setup();
     s.deps.sources = () => [fakeSource("open", [bill(item)])];
     const { imported, queued } = await importAndQueue(s, line, ["2026-02-11", "TPV ISLAND FUEL NORTH", "-62.30"]);
-    expect(queued).toBe(1);
-    expect((await reviewQueue(s.w.businessId, 25, s.w.identity, { ...s.deps, workerQueue: s.queue })).mayPay).toEqual([imported.waitingMovementIds[0]]);
-    s.setting.mode = "off";
-    expect((await reviewQueue(s.w.businessId, 25, s.w.identity, { ...s.deps, workerQueue: s.queue })).mayPay).toEqual([]);
+    expect(queued).toBe(2);
+    await answer(s, fuel, "table");
+    await answer(s, fuel, "table");
+    const [open, plain] = imported.waitingMovementIds;
+    expect(await movementOf(s, open)).toMatchObject({ headingId: null });
+    expect(await movementOf(s, plain)).toMatchObject({ headingId: s.w.fuelId });
+    const view = await reviewQueue(s.w.businessId, 25, s.w.identity, { ...s.deps, workerQueue: s.queue });
+    expect(view.mayPay).toEqual([open]);
+    expect(view.proposals![open]?.together ?? false).toBe(false);
+    expect(await confirmTogether(s.w.businessId, [{ movementId: open, choice: { kind: "category", headingId: s.w.fuelId } }], s.w.identity, s.deps)).toEqual([{ movementId: open, ok: false, code: "INVALID_CHOICE" }]);
   });
 
   it.each<[string, Partial<OpenItem>]>([
@@ -297,6 +313,46 @@ describe("automatic classification of imported lines (LH-082)", () => {
     expect(Date.parse(job.expiresAt) - Date.parse(job.createdAt)).toBe(24 * 60 * 60 * 1000);
     expect(await settleAutoProposal(job, { ok: false, failure: "worker_offline" }, s.deps)).toBe(false);
     expect(await movementOf(s, imported.waitingMovementIds[0])).toMatchObject({ headingId: null });
+  });
+
+  it("keeps the answer it could not file as the line's proposal, and drops it when the line changes or stops waiting", async () => {
+    const s = await setup();
+    const screen = { ...s.deps, workerQueue: s.queue };
+    const { imported } = await importAndQueue(s, ["2026-02-03", "INVENTED PAYEE ONE", "-62.30"], ["2026-02-04", "INVENTED PAYEE ONE", "-20.00"]);
+    const [first, second] = imported.waitingMovementIds;
+    await answer(s, fuel, "none");
+    await answer(s, fuel, "none");
+    const view = await reviewQueue(s.w.businessId, 25, s.w.identity, screen);
+    expect(view.proposals![first]).toMatchObject({ label: "Fuel", basis: "reader", sure: false, together: true, reason: "Invented reason." });
+    // Same description, same answer: one row.
+    expect(view.alike![first]).toBe(view.alike![second]);
+    expect(await confirmTogether(s.w.businessId, [{ movementId: first, choice: view.proposals![first].choice }], s.w.identity, screen)).toEqual([{ movementId: first, ok: true }]);
+    expect(await movementOf(s, first)).toMatchObject({ headingId: s.w.fuelId });
+    // A batch teaches no rule.
+    expect(await s.w.bank.listRules(s.w.businessId)).toEqual([]);
+    // Filed and sent back by a person: the answer was about the line as it was.
+    await codeStatementMovement(s.w.businessId, second, s.w.chargesId, s.w.identity, s.w.dependencies);
+    await codeStatementMovement(s.w.businessId, second, null, s.w.identity, s.w.dependencies);
+    expect((await reviewQueue(s.w.businessId, 25, s.w.identity, screen)).proposals![second]?.basis).not.toBe("reader");
+    expect(await askAboutWaitingLines(s.w.businessId, s.w.identity, s.deps)).toBe(0);
+    const jobs = await s.queue.autoProposals(s.w.businessId);
+    expect(jobs.filter((job) => job.result !== null).map((job) => job.subjectId)).toEqual([`auto:${second}`]);
+  });
+
+  it("asks once about the lines that were already waiting, and only proposes for one a person had touched", async () => {
+    const s = await setup();
+    const imported = await importStatement(s.w.businessId, { accountId: s.w.bankId, csv: csv(["2026-02-03", "TPV ISLAND FUEL NORTH", "-62.30"], ["2026-02-05", "TPV ISLAND FUEL SOUTH", "-20.00"]) }, s.w.identity, s.w.dependencies);
+    const [untouched, touched] = imported.waitingMovementIds;
+    await codeStatementMovement(s.w.businessId, touched, s.w.chargesId, s.w.identity, s.w.dependencies);
+    await codeStatementMovement(s.w.businessId, touched, null, s.w.identity, s.w.dependencies);
+    expect(await askAboutWaitingLines(s.w.businessId, s.w.identity, s.deps)).toBe(2);
+    expect(await askAboutWaitingLines(s.w.businessId, s.w.identity, s.deps)).toBe(0);
+    await answer(s, fuel, "table");
+    await answer(s, fuel, "table");
+    expect(await movementOf(s, untouched)).toMatchObject({ headingId: s.w.fuelId });
+    expect(await movementOf(s, touched)).toMatchObject({ headingId: null });
+    expect((await reviewQueue(s.w.businessId, 25, s.w.identity, { ...s.deps, workerQueue: s.queue })).proposals![touched]).toMatchObject({ basis: "reader", label: "Fuel" });
+    expect(await askAboutWaitingLines(s.w.businessId, s.w.identity, s.deps)).toBe(0);
   });
 
   it("keeps its own bounds: per import and per day, apart from the person's 200 questions", async () => {

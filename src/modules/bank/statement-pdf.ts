@@ -441,7 +441,7 @@ async function confirmReading(context: BankContext, dependencies: StatementPdfDe
     });
     // The import numbers the lines it was given, in order.
     const rejected = imported.rejected.map((entry) => result.rows[entry.line - 1]).filter((row) => row !== undefined).map(({ page, line, date }) => ({ page, line, date }));
-    // LH-082: the lines left in «Por revisar» go to the reader by themselves when the business has auto-accept on. Never throws.
+    // LH-082: the lines left in «Por revisar» go to the reader by themselves. Never throws.
     await queueAutoClassification(context.businessId, imported.waitingMovementIds, actor, dependencies);
     return { reading: readingView(confirmed!, account.id), accountId: account.id, accountCreated: created, statementPeriodId: imported.statementPeriodId, imported: imported.imported, rejected };
   } catch (error) {

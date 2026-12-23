@@ -16,7 +16,7 @@ interface BusinessSwitcherProps {
   label?: string;
 }
 
-/** Every business the user may open: active ones are links to their dashboard, inactive ones are shown but not selectable. */
+/** Every business the user may open: active ones are links to their dashboard, inactive ones say so and are not selectable. */
 export default function BusinessSwitcher({ businesses, locale, activeBusinessId, label }: BusinessSwitcherProps) {
   const copy = messages[locale].ui.shell;
 
@@ -31,7 +31,6 @@ export default function BusinessSwitcher({ businesses, locale, activeBusinessId,
               <span className="business-option-name">{business.name}</span>
               <span className="business-option-meta">
                 {humanLabel("role", business.role, locale)}
-                <Badge tone="positive">{copy.active}</Badge>
               </span>
             </Link>
           ) : (

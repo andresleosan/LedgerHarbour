@@ -3,16 +3,18 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import type { SupportedLocale } from "@/i18n/config";
-import { ExplainLink } from "@/modules/experience/ui/ExplainLink";
 import type { PayRun } from "@/modules/payroll/repository";
 import type { EmployeeView } from "@/modules/payroll/service";
 import { formatMoney, formatMonth } from "@/ui/format";
 import { Badge, Button, ButtonLink, EmptyState, Field, focusFirstInvalid, Notice, TextInput, useConfirm, useToast } from "@/ui/primitives";
 
+import compact from "../calendar/compact.module.css";
+import { FigureLink } from "../gst/FigureLink";
 import { fill, todayIso } from "../sales/money-format";
 import {
   errorCopyOf,
   missingNumbers,
+  monthToDo,
   payrollErrorText,
   runLines,
   validateRunForm,
@@ -49,7 +51,8 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
   const text = copy.runs;
   const toast = useToast();
   const confirm = useConfirm();
-  const [form, setForm] = useState<RunFormState>(() => ({ period: todayIso().slice(0, 7), runDate: todayIso(), included: {}, hours: {} }));
+  // Only what the person changed: the month to do, today and everybody on the payroll are already filled in.
+  const [picked, setPicked] = useState<Partial<RunFormState>>({});
   const [errors, setErrors] = useState<RunFormErrors>({});
   const [submitted, setSubmitted] = useState(false);
   const [invalidTick, setInvalidTick] = useState(0);
@@ -69,9 +72,17 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
   const nameOf = (id: string) => employees.find((employee) => employee.id === id)?.fullName ?? id;
   const monthOf = (run: PayRun) => formatMonth(run.period, locale);
 
+  const next = monthToDo(runs, todayIso());
+  const form: RunFormState = {
+    period: picked.period ?? next.period,
+    runDate: picked.runDate ?? todayIso(),
+    included: Object.fromEntries(active.map((employee) => [employee.id, picked.included?.[employee.id] ?? true])),
+    hours: picked.hours ?? {},
+  };
+
   const change = (patch: Partial<RunFormState>) => {
     const next = { ...form, ...patch };
-    setForm(next);
+    setPicked((current) => ({ ...current, ...patch }));
     if (submitted) setErrors(validateRunForm(next, employees, text.validation));
   };
 
@@ -88,6 +99,8 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
     if (!result.ok) { setCalculateError(payrollErrorText(result.code, result, errorCopyOf(copy))); return; }
     await reload();
     setRunId(crypto.randomUUID());
+    setPicked({});
+    setSubmitted(false);
     toast.show({ message: text.done.calculated });
   };
 
@@ -124,15 +137,12 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
     const warnings = run.lines.flatMap((line) => line.warnings.map((code) => ({ key: `${line.id}-${code}`, text: `${nameOf(line.employeeId)}: ${copy.warnings[code]}` })));
     const busyHere = acting?.id === run.id ? acting.action : null;
     return (
-      <div className={styles.stack}>
+      <div className={compact.stack}>
         <dl className={styles.figures}>
           {FIGURES.map(({ key, figure, pence }) => (
-            <div className={`lh-inset ${styles.figure}`} key={key}>
+            <div className={key === "net" ? compact.strong : undefined} key={key}>
               <dt>{text[key]}</dt>
-              <dd>
-                <span className={styles.amount}>{formatMoney(pence(run))}</span>
-                <span className={styles.explain}><ExplainLink businessId={businessId} figureKey={figure} locale={locale} /></span>
-              </dd>
+              <dd><FigureLink businessId={businessId} figureKey={figure} pence={pence(run)} locale={locale} context={text[key]} /></dd>
             </div>
           ))}
         </dl>
@@ -143,40 +153,48 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
         {run.status !== "void" ? (
           <div className="lh-actions">
             {run.status === "draft" ? <Button variant="primary" busy={busyHere === "post"} busyLabel={copy.common.working} disabled={acting !== null} onClick={() => void post(run)}>{text.post}</Button> : null}
-            <Button variant="danger" busy={busyHere === "void"} busyLabel={copy.common.working} disabled={acting !== null} onClick={() => void cancel(run)}>{text.void}</Button>
+            <Button variant="quiet" busy={busyHere === "void"} busyLabel={copy.common.working} disabled={acting !== null} onClick={() => void cancel(run)}>{text.void}</Button>
           </div>
         ) : null}
         {run.source === "calculated" && run.lines.length > 0 ? (
-          <div className={styles.stack}>
-            <p className={styles.groupTitle}>{text.payslips}</p>
-            <div className="lh-actions">
-              {run.lines.map((line) => (
-                <ButtonLink key={line.id} variant="secondary" target="_blank" rel="noopener" href={`${api}/runs/${encodeURIComponent(run.id)}/payslips/${encodeURIComponent(line.employeeId)}`}>
-                  {text.payslip}: {nameOf(line.employeeId)}<span className="sr-only"> {copy.common.opensNewTab}</span>
-                </ButtonLink>
-              ))}
-            </div>
+          <div className={styles.payslips}>
+            {run.lines.map((line) => (
+              <ButtonLink key={line.id} variant="secondary" target="_blank" rel="noopener" href={`${api}/runs/${encodeURIComponent(run.id)}/payslips/${encodeURIComponent(line.employeeId)}`}>
+                {text.payslip}: {nameOf(line.employeeId)}<span className="sr-only"> {copy.common.opensNewTab}</span>
+              </ButtonLink>
+            ))}
           </div>
         ) : null}
       </div>
     );
   };
 
-  const [newest, ...older] = runs;
+  // What is waiting to go into the books comes first; everything else is a line below.
+  const waiting = runs.find((run) => run.status === "draft");
+  const others = runs.filter((run) => run !== waiting);
 
   return (
-    <section className="lh-card" aria-labelledby="runs-title">
-      <div className={styles.stack}>
-        <h2 className={styles.cardTitle} id="runs-title">{text.title}</h2>
-        <Notice tone="info">{copy.payments.note}</Notice>
+    <section className={compact.stack} aria-labelledby="runs-title">
+      <h2 className="sr-only" id="runs-title">{text.title}</h2>
+      {waiting ? (
+        <div className={`lh-card ${compact.stack}`}>
+          <div className={styles.runHead}>
+            <h3 className={compact.title}>{monthOf(waiting)}</h3>
+            <Badge tone={tone(waiting)}>{statusText(waiting)}</Badge>
+          </div>
+          {runBody(waiting)}
+        </div>
+      ) : null}
 
-        {active.length === 0 ? (
-          <EmptyState title={text.noEmployeesTitle} body={text.noEmployees} action={<Button variant="primary" onClick={onAddEmployee}>{text.noEmployeesAction}</Button>} />
-        ) : (
-          <form ref={formRef} noValidate onSubmit={(event) => void calculate(event)} className={styles.stack} aria-label={text.new}>
+      {active.length === 0 ? (
+        <EmptyState title={text.noEmployeesTitle} body={text.noEmployees} action={<Button variant="primary" onClick={onAddEmployee}>{text.noEmployeesAction}</Button>} />
+      ) : (
+        <div className={`lh-card ${compact.folds}`}>
+          <details className={`lh-disclosure ${styles.flush}`} open={!waiting && next.due}>
+          <summary><h3 className={compact.subtitle}>{text.new}: {formatMonth(next.period, locale)}</h3></summary>
+          <form ref={formRef} noValidate onSubmit={(event) => void calculate(event)} className={styles.runForm} aria-label={text.new}>
             <fieldset className={styles.bare} disabled={calculating}>
               <div className={styles.stack}>
-                <h3 className={styles.subTitle}>{text.new}</h3>
                 <div className={styles.formGrid}>
                   <Field label={text.period} error={errors.period}>
                     {(control) => <TextInput {...control} type="month" value={form.period} onChange={(event) => change({ period: event.target.value })} />}
@@ -197,7 +215,7 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
                         <div className={styles.person} key={employee.id}>
                           <label className="lh-choice">
                             <input type="checkbox" checked={included} aria-invalid={invalid ? true : undefined} aria-describedby={invalid ? "runs-none-error" : undefined} onChange={(event) => change({ included: { ...form.included, [employee.id]: event.target.checked } })} />
-                            <span>{text.include}: {employee.fullName}</span>
+                            <span><span className="sr-only">{text.include}: </span>{employee.fullName}</span>
                           </label>
                           {missing ? (
                             <div className={styles.warnLine}>
@@ -224,34 +242,30 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
               </div>
             </fieldset>
           </form>
-        )}
+          </details>
+        </div>
+      )}
 
-        {runs.length === 0 ? <p className={styles.muted}>{text.empty}</p> : (
-          <div className={styles.stack}>
-            <div className={styles.runHead}>
-              <h3 className={styles.subTitle}>{monthOf(newest)}</h3>
-              <Badge tone={tone(newest)}>{statusText(newest)}</Badge>
-              <span className={styles.muted}>{newest.source === "imported" ? text.imported : text.calculated}</span>
-            </div>
-            {runBody(newest)}
-            {older.map((run) => (
-              <details className="lh-disclosure" key={run.id}>
+      {others.length > 0 ? (
+        <div className={`lh-card ${compact.folds}`}>
+            {others.map((run) => (
+              <details className={`lh-disclosure ${styles.run}`} key={run.id}>
                 <summary>
                   <span className={styles.runSummary}>
                     <strong>{monthOf(run)}</strong>
-                    <span>{fill(text.payToStaffLine, { amount: formatMoney(run.netPence) })}</span>
+                    <span className={compact.muted}>{fill(text.payToStaffLine, { amount: formatMoney(run.netPence) })}</span>
                     <Badge tone={tone(run)}>{statusText(run)}</Badge>
                   </span>
                 </summary>
                 <div className={styles.disclosureBody}>
-                  <p className={styles.muted}>{run.source === "imported" ? text.imported : text.calculated}</p>
+                  <p className={compact.muted}>{run.source === "imported" ? text.imported : text.calculated}</p>
                   {runBody(run)}
                 </div>
               </details>
             ))}
-          </div>
-        )}
-      </div>
+        </div>
+      ) : null}
+      <p className={compact.muted}>{copy.payments.note}</p>
     </section>
   );
 }

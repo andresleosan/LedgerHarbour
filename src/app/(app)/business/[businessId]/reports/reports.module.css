@@ -1,19 +1,14 @@
-.page { display: grid; gap: var(--lh-space-6); max-width: 60rem; min-width: 0; }
-.controls { display: grid; gap: var(--lh-space-4); min-width: 0; }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--lh-space-4); align-items: start; max-width: 40rem; }
-.nested { padding-block: var(--lh-space-3) var(--lh-space-4); }
-.report { display: grid; gap: var(--lh-space-4); min-width: 0; }
-/* The foundation sizes a card-mode caption at 100% even when it is sr-only; that made the phone page 32 px too wide. */
-.report caption:global(.sr-only) { width: 1px; }
-.busy { opacity: 0.6; }
+.head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--lh-space-3); }
+.downloads { display: flex; flex: none; gap: var(--lh-space-2); }
+.options { border-top: 0; }
+.options > summary { justify-content: flex-start; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.optionsBody { display: grid; gap: var(--lh-space-2); padding-bottom: var(--lh-space-2); }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--lh-space-3) var(--lh-space-4); align-items: start; max-width: 35rem; }
 .rowTotal, .rowTotal button { font-weight: 700; }
-.rowAccount { padding-inline-start: var(--lh-space-4); color: var(--lh-ink-muted); }
+.rowAccount { display: block; padding-inline-start: var(--lh-space-4); color: var(--lh-ink-muted); }
+/* A figure is a button: its own padding would push it past the column's edge. */
 .figure { display: inline-flex; margin-inline: calc(-1 * var(--lh-space-4)); }
+.section :global(.lh-table caption) { padding-block: var(--lh-space-2) var(--lh-space-1); }
+/* With one column its heading only repeats the title and the dates above. */
+.single :global(.lh-table thead) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .entry { display: grid; justify-items: start; }
-.wideOnly { display: none; }
-.narrowOnly { display: block; }
-
-@media (min-width: 640px) {
-  .wideOnly { display: block; }
-  .narrowOnly { display: none; }
-}

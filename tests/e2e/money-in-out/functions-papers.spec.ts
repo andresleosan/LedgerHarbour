@@ -126,7 +126,7 @@ for (const viewport of VIEWPORTS) {
     test("upload: a PDF reaches Ready for review, can be downloaded and opens its invoice", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
-      await expect(page.getByRole("heading", { level: 1, name: "Upload a paper" })).toBeVisible(firstCompile);
+      await expect(page.getByRole("heading", { level: 1, name: "Upload papers" })).toBeVisible(firstCompile);
       await filesInput(page).setInputFiles(pdf(`first-${viewport.width}.pdf`));
       const row = queueRow(page, `first-${viewport.width}.pdf`);
       await expect(row.getByRole("status")).toHaveCount(1);
@@ -143,14 +143,14 @@ for (const viewport of VIEWPORTS) {
     test("upload: an other paper with a year is filed and links to the documents", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
-      // A pick made before the page is hydrated snaps back, so repeat it until the year field appears.
+      // A tap made before the page is hydrated is lost, so repeat it until the year field appears.
       await expect(async () => {
-        await page.getByRole("radio", { name: /Another paper/ }).check();
-        await page.getByRole("radio", { name: "A loan agreement" }).check();
+        if (!await page.getByLabel("Which year is it for?").isVisible()) await page.getByText(/^Keep another paper/).click();
         await expect(page.getByLabel("Which year is it for?")).toBeVisible({ timeout: 2_000 });
       }).toPass({ timeout: 30_000 });
+      await page.getByLabel("What paper is it?").selectOption({ label: "A loan agreement" });
       await page.getByLabel("Which year is it for?").fill("2025", { timeout: 10_000 });
-      await filesInput(page).setInputFiles(pdf(`filed-loan-${viewport.width}.pdf`));
+      await page.getByTestId("other-files").setInputFiles(pdf(`filed-loan-${viewport.width}.pdf`));
       const row = queueRow(page, `filed-loan-${viewport.width}.pdf`);
       await expect(row.getByRole("status")).toContainText("Filed.", firstCompile);
       await expect(row.getByRole("link", { name: "See your documents" })).toHaveAttribute("href", `/business/${world.uploadId}/documents?locale=en#other-papers`);
@@ -231,12 +231,13 @@ for (const viewport of VIEWPORTS) {
       const { context, page } = await open(browser);
       await page.goto(url(world.booksId, "/documents"), NAV);
       await expect(page.getByRole("heading", { level: 1, name: "Documents" })).toBeVisible(firstCompile);
-      const rows = page.locator("article");
+      const rows = page.getByTestId("document-row");
       const approved = rows.filter({ hasText: "supplier-Alpha_Supplies-" });
       await expect(approved.getByText("Approved", { exact: true })).toBeVisible();
       await expect(approved.getByRole("link", { name: "Open review" })).toHaveAttribute("href", new RegExp(`^/business/${world.booksId}/invoices/[^/?]+\\?locale=en$`));
       const toReview = rows.filter({ hasText: "supplier-Gamma_Supplies-" });
-      await expect(toReview.getByText("Needs review", { exact: true })).toBeVisible();
+      await expect(toReview.getByText("To review", { exact: true })).toBeVisible();
+      await toReview.getByRole("button", { name: /^More/ }).click();
       const download = toReview.getByRole("link", { name: /^Download supplier-Gamma_Supplies-/ });
       const downloaded = await browserApiRequest(page, (await download.getAttribute("href")) as string);
       expect(downloaded.status).toBe(200);
@@ -277,31 +278,29 @@ for (const viewport of VIEWPORTS) {
       await page.goto(url(world.booksId, "/movements"), NAV);
       await page.goto(`/business/${world.booksId}/invoices?locale=en`, NAV);
       const rows = page.getByTestId("invoice-row");
-      await expect(page.getByRole("button", { name: "Needs review (1)" })).toHaveAttribute("aria-pressed", "true", firstCompile);
+      await expect(page.getByRole("button", { name: "To review (1)" })).toHaveAttribute("aria-pressed", "true", firstCompile);
       await expect(rows).toHaveCount(1);
       await expect(rows.first()).toContainText("Gamma Supplies");
 
-      for (const [chip, count] of [["All", 3], ["Approved", 2], ["Not paid", 2], ["Needs review", 1]] as const) {
-        await page.getByRole("button", { name: `${chip} (${count})` }).click();
-        await expect(page.getByRole("button", { name: `${chip} (${count})` })).toHaveAttribute("aria-pressed", "true");
+      for (const [chip, count] of [["All", 3], ["Not paid (2)", 2], ["To review (1)", 1]] as const) {
+        await page.getByRole("button", { name: chip, exact: true }).click();
+        await expect(page.getByRole("button", { name: chip, exact: true })).toHaveAttribute("aria-pressed", "true");
         await expect(rows).toHaveCount(count);
       }
-      await page.getByRole("button", { name: "Failed (0)" }).click();
-      await expect(main(page).getByRole("heading", { level: 2, name: "Nothing here" })).toBeVisible();
-      await main(page).getByRole("link", { name: "Show all invoices" }).click();
-      await expect(rows).toHaveCount(3);
+      // "Not read" is offered only when there is one.
+      await expect(page.getByRole("button", { name: /^Not read/ })).toHaveCount(0);
 
       // One Back leaves the page: the chips replace the address instead of adding to it.
       await page.goto(url(world.booksId, "/movements"));
       await page.goto(`/business/${world.booksId}/invoices?locale=en`);
-      await page.getByRole("button", { name: "All (3)" }).click();
+      await page.getByRole("button", { name: "All", exact: true }).click();
       await expect(page).toHaveURL(/status=all/);
       await page.goBack();
       await expect(page).toHaveURL(new RegExp(`/business/${world.booksId}/movements`));
       await context.close();
     });
 
-    test("invoices: ?status=unpaid still filters, and a row shows total, date and number, never an id", async ({ browserWithDiagnostics: browser }) => {
+    test("invoices: ?status=unpaid still filters, and a row shows total, date and category, never an id", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(`/business/${world.booksId}/invoices?status=unpaid&locale=en`, NAV);
       const rows = page.getByTestId("invoice-row");
@@ -310,22 +309,10 @@ for (const viewport of VIEWPORTS) {
       const alpha = rows.filter({ hasText: "Alpha Supplies" });
       await expect(alpha).toContainText("£120.00");
       await expect(alpha).toContainText("1 Aug 2026");
-      await expect(alpha).toContainText("INV-A");
+      await expect(alpha).toContainText("Premises");
       await expect(alpha.getByTestId("invoice-payment")).toHaveText("Not paid");
       await expect(alpha.getByRole("link", { name: "Open review" })).toHaveAttribute("href", new RegExp(`/business/${world.booksId}/invoices/[^/?]+\\?locale=en&status=unpaid$`));
       expect(await main(page).innerText()).not.toMatch(UUID);
-      await context.close();
-    });
-
-    test("invoices: the four set-up links stay on the page and lead to their settings", async ({ browserWithDiagnostics: browser }) => {
-      const { context, page } = await open(browser);
-      await page.goto(`/business/${world.booksId}/invoices?locale=en`, NAV);
-      // Each link carries the title of the settings page it opens.
-      for (const [name, slug] of [["Invoice categories", "categories"], ["Currencies", "currencies"], ["Your accountant's workbook", "workbook"], ["Money accounts and year", "accounts"]] as const) {
-        await expect(main(page).getByRole("link", { name, exact: true })).toHaveAttribute("href", `/business/${world.booksId}/settings/${slug}?locale=en`, firstCompile);
-      }
-      await main(page).getByRole("link", { name: "Your accountant's workbook", exact: true }).click();
-      await expect(page).toHaveURL(`/business/${world.booksId}/settings/workbook?locale=en`, firstCompile);
       await context.close();
     });
 
@@ -339,13 +326,13 @@ for (const viewport of VIEWPORTS) {
 
     // ---------------------------------------------------------------- contacts
 
-    test("contacts: the table lists the suppliers with their GST values or Not known yet", async ({ browserWithDiagnostics: browser }) => {
+    test("contacts: the list has one line per supplier", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(url(world.booksId, "/contacts"), NAV);
       await expect(page.getByRole("heading", { level: 1, name: "Suppliers" })).toBeVisible(firstCompile);
-      await expect(page.getByRole("region", { name: "Suppliers" })).toContainText("Alpha Supplies");
-      await expect(page.getByRole("region", { name: "Suppliers" })).toContainText("Beta Supplies");
-      await expect(page.getByRole("region", { name: "Suppliers" })).toContainText("Not known yet");
+      await expect(page.getByRole("list", { name: "Suppliers" })).toContainText("Alpha Supplies");
+      await expect(page.getByRole("list", { name: "Suppliers" })).toContainText("Beta Supplies");
+      for (const supplier of ["Alpha Supplies", "Beta Supplies"]) await expect(page.getByTestId("supplier-row").filter({ hasText: supplier })).toHaveCount(1);
       await context.close();
     });
 
@@ -354,7 +341,8 @@ for (const viewport of VIEWPORTS) {
       await page.goto(url(world.booksId, "/contacts"), NAV);
       const from = page.getByLabel("Merge this supplier");
       const into = page.getByLabel("Into this one");
-      await expect(from).toBeVisible(firstCompile);
+      await page.getByText("Same supplier, two names?").click(firstCompile);
+      await expect(from).toBeVisible();
 
       await from.selectOption({ label: "Alpha Supplies" });
       await into.selectOption({ label: "Alpha Supplies" });
@@ -368,13 +356,13 @@ for (const viewport of VIEWPORTS) {
       await expect(dialog.getByRole("heading", { name: "Merge Alpha Supplies into Beta Supplies?" })).toBeVisible();
       await dialog.getByRole("button", { name: "Cancel" }).click();
       await expect(dialog).toBeHidden();
-      await expect(page.getByRole("region", { name: "Suppliers" })).toContainText("Alpha Supplies");
+      await expect(page.getByRole("list", { name: "Suppliers" })).toContainText("Alpha Supplies");
 
       await page.getByRole("button", { name: "Merge suppliers" }).click();
       await dialog.getByRole("button", { name: "Merge", exact: true }).click();
       await expectToast(page, "Alpha Supplies was merged into Beta Supplies.");
       await expect(main(page)).not.toContainText("Alpha Supplies", firstCompile);
-      await expect(page.getByRole("region", { name: "Suppliers" })).toContainText("Beta Supplies");
+      await expect(page.getByRole("list", { name: "Suppliers" })).toContainText("Beta Supplies");
       await context.close();
     });
 
@@ -393,7 +381,7 @@ for (const viewport of VIEWPORTS) {
       // The real 502 would be logged as a console error: relay the page's own posts past the gate.
       const relayed = await relayFetches(page, /^\/api\/documents\/[^/]+\/(process|manual-invoice)$/);
       await page.goto(url(world.booksId, "/documents"), NAV);
-      const failed = page.locator("article").filter({ hasText: world.failedDocumentName });
+      const failed = page.getByTestId("document-row").filter({ hasText: world.failedDocumentName });
       await expect(failed.getByText("Could not be read", { exact: true })).toBeVisible(firstCompile);
       await expect(failed.getByRole("button", { name: "Read again" })).toBeVisible();
       await failed.getByRole("button", { name: "Read again" }).click();

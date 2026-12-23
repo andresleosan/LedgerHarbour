@@ -1,98 +1,81 @@
 import { describe, expect, it } from "vitest";
 
 import { registry } from "@/modules/registry";
-import { EXPECTED_NAV, EXPECTED_TAB_KEYS } from "../../e2e/foundation/expected-nav";
 import type { ShellNavItem } from "@/modules/registry/shell-nav";
-import { ACCOUNT_NAV_ITEMS, buildNavModel, isCurrent, navHref, NAV_GROUP_BY_KEY, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
+import { ACCOUNT_NAV_ITEMS, buildNavSections, navHref, placeOf, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
+import { EXPECTED_SECTIONS } from "../../e2e/foundation/expected-nav";
 
-/** The registry's items as plain data, the way shellNavForBusinesses hands them to the shell (first five mobile flags kept). */
+/** The registry's items as plain data, the way shellNavForBusinesses hands them to the shell. */
 function registryItems(options: { gst: boolean; employer: boolean }): ShellNavItem[] {
   const profile = { gst: { registered: options.gst }, employer: options.employer } as never;
-  let mobileLeft = 5;
-  return registry.navItems.filter((item) => {
-    try { return item.visible(profile); } catch { return true; }
-  }).map((item) => {
-    const mobile = item.mobile && mobileLeft > 0;
-    if (mobile) mobileLeft -= 1;
-    return { key: item.key, href: item.href, label: { en: item.key, es: item.key }, icon: item.icon, order: item.order, mobile };
-  });
+  return registry.navItems.filter((item) => item.visible(profile)).map((item) => ({ key: item.key, href: item.href, label: { en: item.key, es: item.key }, icon: item.icon, order: item.order }));
 }
 
-describe("buildNavModel", () => {
-  const gstAndEmployer = registryItems({ gst: true, employer: true });
-  const model = buildNavModel(SHELL_NAV_ITEMS, gstAndEmployer);
+const full = registryItems({ gst: true, employer: true });
+const sections = buildNavSections(SHELL_NAV_ITEMS, full);
 
-  it("puts Home, Inbox, Upload and Calendar on the bar", () => {
-    expect(model.tabs.map((item) => item.key)).toEqual(["home", "inbox", "upload", "calendar"]);
+describe("buildNavSections", () => {
+  it("matches the menu the browser gate walks through", () => {
+    expect(sections.map((section) => ({ key: section.id, tabs: section.tabs.map((tab) => ({ key: tab.key, href: tab.href })) }))).toEqual(EXPECTED_SECTIONS);
   });
 
-  it("lists every shell key and every visible registry key exactly once", () => {
-    const keys = model.all.map((item) => item.key);
-    expect(new Set(keys).size).toBe(keys.length);
-    for (const item of [...SHELL_NAV_ITEMS, ...gstAndEmployer]) expect(keys).toContain(item.key);
-    expect(keys).toHaveLength(SHELL_NAV_ITEMS.length + gstAndEmployer.length);
-    expect(keys).toEqual(expect.arrayContaining(["gst", "payroll", "activity", "projects", "requests", "reports", "ledger", "contacts"]));
+  it("holds every shell page and every visible registered page exactly once, and nothing in Other", () => {
+    const keys = sections.flatMap((section) => section.tabs.map((tab) => tab.key));
+    expect([...keys].sort()).toEqual([...SHELL_NAV_ITEMS, ...full].map((item) => item.key).sort());
+    expect(sections.map((section) => section.id)).not.toContain("other");
   });
 
-  it("matches the list the browser gate walks through", () => {
-    expect(model.tabs.map((item) => item.key)).toEqual([...EXPECTED_TAB_KEYS]);
-    expect(model.all.map((item) => ({ key: item.key, href: item.href })).sort((a, b) => a.key.localeCompare(b.key))).toEqual([...EXPECTED_NAV].sort((a, b) => a.key.localeCompare(b.key)));
+  it("opens a section on its first page", () => {
+    for (const section of sections) expect(section.href).toBe(section.tabs[0].href);
   });
 
-  it("breaks ties between equal orders by key", () => {
-    const keys = model.all.map((item) => item.key);
-    expect(keys.indexOf("gst")).toBeLessThan(keys.indexOf("payroll"));
-    expect(keys.indexOf("filings")).toBeLessThan(keys.indexOf("profile"));
+  it("drops GST and the whole Staff pay section when the profile does not call for them", () => {
+    const plain = buildNavSections(SHELL_NAV_ITEMS, registryItems({ gst: false, employer: false }));
+    expect(plain.map((section) => section.id)).not.toContain("payroll");
+    expect(plain.find((section) => section.id === "tax")?.tabs.map((tab) => tab.key)).toEqual(["calendar", "filings", "year-end"]);
   });
 
-  it("drops GST and Staff pay everywhere when the profile does not call for them", () => {
-    const plain = buildNavModel(SHELL_NAV_ITEMS, registryItems({ gst: false, employer: false }));
-    const keys = plain.all.map((item) => item.key);
-    expect(keys).not.toContain("gst");
-    expect(keys).not.toContain("payroll");
-    expect(plain.groups.flatMap((group) => group.items.map((item) => item.key))).not.toContain("gst");
+  it("sends a key the shell does not know to Other, at the end", () => {
+    const future: ShellNavItem = { key: "future-thing", href: "/future", label: { en: "Future", es: "Futuro" }, icon: "year", order: 500 };
+    const last = buildNavSections(SHELL_NAV_ITEMS, [...full, future]).at(-1);
+    expect(last).toMatchObject({ id: "other", href: "/future", label: { es: "Otros" } });
+    expect(last?.tabs.map((tab) => tab.key)).toEqual(["future-thing"]);
   });
 
-  it("sends a key the shell does not know to Other, shown only then", () => {
-    const future: ShellNavItem = { key: "future-thing", href: "/future", label: { en: "Future", es: "Futuro" }, icon: "year", order: 500, mobile: false };
-    const withFuture = buildNavModel(SHELL_NAV_ITEMS, [...gstAndEmployer, future]);
-    expect(withFuture.groups.at(-1)).toMatchObject({ id: "other" });
-    expect(withFuture.groups.at(-1)?.items.map((item) => item.key)).toEqual(["future-thing"]);
-    expect(model.groups.map((group) => group.id)).not.toContain("other");
-  });
-
-  it("gives every known destination a group and keeps the groups in display order", () => {
-    expect(model.groups.map((group) => group.id)).toEqual(["day", "money", "tax", "books", "business"]);
-    for (const item of model.all) expect(NAV_GROUP_BY_KEY[item.key], item.key).toBeDefined();
-  });
-
-  it("offers Portfolio and Administration as account destinations", () => {
+  it("offers My businesses and Administration as account destinations", () => {
     expect(ACCOUNT_NAV_ITEMS.map((item) => item.key)).toEqual(["portfolio", "admin"]);
   });
 });
 
-describe("isCurrent", () => {
-  const find = (key: string) => buildNavModel(SHELL_NAV_ITEMS, registryItems({ gst: true, employer: true })).all.find((item) => item.key === key)!;
+describe("placeOf", () => {
+  const at = (path: string) => { const place = placeOf(sections, path); return place && [place.section.id, place.tab.key, place.showTabs]; };
 
-  it("matches Home on the dashboard only", () => {
-    expect(isCurrent(find("home"), "")).toBe(true);
-    expect(isCurrent(find("home"), "/movements")).toBe(false);
+  it("marks the section and the tab of each page, and shows tabs only where there is more than one", () => {
+    expect(at("")).toEqual(["home", "home", false]);
+    expect(at("/inbox")).toEqual(["review", "inbox", true]);
+    expect(at("/sales")).toEqual(["sales", "sales", false]);
+    expect(at("/year")).toEqual(["reports", "year", true]);
+    expect(at("/year-end")).toEqual(["tax", "year-end", true]);
   });
 
-  it("matches Settings on every settings page", () => {
-    expect(isCurrent(find("settings"), "/settings/chart")).toBe(true);
-    expect(isCurrent(find("settings"), "/members")).toBe(false);
+  it("tells the bank lines to review from the movements", () => {
+    expect(at("/movements/review")).toEqual(["review", "review-lines", true]);
+    expect(at("/movements/import")).toEqual(["bank", "movements", true]);
   });
 
-  it("gives Join requests and Projects their own highlight", () => {
-    expect(isCurrent(find("requests"), "/members")).toBe(true);
-    expect(isCurrent(find("projects"), "/projects")).toBe(true);
+  it("keeps the section marked, without tabs, on a page about one thing", () => {
+    expect(at("/invoices/abc")).toEqual(["purchases", "invoices", false]);
+    expect(at("/sales/invoices/abc")).toEqual(["sales", "sales", false]);
+    expect(at("/explain/gst.box8")).toEqual(["reports", "reports", false]);
   });
 
-  it("highlights the parent of a child page, and not a neighbour with the same prefix", () => {
-    expect(isCurrent(find("movements"), "/movements/import")).toBe(true);
-    expect(isCurrent(find("year"), "/year-end")).toBe(false);
-    expect(isCurrent(find("year-end"), "/year-end")).toBe(true);
+  it("keeps the settings pages without a tab of their own under theirs", () => {
+    expect(at("/members")).toEqual(["settings", "members", true]);
+    for (const path of ["/settings/workbook", "/settings/chart", "/settings/currencies", "/settings/danger-zone", "/projects"]) expect(at(path), path).toEqual(["settings", "advanced", true]);
+  });
+
+  it("marks no section on Upload, which is a button of its own", () => {
+    expect(at("/upload")).toBeNull();
   });
 });
 

@@ -1,0 +1,33 @@
+/* One line per invoice, wherever invoices are listed. Tokens only. */
+.stack { display: grid; gap: var(--lh-space-3); min-width: 0; }
+.stack:focus { outline: none; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--lh-space-2) var(--lh-space-4); }
+.barText { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); list-style: none; }
+.row { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--lh-space-1) var(--lh-space-4); align-items: center; min-height: 4rem; padding: var(--lh-space-3) var(--lh-space-4); border-top: 1px solid var(--lh-border); }
+.row:first-child { border-top: 0; }
+.row:hover { background: var(--lh-surface-sunken); }
+.main { display: grid; gap: var(--lh-space-1); min-width: 0; }
+.name { color: inherit; font-weight: 600; overflow-wrap: anywhere; text-decoration: none; display: inline-block; min-width: var(--lh-target); padding-block: 0.65rem; margin-block: -0.65rem; }
+/* The whole row opens the invoice; its buttons sit above this. */
+.name::after { content: ""; position: absolute; inset: 0; }
+.name:focus-visible { outline: none; }
+.row:has(.name:focus-visible) { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
+.meta { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
+.reason { color: var(--lh-warning-ink); font-weight: 600; }
+.amount { font-weight: 700; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.side { display: flex; align-items: center; justify-content: flex-end; gap: var(--lh-space-4); }
+.action { position: relative; z-index: 1; }
+/* Drawn as a button; the row's own link does the work. */
+.go { pointer-events: none; }
+.ask { position: relative; z-index: 1; grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.askText { margin: 0 var(--lh-space-2) 0 0; font-size: var(--lh-text-sm); font-weight: 600; }
+.error { grid-column: 1 / -1; position: relative; z-index: 1; }
+.more { grid-column: 1 / -1; position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--lh-space-3); justify-self: start; }
+.more[hidden], .more:empty { display: none; }
+.failures { margin: var(--lh-space-1) 0 0; padding-left: var(--lh-space-5); }
+@media (max-width: 639.98px) {
+  .bar > :global(.lh-button) { width: 100%; }
+  .side { display: grid; justify-items: end; gap: var(--lh-space-2); }
+  .askText { width: 100%; }
+}

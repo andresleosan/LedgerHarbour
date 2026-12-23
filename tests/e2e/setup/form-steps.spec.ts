@@ -179,8 +179,8 @@ test("a card payout: a figure that cannot be right goes back to where it was typ
 test("the year end: something the business owns, and the opening position", async ({ page }) => {
   await page.goto(`/business/${businessId}/year-end?locale=en`);
   const asset = page.locator("form").filter({ has: page.getByText("Add the asset", { exact: true }) });
-  const menu = page.getByRole("navigation", { name: "On this page" });
-  await menu.getByRole("link", { name: "Assets" }).click(firstCompile);
+  await page.locator("#assets > details > summary").click(firstCompile);
+  await page.locator("#assets").getByText("Add something you bought").click();
   await expectStep(page, asset, 1, 3, "What did you buy?");
   await asset.getByLabel("What it is").fill("Oven");
   await next(asset);
@@ -190,11 +190,10 @@ test("the year end: something the business owns, and the opening position", asyn
   await next(asset);
   await expectStep(page, asset, 3, 3, "How do you use it?");
   await asset.getByRole("button", { name: "Add the asset" }).click();
-  await expect(page.locator("#assets").getByRole("cell", { name: "Oven" })).toBeVisible();
+  await expect(page.locator("#assets").getByRole("cell", { name: "Oven", exact: true })).toBeVisible();
   await expectStep(page, asset, 1, 3, "What did you buy?");
 
-  await menu.getByRole("link", { name: "Tax" }).click();
-  await page.getByRole("button", { name: "Next: Opening position" }).click();
+  await page.locator("#opening > details > summary").click();
   const opening = page.locator("form").filter({ has: page.getByText("Save the opening position", { exact: true }) });
   await expectStep(page, opening, 1, 4, "How much was in each account?");
   await opening.getByLabel(/^Balance of Main bank/).fill("500");

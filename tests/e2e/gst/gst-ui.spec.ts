@@ -126,6 +126,16 @@ async function expectNoOverflow(page: Page, width: number) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth), `horizontal overflow at ${width}px`).toBeLessThanOrEqual(width);
 }
 
+/** The corrections are a closed row of the page, and the form to add one is closed inside it. */
+async function openCorrections(page: Page) {
+  await page.locator("#gst-corrections > details > summary").click();
+  await expect(page.locator("#gst-corrections > details")).toHaveAttribute("open", "");
+}
+async function openCorrectionForm(page: Page) {
+  await openCorrections(page);
+  await page.locator("#gst-corrections details details > summary").click();
+}
+
 test.beforeAll(async ({ browser }) => {
   // The first sign-in compiles the login route on a cold dev server and can take longer than the 15 s of signIn.
   const warm = await browser.newPage();
@@ -164,6 +174,7 @@ for (const [name, viewport] of Object.entries(VIEWPORTS)) {
     } else {
       await runUiGates(page, viewport.width, { wholePage: true });
       // The validation errors are part of the page too: submit the empty correction form and look again.
+      await openCorrectionForm(page);
       await page.getByRole("button", { name: "Add correction" }).click();
       await expect(page.getByText("Choose the start of the period.")).toBeVisible();
       await runUiGates(page, viewport.width, { wholePage: true });
@@ -192,36 +203,35 @@ test("Spanish at 390: no overflow, html lang and the h1", async ({ browserWithDi
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Declaración de GST");
   expect(await page.title()).toMatch(/^Declaración de GST/);
   await runUiGates(page, 390, { locale: "es", wholePage: true });
+  await openCorrectionForm(page);
   await page.getByRole("button", { name: "Añadir corrección" }).click();
   await expect(page.getByText("Elige el inicio del periodo.")).toBeVisible();
   await runUiGates(page, 390, { locale: "es", wholePage: true });
   await context.close();
 });
 
-test("figures: nine explain links, the decision before the boxes, derived boxes, one blocker sentence, the period in the address", async ({ browserWithDiagnostics: browser }) => {
+test("figures: nine amounts that explain themselves, one state, derived boxes, one blocker sentence, the period in the address", async ({ browserWithDiagnostics: browser }) => {
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const requests: string[] = [];
   page.on("request", (request) => { if (isReturnsGet(request)) requests.push(request.url()); });
   const current = await openGst(page, ids.A);
   await expect(page.getByRole("heading", { name: "The eight boxes" })).toBeVisible(firstCompile);
 
-  // Nine explain links: the settlement and boxes 1 to 8, each at least 44 px high.
+  // Nine amounts are links to how they were worked out: the settlement and boxes 1 to 8, each at least 44 px high.
   const links = page.locator('a[href*="/explain/gst."]');
   await expect(links).toHaveCount(9);
   const hrefs = await links.evaluateAll((anchors) => anchors.map((anchor) => decodeURIComponent((anchor as HTMLAnchorElement).getAttribute("href") ?? "")));
   for (const key of ["gst.settlement", ...[1, 2, 3, 4, 5, 6, 7, 8].map((box) => `gst.box.${box}`)]) expect(hrefs.some((href) => href.includes(`/explain/${key}`)), key).toBe(true);
   for (const box of await links.all()) expect((await box.boundingBox())!.height).toBeGreaterThanOrEqual(43.5);
 
-  // "Can you go ahead?" comes before "The eight boxes", and the period card says how many things to fix.
-  const order = await page.evaluate(() => {
-    const review = document.getElementById("gst-review-title")!;
-    const boxes = document.getElementById("gst-boxes-title")!;
-    return Boolean(review.compareDocumentPosition(boxes) & Node.DOCUMENT_POSITION_FOLLOWING);
-  });
-  expect(order).toBe(true);
+  // One state for the period. The two checks on lines with no category are settled on one screen, so they count as one thing.
   const blockers = current.checks.blockers;
-  const badge = blockers.length === 0 ? "Ready to review" : blockers.length === 1 ? "Not ready: 1 thing to fix" : `Not ready: ${blockers.length} things to fix`;
+  const left = new Set(blockers.map((blocker) => (blocker.key === "tray_not_empty" ? "uncoded_lines" : blocker.key))).size;
+  const badge = left === 0 ? "Ready" : left === 1 ? "1 thing left" : `${left} things left`;
   await expect(page.locator(".lh-badge").filter({ hasText: badge })).toBeVisible();
+  // The state comes before the boxes.
+  const state = (await page.locator(".lh-badge").filter({ hasText: badge }).boundingBox())!;
+  expect(state.y).toBeLessThan((await page.getByRole("heading", { name: "The eight boxes" }).boundingBox())!.y);
 
   // Boxes 3 and 8 are worked out from other boxes: they say so and do not claim "0 entries".
   const box3 = page.getByRole("row").filter({ hasText: "Box 1 less box 2" });
@@ -239,7 +249,7 @@ test("figures: nine explain links, the decision before the boxes, derived boxes,
 
   // The period that has not ended: the next period is off and says why.
   await expect(page.getByRole("button", { name: "Next period" })).toBeDisabled();
-  await expect(page.getByText("The next period has not ended yet.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next period" })).toHaveAccessibleDescription("The next period has not ended yet.");
 
   // Deep link: the period in the address is the period on screen and in the request.
   const earlier = previousPeriod(current.period);
@@ -270,6 +280,7 @@ test("corrections: the sign comes from the choice, the key is renewed after a sa
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const current = await openGst(page, ids.A);
   const earlier = previousPeriod(current.period);
+  await openCorrectionForm(page);
   await expect(page.getByRole("heading", { name: "Add a correction" })).toBeVisible(firstCompile);
 
   const posts: Array<Record<string, unknown>> = [];
@@ -332,6 +343,7 @@ test("corrections: the sign comes from the choice, the key is renewed after a sa
   });
   expect(waiting.route).toBe("revenue_jersey");
   await page.reload();
+  await openCorrections(page);
   await expect(page.getByText("Large unreported sale")).toBeVisible(firstCompile);
   const patches: Array<Record<string, unknown>> = [];
   page.on("request", (request) => { if (request.method() === "PATCH" && /\/gst\/corrections\//.test(request.url())) patches.push(request.postDataJSON() as Record<string, unknown>); });
@@ -356,6 +368,7 @@ test("a refused write does not hide the page", async ({ browserWithDiagnostics: 
   const { context, page } = await open(browser, states.owner, VIEWPORTS["1280"]);
   const current = await openGst(page, ids.A);
   const earlier = previousPeriod(current.period);
+  await openCorrectionForm(page);
   await expect(page.getByRole("heading", { name: "Add a correction" })).toBeVisible(firstCompile);
   await page.route("**/gst/corrections", (route) => route.request().method() === "POST"
     ? route.fulfill({ status: 403, contentType: "application/json", body: JSON.stringify({ error: { code: "INSUFFICIENT_CAPABILITY", message: "no" } }) })
@@ -379,6 +392,7 @@ test("a viewer sees the figures, the read-only notice and no way to write", asyn
   await expect(page.getByText("You can look at the GST figures, but you cannot add corrections.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "The eight boxes" })).toBeVisible(firstCompile);
   await expect(page.getByRole("heading", { name: "Corrections to earlier returns" })).toBeVisible();
+  await openCorrections(page);
   await expect(page.getByText("Large unreported sale")).toBeVisible();
   await expect(page.getByRole("button", { name: "Add correction" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mark as reported" })).toHaveCount(0);

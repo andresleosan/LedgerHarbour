@@ -114,6 +114,16 @@ export interface RunFormState { period: string; runDate: string; included: Recor
 export interface RunValidationCopy { none: string; hours: string; month: string; date: string }
 export interface RunFormErrors { none?: string; period?: string; runDate?: string; hours?: Record<string, string> }
 
+/** The month the next run is for: the one after the newest run that still counts, or this month when there is none. `due` is false when it has not begun. */
+export function monthToDo(runs: Array<Pick<PayRun, "period" | "status">>, today: string): { period: string; due: boolean } {
+  const current = today.slice(0, 7);
+  const newest = runs.filter((run) => run.status !== "void").map((run) => run.period).sort().at(-1);
+  if (!newest) return { period: current, due: true };
+  const [year, month] = newest.split("-").map(Number);
+  const period = month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, "0")}`;
+  return { period, due: period <= current };
+}
+
 export function validateRunForm(form: RunFormState, employees: EmployeeView[], copy: RunValidationCopy): RunFormErrors {
   const errors: RunFormErrors = {};
   if (!MONTH.test(form.period)) errors.period = copy.month;

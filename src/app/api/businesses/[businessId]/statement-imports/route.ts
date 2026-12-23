@@ -7,6 +7,7 @@ import { statementReaderMode } from "../../../../../modules/ai/statement-ai-cont
 import { createRuntimeWorkerStatementAi } from "../../../../../modules/ai/worker-statement-ai";
 import { queueAutoClassification } from "../../../../../modules/bank/auto-classify";
 import { bankDependencies } from "../../../../../modules/bank/route-support";
+import { localeOf } from "../../../../../modules/experience/route-support";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { guardStatementUpload, statementBodySchema, statementErrorResponse } from "./support";
@@ -27,12 +28,11 @@ export async function POST(request: Request, context: RouteContext) {
   const businessId = (await context.params).businessId as BusinessId;
   try {
     const imported = await importStatement(businessId, parsed.data, actor, moneyDependencies());
-    // LH-082: with the business's auto-accept and the local reader, the lines left in «Por revisar» go to the reader by
-    // themselves. Never throws; nothing is queued otherwise.
+    // LH-082: with the local reader, the lines left in «Por revisar» go to it by themselves. Never throws.
     if (statementReaderMode() === "worker") {
       const persistence = getPersistenceContext();
       await queueAutoClassification(businessId, imported.waitingMovementIds, actor, {
-        ...bankDependencies(), readerSettings: persistence.profileRepository, classifier: createRuntimeWorkerStatementAi(persistence.workerQueue),
+        ...bankDependencies(), readerSettings: persistence.profileRepository, classifier: createRuntimeWorkerStatementAi(persistence.workerQueue), locale: localeOf(request),
       });
     }
     return NextResponse.json(imported, { status: 201 });

@@ -135,7 +135,8 @@ test("a limited company on a phone: Home opens the setup, one question per scree
   await expect(page.getByTestId("setup-card")).toHaveCount(0);
   await page.goto(`/business/${businessId}/setup?locale=en`);
   await expect(page).toHaveURL(new RegExp(`/business/${businessId}/calendar`), firstCompile);
-  await expect(page.getByText("What do I need?").first()).toBeVisible(firstCompile);
+  await page.locator("#main li details > summary").first().click(firstCompile);
+  await expect(page.getByText("What do I need?").first()).toBeVisible();
   await runUiGates(page, PHONE.width);
   await shot(page, "setup-11-calendar-390");
 });
@@ -157,7 +158,7 @@ test("a sole trader in Spanish on a computer: finish later leaves a card on Home
   // Home opens, asks once, and guesses no date.
   await expect(page.getByTestId("setup-card")).toBeVisible(firstCompile);
   await expect(page.getByTestId("next-obligations")).toContainText("Aquí verás tus fechas");
-  await expect(page.getByTestId("attention")).toContainText("Dinos qué tipo de negocio es");
+  await expect(page.getByTestId("attention")).toHaveCount(0);
   await expect(page.getByTestId("set-aside")).toHaveCount(0);
   await shot(page, "setup-21-home-later-1280-es");
   await page.goto(`/business/${businessId}/calendar?locale=es`);

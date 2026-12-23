@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { registry } from "@/modules/registry";
 import type { ShellNavItem } from "@/modules/registry/shell-nav";
-import { SHELL_NAV_ITEMS, buildNavModel } from "@/ui/shell/nav-model";
+import { SHELL_NAV_ITEMS, buildNavSections } from "@/ui/shell/nav-model";
 
 let search = "";
 let path = "/business/business-1/movements";
@@ -21,12 +21,7 @@ const businesses = [
 ] as never;
 const extraNav = (() => {
   const profile = { gst: { registered: true }, employer: true } as never;
-  let mobileLeft = 5;
-  const items: ShellNavItem[] = registry.navItems.filter((item) => item.visible(profile)).map((item) => {
-    const mobile = item.mobile && mobileLeft > 0;
-    if (mobile) mobileLeft -= 1;
-    return { key: item.key, href: item.href, label: { en: `EN ${item.key}`, es: `ES ${item.key}` }, icon: item.icon, order: item.order, mobile };
-  });
+  const items: ShellNavItem[] = registry.navItems.filter((item) => item.visible(profile)).map((item) => ({ key: item.key, href: item.href, label: { en: `EN ${item.key}`, es: `ES ${item.key}` }, icon: item.icon, order: item.order }));
   return { "business-1": items };
 })();
 
@@ -48,9 +43,9 @@ describe("AppShell markup", () => {
     const bar = html.slice(html.indexOf('<nav class="shell-tabbar"'), html.indexOf("</nav>", html.indexOf('<nav class="shell-tabbar"')));
     expect(bar.match(/class="shell-tab"/g)).toHaveLength(5);
     expect(bar).toContain("Home");
-    expect(bar).toContain(">EN inbox<");
+    expect(bar).toContain(">To review<");
     expect(bar).toContain(">Upload<");
-    expect(bar).toContain(">EN calendar<");
+    expect(bar).toContain(">Purchases<");
     expect(bar).toContain(">More<");
     expect(html.match(/<main/g)).toHaveLength(1);
     expect(html).toContain('<main id="main"');
@@ -58,14 +53,14 @@ describe("AppShell markup", () => {
     expect(html).toContain("Skip to content");
   });
 
-  it("puts every destination that is not a tab in the More dialog, with the business names and the account controls", () => {
+  it("puts every section that is not on the bar in the More dialog, with the business names and the account controls", () => {
     const html = render("en");
     const dialog = html.slice(html.indexOf("<dialog"), html.indexOf("</dialog>"));
-    const model = buildNavModel(SHELL_NAV_ITEMS, extraNav["business-1"]);
-    const tabKeys = new Set(model.tabs.map((item) => item.key));
-    for (const item of model.all.filter((entry) => !tabKeys.has(entry.key))) {
-      expect(dialog, item.key).toContain(`data-nav-key="${item.key}"`);
-      expect(dialog).toContain(`href="/business/business-1${item.href}?locale=en"`);
+    const more = buildNavSections(SHELL_NAV_ITEMS, extraNav["business-1"]).filter((section) => !["home", "review", "purchases"].includes(section.id));
+    expect(more.map((section) => section.id)).toEqual(["sales", "bank", "payroll", "tax", "reports", "settings"]);
+    for (const section of more) {
+      expect(dialog, section.id).toContain(`data-nav-key="${section.id}"`);
+      expect(dialog).toContain(`href="/business/business-1${section.href}?locale=en"`);
     }
     expect(dialog).toContain("Harbour Bakes");
     expect(dialog).toContain("Closed Corner");
@@ -76,12 +71,24 @@ describe("AppShell markup", () => {
     expect(dialog).toContain('aria-labelledby=');
   });
 
-  it("lists every destination in the sidebar, grouped, with Administration only for platform administrators", () => {
+  it("lists the nine sections in the sidebar with Upload above them, and Administration only for platform administrators", () => {
     const html = render("en");
     const sidebar = html.slice(html.indexOf('<nav class="shell-sidebar-nav"'), html.indexOf("</nav>", html.indexOf('<nav class="shell-sidebar-nav"')));
-    for (const heading of ["Day to day", "Money in and out", "Tax and year", "Books and reports", "Your business", "Account"]) expect(sidebar).toContain(heading);
-    expect(sidebar).not.toContain("Administration");
+    expect([...sidebar.matchAll(/data-nav-key="([^"]+)"/g)].map((match) => match[1])).toEqual(["upload", "home", "review", "purchases", "sales", "bank", "payroll", "tax", "reports", "settings"]);
+    expect(html).not.toContain("Administration");
     expect(render("en", { platformAdmin: true })).toContain("Administration");
+  });
+
+  it("draws the tabs of the open section, marks the page, and says a business is active nowhere", () => {
+    const html = render("en");
+    const tabs = html.slice(html.indexOf('<nav class="section-nav"'), html.indexOf("</nav>", html.indexOf('<nav class="section-nav"')));
+    expect(tabs).toContain('aria-label="Bank"');
+    expect(tabs).toMatch(/data-tab-key="movements"[^>]*aria-current="page"/);
+    expect(tabs).toContain('data-tab-key="bank"');
+    expect(html).not.toContain(">Active<");
+    path = "/business/business-1/sales";
+    expect(render("en")).not.toContain("section-nav");
+    path = "/business/business-1/movements";
   });
 
   it("renders the same in Spanish with the Spanish labels and the language on every link", () => {
@@ -89,7 +96,7 @@ describe("AppShell markup", () => {
     const bar = html.slice(html.indexOf('<nav class="shell-tabbar"'), html.indexOf("</nav>", html.indexOf('<nav class="shell-tabbar"')));
     expect(navs(html)).toEqual([["shell-sidebar-nav", "Espacio de trabajo"], ["shell-tabbar", "Espacio de trabajo"]]);
     expect(bar).toContain("Inicio");
-    expect(bar).toContain("Cargar");
+    expect(bar).toContain("Subir");
     expect(bar).toContain(">Más<");
     expect(html).toContain("Saltar al contenido");
     expect(html).toContain("Cerrar sesión");
@@ -114,7 +121,7 @@ describe("AppShell markup", () => {
     }
   });
 
-  it("shows only Portfolio and More when no business is open, and points no tab at a business", () => {
+  it("shows only My businesses and More when no business is open, and points no tab at a business", () => {
     path = "/portfolio";
     const html = render("en");
     path = "/business/business-1/movements";
@@ -132,7 +139,7 @@ describe("AppShell markup", () => {
     expect(bar.match(/class="shell-tab"/g)).toHaveLength(2);
     expect(bar).not.toContain("/business/");
     expect(html).toContain("Choose a business to see its pages");
-    expect(html).not.toContain('data-nav-key="movements"');
+    expect(html).not.toContain('data-nav-key="bank"');
     expect(html).toMatch(/business-option-disabled[^]*Closed Corner[^]*Inactive/);
     expect(html).toContain("Choose a business</span>");
   });

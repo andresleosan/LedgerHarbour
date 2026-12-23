@@ -18,7 +18,7 @@ async function uploadThroughApi(page: Page, businessId: string, file: ReturnType
   return browserApiRequest(page, `/api/businesses/${businessId}/documents`, { method: "POST", multipart: { file } });
 }
 
-const row = (page: Page, name: string) => page.locator("article").filter({ hasText: name });
+const row = (page: Page, name: string) => page.getByTestId("document-row").filter({ hasText: name });
 
 test("lists uploaded documents with their status and actions on desktop, mobile and in Spanish", async ({ browserWithDiagnostics: browser }) => {
   const ownerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
@@ -55,14 +55,18 @@ test("lists uploaded documents with their status and actions on desktop, mobile 
   expect(readInvoiceId).toBeTruthy();
 
   await owner.goto(`/business/${businessId}?locale=en`);
-  await owner.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Documents" }).click();
+  await owner.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Purchases" }).click();
+  await owner.locator(".section-nav").getByRole("link", { name: "Documents" }).click();
   await expect(owner).toHaveURL(new RegExp(`/business/${businessId}/documents\\?locale=en`));
 
   const readRow = row(owner, "read-invoice.pdf");
-  await expect(readRow).toContainText("Needs review");
+  await expect(readRow).toContainText("To review");
   await expect(readRow.getByRole("link", { name: "Open review" })).toHaveAttribute("href", `/business/${businessId}/invoices/${readInvoiceId}?locale=en`);
+  await readRow.getByRole("button", { name: /^More/ }).click();
   await expect(readRow.getByRole("link", { name: "Download read-invoice.pdf" })).toHaveAttribute("href", `/api/documents/${readId}/download`);
+  // What is rarely needed is behind "More": the download and the way out of a paper taken for an invoice.
   const waitingRow = row(owner, "waiting-invoice.pdf");
+  await waitingRow.getByRole("button", { name: /^More/ }).click();
   await expect(waitingRow).toContainText("Waiting to be read");
   await expect(waitingRow.getByRole("link", { name: "Download waiting-invoice.pdf" })).toBeVisible();
   for (const name of ["Open review", "Read again", "Fill in by hand"]) {
@@ -75,7 +79,7 @@ test("lists uploaded documents with their status and actions on desktop, mobile 
   await expect(row(owner, "read-invoice.pdf")).toBeVisible();
   const overflow = await owner.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  for (const target of await owner.getByRole("main").locator("article a").all()) {
+  for (const target of await owner.getByRole("main").locator("[data-testid=document-row] button").all()) {
     const box = await target.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   }
@@ -84,13 +88,15 @@ test("lists uploaded documents with their status and actions on desktop, mobile 
   await owner.keyboard.press("Tab");
   await owner.keyboard.press("Shift+Tab");
   await expect(openReview).toBeFocused();
-  expect(await openReview.evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe("none");
+  // The whole row opens the invoice, so the whole row carries the ring.
+  expect(await row(owner, "read-invoice.pdf").evaluate((element) => getComputedStyle(element).outlineStyle)).not.toBe("none");
 
   await owner.goto(`/business/${businessId}/documents?locale=es`);
   await expect(owner.getByRole("heading", { name: "Documentos", level: 1 })).toBeVisible();
-  await expect(row(owner, "read-invoice.pdf")).toContainText("Necesita revisión");
+  await expect(row(owner, "read-invoice.pdf")).toContainText("Por revisar");
   await expect(row(owner, "read-invoice.pdf").getByRole("link", { name: "Abrir revisión" })).toHaveAttribute("href", `/business/${businessId}/invoices/${readInvoiceId}?locale=es`);
   await expect(row(owner, "waiting-invoice.pdf")).toContainText("Pendiente de lectura");
+  await row(owner, "waiting-invoice.pdf").getByRole("button", { name: /^Más/ }).click();
   await expect(row(owner, "waiting-invoice.pdf").getByRole("link", { name: "Descargar waiting-invoice.pdf" })).toBeVisible();
 
   const outsiderContext = await browser.newContext();

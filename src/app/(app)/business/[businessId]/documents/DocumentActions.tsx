@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import type { messages } from "@/i18n/config";
-import { Button, ButtonLink, Notice } from "@/ui/primitives";
+import { Button, Notice } from "@/ui/primitives";
 
 type Copy = typeof messages.en.documentList;
 
@@ -63,14 +63,13 @@ export default function DocumentActions({ businessId, documentId, fileName, invo
 
   const showRead = failed && canRetry;
   const showManual = failed && !invoiceId;
-  if (!showRead && !showManual && !invoiceId) return null;
+  if (!showRead && !showManual) return null;
 
   return (
     <div>
       <div className="lh-row-actions" role="group" aria-label={copy.actionsLabel.replace("{name}", fileName)}>
         {showRead && <Button variant="secondary" disabled={pending !== null} busy={pending === "retry"} busyLabel={copy.reading} onClick={readAgain}>{copy.readAgain}</Button>}
         {showManual && <Button variant="secondary" disabled={pending !== null} busy={pending === "manual"} busyLabel={copy.creating} onClick={fillByHand}>{copy.fillByHand}</Button>}
-        {invoiceId && <ButtonLink variant="secondary" href={`/business/${businessId}/invoices/${invoiceId}?locale=${locale}`}>{copy.openReview}</ButtonLink>}
       </div>
       {message && <Notice tone="error">{message}</Notice>}
     </div>

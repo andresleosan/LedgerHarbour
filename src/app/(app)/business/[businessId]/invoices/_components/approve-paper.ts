@@ -1,0 +1,68 @@
+import { formatPence } from "@/modules/accounting/money";
+
+import { automaticTreatment } from "../[invoiceId]/capture-shared";
+import { penceOf, type ApprovalReason, type CodingLine, type FieldKey, type Invoice, type Kind, type Payment } from "../[invoiceId]/review-shared";
+
+export type SendResult = { invoice: Invoice } | { code: string };
+
+const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+/** One write to the review's route: the server checks the role and every rule again. */
+export async function sendReview(invoiceId: string, body: Record<string, unknown>): Promise<SendResult> {
+  try {
+    const response = await fetch(`/api/invoices/${invoiceId}/review`, json("PATCH", body));
+    const result = await response.json() as Invoice & { error?: { code?: string } };
+    return response.ok ? { invoice: result } : { code: result.error?.code ?? "REVIEW_FAILED" };
+  } catch {
+    return { code: "NETWORK_ERROR" };
+  }
+}
+
+/** The one category line, with the GST the paper shows: none on it means none in it. */
+export function singleCoding(headingId: string, total: string | null, tax: string | null, stored?: CodingLine, noClaim = false): CodingLine[] | null {
+  const pence = penceOf(total);
+  if (!headingId || pence === null || pence <= 0) return null;
+  return [{ headingId, amount: formatPence(pence), gstTreatment: noClaim ? "unregistered_supplier" : automaticTreatment(tax, stored?.gstTreatment) }];
+}
+
+export interface PaperToApprove {
+  invoiceId: string;
+  /** What the owner approves is the record: these are saved as checked. */
+  fields: Partial<Record<FieldKey, string>>;
+  taxAmount: string | null;
+  kind: Kind;
+  /** The category for the whole invoice; null keeps a coding split between several. */
+  headingId: string | null;
+  storedLine?: CodingLine;
+  payment: Payment;
+}
+
+/**
+ * Approves a paper as it stands, from its own screen or from a list: saves what the owner sees, settles what the paper
+ * itself settles (lines that do not add up give way to the printed total; GST with no supplier number is not claimed) and
+ * asks the server to approve, which can still refuse.
+ */
+export async function approvePaper(paper: PaperToApprove, onSaved?: (invoice: Invoice) => void): Promise<{ invoice: Invoice; gstNotClaimed: boolean } | { code: string }> {
+  const { invoiceId, headingId } = paper;
+  const total = paper.fields.total ?? null;
+  const coding = headingId ? singleCoding(headingId, total, paper.taxAmount, paper.storedLine) : null;
+  const saved = await sendReview(invoiceId, { ...paper.fields, kind: paper.kind, ...(coding ? { coding } : {}) });
+  if ("code" in saved) return saved;
+  onSaved?.(saved.invoice);
+  let gstNotClaimed = false;
+  try {
+    const response = await fetch(`/api/invoices/${invoiceId}/lines`);
+    const reasons = response.ok ? (await response.json() as { reasons?: ApprovalReason[] }).reasons ?? [] : [];
+    if (reasons.includes("lines_total_mismatch") && !(await fetch(`/api/invoices/${invoiceId}/lines`, json("PUT", { lines: [] }))).ok) return { code: "REVIEW_FAILED" };
+    const unclaimed = reasons.includes("supplier_gst_number_missing") && headingId ? singleCoding(headingId, total, null, undefined, true) : null;
+    if (unclaimed) {
+      const settled = await sendReview(invoiceId, { coding: unclaimed });
+      if ("code" in settled) return settled;
+      gstNotClaimed = true;
+    }
+  } catch {
+    return { code: "NETWORK_ERROR" };
+  }
+  const approved = await sendReview(invoiceId, { action: "approve", payment: paper.payment });
+  return "code" in approved ? approved : { invoice: approved.invoice, gstNotClaimed };
+}

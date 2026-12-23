@@ -36,7 +36,10 @@ export default function DangerZoneView({ businessId, access }: { businessId: str
             </li>
             {access?.isOwner ? (
               <li className={s.row}>
-                <p className={s.rowTitle}>{t(locale, "members.danger.aloneArchive")}</p>
+                <div className={s.rowMain}>
+                  <p className={s.rowTitle}>{t(locale, "members.danger.aloneArchive")}</p>
+                  <p className={s.rowMeta}>{t(locale, "archive.description")}</p>
+                </div>
                 <div className="lh-row-actions"><ButtonLink href={`/api/businesses/${businessId}/archive`} download>{t(locale, "archive.download")}</ButtonLink></div>
               </li>
             ) : null}

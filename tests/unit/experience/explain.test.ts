@@ -73,7 +73,8 @@ describe("the explain links on the three screens", () => {
     const wired = new Set<string>();
     for (const [screen, area] of [["gst", "gst"], ["year-end", "yearend"], ["payroll", "payroll"]] as const) {
       const source = pageSource(screen);
-      expect(source, screen).toContain("ExplainLink");
+      // The GST screen links the amount itself (FigureLink) to the same page.
+      expect(source, screen).toMatch(/<(ExplainLink|FigureLink)\b/);
       for (const figure of FIGURES.filter((candidate) => candidate.area === area)) {
         const literal = source.includes(`"${figure.key}"`);
         // The GST table builds its box keys from the box number.

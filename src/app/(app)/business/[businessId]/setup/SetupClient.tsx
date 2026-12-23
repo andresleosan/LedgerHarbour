@@ -18,6 +18,7 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { CheckAnswers, type CheckAnswerRow } from "../invoices/[invoiceId]/CheckAnswers";
 import flow from "../invoices/[invoiceId]/capture.module.css";
+import own from "./setup.module.css";
 import { SETUP_LATER_COOKIE, SETUP_LATER_SECONDS } from "./setup-cookie";
 
 export interface SetupClientProps {
@@ -190,8 +191,8 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
         {dates === "error" ? <Notice tone="warning">{copy.done.datesError}</Notice> : null}
         {Array.isArray(dates) && dates.length === 0 && unsupported === null && draft.legalForm !== "partnership" ? <p className={flow.line}>{copy.done.noDates}</p> : null}
         {Array.isArray(dates) && dates.length > 0 ? (
-          <section className={flow.section} aria-labelledby="setup-dates">
-            <h2 className={flow.sectionTitle} id="setup-dates">{copy.done.datesTitle}</h2>
+          <section className={own.section} aria-labelledby="setup-dates">
+            <h2 className={own.sectionTitle} id="setup-dates">{copy.done.datesTitle}</h2>
             <p className={flow.line}>{copy.done.lead}</p>
             <ol className={home.list}>
               {dates.map((period) => {
@@ -200,8 +201,8 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
                   <li className="lh-card" key={period.id} data-deadline={period.kind}>
                     <div className={home.stack}>
                       <div className={home.tight}>
-                        <h3 className={home.rowTitle}>{title}</h3>
-                        <p className={home.dueLine}>{profileCopy.calendar.due} {formatDate(period.dueDate, locale)}</p>
+                        <h3 className={own.rowTitle}>{title}</h3>
+                        <p className={own.dueLine}>{profileCopy.calendar.due} {formatDate(period.dueDate, locale)}</p>
                       </div>
                       <DeadlineGuide kind={period.kind} title={title} locale={locale} />
                     </div>
@@ -253,7 +254,7 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
     return (
       <div className={flow.flow}>
         <div className="lh-page-header">
-          <button type="button" className={`lh-back ${flow.backButton}`} onClick={() => go("numbers", { replace: true })}>{`‹ ${common.back}`}</button>
+          <button type="button" className={`lh-back ${own.backButton}`} onClick={() => go("numbers", { replace: true })}>{`‹ ${common.back}`}</button>
           <h1 className="lh-page-title" ref={headingRef} tabIndex={-1}>{copy.check.title}</h1>
           <p className="lh-page-description">{copy.check.lead}</p>
         </div>
@@ -287,7 +288,7 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
       });
       case "yearEnd": return choice("yearEnd", headingId, hintId, undefined, {
         other: (
-          <div className={home.yearEnd}>
+          <div className={own.yearEnd}>
             <Field label={copy.steps.yearEnd.day}>
               {(field) => (
                 <Select {...field} value={draft.yearEndDay} onChange={(event) => change({ yearEndDay: event.target.value })}>
@@ -328,8 +329,8 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
         };
         const error = errorText("special");
         return (
-          <fieldset className={home.plainFieldset} aria-labelledby={headingId} aria-describedby={[hintId, error ? "setup-special-error" : null].filter(Boolean).join(" ") || undefined}>
-            <div className={home.checkRow}>
+          <fieldset className={own.plainFieldset} aria-labelledby={headingId} aria-describedby={[hintId, error ? "setup-special-error" : null].filter(Boolean).join(" ") || undefined}>
+            <div className={own.checkRow}>
               {cases.map((key, position) => (
                 <label className="lh-choice" key={key}>
                   <input type="checkbox" checked={draft.special?.includes(key) ?? false} aria-invalid={error && position === 0 ? true : undefined} onChange={(event) => toggle(key, event.target.checked)} />

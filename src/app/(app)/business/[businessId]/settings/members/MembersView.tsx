@@ -166,6 +166,13 @@ export default function MembersView({ businessId, access }: { businessId: string
     else openTransfer(member);
   };
 
+  // On top only while somebody waits.
+  const requestsLink = (
+    <Link className={s.linkRow} href={hrefFor(`/business/${businessId}/members`)}>
+      <span>{t(locale, "members.people.requests")}</span>
+      {waiting > 0 ? <Badge tone="warning">{t(locale, "members.people.requestsWaiting", { count: waiting })}</Badge> : null}
+    </Link>
+  );
   const transferPerson = transferTarget ? personOf(transferTarget) : "";
   const retry = { label: t(locale, "members.people.retry"), onClick: () => { setLoadError(null); void load(); } };
 
@@ -180,10 +187,7 @@ export default function MembersView({ businessId, access }: { businessId: string
           {loadError === null && members === null ? <LoadingState label={t(locale, "members.people.listTitle")} /> : null}
           {loadError === null && members !== null ? (
             <>
-              <Link className={s.linkRow} href={hrefFor(`/business/${businessId}/members`)}>
-                <span>{t(locale, "members.people.requests")}</span>
-                {waiting > 0 ? <Badge tone="warning">{t(locale, "members.people.requestsWaiting", { count: waiting })}</Badge> : null}
-              </Link>
+              {waiting > 0 ? requestsLink : null}
               <ul className={s.rows} aria-labelledby="people-title">
                   {members.map((member) => {
                     const { visible, more } = rowActions(member);
@@ -215,6 +219,7 @@ export default function MembersView({ businessId, access }: { businessId: string
                     );
                   })}
               </ul>
+              {waiting > 0 ? null : requestsLink}
               <RoleGuide locale={locale} />
             </>
           ) : null}

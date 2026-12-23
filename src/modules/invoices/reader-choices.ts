@@ -63,6 +63,12 @@ export function readersLeftDoubt(crossCheck: CrossCheck | null | undefined): boo
   return crossCheck !== undefined && crossCheck !== null && (crossCheck.choices.length > 0 || !crossCheck.complete);
 }
 
+/** Whether at least two readers read the whole paper and agreed on every value. */
+export function readersAgreed(invoice: { readerCrossCheck?: CrossCheck; readerWarnings?: readonly unknown[] }): boolean {
+  const check = invoice.readerCrossCheck;
+  return check !== undefined && check !== null && check.readers.length >= 2 && !readersLeftDoubt(check) && !invoice.readerWarnings?.length;
+}
+
 /** Whose value was kept: the readers' names, "other" when a person typed another, "not_asked" for what the review does not ask (the lines). */
 export type KeptReading = string[] | "other" | "not_asked";
 export interface ReadingChoiceAudit {

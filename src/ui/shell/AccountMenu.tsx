@@ -1,55 +1,58 @@
 "use client";
 
+import Link from "next/link";
+
 import type { AuthIdentity } from "@/modules/auth/auth-provider";
 import { signOutFirebaseUser, type FirebaseClientConfig } from "@/modules/auth/firebase-client";
-import { messages, type SupportedLocale } from "@/i18n/config";
+import { messages } from "@/i18n/config";
 import LanguageSwitcher from "@/ui/LanguageSwitcher";
 import { Button } from "@/ui/primitives/Button";
+import NavIcon from "./NavIcon";
+import { ACCOUNT_NAV_ITEMS } from "./nav-model";
+import { stopPendingCount } from "./pending-count";
+import type { ShellState } from "./shell-context";
 
 interface AccountMenuProps {
+  state: ShellState;
   identity: AuthIdentity;
-  locale: SupportedLocale;
   firebaseConfig?: FirebaseClientConfig;
   signOutAction: () => Promise<never>;
-  variant: "header" | "sheet";
 }
 
-/** Language, who is signed in and Sign out. One component, rendered in the desktop header and in the phone More sheet. */
-export default function AccountMenu({ identity, locale, firebaseConfig, signOutAction, variant }: AccountMenuProps) {
+/** Who is signed in, their businesses, the language and Sign out: the content of the desktop account menu and the end of the phone More sheet. */
+export default function AccountMenu({ state, identity, firebaseConfig, signOutAction }: AccountMenuProps) {
+  const { locale, pathname } = state;
   const copy = messages[locale].ui.shell;
-  const signOut = (
-    <form
-      action={signOutAction}
-      onSubmit={async (event) => {
-        event.preventDefault();
-        try { await signOutFirebaseUser(firebaseConfig); } finally { await signOutAction(); }
-      }}
-    >
-      <Button type="submit" variant="secondary">{copy.signOut}</Button>
-    </form>
-  );
-  const identityBlock = (
-    <p className="shell-account-identity">
-      <strong>{identity.displayName}</strong>
-      <span>{identity.email}</span>
-    </p>
-  );
-  if (variant === "sheet") {
-    return (
-      <div className="shell-account-sheet">
-        {identityBlock}
-        <div className="shell-account-row">
-          <LanguageSwitcher locale={locale} />
-          {signOut}
-        </div>
-      </div>
-    );
-  }
+  const items = ACCOUNT_NAV_ITEMS.filter((item) => item.key !== "admin" || state.platformAdmin);
   return (
     <div className="shell-account">
-      <LanguageSwitcher locale={locale} />
-      {identityBlock}
-      {signOut}
+      <p className="shell-account-identity">
+        <strong>{identity.displayName}</strong>
+        <span>{identity.email}</span>
+      </p>
+      <ul className="shell-nav-list">
+        {items.map((item) => (
+          <li key={item.key}>
+            <Link className="shell-nav-link" data-nav-key={item.key} href={state.hrefFor(item.href)} aria-current={(item.key === "admin" ? pathname.startsWith("/admin") : pathname === item.href) ? "page" : undefined}>
+              <NavIcon className="shell-nav-icon" name={item.icon} />
+              <span className="shell-nav-text">{item.label[locale]}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <div className="shell-account-row">
+        <LanguageSwitcher locale={locale} />
+        <form
+          action={signOutAction}
+          onSubmit={async (event) => {
+            event.preventDefault();
+            stopPendingCount();
+            try { await signOutFirebaseUser(firebaseConfig); } finally { await signOutAction(); }
+          }}
+        >
+          <Button type="submit" variant="secondary">{copy.signOut}</Button>
+        </form>
+      </div>
     </div>
   );
 }

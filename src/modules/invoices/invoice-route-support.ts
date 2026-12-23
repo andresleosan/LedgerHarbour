@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getPersistenceContext } from "../persistence/repository-factory";
 import { LedgerError } from "../ledger/contract";
 import { InvoiceError, invoiceErrorStatus, type InvoiceDependencies } from "./invoice-service";
+import type { InvoiceReviewDependencies } from "./invoice-review-service";
 import { MAX_REVIEW_PATCH_BYTES } from "./review-validation";
 
 /** The payment, void and unpaid-list routes: repositories of the configured persistence mode. */
@@ -18,6 +19,12 @@ export function invoiceRouteDependencies(): InvoiceDependencies {
     money: persistence.moneyRepository,
     ledger: persistence.ledgerStore,
   };
+}
+
+/** The review's repositories: the ones above, the suppliers and their lines, and the reader's settings. */
+export function invoiceReviewDependencies(): InvoiceReviewDependencies {
+  const persistence = getPersistenceContext();
+  return { ...invoiceRouteDependencies(), purchases: persistence.purchasesRepository, profileReader: persistence.profileReader, readerSettings: persistence.profileRepository };
 }
 
 export function invoiceErrorResponse(error: unknown): NextResponse {

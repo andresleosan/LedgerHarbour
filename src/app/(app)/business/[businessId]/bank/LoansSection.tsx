@@ -231,7 +231,7 @@ export function LoansSection({ ctx, bankAccountCount }: { ctx: Ctx; bankAccountC
   const recorded = () => { loans.reload(); lines.reload(); };
 
   return (
-    <section className="lh-card" aria-labelledby="bank-loans-title">
+    <section aria-labelledby="bank-loans-title">
       <Disclosure id="loans" headingId="bank-loans-title" title={text.title} count={count}>
         <p className={styles.muted}>{text.help}</p>
         <LoadGate load={loans} copy={copy}>

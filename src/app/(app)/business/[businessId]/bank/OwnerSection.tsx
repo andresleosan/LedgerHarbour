@@ -30,7 +30,7 @@ export function OwnerSection({ ctx }: { ctx: Ctx }) {
   };
 
   return (
-    <section className="lh-card" aria-labelledby="bank-owner-title">
+    <section aria-labelledby="bank-owner-title">
       <Disclosure id="owner" headingId="bank-owner-title" title={text.title} forceOpen={Object.keys(fields).length > 0}>
         <p className={styles.muted}>{text.help}</p>
         <form className={`${styles.rowForm} ${styles.narrow}`} ref={formRef} onSubmit={show} noValidate>

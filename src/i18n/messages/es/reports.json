@@ -1,7 +1,7 @@
 {
   "nav": "Informes",
   "title": "Informes",
-  "description": "Cada cifra se suma a partir de tus propios registros. Selecciona una cifra para ver los apuntes que la forman.",
+  "description": "Pulsa un importe para ver los apuntes que lo forman.",
   "forbidden": "No tienes acceso a los informes de este negocio.",
   "loadError": "No se pudo cargar el informe. Inténtalo de nuevo.",
   "loading": "Cargando el informe…",
@@ -16,7 +16,6 @@
   "backHome": "Volver al inicio",
   "retry": "Reintentar",
   "chooser": {
-    "title": "Elige un informe",
     "label": "Informe"
   },
   "figure": {
@@ -44,13 +43,13 @@
     "to": "Hasta",
     "at": "A fecha de",
     "year": "Ejercicio",
-    "otherDates": "Elegir otras fechas",
     "rangeInvalid": "La fecha final es anterior a la inicial.",
     "comparative": "Mostrar el año pasado al lado",
     "monthly": "Mostrar cada mes",
     "show": "Mostrar informe",
     "downloadPdf": "Descargar PDF",
-    "downloadCsv": "Descargar CSV"
+    "downloadCsv": "Descargar CSV",
+    "options": "Otras fechas y opciones"
   },
   "periods": {
     "range": "{from} a {to}",

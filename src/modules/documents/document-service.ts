@@ -23,6 +23,8 @@ export const DOCUMENT_ERROR_CODES = {
   DOCUMENT_NOT_FOUND: "DOCUMENT_NOT_FOUND",
   DUPLICATE_CHECKSUM: "DOCUMENT_DUPLICATE_CHECKSUM",
   STORAGE_FAILURE: "DOCUMENT_STORAGE_FAILURE",
+  /** Its invoice was approved, or it is being read: what it is cannot change now. */
+  IN_USE: "DOCUMENT_IN_USE",
 } as const;
 
 export type DocumentErrorCode = (typeof DOCUMENT_ERROR_CODES)[keyof typeof DOCUMENT_ERROR_CODES];
@@ -34,6 +36,7 @@ const publicMessages: Record<DocumentErrorCode, string> = {
   DOCUMENT_NOT_FOUND: "Document not found.",
   DOCUMENT_DUPLICATE_CHECKSUM: "This document has already been uploaded.",
   DOCUMENT_STORAGE_FAILURE: "The document could not be stored.",
+  DOCUMENT_IN_USE: "This document is already in use and cannot be changed.",
 };
 
 export class DocumentError extends Error {
@@ -99,6 +102,8 @@ export interface DocumentRepository {
   setStatus(documentId: string, status: Document["status"]): Promise<Document | null>;
   /** LH-082: moves the document from `from` to `to` in one step; null (and nothing changed) when it is not in `from`. */
   setStatusIf(documentId: string, from: Document["status"], to: Document["status"]): Promise<Document | null>;
+  /** Turns a purchase document into another kind of paper, stored and not read; null when it already was one. */
+  setDocumentType?(documentId: string, type: OtherDocumentType, year: number): Promise<Document | null>;
   listByBusinessId(businessId: BusinessId): Promise<Document[]>;
 }
 
@@ -172,6 +177,14 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
     const document = this.documents.get(documentId);
     if (document?.status !== from) return null;
     const updated = { ...document, status: to };
+    this.documents.set(documentId, updated);
+    return { ...updated };
+  }
+
+  async setDocumentType(documentId: string, type: OtherDocumentType, year: number): Promise<Document | null> {
+    const document = this.documents.get(documentId);
+    if (!document || document.documentType !== undefined) return null;
+    const updated = { ...document, documentType: type, documentYear: year, status: "uploaded" as const };
     this.documents.set(documentId, updated);
     return { ...updated };
   }

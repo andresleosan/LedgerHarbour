@@ -22,7 +22,6 @@
   },
   "books": {
     "title": "Tus libros",
-    "description": "Mira el saldo de cada categoría en las fechas que elijas y corrige los libros a mano cuando haga falta.",
     "dates": {
       "year": "Ejercicio",
       "other": "Otras fechas",
@@ -47,10 +46,10 @@
       "end": "Al final"
     },
     "unmapped": {
-      "title": "{count} encabezados del libro de tu contable todavía no están enlazados a una categoría",
-      "show": "Ver los {count} encabezados",
-      "hint": "Enlaza cada encabezado a una categoría para que tus cifras queden en el sitio correcto.",
-      "link": "Enlazar encabezados a categorías"
+      "title": "{count} partidas del libro de tu contable no están enlazadas a una categoría",
+      "show": "Ver las {count} partidas",
+      "hint": "Enlaza cada partida a una categoría para que tus cifras queden en el sitio correcto.",
+      "link": "Enlazar partidas"
     },
     "common": {
       "choose": "Elige una categoría",
@@ -64,7 +63,7 @@
       "explanationRequired": "Escribe una explicación breve."
     },
     "fix": {
-      "title": "Corregir los libros a mano",
+      "title": "Corregir y cerrar",
       "retry": "Reintentar"
     },
     "move": {
@@ -87,9 +86,6 @@
       "submit": "Anotarlo",
       "saving": "Guardando...",
       "success": "Listo. Quedó anotado."
-    },
-    "periods": {
-      "title": "Cerrar y reabrir periodos"
     },
     "lock": {
       "title": "Cerrar un periodo",

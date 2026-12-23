@@ -10,7 +10,7 @@ async function runtime() {
 const CONTACTS_ICON = "M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6";
 
 /** The suppliers and customers page, which was reachable only by its address. */
-export const contactsNavItem: NavItem = { key: "contacts", href: "/contacts", labelKey: "purchases.contacts.nav", icon: CONTACTS_ICON, order: 45, mobile: false, visible: () => true };
+export const contactsNavItem: NavItem = { key: "contacts", href: "/contacts", labelKey: "purchases.contacts.nav", icon: CONTACTS_ICON, order: 45, visible: () => true };
 
 export const registration: Registration = {
   ...emptyRegistration(),

@@ -24,8 +24,8 @@ async function world() {
 }
 
 describe("reader auto-accept", () => {
-  it("is off by default, and the latest choice on or before the day wins", () => {
-    expect(chosenAutoAccept([], "2026-12-06")).toBe("off");
+  it("is on unless the business turned it off, and the latest choice on or before the day wins", () => {
+    expect(chosenAutoAccept([], "2026-12-06")).toBe("on");
     const fact = (value: string, effectiveFrom: string) => ({ key: READER_AUTO_ACCEPT_KEY, value, effectiveFrom, createdAt: "2026-01-01T00:00:00.000Z" });
     const facts = [fact("on", "2026-03-01"), fact("off", "2026-06-01"), fact("on", "2027-01-01"), { ...fact("on", "2026-06-02"), key: "reader_privacy_mode" }, fact("yes", "2026-02-01")];
     expect(chosenAutoAccept(facts, "2026-02-15")).toBe("off");
@@ -40,18 +40,18 @@ describe("reader auto-accept", () => {
 
   it("the owner turns it on and off; each change is audited without content and reaches the reading services", async () => {
     const { persistence, books, deps } = await world();
-    expect(await getReaderAutoAccept(books.businessId, books.ownerId, deps)).toEqual({ mode: "off", canChange: true });
-    expect(await businessAutoAccepts(books.businessId, persistence.profileRepository, "2026-12-06")).toBe(false);
-    expect(await setReaderAutoAccept(books.businessId, "on", books.ownerId, deps)).toEqual({ mode: "on", canChange: true });
+    expect(await getReaderAutoAccept(books.businessId, books.ownerId, deps)).toEqual({ mode: "on", canChange: true });
     expect(await businessAutoAccepts(books.businessId, persistence.profileRepository, "2026-12-06")).toBe(true);
-    // The same choice again writes nothing new.
-    await setReaderAutoAccept(books.businessId, "on", books.ownerId, deps);
-    await setReaderAutoAccept(books.businessId, "off", books.ownerId, deps);
+    expect(await setReaderAutoAccept(books.businessId, "off", books.ownerId, deps)).toEqual({ mode: "off", canChange: true });
     expect(await businessAutoAccepts(books.businessId, persistence.profileRepository, "2026-12-06")).toBe(false);
+    // The same choice again writes nothing new.
+    await setReaderAutoAccept(books.businessId, "off", books.ownerId, deps);
+    await setReaderAutoAccept(books.businessId, "on", books.ownerId, deps);
+    expect(await businessAutoAccepts(books.businessId, persistence.profileRepository, "2026-12-06")).toBe(true);
     const audits = (await persistence.tenancyRepository.listAuditEvents(books.businessId)).filter((event) => event.type === "profile_changed");
     expect(audits.map((event) => [event.actorId, event.metadata])).toEqual([
-      [books.ownerId, { keys: [READER_AUTO_ACCEPT_KEY], mode: "on" }],
       [books.ownerId, { keys: [READER_AUTO_ACCEPT_KEY], mode: "off" }],
+      [books.ownerId, { keys: [READER_AUTO_ACCEPT_KEY], mode: "on" }],
     ]);
   });
 
@@ -66,7 +66,7 @@ describe("reader auto-accept", () => {
     const { persistence, books, deps, member } = await world();
     for (const role of ["viewer", "accountant"] as const) {
       const someone = await member(role);
-      expect(await getReaderAutoAccept(books.businessId, someone, deps)).toEqual({ mode: "off", canChange: false });
+      expect(await getReaderAutoAccept(books.businessId, someone, deps)).toEqual({ mode: "on", canChange: false });
       await expect(setReaderAutoAccept(books.businessId, "on", someone, deps)).rejects.toMatchObject({ code: "INSUFFICIENT_CAPABILITY" });
     }
     const admin = await member("administrator");

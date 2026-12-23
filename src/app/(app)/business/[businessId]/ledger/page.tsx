@@ -13,6 +13,7 @@ import {
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { kindProblem, lastFullMonth } from "./periods";
+import compact from "../calendar/compact.module.css";
 import styles from "./ledger.module.css";
 
 type AccountType = "income" | "cost_of_sales" | "expense" | "asset" | "liability" | "equity";
@@ -357,8 +358,8 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
   const fixOpen = (errors: Errors) => Object.values(errors).some(Boolean);
 
   return (
-    <div className={styles.page}>
-      <PageHeader title={books.title} description={books.description} />
+    <div className={compact.page}>
+      <PageHeader title={books.title} />
 
       {unlinked > 0 && (
         <Notice
@@ -366,21 +367,18 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
           title={fill(books.unmapped.title, { count: unlinked })}
           action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/chart`)}>{books.unmapped.link}</ButtonLink>}
         >
-          <div className={styles.stack}>
-            <p>{books.unmapped.hint}</p>
-            <details className="lh-disclosure">
-              <summary>{fill(books.unmapped.show, { count: unlinked })}</summary>
-              <ul className={styles.headings}>{unmapped.map((heading) => <li key={heading.id}>{heading.name}</li>)}</ul>
-            </details>
-          </div>
+          <details className="lh-disclosure">
+            <summary>{fill(books.unmapped.show, { count: unlinked })}</summary>
+            <p className={styles.hint}>{books.unmapped.hint}</p>
+            <ul className={styles.headings}>{unmapped.map((heading) => <li key={heading.id}>{heading.name}</li>)}</ul>
+          </details>
         </Notice>
       )}
 
-      <section className="lh-card" id="balances" aria-labelledby="balances-title">
-        <div className={styles.stack}>
-          <h2 id="balances-title">{books.balances.title}</h2>
+      <section className={compact.stack} id="balances" aria-labelledby="balances-title">
+          <h2 className="sr-only" id="balances-title">{books.balances.title}</h2>
           <form onSubmit={submitRange} noValidate>
-            <div className={`${styles.fields} ${styles.rangeFields}`}>
+            <div className={compact.bar}>
               {years.length > 0 && (
                 <Field label={books.dates.year}>
                   {(control) => (
@@ -391,17 +389,20 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
                   )}
                 </Field>
               )}
-              <Field label={books.dates.from} error={rangeErrors.from}>
-                {(control) => <TextInput {...control} type="date" value={range.from} onChange={(event) => editRange({ from: event.target.value })} />}
-              </Field>
-              <Field label={books.dates.to} error={rangeErrors.to}>
-                {(control) => <TextInput {...control} type="date" value={range.to} onChange={(event) => editRange({ to: event.target.value })} />}
-              </Field>
-              <Button type="submit" variant="secondary" busy={balancesState === "loading"}>{books.dates.show}</Button>
+              {yearId === "" && (
+                <>
+                  <Field label={books.dates.from} error={rangeErrors.from}>
+                    {(control) => <TextInput {...control} type="date" value={range.from} onChange={(event) => editRange({ from: event.target.value })} />}
+                  </Field>
+                  <Field label={books.dates.to} error={rangeErrors.to}>
+                    {(control) => <TextInput {...control} type="date" value={range.to} onChange={(event) => editRange({ to: event.target.value })} />}
+                  </Field>
+                  <Button type="submit" variant="secondary" busy={balancesState === "loading"}>{books.dates.show}</Button>
+                </>
+              )}
             </div>
           </form>
-
-          {shown && balancesState === "ready" && <p className="lh-field-hint">{fill(books.balances.range, { from: formatDate(shown.from, locale), to: formatDate(shown.to, locale) })}</p>}
+          {yearId === "" && shown && balancesState === "ready" && <p className={compact.muted}>{fill(books.balances.range, { from: formatDate(shown.from, locale), to: formatDate(shown.to, locale) })}</p>}
           {balancesState === "ready" && <p className="sr-only" role="status">{books.balances.loaded}</p>}
 
           {balancesState === "loading" && !balances && <LoadingState label={books.balances.loading} />}
@@ -409,7 +410,7 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
             <ErrorState title={books.balances.loadErrorTitle} body={balancesError} retry={{ label: books.fix.retry, onClick: () => void loadBalances(range.from, range.to) }} />
           )}
           {balances && (
-            <div className={`${styles.groups} ${balancesState === "loading" ? styles.busy : ""}`} aria-busy={balancesState === "loading" ? true : undefined}>
+            <div className={`${compact.table} ${compact.stack} ${balancesState === "loading" ? compact.busy : ""}`} aria-busy={balancesState === "loading" ? true : undefined}>
               {balancesState === "loading" && <LoadingState label={books.balances.loading} rows={0} />}
               {groupsWithRows.length === 0 && balancesState !== "loading" && <EmptyState title={books.balances.emptyTitle} body={books.balances.empty} />}
               {groupsWithRows.map(({ type, rows }) => (
@@ -426,17 +427,15 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
                     { key: "moved", header: books.balances.moved, align: "end", cell: (row) => shownAmount(row.movementPence, type) },
                     { key: "end", header: books.balances.end, align: "end", cell: (row) => <span className={styles.end}>{shownAmount(row.closingPence, type)}</span> },
                   ]}
-                  actions={rows.some(needsSorting) ? (row) => needsSorting(row) ? <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/movements/import`)}>{books.balances.sort}</ButtonLink> : null : undefined}
+                  actions={rows.some(needsSorting) ? (row) => needsSorting(row) ? <ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/movements/review`)}>{books.balances.sort}</ButtonLink> : null : undefined}
                 />
               ))}
             </div>
           )}
-        </div>
       </section>
 
-      <section className="lh-card" id="fix" aria-labelledby="fix-title">
-        <div className={styles.stack}>
-          <h2 id="fix-title">{books.fix.title}</h2>
+      <section className={`lh-card ${styles.fix}`} id="fix" aria-labelledby="fix-title">
+          <h2 className={compact.title} id="fix-title">{books.fix.title}</h2>
           {categoriesError && (
             <Notice tone="error" action={<Button variant="secondary" onClick={() => { setCategoriesError(null); void loadCategories(); }}>{books.fix.retry}</Button>}>{categoriesError}</Notice>
           )}
@@ -474,12 +473,6 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
               <div className="lh-actions"><Button type="submit" variant="primary" busy={busy === "offBank"} busyLabel={books.offBank.saving}>{books.offBank.submit}</Button></div>
             </form>
           </Disclosure>
-        </div>
-      </section>
-
-      <section className="lh-card" id="periods" aria-labelledby="periods-title">
-        <div className={styles.stack}>
-          <h2 id="periods-title">{books.periods.title}</h2>
 
           <Disclosure title={books.lock.title} forceOpen={fixOpen(lockErrors)}>
             <form className={styles.form} onSubmit={(event) => void submitLock(event)} noValidate>
@@ -525,7 +518,6 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
               <div className="lh-actions"><Button type="submit" variant="secondary" busy={busy === "unlock"} busyLabel={books.unlock.saving}>{books.unlock.submit}</Button></div>
             </form>
           </Disclosure>
-        </div>
       </section>
     </div>
   );

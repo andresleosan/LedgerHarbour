@@ -28,7 +28,8 @@ function describeDashboard(mode: ExperienceMode) {
         // Nobody has said what kind of business it is: no deadline is guessed.
         expect(dashboard.setup.done).toBe(false);
         expect(dashboard.nextObligations).toEqual([]);
-        expect(dashboard.attention).toEqual({ total: 0, top: [], unavailableSources: 0 });
+        expect(dashboard.pending).toEqual({ totals: { invoices: 0, lines: 0, alerts: 0, total: 0 }, unavailableSources: 0 });
+        expect(dashboard.automatic).toEqual({ papers: 0, lines: 0 });
         // A sole trader with nothing in the books: Class 2 on no profit, and income tax named as left out.
         expect(dashboard.setAside.totalPence).toBe(0);
         expect(dashboard.setAside.assumptions.some((assumption) => assumption.excluded)).toBe(true);
@@ -64,8 +65,7 @@ function describeDashboard(mode: ExperienceMode) {
         // Class 2 at 12.5% of 3880.00, and income tax at the register's rate only when the register has one.
         expect(dashboard.setAside.parts).toEqual(withPersonalRate ? [{ key: "class2", pence: 48_500 }, { key: "income_tax", pence: 77_600 }] : [{ key: "class2", pence: 48_500 }]);
         expect(dashboard.setAside.assumptions.some((assumption) => assumption.key === "income_tax_not_included")).toBe(!withPersonalRate);
-        expect(dashboard.attention).toMatchObject({ total: 4 });
-        expect(dashboard.attention.top.map((item) => item.id)).toEqual(["a", "b", "c"]);
+        expect(dashboard.pending.totals).toEqual({ invoices: 0, lines: 0, alerts: 4, total: 4 });
       } finally {
         await world.close();
       }

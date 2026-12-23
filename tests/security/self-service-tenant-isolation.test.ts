@@ -108,6 +108,7 @@ const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "GET join-requests": () => ({}),
 
   "GET documents/[documentId]/download": () => ({}),
+  "POST documents/[documentId]/type": () => ({ body: { type: "licence" } }),
   "PATCH invoices/[invoiceId]": () => ({ body: { supplier: "Edited Supplier Ltd" } }),
   "PUT invoices/[invoiceId]/lines": () => ({ body: { lines: [{ description: "Goods", net: "10.00" }] } }),
   "PATCH invoices/[invoiceId]/payment": () => ({ body: { status: "unpaid" } }),
@@ -184,6 +185,7 @@ const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "POST statement-imports": ({ ids }) => ({ body: { accountId: ids.accountId, csv: "Date,Description,Amount\n2026-04-02,Extra takings,15.00\n" } }),
   "POST statement-imports/preview": ({ ids }) => ({ body: { accountId: ids.accountId, csv: "Date,Description,Amount\n2026-04-03,Preview line,15.00\n" } }),
   "PATCH statement-imports/tray/[movementId]": ({ ids }) => ({ body: { headingId: ids.headingId } }),
+  "POST review/confirm": ({ ids }) => ({ body: { lines: [{ movementId: ids.movementId, choice: { kind: "category", headingId: ids.headingId } }] } }),
   "POST review/[movementId]": ({ ids }) => ({ body: { choice: { kind: "category", headingId: ids.headingId } } }),
   "POST review/[movementId]/proposal": () => ({ body: { text: "Paper for the office", locale: "en" } }),
   "PATCH review/rules/[ruleId]": ({ ids, label }) => ({ body: { movementId: ids["movementId@POST review/[movementId]/undo"], text: `Rent ${label}` } }),
@@ -231,6 +233,7 @@ const ANONYMOUS_EXCEPTIONS: Record<string, string> = {};
 const IDOR_TOLERATED: Record<string, string> = {
   "GET members/[membershipId]": "The route lists the members of the business in the path and ignores the id; the answer is the same as for an id that exists nowhere.",
   "GET financial-years/[yearId]/export/report": "The control report of a year that is not in the business is a 200 that says YEAR_NOT_FOUND (blocked); the answer is the same as for an id that exists nowhere.",
+  "POST review/confirm": "Each line of the batch answers for itself: the 200 says MOVEMENT_NOT_FOUND for it, the same as for an id that exists nowhere, and nothing is written.",
 };
 
 // ------------------------------------------------------------------------------------------------ running the cases

@@ -14,6 +14,7 @@ import { purchasesErrorResponse } from "../../../../../modules/purchases/route-s
 import { listOtherDocuments } from "../../../../../modules/purchases/purchases-service";
 import { listDocuments } from "../../../../../modules/documents/document-list-service";
 import { MAX_UPLOAD_REQUEST_BODY_BYTES, MAX_UPLOAD_SIZE_BYTES, UploadValidationError, UPLOAD_ERROR_CODES, validateUpload } from "../../../../../modules/documents/file-validation";
+import { isBankStatementPdf } from "../../../../../modules/documents/statement-detect";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import { enforceAuthenticatedRateLimit } from "../../../../../modules/security/authenticated-rate-limit";
@@ -86,6 +87,8 @@ export async function POST(request: Request, context: RouteContext) {
       other = { type: typeField as OtherDocumentType, year };
     }
     const upload = validateUpload({ name: value.name, mimeType: value.type, sizeBytes: value.size, data });
+    // Asked by the upload screen: a statement is not stored as a purchase; the screen offers the bank's import instead.
+    if (!other && form.get("detectStatement") === "1" && await isBankStatementPdf(upload)) return NextResponse.json({ looksLike: "bank_statement" });
     const persistence = getPersistenceContext();
     const document = await createDocument({ businessId: businessId as BusinessId, upload, other }, identity, {
       tenancyRepository: persistence.tenancyRepository,

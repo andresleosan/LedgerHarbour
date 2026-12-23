@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { Button, Field, focusFirstInvalid, Notice, Textarea, TextInput, useToast } from "@/ui/primitives";
 
+import { Fold } from "../calendar/Fold";
 import { todayIso } from "../sales/money-format";
 import { errorCopyOf, isMonth, payrollErrorText, type PayrollCopy, type Send } from "./employee-form";
 import styles from "./payroll.module.css";
@@ -52,10 +53,7 @@ export function ImportSummarySection({ copy, send, reload }: ImportSummarySectio
   };
 
   return (
-    <section className="lh-card">
-      <details className={`lh-disclosure ${styles.flush}`}>
-        <summary>{text.title}</summary>
-        <div className={styles.disclosureBody}>
+    <Fold id="import" title={text.title}>
           <form ref={formRef} noValidate onSubmit={(event) => void submit(event)} className={styles.stack} aria-label={text.title}>
             <fieldset className={styles.bare} disabled={busy}>
               <div className={styles.stack}>
@@ -78,8 +76,6 @@ export function ImportSummarySection({ copy, send, reload }: ImportSummarySectio
               </div>
             </fieldset>
           </form>
-        </div>
-      </details>
-    </section>
+    </Fold>
   );
 }

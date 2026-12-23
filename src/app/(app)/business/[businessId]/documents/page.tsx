@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { DocumentError, type Document } from "@/modules/documents/document-service";
 import { listDocuments, type DocumentListItem } from "@/modules/documents/document-list-service";
@@ -7,13 +9,17 @@ import { getPersistenceContext } from "@/modules/persistence/repository-factory"
 import { listOtherDocuments } from "@/modules/purchases/purchases-service";
 import { PurchasesError } from "@/modules/purchases/repository";
 import type { BusinessId } from "@/modules/tenancy/types";
-import { formatDateTime } from "@/ui/format";
+import { formatDate, formatDateTime } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
 import { Badge, ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
+import { viewerCanEdit } from "../_money/viewer-access";
+import rowStyles from "../invoices/_components/invoice-rows.module.css";
 import DocumentActions from "./DocumentActions";
+import DocumentMore from "./DocumentMore";
 import OtherPapersTable from "./OtherPapersTable";
+import RefileDocument from "./RefileDocument";
 
 const STATUS_TONE: Record<DocumentListItem["status"], "positive" | "negative" | "warning" | "neutral"> = {
   uploaded: "neutral", processing: "neutral", needs_review: "warning", approved: "positive", failed: "negative",
@@ -30,6 +36,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
   let others: Document[] = [];
   let loadError = false;
   const identity = await getCurrentIdentity();
+  const canEdit = await viewerCanEdit(businessId);
   if (identity) {
     const persistence = getPersistenceContext();
     try {
@@ -58,7 +65,6 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
     <div className={styles.page}>
       <PageHeader
         title={copy.title}
-        description={copy.description}
         actions={!loadError && !empty ? <ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink> : undefined}
       />
       {loadError ? (
@@ -68,24 +74,29 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
       ) : (
         <>
           {documents.length > 0 && (
-            <section className="lh-card" aria-label={copy.title}>
-              <div className={styles.rows}>
-                {documents.map((document) => (
-                  <article className={`${styles.row} ${styles.rowWide}`} key={document.id}>
-                    <div className={styles.stackTight}>
-                      <p className={styles.rowTitle}>{document.originalFileName}</p>
-                      <div className={styles.badges}>{document.discarded ? <Badge tone="neutral">{messages[locale].invoices.badgeDiscarded}</Badge> : <Badge tone={STATUS_TONE[document.status]}>{statusLabel[document.status]}</Badge>}</div>
-                      <p className={styles.rowMeta}><time dateTime={document.createdAt}>{copy.uploadedOn.replace("{date}", formatDateTime(document.createdAt, locale))}</time></p>
-                      {document.status === "failed" && !document.canRetry && !document.invoiceId && <p className={styles.rowMeta}>{copy.noAttemptsLeft}</p>}
-                      <div>
-                        <ButtonLink variant="quiet" href={`/api/documents/${document.id}/download`}>{copy.download}<span className="sr-only"> {document.originalFileName}</span></ButtonLink>
-                      </div>
-                    </div>
-                    <DocumentActions businessId={businessId} documentId={document.id} fileName={document.originalFileName} invoiceId={document.invoiceId} failed={document.status === "failed"} canRetry={document.canRetry} locale={locale} copy={copy} />
-                  </article>
-                ))}
-              </div>
-            </section>
+            <ul className={rowStyles.list} aria-label={copy.title}>
+              {documents.map((document) => (
+                <li className={rowStyles.row} key={document.id} data-testid="document-row">
+                  <div className={rowStyles.main}>
+                    {document.invoiceId
+                      ? <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${document.invoiceId}?${query}`}>{document.originalFileName}<span className="sr-only"> {copy.openReview}</span></Link>
+                      : <p className={styles.rowTitle}>{document.originalFileName}</p>}
+                    <p className={rowStyles.meta}>
+                      <time dateTime={document.createdAt}>{copy.uploadedOn.replace("{date}", formatDate(document.createdAt, locale))}</time>
+                      {document.status === "failed" && !document.canRetry && !document.invoiceId ? ` · ${copy.noAttemptsLeft}` : null}
+                    </p>
+                  </div>
+                  <DocumentMore
+                    label={copy.more} fileName={document.originalFileName}
+                    status={document.discarded ? <Badge tone="neutral">{messages[locale].invoices.badgeDiscarded}</Badge> : <Badge tone={STATUS_TONE[document.status]}>{statusLabel[document.status]}</Badge>}
+                    actions={canEdit ? <DocumentActions businessId={businessId} documentId={document.id} fileName={document.originalFileName} invoiceId={document.invoiceId} failed={document.status === "failed"} canRetry={document.canRetry} locale={locale} copy={copy} /> : null}
+                  >
+                    <div><ButtonLink href={`/api/documents/${document.id}/download`}>{copy.download}<span className="sr-only"> {document.originalFileName}</span></ButtonLink></div>
+                    {canEdit && !document.discarded && document.status !== "approved" && document.status !== "processing" ? <RefileDocument businessId={businessId} documentId={document.id} fileName={document.originalFileName} /> : null}
+                  </DocumentMore>
+                </li>
+              ))}
+            </ul>
           )}
           {others.length > 0 && (
             <section className="lh-card" id="other-papers" aria-labelledby="other-papers-title">
