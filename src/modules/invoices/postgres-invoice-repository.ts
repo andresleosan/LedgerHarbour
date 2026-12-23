@@ -1,5 +1,5 @@
 import { isApplicationError } from "../accounting/application-error";
-import { and, eq, or } from "drizzle-orm";
+import { and, eq, inArray, or, type SQL } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
@@ -150,7 +150,31 @@ async function categoryReferenceFor(database: Database, businessId: string, cate
   return row.id;
 }
 
-async function mapInvoice(database: Database, row: typeof invoices.$inferSelect): Promise<Invoice> {
+type InvoiceRow = typeof invoices.$inferSelect;
+/** What the row's currency and category are called outside the database; a reference that is gone refuses the row. */
+interface References { currency: string | null; category: string | null }
+
+const mapInvoice = async (database: Database, row: InvoiceRow): Promise<Invoice> => invoiceOf(row, {
+  currency: await referenceFor(database, row.businessId, row.currencyId),
+  category: await categoryReferenceFor(database, row.businessId, row.categoryId),
+});
+
+/** Many rows of one business: its currencies and categories are asked for once, not once per invoice. */
+async function mapInvoices(database: Database, businessId: string, rows: readonly InvoiceRow[]): Promise<Invoice[]> {
+  const coins = rows.some((row) => row.currencyId !== null)
+    ? await database.select({ id: currencies.id, isoCode: currencies.isoCode }).from(currencies).where(eq(currencies.businessId, businessId)) : [];
+  const kinds = rows.some((row) => row.categoryId !== null)
+    ? await database.select({ id: categories.id }).from(categories).where(eq(categories.businessId, businessId)) : [];
+  const coin = new Map(coins.map((entry) => [entry.id, entry.isoCode ?? entry.id]));
+  const kind = new Set(kinds.map((entry) => entry.id));
+  return rows.map((row) => {
+    const currency = row.currencyId === null ? null : coin.get(row.currencyId);
+    if (currency === undefined || (row.categoryId !== null && !kind.has(row.categoryId))) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
+    return invoiceOf(row, { currency, category: row.categoryId });
+  });
+}
+
+function invoiceOf(row: InvoiceRow, references: References): Invoice {
   return {
     id: id<InvoiceId>(row.id),
     businessId: id<BusinessId>(row.businessId),
@@ -162,8 +186,8 @@ async function mapInvoice(database: Database, row: typeof invoices.$inferSelect)
     subtotal: row.subtotal,
     taxAmount: row.taxAmount,
     total: row.total,
-    currencyReference: await referenceFor(database, row.businessId, row.currencyId),
-    expenseCategoryReference: await categoryReferenceFor(database, row.businessId, row.categoryId),
+    currencyReference: references.currency,
+    expenseCategoryReference: references.category,
     notes: row.notes,
     confidenceData: confidenceData(row.confidenceData),
     ...(readerWarnings(row.confidenceData).length > 0 ? { readerWarnings: readerWarnings(row.confidenceData) } : {}),
@@ -226,6 +250,14 @@ async function valuesFor(database: Database, invoice: Invoice) {
 }
 
 function createRepository(database: Database): InvoiceRepository {
+  const list = async (businessId: BusinessId, matching?: SQL): Promise<Invoice[]> => {
+    const db = databaseForOperation(database);
+    try {
+      return await mapInvoices(db, businessId, await db.select().from(invoices).where(and(eq(invoices.businessId, businessId), matching)));
+    } catch (error) {
+      return preserveOrMap(error);
+    }
+  };
   const repository: InvoiceRepository = {
     async transaction<T>(operation: () => Promise<T>): Promise<T> {
       try {
@@ -307,15 +339,9 @@ function createRepository(database: Database): InvoiceRepository {
       }
     },
 
-    async listByBusinessId(businessId) {
-      const db = databaseForOperation(database);
-      try {
-        const rows = await db.select().from(invoices).where(eq(invoices.businessId, businessId));
-        return Promise.all(rows.map((row) => mapInvoice(db, row)));
-      } catch (error) {
-        return preserveOrMap(error);
-      }
-    },
+    listByBusinessId: (businessId) => list(businessId),
+
+    listByDocumentIds: async (businessId, documentIds) => (documentIds.length === 0 ? [] : list(businessId, inArray(invoices.documentId, [...documentIds]))),
   };
   return repository;
 }

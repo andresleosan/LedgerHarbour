@@ -5,7 +5,11 @@ import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingAct
 import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId } from "../tenancy/types";
 import { getInvoiceReview, listInvoices, type InvoiceListItem, type InvoiceReview, type InvoiceReviewDependencies } from "./invoice-review-service";
-import type { InvoiceKind } from "./invoice-service";
+import { resolveDefaultDocumentRepository, resolveDefaultInvoiceRepository, resolvePurchases, type InvoiceKind, type InvoiceRepository } from "./invoice-service";
+import type { InvoiceId } from "./ocr-provider";
+import { resolveInvoiceCodingRepository } from "./invoice-coding-repository";
+import type { DocumentRepository } from "../documents/document-service";
+import { remembered } from "../shared/remembered";
 import { readersAgreed } from "./reader-choices";
 
 /** At most this many are described at once; the count is always of all of them. */
@@ -46,8 +50,44 @@ export interface PendingInvoices {
 
 export const isPendingInvoice = (invoice: Pick<InvoiceListItem, "reviewState" | "voidedAt">) => invoice.reviewState !== "approved" && !invoice.voidedAt;
 
+/**
+ * The review's repositories, each asked the same thing once while the list is made: every row looks for its duplicates among
+ * all the invoices, and for its payment among a year's movements. The suppliers' store is found first, because it is chosen
+ * by which invoices are given.
+ */
+async function rememberedDependencies(given: InvoiceReviewDependencies): Promise<InvoiceReviewDependencies> {
+  const invoices = given.invoices ?? resolveDefaultInvoiceRepository();
+  const { purchases, profileReader } = await resolvePurchases({ ...given, invoices });
+  const documents = given.documentRepository ?? resolveDefaultDocumentRepository();
+  const listed = remembered(invoices);
+  const papers = remembered(documents);
+  // One row at a time is asked for by its id: it is in the list already read.
+  const from = async <Row extends { id: string }>(rows: Promise<Row[]> | undefined, id: string) => (await rows)?.find((row) => row.id === id) ?? null;
+  let businessId: BusinessId | undefined;
+  const list = <Row,>(repository: { listByBusinessId(id: BusinessId): Promise<Row[]> }) => (id: BusinessId) => { businessId = id; return repository.listByBusinessId(id); };
+  return {
+    ...given,
+    invoices: Object.assign(Object.create(listed) as InvoiceRepository, {
+      listByBusinessId: list(listed),
+      findById: async (id: InvoiceId) => (businessId && await from(listed.listByBusinessId(businessId), id)) || listed.findById(id),
+    }),
+    documentRepository: Object.assign(Object.create(papers) as DocumentRepository, {
+      listByBusinessId: list(papers),
+      findById: async (id: string) => (businessId && await from(papers.listByBusinessId(businessId), id)) || papers.findById(id),
+    }),
+    tenancyRepository: remembered(given.tenancyRepository ?? defaultOnboardingRepository),
+    codings: given.codings ?? resolveInvoiceCodingRepository(invoices),
+    headings: remembered(given.headings ?? resolveDefaultHeadingRepository()),
+    money: remembered(given.money ?? resolveDefaultMoneyRepository()),
+    ...(purchases ? { purchases: remembered(purchases) } : {}),
+    profileReader,
+    readerSettings: given.readerSettings ? remembered(given.readerSettings) : given.readerSettings,
+  };
+}
+
 /** The invoices waiting for the owner, newest first. Only reads: approving goes through the review's own route and checks. */
-export async function listPendingInvoices(businessId: BusinessId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<PendingInvoices> {
+export async function listPendingInvoices(businessId: BusinessId, actor: OnboardingActor, given: InvoiceReviewDependencies = {}): Promise<PendingInvoices> {
+  const dependencies = await rememberedDependencies(given);
   const tenancy = dependencies.tenancyRepository ?? defaultOnboardingRepository;
   const actorId = await resolveOnboardingActor(tenancy, actor);
   const pending = (await listInvoices(businessId, actorId, dependencies)).filter(isPendingInvoice)

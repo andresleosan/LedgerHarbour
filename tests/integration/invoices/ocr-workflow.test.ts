@@ -527,6 +527,8 @@ describe("OCR workflow boundaries", () => {
       setStatus: documentRepository.setStatus.bind(documentRepository),
       setStatusIf: documentRepository.setStatusIf.bind(documentRepository),
       listByBusinessId: documentRepository.listByBusinessId.bind(documentRepository),
+      listByIds: documentRepository.listByIds.bind(documentRepository),
+      listByChecksums: documentRepository.listByChecksums.bind(documentRepository),
       findById: async (id: string) => {
         const document = await documentRepository.findById(id);
         return document ? { ...document, businessId: "other-business" as typeof ownerBusiness.id } : null;

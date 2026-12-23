@@ -1,4 +1,4 @@
-import { createInvoiceRepository, getInvoice, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
+import { createInvoiceRepository, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
@@ -132,18 +132,16 @@ export async function listInvoices(businessId: BusinessId, actor: OnboardingActo
     await requireBusinessOperational(tenancy, businessId);
     const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
     requireCapability(membership!, "read_finance");
-    const values = await invoices.listByBusinessId(businessId);
-    const result: InvoiceListItem[] = [];
-    for (const invoice of values) {
-      try {
-        const visibleInvoice = await getInvoice(invoice.id, actorId, dependencies);
-        const document = await (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).findById(visibleInvoice.documentId);
-        if (document) result.push({ ...visibleInvoice, documentStatus: document.status });
-      } catch {
-        // A broken document link is not returned as an invoice review row.
-      }
-    }
-    return result;
+    const [values, documents] = await Promise.all([
+      invoices.listByBusinessId(businessId),
+      (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).listByBusinessId(businessId),
+    ]);
+    const statusOf = new Map(documents.map((document) => [document.id, document.status]));
+    // A broken document link is not returned as an invoice review row.
+    return values.flatMap((invoice) => {
+      const documentStatus = statusOf.get(invoice.documentId);
+      return documentStatus ? [{ ...invoice, documentStatus }] : [];
+    });
   } catch (error) {
     if (error instanceof BusinessLifecycleError || error instanceof AuthorizationError) throw error;
     throw error;

@@ -1,4 +1,4 @@
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
@@ -80,6 +80,13 @@ function mapDocument(row: typeof documents.$inferSelect): Document {
 }
 
 function createRepository(database: Database): DocumentRepository {
+  const list = async (matching: SQL | undefined): Promise<Document[]> => {
+    try {
+      return (await databaseForOperation(database).select().from(documents).where(matching)).map(mapDocument);
+    } catch (error) {
+      return preserveOrMap(error);
+    }
+  };
   const repository: DocumentRepository = {
     async transaction<T>(operation: () => Promise<T>): Promise<T> {
       try {
@@ -198,15 +205,13 @@ function createRepository(database: Database): DocumentRepository {
       }
     },
 
-    async listByBusinessId(businessId) {
-      const db = databaseForOperation(database);
-      try {
-        const rows = await db.select().from(documents).where(eq(documents.businessId, businessId));
-        return rows.map(mapDocument);
-      } catch (error) {
-        return preserveOrMap(error);
-      }
-    },
+    listByBusinessId: (businessId) => list(eq(documents.businessId, businessId)),
+
+    listByIds: async (businessId, documentIds) =>
+      documentIds.length === 0 ? [] : list(and(eq(documents.businessId, businessId), inArray(documents.id, [...documentIds]))),
+
+    listByChecksums: async (businessId, checksums) =>
+      checksums.length === 0 ? [] : list(and(eq(documents.businessId, businessId), inArray(documents.checksum, [...checksums]))),
   };
   return repository;
 }

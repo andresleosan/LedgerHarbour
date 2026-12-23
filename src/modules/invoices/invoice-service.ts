@@ -172,6 +172,8 @@ export interface InvoiceRepository {
   create(invoice: Invoice): Promise<Invoice>;
   findById(invoiceId: InvoiceId): Promise<Invoice | null>;
   findByDocumentId(documentId: DocumentId): Promise<Invoice | null>;
+  /** The invoices of these papers of one business. */
+  listByDocumentIds(businessId: BusinessId, documentIds: readonly string[]): Promise<Invoice[]>;
   hasCurrencyReference(businessId: BusinessId, reference: string): Promise<boolean>;
   update(invoice: Invoice): Promise<Invoice>;
   updateIfUnchanged(invoice: Invoice, expectedReviewState: InvoiceDraft["reviewState"], expectedUpdatedAt: string): Promise<Invoice>;
@@ -245,6 +247,10 @@ class MemoryInvoiceRepository implements InMemoryInvoiceRepository {
     return [...this.invoices!.values()]
       .filter((invoice) => invoice.businessId === businessId)
       .map((invoice) => ({ ...invoice, confidenceData: { ...invoice.confidenceData } }));
+  }
+
+  async listByDocumentIds(businessId: BusinessId, documentIds: readonly string[]): Promise<Invoice[]> {
+    return (await this.listByBusinessId(businessId)).filter((invoice) => documentIds.includes(invoice.documentId));
   }
 }
 
