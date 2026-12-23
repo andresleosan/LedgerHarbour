@@ -135,12 +135,21 @@ describe("worker queue", () => {
     expect(t.ends).toEqual([]);
   });
 
-  it("other failures retry until the third attempt", async () => {
+  it("other failures retry until the third attempt, at once when the answer was wrong and after a while when the PC was", async () => {
     const t = setup();
+    const wrong = await t.enqueue();
+    await t.claim();
+    await t.queue.fail(wrong.id, "reader-1", "cut_off");
+    expect((await t.claim())?.id).toBe(wrong.id);
+    await t.queue.cancel("statement_read", wrong.subjectId);
     const job = await t.enqueue();
-    for (let i = 0; i < 3; i += 1) {
-      await t.claim();
+    for (const waitMs of [30_000, 300_000, 0]) {
+      expect((await t.claim())?.id).toBe(job.id);
       expect(await t.queue.fail(job.id, "reader-1", "model_unavailable")).toBe("ok");
+      if (waitMs === 0) break;
+      t.advance(waitMs - 1);
+      expect(await t.claim()).toBeNull();
+      t.advance(1);
     }
     expect(t.ends).toEqual([{ ok: false, failure: "attempts" }]);
   });
@@ -158,6 +167,19 @@ describe("worker queue", () => {
       { ok: false, failure: "unreadable" },
     ]);
     expect((await t.store.find(refused.id))?.attempts).toBe(1);
+  });
+
+  it("an answer a little late counts while nobody has given the job back (LH-082)", async () => {
+    const t = setup();
+    const late = await t.enqueue();
+    await t.claim();
+    t.advance(121_000);
+    expect(await t.queue.complete(late.id, "reader-1", reading)).toBe("ok");
+    const lost = await t.enqueue();
+    await t.claim();
+    t.advance(121_000);
+    await t.queue.sweep();
+    expect(await t.queue.complete(lost.id, "reader-1", reading)).toBe("lease_lost");
   });
 
   it("a second worker cannot complete a job it does not hold", async () => {

@@ -307,7 +307,7 @@ export async function getStatementReading(businessId: BusinessId, readingId: str
   const queue = dependencies.workerQueue ?? null;
   if (queue && record.status === "reading") {
     // Ends the jobs whose lease or day ran out, which may settle this reading; a reading left without a job is queued again.
-    await queue.sweep();
+    await queue.sweepNowAndThen();
     record = (await readings.find(context.businessId, record.id)) ?? record;
     return viewWithMatch(context, dependencies, record, queue);
   }
