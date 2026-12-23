@@ -30,11 +30,20 @@ const reading = {
 
 function reader(request: APIRequestContext) {
   const headers = { Authorization: `Bearer ${token}`, "X-Worker-Id": workerId };
+  const claim = async (kinds: string[]) => {
+    const response = await request.post("/api/worker/v1/claim", { headers, data: { contractVersion: 1, workerId, kinds, waitMs: 0 }, timeout: 90_000 });
+    expect(response.status()).toBe(200);
+    return (await response.json() as { job: { id: string; kind: string; input: { mimeType: string } } | null }).job;
+  };
   return {
-    claim: async (kinds: string[]) => {
-      const response = await request.post("/api/worker/v1/claim", { headers, data: { contractVersion: 1, workerId, kinds, waitMs: 0 }, timeout: 90_000 });
-      expect(response.status()).toBe(200);
-      return (await response.json() as { job: { id: string; kind: string; input: { mimeType: string } } | null }).job;
+    claim,
+    // Says the reader is on while papers stay queued: it asks for proposals only. The specs before this one share the
+    // server and leave some unanswered, and a claimed one counts as ahead of a paper, so each of them is ended here.
+    present: async () => {
+      for (let job = await claim(["line_proposal"]); job; job = await claim(["line_proposal"])) {
+        const response = await request.post(`/api/worker/v1/jobs/${job.id}/result`, { headers, data: { ok: false, failure: "refused" }, timeout: 90_000 });
+        expect(response.status()).toBe(200);
+      }
     },
     input: (jobId: string) => request.get(`/api/worker/v1/jobs/${jobId}/input`, { headers, timeout: 90_000 }),
     heartbeat: (jobId: string) => request.post(`/api/worker/v1/jobs/${jobId}/heartbeat`, { headers, data: {}, timeout: 90_000 }),
@@ -59,7 +68,7 @@ test("LH-082: a photo waits in the reader's queue, is read, and arrives with the
   const businessId = await createApprovedBusiness(browser, page, `Facturas al lector ${suffix}`);
 
   // The reader is on (it asks for proposals only, so the photo stays queued).
-  expect(await pc.claim(["line_proposal"])).toBeNull();
+  await pc.present();
   await page.goto(`/business/${businessId}/upload?locale=es`);
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
   await uploadPhoto(page, "factura-inventada.jpg", `ready ${suffix}`);
@@ -118,7 +127,7 @@ test("LH-082: a paper whose total was not read says what is missing, never that 
   await signIn(page, `invoice-missing-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Total sin leer ${suffix}`);
 
-  expect(await pc.claim(["line_proposal"])).toBeNull();
+  await pc.present();
   await page.goto(`/business/${businessId}/upload?locale=es`);
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
   await uploadPhoto(page, "total-a-mano.jpg", `missing ${suffix}`);
@@ -146,7 +155,7 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   await page.goto(`/business/${businessId}/upload?locale=es`);
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
   // The reader says it is there just before the uploads (it asks for proposals only, so the photos stay queued).
-  expect(await pc.claim(["line_proposal"])).toBeNull();
+  await pc.present();
 
   // The first paper is next; the second hears how many go before it (a number only).
   await uploadPhoto(page, "descartada.jpg", `discard ${suffix}`);
@@ -200,7 +209,7 @@ test("a total read in two ways is asked once: one tap picks it and the invoice i
   await page.goto(`/business/${businessId}/invoices?locale=es`);
   await api(page, `/api/businesses/${businessId}/headings/standard`, "POST", { locale: "es" });
 
-  expect(await pc.claim(["line_proposal"])).toBeNull();
+  await pc.present();
   await page.goto(`/business/${businessId}/upload?locale=es`);
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
   await uploadPhoto(page, "dos-lecturas.jpg", `choice ${suffix}`);
