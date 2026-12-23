@@ -48,14 +48,17 @@ import { ocrResultFromReading } from "./reader-result";
  */
 
 /**
- * How long a queued invoice may wait for the reader, all attempts included: 1 hour unless configured. Two models read each
- * paper (40-90 s), one paper at a time, so the last of a batch of thirty waits most of that.
+ * How long a queued invoice may wait for the reader, all attempts included: a day unless configured, like a statement. The
+ * reader's PC sleeps at night, and two models read each paper (40-90 s) one at a time, so a big batch takes over an hour.
  */
-export const INVOICE_READ_TIMEOUT_DEFAULT_SECONDS = 3600;
+export const INVOICE_READ_TIMEOUT_DEFAULT_SECONDS = 24 * 60 * 60;
 const TIMEOUT_MIN_SECONDS = 10;
-const TIMEOUT_MAX_SECONDS = 24 * 60 * 60;
+const TIMEOUT_MAX_SECONDS = 7 * 24 * 60 * 60;
 
-/** INVOICE_READ_TIMEOUT_SECONDS (10 s to 24 h), or the default; anything else falls back to the default. */
+/** A reader heard within this time is only asleep or loading its model: papers wait for it instead of going to the basic reader, which gets more wrong. */
+export const READER_EXPECTED_BACK_MS = 24 * 60 * 60 * 1000;
+
+/** INVOICE_READ_TIMEOUT_SECONDS (10 s to 7 days), or the default; anything else falls back to the default. */
 export function invoiceReadTimeoutMs(env: Readonly<Record<string, string | undefined>> = process.env): number {
   const raw = env.INVOICE_READ_TIMEOUT_SECONDS?.trim();
   const seconds = raw && /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
@@ -106,7 +109,7 @@ export function failureFromSummary(summary: string | null | undefined): InvoiceR
 }
 
 /** Failures that read nothing, so they do not spend one of the paper's three readings. */
-const FREE_FAILURES: readonly InvoiceReadingFailure[] = ["basic_reader_missing", "photo_needs_converter", "cancelled"];
+const FREE_FAILURES: readonly InvoiceReadingFailure[] = ["reader_offline", "basic_reader_missing", "photo_needs_converter", "cancelled"];
 
 export interface InvoiceReadingDependencies {
   tenancyRepository: OnboardingRepository;
@@ -145,8 +148,8 @@ async function bytesOf(storage: StorageAdapter, key: string): Promise<Uint8Array
 
 /**
  * Starts the reading of a paper whose OCR job was just queued. "queued": it waits for the reader now and the request can
- * answer. "now": read it in this request (the reader is off, or the paper is not one the reader takes) with the basic
- * reader. "photo_needs_converter": the paper is already marked failed with that reason.
+ * answer. "now": read it in this request (the reader has been silent for a day, or the paper is not one the reader takes)
+ * with the basic reader. "photo_needs_converter": the paper is already marked failed with that reason.
  */
 export async function startInvoiceReading(
   job: Job,
@@ -154,7 +157,7 @@ export async function startInvoiceReading(
   dependencies: InvoiceReadingDependencies,
   options: { canPrepare?: typeof workerCanPrepare } = {},
 ): Promise<"queued" | "now" | "photo_needs_converter"> {
-  if (!invoicesUseReader() || !(await dependencies.workerQueue.online())) return "now";
+  if (!invoicesUseReader() || !(await dependencies.workerQueue.heardWithin(READER_EXPECTED_BACK_MS))) return "now";
   const mimeType = document.originalMimeType;
   if (mimeType !== "application/pdf" && !IMAGE_FORMATS.has(mimeType)) return "now";
   const bytes = mimeType === "application/pdf" ? new Uint8Array() : await bytesOf(dependencies.storage, document.privateObjectKey);
@@ -202,9 +205,12 @@ export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOut
   if (job.kind !== "invoice_read") return;
   const documents = dependencies.documentRepository;
   const document = await documents.findById(job.subjectId);
-  if (!document || document.businessId !== job.businessId || document.status !== "processing") return;
+  if (!document || document.businessId !== job.businessId || document.documentType !== undefined) return;
   if (await dependencies.invoices.findByDocumentId(document.id as DocumentId)) return;
   const ocrJob = await dependencies.jobs.findByDocumentId(document.id as DocumentId);
+  // The app stopped after taking the paper and before writing its invoice: nothing else leaves it to review without one while its OCR job goes on.
+  if (document.status === "needs_review" && ocrJob?.status === "processing") await documents.setStatusIf(document.id, "needs_review", "processing");
+  else if (document.status !== "processing") return;
   if (!outcome.ok) {
     // Only the code, never the paper.
     console.warn("local reader gave no invoice reading", outcome.failure);
@@ -465,12 +471,14 @@ async function viewOf(document: Document, dependencies: InvoiceReadingDependenci
   if (invoice) return { ...base, state: "ready", invoiceId: invoice.id, autoApproved: invoice.approvedBy === "reader" && invoice.reviewState === "approved" };
   const active = invoicesUseReader() ? await queue.activeFor("invoice_read", document.id) : null;
   if (active?.status === "claimed") return { ...base, state: "reading", expiresAt: active.expiresAt };
-  if (active) return { ...base, state: "queued", expiresAt: active.expiresAt, ahead: await queue.aheadOf(active) };
+  // With the reader away, the owner may take the paper out of its queue and have it read now by the basic reader.
+  if (active) return { ...base, state: "queued", expiresAt: active.expiresAt, ahead: await queue.aheadOf(active), basicReader: !readerOnline && await probe(document.originalMimeType) };
   let job = await dependencies.jobs.findByDocumentId(document.id as DocumentId);
   let status = document.status;
-  if (status === "processing") {
+  // To review with no invoice and its OCR job still going: the app stopped just before writing the invoice.
+  if (status === "processing" || (status === "needs_review" && job?.status === "processing")) {
     if (!job || job.status !== "processing" || Date.now() - Date.parse(job.updatedAt) < LOST_AFTER_MS) return { ...base, state: "basic" };
-    await failInvoiceReading(job, document.id, "lost", dependencies, "processing");
+    await failInvoiceReading(job, document.id, "lost", dependencies, status);
     job = await dependencies.jobs.findByDocumentId(document.id as DocumentId);
     status = "failed";
   }
@@ -488,7 +496,7 @@ async function viewOf(document: Document, dependencies: InvoiceReadingDependenci
 /** Where the reading of a paper stands. Ends first the reader's jobs whose time ran out, which may settle this one. */
 export async function getInvoiceReading(documentId: string, actor: OnboardingActor, dependencies: InvoiceReadingDependencies, probe: typeof basicReaderAvailable = basicReaderAvailable): Promise<InvoiceReadingView> {
   const document = await authorizedDocument(documentId, actor, "read_finance", dependencies);
-  if (invoicesUseReader()) await dependencies.workerQueue.sweep();
+  if (invoicesUseReader()) await dependencies.workerQueue.sweepNowAndThen();
   return viewOf((await dependencies.documentRepository.findById(document.id)) ?? document, dependencies, probe);
 }
 

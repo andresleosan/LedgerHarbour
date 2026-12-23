@@ -105,11 +105,11 @@ describe("LH-082 invoice reading through the local reader's queue", () => {
     return { job, result: await startInvoiceReading(job, document, deps, { canPrepare: async () => true }) };
   }
 
-  it("reads the timeout from INVOICE_READ_TIMEOUT_SECONDS, 1 hour by default, and maps the reader's failures", () => {
+  it("reads the timeout from INVOICE_READ_TIMEOUT_SECONDS, a day by default, and maps the reader's failures", () => {
     expect(invoiceReadTimeoutMs({})).toBe(INVOICE_READ_TIMEOUT_DEFAULT_SECONDS * 1000);
-    expect(INVOICE_READ_TIMEOUT_DEFAULT_SECONDS).toBe(3600);
+    expect(INVOICE_READ_TIMEOUT_DEFAULT_SECONDS).toBe(86_400);
     expect(invoiceReadTimeoutMs({ INVOICE_READ_TIMEOUT_SECONDS: "30" })).toBe(30_000);
-    for (const odd of ["0", "5", "abc", "-30", "1.5", "999999"]) expect(invoiceReadTimeoutMs({ INVOICE_READ_TIMEOUT_SECONDS: odd })).toBe(3_600_000);
+    for (const odd of ["0", "5", "abc", "-30", "1.5", "999999"]) expect(invoiceReadTimeoutMs({ INVOICE_READ_TIMEOUT_SECONDS: odd })).toBe(86_400_000);
     expect(invoiceFailureOf("worker_offline")).toBe("reader_offline");
     expect(invoiceFailureOf("expired")).toBe("reader_offline");
     expect(invoiceFailureOf("unreadable")).toBe("unreadable");
@@ -157,6 +157,40 @@ describe("LH-082 invoice reading through the local reader's queue", () => {
     expect((await jobs.findById(job.id))?.status).toBe("queued");
   });
 
+  it("waits for a reader heard in the last day, and offers the basic one meanwhile; after a day of silence it is read now (LH-082)", async () => {
+    await readerOn();
+    clock += 23 * 3_600_000;
+    expect((await start()).result).toBe("queued");
+    expect(await getInvoiceReading(documentId, user("member"), deps, async () => true)).toMatchObject({ state: "queued", readerOnline: false, basicReader: true });
+    await cancelInvoiceReading(documentId, user("member"), deps, noBasicReader);
+    clock += 3_600_000;
+    expect((await start()).result).toBe("now");
+  });
+
+  it("a paper the app was writing when it stopped is written by the next answer (LH-082)", async () => {
+    await readerOn();
+    const { job } = await start();
+    const first = await queue.claim({ workerId, kinds: ["invoice_read"], waitMs: 0 });
+    // It left the owner's hands and the app stopped there: no invoice, the OCR job still going.
+    await documentRepository.setStatus(documentId, "needs_review");
+    clock += 121_000;
+    await queue.sweep();
+    const second = await queue.claim({ workerId, kinds: ["invoice_read"], waitMs: 0 });
+    expect(second).toMatchObject({ id: first!.id, attempts: 2 });
+    expect(await queue.complete(second!.id, workerId, reading)).toBe("ok");
+    expect(await getInvoiceReading(documentId, user("member"), deps, noBasicReader)).toMatchObject({ state: "ready" });
+    expect((await jobs.findById(job.id))?.status).toBe("completed");
+  });
+
+  it("and with nobody reading it any more it can be tried again (LH-082)", async () => {
+    await readerOn();
+    const { job } = await start();
+    await queue.cancel("invoice_read", documentId);
+    await documentRepository.setStatus(documentId, "needs_review");
+    await jobs.update({ ...(await jobs.findById(job.id))!, updatedAt: "2020-01-01T00:00:00.000Z" });
+    expect(await getInvoiceReading(documentId, user("member"), deps, noBasicReader)).toMatchObject({ state: "failed", failure: "lost", canRetry: true });
+  });
+
   it("with another OCR_PROVIDER nothing goes to the queue, even with the reader on", async () => {
     process.env.OCR_PROVIDER = "local-tesseract";
     await readerOn();
@@ -173,7 +207,7 @@ describe("LH-082 invoice reading through the local reader's queue", () => {
     expect(view).toMatchObject({ state: "failed", failure: "reader_offline", canRetry: true, basicReader: true });
     expect(await queue.activeFor("invoice_read", documentId)).toBeNull();
     expect(await documentRepository.getStatus(documentId)).toBe("failed");
-    expect(await jobs.findById(job.id)).toMatchObject({ status: "failed", retryCount: 1, errorSummary: "reader:reader_offline" });
+    expect(await jobs.findById(job.id)).toMatchObject({ status: "failed", retryCount: 0, errorSummary: "reader:reader_offline" });
   });
 
   it("a paper the reader cannot make out fails with that reason", async () => {
