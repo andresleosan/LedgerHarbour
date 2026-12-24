@@ -44,7 +44,7 @@ export function valuesProven(reading: Pick<InvoiceReading, "checks" | "independe
 export const PAPER_NOTE_CODES = [
   "paper_credit_note", "paper_other", "paper_paid", "paper_receipt", "paper_kind_unsure", "paper_payment_unsure",
   "paper_not_pounds", "paper_no_currency", "paper_not_proven", "paper_new_supplier", "paper_possible_duplicate", "paper_payment_filed",
-  "paper_jersey_pounds", "paper_other_currency",
+  "paper_unusual_total", "paper_jersey_pounds", "paper_other_currency",
 ] as const;
 export type PaperNoteCode = (typeof PAPER_NOTE_CODES)[number];
 

@@ -30,7 +30,7 @@ import { AUTO_CLASSIFY_MAX_PENCE, AUTO_PROPOSAL_TTL_MS, autoInvoicePayload, auto
 import { IMAGE_FORMATS } from "./local-ocr-provider";
 import type { DocumentId } from "./ocr-provider";
 import { basicReaderAvailable } from "./tool-probe";
-import { paymentMayBeFiled, possibleDuplicate, supplierKnown } from "./reader-doubts";
+import { paymentMayBeFiled, possibleDuplicate, supplierKnown, unusualTotal } from "./reader-doubts";
 import { isInPounds, isUnpaidInvoice, twoReadersAgree, valuesProven } from "./reader-paper";
 import { readersLeftDoubt } from "./reader-choices";
 import { ocrResultFromReading } from "./reader-result";
@@ -285,6 +285,7 @@ async function autoApprovalBlock(invoice: Invoice, reading: InvoiceReading, depe
   // An approval that moves no money does not ask the period, and the ledger would only refuse the invoice afterwards.
   if (await (input.ledger ?? resolveDefaultLedgerStore()).isLocked(invoice.businessId, invoice.invoiceDate!)) return "period_locked";
   if (await possibleDuplicate(invoice, dependencies.invoices)) return "possible_duplicate";
+  if (supplier === "known" && await unusualTotal(invoice, dependencies.invoices)) return "unusual_total";
   if (await paymentMayBeFiled(invoice, money)) return "payment_may_be_filed";
   return null;
 }

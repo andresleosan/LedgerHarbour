@@ -2,7 +2,7 @@ import { createInvoiceRepository, getInvoiceWithCoding, approveInvoice as approv
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
-import { paymentMayBeFiled, possibleDuplicate, supplierKnown } from "./reader-doubts";
+import { paymentMayBeFiled, possibleDuplicate, supplierKnown, unusualTotal } from "./reader-doubts";
 import { isInvoiceField, readerChoices, type ReaderChoice } from "./reader-choices";
 import { isInPounds, paperNotes, type PaperNoteCode } from "./reader-paper";
 import type { Document } from "../documents/document-service";
@@ -73,6 +73,7 @@ async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDepende
   if (invoice.readerPaper && await businessAutoAccepts(invoice.businessId, dependencies.readerSettings)) {
     const { purchases } = await resolvePurchases(dependencies);
     if (!supplierKnown(purchases && invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null)) note("paper_new_supplier");
+    else if (await unusualTotal(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_unusual_total");
   }
   if (await possibleDuplicate(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_possible_duplicate");
   if (await paymentMayBeFiled(invoice, dependencies.money ?? resolveDefaultMoneyRepository())) note("paper_payment_filed");

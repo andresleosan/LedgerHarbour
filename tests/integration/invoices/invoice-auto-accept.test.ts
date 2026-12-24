@@ -296,6 +296,24 @@ describe("an invoice read by the local reader, with the business's auto-accept",
     });
   });
 
+  it("waits for the person when the total is far more than a person ever approved from that supplier, and says why (LH-082)", async () => {
+    const { f, deps, settle } = await world();
+    const of = (total: string) => reading({ invoiceNumber: `INV-${randomUUID().slice(0, 6)}`, subtotal: total, total });
+    const codes = async (invoice: Invoice) => (await getInvoiceReview(invoice.id, f.ownerId, deps)).warnings.map((warning) => warning.code);
+    const first = await settle(of("1200.00"));
+    expect(first.reviewState).not.toBe("approved");
+    expect(await codes(first)).toEqual(["paper_unusual_total"]);
+    // What the reader entered by itself is nobody's word on what the supplier bills.
+    expect((await settle(of("900.00"))).approvedBy).toBe("reader");
+    expect((await settle(of("2000.00"))).reviewState).not.toBe("approved");
+    await updateInvoiceDraft({ invoiceId: first.id, fields: { supplier: first.supplier!, invoiceNumber: first.invoiceNumber!, invoiceDate: first.invoiceDate!, total: first.total!, currencyReference: first.currencyReference! } }, f.ownerId, f.deps);
+    await approveInvoice(first.id, f.ownerId, deps, { status: "unpaid" });
+    expect((await settle(of("3600.00"))).reviewState).toBe("approved");
+    const big = await settle(of("3600.01"));
+    expect(big.reviewState).not.toBe("approved");
+    expect(await codes(big)).toEqual(["paper_unusual_total"]);
+  });
+
   it("waits for the person when the coding cannot cover the total", async () => {
     const { settle, approvals } = await world();
     // Lines that do not add up to the document leave no coding to approve with.
