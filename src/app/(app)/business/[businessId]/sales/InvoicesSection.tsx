@@ -264,7 +264,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
                 <Button variant="secondary" disabled={busy} onClick={() => setLines((current) => [...current, emptyLine()])}>{text.addLine}</Button>
               </div>
             </fieldset>
-            <p className={styles.previewLine}>{!total ? fill(text.beforeGst, { amount: poundsText(typedTotal) }) : total.registered ? fill(text.withGst, { net: poundsText(total.netPence), gst: poundsText(total.gstPence), total: poundsText(total.grossPence) }) : fill(text.noGst, { total: poundsText(total.grossPence) })}</p>
+            <p className={styles.previewLine}>{typedTotal === 0 ? null : !total ? fill(text.beforeGst, { amount: poundsText(typedTotal) }) : total.registered ? fill(text.withGst, { net: poundsText(total.netPence), gst: poundsText(total.gstPence), total: poundsText(total.grossPence) }) : fill(text.noGst, { total: poundsText(total.grossPence) })}</p>
             </FormStep>
             <FormStep n={2}>
               <dl className={styles.check}>

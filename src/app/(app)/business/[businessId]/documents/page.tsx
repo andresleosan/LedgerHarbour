@@ -82,7 +82,7 @@ async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ b
                       ? <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${document.invoiceId}?${query}`}>{document.supplier ?? document.originalFileName}<span className="sr-only"> {document.supplier ? `${document.originalFileName}. ` : null}{copy.openReview}</span></Link>
                       : <p className={styles.rowTitle}>{document.originalFileName}</p>}
                     <p className={rowStyles.meta}>
-                      <span className={document.discarded ? undefined : document.status === "failed" ? compact.late : document.status === "needs_review" ? rowStyles.reason : undefined}>{standing(document)}</span>{" · "}
+                      <span className={document.discarded ? undefined : document.status === "failed" ? compact.late : document.status === "needs_review" ? rowStyles.reason : undefined}>{standing(document)}</span><span className={rowStyles.dot}>{" · "}</span>
                       {document.paperDate
                         ? <time dateTime={document.paperDate}>{formatDate(document.paperDate, locale)}</time>
                         : <time dateTime={document.createdAt}>{copy.uploadedOn.replace("{date}", formatDate(document.createdAt, locale))}</time>}
