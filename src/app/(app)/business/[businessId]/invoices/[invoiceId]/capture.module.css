@@ -1,5 +1,7 @@
 /* LH-082: layout of the phone review (cards, steps, check answers). Tokens only. */
 .flow { display: grid; gap: var(--lh-space-4); align-content: start; min-width: 0; }
+/* With the gap of the column, the same room under the title as on every page. */
+.flow > :global(.lh-page-header) { margin-bottom: var(--lh-space-2); }
 .muted { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .line { margin: 0; }
 

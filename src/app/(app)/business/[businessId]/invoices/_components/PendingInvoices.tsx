@@ -191,7 +191,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
         <div className={styles.main}>
           <Link className={styles.name} href={hrefOf(invoice)}>{nameOf(invoice)}<span className="sr-only"> {messages[locale].invoices.openReview}</span></Link>
           <p className={styles.meta}>
-            {state.state === "blocked" && !waiting ? <><span className={styles.reason}>{reasonText(state.reason, text)}</span>{meta ? " · " : ""}</> : null}{meta}
+            {state.state === "blocked" && !waiting ? <><span className={styles.reason}>{reasonText(state.reason, text)}</span>{meta ? <span className={styles.dot}> · </span> : null}</> : null}{meta}
             {invoice.started ? <> · <span data-testid="invoice-half-done">{messages[locale].capture.list.halfDone}</span></> : null}
           </p>
         </div>

@@ -566,6 +566,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
   };
 
   const failApproval = (code: string) => {
+    // Approved meanwhile in another window: this one shows it as it is now, with nothing left to change.
+    if (code === "INVALID_INVOICE_STATE") { toast.show({ message: copy.approvedElsewhere }); pendingChanged(); onHeadingsChanged(); return; }
     const coding = codingMessageFor(code, copy) ?? gstMessageFor(code, gstCopy);
     const paymentMessage = paymentMessageFor(code, copy);
     // The server knows the paper is not in pounds and this screen did not when it opened: the currency is asked now.
