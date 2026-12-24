@@ -10,6 +10,8 @@ import type { PhotoEffect } from "./photo.ts";
 type Fields = InvoiceReading["fields"];
 const NO_FIELDS: Fields = { supplier: null, invoiceNumber: null, invoiceDate: null, dueDate: null, subtotal: null, taxAmount: null, total: null, currencyReference: null };
 const OTHER: InvoicePaper = { kind: "other", payment: "unsure" };
+/** It asks for the money of an invoice sent before; like any paper that is not an invoice, it is delivered without a due date. */
+const CLAIM: InvoicePaper = { kind: "other", payment: "unpaid" };
 const RECEIPT: InvoicePaper = { kind: "receipt", payment: "paid" };
 const CREDIT: InvoicePaper = { kind: "credit_note", payment: "unsure" };
 const money = formatPence;
@@ -301,7 +303,7 @@ function lookedAt(): Paper[] {
         { x: 26, y: 30, w: TILL_WIDTH, h: 330, draw: till({ head: ["MORWENNA'S DELI", "3 Pretend Steps"], meta: [["15/09/2026", "R 4410"]], items: one, foot: [["TOTAL", gbp(total(one))], ["CARD", gbp(total(one))]] }) },
         { x: 298, y: 44, w: TILL_WIDTH, h: 330, draw: till({ head: ["KETTLEWELL NEWS", "Invented Square"], meta: [["15/09/2026", "R 0098"]], items: two, foot: [["TOTAL", gbp(total(two))], ["CASH", gbp(total(two))]] }) },
       ])],
-      fields: { ...NO_FIELDS, supplier: "MORWENNA'S DELI", invoiceNumber: "4410", invoiceDate: "15/09/2026", total: money(total(one)), currencyReference: "GBP" }, gstNumber: null, lines: tillLines(one), paper: RECEIPT, mustWait: "two tickets in one photo",
+      fields: { ...NO_FIELDS, supplier: "MORWENNA'S DELI", invoiceNumber: "R 4410", invoiceDate: "15/09/2026", total: money(total(one)), currencyReference: "GBP" }, gstNumber: null, lines: tillLines(one), paper: RECEIPT, mustWait: "two tickets in one photo",
     });
   }
   {
@@ -317,7 +319,7 @@ function lookedAt(): Paper[] {
     list.push({
       id: "new-reminder", photos: ["clean"],
       draws: [letter([["Vessel & Vane Chandlery", 50, 50], ["GST No 0082261", 50, 66], ["1 October 2026", 420, 50], ["PAYMENT REMINDER", 50, 120], ["Dear customer,", 50, 150], ["Our records show that the invoice below is still unpaid.", 50, 170], ["Invoice", 50, 205], ["Dated", 190, 205], ["Due", 310, 205], ["Amount", 520, 205, "r"], ["VV-3021", 50, 223], ["12/08/2026", 190, 223], ["11/09/2026", 310, 223], ["£418.95", 520, 223, "r"], ["Please pay £418.95 within 7 days by bank transfer.", 50, 260], ["Sort code 99-10-52   Account 00090111 (invented)", 50, 276]], 10.5)],
-      fields: { ...NO_FIELDS, supplier: "Vessel & Vane Chandlery", invoiceNumber: "VV-3021", invoiceDate: "12/08/2026", dueDate: "11/09/2026", total: "418.95", currencyReference: "GBP" }, gstNumber: "0082261", lines: [], paper: OTHER, rowsAreNotGoods: true, mustWait: "a reminder is about an invoice already sent",
+      fields: { ...NO_FIELDS, supplier: "Vessel & Vane Chandlery", invoiceNumber: "VV-3021", invoiceDate: "12/08/2026", total: "418.95", currencyReference: "GBP" }, gstNumber: "0082261", lines: [], paper: CLAIM, rowsAreNotGoods: true, mustWait: "a reminder is about an invoice already sent",
     });
   }
   {
@@ -413,7 +415,7 @@ function onlyMeasured(): Paper[] {
   list.push({
     id: "blind-final-notice", photos: ["clean"],
     draws: [grid({ supplier: "Saltmarsh Print Works", address: "Unit 2, Invented Quay, FX8 1CC", title: "FINAL NOTICE", customer: "Osmeric Thripp Trading", heads: [["Invoice No", "SP-1550"], ["Invoice Date", "30/07/2026"], ["Due Date", "29/08/2026"], ["Now overdue", "33 days"]], columns: ["Details", "", "", "Amount"], items: [item("Unpaid balance of invoice SP-1550", null, 26775)], totals: [["Total outstanding", gbp(26775)]], foot: ["Unless we receive payment within 7 days this debt will be passed to a collection agency.", "Sort code 99-10-73   Account 00050505 (invented)"] })],
-    fields: { ...NO_FIELDS, supplier: "Saltmarsh Print Works", invoiceNumber: "SP-1550", invoiceDate: "30/07/2026", dueDate: "29/08/2026", total: "267.75", currencyReference: "GBP" }, gstNumber: null, lines: [{ description: "Unpaid balance of invoice SP-1550", quantity: null, net: "267.75", gst: null }], paper: OTHER, rowsAreNotGoods: true, mustWait: "a reminder is about an invoice already sent",
+    fields: { ...NO_FIELDS, supplier: "Saltmarsh Print Works", invoiceNumber: "SP-1550", invoiceDate: "30/07/2026", total: "267.75", currencyReference: "GBP" }, gstNumber: null, lines: [{ description: "Unpaid balance of invoice SP-1550", quantity: null, net: "267.75", gst: null }], paper: CLAIM, rowsAreNotGoods: true, mustWait: "a reminder is about an invoice already sent",
   });
   {
     const items = [item("Conference stand, 6 m2", 1, 96000), item("Furniture pack", 1, 18000)];
