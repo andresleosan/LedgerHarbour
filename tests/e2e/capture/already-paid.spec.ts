@@ -7,7 +7,7 @@ import { PHONE, api, expectNoOverflow, expectTargets, firstCompile, receiptPhoto
 test("a receipt that the bank already paid asks which payment it is, and adds no other", async ({ page, browserWithDiagnostics: browser, diagnostics }) => {
   test.setTimeout(300_000);
   // The server answers with the payments to choose from.
-  diagnostics.allowConsoleError(/status of 409/, 2);
+  diagnostics.allowConsoleError(/status of 409/, 3);
   const suffix = Date.now().toString();
   await page.setViewportSize(PHONE);
   await signIn(page, `already-paid-${suffix}@example.com`);
@@ -38,7 +38,18 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await dialog.getByRole("radio", { name: /CARD EXAMPLE CAFE/ }).check();
   await dialog.getByRole("button", { name: "Aprobar" }).click();
   await expect(page.getByTestId("capture-done")).toBeVisible();
+  // Undone, the payment it was joined to waits again; approved once more, it is that one, and nothing else is written.
+  const waiting = async () => (await api<{ narrative: string }[]>(page, `/api/businesses/${businessId}/statement-imports/tray?yearId=${year.id}`)).map((line) => line.narrative).sort();
   const [year] = await api<Array<{ id: string }>>(page, `/api/businesses/${businessId}/financial-years`);
+  expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
+  await page.locator(".lh-toast").getByRole("button", { name: "Deshacer" }).click();
+  await expect(approve).toBeVisible();
+  await expect.poll(waiting).toEqual(["CARD EXAMPLE CAFE", "CARD OTHER SHOP"]);
+  await approve.click();
+  await dialog.getByRole("radio", { name: /CARD EXAMPLE CAFE/ }).check();
+  await dialog.getByRole("button", { name: "Aprobar" }).click();
+  await expect(page.getByTestId("capture-done")).toBeVisible();
+  expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
   expect(await api<unknown[]>(page, `/api/businesses/${businessId}/movements?yearId=${year.id}`)).toHaveLength(2);
 });
 

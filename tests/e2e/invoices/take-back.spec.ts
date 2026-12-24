@@ -16,7 +16,7 @@ test("what was approved or uploaded by mistake can be taken back, on a phone", a
   await page.setViewportSize(PHONE);
   await signIn(page, `take-back-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Take Back ${suffix}`);
-  await setUpBooks(page, businessId);
+  const { bankId } = await setUpBooks(page, businessId);
   await api(page, `/api/businesses/${businessId}/headings/standard`, "POST", { locale: "en" });
   await page.goto(`/business/${businessId}/upload?locale=en`);
   const names = ["Alpha_Example", "Beta_Example", "Gamma_Example"];
@@ -79,6 +79,38 @@ test("what was approved or uploaded by mistake can be taken back, on a phone", a
     const row = page.getByTestId("paper-row").filter({ hasText: "You had voided it" });
     await row.getByRole("button", { name: /^Review it again/ }).click(firstCompile);
     await expect.poll(() => stateOf("Alpha Example")).toMatchObject({ reviewState: "needs_review", voidedAt: null });
+  });
+
+  await test.step("in a group, the one the bank may have paid stays apart and the others are undone from the toast", async () => {
+    await api(page, `/api/businesses/${businessId}/statement-imports`, "POST", { accountId: bankId, csv: "Date,Description,Amount\n2026-08-02,CARD ALPHA,-114.00\n" });
+    const [year] = await api<{ id: string }[]>(page, `/api/businesses/${businessId}/financial-years`);
+    const [line] = await api<{ id: string }[]>(page, `/api/businesses/${businessId}/statement-imports/tray?yearId=${year.id}`);
+    const [category] = await api<{ id: string }[]>(page, `/api/businesses/${businessId}/headings`);
+    await api(page, `/api/businesses/${businessId}/statement-imports/tray/${line.id}`, "PATCH", { headingId: category.id });
+    diagnostics.allowConsoleError(/409/, 1);
+    await page.goto(`/business/${businessId}/inbox?locale=en`);
+    await page.getByRole("button", { name: "Approve the 3 ready" }).click(firstCompile);
+    await page.getByRole("dialog").getByRole("button", { name: "Approve the 3 ready" }).click();
+    await expectToast(page, "2 invoices approved");
+    await expect(page.getByTestId("pending-invoices")).toContainText("Alpha Example");
+    await expect(page.getByTestId("pending-invoices")).toContainText("The bank already has a payment like this one");
+    await expectNoOverflow(page, "one left apart");
+    await shot(page, "take-back-one-apart");
+    await undo(page).last().click();
+    await expectToast(page, "2 invoices are back in To review");
+    await expect(page.getByTestId("invoice-row")).toHaveCount(3);
+  });
+
+  await test.step("an approved credit note says the same in the list and in its summary", async () => {
+    await api(page, `/api/invoices/${idOf("Gamma Example")}/review`, "PATCH", { kind: "credit_note" });
+    await api(page, `/api/invoices/${idOf("Gamma Example")}/review`, "PATCH", { action: "approve", payment: { status: "unpaid" } });
+    await page.goto(`/business/${businessId}/invoices?locale=en`);
+    const row = page.getByRole("listitem").filter({ hasText: "Gamma Example" });
+    await expect(row).toContainText("-£120.00", firstCompile);
+    await expect(row).toContainText("In your favour");
+    await row.getByRole("link").first().click();
+    await expect(page.getByTestId("invoice-summary")).toContainText("-£120.00", firstCompile);
+    await expect(page.getByTestId("payment-summary")).toHaveText("In your favour");
   });
 
   await test.step("a paper uploaded by mistake is deleted; one the books rest on is not, and it says why", async () => {
