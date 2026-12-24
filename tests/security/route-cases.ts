@@ -177,7 +177,7 @@ export const REQUESTS: Record<string, (c: Ctx) => Req> = {
 export const OWNER_LAST: string[] = [
   "POST template", "PATCH financial-years/[yearId]", "POST ledger/locks", "POST ledger/locks/unlock", "POST year-end/[yearId]",
   "DELETE invitations/[invitationId]", "DELETE invited-members/[membershipId]", "PATCH members/[membershipId]",
-  "PATCH lifecycle", "POST ownership/transfer", "POST invoices/[invoiceId]/void",
+  "PATCH lifecycle", "POST ownership/transfer", "POST invoices/[invoiceId]/void", "DELETE documents/[documentId]",
 ];
 
 // ------------------------------------------------------------------------------------------------ running the cases

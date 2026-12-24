@@ -596,7 +596,12 @@ export async function createInvoiceFromOcr(
       ...(result.unproven ? { readerUnproven: true as const } : {}),
       ...(readerCurrency ? { readerCurrency } : {}),
     };
-    if (!purchases) return resolved.invoices.create(base);
+    /** The owner may have taken the paper away while it was being read: then what was read goes with it. Asked after the write, which waits for theirs. */
+    const paperIsHere = async (created: Invoice) => {
+      if (!(await resolved.documentRepository.findById(documentId))) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
+      return created;
+    };
+    if (!purchases) return paperIsHere(await resolved.invoices.create(base));
 
     // Contact, lines and supplier memory (AUT-1, AUT-2, CON-1). The owner still approves everything.
     const contact = await contactForSupplier(purchases, businessId, draft.supplier, result.supplierGstNumber?.value ?? null, now);
@@ -623,7 +628,7 @@ export async function createInvoiceFromOcr(
       ...(contact ? { contactId: contact.id } : {}),
       ...(supplierGstNumber ? { supplierGstNumber } : {}),
     };
-    const created = await resolved.invoices.create(invoice);
+    const created = await paperIsHere(await resolved.invoices.create(invoice));
     if (lines.length > 0) await purchases.replaceInvoiceLines(businessId, created.id, lines, now);
     if (coding.length > 0) await codings.replace(businessId, created.id, coding, now);
     return created;

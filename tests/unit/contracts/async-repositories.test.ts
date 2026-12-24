@@ -12,6 +12,7 @@ const emptyDocumentRepository: DocumentRepository = {
   getStatus: async () => null,
   setStatus: async () => null,
   setStatusIf: async () => null,
+  remove: async () => false,
   listByBusinessId: async () => [],
   listByIds: async () => [],
   listByChecksums: async () => [],

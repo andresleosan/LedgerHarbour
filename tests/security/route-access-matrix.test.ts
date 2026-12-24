@@ -193,6 +193,7 @@ const ACCESS: Record<Rule, string> = {
     PATCH […]/transfers/[transferGroupId]
     DELETE […]/transfers/[transferGroupId]
     POST […]/year-end/[yearId]
+    DELETE documents/[documentId]
     POST documents/[documentId]/as-invoice
     POST documents/[documentId]/manual-invoice
     POST documents/[documentId]/process

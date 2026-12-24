@@ -92,6 +92,13 @@ export interface CreateDocumentInput {
 
 export type ReplacementUpload = Pick<Document, "privateObjectKey" | "originalFileName" | "originalMimeType" | "originalSizeBytes">;
 
+/**
+ * What the owner took away («Borrar este papel») is kept ten years like every document (CTL-4), but it is nobody's any more:
+ * its key gets this mark, so no road leads to the file, and its fingerprint goes, so the same file can be uploaded again.
+ * Only the repositories know of it: whatever they are asked for, a paper taken away is not there.
+ */
+export const REMOVED_KEY_PREFIX = "removed/";
+
 export interface DocumentRepository {
   transaction<T>(operation: () => Promise<T>): Promise<T>;
   create(document: Document): Promise<Document>;
@@ -103,6 +110,8 @@ export interface DocumentRepository {
   setStatus(documentId: string, status: Document["status"]): Promise<Document | null>;
   /** LH-082: moves the document from `from` to `to` in one step; null (and nothing changed) when it is not in `from`. */
   setStatusIf(documentId: string, from: Document["status"], to: Document["status"]): Promise<Document | null>;
+  /** Takes the paper away: from here on nothing finds it, and nothing written about it later brings it back. False when it was not there. */
+  remove(documentId: string): Promise<boolean>;
   /** Turns a purchase document into another kind of paper, stored and not read; null when it already was one. */
   setDocumentType?(documentId: string, type: OtherDocumentType, year: number): Promise<Document | null>;
   /** Turns a paper of `type` back into a purchase document that was never read; null when it is not one. */
@@ -124,6 +133,17 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
   failNextCreate = false;
   private writeTail: Promise<void> = Promise.resolve();
 
+  private live(documentId: string): Document | undefined {
+    const document = this.documents.get(documentId);
+    return document?.privateObjectKey.startsWith(REMOVED_KEY_PREFIX) ? undefined : document;
+  }
+
+  async remove(documentId: string): Promise<boolean> {
+    const document = this.live(documentId);
+    if (!document) return false;
+    this.documents.set(documentId, { ...document, privateObjectKey: `${REMOVED_KEY_PREFIX}${document.privateObjectKey}`, checksum: "" });
+    return true;
+  }
 
   async transaction<T>(operation: () => Promise<T>): Promise<T> {
     const previous = this.writeTail;
@@ -151,17 +171,17 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
   }
 
   async findById(documentId: string): Promise<Document | null> {
-    const document = this.documents.get(documentId);
+    const document = this.live(documentId);
     return document ? { ...document } : null;
   }
 
   async findByChecksum(businessId: BusinessId, checksum: string): Promise<Document | null> {
-    const document = [...this.documents.values()].find((candidate) => candidate.businessId === businessId && candidate.checksum === checksum);
+    const document = (await this.listByBusinessId(businessId)).find((candidate) => candidate.checksum === checksum);
     return document ? { ...document } : null;
   }
 
   async replaceFailedUpload(documentId: string, replacement: ReplacementUpload): Promise<Document | null> {
-    const document = this.documents.get(documentId);
+    const document = this.live(documentId);
     if (document?.status !== "failed") return null;
     const updated = { ...document, ...replacement, status: "uploaded" as const };
     this.documents.set(documentId, updated);
@@ -173,7 +193,7 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
   }
 
   async setStatus(documentId: string, status: Document["status"]): Promise<Document | null> {
-    const document = this.documents.get(documentId);
+    const document = this.live(documentId);
     if (!document) return null;
     const updated = { ...document, status };
     this.documents.set(documentId, updated);
@@ -181,7 +201,7 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
   }
 
   async setStatusIf(documentId: string, from: Document["status"], to: Document["status"]): Promise<Document | null> {
-    const document = this.documents.get(documentId);
+    const document = this.live(documentId);
     if (document?.status !== from) return null;
     const updated = { ...document, status: to };
     this.documents.set(documentId, updated);
@@ -189,7 +209,7 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
   }
 
   async setDocumentType(documentId: string, type: OtherDocumentType, year: number): Promise<Document | null> {
-    const document = this.documents.get(documentId);
+    const document = this.live(documentId);
     if (!document || document.documentType !== undefined) return null;
     const updated = { ...document, documentType: type, documentYear: year, status: "uploaded" as const };
     this.documents.set(documentId, updated);
@@ -197,7 +217,7 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
   }
 
   async clearDocumentType(documentId: string, type: OtherDocumentType): Promise<Document | null> {
-    const document = this.documents.get(documentId);
+    const document = this.live(documentId);
     if (document?.documentType !== type) return null;
     const updated: Document = { ...document, status: "uploaded" };
     delete updated.documentType;
@@ -208,7 +228,7 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
 
   async listByBusinessId(businessId: BusinessId): Promise<Document[]> {
     return [...this.documents!.values()]
-      .filter((document) => document.businessId === businessId)
+      .filter((document) => document.businessId === businessId && !document.privateObjectKey.startsWith(REMOVED_KEY_PREFIX))
       .map((document) => ({ ...document }));
   }
 

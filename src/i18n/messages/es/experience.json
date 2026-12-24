@@ -293,6 +293,7 @@
       "statement_evidence_attached": "Se adjuntó el archivo de un extracto.",
       "statement_period_reconciled": "Se cuadró un periodo de extracto con los registros.",
       "document_uploaded": "Se subió un papel.",
+      "document_removed": "Se borró un papel subido por error.",
       "invoice_restored": "Se recuperó para revisar una factura descartada."
     },
     "loading": "Cargando la actividad…",

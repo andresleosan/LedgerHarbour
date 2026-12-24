@@ -293,6 +293,7 @@
       "statement_evidence_attached": "A bank statement file was attached.",
       "statement_period_reconciled": "A statement period was matched with the records.",
       "document_uploaded": "A paper was uploaded.",
+      "document_removed": "A paper uploaded by mistake was deleted.",
       "invoice_restored": "A discarded invoice was brought back to review."
     },
     "loading": "Loading the activity…",
