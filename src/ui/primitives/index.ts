@@ -53,3 +53,4 @@ export type { CaptureText } from "./use-capture-text";
 export { DraftNote } from "./DraftNote";
 export { readDraft, useKeepDraft, useSendKey, writeDraft } from "./form-memory";
 export type { SendKey } from "./form-memory";
+export { useKeyedSave } from "./keyed-save";

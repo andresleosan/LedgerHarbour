@@ -118,6 +118,12 @@
     "sign": "Direction of the amount",
     "unclear": "There are more than two figures after the point. Write the pence with two (12.34) or the thousands with a comma (12,345)."
   },
+  "saved": {
+    "title": "It was already saved",
+    "body": "The try that got no answer did arrive: {what}. Do you want to save another one?",
+    "another": "Save another",
+    "keep": "Keep the one saved"
+  },
   "confirm": {
     "typePhrase": "Type {phrase} to confirm"
   },

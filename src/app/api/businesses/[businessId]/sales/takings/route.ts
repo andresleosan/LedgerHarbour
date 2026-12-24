@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { listTakings, recordTakings } from "../../../../../../modules/sales/takings";
 import { handle, type RouteContext } from "../../../../../../modules/sales/route-support";
+import { MAX_PREVIOUS_KEYS } from "../../../../../../modules/shared/client-key";
 
 const TREATMENTS = ["standard", "zero_rated", "exempt", "outside_scope"] as const;
 const schema = z.object({
@@ -9,6 +10,7 @@ const schema = z.object({
   cashAccountId: z.string().optional(),
   headingId: z.string().optional(),
   clientKey: z.string().optional(),
+  previousKeys: z.array(z.string()).max(MAX_PREVIOUS_KEYS).optional(),
   rows: z.array(z.object({
     method: z.enum(["cash", "card", "transfer", "other"]),
     kind: z.enum(["sales", "service_charge", "tip", "deposit"]).optional(),

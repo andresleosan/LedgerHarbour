@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useId, useRef, useState } from "react";
 
 import { sumPence } from "@/modules/accounting/money";
-import { AmountInput, Badge, Button, ButtonLink, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, TextInput, useFormSteps, useKeepDraft, useSendKey, useToast, withFields } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, TextInput, useFormSteps, useKeepDraft, useKeyedSave, useSendKey, useToast, withFields } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { dateText, fill, invoiceNumber, poundsText, todayIso, typedPence } from "./money-format";
@@ -45,7 +45,10 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
   const [busy, setBusy] = useState(false);
   // A double click, a retry or a retry after a reload sends the same key, so the server makes the invoice once.
   const sendKey = useSendKey(draftKey);
+  const keyedSave = useKeyedSave(sendKey);
   const [saved, setSaved] = useState(0);
+  /** No answer came: the list may show it already, and the form stays open with what it says. */
+  const [unanswered, setUnanswered] = useState(false);
   const mounted = useMounted();
   const write = writer(onForbidden);
   const today = todayIso();
@@ -60,12 +63,14 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
   // Newest first, each name once: a customer billed before is picked, not typed.
   const customers = [...new Set(sorted.map((invoice) => invoice.customerName))].slice(0, 50);
   const clear = () => {
+    sendKey.restart();
     setCustomer("");
     setIssueDate(todayIso());
     setDueDate("");
     setLines([emptyLine()]);
     setErrors({});
     setRestored(false);
+    setUnanswered(false);
     setSaved((count) => count + 1);
   };
 
@@ -92,11 +97,16 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
       ...(dueDate ? { dueDate } : {}),
       lines: lines.map((line) => ({ description: line.description.trim(), netPence: typedPence(line.amount)! })),
     };
-    const result = await write<InvoiceView>(`${api}/invoices`, { clientKey: sendKey.of(body), ...body });
+    const sent = await keyedSave(body, (keyed) => write<InvoiceView>(`${api}/invoices`, keyed), (saved) => {
+      const invoice = saved as InvoiceView;
+      return `${invoiceNumber(invoice)}, ${invoice.customerName}, ${poundsText(invoice.grossPence)}`;
+    });
+    if ("kept" in sent) { clear(); await onChanged(); setBusy(false); return; }
+    const { result } = sent;
     if (!result.ok) {
       setErrors({ form: errorText(result.code, copy) });
       // Without an answer it may have been saved: the list below says so.
-      if (result.status === 0) void onChanged(true);
+      if (result.status === 0) { setUnanswered(true); void onChanged(true); }
     } else {
       const created = result.data;
       toast.show({ message: fill(text.created, { number: invoiceNumber(created), customer: created.customerName, net: poundsText(created.netPence), gst: poundsText(created.gstPence), total: poundsText(created.grossPence) }) });
@@ -172,7 +182,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
       <h2 className="sr-only" id="invoices-title">{text.title}</h2>
       {invoices.length > 0 && <p className={styles.summary}>{fill(text.owedTotal, { amount: poundsText(owed) })}</p>}
       {canEdit && mounted && (
-        <details className={styles.create} id="new-invoice" open={(loaded && invoices.length === 0) || draft !== null}>
+        <details className={styles.create} id="new-invoice" open={(loaded && invoices.length === 0) || draft !== null || unanswered}>
           <summary>{text.newTitle}</summary>
           {restored && <DraftNote onClear={clear} />}
           <form className={styles.form} ref={formRef} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>

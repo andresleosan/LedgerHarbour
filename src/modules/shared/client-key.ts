@@ -23,6 +23,25 @@ export function idFromClientKey(businessId: string, key: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`;
 }
 
+/** Keys of earlier tries of the same form whose answer never arrived, sent with a new one as `previousKeys`. */
+export const MAX_PREVIOUS_KEYS = 10;
+
+/** One of those earlier tries did get through: nothing is made until the person says that this is another one. */
+export class AlreadySavedError extends Error {
+  readonly name = "AlreadySavedError";
+  constructor(readonly saved: unknown) {
+    super("ALREADY_SAVED");
+  }
+}
+
+/** Refuses the create when an earlier try of the form was stored after all. `find` gives nothing for a record since voided. */
+export async function refuseSavedBefore(previousKeys: readonly string[] | undefined, find: (key: string) => Promise<unknown>): Promise<void> {
+  for (const key of previousKeys ?? []) {
+    const saved = isClientKey(key) ? await find(key) : null;
+    if (saved) throw new AlreadySavedError(saved);
+  }
+}
+
 /** What a memory repository throws where PostgreSQL would refuse a second row with the same key (23505). */
 export class DuplicateClientKeyError extends Error {
   readonly name = "DuplicateClientKeyError";

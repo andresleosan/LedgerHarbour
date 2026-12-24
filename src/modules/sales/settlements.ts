@@ -5,13 +5,15 @@ import type { BusinessId } from "../tenancy/types";
 import { parsePounds } from "../accounting/money";
 import { assertPeriodOpen } from "../ledger/contract";
 import { audit, authorize, boundedText, isoDate, optionalClientKey, positivePence, todayOf, type SalesDependencies } from "./context";
-import { createOnce, idFromClientKey } from "../shared/client-key";
+import { createOnce, idFromClientKey, refuseSavedBefore } from "../shared/client-key";
 import { settlementLines } from "./posting";
 import { SalesError, type Settlement } from "./types";
 
 export interface RecordSettlementInput {
   /** Makes the request safe to repeat: the payout's id is worked out from it. */
   clientKey?: string;
+  /** Tries whose answer was lost: one that did get through is told (`ALREADY_SAVED`) instead of recording another. */
+  previousKeys?: string[];
   date: string;
   provider: string;
   reference?: string | null;
@@ -35,6 +37,7 @@ export async function recordSettlement(businessId: BusinessId, input: RecordSett
     const repeated = await findRepeated();
     if (repeated) return repeated;
   }
+  await refuseSavedBefore(input?.previousKeys, async (key) => { const saved = await deps.sales.findSettlement(businessId, idFromClientKey(businessId, key)); return saved && !saved.voidedAt ? saved : null; });
   const date = isoDate(input?.date);
   const provider = boundedText(input.provider, "provider", 100)!;
   const reference = boundedText(input.reference, "reference", 100, { optional: true });

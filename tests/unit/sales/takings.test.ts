@@ -58,6 +58,22 @@ describe.each(MODES)("takings (%s)", (mode) => {
     await expect(recordSettlement(kit.businessId, { ...input, clientKey: "not/a key" }, kit.ownerId, kit.deps)).rejects.toMatchObject({ code: "INVALID_SALES_REQUEST" });
   });
 
+  it("tells of an earlier try that was saved without anybody knowing, and records another only when it is wanted", async () => {
+    const kit = await salesKit("S1", { mode });
+    const payout = { clientKey: "lost-payout", date: "2026-08-12", provider: "Invented Pay", grossPence: 10000 };
+    const first = await recordSettlement(kit.businessId, payout, kit.ownerId, kit.deps);
+    const corrected = { ...payout, grossPence: 20000, clientKey: "next-payout" };
+    await expect(recordSettlement(kit.businessId, { ...corrected, previousKeys: ["never-arrived", "lost-payout"] }, kit.ownerId, kit.deps)).rejects.toMatchObject({ name: "AlreadySavedError", saved: { id: first.id } });
+    expect(await kit.sales.listSettlements(kit.businessId)).toHaveLength(1);
+    await recordSettlement(kit.businessId, { ...corrected, previousKeys: ["never-arrived"] }, kit.ownerId, kit.deps);
+    expect(await kit.sales.listSettlements(kit.businessId)).toHaveLength(2);
+
+    const day = { clientKey: "lost-day", date: "2026-08-10", rows: [{ method: "card" as const, grossPence: 5000 }] };
+    await recordTakings(kit.businessId, day, kit.ownerId, kit.deps);
+    await expect(recordTakings(kit.businessId, { ...day, clientKey: "next-day", previousKeys: ["lost-day"] }, kit.ownerId, kit.deps)).rejects.toMatchObject({ saved: [{ grossPence: 5000 }] });
+    expect(await listTakings(kit.businessId, kit.ownerId, kit.deps)).toHaveLength(1);
+  });
+
   it("refuses a service charge without both answers and accepts it with them", async () => {
     const kit = await salesKit("S1", { mode });
     const row = { method: "card" as const, kind: "service_charge" as const, grossPence: 10000 };

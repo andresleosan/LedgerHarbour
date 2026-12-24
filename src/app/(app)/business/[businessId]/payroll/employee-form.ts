@@ -185,7 +185,7 @@ export type PayrollCopy = (typeof messages)["en"]["payroll"];
 /** What a request to the payroll API gave back: the body when it worked, the error fields when it did not. */
 export type ApiResult =
   | { ok: true; status: number; json: unknown }
-  | { ok: false; status: number; code: string | undefined; row?: number; employeeIds?: string[] };
+  | { ok: false; status: number; code: string | undefined; row?: number; employeeIds?: string[]; /** With ALREADY_SAVED: what an earlier try saved. */ saved?: unknown };
 export type Send = (method: "GET" | "POST" | "PATCH", path: string, body?: unknown) => Promise<ApiResult>;
 export type Failure = Extract<ApiResult, { ok: false }>;
 
