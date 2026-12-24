@@ -268,6 +268,9 @@ export function registerShellGate(viewport: GateViewport) {
       await signed.getByLabel("More GST was due").check();
       await expect(page.getByTestId("amount-signed-value")).toHaveText("12.50");
       await box.fill("45,50");
+      await expect(page.getByTestId("amount-signed-value")).toHaveText("45.50");
+      // What is typed stays as typed; on leaving the box it shows how it was read.
+      await box.blur();
       await expect(box).toHaveValue("45.50");
       expect(await box.evaluate((element) => getComputedStyle(element).fontSize)).toBe("16px");
       for (const segment of await signed.locator(".lh-segment").all()) expect((await segment.boundingBox())!.height).toBeGreaterThanOrEqual(44);
