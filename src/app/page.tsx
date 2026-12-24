@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
 import { defaultLocale, messages, type SupportedLocale } from "@/i18n/config";
+import { getCurrentIdentity } from "@/modules/auth/session";
 import Capabilities from "@/ui/landing/Capabilities";
 import Flow from "@/ui/landing/Flow";
 import Hero from "@/ui/landing/Hero";
@@ -34,6 +36,8 @@ export async function generateMetadata({ searchParams }: HomeProps): Promise<Met
 export default async function Home({ searchParams }: HomeProps) {
   const params = await searchParams;
   const locale = resolveLocale(params?.locale);
+  // Whoever is already in goes to their business: this page has nothing for them.
+  if (await getCurrentIdentity().catch(() => null)) redirect(localizedPath("/auth/continue", locale));
   const copy = messages[locale].landing;
 
   return (

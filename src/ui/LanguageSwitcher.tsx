@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 
 import { messages } from "@/i18n/config";
+import { rememberLanguage } from "@/i18n/language-cookie";
 
 interface LanguageSwitcherProps {
   locale: "en" | "es";
@@ -26,10 +27,10 @@ export default function LanguageSwitcher({ locale, labels }: LanguageSwitcherPro
 
   return (
     <nav className="language-switcher" aria-label={labels?.ariaLabel ?? messages[locale].ui.shell.language}>
-      <Link href={hrefFor("en")} lang="en" aria-current={locale === "en" ? "page" : undefined}>
+      <Link href={hrefFor("en")} onClick={() => rememberLanguage("en")} lang="en" aria-current={locale === "en" ? "page" : undefined}>
         {labels?.english ?? "English"}
       </Link>
-      <Link href={hrefFor("es")} lang="es" aria-current={locale === "es" ? "page" : undefined}>
+      <Link href={hrefFor("es")} onClick={() => rememberLanguage("es")} lang="es" aria-current={locale === "es" ? "page" : undefined}>
         {labels?.spanish ?? "Español"}
       </Link>
     </nav>

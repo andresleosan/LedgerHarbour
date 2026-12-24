@@ -90,6 +90,16 @@
     "confirm": "Approve and freeze",
     "cancel": "Not yet"
   },
+  "employerReturn": {
+    "noPayRun": "No pay run was posted for this month. The app does not prepare a nil return yet: check the official page for what applies to you.",
+    "period": "Month",
+    "due_date": "Return due",
+    "employees": "Employees on the return",
+    "total_gross": "Total gross pay",
+    "total_tax": "Total tax deducted",
+    "total_employee_contributions": "Total employee contributions",
+    "total_employer_contributions": "Total employer contributions"
+  },
   "record": {
     "title": "Record what you did",
     "filedTitle": "Filed",

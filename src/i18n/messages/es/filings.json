@@ -90,6 +90,16 @@
     "confirm": "Aprobar y congelar",
     "cancel": "Todavía no"
   },
+  "employerReturn": {
+    "noPayRun": "Este mes no hay ninguna nómina registrada. La app todavía no prepara una declaración a cero: mira en la página oficial qué te toca hacer.",
+    "period": "Mes",
+    "due_date": "Fecha límite",
+    "employees": "Empleados en la declaración",
+    "total_gross": "Total de sueldos antes de descuentos",
+    "total_tax": "Total de impuesto descontado",
+    "total_employee_contributions": "Total de cotizaciones del personal",
+    "total_employer_contributions": "Total de cotizaciones de la empresa"
+  },
   "record": {
     "title": "Anota lo que hiciste",
     "filedTitle": "Presentada",

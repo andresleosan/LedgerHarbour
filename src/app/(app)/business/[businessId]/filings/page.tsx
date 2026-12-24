@@ -9,6 +9,7 @@ import { formToValue, FormValueError, inputFormsFor, valueToForm, type InputForm
 import type { PackView } from "@/modules/filings/pack";
 import type { FilingRow } from "@/modules/filings/service";
 import type { PackFigure } from "@/modules/filings/types";
+import { humanizeServerText } from "@/modules/experience/ui/server-text";
 import { formatDate, formatDateRange, formatMoney, formatMonth } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
 import {
@@ -633,6 +634,9 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
     const blockers = String(pack.figures.find((figure) => figure.key === "blockers")?.value ?? "");
     const warnings = String(pack.figures.find((figure) => figure.key === "warnings")?.value ?? "");
     const identifiers = pack.figures.find((figure) => figure.key === "identifiers")?.value;
+    // The employer's return is read in the owner's language; its files keep the words of the official form.
+    const own = (pack.kind === "employer_return" ? copy.employerReturn : {}) as Record<string, string>;
+    const labelOf = (key: string, label: string) => labelFrom(own, key, label);
     const file = (format: string) => `${api}/packs/${pack.id}/download?format=${format}`;
     const tone = pack.status === "approved" ? "positive" : pack.status === "invalid" ? "negative" : "warning";
     const visibleFigures = pack.figures.filter((figure) => !HIDDEN_FIGURES.has(figure.key));
@@ -652,7 +656,7 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
         {identifiers === "masked" ? <p className={compact.muted}>{copy.pack.identifiersMasked}</p> : null}
         {identifiers === "shown" ? <p className={compact.muted}>{copy.pack.identifiersShown}</p> : null}
         {blockers ? <Notice tone="error" title={copy.pack.blockers}>{blockers}</Notice> : null}
-        {warnings ? <Notice tone="warning" title={copy.pack.warnings}>{warnings}</Notice> : null}
+        {warnings ? <Notice tone="warning" title={copy.pack.warnings}>{warnings.startsWith("No pay run was posted for this month.") ? labelOf("noPayRun", warnings) : warnings}</Notice> : null}
         {pack.payPence !== null && pack.payByDate ? (
           <div>
             <h3 className={compact.subtitle}>{copy.pack.payTitle}</h3>
@@ -665,8 +669,8 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
           rowKey={(figure) => figure.key}
           empty={null}
           columns={[
-            { key: "figure", header: copy.pack.figure, primary: true, cell: (figure) => figure.label },
-            { key: "value", header: copy.pack.value, align: "end", hideLabelInCard: true, cell: (figure) => shown(figure) },
+            { key: "figure", header: copy.pack.figure, primary: true, cell: (figure) => labelOf(figure.key, figure.label) },
+            { key: "value", header: copy.pack.value, align: "end", hideLabelInCard: true, cell: (figure) => own[figure.key] ? humanizeServerText(shown(figure), locale) : shown(figure) },
           ]}
         /></div>
         {changes.length > 0 ? (
