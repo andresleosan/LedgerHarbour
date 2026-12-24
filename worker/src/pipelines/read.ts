@@ -1027,10 +1027,14 @@ export async function checkInvoice(
   };
   const dates = { invoiceDate: day("invoiceDate"), dueDate: day("dueDate") };
 
+  // The app keeps the amounts of the lines as plain figures and takes "1,250.00" or "£140.00" for nothing (a line of 0.00).
+  // One in another currency goes as it is printed: its sign is what tells the app.
+  const plain = (value: string | null) => (value?.trim() && !foreignPrinted(value) ? (canonicalAmount(value, mark) ?? value) : value);
+
   return invoiceReadingSchema.parse({
     fields: { ...fields, ...dates },
     supplierGstNumber,
-    lines: lines.slice(0, MAX_INVOICE_LINES).map((l) => l.line),
+    lines: lines.slice(0, MAX_INVOICE_LINES).map(({ line }) => ({ ...line, net: plain(line.net), gst: plain(line.gst) })),
     textLayer: pages.every((p) => p.text !== null),
     warnings: capInvoiceWarnings(dates.dueDate === null ? warnings.filter(({ field, code }) => field !== "dueDate" || (code === "readers_disagree" && paper.kind !== "other")) : warnings),
     checks: {

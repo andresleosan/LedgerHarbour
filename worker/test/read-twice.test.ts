@@ -226,6 +226,14 @@ it("the result is the same whichever model the card had, also in hybrid mode", a
   }
 });
 
+it("the lines reach the app as the plain figures it keeps, and another currency as it is printed", async () => {
+  const net = async (printed: string, currencyReference = "GBP") => {
+    const model = { reads: invoice({ subtotal: "", taxAmount: "", total: printed, currencyReference }, [{ ...LINE, net: printed }]) };
+    return (await setup({ first: model, second: model }).read(photo())).lines[0].net;
+  };
+  expect([await net("1,250.00"), await net("£140.00"), await net("-£1,250.50"), await net("516,00 €", "EUR")]).toEqual(["1250.00", "140.00", "-1250.50", "516,00 €"]);
+});
+
 it("a line of a pdf is settled by its own row: the description copied whole, and the quantity with a cell to itself", async () => {
   const doc = new PDFDocument({ autoFirstPage: false });
   const chunks: Buffer[] = [];
