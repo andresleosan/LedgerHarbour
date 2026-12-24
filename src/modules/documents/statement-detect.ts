@@ -11,9 +11,10 @@ const runFile = promisify(execFile);
 const TIME_LIMIT_MS = 10_000;
 /** A statement says what it is, and lists its first movements, on its first pages. */
 const PAGES = 3;
-const INFLATE_BUDGET_BYTES = 8 * 1024 * 1024;
-/** What reading the text without Poppler may hold the server, whatever the file: past it, what was found is used. */
-const PLAIN_TIME_MS = 500;
+/** The text looked at without Poppler: this much as it comes in the file and this much inflated. The first pages have far less. */
+const PLAIN_BYTES = 512 * 1024;
+/** What finding that text, and then reading it, may each hold the server, whatever the file: past it, what was found is used. */
+const PLAIN_TIME_MS = 60;
 /** A statement's first pages have far less text than this; only a crafted file has more. */
 const MAX_TEXT = 60_000;
 const MAX_LINE = 400;
@@ -21,9 +22,9 @@ const MAX_LINE = 400;
 /** What an app without Poppler can still read: text written in plain or Flate streams. Anything else gives nothing. */
 function plainText(bytes: Uint8Array): string {
   const source = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
-  const parts = [source];
+  const parts = [source.slice(0, PLAIN_BYTES)];
   const until = performance.now() + PLAIN_TIME_MS;
-  let budget = INFLATE_BUDGET_BYTES;
+  let budget = PLAIN_BYTES;
   const open = /stream\r?\n/g;
   // One pass: each stream is looked for after the end of the one before, so no stretch of the file is read twice.
   for (let found = open.exec(source); found && budget > 0 && performance.now() < until; found = open.exec(source)) {
@@ -31,15 +32,14 @@ function plainText(bytes: Uint8Array): string {
     if (end === -1) break;
     try {
       const inflated = inflateSync(bytes.subarray(open.lastIndex, end), { maxOutputLength: budget });
-      budget -= inflated.byteLength;
-      parts.push(inflated.toString("latin1"));
-    } catch (error) {
-      // One that does not fit ends the search; an image or a font is passed over.
-      if ((error as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE") break;
-    }
+      if (inflated.includes("BT")) {
+        budget -= inflated.byteLength;
+        parts.push(inflated.toString("latin1"));
+      }
+    } catch { /* an image, a font, or more than any page's text: passed over */ }
     open.lastIndex = end + "endstream".length;
   }
-  return extractPdfText(Buffer.from(parts.join("\n"), "latin1"));
+  return extractPdfText(Buffer.from(parts.join("\n"), "latin1"), performance.now() + PLAIN_TIME_MS);
 }
 
 /** The text layer of the first pages of a PDF; empty for a scan or a file that cannot be read. Never throws. */
