@@ -217,6 +217,7 @@
       "invoice_reading_checked": "Se comprobó un dato de una factura que se había leído de dos formas.",
       "invoice_discarded": "Se descartó una factura antes de aprobarla.",
       "invoice_voided": "Se anuló una factura.",
+      "invoice_approval_undone": "Se deshizo la aprobación de una factura.",
       "invoice_payment_changed": "Cambió el pago de una factura.",
       "invoice_created_manually": "Se escribió una factura a mano.",
       "sales_invoice_issued": "Se emitió una factura de venta.",

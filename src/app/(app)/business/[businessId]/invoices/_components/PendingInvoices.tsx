@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { messages, type SupportedLocale } from "@/i18n/config";
 import type { PendingInvoice, PendingInvoices as Pending } from "@/modules/invoices/pending-invoices";
 import { formatMoney } from "@/ui/format";
-import { Button, ButtonLink, LoadingState, Notice, fillText, useConfirm, useToast } from "@/ui/primitives";
+import { Button, ButtonLink, LoadingState, Notice, fillText, useConfirm } from "@/ui/primitives";
 
 import { pendingChanged } from "@/ui/shell/pending-count";
 
@@ -17,6 +17,7 @@ import { approvePaper, sendReview, singleCoding } from "./approve-paper";
 import styles from "./invoice-rows.module.css";
 import { dateText, totalText } from "./invoice-text";
 import { RowArrow } from "./RowArrow";
+import { approvedPaper, useApprovedToast, type ApprovedPaper } from "./useApprovedToast";
 import { MAX_ROW_ANSWERS, pendingState, pendingSum, reasonText, receiptAnswers, type ReceiptAnswer } from "./pending-shared";
 
 export interface PendingInvoicesProps {
@@ -43,7 +44,7 @@ const asked = new Set<string>();
  */
 export function PendingInvoices({ businessId, locale, limit, onChanged, initial, ahead, empty = null }: PendingInvoicesProps) {
   const text = messages[locale].capture.pending;
-  const toast = useToast();
+  const approvedToast = useApprovedToast(businessId, locale);
   const confirm = useConfirm();
   const router = useRouter();
   const [data, setData] = useState<Pending | null>(initial ?? null);
@@ -69,6 +70,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
       if (!response.ok) throw new Error("pending");
       const next = await response.json() as Pending;
       if (alive.current) setData(next);
+      return next;
     } catch { if (alive.current && !quiet) setFailed(true); }
   }, [businessId]);
   useEffect(() => { if (!initial) void load(); }, [initial, load]);
@@ -110,28 +112,44 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   };
   const hrefOf = (invoice: PendingInvoice) => `/business/${businessId}/invoices/${invoice.id}?locale=${locale}${invoice.unread ? "&mode=manual" : ""}`;
 
-  const approveOne = async (invoice: PendingInvoice, payment: Payment): Promise<string | null> => {
+  const approveOne = async (invoice: PendingInvoice, payment: Payment): Promise<ApprovedPaper | string> => {
     const outcome = await approvePaper({
       invoiceId: invoice.id, seen: invoice.updatedAt, kind: invoice.kind, taxAmount: invoice.taxAmount, payment, storedLine: invoice.coding[0],
       headingId: invoice.coding.length > 1 ? null : invoice.headingId,
       fields: { supplier: invoice.supplier ?? "", invoiceDate: invoice.invoiceDate ?? "", total: invoice.total ?? "", currencyReference: invoice.currencyReference || "GBP" },
     // Saved and then not approved: trying again is about this version, which is the owner's own.
     }, ({ updatedAt }) => setData((current) => current && { ...current, invoices: current.invoices.map((row) => (row.id === invoice.id && updatedAt ? { ...row, updatedAt } : row)) }));
-    return "code" in outcome ? failureText(outcome.code) : null;
+    return "code" in outcome ? failureText(outcome.code) : approvedPaper(outcome.invoice, nameOf(invoice));
   };
   const takeOut = (ids: readonly string[]) => {
     setData((current) => current && { ...current, total: current.total - ids.length, invoices: current.invoices.filter((invoice) => !ids.includes(invoice.id)) });
-    onChanged?.(data.total - ids.length);
+    onChanged?.(Math.max(data.total - ids.length, 0));
     if (ids.length > 0) pendingChanged();
     // The page around it counts them too.
     if (initial && ids.length > 0) router.refresh();
+  };
+
+  /** Undone: they are in the list again, and the focus goes to the first of them. */
+  const comeBack = async (ids: string[]) => {
+    if (!alive.current) return;
+    const next = await load(true);
+    if (!next || !alive.current) return;
+    onChanged?.(next.total);
+    setResult(null);
+    requestAnimationFrame(() => {
+      const rows = [...list.current?.querySelectorAll<HTMLElement>("[data-testid='invoice-row'] a") ?? []];
+      (rows.find((link) => ids.some((id) => link.getAttribute("href")?.includes(id))) ?? top.current)?.focus();
+    });
   };
 
   const approve = async (invoice: PendingInvoice, payment: Payment) => {
     setBusy(invoice.id); setResult(null);
     setErrors((current) => { const next = { ...current }; delete next[invoice.id]; return next; });
     const at = invoices.indexOf(invoice);
-    const problem = await approveOne(invoice, payment);
+    const outcome = await approveOne(invoice, payment);
+    const problem = typeof outcome === "string" ? outcome : null;
+    // Said even if the owner has gone to another page meanwhile: it is approved, and can still be undone from there.
+    if (typeof outcome !== "string") approvedToast(fillText(text.approvedToast, { supplier: nameOf(invoice) }), [outcome], (ids) => void comeBack(ids));
     if (!alive.current) return;
     setBusy(null);
     if (problem) {
@@ -139,7 +157,6 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
       if (problem === text.changed) await load(true);
       return;
     }
-    toast.show({ message: fillText(text.approvedToast, { supplier: nameOf(invoice) }) });
     takeOut([invoice.id]);
     // The row is gone: focus goes to the one that took its place.
     requestAnimationFrame(() => {
@@ -165,19 +182,20 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
       confirmLabel: fillText(text.approveAll, { n: ready.length }), cancelLabel: text.cancel, tone: "default",
     })) return;
     setBusy("all"); setResult(null); setErrors({});
-    const done: string[] = [];
+    const done: ApprovedPaper[] = [];
     const failures: string[] = [];
     for (const [index, invoice] of ready.entries()) {
-      if (!alive.current) return;
+      if (!alive.current) break;
       setProgress({ i: index + 1, n: ready.length });
-      const problem = await approveOne(invoice, { status: "unpaid" });
-      if (problem) failures.push(fillText(text.failedRow, { supplier: nameOf(invoice), reason: problem })); else done.push(invoice.id);
+      const outcome = await approveOne(invoice, { status: "unpaid" });
+      if (typeof outcome === "string") failures.push(fillText(text.failedRow, { supplier: nameOf(invoice), reason: outcome })); else done.push(outcome);
     }
+    if (done.length > 0) approvedToast(done.length === 1 ? fillText(text.approvedToast, { supplier: done[0].supplier }) : fillText(text.allDone, { n: done.length }), done, (ids) => void comeBack(ids));
     if (!alive.current) return;
     setBusy(null); setProgress(null);
-    takeOut(done);
-    setResult({ done: done.length, total: ready.length, failures });
-    if (failures.length > 0) void load(true);
+    takeOut(done.map((paper) => paper.id));
+    // With every one in, the toast says it all; the ones left out are told here, where they stay.
+    if (failures.length > 0) { setResult({ done: done.length, total: ready.length, failures }); void load(true); }
     requestAnimationFrame(() => top.current?.focus());
   };
 
@@ -236,9 +254,9 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   return (
     <div className={styles.stack} ref={top} tabIndex={-1} data-testid="pending-invoices">
       {result ? (
-        <Notice tone={result.failures.length === 0 ? "success" : "warning"}>
-          {result.failures.length === 0 ? fillText(text.allDone, { n: result.done }) : fillText(text.someDone, { n: result.done, total: result.total })}
-          {result.failures.length > 0 ? <ul className={styles.failures}>{result.failures.map((failure, index) => <li key={index}>{failure}</li>)}</ul> : null}
+        <Notice tone="warning">
+          {fillText(text.someDone, { n: result.done, total: result.total })}
+          <ul className={styles.failures}>{result.failures.map((failure, index) => <li key={index}>{failure}</li>)}</ul>
         </Notice>
       ) : null}
       {data.canEdit && (ready.length > 1 || progress) ? (

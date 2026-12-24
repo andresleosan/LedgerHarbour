@@ -15,6 +15,7 @@ import moneyStyles from "../../_money/money.module.css";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
 import { lacksPayment } from "../_components/invoice-text";
+import { approvedPaper, useApprovedToast } from "../_components/useApprovedToast";
 import { CaptureFlow, type FlowView } from "./CaptureFlow";
 import { isPaperParam, mustChooseCurrency, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
 import { CodingBlock } from "./CodingBlock";
@@ -37,6 +38,7 @@ const FORBIDDEN_CODES = ["BUSINESS_ACCESS_DENIED", "INSUFFICIENT_CAPABILITY"];
 export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: string; invoiceId: string; canEdit: boolean }) {
   const { locale, hrefFor } = useUrlLocale();
   const toast = useToast();
+  const approvedToast = useApprovedToast(businessId, locale);
   const confirm = useConfirm();
   const copy = messages[locale].invoices;
   const gstCopy = messages[locale].purchases.gst;
@@ -94,6 +96,9 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const errorRef = useRef<HTMLDivElement>(null);
   const focusAfterRender = useRef<string | null>(null);
   const readOnly = !canEdit || forbidden;
+  /** The invoice on screen now: the toast of one approved before may still be there. */
+  const onScreen = useRef<string | null>(invoiceId);
+  useEffect(() => { onScreen.current = invoiceId; return () => { onScreen.current = null; }; }, [invoiceId]);
 
   useEffect(() => {
     // A superseded load (strict-mode remount, new params, a retry) must not overwrite what the user has started editing.
@@ -231,7 +236,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   };
 
   /** Saves the fields and the category. Returns the saved invoice, or null when nothing was saved (the error is on screen). */
-  const save = async (options: { quiet?: boolean } = {}): Promise<Invoice | null> => {
+  const save = async (options: { quiet?: boolean; approving?: boolean } = {}): Promise<Invoice | null> => {
     setError(null); setCodingError(null); setFieldErrors({});
     const coding = codingPayload();
     if (coding === null) return null;
@@ -239,7 +244,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     const currencyChosen = (values.currencyReference ?? "").trim() !== "" && (currencyAsked.current || mustChooseCurrency(payload?.warnings, payload?.invoice.confidenceData?.currencyReference));
     setBusy("save");
     try {
-      const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, kind, ...(coding === undefined ? {} : { coding }), ...(currencyChosen ? { currencyChosen } : {}) }) });
+      const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, kind, ...(options.approving ? { approving: true } : {}), ...(coding === undefined ? {} : { coding }), ...(currencyChosen ? { currencyChosen } : {}) }) });
       const result = await response.json() as Invoice & ApiError;
       if (!response.ok) { showFailure(result.error?.code); return null; }
       setPayload((previous) => previous && { ...previous, invoice: result });
@@ -274,7 +279,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const needsSaveBeforeApprove = dirty || suggested || requiredLowConfidence;
 
   const startApprove = async () => {
-    if (needsSaveBeforeApprove && !await save({ quiet: true })) return;
+    if (needsSaveBeforeApprove && !await save({ quiet: true, approving: true })) return;
     openPayment("approve", "");
   };
 
@@ -304,7 +309,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     const approving = paymentStep === "approve";
     let stored = payload.invoice;
     if (approving && needsSaveBeforeApprove) {
-      const saved = await save({ quiet: true });
+      const saved = await save({ quiet: true, approving: true });
       if (!saved) return;
       stored = saved;
     }
@@ -325,10 +330,17 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
         return;
       }
       setPayload((previous) => previous && { ...previous, invoice: result });
-      toast.show({ message: approving ? copy.approved : copy.paymentSaved });
+      if (approving) approvedToast(copy.approved, [approvedPaper(result, result.supplier ?? copy.rowTitleUnknown)], () => backInReview(result.id)); else toast.show({ message: copy.paymentSaved });
       focusAfterRender.current = approving ? "heading" : "change";
       setPaymentStep(null);
     } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
+  };
+
+  /** Its approval was undone: read again as it is now, or opened when another one is on screen. Nothing when the owner has left the review. */
+  const backInReview = (id: string) => {
+    if (onScreen.current === null) return;
+    if (onScreen.current !== id) { router.push(hrefFor(`/business/${businessId}/invoices/${id}`)); return; }
+    setFlowApproved(false); setPayload(null); setPaymentStep(null); setReloadKey((key) => key + 1);
   };
 
   const cancelPayment = () => {
@@ -402,7 +414,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
         initialView={(modeParam === "manual" ? "manual" : "review") satisfies FlowView}
         onInvoice={(next) => { flowSaved.current = true; setPayload((previous) => previous && { ...previous, invoice: next }); }}
         onApproved={(next) => { setFlowApproved(true); setPayload((previous) => previous && { ...previous, invoice: next }); }}
-        onDiscarded={() => setFlowDiscarded(true)}
+        onDiscarded={() => setFlowDiscarded(true)} onUndone={backInReview}
         onOpenForm={() => { setFlowApproved(false); router.replace(urlWith({ view: "form", mode: null })); }}
       />
     );
