@@ -232,7 +232,7 @@ for (const viewport of VIEWPORTS) {
       const { context, page } = await open(browser);
       await page.goto(movementsUrl(world.empty.id), { timeout: 90_000 });
       await expect(page.getByRole("heading", { name: "Not ready yet" })).toBeVisible(firstCompile);
-      await expect(page.getByRole("link", { name: "Money accounts and year" })).toBeVisible();
+      await expect(page.getByRole("link", { name: "Bank and year" })).toBeVisible();
       await expect(page.getByRole("main").getByRole("link", { name: "Import statement" })).toHaveCount(0);
 
       // Chromium logs the interception's 500 as a console error: it is the one this test provokes.

@@ -102,7 +102,7 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       const { context, page } = await open(browser);
       await expect(page.getByRole("link", { name: "Import statement" }).first()).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
       await expect(page.getByRole("listitem").filter({ hasText: /1 Jan .* – 31 Jan/ }).filter({ hasText: "Matches" })).toHaveCount(1);
-      const february = page.getByRole("listitem").filter({ hasText: "The statement ends with £30.00 more than your movements" });
+      const february = page.getByRole("listitem").filter({ hasText: "The statement ends with more than your movements" });
       await expect(february).toHaveCount(1);
       await expect(february).toContainText("£30.00 missing");
       await expect(february.getByRole("button", { name: /Mark as checked/ })).toHaveCount(0);
@@ -135,7 +135,8 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       await expectToast(page, "Balances saved.");
       // 1,000.00 less the 19.00 of its lines is 981.00: the overdrawn 250.00 is 1,231.00 away.
       const row = page.getByRole("listitem").filter({ hasText: /10 Jun .* – 12 Jun/ });
-      await expect(row).toContainText("The statement ends with £1,231.00 less than your movements");
+      await expect(row).toContainText("The statement ends with less than your movements");
+      await expect(row).toContainText("£1,231.00 too much");
       await context.close();
     });
 

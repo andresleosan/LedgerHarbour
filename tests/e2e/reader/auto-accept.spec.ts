@@ -540,7 +540,7 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   const otherYear = await readStatement(page, pc, businessId, "otro-ano.pdf", statement(number, "2025-12-01", "2025-12-31", "500.00", [
     { date: "2025-12-02", description: "MONTHLY ACCOUNT FEE", amount: "-7.50", balance: "492.50" },
   ], { textEvidence: true }));
-  await expect(otherYear).toContainText("No se puede importar todavía: tiene movimientos fuera del ejercicio abierto.", firstCompile);
+  await expect(otherYear).toContainText("No se puede importar todavía: tiene movimientos fuera del año abierto.", firstCompile);
   await expectFits(page);
   await expect(await seeStatementInEnglish(page, businessId, "otro-ano.pdf")).toContainText("It cannot be imported yet: some of its lines fall outside the open financial year.", firstCompile);
 

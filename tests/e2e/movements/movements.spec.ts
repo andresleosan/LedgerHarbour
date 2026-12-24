@@ -90,7 +90,7 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await expect(page).toHaveURL(`/business/${businessId}/movements?locale=en`, firstCompile);
   await expect(page.getByRole("heading", { level: 1, name: "Movements" })).toBeVisible();
   await expect(page.getByText("open a financial year and add at least one bank or cash account")).toBeVisible(firstCompile);
-  await expect(page.getByRole("link", { name: "Money accounts and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
+  await expect(page.getByRole("link", { name: "Bank and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
   await expect(page.getByRole("button", { name: "Add movement" })).toHaveCount(0);
 
   // Setup through the API: template (headings and sheets), an open year, a bank and a cash account.
@@ -249,7 +249,7 @@ test("owner records income, drawings, bank charges and transfers without an invo
 
   await page.goto(`/business/${businessId}/movements?locale=es`);
   await expect(page.getByRole("heading", { level: 1, name: "Movimientos" })).toBeVisible();
-  const lista = page.getByRole("region", { name: "Movimientos de este ejercicio" });
+  const lista = page.getByRole("region", { name: "Movimientos de este año" });
   await expect(lista.getByRole("listitem").filter({ hasText: "Cash for me" })).toContainText("sale", firstCompile);
   await expect(lista.getByRole("listitem").filter({ hasText: "Card takings" })).toContainText("entra");
   const anadir = await openForm(page, "Añadir movimiento");
