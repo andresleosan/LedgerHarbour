@@ -107,7 +107,7 @@ export function wrongValues(entry: FixtureEntry, output: InvoiceReading | Statem
     const [a, b] = [truth[path] ?? "", got[path] ?? ""];
     // A quantity that is only said in the description ("1284 units at 21.40p") may be copied or not.
     if (!a && path.endsWith(".quantity") && truth[path.replace("quantity", "description")]?.split(/[^\d]+/).includes(b)) return [];
-    return sameReading(entry.kind, path, a, b) ? [] : [{ path, truth: a, got: b, warned: path.startsWith("paper.") ? b === "unsure" : warnedAt(entry.kind, output, path) }];
+    return [a, ...(entry.alsoRight?.[path] ?? [])].some((right) => sameReading(entry.kind, path, right, b)) ? [] : [{ path, truth: a, got: b, warned: path.startsWith("paper.") ? b === "unsure" : warnedAt(entry.kind, output, path) }];
   });
 }
 

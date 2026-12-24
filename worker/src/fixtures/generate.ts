@@ -60,6 +60,8 @@ interface FixtureBase {
   mustWait?: string;
   /** Its rows are movements of an account or the invoices it claims, not goods: a reader may copy them as lines or leave them out. */
   rowsAreNotGoods?: true;
+  /** Values that are as right as the expected ones: a reminder has a date of its own and names the invoice it claims. */
+  alsoRight?: Record<string, string[]>;
 }
 export interface StatementFixture extends FixtureBase {
   kind: "statement_read";
