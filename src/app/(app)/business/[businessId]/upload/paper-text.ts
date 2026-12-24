@@ -39,7 +39,7 @@ export function groupOf(paper: Paper): PaperGroup {
 /** The file's name while it is read; then who it is from, which is how the owner knows it. */
 export const titleOf = (paper: Paper, texts: Texts): string => paper.invoice?.supplier?.trim() || paper.name || texts.capture.queue.paper;
 /** What it adds up to, once read: beside its state, where a long supplier's name never hides it. */
-export const amountOf = (paper: Paper): string => (paper.invoice ? totalText(paper.invoice) : "");
+export const amountOf = (paper: Paper): string => (paper.invoice ? totalText({ ...paper.invoice, warnings: paper.invoice.pending?.warnings }) : "");
 
 /** `doubt`: it says what the owner has to look at. */
 export function stateOf(paper: Paper, texts: Texts, locale: string): { text: string; tone?: "bad" | "doubt" } {

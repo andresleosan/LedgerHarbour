@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import { pendingState, pendingSum, receiptAnswers } from "@/app/(app)/business/[businessId]/invoices/_components/pending-shared";
+import { totalText } from "@/app/(app)/business/[businessId]/invoices/_components/invoice-text";
+import { isUnknownNote } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/capture-shared";
+import { PAPER_NOTE_CODES } from "@/modules/invoices/reader-paper";
+import { INVOICE_WARNING_CODES } from "@/modules/worker/contract";
 import type { PendingInvoice } from "@/modules/invoices/pending-invoices";
 
 // Invented supplier and amounts.
@@ -28,6 +32,25 @@ describe("what an invoice waiting in a list still asks", () => {
     for (const [code, kind] of [["paper_possible_duplicate", "duplicate"], ["paper_payment_filed", "filed"], ["paper_other", "other"], ["paper_not_proven", "compare"], ["paper_paid", "payment"]] as const) {
       expect(of(note(code))).toEqual({ state: "blocked", reason: { kind } });
     }
+  });
+
+  it("stops what the server stopped, and any code it was never told about", () => {
+    expect(of(note("paper_unusual_total"))).toEqual({ state: "blocked", reason: { kind: "unusual" } });
+    expect(of({ currencyReference: null, ...note("paper_other_currency", "currencyReference") })).toEqual({ state: "blocked", reason: { kind: "currency" } });
+    for (const field of ["document", "dueDate", "lines[0].net"]) expect(of(note("paper_brand_new", field))).toEqual({ state: "blocked", reason: { kind: "note" } });
+    expect(of(note("something_else"))).toEqual({ state: "blocked", reason: { kind: "note" } });
+    // What says nothing about the money goes on as before.
+    for (const code of ["paper_jersey_pounds", "paper_no_currency"]) expect(of(note(code, "currencyReference"))).toEqual({ state: "ready" });
+    expect(of(note("not_in_document", "dueDate"))).toEqual({ state: "ready" });
+  });
+
+  it("knows every code the server sends today: one added there fails here until this list decides about it", () => {
+    for (const code of [...PAPER_NOTE_CODES, ...INVOICE_WARNING_CODES]) expect(isUnknownNote(code), code).toBe(false);
+  });
+
+  it("never shows an amount in another currency as pounds", () => {
+    expect(totalText({ total: "1000.00", currencyReference: null, warnings: [{ code: "paper_other_currency" }] })).toBe("1000.00");
+    expect(totalText({ total: "1000.00", currencyReference: null })).toBe("£1,000.00");
   });
 
   it("asks how a receipt was paid with what the paper and the accounts say, and nothing made up", () => {

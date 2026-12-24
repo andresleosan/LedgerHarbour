@@ -168,13 +168,6 @@ async function readStatement(page: Page, pc: ReturnType<typeof reader>, business
   return card;
 }
 
-/** Ends the category questions that the invoices of earlier tests left in the shared queue: they are nothing of this test. */
-async function endLeftProposals(pc: ReturnType<typeof reader>) {
-  for (let job = await pc.claim(["line_proposal"]); job; job = await pc.claim(["line_proposal"])) {
-    expect((await pc.result(job.id, { optionId: "none", reason: "Invented reason.", ruleText: "", source: "local", externalPending: false, agreement: "none" })).status()).toBe(200);
-  }
-}
-
 /** Answers every bank line waiting for the simulated reader: sure of the ones `sure` names, unsure of the rest. Returns the category given to each. */
 async function answerLines(pc: ReturnType<typeof reader>, sure: (description: string) => boolean) {
   const answered: Record<string, string> = {};

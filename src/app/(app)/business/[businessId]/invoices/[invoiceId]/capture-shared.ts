@@ -87,10 +87,19 @@ export function optionsFor(field: FieldKey, choices: readonly FieldChoice[]): Fi
 }
 
 /** The notes on the paper that would put wrong money in the books; the rest is not worth the owner's attention. */
-const IMPORTANT_NOTES: readonly string[] = ["paper_other", "paper_not_pounds", "paper_possible_duplicate", "paper_payment_filed"];
+const IMPORTANT_NOTES: readonly string[] = ["paper_other", "paper_not_pounds", "paper_unusual_total", "paper_possible_duplicate", "paper_payment_filed"];
+/** Every other code these screens know what to do with: asked in its own place, or worth nothing. A new one is in neither list. */
+const SETTLED_NOTES: ReadonlySet<string> = new Set([
+  ...IMPORTANT_NOTES, ...INVOICE_WARNING_CODES, "paper_credit_note", "paper_paid", "paper_receipt", "paper_kind_unsure", "paper_payment_unsure",
+  "paper_no_currency", "paper_not_proven", "paper_new_supplier", "paper_jersey_pounds", "paper_other_currency",
+]);
+export const isUnknownNote = (code: string) => !SETTLED_NOTES.has(code);
 export function importantNotes(warnings: readonly ReaderWarning[]): ReaderWarning[] {
-  return warnings.filter((warning) => IMPORTANT_NOTES.includes(warning.code));
+  return warnings.flatMap((warning) => (IMPORTANT_NOTES.includes(warning.code) ? [warning] : isUnknownNote(warning.code) ? [{ field: "document", code: warning.code }] : []));
 }
+
+/** The paper is in a currency the app does not carry: which one was paid in is the owner's to say, never pounds by default. */
+export const inForeignCurrency = (warnings: readonly { code: string }[] | undefined) => Boolean(warnings?.some((warning) => warning.code === "paper_other_currency"));
 
 /**
  * The GST of a purchase, from the paper: GST printed on it is the standard rate; none printed is none included, so nothing

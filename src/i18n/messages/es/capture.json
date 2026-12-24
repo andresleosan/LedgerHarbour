@@ -166,7 +166,7 @@
     "paper_no_currency": "El papel no dice en qué moneda está: elígela",
     "paper_unusual_total": "Es un importe mucho mayor de lo habitual con este proveedor: comprueba que la factura sea suya",
     "paper_jersey_pounds": "Está en libras de Jersey: la pasamos a libras, que valen lo mismo",
-    "paper_other_currency": "Está en una moneda que la app no lleva: elige la moneda y escribe los importes en libras",
+    "paper_other_currency": "El papel está en una moneda que la app no lleva. Di en cuál pagaste y escribe el total en ella",
     "paper_new_supplier": "Aún no conocemos a este proveedor: elige su categoría y su GST",
     "paper_possible_duplicate": "Puede que ya la tengas: hay otra factura de este proveedor con el mismo número, o con el mismo total y la misma fecha",
     "paper_payment_filed": "Puede que ya esté en tus libros: hay un movimiento del banco del mismo importe y de fecha cercana que ya tiene categoría, así que aprobarla podría contar el gasto dos veces",
@@ -413,7 +413,9 @@
     "USD": "$ USD",
     "other": "Otra…",
     "otherLabel": "Código de tres letras",
-    "otherHint": "Por ejemplo CHF o JPY"
+    "otherHint": "Por ejemplo CHF o JPY",
+    "paidIn": "¿En qué moneda pagaste?",
+    "paperSays": "El papel pone {amount}, en otra moneda"
   },
   "receiptNumber": {
     "none": "Sin número",
@@ -498,7 +500,9 @@
       "filed": "Puede que ya esté en tus cuentas",
       "category": "Elige la categoría",
       "compare": "Compárala con el papel",
-      "payment": "Di cómo se pagó"
+      "payment": "Di cómo se pagó",
+      "unusual": "Importe fuera de lo habitual",
+      "note": "Revísala: el lector dejó una nota"
     },
     "missing": {
       "supplier": "Falta el proveedor",

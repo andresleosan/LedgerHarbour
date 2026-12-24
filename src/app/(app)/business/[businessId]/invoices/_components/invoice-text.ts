@@ -1,13 +1,15 @@
 import type { SupportedLocale } from "@/i18n/config";
 import { formatDate, formatMoney } from "@/ui/format";
 
+import { inForeignCurrency } from "../[invoiceId]/capture-shared";
 import { ISO_DAY, penceOf } from "../[invoiceId]/review-shared";
 
 /** The total as money when the invoice is in pounds and the number is clean, otherwise as it was read. */
-export function totalText(invoice: { total: string | null; currencyReference: string | null }): string {
+export function totalText(invoice: { total: string | null; currencyReference: string | null; warnings?: readonly { code: string }[] }): string {
   const total = invoice.total?.trim() ?? "";
   if (!total) return "";
   const currency = invoice.currencyReference?.trim() ?? "";
+  if (!currency && inForeignCurrency(invoice.warnings)) return total;
   const pence = penceOf(total.replace(/,/g, ""));
   if (pence !== null && ["", "GBP", "£"].includes(currency.toUpperCase())) return formatMoney(pence);
   return currency ? `${total} ${currency}` : total;

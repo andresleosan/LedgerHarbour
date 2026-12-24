@@ -20,7 +20,7 @@ import { FieldInput } from "./FieldInput";
 import { PaperPdf } from "./PaperPdf";
 import styles from "./capture.module.css";
 import {
-  accountsFor, answerFromStored, DATE_FIELDS, ESSENTIAL_FIELDS, importantNotes, isEssential, isRequired, manualSteps, optionsFor, paymentFrom, problemWith, proposedPayment, questionsFor,
+  accountsFor, answerFromStored, DATE_FIELDS, ESSENTIAL_FIELDS, importantNotes, inForeignCurrency, isEssential, isRequired, manualSteps, optionsFor, paymentFrom, problemWith, proposedPayment, questionsFor,
   rememberRecent, resumeIndex, paperWarningTexts, warningText as warningTextFor, type InvoicePaper, type PaymentAnswer, type ReaderWarning, type StepId,
 } from "./capture-shared";
 import type { PendingInvoices } from "@/modules/invoices/pending-invoices";
@@ -84,7 +84,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const router = useRouter();
 
   const [invoice, setInvoice] = useState<Invoice>(payload.invoice);
-  const [values, setValues] = useState<Record<FieldKey, string>>(() => valuesOf(payload.invoice));
+  /** The paper's own amounts are not the ones to file: they are asked again in the currency that was paid. */
+  const [foreignTotal] = useState(() => (inForeignCurrency(payload.warnings) ? payload.invoice.total ?? "" : null));
+  const [values, setValues] = useState<Record<FieldKey, string>>(() => ({ ...valuesOf(payload.invoice), ...(foreignTotal === null ? {} : { total: "", subtotal: "", taxAmount: "" }) }));
   const [drafts, setDrafts] = useState<Partial<Record<FieldKey, string>>>({});
   const [warnings, setWarnings] = useState<ReaderWarning[]>(payload.warnings ?? []);
   /** Details read in more than one way, until the owner taps one. */
@@ -129,9 +131,10 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const [asksGst, setAsksGst] = useState(false);
   /** What was asked when the page opened goes first and stays there: answering it moves nothing. */
   const [askedFirst] = useState(() => {
-    const first = valuesOf(payload.invoice);
-    const doubts = questionsFor(first, payload.warnings ?? []);
-    return { fields: ESSENTIAL_FIELDS.filter((field) => doubts.includes(field) || optionsFor(field, payload.choices ?? [])), category: payload.coding.length === 0 && !payload.suggestedHeadingId };
+    const doubts = questionsFor(values, payload.warnings ?? []);
+    const fields: FieldKey[] = ESSENTIAL_FIELDS.filter((field) => doubts.includes(field) || optionsFor(field, payload.choices ?? []));
+    if (foreignTotal !== null) fields.unshift("currencyReference");
+    return { fields, category: payload.coding.length === 0 && !payload.suggestedHeadingId };
   });
   const focusAfter = useRef<string | null>(null);
   const viewHeading = useRef<HTMLHeadingElement>(null);
@@ -312,7 +315,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     }
     const trimmed = Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, (value ?? "").trim()])) as Partial<Record<FieldKey, string>>;
     // The currency is not asked: a paper is in pounds unless the owner changes it on the summary.
-    if ((paper === "receipt" || view === "manual") && (values.currencyReference ?? "").trim() === "" && !("currencyReference" in trimmed)) trimmed.currencyReference = "GBP";
+    if (foreignTotal === null && (paper === "receipt" || view === "manual") && (values.currencyReference ?? "").trim() === "" && !("currencyReference" in trimmed)) trimmed.currencyReference = "GBP";
     const result = await send(trimmed);
     if ("code" in result) {
       if (result.code === "NETWORK_ERROR") { keepOffline(trimmed); return null; }
@@ -418,7 +421,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
   // The lines the reader found, as a clue for the category: "2 × A4 paper, 1 × Toner".
   const linesText = readLines.slice(0, 4).map((line) => `${line.quantity && line.quantity !== 1 ? `${line.quantity} × ` : ""}${line.description ?? ""}`.trim()).filter(Boolean).join(", ");
 
-  const questions = questionsFor(values, warnings);
+  const asksCurrency = foreignTotal !== null && values.currencyReference.trim() === "";
+  const questions: FieldKey[] = [...(asksCurrency ? ["currencyReference" as const] : []), ...questionsFor(values, warnings)];
   const paymentAccounts = accountsFor(answer, paper, accounts);
   const canPayFromAccount = accounts.some((account) => account.isActive) && hasOpenYear;
 
@@ -497,7 +501,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
       focusAfter.current = `[data-detail="${pending[0]}"] button`;
       return;
     }
-    const missing = ESSENTIAL_FIELDS.filter((field) => current(field) === "" || (field === "total" && !((penceOf(current(field)) ?? 0) > 0)));
+    const needed: readonly FieldKey[] = foreignTotal === null ? ESSENTIAL_FIELDS : ["currencyReference", ...ESSENTIAL_FIELDS];
+    const missing = needed.filter((field) => current(field) === "" || (field === "total" && !((penceOf(current(field)) ?? 0) > 0)));
     if (missing.length > 0) {
       setFlowError(fillText(capture.simple.missing, { fields: missing.map((field) => label(field).toLowerCase()).join(", ") }));
       setOpen(missing[0]);
@@ -508,7 +513,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     const payment = paymentFrom(answer === "" ? "unpaid" : answer, accountId, paidOn, amount);
     if (payment === "choose" || payment === "invalid") { setPaymentError(copy.paymentInvalid); setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; return; }
     // What the owner approves is the record: the details an approval needs are marked checked, with anything typed and not saved.
-    const fields: Partial<Record<FieldKey, string>> = { ...drafts, supplier: current("supplier"), invoiceDate: current("invoiceDate"), total: current("total"), currencyReference: current("currencyReference") || "GBP" };
+    const fields: Partial<Record<FieldKey, string>> = { ...drafts, supplier: current("supplier"), invoiceDate: current("invoiceDate"), total: current("total"), currencyReference: current("currencyReference") || "GBP", ...(foreignTotal === null ? {} : { subtotal: current("subtotal"), taxAmount: current("taxAmount") }) };
     for (const [field, value] of Object.entries(fields) as [FieldKey, string][]) {
       const problem = problemWith(field, value);
       if (problem) { setFlowError(problemText(field, value)); return; }
@@ -816,7 +821,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
     };
     return (
       <form className={`${styles.controlStack} ${styles.question}`} key={field} data-detail={field} noValidate onSubmit={(event) => { event.preventDefault(); if (busy === null) void saveDetail(field); }} onBlur={onLeave}>
-        <Field label={asked && isEssential(field) && values[field].trim() === "" ? words(field).question : label(field)} hint={asked ? warningText(field) : undefined} error={editing ? stepError : undefined}>
+        <Field label={field === "currencyReference" && asked ? capture.currency.paidIn : asked && isEssential(field) && values[field].trim() === "" ? words(field).question : label(field)}
+          hint={field === "total" && foreignTotal && asked ? fillText(capture.currency.paperSays, { amount: foreignTotal }) : asked ? warningText(field) : undefined} error={editing ? stepError : undefined}>
           {(control) => (
             <FieldInput
               paper={paper} field={field} value={drafts[field] ?? values[field]} values={{ ...values, ...drafts }} invoiceId={invoiceId} suppliers={suppliers} enterKeyHint="done"
@@ -906,7 +912,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
           <summary>{capture.simple.more}{toChoose > 0 ? <span className={styles.toChoose}>{fillText(capture.choice.toChoose, { n: toChoose })}</span> : null}</summary>
           <div className={`${styles.otherCasesBody} ${styles.controlStack}`}>
             {kindDoubt ? null : kindChoice}
-            <div className={styles.facts}>{EXTRA_FIELDS.map(detail)}</div>
+            <div className={styles.facts}>{EXTRA_FIELDS.filter((field) => !askedFirst.fields.includes(field)).map(detail)}</div>
             <div><Button variant="quiet" onClick={onOpenForm}>{capture.review.fullForm}</Button></div>
           </div>
         </details>

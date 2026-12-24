@@ -178,19 +178,19 @@ for (const viewport of VIEWPORTS) {
       await context.close();
     });
 
-    test("upload: too many uploads makes Try again wait, with a countdown", async ({ browserWithDiagnostics: browser }) => {
+    test("upload: too many uploads waits by itself, with a countdown and no button", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(url(world.uploadId, "/upload"), NAV);
       await stubUploads(page, [{ status: 429, code: "RATE_LIMITED" }]);
       await filesInput(page).setInputFiles(pdf(`limited-${viewport.width}.pdf`));
       const row = queueRow(page, `limited-${viewport.width}.pdf`);
-      await expect(row.getByRole("alert")).toContainText("Too many uploads right now", firstCompile);
-      const wait = row.getByRole("button", { name: /^Try again in \d+ s/ });
-      await expect(wait).toBeDisabled();
-      const first = Number((await wait.innerText()).match(/in (\d+) s/)?.[1]);
-      expect(first).toBeGreaterThan(50);
-      expect(first).toBeLessThanOrEqual(60);
-      await expect(row.getByRole("button", { name: "Remove" })).toBeEnabled();
+      await expect(page.getByRole("status")).toHaveText("Many uploads in a row. We will carry on by ourselves in a moment.", firstCompile);
+      await expect(row).toContainText("Waiting");
+      await expect(row.getByRole("button", { name: /Try again/ })).toHaveCount(0);
+      // Without a time from the server it waits a minute; the seconds are only to be seen, not read out one by one.
+      const left = Number((await page.getByTestId("paper-summary").innerText()).match(/(\d+) s/)?.[1]);
+      expect(left).toBeGreaterThan(50);
+      expect(left).toBeLessThanOrEqual(60);
       await context.close();
     });
 
@@ -216,7 +216,7 @@ for (const viewport of VIEWPORTS) {
       expect(await asksBeforeLeaving()).toBe(false);
       await stubUploads(page, ["hang"]);
       await filesInput(page).setInputFiles(pdf(`hanging-${viewport.width}.pdf`));
-      await expect(queueRow(page, `hanging-${viewport.width}.pdf`).getByRole("status")).toContainText("Uploading");
+      await expect(queueRow(page, `hanging-${viewport.width}.pdf`)).toContainText("Uploading");
       expect(await asksBeforeLeaving()).toBe(true);
       await context.close();
     });
