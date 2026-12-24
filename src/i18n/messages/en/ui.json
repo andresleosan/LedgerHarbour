@@ -4,6 +4,7 @@
     "description": "Review invoices, keep your books and manage several businesses from one workspace."
   },
   "common": {
+    "offline": "We could not reach the server. Check your connection and try again.",
     "close": "Close",
     "cancel": "Cancel",
     "optional": "optional",
@@ -103,6 +104,10 @@
   },
   "field": {
     "optional": "(optional)"
+  },
+  "draft": {
+    "kept": "This is where you left it.",
+    "clear": "Start again"
   },
   "amount": {
     "sign": "Direction of the amount"

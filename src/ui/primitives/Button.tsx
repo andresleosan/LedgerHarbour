@@ -1,4 +1,7 @@
+"use client";
+
 import Link from "next/link";
+import { useEffect, useRef } from "react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
 import { NewTabHint } from "./NewTabHint";
@@ -30,8 +33,19 @@ export function Button({ variant = "secondary", busy = false, busyLabel, icon, i
   if (iconOnly && process.env.NODE_ENV !== "production" && !rest["aria-label"]) {
     throw new Error("Button with iconOnly needs an aria-label.");
   }
+  const button = useRef<HTMLButtonElement>(null);
+  const hadFocus = useRef(false);
+  // A disabled button loses the focus to the page: once done, whoever was on it by keyboard is on it again, unless the
+  // focus went somewhere on purpose (a wrong field, a dialog).
+  useEffect(() => {
+    if (busy) hadFocus.current = document.activeElement === button.current;
+    else if (hadFocus.current) {
+      hadFocus.current = false;
+      if (document.activeElement === null || document.activeElement === document.body) button.current?.focus({ preventScroll: true });
+    }
+  }, [busy]);
   return (
-    <button {...rest} type={type} className={classes(variant, fullWidth, iconOnly)} disabled={disabled || busy} aria-busy={busy ? true : undefined}>
+    <button {...rest} ref={button} type={type} className={classes(variant, fullWidth, iconOnly)} disabled={disabled || busy} aria-busy={busy ? true : undefined}>
       {icon ? <span className="lh-button-icon" aria-hidden="true">{icon}</span> : null}
       {iconOnly ? null : busy && busyLabel ? busyLabel : children}
     </button>
