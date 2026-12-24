@@ -2,6 +2,7 @@ import { parsePounds } from "../accounting/money";
 import type { InvoiceCodingRepository } from "../invoices/invoice-coding-repository";
 import type { InvoiceRepository } from "../invoices/invoice-service";
 import type { InvoiceId } from "../invoices/ocr-provider";
+import { codingInPounds } from "../invoices/payment-shares";
 import type { BusinessId } from "../tenancy/types";
 import type { EventHandler } from "../registry/contract";
 import { createAsset } from "./assets";
@@ -25,7 +26,7 @@ export async function registerPurchaseAssets(deps: PurchaseAssetDeps, businessId
   const invoice = await deps.invoices.findById(invoiceId as InvoiceId);
   if (!invoice || invoice.businessId !== businessId || invoice.reviewState !== "approved" || invoice.voidedAt || !invoice.invoiceDate) return 0;
   if ((invoice.kind ?? "invoice") === "credit_note") return 0;
-  const coding = await deps.codings.list(businessId, invoice.id);
+  const coding = codingInPounds(invoice, await deps.codings.list(businessId, invoice.id));
   const yearEnd = deps.yearEnd();
   let created = 0;
   for (const [index, line] of coding.entries()) {

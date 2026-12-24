@@ -1,6 +1,7 @@
 import { formatPence, parsePounds } from "../accounting/money";
 import type { MoneyRepository } from "../accounting/money-repository";
 import type { InvoiceRepository } from "../invoices/invoice-service";
+import { debitedAbroad } from "../invoices/payment-shares";
 import { CONTROL } from "../ledger/standard-chart";
 import type { AllocationReader, CloseCheck, InboxItem, InboxSource, OpenItem, OpenItemSource } from "../registry/contract";
 import type { OnboardingRepository } from "../tenancy/business-service";
@@ -52,7 +53,7 @@ export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpen
         const allocated = (await allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id))
           .filter((allocation) => asOf === undefined || allocation.date <= asOf)
           .reduce((sum, allocation) => sum + Math.abs(allocation.amountPence), 0);
-        const outstanding = Math.max(totalPence(invoice.total) - allocated, 0);
+        const outstanding = Math.max((debitedAbroad(invoice) ?? totalPence(invoice.total)) - allocated, 0);
         if (outstanding === 0) continue;
         items.push({
           source: PURCHASE_SOURCE,

@@ -62,7 +62,7 @@ export async function buildYearAnnex(businessId: BusinessId, yearId: string, act
   const owed = new Map((await source.list(businessId, year.endDate)).map((item) => [item.id, formatPence(Math.abs(item.outstandingPence))]));
   // One paid since was owed on the last day, and one paid in part only for the rest. Without a date or a total there is nothing to work it out from.
   const unpaid = (await listUnpaidInvoices(businessId, actor, dependencies)).filter((item) => owed.has(item.id) || item.invoiceDate === null || item.total === null);
-  const paidSince = (await listPaidInvoices(businessId, actor, dependencies)).filter((item) => owed.has(item.id));
+  const paidSince = (await listPaidInvoices(businessId, actor, dependencies)).filter((item) => owed.has(item.id)).map((item) => ({ ...item, currency: "GBP" })); // what was paid is known in pounds
   const unpaidInvoices = invoices([...unpaid, ...paidSince].map((item) => ({ ...item, total: owed.get(item.id) ?? item.total })), (date) => date <= year.endDate);
   const privatelyPaidInvoices = invoices(await listPrivatelyPaidInvoices(businessId, actor, dependencies), (date) => year.startDate <= date && date <= year.endDate);
 

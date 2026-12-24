@@ -367,3 +367,21 @@ describe("cash accounting", () => {
     expect(await autumn()).toEqual([-2_500, 1_000]);
   });
 });
+
+describe("an invoice in another currency", () => {
+  it("costs the pounds that left the bank, and nothing is owed after", async () => {
+    l = await openLab("S1");
+    const pay = (invoiceId: string, payment: Record<string, unknown>) => l.w.ok("PATCH", `/api/invoices/${invoiceId}/payment`, payment);
+    const { invoiceId } = await enterPurchase(l.w, l.books, paper("EUROS", "2026-03-20", 10_000), 0);
+    await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { currencyReference: "EUR", coding: [{ headingId: l.books.headings["Stock bought"], amount: "70.00" }, { headingId: l.books.headings["Premises"], amount: "30.00", isAsset: true }] });
+    expect((await approve(l, invoiceId, fromBank(l, "2026-03-22", "86.50"))).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -8_650, "cos.purchases": 6_055, fixed_assets: 2_595 });
+    const { assets } = await l.w.ok<{ assets: Array<{ asset: { costPence: number } }> }>("GET", `${l.w.base}/year-end/${l.books.yearId}`);
+    expect(assets.map((row) => row.asset.costPence)).toEqual([2_595]);
+    // Taken back, nothing says what it will cost: its figures stand as printed until it is paid.
+    await pay(invoiceId, { status: "unpaid" });
+    expect(await books(l)).toEqual({ trade_creditors: -10_000, "cos.purchases": 7_000, fixed_assets: 3_000 });
+    await pay(invoiceId, fromBank(l, "2026-04-22", "90.00"));
+    expect(await books(l)).toEqual({ bank: -9_000, "cos.purchases": 6_300, fixed_assets: 2_700 });
+  });
+});
