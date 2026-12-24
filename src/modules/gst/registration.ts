@@ -3,6 +3,7 @@ import type { BusinessId } from "../tenancy/types";
 import { periodsEndingIn } from "./checks";
 import { filedChanges } from "./filed-changes";
 import { formatPence } from "../accounting/money";
+import { entriesWithoutGst, type EntryWithoutGst } from "./missing-gst";
 import { resolveGstDependencies, type GstDependencies } from "./deps";
 import { annualAccountingDates, gstPeriodContaining, gstReturnDueDate, type GstPeriod } from "./periods";
 
@@ -80,6 +81,25 @@ export function createGstInboxSource(overrides: Partial<GstDependencies> = {}, t
           const due = await gstReturnDueDate(cursor.to);
           items.push({ id: `gst-return-${cursor.to}`, kind: "gst_return", title: `GST return for ${cursor.from} to ${cursor.to}`, why: `It is due on ${due}.`, ifSkipped: "A late GST return can cost a penalty.", es: { title: `Declaración de GST del ${cursor.from} al ${cursor.to}`, why: `Vence el ${due}.`, ifSkipped: LATE_RETURN_ES }, href: href(cursor), urgency: urgencyFor(due, now), dueDate: due });
         }
+      }
+
+      const withoutGst: Array<EntryWithoutGst & { period: GstPeriod }> = [];
+      for (const entry of await entriesWithoutGst(businessId, overrides)) {
+        const period = profile.gst.scheme === "annual" ? { from: `${entry.date.slice(0, 4)}-01-01`, to: `${entry.date.slice(0, 4)}-12-31` } : gstPeriodContaining(entry.date, profile.gst.frequency);
+        // Once a return is filed, what it left out is that return's own notice.
+        if (!(await isFiled(period))) withoutGst.push({ ...entry, period });
+      }
+      if (withoutGst.length > 0) {
+        const count = (side: "sale" | "purchase") => withoutGst.filter((entry) => entry.side === side).length;
+        const [sales, purchases] = [count("sale"), count("purchase")];
+        const said = (one: string, many: string, total: number) => (total === 0 ? [] : [`${total} ${total === 1 ? one : many}`]);
+        const single = withoutGst.length === 1;
+        items.push({
+          id: `gst-entries-without-${withoutGst[0].entryId}`, kind: "gst_entries_without", title: `${[...said("sale", "sales", sales), ...said("purchase or cost", "purchases or costs", purchases)].join(" and ")} ${single ? "has" : "have"} no GST`,
+          why: "They are dated after you registered and were entered before you said so here.", ifSkipped: sales > 0 ? "You owe the GST of those sales all the same, and no return has it." : "You may be paying GST you could claim back.",
+          es: { title: `${[...said("venta", "ventas", sales), ...said("compra o gasto", "compras o gastos", purchases)].join(" y ")} ${single ? "no lleva" : "no llevan"} GST`, why: "Son de después de registrarte y se anotaron antes de decirlo aquí.", ifSkipped: sales > 0 ? "El GST de esas ventas lo debes igual, y no está en ninguna declaración." : "Puedes estar pagando GST que podrías recuperar." },
+          href: href(withoutGst[0].period), urgency: 2, dueDate: null,
+        });
       }
 
       for (const { period, gstEffectPence } of await filedChanges(businessId, overrides)) {

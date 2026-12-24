@@ -73,6 +73,10 @@
       "other": "Faltan {count} cosas"
     }
   },
+  "withoutGst": {
+    "title": "Apuntes sin GST ({count})",
+    "body": "Son de después de registrarte y se anotaron antes de decirlo aquí. Las ventas deben GST igual: anúlalas y vuelve a emitirlas, o pregunta a tu contable."
+  },
   "filedChange": {
     "title": "Ha cambiado desde que la presentaste",
     "more": "Tus libros tienen {amount} más de GST que lo que presentaste.",

@@ -1,5 +1,5 @@
 import type { FilingRepository } from "../filings/repository";
-import type { LedgerStore } from "../ledger/contract";
+import type { ChartReader, LedgerStore } from "../ledger/contract";
 import type { ProfileReader } from "../profile/contract";
 import type { ProfileRepository } from "../profile/repository";
 import type { AllocationReader } from "../registry/contract";
@@ -13,6 +13,9 @@ export interface GstDependencies {
   obligations: Pick<ProfileRepository, "listPeriods">;
   /** The returns as they were prepared and approved. */
   filings: Pick<FilingRepository, "listPackOutlines">;
+  /** The answers of the profile, with the day each was given. */
+  facts: Pick<ProfileRepository, "listFacts">;
+  chart: Pick<ChartReader, "listAccounts">;
   allocations: AllocationReader;
   repository: GstRepository;
   tenancy: OnboardingRepository;
@@ -37,6 +40,8 @@ export async function resolveGstDependencies<K extends keyof GstDependencies>(
       profiles: context.profileReader,
       obligations: context.profileRepository,
       filings: context.filingRepository,
+      facts: context.profileRepository,
+      chart: context.chartReader,
       allocations: context.allocationReader,
       repository: context.gstRepository,
       tenancy: context.tenancyRepository,

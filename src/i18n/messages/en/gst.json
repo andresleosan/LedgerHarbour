@@ -73,6 +73,10 @@
       "other": "{count} things left"
     }
   },
+  "withoutGst": {
+    "title": "Entries with no GST ({count})",
+    "body": "They are dated after you registered and were entered before you said so here. The sales owe GST all the same: void them and issue them again, or ask your accountant."
+  },
   "filedChange": {
     "title": "It has changed since you filed it",
     "more": "Your books have {amount} more GST than you filed.",

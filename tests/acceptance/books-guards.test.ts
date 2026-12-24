@@ -187,3 +187,18 @@ it("a day's takings cut half-way are finished when they are sent again", async (
   expect((await send("guard-takings-0003", ["guard-takings-0002"])).status).toBe(409);
   expect(await balances(l)).toEqual({ [l.cashKey]: 24_000, "income.sales": -24_000 });
 });
+
+it("saying late that the business is registered points at what has no GST", async () => {
+  l = await lab("S1");
+  await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-08-21", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
+  await issueSale(l.w, { key: "OLD", customer: "Cafe", date: "2026-06-21", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
+  await purchase(l, bill("P", "2026-08-20", 21_000, { treatment: "standard" }));
+  await l.w.ok("PUT", `${l.w.base}/profile`, { answers: GST_ALL_YEAR.map((answer) => ({ ...answer, effectiveFrom: "2026-07-01" })), identifiers: { gstNumber: "G-GST-3", tin: "G-TIN-3" } });
+  const [alert] = await alerts(l, "gst_entries_without");
+  expect(alert).toMatchObject({ href: `/business/${l.w.businessId}/gst?from=2026-07-01&to=2026-09-30`, es: { title: "1 venta y 1 compra o gasto no llevan GST" } });
+  const q3 = await l.w.ok<{ withoutGst: Array<{ side: string; date: string }> }>("GET", `${l.w.base}/gst/returns?from=2026-07-01&to=2026-09-30`);
+  expect(q3.withoutGst.map((entry) => [entry.side, entry.date])).toEqual([["purchase", "2026-08-20"], ["sale", "2026-08-21"]]);
+  // What is entered from now on carries its GST and is not in the list.
+  await issueSale(l.w, { key: "NEW", customer: "Cafe", date: "2026-08-22", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
+  expect((await alerts(l, "gst_entries_without"))[0].es.title).toBe("1 venta y 1 compra o gasto no llevan GST");
+});

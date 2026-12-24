@@ -455,11 +455,19 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     </Notice>
   ));
 
+  const renderWithoutGst = ({ withoutGst }: GstReturnView) => (withoutGst.length === 0 ? null : (
+    <Notice tone="warning" title={fill(copy.withoutGst.title, { count: withoutGst.length })}>
+      <p className={styles.noticeText}>{copy.withoutGst.body}</p>
+      <ul className={styles.warnings}>{withoutGst.slice(0, 5).map((entry) => <li key={entry.entryId}>{date(entry.date)} · {entry.name}</li>)}{withoutGst.length > 5 ? <li>…</li> : null}</ul>
+    </Notice>
+  ));
+
   const renderContent = (current: GstReturnView) => (
     <div className={compact.stack} aria-busy={loading}>
       <section className={`lh-card ${compact.stack}`} aria-labelledby="gst-period-title">
         {renderNav(current)}
         {renderFiledChange(current)}
+        {renderWithoutGst(current)}
         {current.registered
           ? <>{renderOwe(current)}{renderReview(current)}</>
           : <Notice tone="info" title={copy.notRegisteredTitle}>{copy.notRegisteredBody}</Notice>}
