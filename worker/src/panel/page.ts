@@ -343,7 +343,8 @@ const JS = String.raw`
       return look(KINDS, job.kind, { now: "trabajando" }).now + (job.page && job.pages ? ", página " + job.page + " de " + job.pages : "");
     });
     var paused = status.paused ? "en pausa, no toma trabajos nuevos" : "";
-    if (jobs.length) return jobs.join("; ") + (paused ? " (" + paused + ")" : "") + ".";
+    var held = engine.reason ? ", esperando porque " + look(REASONS, engine.reason, ["el motor no está listo"])[0] : "";
+    if (jobs.length) return jobs.join("; ") + held + (paused ? " (" + paused + ")" : "") + ".";
     if (paused) return paused + ".";
     if (app.ok === false) return "sin conexión con LedgerHarbour" + (app.lastContactAt ? " desde el " + when(app.lastContactAt) : "") + ". Se sigue intentando.";
     if (engine.reason) return "esperando, porque " + look(REASONS, engine.reason, ["el motor no está listo"])[0] + ".";
