@@ -82,7 +82,8 @@
       "company_tax": "El impuesto de la empresa se calcula al tipo estándar del {rate}%.",
       "profit_basis": "El beneficio es el de lo que va de año según tus libros, antes de los ajustes de fin de ejercicio.",
       "left_out": "Fuera de la cifra: las cotizaciones de cuidados de larga duración, los pagos a cuenta ya hechos y todo lo que la aplicación no ve en tus libros."
-    },
+    },
+
     "loss": "Pérdida de este año",
     "attentionPartial": "No pudimos comprobarlo todo: puede haber algo más.",
     "attentionUnknown": "Abre «Por revisar» e inténtalo en un momento.",
@@ -181,10 +182,12 @@
     "types": {
       "invoice_approved": "Se aprobó una factura.",
       "statement_reading_confirmed": "Se importó un extracto bancario.",
+      "document_uploaded": "Se subió un papel.",
       "statement_read": "Se leyó un extracto bancario en PDF. Leerlo no registra nada en tus libros.",
       "review_proposal_accepted": "Se colocó una línea del banco según la propuesta.",
       "invoice_reading_checked": "Se comprobó un dato de una factura que se había leído de dos formas.",
       "invoice_discarded": "Se descartó una factura antes de aprobarla.",
+      "invoice_restored": "Se recuperó para revisar una factura descartada.",
       "invoice_voided": "Se anuló una factura.",
       "invoice_payment_changed": "Cambió el pago de una factura.",
       "invoice_created_manually": "Se escribió una factura a mano.",

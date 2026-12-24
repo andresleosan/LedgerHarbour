@@ -350,6 +350,24 @@ describe("worker routes", () => {
     expect(await queue.activeFor("statement_read", job.subjectId)).toMatchObject({ status: "queued", attempts: 1 });
   });
 
+  it("the file goes with its fingerprint, and a result that names another file is read again (LH-082)", async () => {
+    const job = await queueStatement();
+    await claimAs("pc-test");
+    const file = await input(job.id, "pc-test");
+    expect(file.headers.get("x-content-sha256")).toBe(createHash("sha256").update(new Uint8Array(await file.arrayBuffer())).digest("hex"));
+    const other = await resultPost(new Request(url(`jobs/${job.id}/result`), { method: "POST", headers: headers({ "x-worker-id": "pc-test", "x-input-sha256": "0".repeat(64) }), body: JSON.stringify({ ok: true, output: {} }) }), params(job.id));
+    expect(other.status).toBe(422);
+    expect(await queue.activeFor("statement_read", job.subjectId)).toMatchObject({ status: "queued", attempts: 1 });
+  });
+
+  it("a stored file that is not what was uploaded is never handed over (LH-082)", async () => {
+    const job = await queueStatement();
+    for (const key of storage.values.keys()) storage.values.set(key, new TextEncoder().encode("%PDF-1.4 another paper"));
+    await claimAs("pc-test");
+    expect((await input(job.id, "pc-test")).status).toBe(422);
+    expect(await queue.activeFor("statement_read", job.subjectId)).toBeNull();
+  });
+
   it("a failure from the reader is recorded", async () => {
     const job = await queueStatement();
     await claimAs("pc-test");

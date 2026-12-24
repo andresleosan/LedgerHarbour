@@ -8,12 +8,12 @@ import {
   ONLINE_WINDOW_MS,
   PROPOSAL_WAIT_MS,
   STATEMENT_TTL_MS,
-  WORKER_JOB_KINDS,
   outputSchemaFor,
   type WorkerFailure,
   type WorkerJobKind,
 } from "./contract";
-import { AUTO_PROPOSAL_KEEP_MS, claimRank, isAutoProposal, keptProposalOf } from "./auto-proposal";
+import { AUTO_PROPOSAL_KEEP_MS, isAutoProposal, keptProposalOf } from "./auto-proposal";
+import { inClaimOrder, SERVED_WINDOW_MS } from "./turns";
 
 export { INVOICE_WAIT_MS, MAX_WORKER_ATTEMPTS, OCR_TOTAL_BUDGET_MS, ONLINE_WINDOW_MS, PROPOSAL_WAIT_MS, STATEMENT_TTL_MS };
 
@@ -29,6 +29,7 @@ export interface WorkerJob {
   payload: unknown | null;
   failure: string | null;
   workerId: string | null;
+  /** While claimed, until when its worker holds it. While queued, not before when it may be taken again (RETRY_AFTER_MS). */
   leaseUntil: string | null;
   progressPage: number | null;
   progressPages: number | null;
@@ -47,7 +48,7 @@ export interface WorkerJob {
 export interface WorkerJobStore {
   /** Fails when an active job (queued or claimed) of the same kind and subject exists. */
   insert(job: WorkerJob): Promise<WorkerJob>;
-  /** Atomic. The oldest queued, unexpired job among `kinds`, in WORKER_JOB_KINDS order (automatic proposals last), then by createdAt. */
+  /** Atomic. The first queued, unexpired job among `kinds` that may be taken now, in the order of ./turns.ts. */
   claimNext(kinds: readonly WorkerJobKind[], workerId: string, now: Date, leaseMs: number): Promise<WorkerJob | null>;
   /** Writes `next` only while the job still has the expected status, attempts, updatedAt and workerId. */
   update(next: WorkerJob, expected: Pick<WorkerJob, "status" | "attempts" | "updatedAt" | "workerId">): Promise<WorkerJob | null>;
@@ -55,13 +56,15 @@ export interface WorkerJobStore {
   findActive(kind: WorkerJobKind, subjectId: string): Promise<WorkerJob | null>;
   /** The subjects of a business's active, unexpired jobs of one kind. */
   activeSubjects(kind: WorkerJobKind, businessId: string, now: Date): Promise<string[]>;
+  /** A business's active jobs of one kind, expired or not. */
+  activeJobs(kind: WorkerJobKind, businessId: string): Promise<WorkerJob[]>;
   /** Claimed with a lease that ran out, or active past expiresAt. */
   listStale(now: Date): Promise<WorkerJob[]>;
   /**
-   * How many jobs the reader takes before `job`, of any business: the claimed ones still holding their lease, and the
-   * queued, unexpired ones that come first in claim order. Only a number leaves the store, never whose they are.
+   * How many jobs the reader takes before each queued one (job id → count), of any business: the claimed ones still holding
+   * their lease, and the queued, unexpired ones that come first in claim order. Only the numbers mean anything outside.
    */
-  countAhead(job: WorkerJob, now: Date): Promise<number>;
+  countAhead(now: Date): Promise<Map<string, number>>;
   /** Notes that the reader `workerId` spoke to the app at `at` (an earlier time never moves it back). */
   markSeen(workerId: string, at: Date): Promise<void>;
   /** When any reader last spoke to any app process; null when none ever did. */
@@ -97,11 +100,19 @@ export interface WorkerQueue {
   autoProposals(businessId: string): Promise<AutoProposalJob[]>;
   /** Drops the kept answers whose lines no longer wait. */
   forgetAutoProposals(businessId: string, subjectIds: readonly string[]): Promise<void>;
+  /** A business's active jobs of one kind, for a screen that follows several papers at once. */
+  activeJobs(kind: WorkerJobKind, businessId: string): Promise<WorkerJob[]>;
   /** How many jobs go before a queued one (0 when it is not queued). A count only: nothing of other businesses. */
   aheadOf(job: WorkerJob): Promise<number>;
+  /** The same for several jobs with one look at the store: job id → how many go before it. */
+  aheadOfAll(jobs: readonly WorkerJob[]): Promise<Map<string, number>>;
   /** Whether a reader spoke to the app, through this process or another, in the last ONLINE_WINDOW_MS. */
   online(): Promise<boolean>;
+  /** Whether a reader spoke to the app in the last `ms`. */
+  heardWithin(ms: number): Promise<boolean>;
   sweep(): Promise<void>;
+  /** sweep(), at most every SWEEP_EVERY_MS per process: for screens that ask again and again. */
+  sweepNowAndThen(): Promise<void>;
 }
 
 /** Thrown by a store when an active job of the same kind and subject already exists. */
@@ -130,6 +141,13 @@ export function createWorkerQueueState(): WorkerQueueState {
 
 const ACTIVE: readonly WorkerJobStatus[] = ["queued", "claimed"];
 const FINAL_FAILURES: readonly WorkerFailure[] = ["refused", "unreadable"];
+/** Failures of the reader's PC or of the way to it, not of the paper: another attempt at once would meet the same. */
+const PASSING_FAILURES: readonly WorkerFailure[] = ["model_unavailable", "internal"];
+/**
+ * How long a job waits after its first and its second attempt ended in one of them, so a bad minute does not use up all
+ * three. Not a person's question: they are looking at the screen, and an answer that will not come is said at once.
+ */
+export const RETRY_AFTER_MS = [30_000, 5 * 60_000] as const;
 const CLAIM_LOOK_MS = 5_000;
 /** How often a waiting request looks at the store, for an end another app process wrote. */
 export const WAIT_POLL_MS = 1_000;
@@ -155,18 +173,20 @@ function copy(job: WorkerJob): WorkerJob {
   return { ...job };
 }
 
+/** Characters PostgreSQL refuses in a text or a JSON (NUL, half of a surrogate pair): one of them would lose the whole answer. */
+const UNSTORABLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g;
+
+/** What the reader answered, without those characters. */
+function storable(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(UNSTORABLE, "").toWellFormed();
+  if (Array.isArray(value)) return value.map(storable);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, storable(entry)]));
+  return value;
+}
+
 /** An app process is settling this job's end, and its time to do so has not run out. */
 function settling(job: WorkerJob, at: number): boolean {
   return job.status === "claimed" && (job.workerId?.startsWith(SETTLE_PREFIX) ?? false) && job.leaseUntil !== null && Date.parse(job.leaseUntil) > at;
-}
-
-/** Claim order: kind priority (automatic proposals last, see claimRank), then age, then id. Negative when `a` is taken before `b`. */
-function claimOrder(a: WorkerJob, b: WorkerJob): number {
-  return (
-    claimRank(a, WORKER_JOB_KINDS) - claimRank(b, WORKER_JOB_KINDS) ||
-    Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
-    a.id.localeCompare(b.id)
-  );
 }
 
 export function createMemoryWorkerJobStore(): WorkerJobStore {
@@ -174,6 +194,15 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
   const seen = new Map<string, number>();
   const activeOf = (kind: WorkerJobKind, subjectId: string) =>
     [...jobs.values()].find((job) => job.kind === kind && job.subjectId === subjectId && isActive(job)) ?? null;
+  const live = (job: WorkerJob, at: number) => Date.parse(job.expiresAt) > at;
+  const inOrder = (queued: readonly WorkerJob[], now: Date) => {
+    const served = new Map<string, number>();
+    for (const job of jobs.values()) {
+      const at = Date.parse(job.updatedAt);
+      if (job.workerId !== null && at > now.getTime() - SERVED_WINDOW_MS) served.set(job.businessId, Math.max(served.get(job.businessId) ?? 0, at));
+    }
+    return inClaimOrder(queued, served, now);
+  };
   return {
     async insert(job) {
       if (jobs.has(job.id) || activeOf(job.kind, job.subjectId)) {
@@ -184,9 +213,8 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
     },
     async claimNext(kinds, workerId, now, leaseMs) {
       const at = now.getTime();
-      const next = [...jobs.values()]
-        .filter((job) => job.status === "queued" && kinds.includes(job.kind) && Date.parse(job.expiresAt) > at)
-        .sort(claimOrder)[0];
+      const next = inOrder([...jobs.values()].filter((job) =>
+        job.status === "queued" && kinds.includes(job.kind) && live(job, at) && (job.leaseUntil === null || Date.parse(job.leaseUntil) <= at)), now)[0];
       if (!next) return null;
       const claimed: WorkerJob = {
         ...next,
@@ -228,6 +256,9 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
         .filter((job) => job.kind === kind && job.businessId === businessId && isActive(job) && Date.parse(job.expiresAt) > now.getTime())
         .map((job) => job.subjectId);
     },
+    async activeJobs(kind, businessId) {
+      return [...jobs.values()].filter((job) => job.kind === kind && job.businessId === businessId && isActive(job)).map(copy);
+    },
     async listStale(now) {
       const at = now.getTime();
       return [...jobs.values()]
@@ -238,13 +269,11 @@ export function createMemoryWorkerJobStore(): WorkerJobStore {
         )
         .map(copy);
     },
-    async countAhead(job, now) {
+    async countAhead(now) {
       const at = now.getTime();
-      return [...jobs.values()].filter((other) => {
-        if (other.id === job.id || Date.parse(other.expiresAt) <= at) return false;
-        if (other.status === "claimed") return other.leaseUntil !== null && Date.parse(other.leaseUntil) > at;
-        return other.status === "queued" && claimOrder(other, job) < 0;
-      }).length;
+      const all = [...jobs.values()].filter((job) => live(job, at));
+      const taken = all.filter((job) => job.status === "claimed" && job.leaseUntil !== null && Date.parse(job.leaseUntil) > at).length;
+      return new Map(inOrder(all.filter((job) => job.status === "queued"), now).map((job, index) => [job.id, taken + index]));
     },
     async markSeen(workerId, at) {
       seen.set(workerId, Math.max(seen.get(workerId) ?? 0, at.getTime()));
@@ -418,13 +447,14 @@ export function createWorkerQueue(
     await sweep();
   }
 
-  async function requeue(job: WorkerJob): Promise<boolean> {
-    const at = now().toISOString();
+  async function requeue(job: WorkerJob, waitMs = 0): Promise<boolean> {
+    const from = now();
+    const at = from.toISOString();
     const queued = await transition(job, (current) => ({
       ...current,
       status: "queued",
       workerId: null,
-      leaseUntil: null,
+      leaseUntil: waitMs > 0 ? new Date(from.getTime() + waitMs).toISOString() : null,
       progressPage: null,
       progressPages: null,
       updatedAt: at,
@@ -434,8 +464,8 @@ export function createWorkerQueue(
   }
 
   /** A failed attempt: back to the queue while attempts remain, otherwise the end with "attempts". */
-  async function retryOrEnd(job: WorkerJob): Promise<boolean> {
-    if (job.attempts < MAX_WORKER_ATTEMPTS) return requeue(job);
+  async function retryOrEnd(job: WorkerJob, waitMs = 0): Promise<boolean> {
+    if (job.attempts < MAX_WORKER_ATTEMPTS) return requeue(job, waitMs);
     return end(job, { ok: false, failure: "attempts" });
   }
 
@@ -446,9 +476,27 @@ export function createWorkerQueue(
     return job;
   }
 
+  /**
+   * The job this worker still has, its lease run out or not: an answer a little late, after the PC slept or the network
+   * dropped, is as good as any while nobody has given the job back or taken it.
+   */
+  async function stillWith(jobId: string, workerId: string): Promise<WorkerJob | null> {
+    const job = await store.find(jobId);
+    return job?.status === "claimed" && job.workerId === workerId ? job : null;
+  }
+
   async function failHeld(job: WorkerJob, failure: WorkerFailure): Promise<boolean> {
     if (FINAL_FAILURES.includes(failure)) return end(job, { ok: false, failure });
-    return retryOrEnd(job);
+    const asked = job.kind === "line_proposal" && !isAutoProposal(job);
+    return retryOrEnd(job, PASSING_FAILURES.includes(failure) && !asked ? RETRY_AFTER_MS[Math.min(job.attempts, RETRY_AFTER_MS.length) - 1] : 0);
+  }
+
+  async function heardWithin(ms: number): Promise<boolean> {
+    const at = now().getTime();
+    if (state.lastSeenMs !== null && at - state.lastSeenMs < ms) return true;
+    // Heard by another app process.
+    const last = await store.lastSeen().catch(() => null);
+    return last !== null && at - last.getTime() < ms;
   }
 
   async function sweep(): Promise<void> {
@@ -530,7 +578,7 @@ export function createWorkerQueue(
 
     async heartbeat(jobId, workerId, progress) {
       await seen(workerId);
-      const job = await held(jobId, workerId);
+      const job = await stillWith(jobId, workerId);
       if (!job) return false;
       const at = now();
       const renewed = await transition(job, (current) => ({
@@ -545,9 +593,9 @@ export function createWorkerQueue(
 
     async complete(jobId, workerId, output) {
       await seen(workerId);
-      const job = await held(jobId, workerId);
+      const job = await stillWith(jobId, workerId);
       if (!job) return "lease_lost";
-      const parsed = outputSchemaFor(job.kind).safeParse(output);
+      const parsed = outputSchemaFor(job.kind).safeParse(storable(output));
       if (!parsed.success) {
         return (await failHeld(job, "invalid_answer")) ? "invalid_output" : "lease_lost";
       }
@@ -556,7 +604,7 @@ export function createWorkerQueue(
 
     async fail(jobId, workerId, failure) {
       await seen(workerId);
-      const job = await held(jobId, workerId);
+      const job = await stillWith(jobId, workerId);
       if (!job) return "lease_lost";
       return (await failHeld(job, failure)) ? "ok" : "lease_lost";
     },
@@ -646,18 +694,26 @@ export function createWorkerQueue(
       if (subjectIds.length > 0) await store.forgetAutoProposals(businessId, subjectIds);
     },
 
-    async aheadOf(job) {
-      if (job.status !== "queued") return 0;
-      return store.countAhead(job, now());
+    activeJobs(kind, businessId) {
+      return store.activeJobs(kind, businessId);
     },
 
-    async online() {
-      const at = now().getTime();
-      if (state.lastSeenMs !== null && at - state.lastSeenMs < ONLINE_WINDOW_MS) return true;
-      // Heard by another app process.
-      const last = await store.lastSeen().catch(() => null);
-      return last !== null && at - last.getTime() < ONLINE_WINDOW_MS;
+    async aheadOf(job) {
+      if (job.status !== "queued") return 0;
+      return (await store.countAhead(now())).get(job.id) ?? 0;
     },
+
+    async aheadOfAll(jobs) {
+      if (!jobs.some((job) => job.status === "queued")) return new Map();
+      const ahead = await store.countAhead(now());
+      return new Map(jobs.map((job) => [job.id, ahead.get(job.id) ?? 0]));
+    },
+
+    online: () => heardWithin(ONLINE_WINDOW_MS),
+
+    heardWithin,
+
+    sweepNowAndThen,
 
     sweep,
   };

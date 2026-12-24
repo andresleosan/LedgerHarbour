@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { crc32 } from "node:zlib";
 
 export const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
 export const MAX_UPLOAD_REQUEST_BODY_BYTES = MAX_UPLOAD_SIZE_BYTES + 64 * 1024;
@@ -26,17 +27,10 @@ const publicMessages: Record<UploadErrorCode, string> = {
   DOCUMENT_SIGNATURE_MISMATCH: "The document content is corrupt or does not match its format.",
 };
 
-const formats = {
-  ".pdf": { mimeType: "application/pdf", format: "pdf" },
-  ".jpg": { mimeType: "image/jpeg", format: "jpeg" },
-  ".jpeg": { mimeType: "image/jpeg", format: "jpeg" },
-  ".png": { mimeType: "image/png", format: "png" },
-  ".heic": { mimeType: "image/heic", format: "heic" },
-  ".tif": { mimeType: "image/tiff", format: "tiff" },
-  ".tiff": { mimeType: "image/tiff", format: "tiff" },
-} as const;
-
-type UploadFormat = (typeof formats)[keyof typeof formats]["format"];
+const MIME_TYPES = { pdf: "application/pdf", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", tiff: "image/tiff" } as const;
+type UploadFormat = keyof typeof MIME_TYPES;
+/** The usual names, to say of a broken file that it is broken and not that it is of another kind. */
+const FORMAT_NAMES: readonly string[] = [".pdf", ".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff"];
 
 export class UploadValidationError extends Error {
   readonly name = "UploadValidationError";
@@ -70,10 +64,6 @@ function matchesPrefix(data: Uint8Array, prefix: readonly number[]): boolean {
   return prefix.every((value, index) => data[index] === value);
 }
 
-function asciiAt(data: Uint8Array, offset: number, value: string): boolean {
-  return [...value].every((character, index) => data[offset + index] === character.charCodeAt(0));
-}
-
 function readU16(data: Uint8Array, offset: number, littleEndian: boolean): number {
   return littleEndian ? data[offset] | (data[offset + 1] << 8) : (data[offset] << 8) | data[offset + 1];
 }
@@ -83,34 +73,23 @@ function readU32(data: Uint8Array, offset: number, littleEndian: boolean): numbe
   return ((data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3]) >>> 0;
 }
 
-function crc32(data: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of data) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
+/** More pieces than any program writes (a PNG of 10 MB has some thousands, a HEIC some tens): only a crafted file has them. */
+const MAX_PNG_CHUNKS = 100_000;
+const MAX_HEIC_BOXES = 1_000;
+/** The kinds a HEIC says it is compatible with: some ten. */
+const MAX_HEIC_BRANDS = 64;
 
-function concatenate(left: Uint8Array, right: Uint8Array): Uint8Array {
-  const result = new Uint8Array(left.length + right.length);
-  result.set(left);
-  result.set(right, left.length);
-  return result;
-}
+/** Where a PDF may begin and end: some programs write a few lines before the header and after the last mark, and readers allow it. */
+const PDF_HEADER_WITHIN = 1024;
+const PDF_END_WITHIN = 2048;
 
 function hasPdfStructure(data: Uint8Array): boolean {
-  if (data.length < 12 || !asciiAt(data, 0, "%PDF-1.")) return false;
-  let eof = -1;
-  for (let offset = data.length - 5; offset >= 0; offset -= 1) {
-    if (asciiAt(data, offset, "%%EOF")) { eof = offset; break; }
-  }
-  if (eof < 0 || !asciiAt(data, eof, "%%EOF")) return false;
-  return data.slice(eof + 5).every((byte) => byte === 0x09 || byte === 0x0a || byte === 0x0d || byte === 0x20);
+  const text = (from: number, to: number) => Buffer.from(data.subarray(from, to)).toString("latin1");
+  return data.length >= 12 && /%PDF-[12]\.\d/.test(text(0, PDF_HEADER_WITHIN)) && text(Math.max(0, data.length - PDF_END_WITHIN), data.length).includes("%%EOF");
 }
 
 function hasJpegStructure(data: Uint8Array): boolean {
-  if (data.length < 8 || !matchesPrefix(data, [0xff, 0xd8]) || !matchesPrefix(data.slice(-2), [0xff, 0xd9])) return false;
+  if (data.length < 8 || !matchesPrefix(data, [0xff, 0xd8])) return false;
   let offset = 2;
   let hasFrame = false;
   let hasScan = false;
@@ -137,7 +116,8 @@ function hasJpegStructure(data: Uint8Array): boolean {
           scanMarker = data[offset++];
         }
         if (scanMarker === 0x00 || (scanMarker >= 0xd0 && scanMarker <= 0xd7)) continue;
-        if (scanMarker === 0xd9) return offset === data.length && hasFrame && hasScan;
+        // What follows the picture is not looked at: phones add a second picture or a moment of video there.
+        if (scanMarker === 0xd9) return hasFrame && hasScan;
         offset = scanMarkerStart;
         nextSegment = true;
         break;
@@ -162,15 +142,15 @@ function hasPngStructure(data: Uint8Array): boolean {
   let offset = 8;
   let hasHeader = false;
   let hasData = false;
-  while (offset + 12 <= data.length) {
+  for (let chunks = 0; offset + 12 <= data.length && chunks < MAX_PNG_CHUNKS; chunks += 1) {
     const length = readU32(data, offset, false);
     const typeStart = offset + 4;
     const chunkEnd = offset + 12 + length;
     if (chunkEnd > data.length) return false;
     const type = String.fromCharCode(...data.slice(typeStart, typeStart + 4));
-    const chunkData = data.slice(typeStart + 4, typeStart + 4 + length);
+    const chunkData = data.subarray(typeStart + 4, typeStart + 4 + length);
     const expectedCrc = readU32(data, typeStart + 4 + length, false);
-    if (crc32(concatenate(data.slice(typeStart, typeStart + 4), chunkData)) !== expectedCrc) return false;
+    if (crc32(data.subarray(typeStart, typeStart + 4 + length)) !== expectedCrc) return false;
     if (type === "IHDR") {
       if (hasHeader || length !== 13 || readU32(chunkData, 0, false) === 0 || readU32(chunkData, 4, false) === 0) return false;
       hasHeader = true;
@@ -210,7 +190,7 @@ function hasHeicStructure(data: Uint8Array): boolean {
   let hasFileType = false;
   let hasMeta = false;
   let hasMediaData = false;
-  while (offset + 8 <= data.length) {
+  for (let boxes = 0; offset + 8 <= data.length && boxes < MAX_HEIC_BOXES; boxes += 1) {
     const size = readU32(data, offset, false);
     const type = String.fromCharCode(...data.slice(offset + 4, offset + 8));
     const end = size === 0 ? data.length : offset + size;
@@ -219,7 +199,8 @@ function hasHeicStructure(data: Uint8Array): boolean {
       if (type !== "ftyp" || end - offset < 16) return false;
       const majorBrand = String.fromCharCode(...data.slice(offset + 8, offset + 12));
       let hasCompatibleBrand = false;
-      for (let brandOffset = offset + 16; brandOffset + 4 <= end; brandOffset += 4) {
+      const brandsEnd = Math.min(end, offset + 16 + MAX_HEIC_BRANDS * 4);
+      for (let brandOffset = offset + 16; brandOffset + 4 <= brandsEnd; brandOffset += 4) {
         if (brands.includes(String.fromCharCode(...data.slice(brandOffset, brandOffset + 4)))) hasCompatibleBrand = true;
       }
       hasFileType = brands.includes(majorBrand) || hasCompatibleBrand;
@@ -241,6 +222,21 @@ function hasSignature(format: UploadFormat, data: Uint8Array): boolean {
   return hasHeicStructure(data);
 }
 
+/** The format the content itself shows. What a browser or a file name says is often wrong: a .jfif, a HEIC with no type, a photo renamed. */
+function formatOf(data: Uint8Array): UploadFormat | null {
+  if (matchesPrefix(data, [0xff, 0xd8, 0xff])) return hasSignature("jpeg", data) ? "jpeg" : null;
+  return (["pdf", "png", "tiff", "heic"] as const).find((format) => hasSignature(format, data)) ?? null;
+}
+
+/** Whether a TIFF says it holds more than one page. */
+export function hasSeveralPages(upload: Pick<ValidatedUpload, "format" | "data">): boolean {
+  if (upload.format !== "tiff") return false;
+  const { data } = upload;
+  const littleEndian = matchesPrefix(data, [0x49, 0x49]);
+  const first = readU32(data, 4, littleEndian);
+  return readU32(data, first + 2 + readU16(data, first, littleEndian) * 12, littleEndian) !== 0;
+}
+
 export function validateUpload(input: UploadMetadata): ValidatedUpload {
   if (!input || typeof input.name !== "string" || typeof input.mimeType !== "string" ||
     !Number.isInteger(input.sizeBytes) || !(input.data instanceof Uint8Array)) {
@@ -253,17 +249,15 @@ export function validateUpload(input: UploadMetadata): ValidatedUpload {
 
   const dot = input.name.lastIndexOf(".");
   const extension = dot >= 0 ? input.name.slice(dot).toLowerCase() : "";
-  const descriptor = formats[extension as keyof typeof formats];
-  if (!descriptor) fail(UPLOAD_ERROR_CODES.UNSUPPORTED_FORMAT);
-  if (input.mimeType.toLowerCase() !== descriptor.mimeType) fail(UPLOAD_ERROR_CODES.MIME_EXTENSION_MISMATCH);
-  if (!hasSignature(descriptor.format, input.data)) fail(UPLOAD_ERROR_CODES.SIGNATURE_MISMATCH);
+  const format = formatOf(input.data);
+  if (!format) return fail(FORMAT_NAMES.includes(extension) ? UPLOAD_ERROR_CODES.SIGNATURE_MISMATCH : UPLOAD_ERROR_CODES.UNSUPPORTED_FORMAT);
 
   return {
     originalFileName: input.name,
-    originalMimeType: descriptor.mimeType,
+    originalMimeType: MIME_TYPES[format],
     originalSizeBytes: input.sizeBytes,
     checksum: createHash("sha256").update(input.data).digest("hex"),
-    format: descriptor.format,
+    format,
     data: input.data,
   };
 }

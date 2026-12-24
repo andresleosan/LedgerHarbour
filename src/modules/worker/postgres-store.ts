@@ -1,11 +1,12 @@
-import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, max, or, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { workerJobs, workerReaders } from "../../db/schema";
 import { databaseForOperation } from "../../db/transaction-scope";
-import { AUTO_PROPOSAL_PREFIX, claimRank } from "./auto-proposal";
-import { WORKER_JOB_KINDS, type WorkerJobKind } from "./contract";
+import { AUTO_PROPOSAL_PREFIX } from "./auto-proposal";
+import type { WorkerJobKind } from "./contract";
 import { WorkerJobConflictError, type WorkerJob, type WorkerJobStatus, type WorkerJobStore } from "./queue";
+import { inClaimOrder, SERVED_WINDOW_MS, type QueuedTurn } from "./turns";
 
 type Row = typeof workerJobs.$inferSelect;
 
@@ -59,16 +60,24 @@ function isUniqueViolation(error: unknown): boolean {
 
 /**
  * The queue in PostgreSQL (migrations 0027 and 0028): the same contract as the memory store. Several app processes may
- * share it: a claim takes a row under lock, every change is a conditional write, the reader's last signal is in
+ * share it: a claim, like every change, is a conditional write, the reader's last signal is in
  * `worker_readers` and a proposal's answer waits in `result` for the request that waits for it, whichever process that is.
  */
 export function createPostgresWorkerJobStore(database: Database): WorkerJobStore {
   const db = () => databaseForOperation(database);
-  // The same rank as claimRank: by kind, and an automatic line proposal (its subject starts with "auto:") after every kind.
-  const priority = sql`(CASE WHEN ${workerJobs.kind} = 'line_proposal' AND left(${workerJobs.subjectId}, ${sql.raw(String(AUTO_PROPOSAL_PREFIX.length))}) = ${AUTO_PROPOSAL_PREFIX}
-    THEN ${sql.raw(String(WORKER_JOB_KINDS.length + 1))}
-    ELSE array_position(ARRAY[${sql.join(WORKER_JOB_KINDS.map((kind) => sql`${kind}`), sql`, `)}]::text[], ${workerJobs.kind}) END)`;
   const automatic = sql`(${workerJobs.kind} = 'line_proposal' AND left(${workerJobs.subjectId}, ${sql.raw(String(AUTO_PROPOSAL_PREFIX.length))}) = ${AUTO_PROPOSAL_PREFIX})`;
+  /** The queued jobs that match, in claim order. Few and without payloads: what waits, never what was done. */
+  const inOrder = async (matching: SQL | undefined, now: Date): Promise<QueuedTurn[]> => {
+    const rows = await db().select({ id: workerJobs.id, businessId: workerJobs.businessId, kind: workerJobs.kind, subjectId: workerJobs.subjectId, createdAt: workerJobs.createdAt })
+      .from(workerJobs).where(and(eq(workerJobs.status, "queued"), gt(workerJobs.expiresAt, now), matching));
+    // With one business waiting there are no turns to take.
+    const several = rows.some((row) => row.businessId !== rows[0].businessId);
+    const served = several ? await db().select({ businessId: workerJobs.businessId, at: max(workerJobs.updatedAt) }).from(workerJobs)
+      .where(and(isNotNull(workerJobs.workerId), gt(workerJobs.updatedAt, new Date(now.getTime() - SERVED_WINDOW_MS)))).groupBy(workerJobs.businessId) : [];
+    return inClaimOrder(rows.map((row) => ({ ...row, kind: row.kind as WorkerJobKind, createdAt: row.createdAt.toISOString() })),
+      new Map(served.map((row) => [row.businessId, row.at ? new Date(row.at).getTime() : 0])), now);
+  };
+  const mayBeTaken = (now: Date) => or(isNull(workerJobs.leaseUntil), lte(workerJobs.leaseUntil, now));
   return {
     async insert(job) {
       try {
@@ -83,22 +92,20 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
     },
     async claimNext(kinds, workerId, now, leaseMs) {
       if (kinds.length === 0) return null;
-      // One statement: the row is locked while it is picked, and a second claim skips it instead of waiting.
-      const next = db().select({ id: workerJobs.id }).from(workerJobs)
-        .where(and(eq(workerJobs.status, "queued"), inArray(workerJobs.kind, [...kinds]), gt(workerJobs.expiresAt, now)))
-        .orderBy(priority, asc(workerJobs.createdAt), asc(workerJobs.id))
-        .limit(1)
-        .for("update", { skipLocked: true });
-      const [row] = await db().update(workerJobs).set({
-        status: "claimed",
-        attempts: sql`${workerJobs.attempts} + 1`,
-        workerId,
-        leaseUntil: new Date(now.getTime() + leaseMs),
-        progressPage: null,
-        progressPages: null,
-        updatedAt: now,
-      }).where(eq(workerJobs.id, sql`(${next})`)).returning();
-      return row ? fromRow(row) : null;
+      // The order is worked out here and the row taken with a conditional write: a claim that lost it to another goes on to the next.
+      for (const { id } of await inOrder(and(inArray(workerJobs.kind, [...kinds]), mayBeTaken(now)), now)) {
+        const [row] = await db().update(workerJobs).set({
+          status: "claimed",
+          attempts: sql`${workerJobs.attempts} + 1`,
+          workerId,
+          leaseUntil: new Date(now.getTime() + leaseMs),
+          progressPage: null,
+          progressPages: null,
+          updatedAt: now,
+        }).where(and(eq(workerJobs.id, id), eq(workerJobs.status, "queued"), mayBeTaken(now))).returning();
+        if (row) return fromRow(row);
+      }
+      return null;
     },
     async update(next, expected) {
       const [row] = await db().update(workerJobs).set(columns(next)).where(and(
@@ -125,6 +132,11 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
         .where(and(eq(workerJobs.kind, kind), eq(workerJobs.businessId, businessId), inArray(workerJobs.status, ACTIVE), gt(workerJobs.expiresAt, now)));
       return rows.map((row) => row.subjectId);
     },
+    async activeJobs(kind, businessId) {
+      const rows = await db().select().from(workerJobs)
+        .where(and(eq(workerJobs.kind, kind), eq(workerJobs.businessId, businessId), inArray(workerJobs.status, ACTIVE)));
+      return rows.map(fromRow);
+    },
     async listStale(now) {
       const rows = await db().select().from(workerJobs).where(or(
         and(eq(workerJobs.status, "claimed"), isNotNull(workerJobs.leaseUntil), lte(workerJobs.leaseUntil, now)),
@@ -132,23 +144,10 @@ export function createPostgresWorkerJobStore(database: Database): WorkerJobStore
       )).orderBy(asc(workerJobs.createdAt), asc(workerJobs.id));
       return rows.map(fromRow);
     },
-    async countAhead(job, now) {
-      // The same claim order as claimNext: kind priority, then age, then id. Only the count leaves the database.
-      const rank = claimRank(job, WORKER_JOB_KINDS) + 1;
-      const createdAt = new Date(job.createdAt);
-      const [row] = await db().select({ value: count() }).from(workerJobs).where(and(
-        ne(workerJobs.id, job.id),
-        gt(workerJobs.expiresAt, now),
-        or(
-          and(eq(workerJobs.status, "claimed"), isNotNull(workerJobs.leaseUntil), gt(workerJobs.leaseUntil, now)),
-          and(eq(workerJobs.status, "queued"), or(
-            lt(priority, rank),
-            and(eq(priority, rank), lt(workerJobs.createdAt, createdAt)),
-            and(eq(priority, rank), eq(workerJobs.createdAt, createdAt), lt(workerJobs.id, job.id)),
-          )),
-        ),
-      ));
-      return Number(row?.value ?? 0);
+    async countAhead(now) {
+      const [taken] = await db().select({ value: count() }).from(workerJobs)
+        .where(and(eq(workerJobs.status, "claimed"), gt(workerJobs.leaseUntil, now), gt(workerJobs.expiresAt, now)));
+      return new Map((await inOrder(undefined, now)).map((job, index) => [job.id, Number(taken?.value ?? 0) + index]));
     },
     async markSeen(workerId, at) {
       await db().insert(workerReaders).values({ workerId, lastSeenAt: at }).onConflictDoUpdate({

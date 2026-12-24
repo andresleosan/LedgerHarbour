@@ -149,6 +149,13 @@ describe("invoice review boundaries", () => {
     await expect(suggestInvoiceCategory(invoice.id, "en", user("reviewer"), { ...base, ai })).resolves.toEqual({ headingId: "materials" });
     expect(ai.requests[0]).toMatchObject({ line: { date: "2026-08-11", description: "Supplier", amountPence: -12000 }, options: [{ label: "materials (expenses)" }] });
     await expect(suggestInvoiceCategory(invoice.id, "en", user("reviewer"), { ...base, ai: null })).resolves.toEqual({ headingId: null });
+    // The answer is kept: the next time it is there at once, with no model to ask.
+    const kept = new FakeStatementAi();
+    await expect(suggestInvoiceCategory(invoice.id, "en", user("reviewer"), { ...base, ai: kept })).resolves.toEqual({ headingId: "materials" });
+    expect(kept.requests).toEqual([]);
+    const { readerHeadingId, ...unasked } = (await invoices.findById(invoice.id))!;
+    expect(readerHeadingId).toBe("materials");
+    await invoices.update(unasked);
     const off = new FakeStatementAi(() => { throw new StatementAiUnavailableError("worker_offline"); });
     await expect(suggestInvoiceCategory(invoice.id, "en", user("reviewer"), { ...base, ai: off })).resolves.toEqual({ headingId: null });
     const outside = new FakeStatementAi(() => ({ optionId: "c9", reason: "x", ruleText: "" }));

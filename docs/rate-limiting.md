@@ -12,12 +12,15 @@ Las claves se almacenan como HMAC-SHA-256 usando `RATE_LIMIT_KEY_SECRET`; nunca 
 
 ## Endpoints autenticados
 
-- Upload usa un bucket individual de `10` solicitudes por `5 minutos` y un bucket agregado por dirección de `20` solicitudes por `5 minutos`.
-- OCR process usa un bucket individual de `5` solicitudes por `5 minutos` y un bucket agregado por dirección de `10` solicitudes por `5 minutos`.
+- Upload usa un bucket individual de `120` solicitudes por `5 minutos` y un bucket agregado por dirección de `240` (una tanda de papeles es una solicitud por papel).
+- OCR process usa `60` y `120` por `5 minutos`: solo pone el papel en la cola del lector.
+- Leer dentro de la petición (Tesseract, `ocr-in-request`) usa además `10` y `20` por `5 minutos`, porque ocupa un procesador del servidor.
+- `documents-check` (¿ya lo tengo?) usa `60` y `120` por `5 minutos`.
+- Cada negocio puede guardar `400` compras al día (`BUSINESS_DAILY_LIMIT`). Las lecturas de extractos son `60` al día con el lector local y `10` con Vertex.
 - Ambos buckets deben permitir la request: la clave individual combina `AuthIdentity.providerUserId` y dirección; la agregada combina sólo scope y dirección, sin identidad, IDs de ruta ni body.
 - En test/desarrollo se usa la primera dirección disponible en `x-vercel-forwarded-for`, `x-forwarded-for` o `x-real-ip`. En production sólo se acepta `x-vercel-forwarded-for`; si falta se usa `edge-unknown`. Vercel/edge debe sobrescribir ese header antes de entregar la request.
 - En `NODE_ENV=production`, cualquier modo distinto de `RATE_LIMIT_MODE=postgres` falla cerrado. El production gate exige `DATABASE_URL` y `RATE_LIMIT_KEY_SECRET` antes de atender requests.
-- Cuando se excede el límite, las rutas devuelven `429` con un mensaje genérico antes de leer multipart o JSON. Si la configuración o PostgreSQL no están disponibles, devuelven `503` genérico y también fallan cerrado.
+- Cuando se excede el límite, las rutas devuelven `429` con un mensaje genérico antes de leer multipart o JSON, con `Retry-After` y `resetAt` para que la pantalla siga sola. El límite diario del negocio se mira después de leer el archivo. Si la configuración o PostgreSQL no están disponibles, devuelven `503` genérico y también fallan cerrado.
 
 ## Operación y costo
 

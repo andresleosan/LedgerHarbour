@@ -4,7 +4,7 @@ import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { getTemplate, importTemplate, TemplateError, TEMPLATE_ERROR_CODES, TEMPLATE_MAX_SIZE_BYTES } from "../../../../../modules/accounting/template-service";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
-import { enforceAuthenticatedRateLimit } from "../../../../../modules/security/authenticated-rate-limit";
+import { enforceAuthenticatedRateLimit, rateLimitedResponse } from "../../../../../modules/security/authenticated-rate-limit";
 import { AuthenticatedRateLimitError } from "../../../../../modules/security/rate-limit-errors";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
@@ -64,7 +64,7 @@ export async function POST(request: Request, context: RouteContext) {
     await enforceAuthenticatedRateLimit("upload", identity.providerUserId, request.headers);
   } catch (error) {
     if (error instanceof AuthenticatedRateLimitError || (error as { code?: unknown })?.code === "AUTHENTICATED_RATE_LIMITED") {
-      return NextResponse.json({ error: { code: "RATE_LIMITED", message: "Too many requests." } }, { status: 429 });
+      return rateLimitedResponse((error as { resetAt?: unknown }).resetAt);
     }
     return NextResponse.json({ error: { code: "RATE_LIMIT_UNAVAILABLE", message: "Upload protection is temporarily unavailable." } }, { status: 503 });
   }

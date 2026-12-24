@@ -33,6 +33,7 @@ Ninguna está puesta en producción. Sin las dos primeras, las rutas del lector 
 | Variable | Valor | Efecto |
 |---|---|---|
 | `WORKER_TOKEN_SHA256` | SHA-256 del token del lector (64 hex en minúsculas) | Solo quien trae el token usa las rutas `/api/worker/v1/*`. La app nunca guarda el token. |
+| `WORKER_TOKEN_SHA256_NEXT` | Opcional, solo mientras se cambia el token: la huella del nuevo | Se aceptan los dos tokens. Una versión anterior de la app no la mira. |
 | `WORKER_HOST` | Host exacto por el que llega el lector (el nombre del tailnet, con `:puerto` si no es el de por defecto) | Las rutas solo responden a ese `Host`; un proxy delante tiene que conservarlo intacto. |
 | `STATEMENT_READER` | `worker` (o `vertex`, nunca los dos) | Extractos en PDF y propuestas de «Por revisar» por el lector. |
 | `OCR_PROVIDER` | `worker` | Facturas por la cola del lector; con el lector apagado al subir, Tesseract. |

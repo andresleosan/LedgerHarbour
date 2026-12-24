@@ -84,6 +84,8 @@ export interface JobRepository {
   create(job: Job): Promise<Job>;
   findById(jobId: string): Promise<Job | null>;
   findByDocumentId(documentId: DocumentId): Promise<Job | null>;
+  /** The reading jobs of these papers of one business. */
+  listByDocumentIds(businessId: string, documentIds: readonly string[]): Promise<Job[]>;
   createOrReuse(factory: () => Job): Promise<Job>;
   claim(jobId: string): Promise<Job | null>;
   update(job: Job): Promise<Job>;
@@ -122,6 +124,10 @@ export class InMemoryJobRepository implements JobRepository {
   async findByDocumentId(documentId: DocumentId): Promise<Job | null> {
     const job = [...this.jobs.values()].find((candidate) => candidate.documentId === documentId && candidate.jobType === "ocr");
     return job ? { ...job } : null;
+  }
+
+  async listByDocumentIds(businessId: string, documentIds: readonly string[]): Promise<Job[]> {
+    return [...this.jobs.values()].filter((job) => job.businessId === businessId && job.jobType === "ocr" && documentIds.includes(job.documentId)).map((job) => ({ ...job }));
   }
 
   async createOrReuse(factory: () => Job): Promise<Job> {

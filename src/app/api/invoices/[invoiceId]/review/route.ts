@@ -17,6 +17,8 @@ const reviewField = z.string().max(REVIEW_FIELD_MAX_LENGTH);
 const fields = z.object({
   supplier: reviewField.nullable().optional(), invoiceNumber: reviewField.nullable().optional(), invoiceDate: reviewField.nullable().optional(), dueDate: reviewField.nullable().optional(), subtotal: reviewField.nullable().optional(), taxAmount: reviewField.nullable().optional(), total: reviewField.nullable().optional(), currencyReference: reviewField.nullable().optional(), expenseCategoryReference: reviewField.nullable().optional(), notes: reviewField.nullable().optional(),
   kind: z.enum(INVOICE_KINDS).optional(),
+  // The person chose `currencyReference` for a paper that is not in pounds (LH-082); otherwise it is only what the screen had.
+  currencyChosen: z.boolean().optional(),
   coding: z.array(z.object({
     headingId: z.string().min(1).max(200), amount: z.string().max(20),
     gstTreatment: z.enum(["standard", "zero_rated", "exempt", "outside_scope", "import_goods", "reverse_charge_services", "ise_supply", "unregistered_supplier"]).optional(),

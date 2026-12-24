@@ -4,7 +4,8 @@ export const AUTHENTICATED_RATE_LIMIT_UNAVAILABLE_ERROR_CODE = "AUTHENTICATED_RA
 export class AuthenticatedRateLimitError extends Error {
   readonly code = AUTHENTICATED_RATE_LIMIT_ERROR_CODE;
 
-  constructor() {
+  /** `resetAt`: when it may ask again, in milliseconds, when known. */
+  constructor(readonly resetAt?: number) {
     super("Too many requests.");
     this.name = "AuthenticatedRateLimitError";
   }

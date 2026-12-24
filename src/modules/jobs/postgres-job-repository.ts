@@ -1,4 +1,4 @@
-import { and, eq, lt, or } from "drizzle-orm";
+import { and, eq, inArray, lt, or } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
@@ -116,6 +116,17 @@ function createRepository(database: Database): JobRepository {
           eq(jobs.jobType, "ocr"),
         )).limit(1);
         return row ? mapJob(row) : null;
+      } catch (error) {
+        return preserveOrMap(error);
+      }
+    },
+
+    async listByDocumentIds(businessId, documentIds) {
+      if (documentIds.length === 0) return [];
+      try {
+        const rows = await databaseForOperation(database).select().from(jobs)
+          .where(and(eq(jobs.businessId, businessId), inArray(jobs.documentId, [...documentIds]), eq(jobs.jobType, "ocr")));
+        return rows.map(mapJob);
       } catch (error) {
         return preserveOrMap(error);
       }

@@ -1,5 +1,6 @@
 import { WORKER_MAX_RESULT_BYTES, resultRequestSchema } from "../../../../../../../modules/worker/contract";
 import { isWorkerJobId, logWorkerRoute, readWorkerBody, workerError, workerGate, workerIdOf, workerJson } from "../../../../../../../modules/worker/auth";
+import { readAnotherInput } from "../../../../../../../modules/worker/input";
 import { getPersistenceContext } from "../../../../../../../modules/persistence/repository-factory";
 
 type RouteContext = { params: Promise<{ jobId: string }> };
@@ -32,7 +33,10 @@ export async function POST(request: Request, context: RouteContext) {
     return workerError("INVALID_REQUEST", 400);
   }
   try {
-    const answer = parsed.data.ok ? await queue.complete(jobId, workerId, parsed.data.output) : await queue.fail(jobId, workerId, parsed.data.failure);
+    // A reading of another file is no reading of this one: the job goes back to be read again.
+    const mixed = parsed.data.ok && readAnotherInput(jobId, request.headers.get("x-input-sha256"));
+    const answer = mixed ? (await queue.fail(jobId, workerId, "invalid_answer") === "ok" ? "invalid_output" : "lease_lost")
+      : parsed.data.ok ? await queue.complete(jobId, workerId, parsed.data.output) : await queue.fail(jobId, workerId, parsed.data.failure);
     const status = answer === "ok" ? 200 : answer === "lease_lost" ? 409 : 422;
     logWorkerRoute("result", { jobId, kind, status });
     if (answer === "ok") return workerJson({});

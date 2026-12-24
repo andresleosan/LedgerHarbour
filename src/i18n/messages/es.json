@@ -1296,7 +1296,7 @@
       "refused": "El lector no quiso leer este extracto.",
       "cut_off": "El extracto era demasiado largo para leerlo de una vez.",
       "attempts": "La lectura se cortó tres veces.",
-      "limit": "Este negocio ya usó sus 10 lecturas de extractos de hoy.",
+      "limit": "Este negocio ya usó sus lecturas de extractos de hoy.",
       "reader_off": "La lectura de PDF está apagada.",
       "unreadable": "No se distingue lo bastante para leerlo: sube un PDF del banco o una foto más nítida.",
       "unavailable": "El lector no pudo leer este extracto."
@@ -1360,7 +1360,7 @@
     "toReview": "Ver lo que falta por revisar",
     "errors": {
       "PDF_PAGES": "El PDF tiene más de 20 páginas, o no se pudieron contar.",
-      "READING_LIMIT": "Este negocio ya usó sus 10 lecturas de extractos de hoy. Vuelve a probar mañana o importa el CSV.",
+      "READING_LIMIT": "Este negocio ya usó sus lecturas de extractos de hoy. Vuelve a probar mañana o importa el CSV.",
       "DOCUMENT_NOT_PDF": "Elige un archivo PDF.",
       "UNSUPPORTED_FORMAT": "Elige un archivo PDF.",
       "MIME_EXTENSION_MISMATCH": "Elige un archivo PDF.",

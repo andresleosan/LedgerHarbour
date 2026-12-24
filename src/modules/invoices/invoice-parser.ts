@@ -116,6 +116,15 @@ function printedAmount(value: string): string | null {
   return decimal(fraction === null ? digits : `${digits}.${fraction}`);
 }
 
+function plausibleDate(value: string | null): string | null {
+  return value !== null && value >= "1900" && value < "2200" ? value : null;
+}
+
+/** Amounts are stored with twelve digits before the point. */
+function storableAmount(value: string | null): string | null {
+  return value !== null && Number(value) < 1e12 ? value : null;
+}
+
 function printedCurrency(value: string): string | null {
   return CURRENCY_SYMBOLS[value] ?? (/^[A-Za-z]{3}$/.test(value) ? value.toUpperCase() : null);
 }
@@ -163,10 +172,11 @@ export function parseInvoice(result: OcrResult, source: InvoiceInputSource = "hu
     unreadable.push(field);
     return null;
   };
-  const date = ocr ? printedDate : isoDate;
+  // A year misread as 0026, or an amount past what the books hold, is a value not read: it must not lose the others.
+  const date = ocr ? (value: string) => plausibleDate(printedDate(value)) : isoDate;
   const amount = (field: keyof OcrExtractedFields): string | null => {
     if (!ocr) return read(field, (value) => (OVER_PRECISE.test(value) ? null : decimal(value)));
-    const parsed = read(field, printedAmount);
+    const parsed = read(field, (value) => storableAmount(printedAmount(value)));
     // A lone "," or "." before exactly three digits was resolved by the UK rule above; a human confirms it.
     if (parsed !== null && AMBIGUOUS_AMOUNT.test(bareAmount(text(fields[field])!))) ambiguous.push(field);
     return parsed;
