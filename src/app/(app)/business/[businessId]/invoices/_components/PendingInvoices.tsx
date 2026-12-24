@@ -56,14 +56,15 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const load = useCallback(async () => {
-    setFailed(false);
+  /** `quiet`: a look after something else changed must not take the list away. */
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setFailed(false);
     try {
       const response = await fetch(`/api/businesses/${businessId}/invoices/pending`, { cache: "no-store" });
       if (!response.ok) throw new Error("pending");
       const next = await response.json() as Pending;
       if (alive.current) setData(next);
-    } catch { if (alive.current) setFailed(true); }
+    } catch { if (alive.current && !quiet) setFailed(true); }
   }, [businessId]);
   useEffect(() => { if (!initial) void load(); }, [initial, load]);
   useEffect(() => { if (initial) setData(initial); }, [initial]);
@@ -81,10 +82,12 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
         const response = await fetch(`/api/invoices/${uncoded.id}/category`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locale }) });
         const headingId = response.ok ? (await response.json() as { headingId: string | null }).headingId : null;
         const coding = headingId ? singleCoding(headingId, uncoded.total, uncoded.taxAmount) : null;
-        if (headingId && coding && "invoice" in await sendReview(uncoded.id, { coding })) {
+        const saved = headingId && coding ? await sendReview(uncoded.id, { coding, seen: uncoded.updatedAt }) : null;
+        if (coding && saved && "invoice" in saved) {
+          const { updatedAt } = saved.invoice;
           const headings = await fetch(`/api/businesses/${businessId}/headings`).then((answer) => (answer.ok ? answer.json() : [])) as { id: string; displayName: string }[];
           const categoryName = headings.find((heading) => heading.id === headingId)?.displayName ?? null;
-          if (alive.current) setData((current) => current && { ...current, invoices: current.invoices.map((invoice) => (invoice.id === uncoded.id ? { ...invoice, headingId, categoryName, coding } : invoice)) });
+          if (alive.current) setData((current) => current && { ...current, invoices: current.invoices.map((invoice) => (invoice.id === uncoded.id ? { ...invoice, headingId, categoryName, coding, updatedAt: updatedAt ?? invoice.updatedAt } : invoice)) });
         }
       } catch { /* the owner chooses it on its screen */ }
       if (alive.current) setChoosing(null);
@@ -96,6 +99,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
 
   const nameOf = (invoice: PendingInvoice) => invoice.supplier?.trim() || text.unknown;
   const failureText = (code: string) => {
+    if (code === "INVOICE_REPOSITORY_CONFLICT") return text.changed;
     const invoiceCopy = messages[locale].invoices;
     return codingMessageFor(code, invoiceCopy) ?? gstMessageFor(code, messages[locale].purchases.gst) ?? paymentMessageFor(code, invoiceCopy) ?? messageForError(code, invoiceCopy);
   };
@@ -103,10 +107,11 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
 
   const approveOne = async (invoice: PendingInvoice, payment: Payment): Promise<string | null> => {
     const outcome = await approvePaper({
-      invoiceId: invoice.id, kind: invoice.kind, taxAmount: invoice.taxAmount, payment, storedLine: invoice.coding[0],
+      invoiceId: invoice.id, seen: invoice.updatedAt, kind: invoice.kind, taxAmount: invoice.taxAmount, payment, storedLine: invoice.coding[0],
       headingId: invoice.coding.length > 1 ? null : invoice.headingId,
       fields: { supplier: invoice.supplier ?? "", invoiceDate: invoice.invoiceDate ?? "", total: invoice.total ?? "", currencyReference: invoice.currencyReference || "GBP" },
-    });
+    // Saved and then not approved: trying again is about this version, which is the owner's own.
+    }, ({ updatedAt }) => setData((current) => current && { ...current, invoices: current.invoices.map((row) => (row.id === invoice.id && updatedAt ? { ...row, updatedAt } : row)) }));
     return "code" in outcome ? failureText(outcome.code) : null;
   };
   const takeOut = (ids: readonly string[]) => {
@@ -124,7 +129,11 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
     const problem = await approveOne(invoice, payment);
     if (!alive.current) return;
     setBusy(null);
-    if (problem) { setErrors((current) => ({ ...current, [invoice.id]: problem })); return; }
+    if (problem) {
+      setErrors((current) => ({ ...current, [invoice.id]: problem }));
+      if (problem === text.changed) await load(true);
+      return;
+    }
     toast.show({ message: fillText(text.approvedToast, { supplier: nameOf(invoice) }) });
     takeOut([invoice.id]);
     // The row is gone: focus goes to the one that took its place.
@@ -163,6 +172,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
     setBusy(null); setProgress(null);
     takeOut(done);
     setResult({ done: done.length, total: ready.length, failures });
+    if (failures.length > 0) void load(true);
     requestAnimationFrame(() => top.current?.focus());
   };
 

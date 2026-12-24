@@ -90,3 +90,36 @@ test("tapping Approve again and again approves the paper on screen, not the one 
   await approve.click();
   await expect.poll(async () => (await pending()).length).toBe(0);
 });
+
+test("one approved from a list drawn before it changed is shown as it is now, and waits", async ({ page, diagnostics, browserWithDiagnostics: browser }) => {
+  test.setTimeout(300_000);
+  const suffix = Date.now().toString();
+  await page.setViewportSize(DESKTOP);
+  await signIn(page, `stale-one-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Stale One ${suffix}`);
+  await page.goto(`/business/${businessId}/invoices?locale=en`);
+  await api(page, `/api/businesses/${businessId}/headings/standard`, "POST", { locale: "en" });
+  await page.goto(`/business/${businessId}/upload?locale=en`);
+  await page.locator('input[type="file"][multiple]').setInputFiles({ name: "supplier-Alpha_Example-1.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n% alpha\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n") });
+  await expect(page.getByRole("listitem").filter({ hasText: "Alpha_Example" })).toHaveAttribute("data-group", "review", firstCompile);
+  await page.goto(`/business/${businessId}/inbox?locale=en`);
+  const row = page.getByTestId("invoice-row");
+  const approve = row.getByRole("button", { name: /^Approve/ });
+  await expect(approve).toBeEnabled(firstCompile);
+  await expect(row).toContainText("£120.00");
+
+  const { invoices } = await api<{ invoices: { id: string }[] }>(page, `/api/businesses/${businessId}/invoices/pending`);
+  const review = `/api/invoices/${invoices[0].id}/review`;
+  await api(page, review, "PATCH", { total: "75.00", taxAmount: "", subtotal: "" });
+  diagnostics.allowConsoleError(/409/, 1);
+  await approve.click();
+  await expect(row).toContainText("It had changed since this list was drawn.");
+  await expect(row).toContainText("£75.00");
+  const state = async () => (await api<{ invoice: { reviewState: string; total: string } }>(page, review)).invoice;
+  expect(await state()).toMatchObject({ total: "75.00" });
+  expect((await state()).reviewState).not.toBe("approved");
+  // Seen as it is, one more tap is enough.
+  await approve.click();
+  await expect(row).toHaveCount(0, firstCompile);
+  expect(await state()).toMatchObject({ reviewState: "approved", total: "75.00" });
+});

@@ -8,7 +8,7 @@ import type { PendingInvoice } from "@/modules/invoices/pending-invoices";
 // Invented supplier and amounts.
 const es = messages.es;
 const pending: PendingInvoice = {
-  id: "i1", documentId: "d1", supplier: "Papelería Ejemplo", invoiceDate: "2026-03-14", total: "84.00", taxAmount: "4.00", currencyReference: "GBP", kind: "invoice",
+  id: "i1", updatedAt: "2026-08-01T10:00:00.000Z", documentId: "d1", supplier: "Papelería Ejemplo", invoiceDate: "2026-03-14", total: "84.00", taxAmount: "4.00", currencyReference: "GBP", kind: "invoice",
   unread: false, started: false, isReceipt: false, agreed: false, coding: [], headingId: "h1", categoryName: "Papelería", warnings: [], choices: [],
 };
 const view = { state: "ready" as const, readerOnline: true, invoiceId: "i1", failure: null, canRetry: false, basicReader: false, expiresAt: null, ahead: null, autoApproved: false };

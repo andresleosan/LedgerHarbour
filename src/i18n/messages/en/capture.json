@@ -464,6 +464,7 @@
     "choosing": "Choosing the category…",
     "approve": "Approve",
     "approving": "Approving…",
+    "changed": "It had changed since this list was drawn. This is how it stands now: look at it and approve it again.",
     "approvedToast": "Approved: {supplier}",
     "readyCount": "{n} ready to approve",
     "approveAll": "Approve the {n} ready",

@@ -464,6 +464,7 @@
     "choosing": "Eligiendo la categoría…",
     "approve": "Aprobar",
     "approving": "Aprobando…",
+    "changed": "Había cambiado desde que se hizo esta lista. Ya la ves como está ahora: mírala y apruébala otra vez.",
     "approvedToast": "Aprobada: {supplier}",
     "readyCount": "{n} listas para aprobar",
     "approveAll": "Aprobar las {n} listas",
