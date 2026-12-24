@@ -48,6 +48,8 @@ export interface AutoInvoicePayload {
     categories: Record<string, string>;
     /** What the doubts are asked of again when the answer arrives; never handed to the reader. */
     reading: InvoiceReading;
+    /** The answer is only kept as the invoice's proposed category: the invoice waits for the owner whatever it is. */
+    onlyPropose?: boolean;
   };
 }
 

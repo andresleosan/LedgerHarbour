@@ -164,6 +164,8 @@ export interface Invoice extends InvoiceDraft {
   readerUnproven?: true;
   /** The paper's own currency, when the app does not keep it: "jersey" was taken as pounds (they are worth the same), "other" was left empty. */
   readerCurrency?: ReaderCurrency;
+  /** The category proposed for a purchase nobody has coded yet, asked for when it was read. Only shown: it is never what the owner chose. */
+  readerHeadingId?: string;
   /** The supplier as a contact (CON-1); read through `survivingContact` because contacts can be merged. */
   contactId?: string | null;
   /** The supplier's own GST number as printed on the document (AUT-1); once approved, the number the approval relied on. */
@@ -728,15 +730,17 @@ export async function getInvoiceCoding(invoiceId: InvoiceId, actor: OnboardingAc
  * The invoice with its coding and the code last used alone with the same supplier in the same
  * business, offered only while that heading is still active and unblocked.
  */
-export async function getInvoiceWithCoding(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<{ invoice: Invoice; coding: InvoiceCodingLine[]; suggestedHeadingId: string | null }> {
+export async function getInvoiceWithCoding(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<{ invoice: Invoice; coding: InvoiceCodingLine[]; suggestedHeadingId: string | null; suggestedBy: "supplier" | "reader" | null }> {
   const resolved = dependencies(input);
   const invoice = await getInvoice(invoiceId, actor, input);
   const coding = await resolved.codings.list(invoice.businessId, invoice.id);
   const key = supplierKey(invoice.supplier);
-  const headingId = key ? await resolved.codings.findSupplierHeadingId(invoice.businessId, key, invoice.id) : null;
+  // How the owner filed this supplier the last time comes before what a model thinks.
+  const learned = key ? await resolved.codings.findSupplierHeadingId(invoice.businessId, key, invoice.id) : null;
+  const headingId = learned ?? invoice.readerHeadingId ?? null;
   const heading = headingId ? await resolved.headings.findById(headingId, invoice.businessId) : null;
   const suggestedHeadingId = heading?.isActive && heading.blockedReason === null ? heading.id : null;
-  return { invoice, coding, suggestedHeadingId };
+  return { invoice, coding, suggestedHeadingId, suggestedBy: suggestedHeadingId === null ? null : learned ? "supplier" : "reader" };
 }
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
