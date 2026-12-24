@@ -161,6 +161,13 @@ async function readStatement(page: Page, pc: ReturnType<typeof reader>, business
   return card;
 }
 
+/** Ends the category questions that the invoices of earlier tests left in the shared queue: they are nothing of this test. */
+async function endLeftProposals(pc: ReturnType<typeof reader>) {
+  for (let job = await pc.claim(["line_proposal"]); job; job = await pc.claim(["line_proposal"])) {
+    expect((await pc.result(job.id, { optionId: "none", reason: "Invented reason.", ruleText: "", source: "local", externalPending: false, agreement: "none" })).status()).toBe(200);
+  }
+}
+
 /** Answers every bank line waiting for the simulated reader: sure of the ones `sure` names, unsure of the rest. Returns the category given to each. */
 async function answerLines(pc: ReturnType<typeof reader>, sure: (description: string) => boolean) {
   const answered: Record<string, string> = {};
@@ -494,6 +501,7 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
   await api(page, `/api/businesses/${businessId}/financial-years`, "POST", { startDate: "2026-01-01", endDate: "2026-12-31" });
   const number = "40001234567821";
+  await endLeftProposals(pc);
 
   // October: no account holds its number yet, so the owner confirms it into a new account, which now holds the account number.
   const october = await readStatement(page, pc, businessId, "octubre.pdf", statement(number, "2026-10-01", "2026-10-31", "1000.00", [

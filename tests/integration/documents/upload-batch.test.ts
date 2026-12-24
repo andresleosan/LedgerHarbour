@@ -7,7 +7,8 @@ import { POST as uploadRoute } from "../../../src/app/api/businesses/[businessId
 import { GET as readingsRoute } from "../../../src/app/api/businesses/[businessId]/readings/route";
 import { POST as asInvoiceRoute } from "../../../src/app/api/documents/[documentId]/as-invoice/route";
 import { POST as processRoute } from "../../../src/app/api/documents/[documentId]/process/route";
-import { clearCurrentIdentity, setCurrentIdentity } from "../../../src/modules/auth/session";
+import { POST as typeRoute } from "../../../src/app/api/documents/[documentId]/type/route";
+import { clearCurrentIdentity, getCurrentIdentity, setCurrentIdentity } from "../../../src/modules/auth/session";
 import { MAX_UPLOAD_REQUEST_BODY_BYTES, validateUpload } from "../../../src/modules/documents/file-validation";
 import { requireReadable } from "../../../src/modules/documents/upload-checks";
 import { renderPdf } from "../../../src/modules/pdf/render";
@@ -15,6 +16,7 @@ import { getPersistenceContext } from "../../../src/modules/persistence/reposito
 import { createBusinessUploadRateLimiter, resetRateLimitersForTests } from "../../../src/modules/security/rate-limit";
 import type { BusinessId } from "../../../src/modules/tenancy/types";
 import { createApprovedBusiness } from "../../helpers/business-fixtures";
+import { inventedJpeg } from "../../unit/worker/jpeg-fixture";
 
 // LH-082: a batch of papers, each stored and queued by its own request. Invented papers only.
 const tools = vi.hoisted(() => ({ basicReader: false }));
@@ -89,11 +91,28 @@ describe("uploading a batch for the local reader", () => {
     await queue().cancel("invoice_read", body.id);
   });
 
+  it("takes a waiting paper out of the queue when the owner asks for the basic reader", async () => {
+    const { body } = await upload(pdf());
+    tools.basicReader = true;
+    // This invented file has no page to read, so the basic reader gives nothing: what matters is that it was the one asked.
+    expect((await processRoute(post({ reader: "basic" }), ofDocument(body.id))).status).toBe(502);
+    expect(await queue().activeFor("invoice_read", body.id)).toBeNull();
+    // It can go back to the queue afterwards.
+    expect(await (await processRoute(post({}), ofDocument(body.id))).json()).toMatchObject({ reading: { state: "queued" } });
+    await queue().cancel("invoice_read", body.id);
+  });
+
   it("stores a statement as one, reads it, and gives the same one back when it comes again", async () => {
     const bytes = await statement();
     const first = await upload(bytes);
     expect(first).toMatchObject({ status: 201, body: { looksLike: "bank_statement", alreadyThere: false, document: { documentType: "bank_statement" }, statement: { status: "reading", progress: { state: "queued" } } } });
     expect(await upload(bytes)).toMatchObject({ status: 201, body: { alreadyThere: true, statement: { id: first.body.statement.id } } });
+    // Somebody else's business says nothing of what it has.
+    const owner = (await getCurrentIdentity())!;
+    await setCurrentIdentity(identity("batch-stranger"));
+    expect(await upload(bytes)).toMatchObject({ status: 403, body: { error: { code: "BUSINESS_ACCESS_DENIED" } } });
+    expect(JSON.stringify((await upload(bytes)).body)).not.toContain(first.body.document.id);
+    await setCurrentIdentity(owner);
     // Today's screen: only said, nothing stored.
     expect(await upload(await statement(), { detectStatement: "1" })).toMatchObject({ status: 200, body: { looksLike: "bank_statement" } });
 
@@ -104,6 +123,17 @@ describe("uploading a batch for the local reader", () => {
     expect(paper).not.toHaveProperty("documentType");
     expect(await queue().activeFor("statement_read", first.body.statement.id)).toBeNull();
     await queue().cancel("invoice_read", paper.id);
+  });
+
+  it("reads as a statement the photo the owner says is one", async () => {
+    const photo = inventedJpeg({ width: 1200, height: 1600, comment: randomUUID() });
+    const { status, body } = await upload(photo, { detectStatement: "start" }, "IMG_0001.jpg");
+    expect([status, body.reading.state]).toEqual([201, "queued"]);
+    const answer = await (await typeRoute(post({ type: "bank_statement" }), ofDocument(body.id))).json();
+    expect(answer).toEqual({ type: "bank_statement", statementReadingId: expect.any(String) });
+    expect((await queue().activeFor("statement_read", answer.statementReadingId))?.status).toBe("queued");
+    expect(await queue().activeFor("invoice_read", body.id)).toBeNull();
+    await queue().cancel("statement_read", answer.statementReadingId);
   });
 
   it("reads as an invoice what the owner says is one, and stores nothing of a statement nobody can read", async () => {

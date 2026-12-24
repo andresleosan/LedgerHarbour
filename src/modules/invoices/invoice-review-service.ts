@@ -33,6 +33,8 @@ export interface InvoiceReview {
   invoice: Invoice;
   coding: InvoiceCodingLine[];
   suggestedHeadingId: string | null;
+  /** Where the suggestion comes from: the supplier's last invoice, or the reader. */
+  suggestedBy: "supplier" | "reader" | null;
   kind: InvoiceKind;
   payment: { status: PaymentStatus | null; accountId: string | null; paidOn: string | null; amountDebited: string | null };
   voidedAt: string | null;
@@ -117,7 +119,7 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
 }
 
 export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceReview> {
-  const { invoice, coding, suggestedHeadingId } = await getInvoiceWithCoding(invoiceId, actor, dependencies);
+  const { invoice, coding, suggestedHeadingId, suggestedBy } = await getInvoiceWithCoding(invoiceId, actor, dependencies);
   const document = await (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).findById(invoice.documentId);
   if (!document) {
     throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
@@ -125,7 +127,7 @@ export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingAc
   const safeDocument = { ...document };
   Reflect.deleteProperty(safeDocument, "privateObjectKey");
   const payment = { status: invoice.paymentStatus ?? null, accountId: invoice.paidAccountId ?? null, paidOn: invoice.paidOn ?? null, amountDebited: invoice.amountDebited ?? null };
-  return { invoice, coding, suggestedHeadingId, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies), choices: openChoices(invoice) };
+  return { invoice, coding, suggestedHeadingId, suggestedBy, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies), choices: openChoices(invoice) };
 }
 
 export async function listInvoices(businessId: BusinessId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceListItem[]> {

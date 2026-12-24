@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
-import { asJobError, JobError, JOB_ERROR_CODES, queueOcr } from "../../../../../modules/jobs/job-service";
+import { asJobError, JobError, JOB_ERROR_CODES, MAX_RETRY_COUNT, queueOcr } from "../../../../../modules/jobs/job-service";
 import { processOcrJob } from "../../../../../modules/jobs/ocr-worker";
 import { cancelInvoiceReading, failInvoiceReading, getInvoiceReading, invoicesUseReader, startInvoiceReading } from "../../../../../modules/invoices/invoice-reading";
 import { invoiceReadingDependencies } from "../../../../../modules/invoices/reading-route-support";
@@ -130,6 +130,8 @@ export async function POST(request: Request, context: RouteContext) {
     const finalJob = await persistence.jobRepository.findById(job.id);
     if (!finalJob) return errorResponse(new JobError(JOB_ERROR_CODES.JOB_NOT_FOUND));
     if (finalJob.status === "failed") {
+      // What the basic reader cannot read, the local one may: it spends one of the paper's readings, not all of them.
+      if (ocrProvider) await persistence.jobRepository.update({ ...finalJob, retryCount: Math.min(MAX_RETRY_COUNT, job.retryCount + 1) });
       return NextResponse.json({ error: { code: "OCR_PROCESSING_FAILED", message: "The OCR request could not be processed." } }, { status: 502 });
     }
     return NextResponse.json({ job: finalJob }, { status: 202 });

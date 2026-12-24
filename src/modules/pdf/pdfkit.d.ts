@@ -4,7 +4,7 @@ declare module "pdfkit" {
     size?: string | [number, number];
     margin?: number;
     compress?: boolean;
-    info?: Record<string, string>;
+    info?: Record<string, string | Date>;
   }
   class PDFDocument {
     constructor(options?: PDFDocumentOptions);
@@ -25,6 +25,8 @@ declare module "pdfkit" {
     lineWidth(width: number): this;
     strokeColor(color: string): this;
     stroke(): this;
+    /** A JPEG or PNG, turned upright by its own EXIF orientation. */
+    image(source: Buffer, x: number, y: number, options?: { fit?: [number, number] }): this;
     addPage(): this;
     end(): void;
   }
