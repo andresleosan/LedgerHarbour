@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import type { OnboardingActor } from "../tenancy/business-service";
-import type { BusinessId } from "../tenancy/types";
+import type { BusinessId, UserId } from "../tenancy/types";
 import { createMovementsInTransaction } from "../accounting/money-service";
 import { formatPence } from "../accounting/money";
 import type { GstTreatment } from "../gst/contract";
@@ -54,15 +54,30 @@ function validateRow(row: TakingRowInput, index: number) {
   return { method: row.method, kind, grossPence, compulsory, passedToStaff, treatment: row.gstTreatment, notes: boundedText(row.notes, `rows.${index}.notes`, 500, { optional: true }) };
 }
 
+/**
+ * After the save, outside its transactions: each cash movement is announced, then matched to its takings so it is not counted
+ * twice. A request that was cut before this finishes it when it is sent again; what is matched already is left alone.
+ */
+async function matchCash(businessId: BusinessId, rows: readonly Taking[], actorId: UserId, deps: SalesDependencies): Promise<void> {
+  for (const taking of rows) {
+    if (!taking.movementId || taking.voidedAt || (await deps.allocationReader.forMovement(businessId, taking.movementId)).length > 0) continue;
+    const movement = await deps.money.findMovement(taking.movementId, businessId);
+    if (!movement || movement.deletedAt !== null) continue;
+    await emit({ kind: "movement_saved", businessId, movementId: movement.id }, actorId, { tenancy: deps.tenancy });
+    await deps.allocationWriter.allocate(businessId, movement.id, [{ source: SALES_SOURCES.takings, itemId: taking.id, amountPence: taking.grossPence }], actorId);
+  }
+}
+
 /** One day's (or week's) takings: a row per method and kind. Cash also lands in the cash account, once. */
 export async function recordTakings(businessId: BusinessId, input: RecordTakingsInput, actor: OnboardingActor, deps: SalesDependencies): Promise<Taking[]> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
   const clientKey = optionalClientKey(input?.clientKey);
+  const finished = async (rows: Taking[]) => { await matchCash(businessId, rows, context.actorId, deps); return rows; };
   if (clientKey) {
     const repeated = await deps.sales.findTakingsByClientKey(businessId, clientKey);
-    if (repeated.length > 0) return repeated;
+    if (repeated.length > 0) return finished(repeated);
   }
-  await refuseSavedBefore(input?.previousKeys, async (key) => { const saved = (await deps.sales.findTakingsByClientKey(businessId, key)).filter((row) => !row.voidedAt); return saved.length > 0 ? saved : null; });
+  await refuseSavedBefore(input?.previousKeys, async (key) => { const saved = (await deps.sales.findTakingsByClientKey(businessId, key)).filter((row) => !row.voidedAt); return saved.length > 0 ? finished(saved) : null; });
   const date = isoDate(input?.date);
   if (!Array.isArray(input.rows) || input.rows.length === 0 || input.rows.length > 50) throw new SalesError("INVALID_SALES_REQUEST", "rows");
   const rows = input.rows.map(validateRow);
@@ -103,18 +118,12 @@ export async function recordTakings(businessId: BusinessId, input: RecordTakings
     // Lost a race to another request with the same key: that request's rows are the answer.
     if (clientKey && isDuplicateKey(error)) {
       const repeated = await deps.sales.findTakingsByClientKey(businessId, clientKey);
-      if (repeated.length > 0) return repeated;
+      if (repeated.length > 0) return finished(repeated);
     }
     throw error;
   }
 
-  // After the save, outside the transactions: the cash movement is announced, then matched to its takings so it is not counted twice.
-  for (const taking of saved) {
-    if (!taking.movementId) continue;
-    await emit({ kind: "movement_saved", businessId, movementId: taking.movementId }, context.actorId, { tenancy: deps.tenancy });
-    await deps.allocationWriter.allocate(businessId, taking.movementId, [{ source: SALES_SOURCES.takings, itemId: taking.id, amountPence: taking.grossPence }], context.actorId);
-  }
-  return saved;
+  return finished(saved);
 }
 
 /** Reverses a takings row. A cash row's movement must be deleted first, so the cash account and the ledger cannot disagree. */

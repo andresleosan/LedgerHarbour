@@ -170,3 +170,20 @@ it("a GST return already filed says when the books change, and carries the diffe
   expect(await alerts(l, "gst_filed_changed")).toEqual([]);
   expect((await gstView(l, "2026-07-01", "2026-09-30")).filedChange).toBeNull();
 });
+
+it("a day's takings cut half-way are finished when they are sent again", async () => {
+  l = await lab("S1");
+  const send = (clientKey: string, previousKeys?: string[]) => l!.w.call("POST", `${l!.w.base}/sales/takings`, { date: "2026-03-10", cashAccountId: l!.books.cashAccountId, headingId: l!.books.headings["Sales"], clientKey, ...(previousKeys ? { previousKeys } : {}), rows: [{ method: "cash", grossPence: 12_000 }] });
+  const cut = () => vi.spyOn(l!.w.persistence.bankRepository, "saveAllocation").mockRejectedValueOnce(new Error("cut"));
+  let spy = cut();
+  expect((await send("guard-takings-0001")).status).toBeGreaterThanOrEqual(500);
+  spy.mockRestore();
+  expect((await send("guard-takings-0001")).status).toBeLessThan(300);
+  expect(await balances(l)).toEqual({ [l.cashKey]: 12_000, "income.sales": -12_000 });
+  // Sent again under another key: it says it was saved, and that one is finished too.
+  spy = cut();
+  await send("guard-takings-0002");
+  spy.mockRestore();
+  expect((await send("guard-takings-0003", ["guard-takings-0002"])).status).toBe(409);
+  expect(await balances(l)).toEqual({ [l.cashKey]: 24_000, "income.sales": -24_000 });
+});
