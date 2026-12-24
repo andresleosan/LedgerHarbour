@@ -98,9 +98,9 @@ export function registerMoneyGates(viewport: GateViewport) {
   }
 
   // States that change the page: forms open, an item failed, a step in progress. English, populated business.
-  const stateGate = (name: string, run: (page: Page, allowConsoleError: (pattern: RegExp) => void) => Promise<void>) => test(`state: ${name}`, async ({ browserWithDiagnostics: browser, diagnostics }) => {
+  const stateGate = (name: string, run: (page: Page) => Promise<void>) => test(`state: ${name}`, async ({ browserWithDiagnostics: browser }) => {
     const { context, page } = await open(browser);
-    await run(page, (pattern) => diagnostics.allowConsoleError(pattern));
+    await run(page);
     await page.waitForTimeout(300);
     await runUiGates(page, width, { locale: "en", wholePage: true });
     await context.close();
@@ -132,14 +132,12 @@ export function registerMoneyGates(viewport: GateViewport) {
     await expect(page.locator("details.lh-disclosure").first()).toBeVisible(firstCompile);
     await page.locator("details.lh-disclosure").evaluateAll((all) => all.forEach((d) => { (d as HTMLDetailsElement).open = true; }));
   });
-  stateGate("upload, one finished and one failed item", async (page, allowConsoleError) => {
+  stateGate("upload, one finished and one failed item", async (page) => {
     await go(page, "/upload");
-    // The empty file is refused by the server: the one 400 this state provokes.
-    allowConsoleError(/status of 400/);
     const pdf = { name: "gate-ok.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n% gate-ok\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n") };
     await page.locator('input[type="file"][multiple]').setInputFiles([pdf, { name: "gate-empty.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(0) }]);
-    await expect(page.getByRole("listitem").filter({ hasText: "gate-ok.pdf" }).getByRole("status")).toContainText("Ready for review", { timeout: 90_000 });
-    await expect(page.getByRole("listitem").filter({ hasText: "gate-empty.pdf" }).getByRole("alert")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("listitem").filter({ hasText: "gate-ok.pdf" })).toHaveAttribute("data-group", "review", { timeout: 90_000 });
+    await expect(page.getByRole("listitem").filter({ hasText: "gate-empty.pdf" })).toContainText("The file is empty.");
   });
   stateGate("invoice review, the payment step open", async (page) => {
     // The full form (LH-082: a phone opens the guided review unless "view=form" asks for this one).

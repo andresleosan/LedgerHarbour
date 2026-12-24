@@ -10,6 +10,7 @@ import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { relayFetches } from "../documents/relay-fetch";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
+import { paperHref } from "../helpers/papers";
 import { signIn } from "../helpers/session";
 import { expectToast } from "../helpers/ui-gates";
 
@@ -129,13 +130,10 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("heading", { level: 1, name: "Upload papers" })).toBeVisible(firstCompile);
       await filesInput(page).setInputFiles(pdf(`first-${viewport.width}.pdf`));
       const row = queueRow(page, `first-${viewport.width}.pdf`);
-      await expect(row.getByRole("status")).toHaveCount(1);
-      await expect(row.getByRole("status")).toContainText("Ready for review", firstCompile);
-      const download = row.getByRole("link", { name: `Download first-${viewport.width}.pdf` });
-      await expect(download).toBeVisible();
-      const downloaded = await browserApiRequest(page, (await download.getAttribute("href")) as string);
+      await expect(row).toHaveAttribute("data-group", "review", firstCompile);
+      const downloaded = await browserApiRequest(page, await paperHref(row));
       expect(downloaded.status).toBe(200);
-      await row.getByRole("link", { name: "Review this invoice" }).click();
+      await row.getByRole("link", { name: /Review this invoice$/ }).click();
       await expect(page).toHaveURL(new RegExp(`/business/${world.uploadId}/invoices/[^/?]+\\?locale=en$`), firstCompile);
       await context.close();
     });
@@ -152,9 +150,9 @@ for (const viewport of VIEWPORTS) {
       await page.getByLabel("Which year is it for?").fill("2025", { timeout: 10_000 });
       await page.getByTestId("other-files").setInputFiles(pdf(`filed-loan-${viewport.width}.pdf`));
       const row = queueRow(page, `filed-loan-${viewport.width}.pdf`);
-      await expect(row.getByRole("status")).toContainText("Filed.", firstCompile);
-      await expect(row.getByRole("link", { name: "See your documents" })).toHaveAttribute("href", `/business/${world.uploadId}/documents?locale=en#other-papers`);
-      await expect(row.getByRole("link", { name: "Review this invoice" })).toHaveCount(0);
+      await expect(row).toContainText("Kept in Documents", firstCompile);
+      await expect(row.getByRole("link", { name: /See your documents$/ })).toHaveAttribute("href", `/business/${world.uploadId}/documents?locale=en#other-papers`);
+      await expect(row.getByRole("link", { name: /Review this invoice$/ })).toHaveCount(0);
       await context.close();
     });
 
@@ -165,18 +163,16 @@ for (const viewport of VIEWPORTS) {
 
       await filesInput(page).setInputFiles(pdf(`retry-${viewport.width}.pdf`));
       const retried = queueRow(page, `retry-${viewport.width}.pdf`);
-      await expect(retried.getByRole("alert")).toContainText("The document could not be stored.", firstCompile);
-      await expect(retried.getByRole("status")).toHaveCount(0);
-      await expect(retried.getByRole("button", { name: "Remove" })).toBeVisible();
+      await expect(retried).toContainText("We could not save it.", firstCompile);
+      await expect(retried.getByRole("button", { name: /^Take off the list/ })).toBeVisible();
       await retried.getByRole("button", { name: "Try again" }).click();
-      await expect(retried.getByRole("status")).toContainText("Ready for review", firstCompile);
-      await expect(retried.getByRole("alert")).toHaveCount(0);
+      await expect(retried).toHaveAttribute("data-group", "review", firstCompile);
 
       await stubUploads(page, [{ status: 500, code: "UPLOAD_FAILED" }]);
       await filesInput(page).setInputFiles(pdf(`drop-${viewport.width}.pdf`));
       const dropped = queueRow(page, `drop-${viewport.width}.pdf`);
-      await expect(dropped.getByRole("alert")).toBeVisible(firstCompile);
-      await dropped.getByRole("button", { name: "Remove" }).click();
+      await expect(dropped).toContainText("We could not save it.", firstCompile);
+      await dropped.getByRole("button", { name: /^Take off the list/ }).click();
       await expect(queueRow(page, `drop-${viewport.width}.pdf`)).toHaveCount(0);
       await expect(retried).toHaveCount(1);
       await context.close();

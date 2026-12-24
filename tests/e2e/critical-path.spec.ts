@@ -3,6 +3,7 @@ import { expect, test } from "./fixtures";
 import { hydrated } from "./helpers/ui-gates";
 import { createApprovedBusiness } from "./helpers/business";
 import { browserApiRequest } from "./helpers/browser-api";
+import { paperHref, paperRow } from "./helpers/papers";
 import { signIn } from "./helpers/session";
 import { ceiling, upTo } from "./helpers/ceilings";
 
@@ -30,21 +31,17 @@ test("verifies the local MVP critical path and cross-tenant access block", async
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n"),
   });
-  const download = owner.getByRole("link", { name: "Download task11-invoice.pdf" });
-  await expect(download).toBeVisible();
-  const downloadHref = await download.getAttribute("href");
-  expect(downloadHref).toMatch(/\/api\/documents\/.+\/download/);
-
-  const documentId = downloadHref?.match(/documents\/([^/]+)\/download/)?.[1];
-  expect(documentId).toBeTruthy();
-
   const processResponse = await processResponsePromise;
+  await expect(paperRow(owner, "task11-invoice.pdf")).toHaveAttribute("data-group", "review");
+  const downloadHref = await paperHref(paperRow(owner, "task11-invoice.pdf"));
+  expect(downloadHref).toMatch(/\/api\/documents\/.+\/download/);
+  const documentId = downloadHref.match(/documents\/([^/]+)\/download/)?.[1];
+  expect(documentId).toBeTruthy();
   expect(processResponse.url()).toContain(`/api/documents/${documentId}/process`);
   expect(processResponse.status()).toBe(202);
   await expect(processResponse.json()).resolves.toMatchObject({ job: { documentId, status: "completed" } });
-  await expect(owner.getByRole("listitem").filter({ hasText: "task11-invoice.pdf" }).getByRole("status")).toContainText("Ready for review");
   // The success link opens the review of the invoice just read.
-  const reviewLink = owner.getByRole("link", { name: "Review this invoice" });
+  const reviewLink = owner.getByRole("link", { name: /Review this invoice$/ });
   await expect(reviewLink).toHaveCount(1);
   const reviewHref = await reviewLink.getAttribute("href");
   expect(reviewHref).toMatch(new RegExp(`/business/${businessId}/invoices/[^?]+\\?locale=en`));

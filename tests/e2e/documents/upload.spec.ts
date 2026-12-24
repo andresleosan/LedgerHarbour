@@ -3,6 +3,7 @@ import { hydrated } from "../helpers/ui-gates";
 import { createApprovedBusiness } from "../helpers/business";
 import { browserApiRequest } from "../helpers/browser-api";
 import { relayFetches } from "./relay-fetch";
+import { paperHref } from "../helpers/papers";
 import { signIn } from "../helpers/session";
 
 test.describe.configure({ mode: "serial" });
@@ -53,12 +54,9 @@ test("uploads a real invoice fixture, shows uploaded, downloads it, and blocks a
   const businessId = await createApprovedBusiness(browser, owner, "E2E Document Harbour");
   await owner.goto(`/business/${businessId}/upload`);
   await filesInput(owner).setInputFiles(validPdf);
-  await expect(queueRow(owner, "invoice.pdf").getByRole("status")).toContainText("Ready for review", ocrCompile);
-  const downloadLink = owner.getByRole("link", { name: "Download invoice.pdf" });
-  await expect(downloadLink).toBeVisible();
-  const downloadHref = await downloadLink.getAttribute("href");
-  expect(downloadHref).toBeTruthy();
-  const downloaded = await browserApiRequest(owner, downloadHref as string);
+  await expect(queueRow(owner, "invoice.pdf")).toHaveAttribute("data-group", "review", ocrCompile);
+  const downloadHref = await paperHref(queueRow(owner, "invoice.pdf"));
+  const downloaded = await browserApiRequest(owner, downloadHref);
   expect(downloaded.status, downloaded.body).toBe(200);
   expect(downloaded.headers["content-disposition"]).toContain("invoice.pdf");
   expect(downloaded.body).toContain("%PDF-1.7");
@@ -67,7 +65,7 @@ test("uploads a real invoice fixture, shows uploaded, downloads it, and blocks a
   const other = await otherContext.newPage();
   await signIn(other, "documents-other@example.com");
   const otherBusinessId = await createApprovedBusiness(browser, other, "E2E Other Document Harbour");
-  const documentId = downloadHref?.match(/documents\/([^/]+)\/download/)?.[1];
+  const documentId = downloadHref.match(/documents\/([^/]+)\/download/)?.[1];
   expect(documentId).toBeTruthy();
   const forbidden = await browserApiRequest(other, `/api/documents/${documentId}/download`);
   expect(forbidden.status).toBe(403);
@@ -93,7 +91,10 @@ test("shows invalid and oversized validation errors, including Spanish copy", as
   expect(JSON.parse(invalidResponse.body)).toMatchObject({ error: { code: "UNSUPPORTED_DOCUMENT_FORMAT" } });
   await stubUploadResponse(page, 400, "UNSUPPORTED_DOCUMENT_FORMAT");
   await filesInput(page).setInputFiles({ name: "bad.txt", mimeType: "text/plain", buffer: Buffer.from("not a document") });
-  await expect(queueRow(page, "bad.txt").getByRole("alert")).toContainText("dañado");
+  await expect(queueRow(page, "bad.txt")).toContainText("dañado");
+  // The same file would be refused again: another one is offered, not another try.
+  await expect(queueRow(page, "bad.txt").getByRole("button", { name: /^Elegir otro/ })).toBeVisible();
+  await expect(queueRow(page, "bad.txt").getByRole("button", { name: /^Reintentar/ })).toHaveCount(0);
   const oversizedResponse = await browserApiRequest(page, `/api/businesses/${businessId}/documents`, {
     method: "POST",
     multipart: { file: { name: "large.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 0x20) } },
@@ -103,8 +104,9 @@ test("shows invalid and oversized validation errors, including Spanish copy", as
   let oversizedSent = false;
   page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/documents")) oversizedSent = true; });
   await filesInput(page).setInputFiles({ name: "large.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(10 * 1024 * 1024 + 1, 0x20) });
-  await expect(queueRow(page, "large.pdf").getByRole("alert")).toContainText("10 MB");
-  await expect(queueRow(page, "bad.txt").getByRole("alert")).toContainText("dañado");
+  await expect(queueRow(page, "large.pdf")).toContainText("Pesa 10,1 MB y el máximo son 10 MB");
+  await expect(queueRow(page, "bad.txt")).toContainText("dañado");
+  await expect(page.getByRole("status")).toContainText("2 con problemas");
   expect(oversizedSent).toBe(false);
 });
 
@@ -113,12 +115,9 @@ test("uploads and downloads a real progressive JPEG fixture", async ({ page, bro
   const businessId = await createApprovedBusiness(browser, page, "E2E JPEG Harbour");
   await page.goto(`/business/${businessId}/upload`);
   await filesInput(page).setInputFiles(validProgressiveJpeg);
-  await expect(queueRow(page, "invoice.jpeg").getByRole("status")).toContainText("Ready for review", ocrCompile);
+  await expect(queueRow(page, "invoice.jpeg")).toHaveAttribute("data-group", "review", ocrCompile);
   await expect(queueRow(page, "invoice.jpeg").locator("img")).toHaveAttribute("src", /^blob:/);
-  const link = page.getByRole("link", { name: "Download invoice.jpeg" });
-  await expect(link).toBeVisible();
-  const jpegHref = await link.getAttribute("href");
-  if (!jpegHref) throw new Error("JPEG download link did not return an href");
+  const jpegHref = await paperHref(queueRow(page, "invoice.jpeg"));
   const response = await page.evaluate(async (href) => {
     const result = await fetch(href);
     return {
@@ -151,8 +150,8 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
     await expect(page.getByRole("list", { name: "Selected documents" }).getByRole("listitem")).toHaveCount(2);
     for (const name of ["invoice.pdf", "receipt.png"]) {
       const row = queueRow(page, name);
-      await expect(row.getByRole("status")).toContainText("Ready for review", ocrCompile);
-      await expect(row.getByRole("link", { name: "Review this invoice" })).toHaveAttribute("href", new RegExp(`^/business/${businessId}/invoices/[^/?]+\\?locale=en$`));
+      await expect(row).toHaveAttribute("data-group", "review", ocrCompile);
+      await expect(row.getByRole("link", { name: /Review this invoice$/ })).toHaveAttribute("href", new RegExp(`^/business/${businessId}/invoices/[^/?]+\\?locale=en$`));
     }
     expect(processed).toHaveLength(2);
     await expect(queueRow(page, "invoice.pdf").getByText("PDF", { exact: true })).toBeVisible();
@@ -166,25 +165,74 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 
   });
 }
 
-test("shows a duplicate file error while the other file in the selection succeeds", async ({ page, browserWithDiagnostics: browser }) => {
+test("a paper already there does not travel again: it says so and opens the one there was, while the other file goes on", async ({ page, browserWithDiagnostics: browser }) => {
   await signIn(page, "documents-duplicate@example.com");
   const businessId = await createApprovedBusiness(browser, page, "E2E Duplicate Harbour");
-  // The real duplicate answers 409, which Chromium would log as a console error: relay the uploads past the gate.
   const relayed = await relayFetches(page, /^\/api\/businesses\/[^/]+\/documents$/);
   await page.goto(`/business/${businessId}/upload`);
   await filesInput(page).setInputFiles(validPdf);
-  await expect(queueRow(page, "invoice.pdf").getByRole("status")).toContainText("Ready for review", ocrCompile);
+  await expect(queueRow(page, "invoice.pdf")).toHaveAttribute("data-group", "review", ocrCompile);
 
   await filesInput(page).setInputFiles([{ ...validPdf, name: "invoice-again.pdf" }, validPng]);
   const again = queueRow(page, "invoice-again.pdf");
-  await expect(again.getByRole("alert")).toContainText("This document has already been uploaded.");
-  // A retry cannot succeed for a duplicate, so only Remove is offered.
-  await expect(again.getByRole("button", { name: "Try again" })).toHaveCount(0);
-  await expect(again.getByRole("button", { name: "Remove" })).toBeVisible();
-  expect(relayed.slice(0, 2).map(({ status }) => status)).toEqual([201, 409]);
-  await expect(queueRow(page, "receipt.png").getByRole("status")).toContainText("Ready for review", ocrCompile);
-  await expect(queueRow(page, "invoice.pdf").getByRole("status")).toContainText("Ready for review", ocrCompile);
+  await expect(again).toContainText("You already had it");
+  await expect(again.getByRole("button")).toHaveCount(0);
+  const first = await queueRow(page, "invoice.pdf").getByRole("link", { name: /Review this invoice$/ }).getAttribute("href");
+  await expect(again.getByRole("link", { name: /See it$/ })).toHaveAttribute("href", first!);
+  await expect(queueRow(page, "receipt.png")).toHaveAttribute("data-group", "review", ocrCompile);
+  await expect(queueRow(page, "invoice.pdf")).toHaveAttribute("data-group", "review", ocrCompile);
   await expect(page.getByRole("list", { name: "Selected documents" }).getByRole("listitem")).toHaveCount(3);
+  // Two papers sent for three chosen.
+  expect(relayed.map(({ status }) => status)).toEqual([201, 201]);
+});
+
+test("without a connection it waits, and goes on by itself when it is back", async ({ page, browserWithDiagnostics: browser }) => {
+  await signIn(page, "documents-offline@example.com");
+  const businessId = await createApprovedBusiness(browser, page, "E2E Offline Harbour");
+  await page.goto(`/business/${businessId}/upload`);
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible();
+  // Lost inside the page: Chromium would log a real lost request as a console error.
+  await page.evaluate(() => {
+    const real = window.fetch.bind(window);
+    let offline = true;
+    Object.defineProperty(navigator, "onLine", { get: () => !offline, configurable: true });
+    window.addEventListener("test:online", () => { offline = false; window.dispatchEvent(new Event("online")); });
+    window.fetch = (input, init) => (offline ? Promise.reject(new TypeError("Failed to fetch")) : real(input, init));
+  });
+  await filesInput(page).setInputFiles([validPdf, validPng]);
+  await expect(page.getByRole("status")).toHaveText("You are offline. We will carry on by ourselves when you are back.");
+  await expect(queueRow(page, "invoice.pdf")).toContainText("Waiting");
+  await page.evaluate(() => window.dispatchEvent(new Event("test:online")));
+  for (const name of ["invoice.pdf", "receipt.png"]) await expect(queueRow(page, name)).toHaveAttribute("data-group", "review", ocrCompile);
+  await expect(page.getByRole("status")).toHaveText("2 to review");
+});
+
+test("a photo over 10 MB is made to fit on the device instead of being refused", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(120_000);
+  await signIn(page, "documents-big-photo@example.com");
+  const businessId = await createApprovedBusiness(browser, page, "E2E Big Photo Harbour");
+  await page.goto(`/business/${businessId}/upload`);
+  await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible();
+  let sentBytes = 0;
+  page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/documents")) sentBytes = Number(request.headers()["content-length"] ?? request.postDataBuffer()?.length ?? 0); });
+  // Noise does not compress: a PNG of 5000 × 1500 is well over the limit. It is pasted, as a screenshot would be.
+  const size = await page.evaluate(async () => {
+    const canvas = document.createElement("canvas");
+    canvas.width = 5000; canvas.height = 1500;
+    const context = canvas.getContext("2d")!;
+    const image = context.createImageData(5000, 1500);
+    for (let from = 0; from < image.data.length; from += 65_536) crypto.getRandomValues(image.data.subarray(from, from + 65_536));
+    for (let index = 3; index < image.data.length; index += 4) image.data[index] = 255;
+    context.putImageData(image, 0, 0);
+    const blob = await new Promise<Blob>((resolve) => canvas.toBlob((made) => resolve(made!), "image/png"));
+    const data = new DataTransfer();
+    data.items.add(new File([blob], "image.png", { type: "image/png" }));
+    window.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    return blob.size;
+  });
+  expect(size).toBeGreaterThan(10 * 1024 * 1024);
+  await expect(queueRow(page, "Pasted image")).toHaveAttribute("data-group", "review", ocrCompile);
+  expect(sentBytes).toBeLessThan(10 * 1024 * 1024);
 });
 
 test("keeps upload usable on mobile with keyboard focus and reduced motion", async ({ page, browserWithDiagnostics: browser }) => {
@@ -222,7 +270,7 @@ test("keeps upload usable on mobile with keyboard focus and reduced motion", asy
   const fileChooser = await chooser;
   expect(fileChooser.isMultiple()).toBe(true);
   await fileChooser.setFiles(validPdf);
-  await expect(queueRow(page, "invoice.pdf").getByRole("status")).toContainText("Ready for review", ocrCompile);
+  await expect(queueRow(page, "invoice.pdf")).toHaveAttribute("data-group", "review", ocrCompile);
 
   await page.emulateMedia({ reducedMotion: "no-preference" });
   const normalDuration = await filesButton.evaluate((element) => parseFloat(getComputedStyle(element).transitionDuration));

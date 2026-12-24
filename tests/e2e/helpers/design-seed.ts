@@ -122,7 +122,7 @@ export async function seed(browser: Browser, states: Record<Actor, string>, suff
     try {
       await owner.goto(`/business/${ids.A}/upload?${L}`, { timeout: NAV_TIMEOUT });
       await owner.locator('input[type="file"][multiple]').setInputFiles(PDF(name));
-      await owner.getByRole("listitem").filter({ hasText: name }).getByRole("status").filter({ hasText: /Ready for review|failed|could not/i }).waitFor({ timeout: NAV_TIMEOUT });
+      await owner.locator("[data-testid='paper-row']:is([data-group='review'], [data-group='help'])").filter({ hasText: name }).waitFor({ timeout: NAV_TIMEOUT });
       note(`upload ${name}`, "ok");
     } catch (error) { note(`upload ${name}`, `threw ${String(error).slice(0, 120)}`); }
   }

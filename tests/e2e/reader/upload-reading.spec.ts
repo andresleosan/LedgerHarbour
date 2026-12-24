@@ -74,8 +74,11 @@ test("LH-082: a photo waits in the reader's queue, is read, and arrives with the
   await uploadPhoto(page, "factura-inventada.jpg", `ready ${suffix}`);
   const item = page.getByRole("listitem").filter({ hasText: "factura-inventada.jpg" });
   await expect(item).toContainText("En cola. Es el siguiente", firstCompile);
-  await expect(item).toContainText("Puedes salir: seguirá leyendo");
-  await expect(item.getByRole("button", { name: /^Descartar/ })).toBeVisible();
+  await expect(page.getByRole("status")).toHaveText("Leyendo tu papel. Puedes salir: seguirá leyendo.");
+  // Leaving and coming back, even with a reload, finds it here: only its id was kept in the browser.
+  expect(await page.evaluate(() => Object.values(window.sessionStorage).join(" "))).not.toContain("factura-inventada");
+  await page.reload();
+  await expect(item).toContainText("En cola. Es el siguiente", firstCompile);
   await expectNoHorizontalOverflow(page);
 
   // The invoices list shows it too, while it is read.
@@ -96,8 +99,8 @@ test("LH-082: a photo waits in the reader's queue, is read, and arrives with the
 
   // It delivers: nothing essential is missing or in doubt, so it is ready with nothing to check.
   expect((await pc.result(job!.id, reading)).status()).toBe(200);
-  await expect(beingRead).toContainText("Listo para revisar: se leyó todo", firstCompile);
-  await beingRead.getByRole("link", { name: /^Revisar/ }).click();
+  await expect(beingRead).toContainText("Listo para revisar", firstCompile);
+  await beingRead.getByRole("link", { name: /Revisar esta factura$/ }).click();
 
   // A doubt about a detail that stops nothing waits, in words, behind "Más datos".
   await page.getByText("Más datos", { exact: true }).click(firstCompile);
@@ -139,8 +142,8 @@ test("LH-082: a paper whose total was not read says what is missing, never that 
   expect(job).toMatchObject({ kind: "invoice_read" });
   const missingTotal = { ...reading, fields: { ...reading.fields, total: null }, warnings: [{ field: "total", code: "not_in_document" }] };
   expect((await pc.result(job!.id, missingTotal)).status()).toBe(200);
-  await expect(item).toContainText("Listo para revisar: falta 1 dato", firstCompile);
-  await expect(item).not.toContainText("se leyó todo");
+  await expect(item).toContainText("Falta el total", firstCompile);
+  await expect(page.getByRole("status")).toHaveText("1 por revisar");
   await expectNoHorizontalOverflow(page);
 });
 
@@ -166,13 +169,14 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   await expect(item).toContainText("En cola. Hay 1 delante", firstCompile);
 
   // A paper discarded while it waits goes away, and the one behind it is next.
-  await discarded.getByRole("button", { name: /^Descartar/ }).click();
+  await discarded.getByRole("button", { name: /^Más opciones/ }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Descartar" }).click();
   await expect(discarded).toHaveCount(0);
-  await expect(item).toContainText("En cola. Es el siguiente");
+  await expect(item).toContainText("En cola. Es el siguiente", firstCompile);
 
   // The reader never takes the second one: after 45 s it says so and offers the ways out.
-  await expect(item).toContainText("no terminó a tiempo", { timeout: 120_000 });
-  await expect(item.getByRole("button", { name: /^Volver a intentarlo/ })).toBeVisible();
+  await expect(item).toContainText("El lector no terminó a tiempo", { timeout: 120_000 });
+  await expect(item.getByRole("button", { name: /^Reintentar/ })).toBeVisible();
   await expect(item.getByRole("button", { name: /^Rellenar a mano/ })).toBeVisible();
   await expectNoHorizontalOverflow(page);
 
@@ -186,8 +190,8 @@ test("LH-082: a reader that never answers runs out of time, and the owner gets t
   for (let pass = 0; pass < 2; pass += 1) {
     await expect(page.getByRole("button", { name: "No leídas (1)" })).toHaveAttribute("aria-pressed", "true", firstCompile);
     await expect(notRead).toContainText("sin-respuesta.jpg");
-    await expect(notRead).toContainText("no terminó a tiempo");
-    await expect(notRead.getByRole("button", { name: /^Volver a intentarlo/ })).toBeVisible();
+    await expect(notRead).toContainText("El lector no terminó a tiempo");
+    await expect(notRead.getByRole("button", { name: /^Reintentar/ })).toBeVisible();
     await expect(notRead.getByRole("button", { name: /^Rellenar a mano/ })).toBeVisible();
     await expect(page.getByText("descartada.jpg")).toHaveCount(0);
     await expectNoHorizontalOverflow(page);
@@ -225,8 +229,8 @@ test("a total read in two ways is asked once: one tap picks it and the invoice i
     ] },
   };
   expect((await pc.result(job!.id, twoReadings)).status()).toBe(200);
-  await expect(item).toContainText("Listo para revisar: comprueba 1 dato", firstCompile);
-  const href = (await item.getByRole("link", { name: /^Revisar/ }).getAttribute("href"))!;
+  await expect(item).toContainText("Elige el total", firstCompile);
+  const href = (await item.getByRole("link", { name: /Revisar esta factura$/ }).getAttribute("href"))!;
   const invoiceId = href.match(/invoices\/([^?]+)\?/)![1];
   const headings = await api<{ id: string; isActive: boolean; blockedReason: string | null }[]>(page, `/api/businesses/${businessId}/headings`);
   await api(page, `/api/invoices/${invoiceId}/review`, "PATCH", { coding: [{ headingId: headings.find((heading) => heading.isActive && heading.blockedReason === null)!.id, amount: "120.60" }] });
@@ -256,4 +260,55 @@ test("a total read in two ways is asked once: one tap picks it and the invoice i
   await expect(page.getByTestId("capture-done")).toBeVisible(firstCompile);
   const approved = await api<{ invoice: Record<string, string | null> }>(page, `/api/invoices/${invoiceId}/review`);
   expect(approved.invoice).toMatchObject({ reviewState: "approved", total: "126.00" });
+});
+
+test("twelve papers at once: three travel at a time, one question follows them all, and a limit is waited out with no button", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s300, ceiling.s180));
+  const suffix = Date.now().toString();
+  const pc = reader(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `invoice-batch-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Doce papeles ${suffix}`);
+  await pc.present();
+  await page.goto(`/business/${businessId}/upload?locale=es`);
+  await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
+  // The fifth upload is told to wait 3 s. Said inside the page: Chromium would log a real 429 as a console error.
+  await page.evaluate(() => {
+    const real = window.fetch.bind(window);
+    const seen = Object.assign(window, { uploads: 0, together: 0, most: 0, readings: 0 });
+    window.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes("/readings?ids=")) seen.readings += 1;
+      if (!(url.endsWith("/documents") && init?.method === "POST")) return real(input, init);
+      seen.uploads += 1;
+      if (seen.uploads === 5) return new Response(JSON.stringify({ error: { code: "RATE_LIMITED", retryAfterSeconds: 3 } }), { status: 429 });
+      seen.together += 1;
+      seen.most = Math.max(seen.most, seen.together);
+      try { return await real(input, init); } finally { seen.together -= 1; }
+    };
+  });
+  const names = Array.from({ length: 12 }, (_, index) => `papel-${String(index + 1).padStart(2, "0")}.jpg`);
+  await page.locator('input[type="file"][multiple]').setInputFiles(names.map((name) => ({ name, mimeType: "image/jpeg", buffer: Buffer.from(inventedJpeg({ width: 800, height: 600, comment: `${name} ${suffix}` })) })));
+  await expect(page.getByRole("status")).toHaveText("Muchas subidas seguidas. Seguimos solos en un momento.", firstCompile);
+  const rows = page.getByTestId("paper-row");
+  await expect(rows.filter({ hasText: "En cola" })).toHaveCount(12, firstCompile);
+  await expect(page.getByRole("status")).toHaveText("Leyendo 1 de 12. Puedes salir: seguirá leyendo.");
+  const counts = () => page.evaluate(() => ({ ...(window as unknown as { uploads: number; most: number; readings: number }) })).then(({ uploads, most, readings }) => ({ uploads, most, readings }));
+  const before = await counts();
+  expect(before).toMatchObject({ uploads: 13, most: 3 });
+  // Queued papers are asked about every 10 s, all in one request.
+  await page.waitForTimeout(10_500);
+  const asked = (await counts()).readings - before.readings;
+  expect(asked).toBeGreaterThanOrEqual(1);
+  expect(asked).toBeLessThanOrEqual(2);
+  // One line each, and no sideways scrolling.
+  for (const row of await rows.all()) expect((await row.boundingBox())!.height).toBeLessThanOrEqual(72);
+  await expectNoOverflow(page, "twelve papers");
+  await expectTargets(page, "twelve papers");
+  // The queue is shared with the other tests: nothing of these is left in it.
+  for (let left = 12; left > 0; left -= 1) {
+    await rows.first().getByRole("button", { name: /^Más opciones/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Descartar" }).click();
+    await expect(rows).toHaveCount(left - 1);
+  }
 });

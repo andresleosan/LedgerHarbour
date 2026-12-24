@@ -38,7 +38,7 @@ async function addUnpaidInvoice(page: Page, businessId: string) {
     mimeType: "application/pdf",
     buffer: Buffer.from("%PDF-1.7\n% year-unpaid.pdf\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n"),
   });
-  await expect(page.getByRole("listitem").filter({ hasText: "year-unpaid.pdf" }).getByRole("status")).toContainText("Ready for review", firstCompile);
+  await expect(page.getByRole("listitem").filter({ hasText: "year-unpaid.pdf" })).toHaveAttribute("data-group", "review", firstCompile);
   await page.goto(`/business/${businessId}/invoices?status=needs_review&locale=en`);
   // On a phone the review opens guided (LH-082); "view=form" is the full form this helper fills in.
   await page.goto(`${await page.getByRole("link", { name: "Open review" }).getAttribute("href")}&view=form`);

@@ -281,8 +281,8 @@ async function businessWithKnownSupplier(page: Page, pc: ReturnType<typeof reade
 
   // The first invoice of the supplier waits, new as it is and read by one model only: the owner approves it by hand, so the supplier is learned.
   const first = await readPaper(page, pc, businessId, "primera.pdf", invoiceReading("IQ-3001", "2026-11-02", "40.00"));
-  await expect(first).toContainText("Listo para revisar", firstCompile);
-  const firstId = (await first.getByRole("link", { name: /^Revisar/ }).getAttribute("href"))?.match(/invoices\/([^?&/]+)/)?.[1];
+  await expect(first.getByRole("link", { name: /Revisar esta factura$/ })).toBeVisible(firstCompile);
+  const firstId = (await first.getByRole("link", { name: /Revisar esta factura$/ }).getAttribute("href"))?.match(/invoices\/([^?&/]+)/)?.[1];
   expect(firstId).toBeTruthy();
   await api(page, `/api/invoices/${firstId}/review`, "PATCH", {
     supplier: "Invented Quay Stationers", invoiceNumber: "IQ-3001", invoiceDate: "2026-11-02", subtotal: "40.00", taxAmount: "0.00", total: "40.00", currencyReference: "GBP",
@@ -307,25 +307,25 @@ test("LH-082 auto-accept: an invoice waits with the setting off, and with it on 
   // Setting off: a clean second reading of the same supplier still waits for the owner.
   await setAutoAccept(page, businessId, false);
   const off = await readPaper(page, pc, businessId, "ajuste-apagado.pdf", invoiceReading("IQ-3002", "2026-11-09", "41.00"));
-  await expect(off).toContainText("Listo para revisar", firstCompile);
-  await expect(off).not.toContainText("registrado automáticamente");
+  await expect(off.getByRole("link", { name: /Revisar esta factura$/ })).toBeVisible(firstCompile);
+  await expect(off).not.toContainText("Registrada sola");
 
   // Setting on, with a warning from the reader: it waits.
   await setAutoAccept(page, businessId, true);
   const doubtful = await readPaper(page, pc, businessId, "con-aviso.pdf", invoiceReading("IQ-3003", "2026-11-16", "42.00", { warnings: [{ field: "total", code: "sum_mismatch" }] }));
-  await expect(doubtful).toContainText("Listo para revisar", firstCompile);
-  await expect(doubtful).not.toContainText("registrado automáticamente");
+  await expect(doubtful.getByRole("link", { name: /Revisar esta factura$/ })).toBeVisible(firstCompile);
+  await expect(doubtful).not.toContainText("Registrada sola");
 
   // Setting on, but the reader does not say which checks it ran: it waits.
   const unchecked = await readPaper(page, pc, businessId, "sin-comprobar.pdf", invoiceReading("IQ-3005", "2026-11-17", "44.00", { checked: false }));
-  await expect(unchecked).toContainText("Listo para revisar", firstCompile);
-  await expect(unchecked).not.toContainText("registrado automáticamente");
+  await expect(unchecked.getByRole("link", { name: /Revisar esta factura$/ })).toBeVisible(firstCompile);
+  await expect(unchecked).not.toContainText("Registrada sola");
 
   // Setting on, a supplier this business has never approved, read by one model only: it waits.
   const stranger = await readPaper(page, pc, businessId, "proveedor-nuevo.pdf", invoiceReading("NC-1", "2026-11-18", "45.00", { supplier: "Invented Newcomer Ltd" }));
-  await expect(stranger).toContainText("Listo para revisar", firstCompile);
-  await expect(stranger).not.toContainText("registrado automáticamente");
-  await stranger.getByRole("link", { name: /^Revisar/ }).click();
+  await expect(stranger.getByRole("link", { name: /Revisar esta factura$/ })).toBeVisible(firstCompile);
+  await expect(stranger).not.toContainText("Registrada sola");
+  await stranger.getByRole("link", { name: /Revisar esta factura$/ }).click();
   await expect(page.getByTestId("simple-review")).toContainText("Invented Newcomer Ltd", firstCompile);
   await expectFits(page);
   await expectWaiting(page, businessId, 4);
@@ -352,10 +352,10 @@ test("LH-082 auto-accept: a paper that is not plainly an invoice still to pay wa
   ];
   for (const given of waitingPapers) {
     const waits = await readPaper(page, pc, businessId, given.name, invoiceReading(given.number, given.date, given.total, { paper: given.paper, photo: given.photo, second: given.second, currency: given.currency }));
-    await expect(waits).toContainText("Listo para revisar", firstCompile);
-    await expect(waits).not.toContainText("registrado automáticamente");
+    await expect(waits.getByRole("link", { name: /Revisar esta factura$/ })).toBeVisible(firstCompile);
+    await expect(waits).not.toContainText("Registrada sola");
     if (given.note === null && !given.asks) continue;
-    await waits.getByRole("link", { name: /^Revisar/ }).click();
+    await waits.getByRole("link", { name: /Revisar esta factura$/ }).click();
     if (given.note) {
       // One short warning; why it is there opens with a tap.
       await page.getByTestId("simple-review").getByText(/^Por qué/).click(firstCompile);
@@ -375,16 +375,14 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
   await setAutoAccept(page, businessId, true);
   // One that waits, so the lists below have both kinds.
   const doubtful = await readPaper(page, pc, businessId, "con-aviso.pdf", invoiceReading("IQ-3003", "2026-11-16", "42.00", { warnings: [{ field: "total", code: "sum_mismatch" }] }));
-  await expect(doubtful).toContainText("Listo para revisar", firstCompile);
+  await expect(doubtful.getByRole("link", { name: /Revisar esta factura$/ })).toBeVisible(firstCompile);
 
   // Setting on, no warnings, checks passed, known supplier: registered by itself, with a link to open it.
   const clean = await readPaper(page, pc, businessId, "sin-dudas.pdf", invoiceReading("IQ-3004", "2026-11-23", "43.00"));
-  await expect(clean).toContainText("Leído y registrado automáticamente", firstCompile);
-  await expect(clean).toContainText("Pasó todas las comprobaciones");
-  await expect(clean).toContainText("Puedes decir cómo se pagó o anularla, pero no cambiar sus datos.");
-  const open = clean.getByRole("link", { name: /^Abrirlo/ });
+  await expect(clean).toContainText("Registrada sola: todo cuadraba", firstCompile);
+  const open = clean.getByRole("link", { name: /Abrirlo$/ });
   await expect(open).toBeVisible();
-  await expect(clean.getByRole("link", { name: /^Revisar/ })).toHaveCount(0);
+  await expect(clean.getByRole("link", { name: /Revisar esta factura$/ })).toHaveCount(0);
   await expectNotUnderlined(open);
   await expectFits(page);
   await open.click();
@@ -409,8 +407,8 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
 
   // A photo goes in by itself too when a second, different model found every value.
   const photo = await readPaper(page, pc, businessId, "foto-confirmada.jpg", invoiceReading("IQ-3011", "2026-11-27", "52.00", { photo: true, second: true }));
-  await expect(photo).toContainText("Leído y registrado automáticamente", firstCompile);
-  await expect(photo.getByRole("link", { name: /^Revisar/ })).toHaveCount(0);
+  await expect(photo).toContainText("Registrada sola: todo cuadraba", firstCompile);
+  await expect(photo.getByRole("link", { name: /Revisar esta factura$/ })).toHaveCount(0);
 
   // The invoices list: the automatic ones carry their badge among the approved; the waiting one is still to review.
   await page.goto(`/business/${businessId}/invoices?status=all&locale=es`);

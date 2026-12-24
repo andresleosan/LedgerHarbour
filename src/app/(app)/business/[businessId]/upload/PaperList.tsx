@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
 import { ButtonLink, fillText } from "@/ui/primitives";
+import { pendingChanged } from "@/ui/shell/pending-count";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { statementHref } from "./NotAnInvoice";
@@ -38,6 +39,10 @@ export function PaperList({ businessId, papers, hold, queue, onTakeAnother, onCh
     const timer = window.setInterval(() => { if (settle()) window.clearInterval(timer); }, 1000);
     return () => window.clearInterval(timer);
   }, [wanted]);
+
+  // The menu's own number of what waits for the owner.
+  const waiting = summary.review.length;
+  useEffect(() => { if (waiting > 0) pendingChanged(); }, [waiting]);
 
   const place = (key: string) => { const at = order.indexOf(key); return at === -1 ? order.length : at; };
   const shown = [...papers].sort((left, right) => place(left.key) - place(right.key));

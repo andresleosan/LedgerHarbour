@@ -290,7 +290,11 @@ export class PaperQueue {
       const checksum = await fingerprintOf(file) ?? undefined;
       const twin = checksum ? this.state.papers.find((other) => other.key !== key && other.checksum === checksum && !["refused", "duplicate"].includes(other.step)) : undefined;
       // One that could not be read is read afresh; any other twin in this list is the same paper twice.
-      if (twin && twin.reading?.state !== "failed") { this.update(key, { step: "duplicate", file, checksum }); return; }
+      if (twin && twin.reading?.state !== "failed") {
+        const existing = twin.documentId ? { documentId: twin.documentId, invoiceId: twin.reading?.invoiceId ?? null, statementReadingId: twin.statement?.id ?? null } : undefined;
+        this.update(key, { step: "duplicate", file, checksum, existing });
+        return;
+      }
       if (twin) this.remove(twin.key);
       this.update(key, { file, checksum });
     } catch {
@@ -331,6 +335,8 @@ export class PaperQueue {
         return;
       }
       if (other) { this.update(key, { step: "kept", documentId: stored.id }); return; }
+      // Sent again after a failed reading, it is the same document: its old line goes.
+      this.drop((other) => other.key !== key && other.documentId === stored.id);
       this.update(key, { documentId: stored.id });
       if (stored.reading && stored.reading.state !== "idle") {
         this.update(key, { step: "reading", reading: stored.reading });
