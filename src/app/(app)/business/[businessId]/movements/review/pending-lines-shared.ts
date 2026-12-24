@@ -1,4 +1,5 @@
 import type { messages } from "@/i18n/config";
+import { everydayOrder, headingMatches } from "@/modules/accounting/heading-search";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 import type { LineProposalView, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
 import type { StatementQuestion } from "@/modules/experience/questions";
@@ -61,16 +62,14 @@ export function withFiled(groups: readonly LineGroup[], filed: readonly FiledGro
 /** What «Confirmar N seguras» takes: the everyday answers something backs. The doubtful ones are confirmed one by one. */
 export const sureTogether = (groups: readonly LineGroup[]): LineGroup[] => groups.filter(({ proposal }) => proposal !== null && proposal.together && proposal.sure);
 
-/** Folds case and accents, so "cafe" finds "Café". */
-const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
-const OUT: readonly HeadingGroup[] = ["expenses", "cost_of_sales", "assets", "liabilities", "equity", "income"];
+const OUT: readonly HeadingGroup[] = ["cost_of_sales", "expenses", "assets", "liabilities", "equity", "income"];
 const IN: readonly HeadingGroup[] = ["income", "liabilities", "equity", "assets", "cost_of_sales", "expenses"];
 
-/** The categories whose name or group has what was typed (all of them with nothing typed), the likely groups for money in or out first. */
+/** The categories whose name, group or everyday words have what was typed (all of them with nothing typed), the likely groups for money in or out first. */
 export function matchingHeadings(headings: readonly AccountHeading[], text: string, direction: "in" | "out", groupLabels: Record<HeadingGroup, string>): AccountHeading[] {
-  const wanted = fold(text.trim());
+  const usual = everydayOrder(headings);
   const order = direction === "out" ? OUT : IN;
-  return order.flatMap((group) => headings.filter((heading) => heading.group === group && (fold(heading.displayName).includes(wanted) || fold(groupLabels[group]).includes(wanted))));
+  return order.flatMap((group) => usual.filter((heading) => heading.group === group && headingMatches(heading, text, groupLabels[group])));
 }
 
 export function reviewErrorText(code: string | undefined, copy: ReviewCopy): string {

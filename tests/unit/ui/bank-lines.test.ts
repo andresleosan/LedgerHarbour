@@ -5,7 +5,7 @@ import { matchingHeadings, sureTogether, withFiled, type FiledGroup, type LineGr
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 
 const group = (id: string, proposal: { sure: boolean; together: boolean } | null) => ({ id, lines: [], proposal }) as unknown as LineGroup;
-const heading = (displayName: string, of: HeadingGroup) => ({ id: displayName, displayName, group: of }) as AccountHeading;
+const heading = (displayName: string, of: HeadingGroup, templateValue = "") => ({ id: displayName, displayName, group: of, templateValue }) as AccountHeading;
 const labels: Record<HeadingGroup, string> = { income: "Ingresos", cost_of_sales: "Coste de ventas", expenses: "Gastos", assets: "Lo que tienes", liabilities: "Lo que debes", equity: "Tu parte" };
 
 describe("the bank lines' screens", () => {
@@ -19,8 +19,13 @@ describe("the bank lines' screens", () => {
     const names = (text: string, direction: "in" | "out") => matchingHeadings(headings, text, direction, labels).map((item) => item.displayName);
     expect(names("cafe", "out")).toEqual(["Café y té"]);
     expect(names("venta", "in")).toEqual(["Ventas", "Harina"]);
-    expect(names("", "out")).toEqual(["Café y té", "Harina", "Ventas"]);
+    expect(names("", "out")).toEqual(["Harina", "Café y té", "Ventas"]);
     expect(names("zzz", "out")).toEqual([]);
+    // The owner's words, in either language, and the everyday ones before the vehicle's.
+    const standard = [heading("Vehículo: combustible", "expenses", "expense.motor_fuel"), heading("Teléfono y oficina", "expenses", "expense.office"), heading("Compras de mercancía", "cost_of_sales", "cos.purchases")];
+    const found = (text: string) => matchingHeadings(standard, text, "out", labels).map((item) => item.displayName);
+    expect([found("Leche"), found("petrol"), found("internet"), found("te")]).toEqual([["Compras de mercancía"], ["Vehículo: combustible"], ["Teléfono y oficina"], ["Compras de mercancía", "Teléfono y oficina"]]);
+    expect(found("")).toEqual(["Compras de mercancía", "Teléfono y oficina", "Vehículo: combustible"]);
   });
 
   it("a row speaks of the balance only where the check finds it wrong, and one wrong amount is told once", () => {
