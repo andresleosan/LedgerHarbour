@@ -64,7 +64,20 @@ import {
   UNSURE,
 } from "./paper.ts";
 import { invoiceNotFound, lookIndependently, nameInWords, namePrinted, rowsOf, statementNotFound, type IndependentReader } from "./independent.ts";
-import { differentInvoices, discountsPrinted, invoiceNumbersPrinted, numberDenied, pagesMissing, placedRows, printedRows, taxPrinted, totalsOfSeveral, type PrintedRow } from "./printed.ts";
+import {
+  dateDenied,
+  differentInvoices,
+  discountsPrinted,
+  invoiceNumbersPrinted,
+  numberDenied,
+  pagesMissing,
+  placedRows,
+  printedRows,
+  supplierIsCustomer,
+  taxPrinted,
+  totalsOfSeveral,
+  type PrintedRow,
+} from "./printed.ts";
 import { readStatementLayout, type StatementLayout } from "./statement-layouts.ts";
 import {
   INVOICE_CHECK_LONG_SIDE,
@@ -1030,7 +1043,12 @@ export async function checkInvoice(
   // Two tickets on a table are two costs, whatever they are.
   if (((paper.kind === "invoice" || paper.kind === "unsure") && several) || (both ? both.papers : manyPapers(copy)))
     warnings.push({ field: "document", code: "several_invoices" });
-  if ((paper.kind === "invoice" || paper.kind === "unsure") && numberDenied(sheets, fields.invoiceNumber)) warnings.push({ field: "invoiceNumber", code: "readers_disagree" });
+  // What the paper labels, against two readers that may take the wrong one alike.
+  if (paper.kind === "invoice" || paper.kind === "unsure") {
+    if (numberDenied(sheets, fields.invoiceNumber)) warnings.push({ field: "invoiceNumber", code: "readers_disagree" });
+    if (dateDenied(sheets, fields.invoiceDate)) warnings.push({ field: "invoiceDate", code: "readers_disagree" });
+    if (supplierIsCustomer(sheets, fields.supplier)) warnings.push({ field: "supplier", code: "readers_disagree" });
+  }
   // More lines than the contract keeps, a list that stopped at the limit short of the subtotal, or a file without all the
   // pages it counts: any way the owner must know lines are missing.
   const cut = read.length > MAX_INVOICE_LINES || linesCutAtLimit(fields, read, mark) || pagesMissing([...sheets, ...seen, ...sent], pages.length, pages.at(-1)!.text === null ? seen.at(-1) : sheets.at(-1));

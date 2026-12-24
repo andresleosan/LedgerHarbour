@@ -85,6 +85,57 @@ function numbersOfPage(rows: PrintedRow[], onlySure = false): string[] {
   return [...(sure.size || onlySure ? sure : near)];
 }
 
+/** A date said to be the invoice's own. "Date" alone may head the column of the lines. */
+const DATE_LABEL =
+  /^(?:(?:(?:tax|vat|gst|sales) )*(?:invoice|bill|document) date|date (?:of (?:issue|invoice|the invoice)|issued|d['’][ée]mission|de (?:la )?facture)|tax point(?: date)?|issue date|fecha (?:de (?:la )?)?(?:factura|emisi[oó]n)|data (?:da fatura|de emiss[aã]o))(?![a-z])[ .:]*/i;
+/** Whether the only date printed as the invoice's own is another one: both readers may copy the due date alike. */
+export function dateDenied(pages: PrintedRow[][], read: string | null): boolean {
+  const labelled = new Set(
+    pages.flatMap((rows) =>
+      rows.flatMap((row, r) =>
+        row.flatMap((cell, c) => {
+          const text = cell.text.trim().replace(/\s+/g, " ");
+          const label = DATE_LABEL.exec(text)?.[0];
+          if (label === undefined) return [];
+          const own = text.slice(label.length);
+          const date = own ? parseDate(own) : (parseDate(row[c + 1]?.text.trim() ?? "") ?? parseDate(under(rows, r, c) ?? ""));
+          return date ? [date] : [];
+        }),
+      ),
+    ),
+  );
+  const day = read?.trim() ? parseDate(read) : null;
+  return labelled.size === 1 && (day === null || !labelled.has(day));
+}
+
+const CUSTOMER_LABEL = /^(?:(?:bill(?:ed)?|invoiced?|sold|deliver(?:ed)?|ship(?:ped)?|charge) to|customer(?: name)?|client|cliente|facturar a|factur[ée]e? [àa]|livr[ée] [àa]|entregar a)(?![a-z])[ .:]*/i;
+const lettersOf = (text: string) => text.normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, "").toUpperCase();
+/** Whether the supplier read is the name printed as the customer's, and nowhere else on the paper. */
+export function supplierIsCustomer(pages: PrintedRow[][], supplier: string | null): boolean {
+  const name = lettersOf(supplier ?? "");
+  if (name.length < 4) return false;
+  let customer = false;
+  let elsewhere = false;
+  for (const rows of pages) {
+    const theirs = new Set<string>();
+    rows.forEach((row, r) =>
+      row.forEach((cell, c) => {
+        const text = cell.text.trim();
+        const label = CUSTOMER_LABEL.exec(text)?.[0];
+        if (label === undefined) return;
+        for (const value of text.length > label.length ? [text] : [row[c + 1]?.text, under(rows, r, c)]) if (value) theirs.add(value.trim());
+      }),
+    );
+    for (const row of rows)
+      for (const cell of row) {
+        if (!lettersOf(cell.text).includes(name)) continue;
+        if (theirs.has(cell.text.trim())) customer = true;
+        else elsewhere = true;
+      }
+  }
+  return customer && !elsewhere;
+}
+
 const TOTAL_LABEL = /^(?:(?:invoice|grand|bill) )?total(?: (?:due|to pay|payable|amount|gbp|a pagar|factura|ttc|(?:inc|incl|including)\.?(?: (?:gst|vat|tax))?))?(?: ?\(?(?:£|gbp)\)?)?[ .:]*$|^(?:amount|balance) (?:due|payable)[ .:]*$/i;
 /**
  * Two pages that each close with a total of their own, with no amount in common, and that do not repeat an invoice number:

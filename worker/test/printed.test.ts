@@ -54,6 +54,21 @@ it("two invoices in one file are said, and one that repeats its number or names 
   expect((await read(await pdf(bare("105.00"), bare("£105.00")), { invoiceNumber: "" })).warnings).toEqual([]);
 });
 
+it("a date or a supplier that the paper labels as something else is doubted", async () => {
+  const rows = ["INVOICE", "Quarrel Fencing (invented)   Invoice No.   QF-101", "Bill to: Osmeric Thripp Trading", "Invoice date   05/09/2026", "Due date   05/10/2026", ...PLAIN];
+  const file = await pdf(rows);
+  expect((await read(file)).warnings).toEqual([]);
+  expect((await read(file, { invoiceDate: "05/10/2026" })).warnings).toEqual([{ field: "invoiceDate", code: "readers_disagree" }]);
+  expect((await read(file, { supplier: "Osmeric Thripp Trading" })).warnings).toEqual([{ field: "supplier", code: "readers_disagree" }]);
+  // Under its heading, and a customer with the supplier's own name on it too.
+  const table = await pdf(["INVOICE   Quarrel Fencing", "Invoice No   Invoice date   Due", "QF-101   05/09/2026   05/10/2026", "Customer", "Quarrel Fencing Tenants", ...PLAIN]);
+  expect((await read(table)).warnings).toEqual([]);
+  expect((await read(table, { invoiceDate: "05/10/2026" })).warnings).toEqual([{ field: "invoiceDate", code: "readers_disagree" }]);
+  // The column of dates of the lines says nothing of the invoice's.
+  const dated = await pdf([...sheet("QF-101", []).slice(0, 4), "Date   Work   Amount", "01/09/2026   Oak posts   100.00", ...PLAIN.slice(1)]);
+  expect((await read(dated)).warnings).toEqual([]);
+});
+
 it("the number with its own label contradicts another one read alike", async () => {
   const file = await pdf([...sheet("QF-101", PLAIN), "Your order   PO-771"]);
   expect((await read(file)).warnings).toEqual([]);
