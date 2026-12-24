@@ -26,17 +26,10 @@ const publicMessages: Record<UploadErrorCode, string> = {
   DOCUMENT_SIGNATURE_MISMATCH: "The document content is corrupt or does not match its format.",
 };
 
-const formats = {
-  ".pdf": { mimeType: "application/pdf", format: "pdf" },
-  ".jpg": { mimeType: "image/jpeg", format: "jpeg" },
-  ".jpeg": { mimeType: "image/jpeg", format: "jpeg" },
-  ".png": { mimeType: "image/png", format: "png" },
-  ".heic": { mimeType: "image/heic", format: "heic" },
-  ".tif": { mimeType: "image/tiff", format: "tiff" },
-  ".tiff": { mimeType: "image/tiff", format: "tiff" },
-} as const;
-
-type UploadFormat = (typeof formats)[keyof typeof formats]["format"];
+const MIME_TYPES = { pdf: "application/pdf", jpeg: "image/jpeg", png: "image/png", heic: "image/heic", tiff: "image/tiff" } as const;
+type UploadFormat = keyof typeof MIME_TYPES;
+/** The usual names, to say of a broken file that it is broken and not that it is of another kind. */
+const FORMAT_NAMES: readonly string[] = [".pdf", ".jpg", ".jpeg", ".png", ".heic", ".tif", ".tiff"];
 
 export class UploadValidationError extends Error {
   readonly name = "UploadValidationError";
@@ -70,10 +63,6 @@ function matchesPrefix(data: Uint8Array, prefix: readonly number[]): boolean {
   return prefix.every((value, index) => data[index] === value);
 }
 
-function asciiAt(data: Uint8Array, offset: number, value: string): boolean {
-  return [...value].every((character, index) => data[offset + index] === character.charCodeAt(0));
-}
-
 function readU16(data: Uint8Array, offset: number, littleEndian: boolean): number {
   return littleEndian ? data[offset] | (data[offset + 1] << 8) : (data[offset] << 8) | data[offset + 1];
 }
@@ -99,18 +88,17 @@ function concatenate(left: Uint8Array, right: Uint8Array): Uint8Array {
   return result;
 }
 
+/** Where a PDF may begin and end: some programs write a few lines before the header and after the last mark, and readers allow it. */
+const PDF_HEADER_WITHIN = 1024;
+const PDF_END_WITHIN = 2048;
+
 function hasPdfStructure(data: Uint8Array): boolean {
-  if (data.length < 12 || !asciiAt(data, 0, "%PDF-1.")) return false;
-  let eof = -1;
-  for (let offset = data.length - 5; offset >= 0; offset -= 1) {
-    if (asciiAt(data, offset, "%%EOF")) { eof = offset; break; }
-  }
-  if (eof < 0 || !asciiAt(data, eof, "%%EOF")) return false;
-  return data.slice(eof + 5).every((byte) => byte === 0x09 || byte === 0x0a || byte === 0x0d || byte === 0x20);
+  const text = (from: number, to: number) => Buffer.from(data.subarray(from, to)).toString("latin1");
+  return data.length >= 12 && /%PDF-[12]\.\d/.test(text(0, PDF_HEADER_WITHIN)) && text(Math.max(0, data.length - PDF_END_WITHIN), data.length).includes("%%EOF");
 }
 
 function hasJpegStructure(data: Uint8Array): boolean {
-  if (data.length < 8 || !matchesPrefix(data, [0xff, 0xd8]) || !matchesPrefix(data.slice(-2), [0xff, 0xd9])) return false;
+  if (data.length < 8 || !matchesPrefix(data, [0xff, 0xd8])) return false;
   let offset = 2;
   let hasFrame = false;
   let hasScan = false;
@@ -137,7 +125,8 @@ function hasJpegStructure(data: Uint8Array): boolean {
           scanMarker = data[offset++];
         }
         if (scanMarker === 0x00 || (scanMarker >= 0xd0 && scanMarker <= 0xd7)) continue;
-        if (scanMarker === 0xd9) return offset === data.length && hasFrame && hasScan;
+        // What follows the picture is not looked at: phones add a second picture or a moment of video there.
+        if (scanMarker === 0xd9) return hasFrame && hasScan;
         offset = scanMarkerStart;
         nextSegment = true;
         break;
@@ -241,6 +230,21 @@ function hasSignature(format: UploadFormat, data: Uint8Array): boolean {
   return hasHeicStructure(data);
 }
 
+/** The format the content itself shows. What a browser or a file name says is often wrong: a .jfif, a HEIC with no type, a photo renamed. */
+function formatOf(data: Uint8Array): UploadFormat | null {
+  if (matchesPrefix(data, [0xff, 0xd8, 0xff])) return hasSignature("jpeg", data) ? "jpeg" : null;
+  return (["pdf", "png", "tiff", "heic"] as const).find((format) => hasSignature(format, data)) ?? null;
+}
+
+/** Whether a TIFF says it holds more than one page. */
+export function hasSeveralPages(upload: Pick<ValidatedUpload, "format" | "data">): boolean {
+  if (upload.format !== "tiff") return false;
+  const { data } = upload;
+  const littleEndian = matchesPrefix(data, [0x49, 0x49]);
+  const first = readU32(data, 4, littleEndian);
+  return readU32(data, first + 2 + readU16(data, first, littleEndian) * 12, littleEndian) !== 0;
+}
+
 export function validateUpload(input: UploadMetadata): ValidatedUpload {
   if (!input || typeof input.name !== "string" || typeof input.mimeType !== "string" ||
     !Number.isInteger(input.sizeBytes) || !(input.data instanceof Uint8Array)) {
@@ -253,17 +257,15 @@ export function validateUpload(input: UploadMetadata): ValidatedUpload {
 
   const dot = input.name.lastIndexOf(".");
   const extension = dot >= 0 ? input.name.slice(dot).toLowerCase() : "";
-  const descriptor = formats[extension as keyof typeof formats];
-  if (!descriptor) fail(UPLOAD_ERROR_CODES.UNSUPPORTED_FORMAT);
-  if (input.mimeType.toLowerCase() !== descriptor.mimeType) fail(UPLOAD_ERROR_CODES.MIME_EXTENSION_MISMATCH);
-  if (!hasSignature(descriptor.format, input.data)) fail(UPLOAD_ERROR_CODES.SIGNATURE_MISMATCH);
+  const format = formatOf(input.data);
+  if (!format) return fail(FORMAT_NAMES.includes(extension) ? UPLOAD_ERROR_CODES.SIGNATURE_MISMATCH : UPLOAD_ERROR_CODES.UNSUPPORTED_FORMAT);
 
   return {
     originalFileName: input.name,
-    originalMimeType: descriptor.mimeType,
+    originalMimeType: MIME_TYPES[format],
     originalSizeBytes: input.sizeBytes,
     checksum: createHash("sha256").update(input.data).digest("hex"),
-    format: descriptor.format,
+    format,
     data: input.data,
   };
 }
