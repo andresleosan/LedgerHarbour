@@ -5,7 +5,7 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
   const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
   return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
 });
-import { balances, bill, closeLab, lab, purchase, review, statement, type Lab } from "./guard-lab";
+import { balances, bill, closeLab, lab, movements, purchase, review, statement, type Lab } from "./guard-lab";
 
 let l: Lab | undefined;
 vi.setConfig({ testTimeout: 60_000 });
@@ -27,4 +27,18 @@ it("a saved rule leaves the payment of a waiting invoice for the person", async 
   await l.w.ok("POST", `${l.w.base}/review/${queue.lines[0].movementId}`, { choice: queue.proposals[queue.lines[0].movementId].choice });
   const next = await statement(l, "2026-04-01", "2026-04-30", [{ date: "2026-04-25", narrative: "HARBOUR STATIONERS", amountPence: -2_500 }], { openingPence: -10_000 });
   expect(next.body).toMatchObject({ imported: 1, codedByRules: 1 });
+});
+
+it("a payment already typed answers one bank line, not the next month's too", async () => {
+  l = await lab("S1");
+  await l.w.ok("POST", `${l.w.base}/movements`, { accountId: l.books.bankAccountId, date: "2026-03-30", narrative: "Rent typed", headingId: l.books.headings["Premises"], amount: "-500.00" });
+  const march = [{ date: "2026-03-31", narrative: "RENT MARCH", amountPence: -50_000 }];
+  expect((await statement(l, "2026-03-01", "2026-03-31", march)).body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
+  const april = await statement(l, "2026-04-01", "2026-04-30", [{ date: "2026-04-03", narrative: "RENT APRIL", amountPence: -50_000 }], { balances: false });
+  expect(april.body).toMatchObject({ imported: 1, counts: { alreadyRecorded: 0 } });
+  // March again, in a file that also covers April: nothing goes in twice.
+  const both = await statement(l, "2026-03-01", "2026-04-30", [...march, { date: "2026-04-03", narrative: "RENT APRIL", amountPence: -50_000 }], { balances: false });
+  expect(both.body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
+  expect(await movements(l)).toHaveLength(2);
+  expect((await balances(l))[l.bankKey]).toBe(-100_000);
 });

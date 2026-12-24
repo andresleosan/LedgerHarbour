@@ -204,6 +204,12 @@ async function allMovements(context: MovementWriteContext, accountId?: string): 
 
 /** How rules compare a description: trimmed, single spaces, lower case. */
 export const normaliseDescription = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+/**
+ * The bank line a movement somebody entered already answered: its day and its reference, kept in the movement's own `sourceRef`
+ * after whatever it had. One payment answers one line: next month's equal payment is another.
+ */
+const ANSWERED = /(?:^| )answered:(\d{4}-\d{2}-\d{2}):(\S+)$/;
+const answeredLine = (movement: Movement) => { const found = ANSWERED.exec(movement.sourceRef ?? ""); return found ? { date: found[1], sourceRef: found[2] } : null; };
 const days = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`)) / DAY;
 
 const parse = (input: StatementImportInput) => input?.rows !== undefined ? readRows(input.rows) : parseStatementCsv(input?.csv ?? "", { mapping: input?.mapping, dateFormat: input?.dateFormat });
@@ -251,7 +257,7 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
 
   const existing = await allMovements(context, account.id);
   const imported = new Set(existing.filter((movement) => movement.origin === "statement").map((movement) => movement.sourceRef));
-  const candidates = existing.filter((movement) => movement.origin !== "statement").map((movement, order) => ({ movement, order, pence: parsePounds(movement.amount) }));
+  const candidates = existing.filter((movement) => movement.origin !== "statement").map((movement, order) => ({ movement, order, pence: parsePounds(movement.amount), answered: answeredLine(movement) }));
   const taken = new Set<string>();
   const occurrences = new Map<string, number>();
   // A PDF's lines carry their own prefix, so each format can be matched against the other's (LH-080).
@@ -279,17 +285,20 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
     return left > 0;
   };
   const rows = keyed.map((row) => {
-    if (imported.has(row.sourceRef) || takeSameDay(row)) return { ...row, outcome: "already_imported" as StatementOutcome };
-    // Closest date wins; on a tie, the oldest created movement.
+    if (imported.has(row.sourceRef) || takeSameDay(row)) return { ...row, outcome: "already_imported" as StatementOutcome, answeredBy: null };
+    // The movement that answered this very line before; or, closest date first and then oldest created, one that answered none,
+    // or only the other format's line of this same day.
     let best: (typeof candidates)[number] | null = null;
     for (const candidate of candidates) {
       if (candidate.pence !== row.amountPence || taken.has(candidate.movement.id) || days(candidate.movement.movementDate, row.date) > MATCH_WINDOW_DAYS) continue;
+      if (candidate.answered?.sourceRef === row.sourceRef) { best = candidate; break; }
+      if (candidate.answered && (candidate.answered.sourceRef.startsWith(prefix) || candidate.answered.date !== row.date)) continue;
       const distance = days(candidate.movement.movementDate, row.date);
       const bestDistance = best ? days(best.movement.movementDate, row.date) : Infinity;
       if (!best || distance < bestDistance || (distance === bestDistance && (candidate.movement.createdAt < best.movement.createdAt || (candidate.movement.createdAt === best.movement.createdAt && candidate.order < best.order)))) best = candidate;
     }
     if (best) taken.add(best.movement.id);
-    return { ...row, outcome: (best ? "already_recorded" : "new") as StatementOutcome };
+    return { ...row, outcome: (best ? "already_recorded" : "new") as StatementOutcome, answeredBy: best && !best.answered ? best.movement : null };
   });
 
   const count = (outcome: StatementOutcome) => rows.filter((row) => row.outcome === outcome).length;
@@ -436,6 +445,10 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
         });
       }
       const created = await createMovementsInTransaction(context, inputs);
+      // Not a change of the movement: its version and its history stay as they were.
+      for (const { answeredBy, date, sourceRef } of rows) {
+        if (answeredBy) await context.money.updateMovement({ ...answeredBy, sourceRef: `${answeredBy.sourceRef ? `${answeredBy.sourceRef} ` : ""}answered:${date}:${sourceRef}` }, context.businessId);
+      }
       const waitingMovementIds = created.filter((movement) => movement.headingId === null).map((movement) => movement.id);
       const { zero, notSterling, notCompleted } = counts.skipped;
       await appendAudit(context, {
