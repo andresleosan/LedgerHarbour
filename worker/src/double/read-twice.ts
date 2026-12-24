@@ -111,7 +111,6 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
   const { readers, audit, signal } = o;
   const pages = await openPages(file);
   const blocks = invoiceBlocks(pages);
-  const order = readers.order();
   const independent = o.independent ? onceEach(o.independent, audit) : null;
   const reading = { independent, signal, onStep: o.onStep };
 
@@ -119,12 +118,16 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
   const found = new Map<ReaderRole, Map<string, Awaited<ReturnType<FindSensitive>>>>();
   const outside =
     o.outside?.(async (text) =>
-      order.flatMap((role) => {
+      ROLES.flatMap((role) => {
         const items = found.get(role)?.get(text);
         if (!items) throw new LlmError("invalid_answer");
         return items;
       }),
     ) ?? null;
+  // A photo is seen from outside through the text that whoever reads first copies of it. That one is always the main
+  // reader: with the one the card had, the answer changed from one day to the next. It costs no change of model by itself:
+  // the card has the main reader when nothing waits, and in a batch the photos wait for its turn (see batch.ts).
+  const order = outside && blocks.some((block) => block.text === null) ? ROLES : readers.order();
   /** The text of every block, photos copied once by whoever reads first (null when one could not be), and the reading from outside. */
   const leaving: { texts: string[] | null; reading: Promise<InvoiceCopy | null> | null } = { texts: null, reading: null };
 
@@ -199,7 +202,7 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
     { reader: 0, copy: a, eyes: () => ROLES[0] },
     { reader: 1, copy: b, eyes: () => ROLES[1] },
   ];
-  // Of a photo it only saw what the model that read first copied.
+  // Of a photo it only saw what the main reader copied.
   if (outer) voices.push({ reader: 2, copy: outer, eyes: (block) => ((block ? block.text !== null : allText) ? CODEX : order[0]) });
   const mark = detectDecimalMark(
     ...pages.map((page) => page.text),

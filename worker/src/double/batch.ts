@@ -47,7 +47,8 @@ export function createBatch(pair: ReaderPair, options: BatchOptions = {}): Batch
     const patience = sleep(BATCH_PATIENCE_MS).then(() => true);
     for (let tired = false; ; ) {
       const urgent = waiting.findIndex((turn) => turn.urgent);
-      const at = urgent >= 0 ? urgent : loaded === null ? 0 : waiting.findIndex((turn) => turn.role === loaded);
+      // Before the first turn the card may already have one of them. A photo that leaves asks for the main one all the same.
+      const at = urgent >= 0 ? urgent : waiting.findIndex((turn) => turn.role === (loaded ?? pair.order()[0]));
       if (at >= 0 && waiting.length) return waiting.splice(at, 1)[0];
       if (!waiting.length) return null;
       if (tired || waiting.length >= members) return waiting.shift()!;

@@ -77,6 +77,8 @@ interface Model {
   finds?: Sensitive[] | Error;
   /** The answer to a narrow question, by what is asked. */
   again?: (question: string) => string;
+  /** The rows it copies of a photo. */
+  copies?: string[];
   /** What it copies about a payment when that is looked for. */
   paymentNote?: string;
 }
@@ -93,7 +95,7 @@ function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, orde
         if (model.finds instanceof Error) throw model.finds;
         return request.parse.parse({ items: (model.finds ?? []).filter(({ value }) => request.user.includes(value)) });
       }
-      if (kind === "copy") return request.parse.parse({ rows: ROWS });
+      if (kind === "copy") return request.parse.parse({ rows: model.copies ?? ROWS });
       if (kind === "payment") {
         const none = { invoiceDate: "", dueDate: "", subtotal: "", taxAmount: "", total: "", lines: [], amountPaid: "", amountDue: "" };
         return request.parse.parse({ ...none, paymentNote: model.paymentNote ?? "", paperKind: "invoice", payment: "unpaid" });
@@ -210,10 +212,13 @@ it("the result is the same whichever model the card had, also in hybrid mode", a
     first: { reads: invoice({ invoiceNumber: "INV-T-0071", supplier: "Quorrim Care", currencyReference: "$" }), again: (question) => (/invoice number/.test(question) ? "INV-T-0077" : "") },
     second: { reads: invoice({ supplier: "Quorrin Care", currencyReference: "USD", invoiceDate: "13/11/2026" }), again: (question) => (/invoice number/.test(question) ? "INV-T-0071" : "") },
   });
-  // Not said of a photo in hybrid mode: there the answer from outside saw it through whichever model copied its text.
-  for (const [hybrid, file, open] of [[false, photo(), ["supplier", "invoiceNumber", "invoiceDate"]], [false, await pdf(), ["supplier"]], [true, await pdf(), ["supplier"]]] as const) {
+  // Of a photo the answer from outside only sees what one model copied, and each copies it its own way.
+  const copied = models();
+  for (const [role, number] of [["first", "INV-T-0071"], ["second", "INV-T-0077"]] as const) copied[role].copies = ROWS.map((row) => row.replace("INV-T-0077", number));
+  const codex = (text: string) => invoice({ invoiceNumber: /INV-T-\d+/.exec(text)?.[0] ?? "", supplier: "", currencyReference: "GBP" });
+  for (const [hybrid, file, open] of [[false, photo(), ["supplier", "invoiceNumber", "invoiceDate"]], [false, await pdf(), ["supplier"]], [true, await pdf(), ["supplier"]], [true, photo(), []]] as const) {
     const [one, other] = await Promise.all(
-      ([["first", "second"], ["second", "first"]] as [ReaderRole, ReaderRole][]).map((order) => setup(models(), { hybrid, order }).read(file)),
+      ([["first", "second"], ["second", "first"]] as [ReaderRole, ReaderRole][]).map((order) => setup(hybrid && file.mimeType === "image/jpeg" ? copied : models(), { hybrid, order, codex }).read(file)),
     );
     expect(other).toEqual(one);
     expect(one.crossCheck!.readers.slice(0, 2)).toEqual(["Model A", "Model B"]);
@@ -337,6 +342,12 @@ it("three read together change the model once and say the same as one alone, als
     expect(s.questions).toHaveLength(hybrid ? 3 : 0);
     for (const { prompt } of s.questions) expect(prompt).not.toMatch(/quorrin|vellacott|osmeric|thripp/i);
   }
+  // The other model on the card: the photos wait for the main one, and the three of them cost one change more, not three.
+  const late = setup(models(), { hybrid: true, order: ["second", "first"] });
+  const batch = createBatch(late.readers);
+  await Promise.all([photo(), await pdf(), photo()].map((file) => ((member) => late.read(file, undefined, member.readers).finally(member.leave))(batch.join())));
+  expect(late.calls[0]).toBe("second find");
+  expect(late.swaps()).toBe(2);
 });
 
 it("hybrid: nothing leaves unless both looked for what is private", async () => {
