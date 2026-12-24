@@ -58,7 +58,7 @@ export interface Paper {
 
 /** Everything stops for a moment and goes on by itself. */
 export interface Hold { reason: "limit" | "offline"; until: number }
-export interface QueueState { papers: readonly Paper[]; hold: Hold | null }
+export interface QueueState { papers: readonly Paper[]; hold: Hold | null; /** The session ended: nothing is asked or sent until somebody comes back signed in. */ signedOut?: boolean }
 export const EMPTY_QUEUE: QueueState = { papers: [], hold: null };
 
 type UploadAnswer =
@@ -94,6 +94,7 @@ export class PaperQueue {
   constructor(private readonly businessId: string, private readonly options: { remember?: boolean } = {}) {
     if (typeof window === "undefined") return;
     window.addEventListener("online", this.onOnline);
+    window.addEventListener("focus", this.resume);
     window.addEventListener("beforeunload", this.onLeaving);
     document.addEventListener("visibilitychange", this.onVisible);
     if (options.remember) this.restore();
@@ -103,6 +104,7 @@ export class PaperQueue {
     clearTimeout(this.pollTimer);
     clearTimeout(this.holdTimer);
     window.removeEventListener("online", this.onOnline);
+    window.removeEventListener("focus", this.resume);
     window.removeEventListener("beforeunload", this.onLeaving);
     document.removeEventListener("visibilitychange", this.onVisible);
     this.state.papers.forEach(dropPreview);
@@ -179,6 +181,7 @@ export class PaperQueue {
   }
   /** Back on the screen: what is finished goes, and what waited for the owner is looked at again. */
   async tidy(): Promise<void> {
+    this.resume();
     this.drop(isSettled);
     await this.ask(this.state.papers.filter((paper) => paper.reading && !isReadingOn(paper)).map((paper) => paper.key));
     // Approved, discarded or filled in elsewhere. One the reader filed by itself meanwhile is still told once.
@@ -312,7 +315,7 @@ export class PaperQueue {
 
   // ---- Sending.
   private pump(): void {
-    while (!this.state.hold && this.sending < UPLOADS_AT_ONCE) {
+    while (!this.state.hold && !this.state.signedOut && this.sending < UPLOADS_AT_ONCE) {
       const next = this.state.papers.find((paper) => paper.step === "waiting" && paper.checked);
       if (!next) return;
       this.sending += 1;
@@ -348,12 +351,13 @@ export class PaperQueue {
     }
     // No reader took it with the upload: it is sent to be read, and whatever comes of it is in its own state.
     const processed = await fetch(`/api/documents/${this.find(key)!.documentId}/process`, post({}));
-    if (processed.status === 429) { await this.answerRefusal(key, processed); return; }
+    if (processed.status === 429 || processed.status === 401) { await this.answerRefusal(key, processed); return; }
     const reading = processed.ok ? (await processed.json().catch(() => null) as { reading?: InvoiceReadingView } | null)?.reading : undefined;
     this.update(key, { step: "reading", reading });
     this.askIn(reading ? POLL_MS : 0);
   }
   private async answerRefusal(key: string, response: Response): Promise<void> {
+    if (response.status === 401) { this.update(key, { step: "waiting" }); this.signOut(); return; }
     const body = await response.json().catch(() => null) as { error?: { code?: string; retryAfterSeconds?: number; pages?: number; maxPages?: number; existing?: ExistingPaper } } | null;
     const { code = "UPLOAD_FAILED", existing, pages, maxPages } = body?.error ?? {};
     if (response.status === 429 && code === "RATE_LIMITED") {
@@ -368,6 +372,7 @@ export class PaperQueue {
     }
     if (code === "DOCUMENT_DUPLICATE_CHECKSUM") {
       // The answer to its first journey was lost: the one already there is this one.
+      if (this.find(key)?.resent && this.find(key)!.other && existing && !existing.invoiceId && !existing.statementReadingId) { this.update(key, { step: "kept", documentId: existing.documentId }); return; }
       if (this.find(key)?.resent && existing && !existing.statementReadingId && !existing.discarded) { this.update(key, { step: "reading", documentId: existing.documentId }); this.askIn(0); return; }
       this.update(key, { step: "duplicate", existing });
       return;
@@ -400,14 +405,21 @@ export class PaperQueue {
     if (this.state.hold) this.change({ hold: null });
     this.pump();
   }
+  /** Nothing is lost: what was on its way waits with its file, and the readings go on in the server. */
+  private signOut(): void {
+    clearTimeout(this.pollTimer);
+    if (!this.state.signedOut) this.change({ signedOut: true });
+  }
+  /** Somebody looks at the page again, perhaps signed in from another tab; if not, the first answer says so. */
+  private readonly resume = () => { if (this.state.signedOut) { this.change({ signedOut: false }); this.pump(); this.askIn(0); } };
   private readonly onOnline = () => { if (this.state.hold?.reason === "offline") this.goOn(); this.askIn(0); };
-  private readonly onVisible = () => { if (visible()) this.askIn(0); else clearTimeout(this.pollTimer); };
+  private readonly onVisible = () => { if (visible()) { this.resume(); this.askIn(0); } else clearTimeout(this.pollTimer); };
   private readonly onLeaving = (event: BeforeUnloadEvent) => { if (this.state.papers.some(isLeaving)) { event.preventDefault(); event.returnValue = ""; } };
 
   // ---- Following: one timer and one question for every paper.
   private askIn(ms: number): void {
     clearTimeout(this.pollTimer);
-    if (this.listeners.size === 0 || !visible() || !this.state.papers.some((paper) => isReadingOn(paper) || isStatementOn(paper))) return;
+    if (this.state.signedOut || this.listeners.size === 0 || !visible() || !this.state.papers.some((paper) => isReadingOn(paper) || isStatementOn(paper))) return;
     this.pollTimer = setTimeout(() => void this.poll(), ms);
   }
   private async poll(): Promise<void> {
@@ -471,6 +483,7 @@ export class PaperQueue {
   private async json<T>(url: string, init: RequestInit = { cache: "no-store" }): Promise<T | null> {
     try {
       const response = await fetch(url, init);
+      if (response.status === 401) this.signOut();
       return response.ok ? await response.json() as T : null;
     } catch { return null; }
   }

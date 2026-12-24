@@ -8,6 +8,7 @@ import { pendingChanged } from "@/ui/shell/pending-count";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { statementHref } from "./NotAnInvoice";
+import { SessionEnded } from "./SessionEnded";
 import { PaperRow, type PaperRowProps } from "./PaperRow";
 import type { PaperQueue, QueueState } from "./paper-queue";
 import { byNeed, groupOf, summaryOf } from "./paper-text";
@@ -21,7 +22,7 @@ const IN_USE = ":hover, :focus-within, :active";
 export interface PaperListProps extends QueueState, Pick<PaperRowProps, "businessId" | "onTakeAnother" | "onChooseAnother"> { queue: PaperQueue | null }
 
 /** The papers on their way: one sentence for all of them, one line for each, and one button when they are done. */
-export function PaperList({ businessId, papers, hold, queue, onTakeAnother, onChooseAnother }: PaperListProps) {
+export function PaperList({ businessId, papers, hold, signedOut, queue, onTakeAnother, onChooseAnother }: PaperListProps) {
   const { locale, hrefFor } = useUrlLocale();
   const words = messages[locale].capture.queue;
   const [order, setOrder] = useState<string[]>([]);
@@ -60,6 +61,7 @@ export function PaperList({ businessId, papers, hold, queue, onTakeAnother, onCh
 
   return (
     <section className={styles.panel} aria-label={messages[locale].documents.queueLabel}>
+      {signedOut ? <SessionEnded papers={papers} /> : null}
       <div className={styles.summary} data-testid="paper-summary">
         <p className={styles.summaryText} ref={text} tabIndex={-1}>
           <span role="status" aria-live="polite">{summary.text}</span>

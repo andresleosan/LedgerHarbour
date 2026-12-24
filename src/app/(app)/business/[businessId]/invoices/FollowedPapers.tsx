@@ -7,6 +7,7 @@ import { pendingChanged } from "@/ui/shell/pending-count";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { PaperRow } from "../upload/PaperRow";
+import { SessionEnded } from "../upload/SessionEnded";
 import type { StoredPaper } from "../upload/paper-queue";
 import { groupOf } from "../upload/paper-text";
 import paperStyles from "../upload/papers.module.css";
@@ -20,5 +21,5 @@ export function FollowedPapers({ businessId, papers, canEdit }: { businessId: st
   const ended = state.papers.filter((paper) => groupOf(paper) !== "moving").length;
   const known = useRef(ended);
   useEffect(() => { if (ended > known.current) pendingChanged(); known.current = ended; }, [ended]);
-  return <ul className={paperStyles.list} aria-label={messages[locale].documents.queueLabel}>{state.papers.map((paper) => <PaperRow key={paper.key} businessId={businessId} paper={paper} queue={queue} canEdit={canEdit} />)}</ul>;
+  return <>{state.signedOut ? <SessionEnded papers={state.papers} /> : null}<ul className={paperStyles.list} aria-label={messages[locale].documents.queueLabel}>{state.papers.map((paper) => <PaperRow key={paper.key} businessId={businessId} paper={paper} queue={queue} canEdit={canEdit} />)}</ul></>;
 }

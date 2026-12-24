@@ -54,7 +54,8 @@
     "takeAnother": "Hacer otra foto",
     "fillByHand": "Rellenar a mano",
     "readerOffNote": "El lector de tu ordenador está apagado. Puedes subirlos igual.",
-    "tips": "Una foto por papel, con los cuatro bordes a la vista"
+    "tips": "Una foto por papel, con los cuatro bordes a la vista",
+    "onlyLooks": "Aquí solo puedes mirar. Para subir papeles, pide al propietario del negocio permiso para editar."
   },
   "reader": {
     "queued": "En cola. Hay {n} delante",
@@ -125,7 +126,9 @@
     "paper": "Papel",
     "pasted": "Imagen pegada",
     "chooseAnother": "Elegir otro",
-    "remove": "Quitar de la lista"
+    "remove": "Quitar de la lista",
+    "signedOut": "Tu sesión ha terminado. Entra de nuevo y estos papeles siguen su camino.",
+    "signIn": "Entrar"
   },
   "review": {
     "status": {
