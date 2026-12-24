@@ -497,6 +497,16 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                 onChangeLine={changeLine} onStartSplit={startSplit} onRemoveLine={removeLine} onAddLine={() => setLines((previous) => [...previous, { headingId: "", amount: "" }])}
               />
               </>}
+              {approved && !voided && !readOnly && paymentStep === null ? (
+                <>
+                  <div><Button variant="secondary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.correct}</Button></div>
+                  {refusal ? (
+                    <Notice tone="warning" action={refusal === "CORRECTION_BANK" ? <Button disabled={anyBusy} onClick={() => void correct(true)}>{copy.correctRelease}</Button> : undefined}>
+                      {refusal === "CORRECTION_BANK" ? copy.correctBank : refusal === "CORRECTION_FILED" ? copy.correctFiled : copy.correctClosed}
+                    </Notice>
+                  ) : null}
+                </>
+              ) : null}
               {voided && !readOnly ? <div><Button variant="primary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.reviewAgain}</Button></div> : null}
               {approved ? (
                 <section className={moneyStyles.stackTight} aria-labelledby="payment-title">
@@ -505,16 +515,10 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                   {!voided && !readOnly && paymentStep === null ? (
                     <>
                       <div className="lh-actions">
-                        <Button variant="secondary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.correct}</Button>
                         <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => openPayment("change", paymentStatus === "paid_privately" ? "paid_privately" : paymentStatus === null ? "" : "paid")}>
                           {paymentMissing ? copy.sayPayment : paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
                         </Button>
                       </div>
-                      {refusal ? (
-                        <Notice tone="warning" action={refusal === "CORRECTION_BANK" ? <Button disabled={anyBusy} onClick={() => void correct(true)}>{copy.correctRelease}</Button> : undefined}>
-                          {refusal === "CORRECTION_BANK" ? copy.correctBank : refusal === "CORRECTION_FILED" ? copy.correctFiled : copy.correctClosed}
-                        </Notice>
-                      ) : null}
                       <div className={styles.dividerBlock}>
                         <div><Button variant="danger" disabled={anyBusy} onClick={() => void voidInvoice()}>{copy.voidInvoice}</Button></div>
                       </div>

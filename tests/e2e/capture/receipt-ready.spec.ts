@@ -63,10 +63,10 @@ test("LH-082 a receipt read by the reader: one simple screen, the category chose
   const approved = await api<{ invoice: { reviewState: string; paymentStatus: string; paidAccountId: string; invoiceNumber: string | null } }>(page, `/api/invoices/${invoiceId}/review`);
   expect(approved.invoice).toMatchObject({ reviewState: "approved", paymentStatus: "paid", paidAccountId: cashId });
 
-  // An approved one shows its full form; the list and the upload page fit at 1280 too.
+  // An approved one is told in a few lines; the list and the upload page fit at 1280 too.
   await page.setViewportSize(DESKTOP);
   await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=en`);
-  await expect(page.getByRole("heading", { name: "Extracted fields" })).toBeVisible(firstCompile);
+  await expect(page.getByTestId("invoice-summary")).toBeVisible(firstCompile);
   await expectNoOverflow(page, "review at 1280");
   await page.goto(`/business/${businessId}/upload?locale=en`);
   await expect(page.getByRole("button", { name: "Choose files" })).toBeVisible(firstCompile);
