@@ -81,7 +81,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                       : <p className={styles.rowTitle}>{document.originalFileName}</p>}
                     <p className={rowStyles.meta}>
                       <span className={document.discarded ? undefined : document.status === "failed" ? compact.late : document.status === "needs_review" ? rowStyles.reason : undefined}>{document.discarded ? messages[locale].invoices.badgeDiscarded : statusLabel[document.status]}</span>{" · "}
-                      <time dateTime={document.createdAt}>{copy.uploadedOn.replace("{date}", formatDate(document.createdAt, locale))}</time>
+                      <time dateTime={document.createdAt}><span className="sr-only">{copy.uploadedOn.replace("{date}", "")}</span>{formatDate(document.createdAt, locale)}</time>
                       {document.status === "failed" && !document.canRetry && !document.invoiceId ? ` · ${copy.noAttemptsLeft}` : null}
                     </p>
                   </div>
