@@ -7,6 +7,7 @@ import { AmountInput, Button, Field, focusFirstInvalid, FormStep, FormSteps, Not
 
 import { fill } from "../sales/money-format";
 import {
+  decimalPoint,
   emptyEmployeeForm,
   employeeBody,
   formFromEmployee,
@@ -27,8 +28,6 @@ export interface EmployeeFormProps {
   focus?: "name" | "tin" | "ssn";
   /** Changes when the same open form is asked to move the cursor again. */
   focusTick?: number;
-  /** Add mode only: the key that makes a repeated save return the same employee. */
-  clientKey?: string;
   busy: boolean;
   error: string | null;
   onSubmit(body: Record<string, unknown>): void;
@@ -40,7 +39,7 @@ export interface EmployeeFormProps {
 type Errors = Partial<Record<EmployeeFieldKey, string>>;
 type RevealState = "idle" | "busy" | "forbidden" | "failed";
 
-export function EmployeeForm({ mode, employee, copy, canReadIdentifiers, focus, focusTick, clientKey, busy, error, onSubmit, onCancel, onReveal }: EmployeeFormProps) {
+export function EmployeeForm({ mode, employee, copy, canReadIdentifiers, focus, focusTick, busy, error, onSubmit, onCancel, onReveal }: EmployeeFormProps) {
   const text = copy.employees;
   const [form, setForm] = useState<EmployeeFormState>(() => (employee ? formFromEmployee(employee) : emptyEmployeeForm()));
   const [errors, setErrors] = useState<Errors>({});
@@ -64,7 +63,7 @@ export function EmployeeForm({ mode, employee, copy, canReadIdentifiers, focus, 
   }, [invalidTick]);
 
   const flow = useFormSteps({
-    steps: withFields(text.steps, ["fullName"], [], ["amount"], ["rate", "noticeDate"], [], ["shareholding"]),
+    steps: withFields(text.steps, ["fullName", "amount"], [], ["rate", "noticeDate"], ["shareholding"]),
     formRef,
     errors,
     validate: () => validateEmployeeForm(form, text.validation),
@@ -84,7 +83,7 @@ export function EmployeeForm({ mode, employee, copy, canReadIdentifiers, focus, 
     setSubmitted(true);
     setErrors(found);
     if (Object.keys(found).length > 0) { setInvalidTick((tick) => tick + 1); return; }
-    onSubmit(employeeBody(form, employee ?? null, clientKey ?? null));
+    onSubmit(employeeBody(form, employee ?? null));
   };
 
   const reveal = async () => {
@@ -126,6 +125,20 @@ export function EmployeeForm({ mode, employee, copy, canReadIdentifiers, focus, 
               </div>
             </FormStep>
 
+            <FormStep n={0}>
+              <Field label={text.basis}>
+                {(control) => (
+                  <Select {...control} value={form.payBasis} onChange={(event) => change({ payBasis: event.target.value as EmployeeFormState["payBasis"] })}>
+                    <option value="salary">{copy.basis.salary}</option>
+                    <option value="hourly">{copy.basis.hourly}</option>
+                  </Select>
+                )}
+              </Field>
+              <Field label={form.payBasis === "salary" ? text.salary : text.hourly} error={errors.amount}>
+                {(control) => <AmountInput {...control} value={form.amount} onValueChange={(amount) => change({ amount })} />}
+              </Field>
+            </FormStep>
+
             <FormStep n={1}>
               <Field label={text.tin} hint={onFile(employee?.tin ?? null, revealed?.tin)}>
                 {(control) => <TextInput {...control} ref={tinRef} value={form.tin} maxLength={40} autoComplete="off" autoCapitalize="characters" spellCheck={false} onChange={(event) => change({ tin: event.target.value })} />}
@@ -146,31 +159,17 @@ export function EmployeeForm({ mode, employee, copy, canReadIdentifiers, focus, 
             </FormStep>
 
             <FormStep n={2}>
-              <Field label={text.basis}>
-                {(control) => (
-                  <Select {...control} value={form.payBasis} onChange={(event) => change({ payBasis: event.target.value as EmployeeFormState["payBasis"] })}>
-                    <option value="salary">{copy.basis.salary}</option>
-                    <option value="hourly">{copy.basis.hourly}</option>
-                  </Select>
-                )}
-              </Field>
-              <Field label={form.payBasis === "salary" ? text.salary : text.hourly} error={errors.amount}>
-                {(control) => <AmountInput {...control} value={form.amount} onValueChange={(amount) => change({ amount })} />}
-              </Field>
-            </FormStep>
-
-            <FormStep n={3}>
               <Field label={text.rate} error={errors.rate}>
-                {(control) => <TextInput {...control} value={form.itisRatePercent} inputMode="decimal" autoComplete="off" onChange={(event) => change({ itisRatePercent: event.target.value })} />}
+                {(control) => <TextInput {...control} value={form.itisRatePercent} inputMode="decimal" autoComplete="off" onChange={(event) => change({ itisRatePercent: decimalPoint(event.target.value) })} />}
               </Field>
               <Field label={text.noticeDate} error={errors.noticeDate}>
                 {(control) => <TextInput {...control} type="date" value={form.itisNoticeDate} onChange={(event) => change({ itisNoticeDate: event.target.value })} />}
               </Field>
 
-              <div className={styles.full}><WhereToFind text={text.taxWhere} subject={text.steps[3].title} /></div>
+              <div className={styles.full}><WhereToFind text={text.taxWhere} subject={text.steps[2].title} /></div>
             </FormStep>
 
-            <FormStep n={4}>
+            <FormStep n={3}>
               <Field label={text.method}>
                 {(control) => (
                   <Select {...control} value={form.paymentMethod} onChange={(event) => change({ paymentMethod: event.target.value as EmployeeFormState["paymentMethod"] })}>
@@ -187,14 +186,14 @@ export function EmployeeForm({ mode, employee, copy, canReadIdentifiers, focus, 
               </Field>
             </FormStep>
 
-            <FormStep n={5}>
+            <FormStep n={3}>
               <div className={styles.full}>
                 <label className="lh-choice"><input type="checkbox" checked={form.isDirector} onChange={(event) => change({ isDirector: event.target.checked })} /><span>{text.director}</span></label>
               </div>
               {form.isDirector ? (
                 <div className={styles.full}>
                   <Field label={text.shareholding} error={errors.shareholding}>
-                    {(control) => <TextInput {...control} value={form.shareholdingPercent} inputMode="decimal" autoComplete="off" onChange={(event) => change({ shareholdingPercent: event.target.value })} />}
+                    {(control) => <TextInput {...control} value={form.shareholdingPercent} inputMode="decimal" autoComplete="off" onChange={(event) => change({ shareholdingPercent: decimalPoint(event.target.value) })} />}
                   </Field>
                 </div>
               ) : null}

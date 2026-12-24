@@ -193,11 +193,7 @@
       },
       {
         "title": "Did you owe a supplier?",
-        "hint": "The reference and the date are on their invoice. Leave both empty if you owed nothing."
-      },
-      {
-        "title": "How much did you owe them?",
-        "hint": "Leave it empty if you owed nothing."
+        "hint": "It is all on their invoice. Leave it empty if you owed nothing."
       }
     ],
     "side": "Only if you were already trading"

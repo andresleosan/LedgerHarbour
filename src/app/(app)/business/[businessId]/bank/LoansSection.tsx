@@ -5,7 +5,7 @@ import { useState, type FormEvent } from "react";
 import { formatPence } from "@/modules/accounting/money";
 import type { LoanWithBalance } from "@/modules/bank/loans";
 import { formatDate, formatMoney } from "@/ui/format";
-import { AmountInput, Badge, Button, ButtonLink, Field, FormStep, FormSteps, LoadingState, Notice, Select, TextInput, useConfirm, useFormSteps, useToast, withFields } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, Field, FormStep, FormSteps, LoadingState, Notice, Select, TextInput, useConfirm, useFormSteps, useSendKey, useToast, withFields } from "@/ui/primitives";
 import { useUiText } from "@/ui/primitives/use-ui-text";
 
 import type { RepaymentLine } from "@/app/api/businesses/[businessId]/bank/loans/repayment-lines/repayment-lines";
@@ -26,6 +26,7 @@ function AddLoanForm({ ctx, noLoans, onAdded }: { ctx: Ctx; noLoans: boolean; on
   const [fields, setFields] = useState<{ lender?: string; amount?: string; date?: string }>({});
   const [error, setError] = useState("");
   const formRef = useFocusOnErrors(fields);
+  const sendKey = useSendKey(`loan:${ctx.businessId}`);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -37,8 +38,9 @@ function AddLoanForm({ ctx, noLoans, onAdded }: { ctx: Ctx; noLoans: boolean; on
     setFields(next); setError("");
     if (Object.keys(next).length > 0 || principalPence === null) return;
     setBusy(true);
-    const result = await send(ctx, `${ctx.api}/bank/loans`, "POST", { lender: lender.trim(), principalPence, drawnOn });
-    if (result.ok) { toast.show({ message: text.added }); setLender(""); setAmount(""); onAdded(); }
+    const body = { lender: lender.trim(), principalPence, drawnOn };
+    const result = await send(ctx, `${ctx.api}/bank/loans`, "POST", { clientKey: sendKey.of(body), ...body });
+    if (result.ok) { sendKey.done(); toast.show({ message: text.added }); setLender(""); setAmount(""); onAdded(); }
     else if (result.code === "INVALID_LOAN") setFields({ lender: errorText(copy, result.code) });
     else setError(errorText(copy, result.code));
     setBusy(false);
@@ -73,7 +75,8 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
   const toast = useToast();
   const confirm = useConfirm();
   const { ui } = useUiText();
-  const [loanId, setLoanId] = useState("");
+  // With one loan to pay there is nothing to choose.
+  const [picked, setLoanId] = useState("");
   const [lineId, setLineId] = useState("");
   const [capital, setCapital] = useState("");
   const [interest, setInterest] = useState("");
@@ -86,6 +89,8 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
 
   const all = lines.data ?? [];
   const line = all.find((entry) => entry.movementId === lineId) ?? null;
+  const onlyLoan = loans.filter(isOwed).length === 1 ? loans.find(isOwed)!.id : "";
+  const loanId = picked || onlyLoan;
   const loan = loans.find((entry) => entry.id === loanId) ?? null;
   // Recording again replaces the old split of the same line, so what it paid back counts as still owed.
   const owedOf = (target: LoanWithBalance | null) => target === null ? 0 : target.outstandingPence + (line?.current?.loanId === target.id ? line.current.capitalPence : 0);
@@ -130,7 +135,7 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
     }
     return next;
   };
-  const flow = useFormSteps({ steps: withFields(text.steps, ["loan"], ["line"], ["capital", "interest"]), formRef, errors: fields, validate, onErrors: setFields, resetKey: saved });
+  const flow = useFormSteps({ steps: withFields(text.steps, ["loan", "line"], ["capital", "interest"]), formRef, errors: fields, validate, onErrors: setFields, resetKey: saved });
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -179,8 +184,6 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
             </Select>
           )}
         </Field>
-        </FormStep>
-        <FormStep n={1}>
         {lines.data === null ? (
           lines.failed
             ? <Notice tone="error" action={<Button variant="secondary" onClick={lines.reload}>{copy.page.retry}</Button>}>{copy.page.loadError}</Notice>
@@ -200,10 +203,10 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
           </Field>
         )}
         </FormStep>
-        <FormStep n={[1, 2]}>
+        <FormStep n={[0, 1]}>
           {line ? <p className={styles.muted}>{fill(text.paymentIs, { amount: formatMoney(line.amountPence) })}</p> : null}
         </FormStep>
-        <FormStep n={2}>
+        <FormStep n={1}>
         <div className={styles.grid2}>
           <Field label={text.capital} error={fields.capital}>
             {(control) => <AmountInput {...control} value={capital} onValueChange={(value) => { setTouched(true); setCapital(value); }} disabled={busy} />}

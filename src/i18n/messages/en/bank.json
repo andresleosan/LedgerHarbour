@@ -15,6 +15,7 @@
     "readOnly": "You can look at this page, but you cannot change anything on it."
   },
   "errors": {
+    "network": "We could not reach the server. Check your connection and try again.",
     "PERIOD_NOT_FOUND": "We could not find that statement.",
     "PERIOD_DOES_NOT_TIE": "The statement does not match your records yet, so it cannot be marked as checked.",
     "PERIOD_NOT_OPEN": "This statement has already been checked.",
@@ -146,11 +147,7 @@
     "confirmAction": "Record repayment",
     "steps": [
       {
-        "title": "Which loan did you pay?",
-        "hint": ""
-      },
-      {
-        "title": "Which payment was it?",
+        "title": "Which loan did you pay, and with which payment?",
         "hint": ""
       },
       {

@@ -235,7 +235,7 @@ function InputsEditor({ ctx }: { ctx: Ctx }) {
       if (!response.ok) { setError(ctx.errorText(await response.json().catch(() => null))); return; }
       toast.show({ message: copy.inputs.saved });
     } catch {
-      setError(copy.errors.default);
+      setError(messages[ctx.locale].ui.common.offline);
     } finally {
       setSaving(false);
     }
@@ -325,7 +325,7 @@ function Distributions({ ctx }: { ctx: Ctx }) {
       toast.show({ message: copy.distributions.saved });
       await reload();
     } catch {
-      setError(copy.errors.default);
+      setError(messages[ctx.locale].ui.common.offline);
     } finally {
       setSaving(false);
     }
@@ -477,7 +477,7 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
       const json = await response.json().catch(() => null) as ({ pack?: { id: string } } & ErrorBody) | null;
       if (!response.ok) return { ok: false, text: errorText(json) };
       return { ok: true, json };
-    } catch { return { ok: false, text: copy.errors.default }; }
+    } catch { return { ok: false, text: messages[locale].ui.common.offline }; }
   };
 
   /** `errorKey` is the row the press came from, or "pack" when it came from the open sheet. */

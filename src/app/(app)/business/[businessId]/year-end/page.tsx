@@ -15,7 +15,7 @@ import { humanizeServerText } from "@/modules/experience/ui/server-text";
 import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
 import {
   AmountInput, Badge, Button, ButtonLink, Chips, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader,
-  FormStep, FormSteps, Select, Textarea, TextInput, focusFirstInvalid, useConfirm, useFormSteps, useToast, withFields,
+  FormStep, FormSteps, Select, Textarea, TextInput, focusFirstInvalid, useConfirm, useFormSteps, useSendKey, useToast, withFields,
 } from "@/ui/primitives";
 import { labelFrom } from "@/ui/labels/human-label";
 import { useUrlLocale } from "@/ui/useUrlLocale";
@@ -125,6 +125,8 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     }
     return found;
   };
+  // The same asset sent again after a lost answer is the same row of the register.
+  const assetKey = useSendKey(`asset:${businessId}`);
   const assetForm = useRef<HTMLFormElement>(null);
   const openingForm = useRef<HTMLFormElement>(null);
   const assetFlow = useFormSteps({
@@ -134,7 +136,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   // Without an account there is no balance to ask for.
   const firstStep = accounts.length > 0 ? 0 : -1;
   const openingFlow = useFormSteps({
-    steps: withFields(copy.opening.steps, [], [], ["opening.ref", "opening.date"], ["opening.amount"]).slice(-firstStep),
+    steps: withFields(copy.opening.steps, [], [], ["opening.ref", "opening.date", "opening.amount"]).slice(-firstStep),
     formRef: openingForm, errors, validate: openingErrors, onErrors: setErrors, resetKey: yearId,
   });
 
@@ -221,8 +223,9 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
       if (success !== null) toast.show({ message: typeof success === "function" ? success(json) : success });
       return { ok: true, json, text: null };
     } catch {
-      setProblem({ section, text: copy.errors.default });
-      return { ok: false, json: null, text: copy.errors.default };
+      const text = messages[locale].ui.common.offline;
+      setProblem({ section, text });
+      return { ok: false, json: null, text };
     } finally {
       busyRef.current = null;
       setBusy(null);
@@ -327,8 +330,9 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     const rate = percentOf(asset.rate);
     const privateUse = percentOf(asset.privateUse);
     if (invalid(event, assetErrors())) return;
-    void act("assets", { action: "create_asset", asset: { description: asset.description, acquiredOn: asset.acquiredOn, costPence: cost, depreciationRatePercent: rate, privateUsePercent: privateUse ?? 0, isCar: asset.isCar } })
-      .then((result) => { if (result.ok) setAsset(EMPTY_ASSET); });
+    const body = { description: asset.description, acquiredOn: asset.acquiredOn, costPence: cost, depreciationRatePercent: rate, privateUsePercent: privateUse ?? 0, isCar: asset.isCar };
+    void act("asset-new", { action: "create_asset", asset: { id: assetKey.of(body), ...body } })
+      .then((result) => { if (result.ok) { assetKey.done(); setAsset(EMPTY_ASSET); } });
   };
 
   const sellAsset = (event: FormEvent<HTMLFormElement>) => {
@@ -339,7 +343,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     if (!sale.date) found["sale.date"] = copy.fields.date;
     if (proceeds === null) found["sale.proceeds"] = copy.fields.amountRequired;
     if (invalid(event, found)) return;
-    void act("assets", { action: "dispose_asset", assetId: sale.assetId, date: sale.date, proceedsPence: proceeds })
+    void act("asset-sold", { action: "dispose_asset", assetId: sale.assetId, date: sale.date, proceedsPence: proceeds })
       .then((result) => { if (result.ok) setSale(EMPTY_SALE); });
   };
 
@@ -540,6 +544,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                 flow={assetFlow}
                 end={(
                   <>
+                    {problemFor("asset-new")}
                     <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "create_asset"}>{copy.assets.add}</Button></div>
                   </>
                 )}
@@ -559,10 +564,10 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                 </Field>
                 </FormStep>
                 <FormStep n={2}>
-                <Field label={copy.assets.rate} error={errors["asset.rate"]}>
+                <Field label={copy.assets.rate} optional error={errors["asset.rate"]}>
                   {(control) => <TextInput {...control} inputMode="decimal" value={asset.rate} onChange={(event) => { setAsset({ ...asset, rate: event.target.value }); clear("asset.rate"); }} />}
                 </Field>
-                <Field label={copy.assets.private} error={errors["asset.private"]}>
+                <Field label={copy.assets.private} optional error={errors["asset.private"]}>
                   {(control) => <TextInput {...control} inputMode="decimal" value={asset.privateUse} onChange={(event) => { setAsset({ ...asset, privateUse: event.target.value }); clear("asset.private"); }} />}
                 </Field>
                 </FormStep>
@@ -592,6 +597,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                   {(control) => <AmountInput {...control} value={sale.proceeds} onValueChange={(value) => { setSale({ ...sale, proceeds: value }); clear("sale.proceeds"); }} />}
                 </Field>
               </div>
+              {problemFor("asset-sold")}
               <div className="lh-actions"><Button variant="secondary" type="submit" busy={busy === "dispose_asset"}>{copy.assets.sold}</Button></div>
             </form>
             </details> : null}
@@ -693,21 +699,17 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                   </FormStep>
                 </div>
                 </FormStep>
-                <FormStep n={[firstStep + 2, firstStep + 3]}>
+                <FormStep n={firstStep + 2}>
                 <div className={styles.fields}>
-                  <FormStep n={firstStep + 2}>
                   <Field label={copy.opening.supplierRef} error={errors["opening.ref"]}>
                     {(control) => <TextInput {...control} value={opening.ref} onChange={(event) => { setOpening({ ...opening, ref: event.target.value }); clear("opening.ref"); }} />}
                   </Field>
                   <Field label={copy.opening.supplierDate} error={errors["opening.date"]}>
                     {(control) => <TextInput {...control} type="date" value={opening.date} onChange={(event) => { setOpening({ ...opening, date: event.target.value }); clear("opening.date"); }} />}
                   </Field>
-                  </FormStep>
-                  <FormStep n={firstStep + 3}>
                   <Field label={copy.opening.supplierAmount} error={errors["opening.amount"]}>
                     {(control) => <AmountInput {...control} value={opening.amount} onValueChange={(value) => { setOpening({ ...opening, amount: value }); clear("opening.amount"); }} />}
                   </Field>
-                  </FormStep>
                 </div>
                 </FormStep>
                 </FormSteps>

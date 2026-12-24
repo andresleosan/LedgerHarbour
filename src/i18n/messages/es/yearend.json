@@ -193,11 +193,7 @@
       },
       {
         "title": "¿Debías algo a un proveedor?",
-        "hint": "La referencia y la fecha están en su factura. Deja las dos vacías si no debías nada."
-      },
-      {
-        "title": "¿Cuánto le debías?",
-        "hint": "Déjalo vacío si no debías nada."
+        "hint": "Está todo en su factura. Déjalo vacío si no debías nada."
       }
     ],
     "side": "Solo si ya tenías actividad"

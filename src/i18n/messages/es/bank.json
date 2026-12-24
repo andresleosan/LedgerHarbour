@@ -15,6 +15,7 @@
     "readOnly": "Puedes ver esta página, pero no puedes cambiar nada en ella."
   },
   "errors": {
+    "network": "No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
     "PERIOD_NOT_FOUND": "No hemos encontrado ese extracto.",
     "PERIOD_DOES_NOT_TIE": "El extracto todavía no coincide con tus registros, así que no se puede marcar como revisado.",
     "PERIOD_NOT_OPEN": "Este extracto ya está revisado.",
@@ -146,11 +147,7 @@
     "confirmAction": "Registrar pago",
     "steps": [
       {
-        "title": "¿Qué préstamo pagaste?",
-        "hint": ""
-      },
-      {
-        "title": "¿Qué pago fue?",
+        "title": "¿Qué préstamo pagaste, y con qué pago?",
         "hint": ""
       },
       {

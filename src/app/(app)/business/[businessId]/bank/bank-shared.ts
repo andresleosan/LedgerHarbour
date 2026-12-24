@@ -40,7 +40,7 @@ export async function send<T>(ctx: Pick<Ctx, "onForbidden">, url: string, method
     if (response.status === 403) ctx.onForbidden();
     return response.ok ? { ok: true, body: payload as T } : { ok: false, code: payload.error?.code };
   } catch {
-    return { ok: false };
+    return { ok: false, code: "network" };
   }
 }
 
