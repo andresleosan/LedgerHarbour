@@ -32,6 +32,20 @@ it("reads and draws a document in a process of its own, gone with the job", asyn
   await until(() => !children().some((pid) => seen.pids.includes(pid)));
 });
 
+it("documents opened at once, in jobs or outside them, never mix", async () => {
+  const numbered = (i: number) => rawPdf(`BT /F 12 Tf 40 ${700 - i * 40} Td (Invoice 2026-00${i} of 01/08/2026 for invented goods, total 1234.50 pounds) Tj ET`);
+  const one = async (i: number) => {
+    const [page] = await loadPdf(numbered(i));
+    await new Promise((r) => setTimeout(r, (i % 3) * 30));
+    return { text: page.text, image: Buffer.from(await page.render()).toString("base64") };
+  };
+  const alone = [];
+  for (let i = 0; i < 6; i++) alone.push(await one(i));
+  expect(new Set(alone.map(({ image }) => image)).size).toBe(6);
+  expect(await Promise.all([0, 1, 2, 3, 4, 5].map(one))).toEqual(alone);
+  expect(await Promise.all([0, 1, 2].map((i) => work(() => one(i))))).toEqual(alone.slice(0, 3));
+}, 30_000);
+
 it("a page that never ends is unreadable after 20 s, with the reader awake and nothing tried again", async () => {
   const events: [string, LogFields | undefined][] = [];
   let beats = 0;

@@ -194,6 +194,8 @@ interface Pool {
   take(): DocumentProcess;
   /** Told after each step. */
   rest(): void;
+  /** Whoever asks waits for the last one: a process has one document open at a time. */
+  tail: Promise<unknown>;
 }
 
 /** The documents of one job: its process, how long they have taken and whether one went over the limits. */
@@ -202,7 +204,7 @@ export class DocumentSession {
   #spent = 0;
   #budget = DOCUMENT_BASE_MS;
   #closed = false;
-  #queue: Promise<unknown> = Promise.resolve();
+  readonly #line: { tail: Promise<unknown> };
   #signal: AbortSignal | undefined;
   readonly #pool: Pool | null;
   readonly #log: Logger | undefined;
@@ -213,6 +215,7 @@ export class DocumentSession {
   constructor(options: { log?: Logger; pool?: Pool } = {}) {
     this.#log = options.log;
     this.#pool = options.pool ?? null;
+    this.#line = options.pool ?? { tail: Promise.resolve() };
   }
   /** From now on this signal ends the process at once, whatever it is doing. */
   follow(signal: AbortSignal) {
@@ -231,9 +234,9 @@ export class DocumentSession {
     return this.#process;
   }
 
-  /** One request at a time. `file`: the open file the request is about, sent again if the process does not have it. */
+  /** One request at a time, also among documents that share a process. `file`: the open file the request is about, sent again if the process does not have it. */
   #ask(request: Request, body?: Uint8Array, file?: { bytes: Uint8Array; pages: number }): Promise<Answer> {
-    const run = this.#queue.then(async () => {
+    const run = this.#line.tail.then(async () => {
       for (let attempt = 1; ; attempt++) {
         this.#signal?.throwIfAborted();
         if (this.#closed || this.failed) throw new UnreadableDocumentError();
@@ -266,7 +269,7 @@ export class DocumentSession {
         }
       }
     });
-    this.#queue = run.catch(() => undefined);
+    this.#line.tail = run.catch(() => undefined);
     return run;
   }
 
@@ -320,6 +323,7 @@ export async function withDocuments<T>(options: { log?: Logger; warm: boolean },
 let shared: DocumentProcess | null = null;
 let idle: NodeJS.Timeout | undefined;
 const sharedPool: Pool = {
+  tail: Promise.resolve(),
   take() {
     clearTimeout(idle);
     if (!shared || shared.dead) shared = new DocumentProcess();
