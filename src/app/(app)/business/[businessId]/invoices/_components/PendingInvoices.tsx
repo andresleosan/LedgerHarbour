@@ -184,7 +184,8 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   const answerLabel = (answer: ReceiptAnswer) => answer.accountName ?? (answer.answer === "own" ? text.ownMoney : answer.answer === "cash" ? text.cash : text.card);
   const question = (invoice: PendingInvoice, kind: "receipt" | "unsure") => {
     const answers = kind === "receipt" ? receiptAnswers(invoice, data.accounts) : [];
-    if (answers.length > MAX_ROW_ANSWERS) return null;
+    // One answer alone is no question: tapped in a hurry, it would say what is not so.
+    if (kind === "receipt" && (answers.length < 2 || answers.length > MAX_ROW_ANSWERS)) return null;
     const hint = <span className="sr-only"> {nameOf(invoice)}</span>;
     return (
       <fieldset className={styles.ask}>
@@ -209,13 +210,14 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
     const state = pendingState(invoice);
     const waiting = choosing === invoice.id && !invoice.headingId;
     const asking = data.canEdit && state.state === "ask" ? question(invoice, state.question) : null;
+    const toOpen = data.canEdit && state.state === "ask" && !asking;
     const meta = [dateText(invoice.invoiceDate, locale), waiting ? text.choosing : invoice.categoryName].filter(Boolean).join(" · ");
     return (
       <li className={styles.row} key={invoice.id} data-testid="invoice-row" data-state={state.state} aria-busy={busy === invoice.id || undefined}>
         <div className={styles.main}>
           <Link className={styles.name} href={hrefOf(invoice)}>{nameOf(invoice)}<span className="sr-only"> {messages[locale].invoices.openReview}</span></Link>
           <p className={styles.meta}>
-            {state.state === "blocked" && !waiting ? <><span className={styles.reason}>{reasonText(state.reason, text)}</span>{meta ? <span className={styles.dot}> · </span> : null}</> : null}{meta}
+            {(state.state === "blocked" && !waiting) || toOpen ? <><span className={styles.reason}>{state.state === "blocked" ? reasonText(state.reason, text) : text.reasons.payment}</span>{meta ? <span className={styles.dot}> · </span> : null}</> : null}{meta}
             {invoice.started ? <> · <span data-testid="invoice-half-done">{messages[locale].capture.list.halfDone}</span></> : null}
           </p>
         </div>

@@ -12,7 +12,7 @@ import {
   StickyActions, TextInput, WhereToFind, fillText, useCaptureText, useConfirm, useToast,
 } from "@/ui/primitives";
 import { pendingChanged } from "@/ui/shell/pending-count";
-import { AddAccountButton } from "@/ui/start-books/StartBooks";
+import { AddAccountButton, openCashBox } from "@/ui/start-books/StartBooks";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
 import { approvePaper, sendReview, singleCoding } from "../_components/approve-paper";
@@ -121,7 +121,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const [stepIndex, setStepIndex] = useState(0);
   /** The one thing being changed on the review: a detail, the category or the payment. */
   const [open, setOpen] = useState<FieldKey | "category" | "payment" | null>(null);
-  const [busy, setBusy] = useState<"field" | "approve" | "discard" | "add" | "statement" | null>(null);
+  const [busy, setBusy] = useState<"field" | "approve" | "discard" | "add" | "statement" | "cash" | null>(null);
   /** It does not look like an invoice: nothing is asked of it until the owner says it is one. */
   const [isInvoice, setIsInvoice] = useState(() => props.initialView === "manual" || !(payload.warnings ?? []).some((warning) => warning.code === "paper_other"));
   const [stepError, setStepError] = useState<string | null>(null);
@@ -437,6 +437,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
 
   const chooseAnswer = (next: string) => {
     const nextAnswer = next as PaymentAnswer;
+    if (nextAnswer === "cash" && canOpenCash) { void openCash(); return; }
     setAnswer(nextAnswer);
     setPaymentError(null);
     if (nextAnswer === "account" || nextAnswer === "cash") {
@@ -446,6 +447,18 @@ export function CaptureFlow(props: CaptureFlowProps) {
       if (!paidOn) setPaidOn(proposal.paidOn);
       if (!amount) setAmount(proposal.amount);
     }
+  };
+
+  /** Paid in cash and there is no cash box yet: this makes it. */
+  const openCash = async () => {
+    setBusy("cash"); setPaymentError(null);
+    const id = await openCashBox(businessId, hasAnyYear, locale);
+    setBusy(null);
+    if (!id) { setPaymentError(messages[locale].moneySettings.saveError); return; }
+    const proposal = proposedPayment(values, []);
+    setAnswer("cash"); setAccountId(id); setPaidOn(proposal.paidOn); setAmount(proposal.amount);
+    toast.show({ message: messages[locale].moneySettings.accountAdded });
+    onHeadingsChanged();
   };
 
   // ---- Values as the owner reads them.
@@ -469,6 +482,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const asksCurrency = foreignTotal !== null && values.currencyReference.trim() === "";
   const questions: FieldKey[] = [...(asksCurrency ? ["currencyReference" as const] : []), ...questionsFor(values, warnings)];
   const paymentAccounts = accountsFor(answer, paper, accounts);
+  const canOpenCash = accountsFor("cash", "receipt", accounts).length === 0 && (hasOpenYear || !hasAnyYear);
   const canPayFromAccount = accounts.some((account) => account.isActive) && hasOpenYear;
 
   // ---- The step-by-step entry.
@@ -662,7 +676,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const paymentOptions = paper === "receipt"
     ? [
       { value: "account", label: capture.paid.receiptCard, disabled: !canPayFromAccount || accountsFor("account", paper, accounts).length === 0, description: accountsFor("account", paper, accounts).length === 0 ? capture.paid.noAccounts : undefined },
-      { value: "cash", label: capture.paid.receiptCash, disabled: !hasOpenYear || accountsFor("cash", paper, accounts).length === 0, description: accountsFor("cash", paper, accounts).length === 0 ? capture.paid.noCash : undefined },
+      { value: "cash", label: capture.paid.receiptCash, disabled: busy === "cash" || (!canOpenCash && (!hasOpenYear || accountsFor("cash", paper, accounts).length === 0)), description: !canOpenCash && accountsFor("cash", paper, accounts).length === 0 ? capture.paid.noCash : undefined },
       { value: "own", label: capture.paid.receiptOwn },
     ]
     : [
@@ -698,7 +712,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
         name="capture-payment" legend={labelledBy ? undefined : words("payment").question} labelledBy={labelledBy} value={answer} options={paymentOptions}
         onChange={chooseAnswer} error={paymentError} after={{ account: paidDetails, cash: paidDetails }}
       />
-      {canPayFromAccount ? null : hasOpenYear || !hasAnyYear
+      {canPayFromAccount && (paper !== "receipt" || accountsFor("account", paper, accounts).length > 0) ? null : hasOpenYear || !hasAnyYear
         ? <div><AddAccountButton businessId={businessId} hasYear={hasAnyYear} variant="secondary" label={capture.paid.addAccount} onDone={onHeadingsChanged} /></div>
         : <div><ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{capture.paid.addAccount}</ButtonLink></div>}
     </div>

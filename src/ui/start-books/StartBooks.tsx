@@ -12,24 +12,41 @@ import { yearHolding } from "./start-books";
 const JSON_HEADERS = { "Content-Type": "application/json" };
 /** Whether it runs from January to December: then the year alone names it. */
 const natural = (year: { startDate: string; endDate: string }) => year.startDate.endsWith("-01-01") && year.endDate.endsWith("-12-31");
-type Answer = { ok: true } | { ok: false; code?: string };
+type Answer = { ok: true; id?: string } | { ok: false; code?: string };
 
 async function post(url: string, body: unknown): Promise<Answer> {
   try {
     const response = await fetch(url, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
-    if (response.ok) return { ok: true };
+    if (response.ok) return { ok: true, id: (await response.json().catch(() => null) as { id?: string } | null)?.id };
     return { ok: false, code: (await response.json().catch(() => null) as { error?: { code?: string } } | null)?.error?.code };
   } catch { return { ok: false }; }
 }
 
 /** The dates of the first year, from the year end the owner gave in the setup; the calendar year until they say. */
+async function firstYear(businessId: string): Promise<{ startDate: string; endDate: string }> {
+  const yearEnd = await fetch(`/api/businesses/${businessId}/profile`).then(async (response) => (response.ok ? (await response.json() as { profile?: { yearEnd?: { month: number; day: number } } }).profile?.yearEnd : undefined)).catch(() => undefined);
+  return yearHolding(todayIso(), yearEnd ?? { month: 12, day: 31 });
+}
+
+/** The business's first year, for a page that needs one and has none; true when there is one afterwards. */
+export async function openFirstYear(businessId: string): Promise<boolean> {
+  const made = await post(`/api/businesses/${businessId}/financial-years`, await firstYear(businessId));
+  return made.ok || made.code === "FINANCIAL_YEAR_ALREADY_OPEN";
+}
+
+/** The business's cash box, made when the owner first says something was paid in cash; its id, or null when it could not be. */
+export async function openCashBox(businessId: string, hasYear: boolean, locale: "en" | "es"): Promise<string | null> {
+  if (!hasYear && !await openFirstYear(businessId)) return null;
+  const made = await post(`/api/businesses/${businessId}/money-accounts`, { name: messages[locale].ui.startBooks.cash, kind: "cash", locale });
+  return made.ok ? made.id ?? null : null;
+}
+
 function useFirstYear(businessId: string, needed: boolean) {
   const [year, setYear] = useState<{ startDate: string; endDate: string } | null>(null);
   useEffect(() => {
     if (!needed) return undefined;
     let active = true;
-    void fetch(`/api/businesses/${businessId}/profile`).then(async (response) => (response.ok ? (await response.json() as { profile?: { yearEnd?: { month: number; day: number } } }).profile?.yearEnd : undefined)).catch(() => undefined)
-      .then((yearEnd) => { if (active) setYear(yearHolding(todayIso(), yearEnd ?? { month: 12, day: 31 })); });
+    void firstYear(businessId).then((dates) => { if (active) setYear(dates); });
     return () => { active = false; };
   }, [businessId, needed]);
   return year;
