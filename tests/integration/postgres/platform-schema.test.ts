@@ -34,11 +34,11 @@ describe("PostgreSQL platform control-plane migration", () => {
 
       await db.execute(`
         INSERT INTO platform_members (id, normalized_email, role)
-        VALUES ('platform-1', 'andres.san1404@gmail.com', 'platform_admin')
+        VALUES ('platform-1', 'first.admin@example.com', 'platform_admin')
       `);
       await expect(db.execute(`
         INSERT INTO platform_members (id, normalized_email, role)
-        VALUES ('platform-2', 'andres.san1404@gmail.com', 'platform_admin')
+        VALUES ('platform-2', 'first.admin@example.com', 'platform_admin')
       `)).rejects.toThrow();
       await expect(db.execute(`
         INSERT INTO platform_members (id, normalized_email, role)
@@ -54,11 +54,11 @@ describe("PostgreSQL platform control-plane migration", () => {
 
     try {
       await expect(bootstrapPlatformAdmins(db, [
-        " Andres.San1404@GMAIL.COM ",
+        " First.Admin@EXAMPLE.COM ",
         "partner@example.com",
       ])).resolves.toMatchObject({ created: 2 });
       await expect(bootstrapPlatformAdmins(db, [
-        "andres.san1404@gmail.com",
+        "first.admin@example.com",
         "PARTNER@example.com",
       ])).resolves.toMatchObject({ created: 0 });
 
@@ -70,7 +70,7 @@ describe("PostgreSQL platform control-plane migration", () => {
       expect(members.rows).toHaveLength(2);
       expect(members.rows).toEqual(expect.arrayContaining([
         expect.objectContaining({
-          normalized_email: "andres.san1404@gmail.com",
+          normalized_email: "first.admin@example.com",
           role: "platform_admin",
           is_active: true,
         }),
