@@ -1,5 +1,6 @@
 import type { GstTreatment } from "./contract";
 import type { JournalEntry, JournalLineInput } from "../ledger/contract";
+import { liveEntries } from "../ledger/live-entries";
 import { CONTROL, SYSTEM } from "../ledger/standard-chart";
 import type { Allocation } from "../registry/contract";
 import { rateRuleAt, ruleAt } from "../rules/rules";
@@ -148,10 +149,25 @@ function grossOf(entry: JournalEntry): number {
   return Math.abs(sum(control.map((line) => line.debitPence - line.creditPence)));
 }
 
-const amountOf = (allocation: Allocation) => Math.abs(allocation.amountPence);
+type Payment = Pick<Allocation, "amountPence" | "date">;
+const amountOf = (payment: Payment) => Math.abs(payment.amountPence);
+
+/**
+ * The payments said when a purchase was approved, by its document: from an account of the business or from the owner's
+ * pocket. They have entries of their own against the supplier; a bank line matched later is an allocation instead.
+ */
+function paymentsSaid(entries: readonly JournalEntry[]): Map<string, Payment[]> {
+  const said = new Map<string, Payment[]>();
+  for (const entry of liveEntries(entries)) {
+    if (!entry.documentId || !(entry.sourceKind === "movement" || (entry.sourceKind === "purchase_invoice" && entry.sourceId.endsWith(":paid_privately")))) continue;
+    const amountPence = sum(entry.lines.filter((line) => line.account === CONTROL.tradeCreditors).map((line) => line.debitPence - line.creditPence));
+    if (amountPence !== 0) said.set(entry.documentId, [...(said.get(entry.documentId) ?? []), { amountPence, date: entry.date }]);
+  }
+  return said;
+}
 
 /** Cumulative paid up to and including `date`, never above the gross. */
-function paidThrough(allocations: Allocation[], date: string, gross: number): number {
+function paidThrough(allocations: Payment[], date: string, gross: number): number {
   return Math.min(gross, sum(allocations.filter((allocation) => allocation.date <= date).map(amountOf)));
 }
 
@@ -242,16 +258,16 @@ async function applyInputGstReversals(
   },
 ): Promise<void> {
   const { period, add } = helpers;
-  const reversed = new Set(entries.flatMap((entry) => (entry.reversesEntryId ? [entry.reversesEntryId] : [])));
-  for (const entry of entries) {
-    if (entry.sourceKind !== "purchase_invoice" || entry.reversesEntryId !== null || reversed.has(entry.id)) continue;
+  const said = paymentsSaid(entries);
+  for (const entry of liveEntries(entries)) {
+    if (entry.sourceKind !== "purchase_invoice") continue;
     if (!(await helpers.registeredAt(entry.date))) continue;
     const gross = sum(entry.lines.filter((line) => line.account === CONTROL.tradeCreditors).map((line) => line.creditPence - line.debitPence));
     const gst = sum(entry.lines.filter((line) => line.account === CONTROL.gst && line.gstTreatment !== "import_goods").map((line) => lineValue(line, "purchase")));
     if (gross <= 0 || gst <= 0) continue;
     const months = Number((await ruleAt("gst.input_reversal_months", entry.date)).value);
     const cutoff = addMonths(entry.date, months);
-    const paid = await helpers.allocationsFor("purchase_invoice", entry.sourceId);
+    const paid: Payment[] = [...(await helpers.allocationsFor("purchase_invoice", entry.sourceId)), ...(said.get(entry.documentId ?? "") ?? [])];
     const unpaidAtCutoff = gross - paidThrough(paid, cutoff, gross);
     if (unpaidAtCutoff <= 0) continue;
     if (cutoff >= period.from && cutoff <= period.to) add(7, -roundedShare(gst, unpaidAtCutoff, gross), entry.id);

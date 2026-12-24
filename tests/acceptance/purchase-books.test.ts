@@ -8,7 +8,7 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
   const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
   return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
 });
-import { approve, books, buy, claimed, closeLab, match, openLab, paper, readerDelivers, statement, type Lab } from "./purchase-flows";
+import { approve, books, buy, claimed, closeLab, fromBank, match, openLab, paper, readerDelivers, statement, type Lab } from "./purchase-flows";
 import { enterPurchase, openItems } from "./s2-flows";
 
 let l: Lab;
@@ -81,5 +81,22 @@ describe("the GST a paper prints", () => {
     await correct("8.00");
     expect((await approve(l, odd.invoiceId, { status: "unpaid" })).status).toBe(200);
     expect(await quarter()).toBe(1_300);
+  });
+});
+
+describe("GST on a purchase still unpaid after six months", () => {
+  it("is given back only for the ones nobody paid: not those paid from the bank or by the owner when they were approved", async () => {
+    l = await openLab("S2", "2027-06-20T10:00:00Z");
+    const from = "2027-01-01"; const to = "2027-03-31";
+    expect((await buy(l, paper("BANK", "2026-07-15", 21_000), fromBank(l, "2026-07-20", "210.00"), 1_000)).status).toBe(200);
+    expect((await buy(l, paper("OWNER", "2026-07-16", 10_500), { status: "paid_privately" }, 500)).status).toBe(200);
+    expect(await claimed(l, from, to)).toBe(0);
+    const unpaid = await buy(l, paper("OWED", "2026-07-17", 4_200), { status: "unpaid" }, 200);
+    expect(await claimed(l, from, to)).toBe(-200);
+    // Paid late, but before that quarter ends: given back and claimed again in it.
+    await l.w.ok("PATCH", `${l.w.base}/financial-years/${l.books.yearId}`, { status: "closed" });
+    await l.w.ok("POST", `${l.w.base}/financial-years`, { startDate: "2027-01-01", endDate: "2027-12-31" });
+    await l.w.ok("PATCH", `/api/invoices/${unpaid.invoiceId}/payment`, fromBank(l, "2027-02-10", "42.00"));
+    expect(await claimed(l, from, to)).toBe(0);
   });
 });
