@@ -91,6 +91,17 @@ describe("uploading a batch for the local reader", () => {
     await queue().cancel("invoice_read", body.id);
   });
 
+  it("takes a waiting paper out of the queue when the owner asks for the basic reader", async () => {
+    const { body } = await upload(pdf());
+    tools.basicReader = true;
+    // This invented file has no page to read, so the basic reader gives nothing: what matters is that it was the one asked.
+    expect((await processRoute(post({ reader: "basic" }), ofDocument(body.id))).status).toBe(502);
+    expect(await queue().activeFor("invoice_read", body.id)).toBeNull();
+    // It can go back to the queue afterwards.
+    expect(await (await processRoute(post({}), ofDocument(body.id))).json()).toMatchObject({ reading: { state: "queued" } });
+    await queue().cancel("invoice_read", body.id);
+  });
+
   it("stores a statement as one, reads it, and gives the same one back when it comes again", async () => {
     const bytes = await statement();
     const first = await upload(bytes);
