@@ -28,6 +28,7 @@ const fieldSchema = z.object({
   currencyReference: z.string().nullable().optional(),
   expenseCategoryReference: z.string().nullable().optional(),
   notes: z.string().nullable().optional(),
+  currencyChosen: z.boolean().optional(),
 });
 const patchSchema = fieldSchema.extend({ action: z.literal("approve").optional(), payment: paymentSchema.optional() }).strict();
 
