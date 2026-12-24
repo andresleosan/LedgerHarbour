@@ -279,7 +279,7 @@ test("a paper in francs is never pounds by default: the owner says the currency 
   await expect(item).toContainText("En cola", firstCompile);
   const job = await pc.claim(["invoice_read"]);
   expect((await pc.result(job!.id, { ...reading, fields: { ...reading.fields, total: "1000.00", subtotal: null, taxAmount: null, currencyReference: "CHF" } })).status()).toBe(200);
-  await expect(item).toContainText("1000.00 · Revisa la moneda", firstCompile);
+  await expect(item).toContainText("1000.00 CHF · Revisa la moneda", firstCompile);
   await expect(item).not.toContainText("£");
 
   // The list has no way to approve it, alone or with the rest.
@@ -290,7 +290,7 @@ test("a paper in francs is never pounds by default: the owner says the currency 
   await row.getByRole("link").click();
 
   await expect(page.getByRole("group", { name: "¿En qué moneda pagaste?" }).or(page.getByText("¿En qué moneda pagaste?")).first()).toBeVisible(firstCompile);
-  await expect(page.getByText("El papel pone 1000.00, en otra moneda")).toBeVisible();
+  await expect(page.getByText("El papel pone 1000.00 CHF, en otra moneda. Escribe aquí el total en libras: la app no convierte")).toBeVisible();
   await page.getByRole("button", { name: "Aprobar", exact: true }).click();
   await expect(page.locator("#main").getByRole("alert").first()).toContainText("Falta: moneda, total");
   await page.getByRole("radio", { name: /GBP|Libras/ }).check();

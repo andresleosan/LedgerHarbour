@@ -343,7 +343,7 @@ test("LH-082 auto-accept: a paper that is not plainly an invoice still to pay wa
     { name: "abono.pdf", number: "IQ-CN-1", date: "2026-11-19", total: "47.00", paper: { kind: "credit_note", payment: "unsure" }, note: null, asks: /¿Qué papel es\?/ },
     { name: "pagada.pdf", number: "IQ-3007", date: "2026-11-20", total: "48.00", paper: { kind: "invoice", payment: "paid" }, note: null, asks: /¿Cómo se pagó\?/ },
     { name: "foto.jpg", number: "IQ-3009", date: "2026-11-25", total: "50.00", paper: { kind: "invoice", payment: "unpaid" }, photo: true, second: false, note: null },
-    { name: "dolares.pdf", number: "IQ-3010", date: "2026-11-26", total: "51.00", paper: { kind: "invoice", payment: "unpaid" }, currency: "USD", note: "No está en libras" },
+    { name: "dolares.pdf", number: "IQ-3010", date: "2026-11-26", total: "51.00", paper: { kind: "invoice", payment: "unpaid" }, currency: "USD", note: null, asks: /¿En qué moneda pagaste\?/ },
     { name: "sello-dudoso.pdf", number: "IQ-3012", date: "2026-11-12", total: "53.00", paper: { kind: "invoice", payment: "unsure" }, note: null, asks: /¿Cómo se pagó\?/ },
     { name: "tipo-dudoso.pdf", number: "IQ-3013", date: "2026-11-13", total: "54.00", paper: { kind: "unsure", payment: "unpaid" }, note: null, asks: /¿Qué papel es\?/ },
     { name: "sin-moneda.pdf", number: "IQ-3014", date: "2026-11-14", total: "55.00", paper: { kind: "invoice", payment: "unpaid" }, currency: null, note: null },
@@ -400,9 +400,8 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
   await expectFits(page);
 
   const cleanEnglish = await readPaper(page, pc, businessId, "no-doubts.pdf", invoiceReading("IQ-3006", "2026-11-24", "46.00"), "en");
-  await expect(cleanEnglish).toContainText("Read and entered automatically", firstCompile);
-  await expect(cleanEnglish).toContainText("It passed every check");
-  await expect(cleanEnglish.getByRole("link", { name: /^Open it/ })).toBeVisible();
+  await expect(cleanEnglish).toContainText("Filed by itself: everything matched", firstCompile);
+  await expect(cleanEnglish.getByRole("link", { name: /Open it$/ })).toBeVisible();
   await expectFits(page);
 
   // A photo goes in by itself too when a second, different model found every value.
