@@ -157,6 +157,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
       <>
         <div className={compact.table}>
           <DataTable
+            compact
             caption={text.tableCaption}
             captionHidden
             actionsHeader={text.columns.actions}
@@ -165,9 +166,9 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
             empty={<EmptyState title={text.emptyTitle} body={text.empty} />}
             columns={[
               { key: "date", header: text.columns.date, primary: true, cell: (taking) => dateText(taking.takingDate, locale) },
-              { key: "method", header: text.columns.method, cell: (taking) => text.methods[taking.method] },
+              { key: "method", header: text.columns.method, hideLabelInCard: true, cell: (taking) => text.methods[taking.method] },
               {
-                key: "kind", header: text.columns.kind,
+                key: "kind", header: text.columns.kind, hideLabelInCard: true,
                 cell: (taking) => (
                   <>
                     {text.kinds[taking.kind]}
@@ -177,9 +178,9 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
                   </>
                 ),
               },
-              { key: "amount", header: text.columns.amount, align: "end", cell: (taking) => poundsText(taking.grossPence) },
+              { key: "amount", header: text.columns.amount, align: "end", lead: true, cell: (taking) => poundsText(taking.grossPence) },
               { key: "gst", header: text.columns.gst, align: "end", cell: (taking) => poundsText(taking.gstPence) },
-              { key: "status", header: text.columns.status, cell: (taking) => (taking.voidedAt ? <Badge tone="negative">{text.cancelled}</Badge> : <Badge tone="neutral">{text.recorded}</Badge>) },
+              { key: "status", header: text.columns.status, hideLabelInCard: true, cell: (taking) => (taking.voidedAt ? <Badge tone="negative">{text.cancelled}</Badge> : <Badge tone="neutral">{text.recorded}</Badge>) },
             ]}
             actions={canEdit ? (taking) => {
               if (taking.voidedAt) return null;

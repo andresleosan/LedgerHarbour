@@ -112,6 +112,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .lh-table tfoot td { background: var(--lh-surface-sunken); font-weight: 700; }
 .lh-table-label { display: none; }
 .lh-table-actions { white-space: nowrap; }
+.lh-table .lh-table-detail td { border-top: 0; background: var(--lh-surface-sunken); }
 @media (max-width: 639.98px) {
   .lh-table-wrap { overflow: visible; border: 0; border-radius: 0; background: transparent; }
   .lh-table, .lh-table tbody, .lh-table tfoot, .lh-table tr, .lh-table td, .lh-table caption { display: block; width: 100%; }
@@ -132,6 +133,24 @@ body:has(dialog[open]) { overflow: hidden; }
   .lh-table tfoot { margin-top: var(--lh-space-3); }
   .lh-table tfoot tr { display: block; padding: var(--lh-space-4); border-radius: var(--lh-radius-lg); background: var(--lh-surface-sunken); }
   .lh-table tfoot td { display: block; padding: 0; text-align: start; }
+  /* Compact: title and amount on the first line, the rest in grey under them. `:not(#_)` wins over the card layouts of the pages. */
+  .lh-table-compact:not(#_) tbody { gap: 0; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
+  .lh-table-compact:not(#_) tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; align-content: center; gap: 0 var(--lh-space-3); padding: var(--lh-space-2) var(--lh-space-4); border: 0; border-radius: 0; background: none; }
+  .lh-table-compact:not(#_) tbody tr + tr { border-top: 1px solid var(--lh-border); }
+  .lh-table-compact:not(#_) tbody tr::after { content: ""; flex: 0 0 100%; order: 1; }
+  .lh-table-compact:not(#_) tbody td { display: flex; flex: none; order: 2; gap: var(--lh-space-1); align-items: baseline; justify-content: flex-start; width: auto; max-width: 100%; height: auto; min-height: 0; padding: 0; border: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); text-align: start; }
+  .lh-table-compact:not(#_) tbody td.lh-table-primary { flex: 1 1 0; order: 0; min-width: 55%; color: var(--lh-ink); font-size: var(--lh-text-md); font-weight: 600; }
+  .lh-table-compact:not(#_) tbody td.lh-table-lead { order: 0; margin-left: auto; color: var(--lh-ink); font-size: var(--lh-text-md); font-weight: 700; white-space: nowrap; }
+  .lh-table-compact:not(#_) tbody td .lh-table-label { font-size: inherit; }
+  .lh-table-compact:not(#_) tbody td.lh-table-lead > .lh-table-label, .lh-table-compact:not(#_) tbody td.lh-table-nolabel > .lh-table-label { display: none; }
+  .lh-table-compact:not(#_) tbody td.lh-table-actions { order: 3; margin-left: auto; }
+  .lh-table-compact:not(#_) tbody td.lh-table-actions:not(:has(a, button)) { display: none; }
+  /* An action that is only an icon stands at the end of both lines. */
+  .lh-table-compact:not(#_) tbody tr:has(> .lh-table-actions .lh-button-icon-only) { min-height: calc(var(--lh-target) + var(--lh-space-3)); padding-right: calc(var(--lh-target) + var(--lh-space-2)); }
+  .lh-table-compact:not(#_) tbody td.lh-table-actions:has(.lh-button-icon-only) { position: absolute; top: 0; right: var(--lh-space-1); bottom: 0; align-items: center; }
+  .lh-table-compact:not(#_) tbody tr.lh-table-detail { display: block; padding: var(--lh-space-4); border-top: 0; background: var(--lh-surface-sunken); }
+  .lh-table-compact:not(#_) tbody tr.lh-table-detail::after { content: none; }
+  .lh-table-compact:not(#_) tbody tr.lh-table-detail td { display: block; color: var(--lh-ink); }
 }
 @media (min-width: 640px) {
   .lh-table-wrap:focus-visible { outline-offset: -3px; }

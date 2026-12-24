@@ -30,6 +30,19 @@ describe("DataTable", () => {
     expect(html).toBe("<p>none</p>");
   });
 
+  it("compact: marks the amount that goes beside the title and opens a row's detail under it, still as one table", () => {
+    const html = renderToStaticMarkup(
+      <DataTable compact caption="Customers" columns={[...columns, { key: "gst", header: "GST", cell: () => "£1.00", align: "end" as const }]} rows={rows} rowKey={(row) => row.id} empty={null} detail={(row) => row.id === "b" && <p>Editing {row.name}</p>} />,
+    );
+    // Without a column that says so, the last amount leads.
+    expect(html.match(/lh-table-lead"><span class="lh-table-label" aria-hidden="true">GST/g)).toHaveLength(2);
+    expect(html.match(/lh-table-detail/g)).toHaveLength(1);
+    expect(html).toContain('<tr role="row" class="lh-table-detail"><td role="cell" colSpan="3"><p>Editing La Maison</p>');
+    const chosen = renderToStaticMarkup(<DataTable compact caption="Customers" columns={[{ ...columns[1], lead: true }, { ...columns[1], key: "gst", header: "GST" }]} rows={rows} rowKey={(row) => row.id} empty={null} />);
+    expect(chosen).toContain('lh-table-lead"><span class="lh-table-label" aria-hidden="true">Amount');
+    expect(chosen).not.toContain('lh-table-lead"><span class="lh-table-label" aria-hidden="true">GST');
+  });
+
   it("adds an actions column, a footer, a hidden caption and row test ids", () => {
     const html = renderToStaticMarkup(
       <DataTable caption="Customers" captionHidden columns={columns} rows={rows} rowKey={(row) => row.id} empty={null} actions={(row) => <button type="button">Open {row.name}</button>} footer="Total £30.00" rowTestId={(row) => `row-${row.id}`} actionsHeader="Actions" />,
