@@ -50,10 +50,12 @@ test("LH-080: a statement PDF is read, corrected where it does not add up, and c
   // The screen asks until the reading is ready, then shows the proposal and where it does not add up.
   await expect(card.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
   await expect(card).toContainText("Banco Ejemplo");
-  await expect(card).toContainText("***********821");
+  await expect(card).toContainText("···821");
   await expect(card).toContainText("£1,250.00");
-  await expect(card).toContainText("Página 2: al pie pone £1,278.30 y las líneas dan £1,269.30; hay £9.00 de diferencia.");
-  await expect(card.getByRole("button", { name: "Confirmar e importar" })).toBeDisabled();
+  await expect(card).toContainText("Página 2, línea 1: el saldo impreso es");
+  // The button is never dead: while the balances are wrong it takes the owner to why.
+  await card.getByRole("button", { name: "Importar 3 movimientos" }).click();
+  await expect(card.locator(":focus")).toContainText("Los saldos no cuadran.");
   await expectNoHorizontalOverflow(page);
 
   // The reading is in the address: leaving and coming back goes on with it, without the PDF.
@@ -65,15 +67,21 @@ test("LH-080: a statement PDF is read, corrected where it does not add up, and c
   // The owner corrects the misread amount; the check runs again and the line is marked as corrected.
   await card.getByRole("button", { name: "Corregir la página 2, línea 1" }).click();
   const form = card.getByRole("form", { name: "Corregir la página 2, línea 1" });
+  // It opens in its row, in sight, with the keyboard inside; the date is a date and the amount needs no minus.
+  await expect(form.getByLabel("Fecha")).toBeFocused();
+  await expect(form).toBeInViewport();
+  await expect(form.getByLabel("Fecha")).toHaveAttribute("type", "date");
+  await expect(form.getByRole("radio", { name: "Entra" })).toBeChecked();
   await form.getByLabel("Importe").fill("98.10");
   await form.getByRole("button", { name: "Guardar la corrección" }).click();
-  await expect(card).toContainText("Los saldos cuadran al penique en todas las páginas.", firstCompile);
+  await expect(card).toContainText("Los saldos cuadran.", firstCompile);
   await expect(card.getByText("Corregida")).toBeVisible();
+  await expect(card.getByRole("button", { name: "Corregir la página 2, línea 1" })).toBeFocused();
 
   // With no bank account yet, a new one with the statement's bank is offered; confirming imports the three lines.
-  await expect(card.getByLabel("¿De qué cuenta es?")).toHaveValue("new");
+  await expect(card.getByRole("group", { name: "¿De qué cuenta es?" })).toHaveCount(0);
   await expect(card.getByLabel("Nombre de la cuenta nueva")).toHaveValue("Banco Ejemplo");
-  await card.getByRole("button", { name: "Confirmar e importar" }).click();
+  await card.getByRole("button", { name: "Importar 3 movimientos" }).click();
   await expect(card).toContainText("Se importaron 3 movimientos en Banco Ejemplo.", firstCompile);
 
   // The same PDF again is not read again: it is already imported.

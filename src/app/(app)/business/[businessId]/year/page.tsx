@@ -206,6 +206,7 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
         <h2 className={compact.title}>{copy.accountsTitle}</h2>
         <div className={`${compact.table} ${styles.accounts}`}>
           <DataTable
+            compact
             caption={copy.accountsTitle}
             captionHidden
             rows={rows}

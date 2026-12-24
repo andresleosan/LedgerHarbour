@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+
 import type { SupportedLocale } from "@/i18n/config";
 import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
@@ -10,7 +12,7 @@ import { Button, Field, Notice, Select, TextInput } from "@/ui/primitives";
 import { CategorySelect } from "../../_money/CategorySelect";
 import { fill } from "../movements-shared";
 import styles from "./pending-lines.module.css";
-import { choiceText, forMany, needsMore, signedPence, type LineGroup, type LineState, type ReviewCopy } from "./pending-lines-shared";
+import { choiceText, forMany, matchingHeadings, needsMore, signedPence, type LineGroup, type LineState, type ReviewCopy } from "./pending-lines-shared";
 
 export interface LinePanelProps {
   id: string;
@@ -25,6 +27,8 @@ export interface LinePanelProps {
   accounts: MoneyAccount[];
   /** The category of the latest transfer. */
   transferHeading: string | null;
+  /** The categories and accounts are still being read. */
+  loading: boolean;
   aiEnabled: boolean;
   busy: boolean;
   disabled: boolean;
@@ -38,8 +42,12 @@ export interface LinePanelProps {
   onDelete: () => void;
 }
 
-/** «Otra cosa»: every way to say what one line is. Only the open row shows it. */
-export function LinePanel({ id, group, pending, state, patch, copy, locale, headings, accounts, transferHeading, aiEnabled, busy, disabled, context, onApply, onConfirm, onPropose, onApart, onDelete }: LinePanelProps) {
+/** Every way to say what one line is: one field that finds a category or asks the AI, and the few things that are not a category. */
+export function LinePanel({ id, group, pending, state, patch, copy, locale, headings, accounts, transferHeading, loading, aiEnabled, busy, disabled, context, onApply, onConfirm, onPropose, onApart, onDelete }: LinePanelProps) {
+  const [all, setAll] = useState(false);
+  const [transfer, setTransfer] = useState(false);
+  // «Guardar como traspaso» was pressed with something missing: the field says so.
+  const [missing, setMissing] = useState(false);
   const groupLabels = messages[locale].workbookSettings.groups;
   const [line] = group.lines;
   const many = group.lines.length > 1;
@@ -53,9 +61,44 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
   const quick = line.answers.filter((answer) => (answer.kind === "heading" || !many) && !isProposed(answer.kind === "heading" ? { headingId: answer.headingId } : { itemId: answer.itemId }));
 
   const transferCategory = (
-    <Field label={copy.transferCategory} hint={copy.transferCategoryHint}>
+    <Field label={copy.transferCategory} hint={copy.transferCategoryHint} error={missing && !transferChoice ? copy.chooseCategory : undefined}>
       {(control) => <CategorySelect {...control} value={transferChoice} headings={headings} groupLabels={groupLabels} placeholder={copy.chooseCategory} disabled={disabled} onChange={(headingId) => patch({ transferHeading: headingId })} />}
     </Field>
+  );
+  const typed = state.text.trim() !== "";
+  const found = typed || all ? matchingHeadings(headings, state.text, line.direction, groupLabels) : [];
+  // Nothing typed: the usual answers. One tap on any of them files the line.
+  const listed: { key: string; label: string; choice: ReviewChoice }[] = typed || all
+    ? found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category", headingId: heading.id } }))
+    : quick.map((answer) => (answer.kind === "heading"
+      ? { key: answer.headingId, label: answer.label, choice: { kind: "category", headingId: answer.headingId } }
+      : { key: `${answer.source}:${answer.itemId}`, label: `${copy.kinds.invoice}: ${answer.label}`, choice: { kind: "invoice", source: answer.source, itemId: answer.itemId } }));
+  const submit = () => {
+    if (aiEnabled) { if (typed) onPropose(); } else if (typed && found.length === 1) onApply({ kind: "category", headingId: found[0].id });
+  };
+  const answer = (
+    // Always in the page, so a screen reader announces the proposal when it arrives.
+    <div aria-live="polite">
+      {proposal && (
+        <div className={styles.proposal} data-testid="review-proposal">
+          <p><strong>{choiceText(proposal.choice, proposal.label, copy)}</strong></p>
+          {proposal.reason && <p className={styles.muted}>{proposal.reason}</p>}
+          {proposal.source && <p className={styles.muted}>{copy.proposalSource[proposal.source]}</p>}
+          {proposal.externalPending && (
+            <Notice tone="info" action={<Button busy={busy} busyLabel={copy.proposing} disabled={disabled} onClick={onPropose}>{copy.askAgain}{hidden}</Button>}>{copy.externalPending}</Notice>
+          )}
+          {proposal.choice.kind === "category" && (proposal.ruleText ?? line.narrative) && <p className={styles.muted}>{fill(copy.ruleWillKeep, { text: proposal.ruleText ?? line.narrative, heading: proposal.label })}</p>}
+          {many && !forMany(proposal.choice) && <p className={styles.muted}>{copy.onlyOne}</p>}
+          {needsMore(proposal.choice) && transferCategory}
+          {proposal.choice.kind === "loan" && (
+            <Field label={copy.interest} hint={copy.interestHint}>
+              {(control) => <TextInput {...control} value={state.interest} inputMode="decimal" autoComplete="off" disabled={disabled} onChange={(event) => patch({ interest: event.target.value })} />}
+            </Field>
+          )}
+          <div><Button variant="primary" disabled={disabled} onClick={() => onConfirm({ choice: needsMore(proposal.choice) && transferChoice ? { ...proposal.choice, headingId: transferChoice } as ReviewChoice : proposal.choice, ruleText: proposal.ruleText })}>{copy.confirm}{hidden}</Button></div>
+        </div>
+      )}
+    </div>
   );
   return (
     <div className={styles.panel} id={id} tabIndex={-1} role="group" aria-label={`${copy.panelLabel}: ${context}`}>
@@ -65,72 +108,44 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
           <Button variant="quiet" disabled={disabled} onClick={onApart}>{copy.apart}{hidden}</Button>
         </div>
       )}
-      {quick.length > 0 && (
-        <div className={styles.chips} role="group" aria-label={copy.quickAnswers}>
-          {quick.map((answer) => (
-            <Button key={answer.kind === "heading" ? answer.headingId : `${answer.source}:${answer.itemId}`} variant="secondary" disabled={disabled}
-              onClick={() => onApply(answer.kind === "heading" ? { kind: "category", headingId: answer.headingId } : { kind: "invoice", source: answer.source, itemId: answer.itemId })}>
-              {answer.kind === "item" ? `${copy.kinds.invoice}: ${answer.label}` : answer.label}{hidden}
-            </Button>
-          ))}
-        </div>
-      )}
-      {aiEnabled && (
-        <form className={styles.ask} noValidate onSubmit={(event) => { event.preventDefault(); onPropose(); }}>
-          <Field label={copy.whatIsIt} hint={copy.whatIsItHint}>
-            {(control) => <TextInput {...control} value={state.text} maxLength={200} autoComplete="off" disabled={disabled} onChange={(event) => patch({ text: event.target.value })} />}
-          </Field>
-          <Button type="submit" busy={busy && !state.proposal} busyLabel={copy.proposing} disabled={disabled}>{copy.propose}{hidden}</Button>
-        </form>
-      )}
-      {/* Always in the page, so a screen reader announces the proposal when it arrives. */}
-      <div aria-live="polite">
-        {proposal && (
-          <div className={styles.proposal} data-testid="review-proposal">
-            <p><strong>{choiceText(proposal.choice, proposal.label, copy)}</strong></p>
-            {proposal.reason && <p className={styles.muted}>{proposal.reason}</p>}
-            {proposal.source && <p className={styles.muted}>{copy.proposalSource[proposal.source]}</p>}
-            {proposal.externalPending && (
-              <Notice tone="info" action={<Button busy={busy} busyLabel={copy.proposing} disabled={disabled} onClick={onPropose}>{copy.askAgain}{hidden}</Button>}>{copy.externalPending}</Notice>
-            )}
-            {proposal.choice.kind === "category" && (proposal.ruleText ?? line.narrative) && <p className={styles.muted}>{fill(copy.ruleWillKeep, { text: proposal.ruleText ?? line.narrative, heading: proposal.label })}</p>}
-            {many && !forMany(proposal.choice) && <p className={styles.muted}>{copy.onlyOne}</p>}
-            {needsMore(proposal.choice) && transferCategory}
-            {proposal.choice.kind === "loan" && (
-              <Field label={copy.interest} hint={copy.interestHint}>
-                {(control) => <TextInput {...control} value={state.interest} inputMode="decimal" autoComplete="off" disabled={disabled} onChange={(event) => patch({ interest: event.target.value })} />}
-              </Field>
-            )}
-            <div><Button variant="primary" disabled={disabled} onClick={() => onConfirm({ choice: needsMore(proposal.choice) && transferChoice ? { ...proposal.choice, headingId: transferChoice } as ReviewChoice : proposal.choice, ruleText: proposal.ruleText })}>{copy.confirm}{hidden}</Button></div>
+      {/* A loan or a transfer to complete is why the row was opened, so it comes first. */}
+      {pending && answer}
+      <form className={styles.ask} noValidate onSubmit={(event) => { event.preventDefault(); submit(); }}>
+        <Field label={copy.whatIsIt} hint={aiEnabled ? copy.whatIsItHint : undefined}>
+          {(control) => <TextInput {...control} type="search" value={state.text} maxLength={200} autoComplete="off" enterKeyHint={aiEnabled ? "send" : "search"} disabled={disabled} onChange={(event) => patch({ text: event.target.value, proposal: null, error: null })} />}
+        </Field>
+        {!state.proposal && listed.length > 0 && (
+          <div role="group" className={all || typed ? `${styles.options} ${styles.optionsLong}` : styles.options} aria-label={typed || all ? copy.categories : copy.quickAnswers}>
+            {listed.map((option) => (
+              <button key={option.key} type="button" className={styles.option} disabled={disabled} onClick={() => onApply(option.choice)}>{option.label}</button>
+            ))}
           </div>
         )}
-      </div>
-      <div className={styles.ask}>
-        <Field label={copy.category}>
-          {(control) => <CategorySelect {...control} value={state.heading} headings={headings} groupLabels={groupLabels} placeholder={copy.chooseCategory} disabled={disabled} onChange={(headingId) => patch({ heading: headingId })} />}
-        </Field>
-        <Button disabled={disabled || !state.heading} onClick={() => onApply({ kind: "category", headingId: state.heading })}>{copy.save}{hidden}</Button>
-      </div>
-      <div className={styles.chips}>
-        <Button disabled={disabled} onClick={() => onApply({ kind: pence < 0 ? "owner_out" : "owner_in" })}>{pence < 0 ? copy.ownerOut : copy.ownerIn}{hidden}</Button>
+        <p className={typed && !state.proposal && !loading && found.length === 0 ? styles.muted : "sr-only"} role="status">
+          {!typed || state.proposal || loading ? "" : found.length === 0 ? copy.noMatch : fill(copy.matches, { count: found.length })}
+        </p>
+        {!state.proposal && (typed ? aiEnabled && <div><Button type="submit" busy={busy} busyLabel={copy.proposing} disabled={disabled}>{copy.propose}{hidden}</Button></div>
+          : !all && <div><Button variant="quiet" disabled={disabled || loading} onClick={() => setAll(true)}>{copy.allCategories}{hidden}</Button></div>)}
+      </form>
+      {!pending && answer}
+      <div className={styles.others}>
+        <Button variant="quiet" disabled={disabled} onClick={() => onApply({ kind: pence < 0 ? "owner_out" : "owner_in" })}>{pence < 0 ? copy.ownerOut : copy.ownerIn}{hidden}</Button>
+        {!many && others.length > 0 && <Button variant="quiet" disabled={disabled} aria-expanded={transfer} onClick={() => setTransfer(!transfer)}>{copy.transfer}{hidden}</Button>}
         {!many && <Button variant="quiet" disabled={disabled} onClick={onDelete}>{copy.delete}{hidden}</Button>}
       </div>
-      {!many && others.length > 0 && (
-        <details className="lh-disclosure">
-          <summary>{pence < 0 ? copy.transferTo : copy.transferFrom}</summary>
-          <div className={styles.fields}>
-            <Field label={copy.otherAccount}>
-              {(control) => (
-                <Select {...control} value={state.account} disabled={disabled} onChange={(event) => patch({ account: event.target.value })}>
-                  <option value="">{copy.chooseAccount}</option>
-                  {others.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
-                </Select>
-              )}
-            </Field>
-            {transferCategory}
-            <div><Button disabled={disabled || !state.account || !transferChoice} onClick={() => onApply({ kind: "transfer", accountId: state.account, headingId: transferChoice })}>{copy.saveTransfer}{hidden}</Button></div>
-          </div>
-        </details>
+      {transfer && !many && others.length > 0 && (
+        <div className={styles.fields}>
+          <Field label={pence < 0 ? copy.transferTo : copy.transferFrom} error={missing && !state.account ? copy.chooseAccount : undefined}>
+            {(control) => (
+              <Select {...control} value={state.account} disabled={disabled} onChange={(event) => patch({ account: event.target.value })}>
+                <option value="">{copy.chooseAccount}</option>
+                {others.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}
+              </Select>
+            )}
+          </Field>
+          {transferCategory}
+          <div><Button variant="primary" disabled={disabled} onClick={() => { if (state.account && transferChoice) onApply({ kind: "transfer", accountId: state.account, headingId: transferChoice }); else setMissing(true); }}>{copy.saveTransfer}{hidden}</Button></div>
+        </div>
       )}
     </div>
   );

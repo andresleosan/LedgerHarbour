@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, type ReactNode } from "react";
 
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
@@ -27,12 +28,14 @@ export interface MovementFormProps {
   copy: Copy;
   onSubmit: () => void;
   onCancel?: () => void;
+  /** Where an invoice or a receipt is uploaded: what was paid goes in with its paper. */
+  uploadHref?: string;
   /** Another action beside the form's own. */
   extra?: ReactNode;
 }
 
 /** The add and edit form of a movement: one kind choice, then the controls that kind needs. */
-export function MovementForm({ prefix, target, update, fields, busy, year, accounts, headings, groupLabels, suggestion, copy, onSubmit, onCancel, extra }: MovementFormProps) {
+export function MovementForm({ prefix, target, update, fields, busy, year, accounts, headings, groupLabels, suggestion, copy, onSubmit, onCancel, uploadHref, extra }: MovementFormProps) {
   const formRef = useRef<HTMLFormElement>(null);
   const transfer = target.kind === "transfer";
   const kinds: Kind[] = prefix === "new" ? KINDS : transfer ? [] : KINDS.filter((kind) => kind !== "transfer");
@@ -66,6 +69,7 @@ export function MovementForm({ prefix, target, update, fields, busy, year, accou
             </label>
           ))}
           {fields.kind ? <p className="lh-field-error" role="alert"><span>{fields.kind}</span></p> : null}
+          {uploadHref && <p className={local.upload}>{copy.paidSomething} <Link href={uploadHref}>{copy.paidLink}</Link></p>}
         </fieldset>
       )}
       {target.kind && (

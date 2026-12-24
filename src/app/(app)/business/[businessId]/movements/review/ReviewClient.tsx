@@ -2,6 +2,7 @@
 
 import { messages } from "@/i18n/config";
 import { PageHeader } from "@/ui/primitives";
+import { pendingChanged } from "@/ui/shell/pending-count";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../../_money/money.module.css";
@@ -13,7 +14,7 @@ export function ReviewClient({ businessId }: { businessId: string }) {
   return (
     <div className={styles.page}>
       <PageHeader title={messages[locale].review.title} />
-      <PendingLines businessId={businessId} locale={locale} />
+      <PendingLines businessId={businessId} locale={locale} onChanged={pendingChanged} />
     </div>
   );
 }

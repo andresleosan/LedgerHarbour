@@ -57,8 +57,8 @@ function balance(page: Page, name: string) {
 /** Opens the form, which closes each time something is saved. */
 async function openForm(page: Page, name = "Add movement") {
   const button = page.getByRole("button", { name, exact: true });
-  if (await button.getAttribute("aria-expanded", { timeout: 90_000 }) !== "true") await button.click();
-  return page.getByRole("region", { name });
+  await button.click({ timeout: 90_000 });
+  return page.getByRole("dialog", { name });
 }
 
 const pence = (shown: string) => Math.round(Number(shown.replace(/[£,]/g, "")) * 100);
@@ -90,7 +90,7 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await expect(page).toHaveURL(`/business/${businessId}/movements?locale=en`, firstCompile);
   await expect(page.getByRole("heading", { level: 1, name: "Movements" })).toBeVisible();
   await expect(page.getByText("open a financial year and add at least one bank or cash account")).toBeVisible(firstCompile);
-  await expect(page.getByRole("link", { name: "Money accounts and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
+  await expect(page.getByRole("link", { name: "Bank and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
   await expect(page.getByRole("button", { name: "Add movement" })).toHaveCount(0);
 
   // Setup through the API: template (headings and sheets), an open year, a bank and a cash account.
@@ -104,7 +104,7 @@ test("owner records income, drawings, bank charges and transfers without an invo
   const sales = headings.find((heading) => heading.displayName === "Sales")!;
 
   await page.reload();
-  const add = page.getByRole("region", { name: "Add movement" });
+  const add = page.getByRole("dialog", { name: "Add movement" });
   const list = page.getByRole("region", { name: "Movements this year" });
   const row = (text: string) => list.getByRole("listitem").filter({ hasText: text });
   await expect(list).toContainText("No movements yet", firstCompile);
@@ -113,6 +113,8 @@ test("owner records income, drawings, bank charges and transfers without an invo
   // The list comes first; the form opens on tap.
   await expect(add).toHaveCount(0);
   await openForm(page);
+  // What was paid goes in with its paper, and the form says where.
+  await expect(add.getByRole("link", { name: "Upload the invoice or receipt" })).toHaveAttribute("href", `/business/${businessId}/upload?locale=en`);
   expect(await add.getByRole("radio").evaluateAll((radios) => radios.map((radio) => radio.closest("label")?.textContent))).toEqual([
     "Money came in", "I took money out for myself", "The bank charged me", "I moved money between my accounts",
   ]);
@@ -169,6 +171,10 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await expect(add.getByLabel("Category", { exact: true }).locator("option:checked")).toHaveText("Loans");
   await add.getByRole("radio", { name: "Money came in" }).check();
   await expect(add.getByLabel("Category", { exact: true })).toHaveValue("");
+  // Escape closes the form and gives the keyboard back to its button.
+  await page.keyboard.press("Escape");
+  await expect(add).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add movement", exact: true })).toBeFocused();
 
   // Editing one leg edits the whole transfer.
   const editButton = legs.filter({ hasText: "+£200.00 in" }).locator("[data-row-for]");
@@ -243,7 +249,7 @@ test("owner records income, drawings, bank charges and transfers without an invo
 
   await page.goto(`/business/${businessId}/movements?locale=es`);
   await expect(page.getByRole("heading", { level: 1, name: "Movimientos" })).toBeVisible();
-  const lista = page.getByRole("region", { name: "Movimientos de este ejercicio" });
+  const lista = page.getByRole("region", { name: "Movimientos de este año" });
   await expect(lista.getByRole("listitem").filter({ hasText: "Cash for me" })).toContainText("sale", firstCompile);
   await expect(lista.getByRole("listitem").filter({ hasText: "Card takings" })).toContainText("entra");
   const anadir = await openForm(page, "Añadir movimiento");

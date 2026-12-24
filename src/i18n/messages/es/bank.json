@@ -1,12 +1,12 @@
 {
   "nav": {
-    "bank": "Banco y efectivo"
+    "bank": "Cuentas y extractos"
   },
   "page": {
     "title": "Cuentas y extractos",
     "loading": "Cargando…",
     "loadError": "No hemos podido cargar esto. Inténtalo de nuevo.",
-    "retry": "Intentar de nuevo",
+    "retry": "Reintentar",
     "saveError": "No hemos podido guardar esto. Inténtalo de nuevo.",
     "noBankAccounts": "Todavía no tienes ninguna cuenta bancaria. Añade una en los ajustes y luego importa un extracto.",
     "settingsLink": "Ir a tus cuentas",
@@ -35,8 +35,8 @@
     "INVALID_LOAN": "Revisa los datos del préstamo: quién lo prestó, cuánto y la fecha.",
     "SPLIT_MISMATCH": "Las dos partes deben sumar el importe de la línea del extracto, y la parte del préstamo no puede ser mayor que lo que todavía se debe.",
     "INVALID_COUNT": "Escribe el efectivo que contaste en libras, por ejemplo 85.50, y elige una fecha.",
-    "MOVEMENT_OUTSIDE_OPEN_YEAR": "No hay un ejercicio abierto para esa fecha.",
-    "FINANCIAL_YEAR_CLOSED": "Ese ejercicio está cerrado, así que no se puede cambiar nada.",
+    "MOVEMENT_OUTSIDE_OPEN_YEAR": "No hay un año abierto para esa fecha.",
+    "FINANCIAL_YEAR_CLOSED": "Ese año está cerrado, así que no se puede cambiar nada.",
     "PERIOD_LOCKED": "Ese mes ya está presentado, así que no se puede cambiar nada.",
     "INSUFFICIENT_CAPABILITY": "Puedes ver esta página, pero no puedes cambiar nada en ella.",
     "BUSINESS_ACCESS_DENIED": "No tienes acceso a este negocio."
@@ -45,12 +45,11 @@
     "title": "Extractos del banco",
     "empty": "Aún no has importado ningún extracto de esta cuenta.",
     "importLink": "Importar extracto",
-    "period": "{start} – {end}",
     "opening": "Empieza con",
     "closing": "termina con",
     "notUsed": "Dijiste que esta cuenta no se usó.",
-    "differenceMore": "El extracto termina con {amount} más que tus movimientos",
-    "differenceLess": "El extracto termina con {amount} menos que tus movimientos",
+    "differenceMore": "Termina con más que tus movimientos",
+    "differenceLess": "Termina con menos que tus movimientos",
     "differenceUnknown": "Escribe sus saldos para compararlo con tus movimientos",
     "checked": "Revisado",
     "markChecked": "Marcar como revisado",

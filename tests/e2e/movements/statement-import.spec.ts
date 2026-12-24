@@ -5,7 +5,6 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
-import { expectToast } from "../helpers/ui-gates";
 import { ceiling, upTo } from "../helpers/ceilings";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -99,11 +98,11 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   await expect(trayRows.filter({ hasText: "Customer, refund" })).toContainText("+£25.00 in");
   const coffee = trayRows.filter({ hasText: "Coffee Co" });
   await coffee.getByRole("button", { name: /^Choose/ }).click();
-  await expect(coffee.getByLabel("Category", { exact: true }).locator("optgroup").nth(1)).toBeAttached();
-  await coffee.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
-  await coffee.getByRole("button", { name: /^Save/ }).click();
+  // One field finds the category, and a tap on it files the line: there is no second button.
+  await coffee.getByLabel("What is it?").fill("prem");
+  await coffee.getByRole("button", { name: "Premises", exact: true }).click(firstCompile);
   await expect(trayRows).toHaveCount(3, firstCompile);
-  await expectToast(page, "Filed.");
+  await expect(page.getByTestId("review-filed")).toContainText("Premises");
   await expect(trayRows.filter({ hasText: "Coffee Co" })).toHaveCount(0);
 
   // The same file again imports nothing.

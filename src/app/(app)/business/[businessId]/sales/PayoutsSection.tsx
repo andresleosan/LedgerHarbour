@@ -156,6 +156,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
       <>
         <div className={compact.table}>
           <DataTable
+            compact
             caption={text.tableCaption}
             captionHidden
             actionsHeader={text.columns.actions}
@@ -164,13 +165,13 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
             empty={<EmptyState title={text.emptyTitle} body={text.empty} />}
             columns={[
               { key: "date", header: text.columns.date, primary: true, cell: (settlement) => dateText(settlement.settlementDate, locale) },
-              { key: "provider", header: text.columns.provider, cell: (settlement) => settlement.provider },
+              { key: "provider", header: text.columns.provider, hideLabelInCard: true, cell: (settlement) => settlement.provider },
               { key: "reference", header: text.columns.reference, cell: (settlement) => settlement.reference ?? copy.common.none },
               { key: "gross", header: text.columns.gross, align: "end", cell: (settlement) => poundsText(settlement.grossPence) },
               { key: "fees", header: text.columns.fees, align: "end", cell: (settlement) => poundsText(settlement.feesPence) },
               { key: "refunds", header: text.columns.refunds, align: "end", cell: (settlement) => poundsText(settlement.refundsPence) },
               { key: "payout", header: text.columns.payout, align: "end", cell: (settlement) => poundsText(settlement.payoutPence) },
-              { key: "status", header: text.columns.status, cell: (settlement) => (settlement.voidedAt ? <Badge tone="negative">{text.cancelled}</Badge> : <Badge tone="neutral">{text.recorded}</Badge>) },
+              { key: "status", header: text.columns.status, hideLabelInCard: true, cell: (settlement) => (settlement.voidedAt ? <Badge tone="negative">{text.cancelled}</Badge> : <Badge tone="neutral">{text.recorded}</Badge>) },
             ]}
             actions={canEdit ? (settlement) => {
               if (settlement.voidedAt) return null;

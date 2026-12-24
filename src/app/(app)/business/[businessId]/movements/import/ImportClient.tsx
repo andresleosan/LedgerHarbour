@@ -18,6 +18,8 @@ import { columnsFrom, fill, mappingFrom, noColumns, pick, type Columns, type Res
 import { PdfStep } from "./PdfStep";
 import { PreviewStep } from "./PreviewStep";
 
+/** The list route adds the mask of the number a statement gave the account. */
+type ListedAccount = MoneyAccountWithOpening & { accountNumberMasked?: string | null };
 type ImportNote = { count: number; rejected: StatementLineError[]; fileAlreadyImported: boolean };
 const isPdf = (file: File) => file.type === "application/pdf" || /\.pdf$/i.test(file.name);
 const isCsv = (file: File) => /\.(csv|txt)$/i.test(file.name) || file.type === "text/csv";
@@ -36,7 +38,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const [loadError, setLoadError] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [year, setYear] = useState<FinancialYear | null>(null);
-  const [accounts, setAccounts] = useState<MoneyAccountWithOpening[]>([]);
+  const [accounts, setAccounts] = useState<ListedAccount[]>([]);
   const [accountId, setAccountId] = useState("");
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
   const [preview, setPreview] = useState<StatementPreview | null>(null);
@@ -71,7 +73,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
       if (open) {
         const response = await fetch(`${api}/money-accounts?yearId=${encodeURIComponent(open.id)}`);
         if (!response.ok) throw new Error();
-        const active = (await response.json() as MoneyAccountWithOpening[]).filter((account) => account.isActive);
+        const active = (await response.json() as ListedAccount[]).filter((account) => account.isActive);
         setAccounts(active);
         setAccountId((current) => active.some((account) => account.id === current) ? current : (active.find((account) => account.kind === "bank") ?? active[0])?.id ?? "");
       }
@@ -225,7 +227,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
 
             {!readOnly && pdfReady && (
               <PdfStep api={api} locale={locale} copy={messages[locale].statementPdf} chosen={pdf} disabled={busy !== null} reviewHref={hrefFor(`/business/${businessId}/movements/review`)}
-                accounts={accounts.filter((account) => account.kind === "bank").map((account) => ({ id: account.id, name: account.name }))}
+                accounts={accounts.filter((account) => account.kind === "bank").map((account) => ({ id: account.id, name: account.name, number: account.accountNumberMasked ?? "" }))}
                 onTaken={() => setPdf(null)} onActive={setPdfActive} onChanged={async (went) => { await load(); if (went) setTurn((current) => current + 1); }} />
             )}
 

@@ -6,13 +6,15 @@ import { formatDate } from "@/ui/format";
 import { Button, Notice } from "@/ui/primitives";
 
 import { fill } from "../movements-shared";
+import { SignedAmount, signedText } from "../SignedAmount";
 import styles from "./pending-lines.module.css";
 import type { ReviewCopy } from "./pending-lines-shared";
 
 /** What went in without the owner, by a rule or by the reader, each with its way back. */
-export function PlacedLines({ queue, copy, locale, canEdit, busy, error, signed, onUndo }: {
+export function PlacedLines({ queue, copy, locale, canEdit, busy, error, amounts, onUndo }: {
   queue: ReviewQueue; copy: ReviewCopy; locale: SupportedLocale; canEdit: boolean; busy: boolean; error: string | null;
-  signed: (pence: number) => string; onUndo: (id: string) => void;
+  /** The words for money in and out. */
+  amounts: Parameters<typeof signedText>[1]; onUndo: (id: string) => void;
 }) {
   const placed = [
     ...queue.byRule.map((line) => ({ ...line, reader: false, how: fill(copy.byRule, { text: line.ruleText, heading: line.headingName }) })),
@@ -34,8 +36,8 @@ export function PlacedLines({ queue, copy, locale, canEdit, busy, error, signed,
                   <span className={styles.name}>{title}</span>
                   <p className={styles.meta}>{formatDate(line.date, locale)} · {line.how}</p>
                 </div>
-                <span className={styles.amount}>{signed(line.amountPence)}</span>
-                {canEdit && <Button variant="quiet" disabled={busy} onClick={() => onUndo(line.movementId)}>{copy.undo}<span className="sr-only"> {title}, {signed(line.amountPence)}</span></Button>}
+                <span className={styles.amount}><SignedAmount pence={line.amountPence} copy={amounts} /></span>
+                {canEdit && <Button variant="quiet" disabled={busy} onClick={() => onUndo(line.movementId)}>{copy.undo}<span className="sr-only"> {title}, {signedText(line.amountPence, amounts)}</span></Button>}
               </li>
             );
           })}

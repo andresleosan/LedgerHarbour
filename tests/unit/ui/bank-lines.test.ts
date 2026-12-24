@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+
+import { linesToCheck, problemTone, rootProblems, shortNumber, statementDates } from "@/app/(app)/business/[businessId]/movements/import/import-shared";
+import { matchingHeadings, sureTogether, withFiled, type FiledGroup, type LineGroup } from "@/app/(app)/business/[businessId]/movements/review/pending-lines-shared";
+import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
+
+const group = (id: string, proposal: { sure: boolean; together: boolean } | null) => ({ id, lines: [], proposal }) as unknown as LineGroup;
+const heading = (displayName: string, of: HeadingGroup) => ({ id: displayName, displayName, group: of }) as AccountHeading;
+const labels: Record<HeadingGroup, string> = { income: "Ingresos", cost_of_sales: "Coste de ventas", expenses: "Gastos", assets: "Lo que tienes", liabilities: "Lo que debes", equity: "Tu parte" };
+
+describe("the bank lines' screens", () => {
+  it("«Confirmar N seguras» never takes a doubtful answer, one that goes alone or a line without an answer", () => {
+    const groups = [group("sure", { sure: true, together: true }), group("doubt", { sure: false, together: true }), group("alone", { sure: true, together: false }), group("none", null)];
+    expect(sureTogether(groups).map(({ id }) => id)).toEqual(["sure"]);
+  });
+
+  it("finds a category by name or group without accents, the likely groups first", () => {
+    const headings = [heading("Ventas", "income"), heading("Café y té", "expenses"), heading("Harina", "cost_of_sales")];
+    const names = (text: string, direction: "in" | "out") => matchingHeadings(headings, text, direction, labels).map((item) => item.displayName);
+    expect(names("cafe", "out")).toEqual(["Café y té"]);
+    expect(names("venta", "in")).toEqual(["Ventas", "Harina"]);
+    expect(names("", "out")).toEqual(["Café y té", "Harina", "Ventas"]);
+    expect(names("zzz", "out")).toEqual([]);
+  });
+
+  it("a row speaks of the balance only where the check finds it wrong, and one wrong amount is told once", () => {
+    const rows = [1, 2, 3].map((line) => ({ page: 1, line, amountPence: 100 }));
+    const doubt = { warnings: [{ page: 1, line: 2, code: "balance_mismatch" }], rows };
+    // Everything adds up: the row asks for the amount instead of denying the notice above it.
+    expect(linesToCheck({ ...doubt, problems: [] }, new Set()).get("1:2")).toEqual(["check_amount"]);
+    // Line 2 is £1 off, so every balance after it is too, and the foot of the page.
+    const off = (line: number) => ({ kind: "line_balance" as const, page: 1, line, printedPence: 1000 + line, computedPence: 900 + line });
+    const problems = [off(2), off(3), { kind: "page_does_not_add_up" as const, page: 1, printedPence: 1003, computedPence: 903 }];
+    expect(rootProblems(problems)).toEqual([off(2)]);
+    expect([...linesToCheck({ ...doubt, problems }, new Set())]).toEqual([["1:2", ["balance_mismatch"]]]);
+    expect(problemTone(problems)).toBe("balances");
+    expect(problemTone([{ kind: "outside_period", page: 1, line: 1 }])).toBe("dates");
+    expect(problemTone([{ kind: "not_pence", page: 1 }, { kind: "bad_date", page: 1, line: 1 }])).toBe("unread");
+  });
+
+  it("keeps a filed line at the place it had, also when the one after it is filed next", () => {
+    const [a, b, c] = ["a", "b", "c"].map((id) => group(id, null));
+    const filed = (of: LineGroup, before: string | null) => ({ group: of, before }) as FiledGroup;
+    const ids = (rows: ReturnType<typeof withFiled>) => rows.map((row) => ("group" in row ? `(${row.group.id})` : row.id));
+    expect(ids(withFiled([b, c], [filed(a, "b")]))).toEqual(["(a)", "b", "c"]);
+    expect(ids(withFiled([c], [filed(a, "b"), filed(b, "c")]))).toEqual(["(a)", "(b)", "c"]);
+    expect(ids(withFiled([a, b], [filed(c, null)]))).toEqual(["a", "b", "(c)"]);
+  });
+
+  it("lists the lines to look at: the reader's doubts not yet corrected and the ones a check points at", () => {
+    const proposal = {
+      warnings: [{ page: 1, line: 1, code: "balance_mismatch" }, { page: 1, line: 2, code: "readers_disagree" }, { page: 1, line: null, code: "other" }],
+      problems: [{ kind: "bad_date", page: 2, line: 1 }, { kind: "missing_balances", page: 2 }] as never[],
+      rows: [{ page: 1, line: 1, amountPence: 100 }, { page: 1, line: 3, amountPence: Number.NaN }],
+    };
+    expect([...linesToCheck(proposal, new Set(["1:2"]))]).toEqual([["1:3", ["bad_amount"]], ["2:1", ["bad_date"]], ["1:1", ["check_amount"]]]);
+    expect(shortNumber("***********821")).toBe("···821");
+    expect(statementDates("2026-11-01", "2026-11-30", "es")).toBe("1–30 nov 2026");
+    expect(statementDates("2026-10-15", "2026-11-14", "en")).toBe("15 Oct 2026 – 14 Nov 2026");
+  });
+});

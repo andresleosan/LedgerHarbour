@@ -461,7 +461,7 @@ test("LH-082 auto-accept: a statement whose every value was found in the PDF's o
   ], inText));
   await expect(october.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
   await expect(october).not.toContainText("No entró solo");
-  await october.getByRole("button", { name: "Confirmar e importar" }).click();
+  await october.getByRole("button", { name: "Importar 1 movimiento" }).click();
   await expect(october).toContainText("Se importaron 1 movimientos en Banco Ejemplo.", firstCompile);
 
   // Setting on: the next one goes in by itself, and the page says so.
@@ -470,7 +470,7 @@ test("LH-082 auto-accept: a statement whose every value was found in the PDF's o
     { date: "2026-11-04", description: "INVENTED BIG SALE", amount: "1500.00", balance: "8500.00" },
   ], inText));
   await expect(november).toContainText("Leído y registrado automáticamente", firstCompile);
-  await expect(november.getByRole("button", { name: "Confirmar e importar" })).toHaveCount(0);
+  await expect(november.getByRole("button", { name: /^Importar \d/ })).toHaveCount(0);
   await expectFits(page);
   const english = await seeStatementInEnglish(page, businessId, "noviembre-texto.pdf");
   await expect(english).toContainText("Read and entered automatically", firstCompile);
@@ -480,7 +480,7 @@ test("LH-082 auto-accept: a statement whose every value was found in the PDF's o
   await page.goto(`/business/${businessId}/movements/review?locale=es`);
   await expect(page.getByTestId("review-line")).toHaveCount(2, firstCompile);
   await expect(page.getByTestId("review-too-big")).toHaveCount(2);
-  await expect(page.getByRole("button", { name: /^Confirmar las/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Confirmar \d/ })).toHaveCount(0);
 
   await page.goto(`/business/${businessId}/movements?locale=es`);
   await expect(page.getByText("INVENTED BIG SALE").first()).toBeVisible(firstCompile);
@@ -508,7 +508,7 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
     { date: "2026-10-05", description: "QUAYSIDE OFFICE SUPPLIES", amount: "-20.00", balance: "980.00" },
   ]));
   await expect(october.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
-  await october.getByRole("button", { name: "Confirmar e importar" }).click();
+  await october.getByRole("button", { name: "Importar 1 movimiento" }).click();
   await expect(october).toContainText("Se importaron 1 movimientos en Banco Ejemplo.", firstCompile);
 
   // November, setting on, same account number, it ties, no warnings: it still waits, because it is a scan and the second model missed a value.
@@ -526,8 +526,8 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   await page.goto(`/business/${businessId}/movements/import?locale=es`);
   const november = page.getByRole("region", { name: "Extracto en PDF" });
   await page.locator("#statement-file").setInputFiles(sentStatements.get("noviembre.pdf")!, firstCompile);
-  await expect(november.getByRole("button", { name: "Confirmar e importar" })).toBeEnabled(firstCompile);
-  await november.getByRole("button", { name: "Confirmar e importar" }).click();
+  await expect(november.getByRole("button", { name: "Importar 3 movimientos" })).toBeEnabled(firstCompile);
+  await november.getByRole("button", { name: "Importar 3 movimientos" }).click();
   await expect(november).toContainText("Se importaron 3 movimientos en Banco Ejemplo.", firstCompile);
   // The page says the reader is on them, and they can be given a category by hand already.
   const trayLine = page.getByTestId("review-line").filter({ hasText: "TPV 4471 ISLAND FUEL NORTH" });
@@ -541,14 +541,14 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   ]));
   await expect(december.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
   await expect(december).not.toContainText("registrado automáticamente");
-  await expect(december.getByRole("button", { name: "Confirmar e importar" })).toBeVisible();
+  await expect(december.getByRole("button", { name: "Importar 1 movimiento" })).toBeVisible();
   await expectFits(page);
 
   // One of a year that is not open says so before anyone presses confirm.
   const otherYear = await readStatement(page, pc, businessId, "otro-ano.pdf", statement(number, "2025-12-01", "2025-12-31", "500.00", [
     { date: "2025-12-02", description: "MONTHLY ACCOUNT FEE", amount: "-7.50", balance: "492.50" },
   ], { textEvidence: true }));
-  await expect(otherYear).toContainText("No se puede importar todavía: tiene movimientos fuera del ejercicio abierto.", firstCompile);
+  await expect(otherYear).toContainText("No se puede importar todavía: tiene movimientos fuera del año abierto.", firstCompile);
   await expectFits(page);
   await expect(await seeStatementInEnglish(page, businessId, "otro-ano.pdf")).toContainText("It cannot be imported yet: some of its lines fall outside the open financial year.", firstCompile);
 
@@ -579,9 +579,9 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   await expect(pending).not.toContainText("TPV 4471 ISLAND FUEL NORTH");
   // What the reader filed by itself is not offered as if it were the owner's habit.
   const office = pending.getByRole("listitem").filter({ hasText: "QUAYSIDE OFFICE SUPPLIES" });
-  await expect(office.getByTestId("review-answer")).toContainText("No es seguro: míralo");
-  // The unsure ones can be confirmed together; the one over £1,000 stays out of it.
-  await expect(page.getByRole("button", { name: "Confirmar las 2" })).toBeVisible();
+  await expect(office.getByTestId("review-answer")).toContainText("¿Es esto?");
+  // The unsure ones are confirmed one by one: no button takes them together.
+  await expect(page.getByRole("button", { name: /^Confirmar \d/ })).toHaveCount(0);
   await office.getByRole("button", { name: /^Otra cosa/ }).click();
   await expect(office.getByRole("button", { name: answered["TPV 4471 ISLAND FUEL NORTH"] })).toHaveCount(0);
   await expectNotUnderlined(byReader.getByRole("button", { name: /^Deshacer/ }));

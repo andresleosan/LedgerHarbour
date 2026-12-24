@@ -1,14 +1,16 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import { formatPence } from "@/modules/accounting/money";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import type { Reconciliation } from "@/modules/bank/statement-periods";
-import { formatDate, formatMoney } from "@/ui/format";
-import { AmountInput, Badge, Button, ButtonLink, EmptyState, Field, Notice, useToast } from "@/ui/primitives";
+import { formatMoney } from "@/ui/format";
+import { AmountInput, Button, ButtonLink, EmptyState, Field, Notice, useToast } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
+import { statementDates } from "../movements/import/import-shared";
 import local from "./bank.module.css";
 import { LoadGate } from "./bank-ui";
 import { AccountGaps } from "./GapsSection";
@@ -26,7 +28,7 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
   const [error, setError] = useState("");
   const [fields, setFields] = useState<{ opening?: string; closing?: string }>({});
   const formRef = useFocusOnErrors(fields);
-  const range = fill(text.period, { start: formatDate(period.periodStart, ctx.locale), end: formatDate(period.periodEnd, ctx.locale) });
+  const range = statementDates(period.periodStart, period.periodEnd, ctx.locale);
   const checked = period.status === "reconciled";
   const needsBalances = !period.noActivity && (period.openingPence === null || period.closingPence === null);
   const id = `period-${period.id}`;
@@ -55,26 +57,33 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
   const words = period.noActivity ? text.notUsed
     : differencePence === null ? text.differenceUnknown
     : differencePence === 0 ? `${text.opening} ${formatMoney(period.openingPence!)} · ${text.closing} ${formatMoney(period.closingPence!)}`
-    : fill(differencePence > 0 ? text.differenceMore : text.differenceLess, { amount: formatMoney(Math.abs(differencePence)) });
-  const state = checked ? <Badge tone="positive">{period.noActivity ? text.unused : text.checked}</Badge>
-    : period.noActivity ? <Badge tone="neutral">{text.unused}</Badge>
-    : differencePence === null ? <Badge tone="warning">{text.noBalances}</Badge>
-    : ties ? <Badge tone="positive">{text.ties}</Badge>
-    : <Badge tone="warning">{fill(differencePence > 0 ? text.missing : text.extra, { amount: formatMoney(Math.abs(differencePence)) })}</Badge>;
+    : (differencePence > 0 ? text.differenceMore : text.differenceLess);
+  // What is fine is said in grey; only what needs a look is in amber.
+  const doubtful = !checked && !period.noActivity && !ties;
+  const state = period.noActivity ? text.unused : checked ? text.checked
+    : differencePence === null ? text.noBalances
+    : ties ? text.ties
+    : fill(differencePence > 0 ? text.missing : text.extra, { amount: formatMoney(Math.abs(differencePence)) });
   const hidden = <span className="sr-only"> {range}</span>;
   const canAct = ctx.canEdit && !checked && !period.noActivity;
+  const opens = canAct && needsBalances;
+  const leads = canAct && !needsBalances && !ties;
 
   return (
-    <li className={local.period}>
+    <li className={leads || opens ? `${local.period} ${local.withArrow}` : local.period}>
       <div className={local.periodMain}>
-        <p className={styles.rowTitle}>{range}</p>
+        <p className={styles.rowTitle}>
+          {/* The whole row is the control: it goes to the movements, or opens the balances here. */}
+          {leads ? <Link className={local.whole} href={ctx.hrefFor(`/business/${ctx.businessId}/movements`)}><span className="sr-only">{text.seeMovements} </span>{range}</Link>
+            : opens ? <button type="button" className={local.whole} aria-expanded={adding} disabled={busy} onClick={() => setAdding((current) => !current)}><span className="sr-only">{text.addBalances} </span>{range}</button>
+            : range}
+        </p>
         <p className={styles.rowMeta} id={`${id}-words`}>{words}{period.sourceFileName ? ` · ${period.sourceFileName}` : ""}</p>
       </div>
-      <div className={local.state}>{state}</div>
+      <p className={doubtful ? `${local.state} ${local.doubt}` : local.state}>{state}</p>
+      {leads || opens ? <svg className={local.arrow} data-open={opens && adding} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={leads ? "M9 6l6 6-6 6" : "M6 9l6 6 6-6"} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg> : null}
       <div className={local.periodAction}>
-        {canAct && needsBalances && <Button aria-expanded={adding} disabled={busy} onClick={() => setAdding((current) => !current)}>{text.addBalances}{hidden}</Button>}
         {canAct && !needsBalances && ties && <Button busy={busy} onClick={() => void patch({ action: "reconcile" }, text.markedChecked)}>{text.markChecked}{hidden}</Button>}
-        {canAct && !needsBalances && !ties && <ButtonLink href={ctx.hrefFor(`/business/${ctx.businessId}/movements`)}>{text.seeMovements}{hidden}</ButtonLink>}
       </div>
       {canAct && needsBalances && adding ? (
         <form className={`${styles.rowForm} ${local.wide}`} ref={formRef} onSubmit={saveBalances} aria-label={`${text.enterBalances}, ${range}`} noValidate>

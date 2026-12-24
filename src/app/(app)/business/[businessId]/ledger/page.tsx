@@ -418,6 +418,7 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
               {groupsWithRows.length === 0 && balancesState !== "loading" && <EmptyState title={books.balances.emptyTitle} body={books.balances.empty} />}
               {groupsWithRows.map(({ type, rows }) => (
                 <DataTable<BalanceRow>
+                  compact
                   key={type}
                   caption={copy.groups[type]}
                   rows={rows}
