@@ -500,6 +500,7 @@
     "moreNotes": "Por qué, y {n} avisos más",
     "seeOther": "Ver la otra",
     "isAnother": "Es otra: aprobar",
+    "yesInvoice": "Sí es una factura",
     "reasons": {
       "unread": "No se pudo leer",
       "other": "Parece que no es una factura",

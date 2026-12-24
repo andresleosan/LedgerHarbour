@@ -18,6 +18,7 @@ import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCateg
 import { approvePaper, sendReview, singleCoding } from "../_components/approve-paper";
 import { noteReasons } from "../_components/pending-shared";
 import { FieldInput } from "./FieldInput";
+import { statementHref } from "../../upload/NotAnInvoice";
 import { PaperPdf } from "./PaperPdf";
 import styles from "./capture.module.css";
 import {
@@ -119,7 +120,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const [stepIndex, setStepIndex] = useState(0);
   /** The one thing being changed on the review: a detail, the category or the payment. */
   const [open, setOpen] = useState<FieldKey | "category" | "payment" | null>(null);
-  const [busy, setBusy] = useState<"field" | "approve" | "discard" | "add" | null>(null);
+  const [busy, setBusy] = useState<"field" | "approve" | "discard" | "add" | "statement" | null>(null);
+  /** It does not look like an invoice: nothing is asked of it until the owner says it is one. */
+  const [isInvoice, setIsInvoice] = useState(() => props.initialView === "manual" || !(payload.warnings ?? []).some((warning) => warning.code === "paper_other"));
   const [stepError, setStepError] = useState<string | null>(null);
   const [flowError, setFlowError] = useState<string | null>(null);
   const [codingError, setCodingError] = useState<string | null>(null);
@@ -242,7 +245,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
 
   // A supplier not filed before: the model chooses the category. A tap of the owner's meanwhile wins.
   const chosenByOwner = useRef(false);
-  const canSuggest = offered.length > 0;
+  const canSuggest = offered.length > 0 && isInvoice;
   useEffect(() => {
     if (chosenByOwner.current || headingId || split || !canSuggest) return;
     let active = true;
@@ -455,7 +458,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     return text;
   };
   const warningText = (field: FieldKey): string | undefined => warningTextFor(field, warnings, capture.warnings);
-  const notes = paperWarningTexts(importantNotes(foreignTotal === null ? warnings : warnings.filter((warning) => warning.code !== "paper_not_pounds")), capture.warnings, kind === "credit_note" ? "credit_note" : paper);
+  const notes = paperWarningTexts(importantNotes(warnings.filter((warning) => warning.code !== "paper_other" && (foreignTotal === null || warning.code !== "paper_not_pounds"))), capture.warnings, kind === "credit_note" ? "credit_note" : paper);
   // The lines the reader found, as a clue for the category: "2 × A4 paper, 1 × Toner".
   const linesText = readLines.slice(0, 4).map((line) => `${line.quantity && line.quantity !== 1 ? `${line.quantity} × ` : ""}${line.description ?? ""}`.trim()).filter(Boolean).join(", ");
 
@@ -612,6 +615,18 @@ export function CaptureFlow(props: CaptureFlowProps) {
       if (!response.ok) { setFlowError(failureText((await response.json() as { error?: { code?: string } }).error?.code ?? "")); setBusy(null); return; }
       onDiscarded();
       if (!await finish("discarded")) setBusy(null);
+    } catch { setFlowError(copy.networkError); setBusy(null); }
+  };
+
+  /** It is the bank's: filed as a statement, and its import opens. */
+  const refileAsStatement = async () => {
+    setBusy("statement"); setFlowError(null);
+    try {
+      const response = await fetch(`/api/documents/${invoice.documentId}/type`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: "bank_statement" }) });
+      if (!response.ok) { setFlowError(capture.upload.refileFailed); setBusy(null); return; }
+      const { statementReadingId } = await response.json() as { statementReadingId: string | null };
+      pendingChanged();
+      router.push(statementHref(hrefFor(`/business/${businessId}/movements/import`), statementReadingId));
     } catch { setFlowError(copy.networkError); setBusy(null); }
   };
 
@@ -792,6 +807,23 @@ export function CaptureFlow(props: CaptureFlowProps) {
 
   if (view === "manual" && steps.length > 0 && stepIndex < steps.length) return stepScreen(steps[stepIndex], stepIndex + 1, steps.length);
 
+  if (!isInvoice) return (
+    <div className={`${styles.flow} ${styles.review} ${styles.task}`}>
+      {live}
+      <div className={styles.reviewHead}><PageHeader title={capture.review.titleOther} description={run ? fillText(capture.review.place, { n: run.done + 1, total: run.total }) : undefined} back={{ href: listHref, label: copy.backToList }} /></div>
+      <div className={styles.reviewPaper}>
+        {wide ? <section className={styles.paperOpen} aria-label={capture.review.documentTitle}>{viewer}</section> : seePaper(false)}
+      </div>
+      <section className={styles.reviewBody} aria-labelledby="not-invoice-title" data-testid="not-an-invoice">
+        <h2 className={styles.blockTitle} id="not-invoice-title">{capture.pending.reasons.other}</h2>
+        {flowError ? <Notice tone="error">{flowError}</Notice> : null}
+        <Button fullWidth busy={busy === "statement"} disabled={busy !== null} onClick={() => void refileAsStatement()}>{capture.upload.isStatement}</Button>
+        <Button fullWidth busy={busy === "discard"} disabled={busy !== null || !seen} onClick={() => void discard()}>{capture.simple.discard}</Button>
+        <Button fullWidth disabled={busy !== null} onClick={() => { setFlowError(null); setIsInvoice(true); focusAfter.current = "[data-testid='simple-review'] button"; }}>{capture.pending.yesInvoice}</Button>
+      </section>
+    </div>
+  );
+
   // The review: what was read, in as few lines as it takes.
   const chosen = known.find((heading) => heading.id === headingId);
   const paidAlready = paidAlreadyBy(paper, warnings);
@@ -891,7 +923,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   };
 
   const toChoose = EXTRA_FIELDS.filter((field) => optionsFor(field, choices)).length;
-  const reasons = noteReasons(importantNotes(warnings));
+  const reasons = noteReasons(importantNotes(warnings)).filter((reason) => reason !== "other");
   const repeats = notes.length > 0 ? payload.repeats : null;
   const agreed = readersAgreed(invoice as unknown as Parameters<typeof readersAgreed>[0]) && questions.length === 0 && choices.length === 0;
   // Not known when the page opened: it is asked at once, and the reader's own choice, if it comes, is only marked in it.
