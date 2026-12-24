@@ -18,7 +18,7 @@ export type InvoiceReviewDependencies = InvoiceDependencies & {
   /** LH-082: the profile facts that hold the business's auto-accept choice; without them the review does not say that a new supplier keeps the invoice waiting. */
   readerSettings?: Pick<ProfileRepository, "listFacts"> | null;
 };
-export type DraftFieldPatch = Partial<Pick<Invoice, "supplier" | "invoiceNumber" | "invoiceDate" | "dueDate" | "subtotal" | "taxAmount" | "total" | "currencyReference" | "expenseCategoryReference" | "notes">> & Pick<InvoicePatch, "kind" | "currencyChosen">;
+export type DraftFieldPatch = Partial<Pick<Invoice, "supplier" | "invoiceNumber" | "invoiceDate" | "dueDate" | "subtotal" | "taxAmount" | "total" | "currencyReference" | "expenseCategoryReference" | "notes">> & Pick<InvoicePatch, "kind" | "currencyChosen" | "approving">;
 
 export interface UpdateInvoiceDraftInput {
   invoiceId: InvoiceId;

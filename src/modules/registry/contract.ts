@@ -4,7 +4,7 @@ import type { OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
 
 export type DomainEvent =
-  | { kind: "invoice_approved" | "invoice_payment_changed" | "invoice_voided"; businessId: BusinessId; invoiceId: string }
+  | { kind: "invoice_approved" | "invoice_payment_changed" | "invoice_voided" | "invoice_approval_undone"; businessId: BusinessId; invoiceId: string }
   | { kind: "movement_saved" | "movement_deleted"; businessId: BusinessId; movementId: string }
   | { kind: "movement_allocated"; businessId: BusinessId; movementId: string }
   | { kind: "statement_imported"; businessId: BusinessId; accountId: string; statementPeriodId: string }
@@ -159,6 +159,7 @@ function entityOf(event: DomainEvent): string {
     case "invoice_approved":
     case "invoice_payment_changed":
     case "invoice_voided":
+    case "invoice_approval_undone":
       return event.invoiceId;
     case "movement_saved":
     case "movement_deleted":

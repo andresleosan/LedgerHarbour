@@ -21,13 +21,15 @@ const fields = z.object({
   currencyChosen: z.boolean().optional(),
   // `updatedAt` of the invoice as the person saw it.
   seen: z.string().max(40).optional(),
+  // This save comes with the tap that approves it, so «Deshacer» goes back to before it.
+  approving: z.literal(true).optional(),
   coding: z.array(z.object({
     headingId: z.string().min(1).max(200), amount: z.string().max(20),
     gstTreatment: z.enum(["standard", "zero_rated", "exempt", "outside_scope", "import_goods", "reverse_charge_services", "ise_supply", "unregistered_supplier"]).optional(),
     gstAmount: z.string().max(20).optional(), isAsset: z.boolean().optional(),
   }).strict()).max(MAX_CODING_LINES).optional(),
 }).strict();
-const patch = z.union([z.object({ action: z.literal("approve"), payment: paymentSchema.optional(), seen: z.string().max(40).optional() }).strict(), fields]).refine((value) => "action" in value || Object.keys(value).some((key) => key !== "seen"));
+const patch = z.union([z.object({ action: z.literal("approve"), payment: paymentSchema.optional(), seen: z.string().max(40).optional() }).strict(), fields]).refine((value) => "action" in value || Object.keys(value).some((key) => key !== "seen" && key !== "approving"));
 
 function responseFor(error: unknown): NextResponse {
   if (error instanceof InvoiceError) {

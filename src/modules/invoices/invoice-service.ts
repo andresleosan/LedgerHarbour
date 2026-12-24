@@ -51,6 +51,11 @@ export const INVOICE_ERROR_CODES = {
   CURRENCY_NOT_CHOSEN: "CURRENCY_NOT_CHOSEN",
   INVALID_STATE: "INVALID_INVOICE_STATE",
   REPOSITORY_CONFLICT: "INVOICE_REPOSITORY_CONFLICT",
+  UNDO_EXPIRED: "APPROVAL_UNDO_EXPIRED",
+  UNDO_CHANGED: "APPROVAL_UNDO_CHANGED",
+  UNDO_BANK: "APPROVAL_UNDO_BANK",
+  UNDO_PERIOD: "APPROVAL_UNDO_PERIOD",
+  UNDO_ASSET: "APPROVAL_UNDO_ASSET",
   INVALID_CODING: "INVALID_CODING",
   CODING_REQUIRED: "CODING_REQUIRED",
   CODING_TOTAL_MISMATCH: "CODING_TOTAL_MISMATCH",
@@ -83,6 +88,11 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
   CURRENCY_NOT_CHOSEN: "The document is not in pounds. Choose its currency before approving it.",
   INVALID_INVOICE_STATE: "The invoice is not in a reviewable state.",
   INVOICE_REPOSITORY_CONFLICT: "The invoice changed elsewhere.",
+  APPROVAL_UNDO_EXPIRED: "It is too late to undo this approval. The invoice can still be voided.",
+  APPROVAL_UNDO_CHANGED: "The invoice changed after it was approved, so the approval cannot be undone. It can still be voided.",
+  APPROVAL_UNDO_BANK: "The invoice is matched with the bank, so its approval cannot be undone.",
+  APPROVAL_UNDO_PERIOD: "The invoice's period is closed or filed, so its approval cannot be undone.",
+  APPROVAL_UNDO_ASSET: "The invoice added an asset to the register, so its approval cannot be undone.",
   INVALID_CODING: "The invoice coding is not valid.",
   CODING_REQUIRED: "Choose a code that covers the invoice total before approving it.",
   CODING_TOTAL_MISMATCH: "The coded amounts must add up to the invoice total.",
@@ -105,6 +115,11 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
 const conflictCodes = new Set<InvoiceErrorCode>([
   INVOICE_ERROR_CODES.INVALID_STATE,
   INVOICE_ERROR_CODES.REPOSITORY_CONFLICT,
+  INVOICE_ERROR_CODES.UNDO_EXPIRED,
+  INVOICE_ERROR_CODES.UNDO_CHANGED,
+  INVOICE_ERROR_CODES.UNDO_BANK,
+  INVOICE_ERROR_CODES.UNDO_PERIOD,
+  INVOICE_ERROR_CODES.UNDO_ASSET,
   INVOICE_ERROR_CODES.CURRENCY_NOT_CHOSEN,
   INVOICE_ERROR_CODES.CODING_REQUIRED,
   INVOICE_ERROR_CODES.PAYMENT_REQUIRED,
@@ -145,6 +160,36 @@ export type InvoicePayment =
 export const READER_CURRENCIES = ["jersey", "other"] as const;
 export type ReaderCurrency = (typeof READER_CURRENCIES)[number];
 
+/** The supplier's defaults that an approval may fill in (AUT-2). */
+export const SUPPLIER_DEFAULTS = ["defaultHeadingId", "defaultGstTreatment", "defaultMoneyAccountId", "gstNumber"] as const;
+export type SupplierDefault = (typeof SUPPLIER_DEFAULTS)[number];
+
+/**
+ * How the invoice stood before the tap that approved it, so that «Deshacer» can bring it back as it was (undo-approval.ts).
+ * The save that comes with that tap marks every detail as checked and files the category, so it is taken before that save.
+ */
+export interface BeforeApproval {
+  reviewState: InvoiceDraft["reviewState"];
+  confidenceData: InvoiceDraft["confidenceData"];
+  coding: InvoiceCodingLine[];
+  /** The paper's own lines; absent when nothing keeps lines. */
+  lines?: PurchaseLine[];
+  /** The paper had no currency and the screen sent pounds by itself. */
+  noCurrency?: true;
+  /** Written by the approval itself. */
+  approval?: {
+    /** `updatedAt` of the invoice as the approval left it: any later change moves it. */
+    at: string;
+    documentStatus: Document["status"];
+    /** The number the invoice had before the approval wrote its supplier's own on it. */
+    supplierGstNumber: string | null;
+    /** What the supplier did not have yet, so this approval taught it. */
+    taught: SupplierDefault[];
+    /** The approval put an asset in the register. */
+    asset?: true;
+  };
+}
+
 export interface Invoice extends InvoiceDraft {
   id: InvoiceId;
   businessId: BusinessId;
@@ -176,6 +221,7 @@ export interface Invoice extends InvoiceDraft {
   supplierGstNumber?: string | null;
   /** LH-082 (AUT-4): "reader" when the reader approved it by itself (the business's auto-accept); absent for a person's approval. */
   approvedBy?: "reader";
+  beforeApproval?: BeforeApproval;
 }
 
 export interface InvoiceRepository {
@@ -634,6 +680,17 @@ async function contactForSupplier(purchases: PurchasesRepository, businessId: Bu
   });
 }
 
+/** What an approval teaches its supplier. */
+export function supplierLesson(invoice: Pick<Invoice, "supplierGstNumber">, coding: readonly InvoiceCodingLine[], payment: InvoicePayment): Pick<Contact, SupplierDefault> {
+  const largest = [...coding].sort((left, right) => parsePounds(right.amount) - parsePounds(left.amount))[0];
+  return {
+    defaultHeadingId: largest?.headingId ?? null,
+    defaultGstTreatment: largest?.gstTreatment ?? null,
+    defaultMoneyAccountId: payment.status === "paid" ? payment.accountId : null,
+    gstNumber: invoice.supplierGstNumber?.trim() || null,
+  };
+}
+
 /** After an approval the supplier's first answers become its defaults; answers the owner already set stay (AUT-2). */
 async function learnSupplier(purchases: PurchasesRepository, invoice: Invoice, coding: readonly InvoiceCodingLine[], payment: InvoicePayment): Promise<void> {
   const now = new Date().toISOString();
@@ -641,13 +698,13 @@ async function learnSupplier(purchases: PurchasesRepository, invoice: Invoice, c
     ? await survivingContact(purchases, invoice.businessId, invoice.contactId)
     : await contactForSupplier(purchases, invoice.businessId, invoice.supplier, invoice.supplierGstNumber ?? null, now);
   if (!contact) return;
-  const largest = [...coding].sort((left, right) => parsePounds(right.amount) - parsePounds(left.amount))[0];
+  const lesson = supplierLesson(invoice, coding, payment);
   const next: Contact = {
     ...contact,
-    defaultHeadingId: contact.defaultHeadingId ?? largest?.headingId ?? null,
-    defaultGstTreatment: contact.defaultGstTreatment ?? largest?.gstTreatment ?? null,
-    defaultMoneyAccountId: contact.defaultMoneyAccountId ?? (payment.status === "paid" ? payment.accountId : null),
-    gstNumber: contact.gstNumber ?? (invoice.supplierGstNumber?.trim() || null),
+    defaultHeadingId: contact.defaultHeadingId ?? lesson.defaultHeadingId,
+    defaultGstTreatment: contact.defaultGstTreatment ?? lesson.defaultGstTreatment,
+    defaultMoneyAccountId: contact.defaultMoneyAccountId ?? lesson.defaultMoneyAccountId,
+    gstNumber: contact.gstNumber ?? lesson.gstNumber,
     updatedAt: now,
   };
   if (JSON.stringify(next) !== JSON.stringify(contact)) await purchases.updateContact(next);
@@ -669,7 +726,29 @@ export type InvoicePatch = Partial<Omit<InvoiceDraft, "confidenceData" | "review
   currencyChosen?: boolean;
   /** `updatedAt` of the invoice the person was looking at: one changed since is refused, not written over. */
   seen?: string;
+  /** This save is part of the tap that approves it: how the invoice stood is kept for «Deshacer». */
+  approving?: boolean;
 };
+
+/**
+ * What «Deshacer» gives back if this save ends in an approval. A detail that the person has just changed stays as they left
+ * it, checked; one that was only sent along goes back to how sure the reader was of it. A second try keeps the first one's.
+ */
+async function beforeApprovalOf(current: Invoice, updated: Invoice, currencyChosen: boolean, resolved: ReturnType<typeof dependencies>, input: InvoiceDependencies): Promise<BeforeApproval> {
+  const { purchases } = await resolvePurchases(input);
+  const before: BeforeApproval = current.beforeApproval ?? {
+    reviewState: current.reviewState,
+    confidenceData: current.confidenceData,
+    coding: await resolved.codings.list(current.businessId, current.id),
+    ...(purchases ? { lines: await purchases.listInvoiceLines(current.businessId, current.id) } : {}),
+  };
+  const noCurrency = before.noCurrency === true || (current.currencyReference === null && updated.currencyReference === "GBP");
+  const confidenceData = { ...before.confidenceData };
+  for (const field of Object.keys(confidenceData) as (keyof typeof confidenceData)[]) {
+    if (updated[field] !== current[field] && !(field === "currencyReference" && noCurrency && !currencyChosen)) confidenceData[field] = updated.confidenceData[field];
+  }
+  return { reviewState: before.reviewState, confidenceData, coding: before.coding, ...(before.lines ? { lines: before.lines } : {}), ...(noCurrency && !currencyChosen ? { noCurrency: true as const } : {}) };
+}
 
 export async function updateInvoice(
   invoiceId: InvoiceId,
@@ -689,7 +768,7 @@ export async function updateInvoice(
   }
   if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
   if (current.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
-  const { kind, currencyChosen, seen, ...fieldPatch } = patch;
+  const { kind, currencyChosen, seen, approving, ...fieldPatch } = patch;
   if (seen !== undefined && seen !== current.updatedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
   // A screen sends a currency with the rest even when nobody looked at it (GBP when there is none). On a paper that is not
   // in pounds only a choice counts: said so, or the currency changed on its own.
@@ -717,7 +796,10 @@ export async function updateInvoice(
   } catch {
     throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_INVOICE);
   }
-  const updated = { ...current, ...draft, ...(kind === undefined ? {} : { kind }), updatedAt: new Date().toISOString() };
+  const updated: Invoice = { ...current, ...draft, ...(kind === undefined ? {} : { kind }), updatedAt: new Date().toISOString() };
+  // Any other save is the person's own change, so there is no tap to go back from.
+  delete updated.beforeApproval;
+  if (approving) updated.beforeApproval = await beforeApprovalOf(current, updated, currencyChosen === true, resolved, input);
   await requireInvoiceDocument(current, resolved.documentRepository);
   const lines = await codingForSave(current, updated, coding, resolved, input);
   // A corrected supplier name moves the invoice to that supplier's contact (CON-1); the misread one stays for the owner to merge.
@@ -914,12 +996,16 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
   const approvedCoding = await resolved.codings.list(current.businessId, current.id);
   // The supplier's number that covers the invoice is written on it at approval: a later change to the supplier leaves the books as approved.
   const gstEvidence = purchases ? await supplierGstEvidence(current, purchases) : current.supplierGstNumber ?? null;
+  const paperLines = purchases ? await purchases.listInvoiceLines(current.businessId, current.id) : undefined;
   if (purchases) {
     const profile = await profileReader.profileAt(current.businessId, current.invoiceDate ?? new Date().toISOString().slice(0, 10));
-    const reasons = await reviewReasons({ invoice: { ...current, supplierGstNumber: gstEvidence }, lines: await purchases.listInvoiceLines(current.businessId, current.id), codings: approvedCoding, profile });
+    const reasons = await reviewReasons({ invoice: { ...current, supplierGstNumber: gstEvidence }, lines: paperLines!, codings: approvedCoding, profile });
     const refusal = reasons.map((reason) => reasonErrors[reason])[0];
     if (refusal) throw new InvoiceError(refusal);
   }
+  const supplier = purchases && current.contactId ? await survivingContact(purchases, current.businessId, current.contactId) : null;
+  const lesson = supplierLesson(current, approvedCoding, answer);
+  const taught = supplier ? SUPPLIER_DEFAULTS.filter((key) => supplier[key] === null && lesson[key] !== null) : [];
 
   const approveInTransaction: ApprovalTransaction = async (transactionTenancy) => {
       const latest = await resolved.invoices.findById(invoiceId);
@@ -929,7 +1015,15 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
       const document = await resolved.documentRepository.findById(current.documentId);
       if (!document || document.businessId !== current.businessId) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
       const previousDocumentStatus = await resolved.documentRepository.getStatus(current.documentId);
-      const approved: Invoice = { ...current, ...(gstEvidence ? { supplierGstNumber: gstEvidence } : {}), ...(auto ? { approvedBy: "reader" as const } : {}), reviewState: "approved", kind: current.kind ?? "invoice", ...paymentFields(answer), voidedAt: current.voidedAt ?? null, updatedAt: new Date().toISOString() };
+      const at = new Date().toISOString();
+      const before: BeforeApproval = {
+        ...(current.beforeApproval ?? { reviewState: current.reviewState, confidenceData: current.confidenceData, coding: approvedCoding, ...(paperLines ? { lines: paperLines } : {}) }),
+        approval: {
+          at, documentStatus: previousDocumentStatus ?? document.status, supplierGstNumber: current.supplierGstNumber ?? null, taught,
+          ...(approvedCoding.some((line) => line.isAsset) && current.kind !== "credit_note" ? { asset: true as const } : {}),
+        },
+      };
+      const approved: Invoice = { ...current, beforeApproval: before, ...(gstEvidence ? { supplierGstNumber: gstEvidence } : {}), ...(auto ? { approvedBy: "reader" as const } : {}), reviewState: "approved", kind: current.kind ?? "invoice", ...paymentFields(answer), voidedAt: current.voidedAt ?? null, updatedAt: at };
       try {
         // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
         if (answer.status === "paid") await writeInvoiceMovements(resolved, transactionTenancy, actorId, approved, answer);

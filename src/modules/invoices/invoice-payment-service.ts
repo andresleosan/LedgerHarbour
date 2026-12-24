@@ -38,7 +38,7 @@ export interface InvoiceCreditorItem {
   kind: InvoiceKind;
 }
 
-function resolve(input: InvoiceDependencies): InvoiceTransactionDependencies {
+export function resolveInvoiceDependencies(input: InvoiceDependencies): InvoiceTransactionDependencies {
   const invoices = input.invoices ?? resolveDefaultInvoiceRepository();
   return {
     tenancyRepository: input.tenancyRepository ?? defaultOnboardingRepository,
@@ -52,7 +52,7 @@ function resolve(input: InvoiceDependencies): InvoiceTransactionDependencies {
   };
 }
 
-async function requireBusinessCapability(tenancy: OnboardingRepository, businessId: BusinessId, actorId: UserId, capability: "read_finance" | "edit_finance"): Promise<void> {
+export async function requireBusinessCapability(tenancy: OnboardingRepository, businessId: BusinessId, actorId: UserId, capability: "read_finance" | "edit_finance"): Promise<void> {
   let membership;
   try {
     membership = await requireOperationalMembership(tenancy, actorId, businessId);
@@ -75,7 +75,7 @@ async function changeApproved(
   change: (current: Invoice, resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId) => Promise<Invoice>,
   options: { allowVoided?: boolean; emits?: "invoice_payment_changed" | "invoice_voided" } = {},
 ): Promise<Invoice> {
-  const resolved = resolve(input);
+  const resolved = resolveInvoiceDependencies(input);
   const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
   const current = await getInvoice(invoiceId, actorId, input);
   await requireBusinessCapability(resolved.tenancyRepository, current.businessId, actorId, "edit_finance");
@@ -148,7 +148,7 @@ export function restoreInvoice(invoiceId: InvoiceId, actor: OnboardingActor, inp
 }
 
 async function setDiscarded(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies, discarded: boolean): Promise<Invoice> {
-  const resolved = resolve(input);
+  const resolved = resolveInvoiceDependencies(input);
   const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
   const current = await getInvoice(invoiceId, actorId, input);
   await requireBusinessCapability(resolved.tenancyRepository, current.businessId, actorId, "edit_finance");
@@ -165,7 +165,7 @@ async function setDiscarded(invoiceId: InvoiceId, actor: OnboardingActor, input:
 }
 
 async function listByPaymentStatus(businessId: BusinessId, status: PaymentStatus, actor: OnboardingActor, input: InvoiceDependencies): Promise<InvoiceCreditorItem[]> {
-  const resolved = resolve(input);
+  const resolved = resolveInvoiceDependencies(input);
   const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
   await requireBusinessCapability(resolved.tenancyRepository, businessId, actorId, "read_finance");
   return (await resolved.invoices.listByBusinessId(businessId))

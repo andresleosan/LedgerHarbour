@@ -204,6 +204,7 @@ const ACCESS: Record<Rule, string> = {
     PUT invoices/[invoiceId]/lines
     PATCH invoices/[invoiceId]/payment
     PATCH invoices/[invoiceId]/review
+    POST invoices/[invoiceId]/undo-approval
     POST invoices/[invoiceId]/void`,
   people: `
     GET […]/join-requests
