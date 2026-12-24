@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   ContractMismatchError,
@@ -132,6 +133,51 @@ describe("privacy of a document", () => {
     const client = createServerClient(config, TOKEN, f.impl);
     expect(await client.claim([kind], 0)).toEqual(hybrid);
     expect((await client.claim([kind], 0))?.input).toEqual({ mimeType: "application/pdf" });
+  });
+});
+
+describe("what is downloaded and what is delivered", () => {
+  const bytes = new TextEncoder().encode("%PDF-1.7 synthetic");
+  const sha = createHash("sha256").update(bytes).digest("hex");
+  const sent = (body: BodyInit = bytes, sha256: string | null = sha) =>
+    new Response(body, { headers: { "Content-Type": "application/pdf", ...(sha256 ? { "X-Content-SHA256": sha256 } : {}) } });
+  const sleeping = () => vi.fn(async (ms: number) => void ms);
+
+  it("a cut or an altered file is asked for again within the same attempt", async () => {
+    const sleep = sleeping();
+    const f = fake(new TypeError("net"), json(503, {}), sent("%PDF-1.7 synthetiX"), sent());
+    const client = createServerClient(config, TOKEN, f.impl, { sleep, random: () => 0.5 });
+    expect(Array.from((await client.input("job-1")).bytes)).toEqual(Array.from(bytes));
+    expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1250, 2500, 5000]);
+    const altered = createServerClient(config, TOKEN, fake(...Array.from({ length: 4 }, () => sent("other"))).impl, { sleep });
+    await expect(altered.input("job-1")).rejects.toMatchObject({ status: 502 });
+  });
+  it("what the app answers for good is not asked again, nor a lost job, nor past the time of the lease", async () => {
+    for (const status of [404, 409, 413, 422]) {
+      const f = fake(json(status, {}));
+      await expect(createServerClient(config, TOKEN, f.impl, { sleep: sleeping() }).input("job-1")).rejects.toMatchObject({ status });
+      expect(f.calls).toHaveLength(1);
+    }
+    let clock = 0;
+    const slow = fake(new TypeError("net"), new TypeError("net"), new TypeError("net"), sent());
+    const client = createServerClient(config, TOKEN, slow.impl, { sleep: async () => void (clock += 40_000), now: () => clock });
+    await expect(client.input("job-1")).rejects.toThrow("net");
+    expect(slow.calls).toHaveLength(3);
+    const gone = new AbortController();
+    const cut = fake(new TypeError("net"), sent());
+    const given = createServerClient(config, TOKEN, cut.impl, { sleep: async () => gone.abort(new Error("lease lost")) });
+    await expect(given.input("job-1", gone.signal)).rejects.toThrow("lease lost");
+    expect(cut.calls).toHaveLength(1);
+  });
+  it("the reading says which file it read; a failure, a proposal or an app without fingerprints work as before", async () => {
+    const f = fake(sent(bytes, null), json(500, {}), json(200, {}), json(200, {}));
+    const client = createServerClient(config, TOKEN, f.impl, { sleep: sleeping() });
+    await client.input("job-1");
+    await client.result("job-1", { ok: true, output: {} });
+    const header = (i: number) => new Headers(f.calls[i].init.headers).get("x-input-sha256");
+    expect([header(1), header(2)]).toEqual([sha, sha]);
+    await client.result("job-2", { ok: true, output: {} });
+    expect(header(3)).toBeNull();
   });
 });
 
