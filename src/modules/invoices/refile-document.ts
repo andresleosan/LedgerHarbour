@@ -48,9 +48,10 @@ async function withoutType(document: Document, actor: OnboardingActor, dependenc
 /**
  * The owner says that a paper kept as something else (a statement, a licence…) is an invoice: it becomes a purchase, to be
  * read as one. When it was read before, that invoice comes back to review, since a paper has only one. One that used up its
- * readings is failed again, to be filled in by hand. The books point at a confirmed statement, so that one stays.
+ * readings is failed again, to be filled in by hand; so is any whose reading had failed when this only takes back a tap
+ * (`asItWas`). The books point at a confirmed statement, so that one stays.
  */
-export async function refileAsInvoice(documentId: string, actor: OnboardingActor, dependencies: RefileDependencies): Promise<Document> {
+export async function refileAsInvoice(documentId: string, actor: OnboardingActor, dependencies: RefileDependencies, asItWas = false): Promise<Document> {
   const { tenancyRepository, documentRepository, invoices, jobs, transaction } = dependencies;
   const { document, actorId } = await editableDocument(documentId, actor, dependencies);
   const paper = await withoutType(document, actor, dependencies);
@@ -61,7 +62,7 @@ export async function refileAsInvoice(documentId: string, actor: OnboardingActor
   }
   if (invoice || paper.status !== "uploaded") return paper;
   const job = await jobs.findByDocumentId(documentId as DocumentId);
-  if (job?.status !== "failed" || job.retryCount < MAX_RETRY_COUNT) return paper;
+  if (job?.status !== "failed" || (job.retryCount < MAX_RETRY_COUNT && !asItWas)) return paper;
   return (await documentRepository.setStatus(documentId, "failed")) ?? paper;
 }
 

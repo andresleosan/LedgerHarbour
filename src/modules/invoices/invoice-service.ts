@@ -667,6 +667,8 @@ export type InvoicePatch = Partial<Omit<InvoiceDraft, "confidenceData" | "review
   kind?: InvoiceKind;
   /** The person chose the currency that comes with it, on a paper that is not in pounds. */
   currencyChosen?: boolean;
+  /** `updatedAt` of the invoice the person was looking at: one changed since is refused, not written over. */
+  seen?: string;
 };
 
 export async function updateInvoice(
@@ -687,7 +689,8 @@ export async function updateInvoice(
   }
   if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
   if (current.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
-  const { kind, currencyChosen, ...fieldPatch } = patch;
+  const { kind, currencyChosen, seen, ...fieldPatch } = patch;
+  if (seen !== undefined && seen !== current.updatedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
   // A screen sends a currency with the rest even when nobody looked at it (GBP when there is none). On a paper that is not
   // in pounds only a choice counts: said so, or the currency changed on its own.
   const onlyCurrency = kind === undefined && coding === undefined && Object.keys(fieldPatch).length === 1;
@@ -872,9 +875,9 @@ export function paymentAudit(payment: InvoicePayment): Record<string, unknown> {
  * Approves a coded invoice and records how it was paid. A payment from a business account creates
  * the invoice's movements in the same transaction; any refusal leaves nothing written.
  */
-export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}, payment?: unknown): Promise<Invoice> {
+export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}, payment?: unknown, seen?: string): Promise<Invoice> {
   const actorId = await resolveOnboardingActor(dependencies(input).tenancyRepository, actor);
-  return approve(invoiceId, actorId, input, payment, null);
+  return approve(invoiceId, actorId, input, payment, null, seen);
 }
 
 /**
@@ -889,7 +892,7 @@ export async function approveReaderInvoice(invoiceId: InvoiceId, actorId: UserId
   return approve(invoiceId, actorId, input, { status: "unpaid" }, { stillClear });
 }
 
-async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDependencies, payment: unknown, auto: { stillClear: (latest: Invoice) => Promise<boolean> } | null): Promise<Invoice> {
+async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDependencies, payment: unknown, auto: { stillClear: (latest: Invoice) => Promise<boolean> } | null, seen?: string): Promise<Invoice> {
   const resolved = dependencies(input);
   const ready = auto ? requiredFieldsPresent : validForApproval;
   const current = await getInvoice(invoiceId, actorId, input);
@@ -901,6 +904,8 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
   }
   if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
   if (current.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
+  // What is approved is what the person saw; the write below is refused too if it changes from here on.
+  if (seen !== undefined && seen !== current.updatedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
   if (currencyNotChosen(current)) throw new InvoiceError(INVOICE_ERROR_CODES.CURRENCY_NOT_CHOSEN);
   if (!ready(current)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
   await requireApprovableCoding(current, resolved.codings);

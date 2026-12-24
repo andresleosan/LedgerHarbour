@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 
-import { cleanMagnitude, joinAmount, splitAmount, typedMagnitude } from "./amount-text";
+import { cleanMagnitude, joinAmount, splitAmount, tooManyDecimals, typedMagnitude } from "./amount-text";
 import { SegmentedChoice } from "./SegmentedChoice";
 import { useUiText } from "./use-ui-text";
 
@@ -22,6 +22,7 @@ export interface AmountInputProps {
 export function AmountInput({ value, onValueChange, signed = false, signLabels, id, disabled, "aria-describedby": describedBy, "aria-invalid": invalid }: AmountInputProps) {
   const generated = useId();
   const { locale, ui } = useUiText();
+  const noteId = `${generated}-unclear`;
   const reading = { dotThousands: locale === "es" };
   const inputId = id ?? generated;
   const { negative: valueNegative, magnitude } = splitAmount(value);
@@ -33,6 +34,9 @@ export function AmountInput({ value, onValueChange, signed = false, signLabels, 
     if (valueNegative) setNegative(true);
     else if (/[1-9]/.test(magnitude)) setNegative(false);
   }, [valueNegative, magnitude]);
+
+  // Not while it is being typed: "1.234,56" goes through "1.234" on its way.
+  const unclear = tooManyDecimals(magnitude) && (draft === null || invalid === true);
 
   if (signed && !signLabels) throw new Error("AmountInput with signed needs signLabels.");
 
@@ -60,8 +64,8 @@ export function AmountInput({ value, onValueChange, signed = false, signLabels, 
           autoComplete="off"
           value={draft !== null && draft.magnitude === magnitude ? draft.text : magnitude}
           disabled={disabled}
-          aria-describedby={describedBy}
-          aria-invalid={invalid}
+          aria-describedby={[describedBy, unclear ? noteId : null].filter(Boolean).join(" ") || undefined}
+          aria-invalid={invalid ?? (unclear ? true : undefined)}
           onChange={(event) => {
             const cleaned = cleanMagnitude(event.target.value, reading);
             setDraft({ text: typedMagnitude(event.target.value), magnitude: cleaned.magnitude });
@@ -72,6 +76,7 @@ export function AmountInput({ value, onValueChange, signed = false, signLabels, 
           onBlur={() => setDraft(null)}
         />
       </div>
+      {unclear ? <p className="lh-field-error" id={noteId} role="alert"><span>{ui.amount.unclear}</span></p> : null}
     </div>
   );
 }

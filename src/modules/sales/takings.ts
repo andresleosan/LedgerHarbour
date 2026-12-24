@@ -8,7 +8,7 @@ import type { GstTreatment } from "../gst/contract";
 import { splitGst } from "../gst/contract";
 import { assertPeriodOpen } from "../ledger/contract";
 import { emit } from "../registry/contract";
-import { isDuplicateKey, takingKey } from "../shared/client-key";
+import { isDuplicateKey, refuseSavedBefore, takingKey } from "../shared/client-key";
 import { audit, authorize, boundedText, isoDate, optionalClientKey, positivePence, todayOf, type SalesDependencies } from "./context";
 import { takingsPosting } from "./posting";
 import { SALES_SOURCES } from "./open-items";
@@ -35,6 +35,8 @@ export interface RecordTakingsInput {
   rows: TakingRowInput[];
   /** Makes the request safe to repeat: the same key again returns the rows already made, with no second row, movement or ledger entry. */
   clientKey?: string;
+  /** Tries whose answer was lost: one that did get through is told (`ALREADY_SAVED`) instead of recording more. */
+  previousKeys?: string[];
 }
 
 function validateRow(row: TakingRowInput, index: number) {
@@ -60,6 +62,7 @@ export async function recordTakings(businessId: BusinessId, input: RecordTakings
     const repeated = await deps.sales.findTakingsByClientKey(businessId, clientKey);
     if (repeated.length > 0) return repeated;
   }
+  await refuseSavedBefore(input?.previousKeys, async (key) => { const saved = (await deps.sales.findTakingsByClientKey(businessId, key)).filter((row) => !row.voidedAt); return saved.length > 0 ? saved : null; });
   const date = isoDate(input?.date);
   if (!Array.isArray(input.rows) || input.rows.length === 0 || input.rows.length > 50) throw new SalesError("INVALID_SALES_REQUEST", "rows");
   const rows = input.rows.map(validateRow);

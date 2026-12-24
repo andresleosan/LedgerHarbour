@@ -19,13 +19,15 @@ const fields = z.object({
   kind: z.enum(INVOICE_KINDS).optional(),
   // The person chose `currencyReference` for a paper that is not in pounds (LH-082); otherwise it is only what the screen had.
   currencyChosen: z.boolean().optional(),
+  // `updatedAt` of the invoice as the person saw it.
+  seen: z.string().max(40).optional(),
   coding: z.array(z.object({
     headingId: z.string().min(1).max(200), amount: z.string().max(20),
     gstTreatment: z.enum(["standard", "zero_rated", "exempt", "outside_scope", "import_goods", "reverse_charge_services", "ise_supply", "unregistered_supplier"]).optional(),
     gstAmount: z.string().max(20).optional(), isAsset: z.boolean().optional(),
   }).strict()).max(MAX_CODING_LINES).optional(),
 }).strict();
-const patch = z.union([z.object({ action: z.literal("approve"), payment: paymentSchema.optional() }).strict(), fields]).refine((value) => "action" in value || Object.keys(value).length > 0);
+const patch = z.union([z.object({ action: z.literal("approve"), payment: paymentSchema.optional(), seen: z.string().max(40).optional() }).strict(), fields]).refine((value) => "action" in value || Object.keys(value).some((key) => key !== "seen"));
 
 function responseFor(error: unknown): NextResponse {
   if (error instanceof InvoiceError) {
@@ -83,7 +85,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       purchases: persistence.purchasesRepository,
       profileReader: persistence.profileReader,
     };
-    if ("action" in parsed.data) return NextResponse.json(await approveInvoice(invoiceId, identity, dependencies, parsed.data.payment));
+    if ("action" in parsed.data) return NextResponse.json(await approveInvoice(invoiceId, identity, dependencies, parsed.data.payment, parsed.data.seen));
     const { coding, ...fieldChanges } = parsed.data;
     return NextResponse.json(await updateInvoiceDraft({ invoiceId, fields: fieldChanges, coding }, identity, dependencies));
   } catch (error) { return responseFor(error); }

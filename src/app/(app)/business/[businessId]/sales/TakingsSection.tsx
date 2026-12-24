@@ -6,7 +6,7 @@ import { withLocale } from "@/i18n/locale";
 import { sumPence } from "@/modules/accounting/money";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
-import { AmountInput, Badge, Button, ButtonLink, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, SegmentedChoice, Select, TextInput, useConfirm, useFormSteps, useKeepDraft, useSendKey, useToast, withFields } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, SegmentedChoice, Select, TextInput, useConfirm, useFormSteps, useKeepDraft, useKeyedSave, useSendKey, useToast, withFields } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { dateText, fill, poundsText, todayIso, typedPence } from "./money-format";
@@ -48,6 +48,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
   const [busy, setBusy] = useState<string | null>(null);
   // A double click, a retry or a retry after a reload sends the same key, so the server records them once.
   const sendKey = useSendKey(draftKey);
+  const keyedSave = useKeyedSave(sendKey);
   const [saved, setSaved] = useState(0);
   const [listError, setListError] = useState("");
   const mounted = useMounted();
@@ -86,6 +87,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
 
   useKeepDraft(draftKey, rows.some((row) => row.amount || row.note.trim() || row.passed.trim()) ? { date, rows: rows.map(({ method, kind, amount, compulsory, passed, note }) => ({ method, kind, amount, compulsory, passed, note })) } satisfies Draft : null);
   const clear = () => {
+    sendKey.restart();
     setRows([newRow()]);
     setErrors({});
     setRestored(false);
@@ -123,7 +125,12 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
         ...(row.note.trim() ? { notes: row.note.trim() } : {}),
       })),
     };
-    const result = await write<Taking[]>(`${api}/sales/takings`, { clientKey: sendKey.of(body), ...body });
+    const sent = await keyedSave(body, (keyed) => write<Taking[]>(`${api}/sales/takings`, keyed), (saved) => {
+      const takings = saved as Taking[];
+      return `${dateText(takings[0].takingDate, locale)}, ${poundsText(sumPence(takings.map((taking) => taking.grossPence)))}`;
+    });
+    if ("kept" in sent) { clear(); await load(); setBusy(null); return; }
+    const { result } = sent;
     if (!result.ok) {
       setErrors({ form: errorText(result.code, copy) });
       // Without an answer it may have been saved: the list below says so.

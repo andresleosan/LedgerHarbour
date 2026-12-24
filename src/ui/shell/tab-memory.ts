@@ -7,7 +7,11 @@ const OWNER = "lh-owner";
 /** The person leaves: nothing they typed stays for whoever uses this tab next. The papers' list listens to the same event. */
 export function forgetTab(): void {
   stopPendingCount();
-  try { for (const key of Object.keys(window.sessionStorage)) if (OURS.test(key)) window.sessionStorage.removeItem(key); } catch { /* private window: nothing was kept */ }
+  try {
+    for (const key of Object.keys(window.sessionStorage)) if (OURS.test(key)) window.sessionStorage.removeItem(key);
+    // A business half set up is kept beyond the tab, with its name and what was answered.
+    for (const key of Object.keys(window.localStorage)) if (key.startsWith("lh-setup:")) window.localStorage.removeItem(key);
+  } catch { /* private window: nothing was kept */ }
 }
 
 /**

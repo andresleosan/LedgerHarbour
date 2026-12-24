@@ -19,6 +19,8 @@ const AT_ONCE = 5;
 /** One invoice waiting for the owner, with what a list needs to say whether it can be approved as it stands. */
 export interface PendingInvoice {
   id: string;
+  /** The version described here: approving says it, and one changed since is not approved as it was. */
+  updatedAt: string;
   documentId: string;
   supplier: string | null;
   invoiceDate: string | null;
@@ -105,7 +107,7 @@ export async function listPendingInvoices(businessId: BusinessId, actor: Onboard
       const review = await getInvoiceReview(invoice.id, actorId, dependencies);
       const headingId = review.coding[0]?.headingId ?? review.suggestedHeadingId;
       return {
-        id: invoice.id, documentId: invoice.documentId, supplier: invoice.supplier, invoiceDate: invoice.invoiceDate, total: invoice.total, taxAmount: invoice.taxAmount,
+        id: invoice.id, updatedAt: invoice.updatedAt, documentId: invoice.documentId, supplier: invoice.supplier, invoiceDate: invoice.invoiceDate, total: invoice.total, taxAmount: invoice.taxAmount,
         currencyReference: invoice.currencyReference, kind: review.kind, unread: invoice.documentStatus === "failed",
         started: Object.values(invoice.confidenceData ?? {}).some((score) => score >= 1),
         isReceipt: invoice.readerPaper?.kind === "receipt", agreed: readersAgreed(invoice),

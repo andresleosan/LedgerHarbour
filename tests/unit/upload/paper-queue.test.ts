@@ -202,3 +202,37 @@ describe("a photo made to fit", () => {
     expect(fitWithin(1200, 900)).toEqual({ width: 1200, height: 900 });
   });
 });
+
+describe("what the first journey left behind", () => {
+  it("shows as kept a paper that is only filed, when its first answer was lost", async () => {
+    uploads = (_name, nth) => { if (nth === 1) throw new TypeError("network"); return answer({ error: { code: "DOCUMENT_DUPLICATE_CHECKSUM", existing: { documentId: "doc-a", invoiceId: null, statementReadingId: null } } }, 409); };
+    readings = (ids) => ({ readings: [], missing: ids, pollAfterMs: null });
+    const queue = new PaperQueue("b1");
+    queue.subscribe(() => undefined);
+    queue.add([file("licence.pdf")], { type: "licence", year: "2026" });
+    await until(() => steps(queue)[0] === "kept" || steps(queue).length === 0);
+    await pass(500);
+    expect(queue.getState().papers[0]).toMatchObject({ step: "kept", documentId: "doc-a" });
+    queue.stop();
+  });
+
+  it("stops asking and sending when the session has ended, and goes on with everything once somebody looks again signed in", async () => {
+    let signedIn = false;
+    uploads = (name) => (signedIn ? answer({ id: `doc-${name}`, reading: view("queued") }, 201) : answer({ error: { code: "IDENTITY_REQUIRED" } }, 401));
+    const queue = new PaperQueue("b1");
+    queue.subscribe(() => undefined);
+    queue.add(twelve);
+    await until(() => queue.getState().signedOut === true);
+    await pass(1000);
+    expect(steps(queue).every((step) => step === "waiting")).toBe(true);
+    calls = [];
+    await pass(30_000);
+    expect(calls).toHaveLength(0);
+    signedIn = true;
+    page.dispatchEvent(new Event("visibilitychange"));
+    await until(all(queue, "reading"));
+    expect(queue.getState().signedOut).toBeFalsy();
+    expect(queue.getState().papers).toHaveLength(12);
+    queue.stop();
+  });
+});

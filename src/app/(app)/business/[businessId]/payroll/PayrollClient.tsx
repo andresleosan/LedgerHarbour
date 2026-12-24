@@ -35,10 +35,10 @@ export function PayrollClient({ businessId, access }: { businessId: string; acce
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       if (response.ok) return { ok: true, status: response.status, json: await response.json().catch(() => null) } satisfies ApiResult;
-      const error = ((await response.json().catch(() => ({}))) as { error?: { code?: string; row?: number; employeeIds?: string[] } }).error;
+      const error = ((await response.json().catch(() => ({}))) as { error?: { code?: string; row?: number; employeeIds?: string[]; saved?: unknown } }).error;
       // The role changed while the page was open: the page says so instead of failing one button at a time.
       if (response.status === 403 && !path.endsWith("/identifiers")) setStatus("forbidden");
-      return { ok: false, status: response.status, code: error?.code, row: error?.row, employeeIds: error?.employeeIds } satisfies ApiResult;
+      return { ok: false, status: response.status, code: error?.code, row: error?.row, employeeIds: error?.employeeIds, saved: error?.saved } satisfies ApiResult;
     } catch {
       return { ok: false, status: 0, code: "NETWORK" } satisfies ApiResult;
     }

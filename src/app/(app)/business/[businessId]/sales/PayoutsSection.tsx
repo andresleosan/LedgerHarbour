@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { AmountInput, Badge, Button, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, TextInput, useConfirm, useFormSteps, useKeepDraft, useSendKey, useToast, withFields } from "@/ui/primitives";
+import { AmountInput, Badge, Button, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, TextInput, useConfirm, useFormSteps, useKeepDraft, useKeyedSave, useSendKey, useToast, withFields } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { dateText, fill, poundsText, todayIso, typedPence, typedPounds } from "./money-format";
@@ -41,6 +41,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   const [refunds, setRefunds] = useState(draft?.refunds ?? "");
   // A double click, a retry or a retry after a reload sends the same key, so the server records the payout once.
   const sendKey = useSendKey(draftKey);
+  const keyedSave = useKeyedSave(sendKey);
   const [saved, setSaved] = useState(0);
   const [importProvider, setImportProvider] = useState("");
   const [errors, setErrors] = useState<Errors>({});
@@ -76,6 +77,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
 
   useKeepDraft(draftKey, reference.trim() || gross || fees || refunds ? { date, provider, reference, gross, fees, refunds } satisfies Draft : null);
   const clear = () => {
+    sendKey.restart();
     setGross(""); setFees(""); setRefunds(""); setReference("");
     setErrors({});
     setRestored(false);
@@ -110,7 +112,12 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
       feesPence,
       refundsPence,
     };
-    const result = await write<Settlement>(`${api}/settlements`, { clientKey: sendKey.of(body), ...body });
+    const sent = await keyedSave(body, (keyed) => write<Settlement>(`${api}/settlements`, keyed), (saved) => {
+      const payout = saved as Settlement;
+      return `${payout.provider}, ${dateText(payout.settlementDate, locale)}, ${poundsText(payout.payoutPence)}`;
+    });
+    if ("kept" in sent) { clear(); await load(); setBusy(null); return; }
+    const { result } = sent;
     if (!result.ok) {
       setErrors({ form: errorText(result.code, copy) });
       // Without an answer it may have been saved: the list below says so.

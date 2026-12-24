@@ -39,7 +39,8 @@ function withPoint(text: string, dotThousands: boolean): string {
 }
 
 /**
- * Turns what was typed or pasted into digits and at most one decimal point (two decimals at most).
+ * Turns what was typed or pasted into digits and at most one decimal point. More than two decimals are kept as they are,
+ * never cut: "12.345" may be twelve pounds or twelve thousand, `parsePounds` refuses it and the box asks (`tooManyDecimals`).
  * A minus (hyphen or the true minus sign, before or after the digits, or the amount in brackets) is reported, not kept.
  * With both marks, the last one is the decimal mark: "1,234.56" and "1.234,56" are the same amount. With commas only, one
  * or two digits after a single comma make it the decimal mark ("45,50" is 45.50) and three or more make it a thousands separator. A lone point is always the decimal
@@ -49,9 +50,12 @@ export function cleanMagnitude(raw: string, { dotThousands = false }: { dotThous
   const sawMinus = NEGATIVE.some((form) => form.test(raw));
   let text = withPoint(raw.replace(/[^\d.,]/g, ""), dotThousands);
   const point = text.indexOf(".");
-  if (point >= 0) text = `${text.slice(0, point + 1)}${text.slice(point + 1).replace(/[.,]/g, "").slice(0, 2)}`;
+  if (point >= 0) text = `${text.slice(0, point + 1)}${text.slice(point + 1).replace(/[.,]/g, "")}`;
   return { magnitude: text, sawMinus };
 }
+
+/** Three figures or more after the point: no amount of pounds, so nobody guesses which one it is. */
+export const tooManyDecimals = (magnitude: string): boolean => /\.\d{3,}$/.test(magnitude);
 
 /**
  * What the box shows while someone types: their digits and their own marks, nothing cut, because the reading of "1.234,56"

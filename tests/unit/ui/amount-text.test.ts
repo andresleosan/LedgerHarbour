@@ -14,7 +14,8 @@ describe("cleanMagnitude", () => {
     ["1 234.5", "1234.5", false],
     ["250", "250", false],
     ["", "", false],
-    ["12.345", "12.34", false],
+    // Never cut: three figures after the point are asked about.
+    ["12.345", "12.345", false],
     ["1.2.3", "1.23", false],
     ["abc4", "4", false],
     // As a bank writes money out.
@@ -28,7 +29,7 @@ describe("cleanMagnitude", () => {
     ["1.234.50", "1234.50", false],
     ["1.234.567,89", "1234567.89", false],
     ["1'234.50", "1234.50", false],
-    ["0,125", "0.12", false],
+    ["0,125", "0.125", false],
   ])("%s becomes %s (minus seen: %s)", (raw, magnitude, sawMinus) => {
     expect(cleanMagnitude(raw)).toEqual({ magnitude, sawMinus });
   });
@@ -37,8 +38,8 @@ describe("cleanMagnitude", () => {
 describe("cleanMagnitude for someone who writes in Spanish", () => {
   it.each([
     ["1.234", "1234"], ["12.345", "12345"], ["1.234.567", "1234567"], ["1.234,5", "1234.5"],
-    // The box shows "1234.50" and "0.50" with a point: a digit too many after it never makes thousands of them.
-    ["1234.505", "1234.50"], ["0.505", "0.50"],
+    // The box shows "1234.50" and "0.50" with a point: a digit too many after it never makes thousands of them. It is asked about.
+    ["1234.505", "1234.505"], ["0.505", "0.505"],
   ])("%s becomes %s", (raw, magnitude) => {
     expect(cleanMagnitude(raw, { dotThousands: true }).magnitude).toBe(magnitude);
   });

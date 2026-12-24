@@ -84,7 +84,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
       </section>
       {started ? (
         <PaperList
-          businessId={businessId} papers={state.papers} hold={state.hold} queue={queue}
+          businessId={businessId} papers={state.papers} hold={state.hold} signedOut={state.signedOut} queue={queue}
           onTakeAnother={wide ? undefined : () => cameraInput.current?.click()} onChooseAnother={() => filesInput.current?.click()}
         />
       ) : null}

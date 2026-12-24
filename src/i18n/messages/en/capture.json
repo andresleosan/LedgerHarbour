@@ -54,7 +54,8 @@
     "takeAnother": "Take another photo",
     "fillByHand": "Fill in by hand",
     "readerOffNote": "The reader on your computer is off. You can upload them anyway.",
-    "tips": "One photo per paper, with all four edges in view"
+    "tips": "One photo per paper, with all four edges in view",
+    "onlyLooks": "Your access here is only for looking. To upload papers, ask the business owner for edit access."
   },
   "reader": {
     "queued": "Queued. {n} ahead",
@@ -125,7 +126,9 @@
     "paper": "Paper",
     "pasted": "Pasted image",
     "chooseAnother": "Choose another",
-    "remove": "Take off the list"
+    "remove": "Take off the list",
+    "signedOut": "Your session has ended. Sign in again and these papers carry on.",
+    "signIn": "Sign in"
   },
   "review": {
     "status": {
@@ -464,6 +467,7 @@
     "choosing": "Choosing the category…",
     "approve": "Approve",
     "approving": "Approving…",
+    "changed": "It had changed since this list was drawn. This is how it stands now: look at it and approve it again.",
     "approvedToast": "Approved: {supplier}",
     "readyCount": "{n} ready to approve",
     "approveAll": "Approve the {n} ready",

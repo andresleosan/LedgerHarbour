@@ -7,7 +7,7 @@ import { SYSTEM } from "../ledger/standard-chart";
 import type { GstTreatment } from "../gst/contract";
 import { rateRuleAt } from "../rules";
 import { distribute, roundDiv } from "./arithmetic";
-import { createOnce } from "../shared/client-key";
+import { createOnce, refuseSavedBefore } from "../shared/client-key";
 import { audit, authorize, boundedText, isoDate, optionalClientKey, positivePence, todayOf, type SalesDependencies } from "./context";
 import { creditNoteLines, invoiceLines } from "./posting";
 import { SalesError, paymentStatusOf, type PaymentStatus, type SalesInvoice, type SalesInvoiceLine } from "./types";
@@ -36,6 +36,8 @@ export interface IssueInvoiceInput {
   lines: InvoiceLineInput[];
   /** Makes the request safe to repeat: the same key again returns the invoice already made, with no second invoice or ledger entry. */
   clientKey?: string;
+  /** Tries whose answer was lost: one that did get through is told (`ALREADY_SAVED`) instead of making another invoice. */
+  previousKeys?: string[];
 }
 
 export interface InvoiceView extends SalesInvoice {
@@ -80,6 +82,7 @@ export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvo
     const repeated = await findByKey();
     if (repeated) return repeated;
   }
+  await refuseSavedBefore(input?.previousKeys, async (key) => { const saved = await deps.sales.findInvoiceByClientKey(businessId, key); return saved?.status === "issued" ? saved : null; });
   const customerName = boundedText(input?.customerName, "customerName", 200)!;
   const issueDate = isoDate(input?.issueDate);
   const taxPointDate = input.taxPointDate ? isoDate(input.taxPointDate) : null;

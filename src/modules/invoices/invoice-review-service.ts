@@ -114,8 +114,8 @@ export async function updateInvoiceDraft(input: UpdateInvoiceDraftInput, actor: 
   return updateInvoice(input.invoiceId, actor, fieldsFrom(input), dependencies, input.coding);
 }
 
-export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}, payment?: unknown): Promise<Invoice> {
-  return approveTask8Invoice(invoiceId, actor, dependencies, payment);
+export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}, payment?: unknown, seen?: string): Promise<Invoice> {
+  return approveTask8Invoice(invoiceId, actor, dependencies, payment, seen);
 }
 
 export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceReview> {

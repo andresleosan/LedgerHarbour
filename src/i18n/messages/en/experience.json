@@ -52,7 +52,10 @@
     "setAside": "Kept in Documents, not read.",
     "stillUnread": "It still could not be read.",
     "actionFailed": "That did not work. Try again.",
-    "seeUnread": "See the {count} papers"
+    "seeUnread": "See the {count} papers",
+    "undo": "Undo",
+    "asideUndone": "Back in the list.",
+    "asideNotUndone": "It could not be brought back from here. You have it in Documents."
   },
   "stops": {
     "title": "Where the app stops",

@@ -7,14 +7,14 @@ import { focusFirstInvalid } from "@/ui/primitives";
 
 export type { InvoiceView, Settlement, Taking };
 export type SalesCopy = typeof messages.en.sales;
-export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; code?: string };
+export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; code?: string; /** With ALREADY_SAVED: what an earlier try saved. */ saved?: unknown };
 
 export async function callApi<T>(url: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<ApiResult<T>> {
   try {
     const response = await fetch(url, body === undefined ? { method } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (response.ok) return { ok: true, data: (await response.json().catch(() => null)) as T };
-    const payload = (await response.json().catch(() => ({}))) as { error?: { code?: string } };
-    return { ok: false, status: response.status, code: payload.error?.code };
+    const payload = (await response.json().catch(() => ({}))) as { error?: { code?: string; saved?: unknown } };
+    return { ok: false, status: response.status, code: payload.error?.code, saved: payload.error?.saved };
   } catch {
     return { ok: false, status: 0, code: "network" };
   }

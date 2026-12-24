@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { parsePounds } from "@/modules/accounting/money";
 import type { EmployeeView } from "@/modules/payroll/service";
 import { formatMoney } from "@/ui/format";
-import { Badge, Button, useSendKey, useToast } from "@/ui/primitives";
+import { Badge, Button, useKeyedSave, useSendKey, useToast } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { fill } from "../sales/money-format";
@@ -35,6 +35,7 @@ export function EmployeesSection({ copy, employees, canReadIdentifiers, send, re
   const toast = useToast();
   // A save sent again is the same employee. Kept in the page only: what is sent has official numbers in it.
   const sendKey = useSendKey();
+  const keyedSave = useKeyedSave(sendKey);
   const [formNumber, setFormNumber] = useState(0);
   const [addOpen, setAddOpen] = useState(employees.length === 0);
   const [addBusy, setAddBusy] = useState(false);
@@ -79,8 +80,17 @@ export function EmployeesSection({ copy, employees, canReadIdentifiers, send, re
   const saveNew = async (body: Record<string, unknown>) => {
     setAddBusy(true);
     setAddError(null);
-    const result = await send("POST", "/employees", { clientKey: sendKey.of(body), ...body });
+    const sent = await keyedSave(body, (keyed) => send("POST", "/employees", keyed), (saved) => (saved as EmployeeView).fullName);
     setAddBusy(false);
+    if ("kept" in sent) {
+      await reload();
+      setFormNumber((number) => number + 1);
+      setAddOpen(false);
+      // What was corrected is put right where the person already is.
+      open(sent.kept as EmployeeView, "name");
+      return;
+    }
+    const { result } = sent;
     if (!result.ok) { setAddError(payrollErrorText(result.code, result, errorCopyOf(copy))); return; }
     await reload();
     sendKey.done();

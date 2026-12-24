@@ -52,7 +52,10 @@
     "setAside": "Queda guardado en Documentos, sin leer.",
     "stillUnread": "Sigue sin poder leerse.",
     "actionFailed": "No se pudo hacer. Inténtalo de nuevo.",
-    "seeUnread": "Ver los {count} papeles"
+    "seeUnread": "Ver los {count} papeles",
+    "undo": "Deshacer",
+    "asideUndone": "De vuelta en la lista.",
+    "asideNotUndone": "No se pudo recuperar desde aquí. Lo tienes en Documentos."
   },
   "stops": {
     "title": "Hasta dónde llega la aplicación",

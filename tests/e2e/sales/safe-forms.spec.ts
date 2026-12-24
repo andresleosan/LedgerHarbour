@@ -115,10 +115,12 @@ test("what was typed and not saved does not stay for whoever uses the tab next",
     await expect.poll(kept).toContain("Example Hotel");
   };
   await type();
+  await page.evaluate(() => window.localStorage.setItem("lh-setup:someone", JSON.stringify({ tradingName: "Example Bakery" })));
   await page.locator(".shell-account-menu summary").click();
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login/, firstCompile);
   expect(await kept()).toBe("");
+  expect(await page.evaluate(() => Object.keys(window.localStorage).filter((key) => key.startsWith("lh-setup:")))).toEqual([]);
 
   // A session that ended by itself, with nobody signing out, and then somebody else.
   await signIn(page, `safe-next-${Date.now()}@example.com`);
@@ -131,4 +133,89 @@ test("what was typed and not saved does not stay for whoever uses the tab next",
   await page.goto("/portfolio?locale=en");
   await expect(page.locator("#main")).toBeVisible(firstCompile);
   await expect.poll(kept).not.toContain("Example Hotel");
+});
+
+test("after an answer that never came: a correction asks first, and a second sale just like the first is another sale", async ({ page, diagnostics }) => {
+  diagnostics.allowConsoleError(/ERR_CONNECTION_RESET/, 2);
+  diagnostics.allowConsoleError(/409/, 5);
+  const invoices = async () => (await api<{ customerName: string }[]>(page, `/api/businesses/${businessId}/sales/invoices`)).map((invoice) => invoice.customerName);
+  await page.goto(`/business/${businessId}/sales?locale=en`);
+  const form = page.locator("#new-invoice");
+  const write = async (customer: string) => {
+    await form.getByLabel("Customer name").fill(customer, firstCompile);
+    await form.getByLabel("Description").fill("Bread");
+    await form.getByLabel("Amount before GST").fill("12.00");
+  };
+  const create = form.getByRole("button", { name: "Create invoice" });
+  const dialog = page.getByRole("dialog", { name: "It was already saved" });
+  await write("Example Hotel");
+  await loseAnswer(page, /\/sales\/invoices$/);
+  await create.click();
+  await expect(form.getByRole("alert")).toContainText("We could not reach the server");
+
+  // Corrected: the first one is there, so another is only made when it is wanted.
+  await form.getByLabel("Customer name").fill("Example Hotel Ltd");
+  await create.click();
+  await expect(dialog).toContainText("Example Hotel");
+  await dialog.getByRole("button", { name: "Keep the one saved" }).click();
+  expect(await invoices()).toEqual(["Example Hotel"]);
+
+  // Lost again, emptied, and the very same sale made a second time.
+  await form.locator("summary").first().click();
+  await write("Example Cafe");
+  await loseAnswer(page, /\/sales\/invoices$/);
+  await create.click();
+  await expect(form.getByRole("alert")).toContainText("We could not reach the server");
+  await page.reload();
+  await form.getByRole("button", { name: "Start again" }).click(firstCompile);
+  await write("Example Cafe");
+  await create.click();
+  await expect(dialog).toContainText("Example Cafe");
+  await dialog.getByRole("button", { name: "Save another" }).click();
+  await expect(page.locator(".lh-toast").filter({ hasText: "Example Cafe" })).toBeVisible();
+  expect((await invoices()).sort()).toEqual(["Example Cafe", "Example Cafe", "Example Hotel"]);
+});
+
+test("an employee corrected after an answer that never came is not added twice", async ({ page, diagnostics }) => {
+  diagnostics.allowConsoleError(/ERR_CONNECTION_RESET/, 1);
+  diagnostics.allowConsoleError(/409/, 2);
+  const employees = async () => (await api<{ employees: { fullName: string }[] }>(page, `/api/businesses/${businessId}/payroll/employees`)).employees.map((employee) => employee.fullName);
+  await page.goto(`/business/${businessId}/payroll?locale=en`);
+  const form = page.getByRole("form", { name: "Add an employee" });
+  await form.getByLabel("Full name").fill("Alex Exampel", firstCompile);
+  await form.getByLabel("Monthly salary").fill("1000");
+  await loseAnswer(page, /\/payroll\/employees$/);
+  const save = form.getByRole("button", { name: "Save employee" });
+  await save.click();
+  await expect(form.getByRole("alert")).toBeVisible();
+  await form.getByLabel("Full name").fill("Alex Example");
+  await save.click();
+  const dialog = page.getByRole("dialog", { name: "It was already saved" });
+  await expect(dialog).toContainText("Alex Exampel");
+  await dialog.getByRole("button", { name: "Keep the one saved" }).click();
+  expect(await employees()).toEqual(["Alex Exampel"]);
+  // It opens to be corrected where it is.
+  const edit = page.getByRole("form", { name: "Edit Alex Exampel" });
+  await edit.getByLabel("Full name").fill("Alex Example");
+  await edit.getByRole("button", { name: "Save changes" }).click();
+  await expect.poll(employees).toEqual(["Alex Example"]);
+});
+
+test("three figures after the point are asked about, not cut", async ({ page }) => {
+  await page.goto(`/business/${businessId}/sales?locale=en`);
+  const form = page.locator("#new-invoice");
+  const net = form.getByLabel("Amount before GST");
+  await form.getByLabel("Customer name").fill("Example Hotel", firstCompile);
+  await form.getByLabel("Description").fill("Bread");
+  await net.fill("12.345");
+  await net.press("Tab");
+  await expect(net).toHaveValue("12.345");
+  await expect(form).toContainText("There are more than two figures after the point.");
+  await form.getByRole("button", { name: "Create invoice" }).click();
+  await expect(net).toHaveAttribute("aria-invalid", "true");
+  expect(await api<unknown[]>(page, `/api/businesses/${businessId}/sales/invoices`)).toEqual([]);
+  await net.fill("12,345");
+  await net.press("Tab");
+  await expect(net).toHaveValue("12345");
+  await expect(form).not.toContainText("There are more than two figures after the point.");
 });

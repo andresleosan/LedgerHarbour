@@ -16,6 +16,7 @@ export interface ConfirmDialogProps {
   confirmLabel: string;          // a verb: "Remove", not "OK"
   cancelLabel: string;
   tone?: "danger" | "default";   // default "danger"
+  focus?: "cancel";              // which button Enter presses; by the tone when it is not said
   busy?: boolean;
   error?: string | null;         // shown inside the dialog, above the buttons
   confirmPhrase?: string;        // when set, the user must type it to enable Confirm (danger zone)
@@ -24,7 +25,7 @@ export interface ConfirmDialogProps {
   onCancel: () => void;
 }
 
-export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, tone = "danger", busy, error, confirmPhrase, children, onConfirm, onCancel }: ConfirmDialogProps) {
+export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, tone = "danger", focus, busy, error, confirmPhrase, children, onConfirm, onCancel }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const { ui } = useUiText();
@@ -37,10 +38,10 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, to
     if (open && !dialog.open) {
       setTyped("");
       dialog.showModal();
-      dialog.querySelector<HTMLElement>(tone === "danger" ? "[data-confirm-cancel]" : "[data-confirm-ok]")?.focus();
+      dialog.querySelector<HTMLElement>(tone === "danger" || focus === "cancel" ? "[data-confirm-cancel]" : "[data-confirm-ok]")?.focus();
     }
     if (!open && dialog.open) dialog.close();
-  }, [open, tone]);
+  }, [open, tone, focus]);
 
   return (
     <dialog ref={ref} className="lh-dialog" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onCancel(); }} onClick={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
@@ -69,6 +70,7 @@ interface ConfirmRequest {
   confirmLabel: string;
   cancelLabel: string;
   tone?: "danger" | "default";
+  focus?: "cancel";
 }
 type ConfirmFn = (request: ConfirmRequest) => Promise<boolean>;
 const ConfirmContext = createContext<ConfirmFn | null>(null);
@@ -95,7 +97,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
     <ConfirmContext.Provider value={confirm}>
       {children}
       {last ? (
-        <ConfirmDialog open={pending !== null} title={last.title} body={last.body} confirmLabel={last.confirmLabel} cancelLabel={last.cancelLabel} tone={last.tone} onConfirm={() => settle(true)} onCancel={() => settle(false)} />
+        <ConfirmDialog open={pending !== null} title={last.title} body={last.body} confirmLabel={last.confirmLabel} cancelLabel={last.cancelLabel} tone={last.tone} focus={last.focus} onConfirm={() => settle(true)} onCancel={() => settle(false)} />
       ) : null}
     </ConfirmContext.Provider>
   );

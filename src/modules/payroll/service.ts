@@ -8,7 +8,7 @@ import type { Capability } from "../permissions/capabilities";
 import { AuthorizationError, can, requireCapability } from "../permissions/authorize";
 import { renderPdf, type PdfBlock } from "../pdf/render";
 import { decryptIdentifier, encryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
-import { CLIENT_KEY_PATTERN } from "../shared/client-key";
+import { CLIENT_KEY_PATTERN, MAX_PREVIOUS_KEYS, refuseSavedBefore } from "../shared/client-key";
 import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import { createTenantContext } from "../tenancy/tenant-context";
@@ -138,6 +138,8 @@ export const employeeInputSchema = z.object({
   isActive: z.boolean().default(true),
   /** Makes a create safe to repeat: the same key again returns the employee already made. Ignored when an employee is updated. */
   clientKey: clientKeyText.optional(),
+  /** Tries whose answer was lost: one that did get through is told (`ALREADY_SAVED`) instead of adding the person twice. */
+  previousKeys: z.array(clientKeyText).max(MAX_PREVIOUS_KEYS).optional(),
 }).strict();
 export type EmployeeInput = z.input<typeof employeeInputSchema>;
 
@@ -234,6 +236,7 @@ export async function saveEmployee(businessId: BusinessId, employeeId: string | 
   const clientKey = existing ? null : data.clientKey ?? null;
   const repeated = clientKey ? await context.payroll.findEmployeeByClientKey(context.businessId, clientKey) : null;
   if (repeated) return toEmployeeView(repeated);
+  if (!existing) await refuseSavedBefore(data.previousKeys, async (key) => { const saved = await context.payroll.findEmployeeByClientKey(context.businessId, key); return saved && toEmployeeView(saved); });
   const now = new Date().toISOString();
   const { record: saved, created } = await keyedCreate(clientKey, () => context.payroll.findEmployeeByClientKey(context.businessId, clientKey!), () => context.payroll.saveEmployee({
     id: existing?.id ?? context.newId(),

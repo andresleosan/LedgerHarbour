@@ -9,6 +9,7 @@ import { LedgerError } from "../ledger/contract";
 import { refuseReadOnlyMember } from "../permissions/read-only-guard";
 import { getPersistenceContext } from "../persistence/repository-factory";
 import { RuleMissingError } from "../rules";
+import { AlreadySavedError } from "../shared/client-key";
 import type { BusinessId } from "../tenancy/types";
 import { salesDependenciesFrom, type SalesDependencies } from "./context";
 import { SalesError, type SalesErrorCode } from "./types";
@@ -23,6 +24,7 @@ export function salesErrorResponse(error: unknown): NextResponse {
     const status = NOT_FOUND.has(error.code) ? 404 : error.code === "INSUFFICIENT_CAPABILITY" ? 403 : BAD_REQUEST.has(error.code) ? 400 : 409;
     return NextResponse.json({ error: { code: error.code, message: "The sales request could not be completed." } }, { status });
   }
+  if (error instanceof AlreadySavedError) return NextResponse.json({ error: { code: "ALREADY_SAVED", message: "An earlier try was saved.", saved: error.saved } }, { status: 409 });
   if (error instanceof MoneyError || error instanceof LedgerError) return moneyErrorResponse(error);
   if (error instanceof RuleMissingError) return NextResponse.json({ error: { code: "RULE_MISSING", message: "No rule covers that date." } }, { status: 422 });
   return NextResponse.json({ error: { code: "SALES_REQUEST_FAILED", message: "The sales request could not be completed." } }, { status: 500 });

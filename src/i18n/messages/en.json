@@ -161,6 +161,7 @@
     "emptyBody": "Upload an invoice, a receipt or another paper and it will appear here.",
     "tryAgain": "Try again",
     "otherPapersTitle": "Other papers",
+    "nowInvoice": "Back with your invoices.",
     "otherPapersHelp": "Loan agreements, licences and other papers you filed. They are kept, not read.",
     "colFile": "File",
     "colType": "What it is",

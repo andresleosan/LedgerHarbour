@@ -258,3 +258,35 @@ test("undoing a tap never brings back a rule the owner had taken away", async ({
   await expect(rows.filter({ hasText: "Somebody Else" })).toBeVisible(firstCompile);
   expect(await rules()).toEqual({ "NOBODY KNOWS": false, "SOMEBODY ELSE": false });
 });
+
+test("several equal lines answered together that fail half-way: what was filed can be undone, and the rest says why", async ({ page, diagnostics, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s240, ceiling.s120));
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await signIn(page, `review-half-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Medias ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco principal", kind: "bank", sheetName: null, locale: "es" });
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n${year}-03-14,Nobody Knows,-7.50\n${year}-03-15,Nobody Knows,-8.50\n${year}-03-16,Nobody Knows,-9.50\n` });
+  let answers = 0;
+  diagnostics.allowConsoleError(/ERR_CONNECTION_RESET/, 1);
+  await page.route((url) => /\/review\/[^/]+$/.test(url.pathname) && !url.pathname.endsWith("/ask"), async (route) => {
+    if (route.request().method() !== "POST") { await route.fallback(); return; }
+    answers += 1;
+    if (answers === 2) await route.abort("connectionreset"); else await route.continue();
+  });
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
+  const row = page.getByTestId("review-line");
+  await expect(row).toHaveCount(1, firstCompile);
+  await row.getByRole("button", { name: /^Elegir/ }).click();
+  await row.getByRole("button", { name: /^Es personal/ }).click();
+  const filed = page.getByTestId("review-filed");
+  await expect(filed).toContainText("Dinero que sacas para ti", firstCompile);
+  await expect(row.getByRole("alert")).toBeVisible();
+  await filed.getByRole("button", { name: /^Deshacer/ }).click();
+  await expect(filed).toHaveCount(0);
+  const waiting = async () => (await api<{ total: number }>(page, `${base}/review`, "GET", undefined)).total;
+  expect(await waiting()).toBe(3);
+});

@@ -213,6 +213,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     let rule: KeptRule | null = null;
     let transferGroupId: string | null = null;
     let failure: string | null = null;
+    const done: string[] = [];
     try {
       for (const line of targets) {
         const response = await fetch(`${api}/review/${line.movementId}`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ choice, ...options }) });
@@ -220,13 +221,15 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
         const saved = await response.json() as { rule: KeptRule | null; transferGroupId: string | null };
         rule ??= saved.rule;
         transferGroupId ??= saved.transferGroupId;
+        done.push(line.movementId);
       }
     } catch {
       failure = copy.errors.generic;
     }
     setBusy(null);
-    if (failure) patch(id, { error: failure, late: false });
-    else {
+    // The row that stays is called after its first line still waiting, so the reason is told there.
+    if (failure) patch(targets[done.length].movementId, { error: failure, late: false });
+    if (done.length > 0) {
       const headingName = choice.kind === "category" ? group.proposal?.choice.kind === "category" && group.proposal.choice.headingId === choice.headingId ? group.proposal.label
         : [...headings.map((heading) => [heading.id, heading.displayName]), ...group.lines[0].answers.map((answer) => (answer.kind === "heading" ? [answer.headingId, answer.label] : []))].find(([headingId]) => headingId === choice.headingId)?.[1] ?? "" : "";
       setKept(rule ? { ...rule, movementId: id, headingName } : null);
@@ -238,7 +241,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
       setOpen(null);
       if (undoable(choice)) {
         const place = choice.kind === "category" ? headingName : choiceText(choice, "", copy);
-        const next: FiledGroup = { group, before: groups[at + 1]?.id ?? null, place, choice, movementIds: targets.map((line) => line.movementId), ruleId: rule?.id ?? null, rulesBefore: rulesOn.current };
+        const next: FiledGroup = { group, before: failure ? targets[done.length].movementId : groups[at + 1]?.id ?? null, place, choice, movementIds: done, ruleId: rule?.id ?? null, rulesBefore: rulesOn.current };
         setFiled((current) => [...current.filter((item) => item.group.id !== id), next]);
         setAnnounced(fill(copy.filedAs, { line: titleOf(group), place }));
         if (rule) void rememberRules();
