@@ -4,7 +4,7 @@
  */
 import { openBooks, type OpenBooks } from "./books";
 import { createWorld, pinDate, type AcceptanceMode, type World } from "./harness";
-import { approvePurchase, csvOf, enterPurchase, issueCredit, issueSale, openItems, trialBalance, type OpenItem, type StatementLine } from "./s2-flows";
+import { approvePurchase, csvOf, enterPurchase, issueCredit, issueSale, openItems, reviewPurchase, trialBalance, type OpenItem, type StatementLine } from "./s2-flows";
 
 export interface Lab { w: World; books: OpenBooks; bankKey: string; cashKey: string }
 
@@ -46,7 +46,7 @@ export function rng(seed: number) {
 }
 export type Rng = ReturnType<typeof rng>;
 
-interface Purchase { id: string; kind: "invoice" | "credit_note"; gross: number; gst: number; date: string; state: "approved" | "void"; payment: "unpaid" | "paid" | "private"; paidPence: number; paidOn: string | null }
+interface Purchase { id: string; kind: "invoice" | "credit_note"; gross: number; gst: number; date: string; state: "approved" | "void" | "review"; approvedAt: string; payment: "unpaid" | "paid" | "private"; paidPence: number; paidOn: string | null }
 interface Sale { id: string; gross: number; net: number; gst: number; date: string; credited: number; creditedGst: number; void: boolean }
 interface Taking { id: string; gross: number; gst: number; void: boolean; movementId: string | null; method: string }
 interface Payout { id: string; payout: number; fees: number; refunds: number; void: boolean }
@@ -115,7 +115,7 @@ export class Machine {
       const payment = how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (gross / 100).toFixed(2) };
       const answer = how === "unpaid" ? await approvePurchase(this.l.w, invoiceId) : await this.call("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment });
       if (answer.status >= 300) return `refused ${answer.status}`;
-      this.purchases.push({ id: invoiceId, kind: credit ? "credit_note" : "invoice", gross, gst, date, state: "approved", payment: how, paidPence: how === "paid" ? gross : 0, paidOn: how === "paid" ? paidOn : null });
+      this.purchases.push({ id: invoiceId, kind: credit ? "credit_note" : "invoice", gross, gst, date, state: "approved", approvedAt: String((answer.body as { updatedAt?: string }).updatedAt), payment: how, paidPence: how === "paid" ? gross : 0, paidOn: how === "paid" ? paidOn : null });
       return `${credit ? "credit note" : "invoice"} ${gross} on ${date} ${how}${how === "paid" ? ` on ${paidOn}` : ""}`;
     }],
     [4, "repay", async () => {
@@ -136,6 +136,37 @@ export class Machine {
       if (answer.status >= 300) return `refused ${answer.status}`;
       p.state = "void"; p.paidPence = 0; p.payment = "unpaid";
       return `${p.gross} of ${p.date}`;
+    }],
+    [4, "approval undone", async () => {
+      const live = this.purchases.filter((p) => p.state === "approved"); if (live.length === 0) return null;
+      const p = this.r.pick(live); const matched = this.allocatedTo("purchase_invoice", p.id) > 0;
+      const answer = await this.call("POST", `/api/invoices/${p.id}/undo-approval`, { approvedAt: p.approvedAt });
+      if (answer.status >= 300) return `refused ${answer.status}`;
+      if (matched) return "FAIL: undone with a bank line on it";
+      this.backInReview(p); return `${p.gross} of ${p.date}`;
+    }],
+    [4, "correct", async () => {
+      const mine = this.purchases.filter((p) => p.state !== "review"); if (mine.length === 0) return null;
+      const p = this.r.pick(mine); const matched = this.allocatedTo("purchase_invoice", p.id) > 0; const releaseBank = this.r.chance(0.6);
+      if (await this.correct(p, releaseBank) >= 300) return "refused";
+      if (matched && !releaseBank && p.state === "approved") return "FAIL: corrected with a bank line on it";
+      this.backInReview(p); return `${p.gross} of ${p.date}${matched ? ", its bank line let go" : ""}`;
+    }],
+    [5, "approved again", async () => {
+      const waiting = this.purchases.filter((p) => p.state === "review" && !(this.known.approveInLocked && this.isLocked(p.date))); if (waiting.length === 0) return null;
+      const p = this.r.pick(waiting); const gross = this.r.chance(0.5) ? this.r.int(100, 24_000) : p.gross; const gst = this.gstOf(gross, p.date);
+      const reviewed = await reviewPurchase(this.l.w, this.l.books, p.id, { key: p.id, supplier: "Quay Foods", invoiceNumber: this.id(), date: p.date, codings: [{ heading: this.r.pick(["Stock bought", "Phone"]), grossPence: gross, treatment: "standard" }] }, gst);
+      if (reviewed.status >= 300) return `FAIL: ${reviewed.status} ${reviewed.text.slice(0, 200)}`;
+      const early = this.r.chance(0.5); const paid = this.r.chance(0.5); const paidOn = early ? this.day(Number(p.date.slice(5, 7))) : this.laterThan(p.date);
+      const answer = await this.call("PATCH", `/api/invoices/${p.id}/review`, { action: "approve", payment: paid ? { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (gross / 100).toFixed(2) } : { status: "unpaid" } });
+      if (answer.status >= 300) return `refused ${answer.status}`;
+      Object.assign(p, { gross, gst, state: "approved", approvedAt: String(answer.body.updatedAt), payment: paid ? "paid" : "unpaid", paidPence: paid ? gross : 0, paidOn: paid ? paidOn : null });
+      if (!paid || paidOn >= p.date) return `${gross} of ${p.date} ${paid ? `paid on ${paidOn}` : "unpaid"}`;
+      // Paid before its date: the books must follow it in, and here and now out again.
+      await this.check();
+      const back = this.r.chance(0.5) ? (await this.call("POST", `/api/invoices/${p.id}/undo-approval`, { approvedAt: p.approvedAt })).status : await this.correct(p, false);
+      if (back >= 300) return `FAIL: ${back} taking back ${gross} of ${p.date} paid on ${paidOn}`;
+      this.backInReview(p); return `${gross} of ${p.date} paid before, on ${paidOn}, and taken back`;
     }],
     [7, "sale", async () => {
       const key = this.id(); const date = this.day(); const net = this.r.int(100, 90_000);
@@ -322,6 +353,21 @@ export class Machine {
       this.locked.add(text); return text;
     }],
   ];
+
+  private async correct(p: Purchase, releaseBank: boolean): Promise<number> {
+    const { body } = await this.call("GET", `/api/invoices/${p.id}`);
+    return (await this.call("POST", `/api/invoices/${p.id}/correct`, { seen: body.updatedAt, ...(releaseBank ? { releaseBank: true } : {}) })).status;
+  }
+
+  /** Out of the books, with nothing of the bank on it. */
+  private backInReview(p: Purchase): void {
+    Object.assign(p, { state: "review", payment: "unpaid", paidPence: 0, paidOn: null });
+    for (const line of this.lines) {
+      if (!line.items.some((item) => item.id === p.id)) continue;
+      line.items = line.items.filter((item) => item.id !== p.id);
+      if (line.items.length === 0) line.state = "waiting";
+    }
+  }
 
   private laterThan(date: string): string {
     const day = Number(date.slice(8)); const month = Number(date.slice(5, 7)); const to = this.r.int(month, 12);

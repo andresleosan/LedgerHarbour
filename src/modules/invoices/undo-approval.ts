@@ -58,6 +58,12 @@ async function refuseIfBuiltUpon(invoice: Invoice, approval: NonNullable<BeforeA
   if (await periodDone(invoice, resolved, input.obligations)) refuse("UNDO_PERIOD");
 }
 
+/** Told once it is saved: the ledger takes out the invoice's entries and, one by one, those of the payments that went with it, whatever their date. */
+export async function tellOutOfBooks(invoice: Pick<Invoice, "id" | "businessId">, payments: readonly string[], actorId: UserId, tenancy: OnboardingRepository): Promise<void> {
+  await emit({ kind: "invoice_approval_undone", businessId: invoice.businessId, invoiceId: invoice.id }, actorId, { tenancy });
+  for (const movementId of payments) await emit({ kind: "movement_deleted", businessId: invoice.businessId, movementId }, actorId, { tenancy });
+}
+
 /** The supplier forgets what only this approval taught it: a mistaken category would file its next invoices by itself. */
 export async function unlearn(invoice: Invoice, approval: NonNullable<BeforeApproval["approval"]>, resolved: InvoiceTransactionDependencies, purchases: PurchasesRepository): Promise<void> {
   if (!invoice.contactId || approval.taught.length === 0) return;
@@ -86,10 +92,10 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
   if (seen.reviewState !== "approved") return seen;
   const { purchases } = await resolvePurchases(input);
 
-  const undo = async (tenancy: OnboardingRepository): Promise<{ invoice: Invoice; undone: boolean }> => {
+  const undo = async (tenancy: OnboardingRepository): Promise<{ invoice: Invoice; undone: boolean; payments: string[] }> => {
     const latest = await resolved.invoices.findById(invoiceId);
     if (!latest) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_NOT_FOUND);
-    if (latest.reviewState !== "approved") return { invoice: latest, undone: false };
+    if (latest.reviewState !== "approved") return { invoice: latest, undone: false, payments: [] };
     if (latest.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
     const before = latest.beforeApproval;
     const approval = before?.approval;
@@ -97,6 +103,7 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
     if (Date.now() - Date.parse(approval.at) > UNDO_APPROVAL_MS) throw new InvoiceError(INVOICE_ERROR_CODES.UNDO_EXPIRED);
     await refuseIfBuiltUpon(latest, approval, resolved, tenancy, input);
 
+    const payments = (await resolved.money.listInvoiceMovements(latest.businessId, latest.id)).map((movement) => movement.id);
     await writeInvoiceMovements(resolved, tenancy, actorId as UserId, latest, { status: "unpaid" });
     if (purchases) await unlearn(latest, approval, resolved, purchases);
     // Never the same instant as the approval: that instant is what names it.
@@ -109,11 +116,11 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
     if (purchases && before.lines) await purchases.replaceInvoiceLines(saved.businessId, saved.id, before.lines, at);
     if (!await resolved.documentRepository.setStatusIf(saved.documentId, "approved", approval.documentStatus)) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
     await tenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_approval_undone", entityId: saved.id });
-    return { invoice: saved, undone: true };
+    return { invoice: saved, undone: true, payments };
   };
 
   // Money first, then invoice and tenancy: the lock order of the approval.
-  const { invoice, undone } = await resolved.money.transaction(async () => {
+  const { invoice, undone, payments } = await resolved.money.transaction(async () => {
     await resolved.money.lockYears(seen.businessId);
     const told = async (tenancy: OnboardingRepository) => {
       try {
@@ -126,7 +133,6 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
     if (resolved.transaction) return resolved.transaction(told);
     return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(told));
   });
-  // The ledger reverses its entries, each on its own day.
-  if (undone) await emit({ kind: "invoice_approval_undone", businessId: invoice.businessId, invoiceId: invoice.id }, actorId, { tenancy: resolved.tenancyRepository });
+  if (undone) await tellOutOfBooks(invoice, payments, actorId as UserId, resolved.tenancyRepository);
   return invoice;
 }

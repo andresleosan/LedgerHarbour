@@ -83,6 +83,14 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("correcting an approve
     expect(await w.domainEventFailures()).toBe(0);
   });
 
+  it.each([["corrected", "correct"], ["undone", "undo-approval"]])("one paid before its own date and then %s leaves nothing behind", async (_name, how) => {
+    const start = await balances();
+    const approved = await approve(await waiting(), "100.00", { ...paid("100.00"), paidOn: "2026-07-22" });
+    expect(await balances()).not.toEqual(start);
+    await w.ok("POST", `/api/invoices/${approved.id}/${how}`, how === "correct" ? { seen: approved.updatedAt } : { approvedAt: approved.updatedAt });
+    expect(await balances()).toEqual(start);
+  });
+
   it("asked twice, or from a page that is out of date, or while another tab voids it, there is only ever one", async () => {
     const invoice = await waiting();
     const approved = await approve(invoice, "120.00");

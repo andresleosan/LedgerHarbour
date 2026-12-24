@@ -1,11 +1,11 @@
 import { PURCHASE_SOURCE } from "../purchases/open-items";
 import { LedgerError } from "../ledger/contract";
-import { emit, type AllocationWriter } from "../registry/contract";
+import type { AllocationWriter } from "../registry/contract";
 import { resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import { requireBusinessCapability, resolveInvoiceDependencies, restoreInvoice } from "./invoice-payment-service";
 import { getInvoice, INVOICE_ERROR_CODES, InvoiceError, resolvePurchases, writeInvoiceMovements, type Invoice } from "./invoice-service";
 import type { InvoiceId } from "./ocr-provider";
-import { periodDone, unlearn, type UndoApprovalDependencies } from "./undo-approval";
+import { periodDone, tellOutOfBooks, unlearn, type UndoApprovalDependencies } from "./undo-approval";
 
 export type CorrectInvoiceDependencies = UndoApprovalDependencies & { allocationWriter: AllocationWriter };
 
@@ -42,20 +42,23 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   await refuseIfPeriodDone(seen);
   // The line goes back to «Por revisar» first, in its own write: if what follows is refused, the invoice is only not paid yet.
   if (request.releaseBank || seen.voidedAt) {
-    for (const movementId of new Set((await matched()).map((allocation) => allocation.movementId))) {
+    const parts = await matched();
+    for (const part of parts) if (await resolved.ledger.isLocked(businessId, part.date)) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_CLOSED);
+    for (const movementId of new Set(parts.map((part) => part.movementId))) {
       await input.allocationWriter.allocate(businessId, movementId, [{ source: PURCHASE_SOURCE, itemId: invoiceId, amountPence: 0 }], actorId);
     }
   }
 
-  const reopen = async (tenancy: OnboardingRepository): Promise<{ invoice: Invoice; left: boolean }> => {
+  const reopen = async (tenancy: OnboardingRepository): Promise<{ invoice: Invoice; left: string[] | null }> => {
     const latest = await resolved.invoices.findById(invoiceId);
     if (!latest) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_NOT_FOUND);
-    if (latest.reviewState !== "approved") return { invoice: latest, left: false };
+    if (latest.reviewState !== "approved") return { invoice: latest, left: null };
     if (Boolean(latest.voidedAt) !== Boolean(seen.voidedAt)) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
     if ((await matched()).length > 0) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_BANK);
     await refuseIfPeriodDone(latest);
 
     const approval = latest.beforeApproval?.approval;
+    const payments = (await resolved.money.listInvoiceMovements(businessId, latest.id)).map((movement) => movement.id);
     if (!latest.voidedAt) {
       await writeInvoiceMovements(resolved, tenancy, actorId, latest, { status: "unpaid" });
       if (purchases && approval) await unlearn(latest, approval, resolved, purchases);
@@ -71,7 +74,7 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
     }, "approved", latest.updatedAt);
     if (!await resolved.documentRepository.setStatusIf(saved.documentId, "approved", "needs_review")) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
     await tenancy.appendAuditEvent({ businessId, actorId, type: "invoice_reopened", entityId: saved.id });
-    return { invoice: saved, left: !latest.voidedAt };
+    return { invoice: saved, left: latest.voidedAt ? null : payments };
   };
 
   // Money first, then invoice and tenancy: the lock order of the approval.
@@ -88,7 +91,6 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
     if (resolved.transaction) return resolved.transaction(told);
     return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(told));
   });
-  // It is out of the books again, as after an approval undone.
-  if (left) await emit({ kind: "invoice_approval_undone", businessId, invoiceId }, actorId, { tenancy: resolved.tenancyRepository });
+  if (left) await tellOutOfBooks(invoice, left, actorId, resolved.tenancyRepository);
   return invoice;
 }
