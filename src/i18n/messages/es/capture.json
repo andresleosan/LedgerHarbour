@@ -471,7 +471,7 @@
     "approving": "Aprobando…",
     "changed": "Había cambiado desde que se hizo esta lista. Ya la ves como está ahora: mírala y apruébala otra vez.",
     "approvedToast": "Aprobada: {supplier}",
-    "approveAll": "Aprobar las {n} listas",
+    "approveAll": "Aprobar las {n} que están listas",
     "approvingAll": "Aprobando {i} de {n}…",
     "allTitle": "¿Aprobar {n} facturas?",
     "allBody": "Suman {total}. Entran en tus cuentas como pendientes de pago.",

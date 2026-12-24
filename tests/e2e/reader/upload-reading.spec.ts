@@ -321,8 +321,8 @@ test("a paper in francs is never pounds by default, alone or with the rest: the 
   await expect(francsRow.getByRole("button")).toHaveCount(0);
   await rows.filter({ hasText: "£12.00" }).getByRole("button", { name: /^Aprobar/ }).click();
   await expect(rows).toHaveCount(3, firstCompile);
-  await page.getByRole("button", { name: "Aprobar las 2 listas" }).click();
-  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Aprobar las 2 listas" }).click();
+  await page.getByRole("button", { name: "Aprobar las 2 que están listas" }).click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Aprobar las 2 que están listas" }).click();
   await expect(rows).toHaveCount(1, firstCompile);
   await expect(francsRow).toBeVisible();
   await expect(page.getByRole("button", { name: /^Aprobar/ })).toHaveCount(0);

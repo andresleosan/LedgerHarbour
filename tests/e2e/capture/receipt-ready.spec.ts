@@ -160,15 +160,15 @@ test("the list approves what has no doubt with one tap, or all at once, and says
   await expect(rows).toHaveCount(4, firstCompile);
   await expect(rows.filter({ hasText: "Delta Example" })).toContainText("Falta la fecha");
   await expect(rows.filter({ hasText: "Delta Example" }).getByRole("button", { name: /Aprobar/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Aprobar las 3 listas" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("button", { name: "Aprobar las 3 que están listas" })).toBeVisible(firstCompile);
   await expectNoOverflow(page, "pending list");
   await expectTargets(page, "pending list");
   await rows.filter({ hasText: "Alpha Example" }).getByRole("button", { name: /^Aprobar/ }).click();
   await expect(rows).toHaveCount(3, firstCompile);
-  await page.getByRole("button", { name: "Aprobar las 2 listas" }).click();
+  await page.getByRole("button", { name: "Aprobar las 2 que están listas" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog).toContainText("Suman £240.00");
-  await dialog.getByRole("button", { name: "Aprobar las 2 listas" }).click();
+  await dialog.getByRole("button", { name: "Aprobar las 2 que están listas" }).click();
   await expect(page.getByText("2 facturas aprobadas")).toBeVisible(firstCompile);
   await expect(rows).toHaveCount(1);
   await page.getByRole("button", { name: "Sin pagar (3)" }).click(firstCompile);
