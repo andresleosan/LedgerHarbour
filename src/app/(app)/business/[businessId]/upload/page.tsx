@@ -51,7 +51,17 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
     return () => { active = false; };
   }, [businessId]);
 
-  const add = (files: readonly File[], other?: Paper["other"]) => queueFor(businessId).add(files, other);
+  // A business's first paper brings the standard categories, as its first account does: without them the reader has nothing
+  // to choose from and every invoice would wait for the owner. A business that has categories keeps its own. Best effort:
+  // the review offers the same.
+  const categoriesAsked = useRef(false);
+  const add = (files: readonly File[], other?: Paper["other"]) => {
+    if (!categoriesAsked.current && !other && files.length > 0) {
+      categoriesAsked.current = true;
+      void fetch(`/api/businesses/${businessId}/headings/standard`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locale }) }).catch(() => undefined);
+    }
+    queueFor(businessId).add(files, other);
+  };
   const take = (input: HTMLInputElement, other?: Paper["other"]) => {
     const files = Array.from(input.files ?? []);
     input.value = "";
