@@ -34,8 +34,9 @@ function fakeBackend() {
     status: vi.fn<PanelBackend["status"]>(() => ({
       paused: false, engine: { state: "ready", reason: null }, app: { lastContactAt: null, ok: true }, jobs: [],
     })),
+    pause: vi.fn<PanelBackend["pause"]>(async () => {}),
     history: {
-      list: vi.fn<PanelBackend["history"]["list"]>(async () => ({ entries: [entry], next: null, total: 1 })),
+      list: vi.fn<PanelBackend["history"]["list"]>(async () => ({ entries: [entry], next: null, total: 1, today: { total: 4, problems: 1 } })),
       get: vi.fn(async (id: string) => (id === "r1" ? record : null)),
       remove: vi.fn(async (id: string) => id === "r1"),
       clear: vi.fn(async () => 3),
@@ -248,6 +249,8 @@ it("passes filters and paging on, and refuses anything else", async () => {
   const c = await client();
   await c.get("api/history?kind=invoice_read&result=failed&text=%20caf%C3%A9%20&before=r9&limit=200");
   expect(backend.history.list).toHaveBeenLastCalledWith({ kind: "invoice_read", result: "failed", text: "café", before: "r9", limit: 200 });
+  await c.get("api/history?result=problems");
+  expect(backend.history.list).toHaveBeenLastCalledWith({ result: "problems" });
   await c.get("api/history?text=%20");
   expect(backend.history.list).toHaveBeenLastCalledWith({});
   backend.history.list.mockClear();
@@ -256,6 +259,30 @@ it("passes filters and paging on, and refuses anything else", async () => {
   expect(backend.history.list).not.toHaveBeenCalled();
   expect((await c.get("api/history/item")).status).toBe(400);
   expect((await c.get("api/status?x=1")).status).toBe(400);
+});
+
+it("pauses and resumes, only from its own page", async () => {
+  const c = await client();
+  backend.status.mockReturnValue({ ...backend.status(), paused: true });
+  expect(JSON.parse((await c.post("api/pause", { paused: true })).text)).toMatchObject({ paused: true });
+  expect((await c.post("api/pause", { paused: false })).status).toBe(200);
+  expect(backend.pause.mock.calls).toEqual([[true], [false]]);
+  backend.pause.mockClear();
+  const json = { "Content-Type": "application/json" };
+  const own = { ...json, Cookie: c.cookie, Origin: origin };
+  const body = '{"paused":true}';
+  for (const [name, headers, status] of [
+    ["no session", { ...json, Origin: origin }, 403],
+    ["no origin", { ...json, Cookie: c.cookie }, 403],
+    ["another origin", { ...own, Origin: "http://127.0.0.1:3000" }, 403],
+    ["another host", { ...own, Host: "evil.example" }, 403],
+    ["another site", { ...own, "Sec-Fetch-Site": "cross-site" }, 403],
+    ["a form", { ...own, "Content-Type": "text/plain" }, 415],
+  ] as [string, Record<string, string>, number][])
+    expect((await send(c.base + "api/pause", headers, "POST", body)).status, name).toBe(status);
+  for (const wrong of [{}, { paused: "true" }, { paused: true, all: 1 }]) expect((await c.post("api/pause", wrong)).status).toBe(400);
+  expect((await c.get("api/pause")).status).toBe(405);
+  expect(backend.pause).not.toHaveBeenCalled();
 });
 
 it("deletes one or all", async () => {
@@ -372,9 +399,27 @@ it.skipIf(!browser)("tells that a model's file is another one, as plain text", {
   backend.status.mockReturnValue({ ...backend.status(), models: [{ name: HOSTILE, state: "changed", at: "2026-12-20T10:00:00.000Z" }, { name: "Probado", state: "tested", at: null }] });
   const html = await rendered("#/historial");
   expect(html).toMatch(/<div id="model-notice"(?![^>]*hidden)/);
-  expect(html).toContain("su archivo no es el que se usaba. Se prueba antes de usarse.");
+  expect(html).toContain("ha cambiado. El lector lo prueba solo antes de usarlo.");
   expect(html).not.toContain("Probado");
   expect(html).not.toMatch(/<img|<title>HACKED/);
+});
+it.skipIf(!browser)("says first what the reader does now and what to do about it", { timeout: 120_000 }, async () => {
+  const title = (html: string) => /<h1 id="history-title"[^>]*>([^<]*)/.exec(html)?.[1];
+  const status = backend.status();
+  const job = { kind: "statement_read" as const, page: 3, pages: 7, since: new Date(Date.now() - 72_000).toISOString() };
+  for (const [now, said, more] of [
+    [{ jobs: [job] }, "Leyendo un extracto", "Página 3 de 7 · lleva 1 min"],
+    [{ paused: true, engine: { state: "stopped", reason: null } }, "En pausa", "La tarjeta gráfica está libre."],
+    [{ engine: { state: "stopped", reason: "vram" } }, "Esperando a la tarjeta gráfica", "Cierra juegos"],
+    [{ engine: { state: "ready", reason: "documents_denied" } }, "Windows no deja abrir documentos", "Abre el antivirus y permite el lector"],
+    [{ app: { lastContactAt: null, ok: false, failure: "network" } }, "Sin conexión con LedgerHarbour", "tiene internet"],
+  ] as [Partial<typeof status>, string, string][]) {
+    backend.status.mockReturnValue({ ...status, ...now });
+    const html = await rendered("#/historial");
+    expect(title(html)).toBe(said);
+    expect(html).toContain(more);
+    expect(html).toContain("Hoy: 4 terminados, 1 con problemas.");
+  }
 });
 it.skipIf(!browser)("shows the audit history as plain text in a browser", { timeout: 60_000 }, async () => {
   const html = await rendered("#/auditoria");

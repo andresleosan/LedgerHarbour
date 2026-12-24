@@ -655,6 +655,8 @@ export async function runReader(d: RunDeps): Promise<number> {
   stopWatch.unref?.();
   timers.push(stopWatch);
   let panel: Panel | null = null;
+  /** When each job in hand began: only for the page, estado.json keeps its shape. */
+  const since = new WeakMap<ReaderStatus["jobs"][number], string>();
   const saving = new Set<Promise<void>>();
   const historyFailed = (event: string) => (error: unknown) => {
     const reason = (error as { reason?: unknown } | null)?.reason;
@@ -673,10 +675,15 @@ export async function runReader(d: RunDeps): Promise<number> {
           status: () => ({
             paused: isPausedSync(config.dataDir),
             engine: { state: runtime.state(), reason: documentsBlocked ?? runtime.reason() },
-            app: { lastContactAt: status.app.lastContactAt, ok: status.app.ok },
-            jobs: status.jobs,
+            app: status.app,
+            jobs: status.jobs.map((job) => ({ ...job, since: since.get(job) })),
             models: notices(),
+            auditWaiting: d.audit?.problem()?.waiting,
           }),
+          async pause(paused) {
+            await setPaused(config.dataDir, paused);
+            void refresh();
+          },
           history,
           models: d.models,
           audit: d.audit ? createAuditView(d.audit) : null,
@@ -758,6 +765,7 @@ export async function runReader(d: RunDeps): Promise<number> {
       matcher: d.matcher,
       onJob(kind) {
         const entry: ReaderStatus["jobs"][number] = { kind, page: null, pages: null };
+        since.set(entry, iso());
         status.jobs.push(entry);
         d.onWorking?.(status.jobs.length);
         void refresh();

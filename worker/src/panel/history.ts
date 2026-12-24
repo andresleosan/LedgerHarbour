@@ -323,10 +323,14 @@ const itemOf = (entry: HistoryEntry): Item => ({
   time: Date.parse(entry.finishedAt),
   text: fold([entry.summary?.title, entry.summary?.amount, entry.model].filter(Boolean).join(" ")),
 });
-const copyOf = (entry: HistoryEntry): HistoryEntry => ({
+const copyOf = (entry: HistoryEntry, well: ReadonlySet<string>): HistoryEntry => ({
   ...entry,
   summary: entry.summary && { ...entry.summary },
+  ...(entry.result !== "ok" && well.has(entry.jobId) ? { solved: true as const } : {}),
 });
+/** Jobs with an attempt that went well. */
+const wentWell = (items: readonly Item[]): ReadonlySet<string> =>
+  new Set(items.filter(({ entry }) => entry.result === "ok").map(({ entry }) => entry.jobId));
 /** Newest first; the id settles jobs that finished in the same millisecond. */
 const newestFirst = (a: { id: string; time: number }, b: { id: string; time: number }) =>
   b.time - a.time || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
@@ -556,7 +560,14 @@ export function createHistoryStore(options: HistoryOptions): HistoryStore {
     return items;
   }
 
-  async function add(record: Omit<HistoryDetail, "id" | "summary">) {
+  /** Since midnight on this PC. */
+  function todayOf(items: readonly Item[], well: ReadonlySet<string>) {
+    const start = now().setHours(0, 0, 0, 0);
+    const jobs = new Set(items.filter((item) => item.time >= start).map((item) => item.entry.jobId));
+    return { total: jobs.size, problems: [...jobs].filter((id) => !well.has(id)).length };
+  }
+
+  async function add(record: Omit<HistoryDetail, "id" | "summary" | "solved">) {
     const id = randomUUID();
     const input = record.input ?? null;
     const output = record.output ?? null;
@@ -593,11 +604,15 @@ export function createHistoryStore(options: HistoryOptions): HistoryStore {
   async function list(query: HistoryQuery): Promise<HistoryPage> {
     await sync();
     const words = fold(query.text ?? "").split(/\s+/).filter(Boolean);
-    const matching = (await visible())
+    const items = await visible();
+    const well = wentWell(items);
+    const today = todayOf(items, well);
+    const matching = items
       .filter(
         ({ entry, text }) =>
           (!query.kind || entry.kind === query.kind) &&
-          (!query.result || entry.result === query.result) &&
+          (!query.result ||
+            (query.result === "problems" ? !well.has(entry.jobId) : entry.result === query.result)) &&
           words.every((word) => text.includes(word)),
       )
       .map((item) => ({ id: item.entry.id, time: item.time, entry: item.entry }))
@@ -606,26 +621,28 @@ export function createHistoryStore(options: HistoryOptions): HistoryStore {
     let rest = matching;
     if (query.before !== undefined) {
       const time = positions.get(query.before);
-      if (time === undefined) return { entries: [], next: null, total };
+      if (time === undefined) return { entries: [], next: null, total, today };
       const cursor = { id: query.before, time };
       rest = matching.filter((item) => newestFirst(cursor, item) < 0);
     }
     const asked = Number.isFinite(query.limit) ? Math.trunc(query.limit!) : HISTORY_PAGE_DEFAULT;
     const limit = Math.min(HISTORY_PAGE_MAX, Math.max(1, asked));
-    const entries = rest.slice(0, limit).map((item) => copyOf(item.entry));
-    return { entries, next: rest.length > limit ? entries[entries.length - 1].id : null, total };
+    const entries = rest.slice(0, limit).map((item) => copyOf(item.entry, well));
+    return { entries, next: rest.length > limit ? entries[entries.length - 1].id : null, total, today };
   }
 
   async function get(id: string): Promise<HistoryDetail | null> {
     await sync();
     // Only ids found in the folder or the log get past here, so `id` never builds a path by itself.
-    const item = (await visible()).find(({ entry }) => entry.id === id);
+    const items = await visible();
+    const item = items.find(({ entry }) => entry.id === id);
     if (!item) return null;
-    if (!records.has(id)) return { ...copyOf(item.entry), output: null, input: null };
+    const entry = copyOf(item.entry, wentWell(items));
+    if (!records.has(id)) return { ...entry, output: null, input: null };
     try {
       const record = await readRecord(await getKey(), id, true);
       if (record?.detail)
-        return { ...record.entry, output: record.detail.output, input: record.detail.input };
+        return { ...entry, output: record.detail.output, input: record.detail.input };
       records.set(id, null);
       return null;
     } catch (error) {
