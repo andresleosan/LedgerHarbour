@@ -5,7 +5,8 @@ import { AuthorizationError, requireCapability } from "../permissions/authorize"
 import type { Capability } from "../permissions/capabilities";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
-import { isStandardHeading } from "./standard-heading";
+import { STANDARD_HEADING_POSITION, isStandardHeading } from "./standard-heading";
+import { isPlaceholderName, matchHeadings, type HeadingRenameQuestion, type HeadingRenames } from "./heading-match";
 
 export const HEADING_GROUPS = ["income", "cost_of_sales", "expenses", "assets", "liabilities", "equity"] as const;
 export type HeadingGroup = (typeof HEADING_GROUPS)[number];
@@ -129,6 +130,7 @@ class MemoryHeadingRepository implements InMemoryHeadingRepository {
 
   async update(heading: AccountHeading, businessId: BusinessId): Promise<AccountHeading> {
     if (heading.businessId !== businessId || this.headings.get(heading.id)?.businessId !== businessId) throw new HeadingError(HEADING_ERROR_CODES.HEADING_NOT_FOUND);
+    if ([...this.headings.values()].some((stored) => stored.id !== heading.id && stored.businessId === businessId && stored.position === heading.position)) throw new HeadingError(HEADING_ERROR_CODES.HEADING_REPOSITORY_CONFLICT);
     this.headings.set(heading.id, { ...heading });
     return { ...heading };
   }
@@ -190,10 +192,6 @@ function defaultDisplayName(templateValue: string, position: number): string {
   return templateValue.trim().slice(0, 100) || `Heading ${position}`;
 }
 
-function isPlaceholder(input: TemplateHeadingInput): boolean {
-  return input.valueType === "number" || /^\d{0,3}[a-z]?$/i.test(input.templateValue.trim());
-}
-
 export function validateHeadingImport(headings: unknown): TemplateHeadingInput[] {
   if (!Array.isArray(headings) || headings.length === 0) throw new HeadingError(HEADING_ERROR_CODES.INVALID_HEADING_IMPORT);
   const positions = new Set<number>();
@@ -235,50 +233,77 @@ export async function listHeadings(businessId: BusinessId, actor: OnboardingActo
   }
 }
 
+/** The new workbook has other names for categories already in use: nothing is written until the person says which is which. */
+export class HeadingRenameError extends Error {
+  readonly name = "HeadingRenameError";
+  readonly code = "HEADINGS_RENAMED";
+  constructor(readonly question: HeadingRenameQuestion) {
+    super("Some categories in use have another name in the new workbook.");
+  }
+}
+
+/** Headings with no column of their own (their name is gone and its column has another) wait above any sheet column. */
+const PARKED_POSITION = 20_000;
+
 /**
- * Applies the template import rules (upsert by position, missing positions deactivated).
- * Callers run it inside a heading repository transaction and write their own audit event.
+ * Applies the template import rules: each heading keeps its identity by its name (see `matchHeadings`), wherever its column is
+ * now, and those the workbook no longer has are deactivated. `used` are the headings something stands on; losing the name of
+ * one is asked about (`HeadingRenameError`) unless `renames` answers. Callers run it inside a heading repository transaction
+ * and write their own audit event.
  */
-export async function applyHeadingImport(headings: HeadingRepository, businessId: BusinessId, incoming: TemplateHeadingInput[], now: string): Promise<{ inserted: number; updated: number; unchanged: number; missing: number }> {
-  const stored = new Map((await headings.listByBusinessId(businessId)).filter((heading) => !isStandardHeading(heading)).map((heading) => [heading.position, heading]));
+export async function applyHeadingImport(headings: HeadingRepository, businessId: BusinessId, incoming: TemplateHeadingInput[], now: string, options: { used?: ReadonlySet<string>; renames?: HeadingRenames } = {}): Promise<{ inserted: number; updated: number; unchanged: number; missing: number }> {
+  const stored = (await headings.listByBusinessId(businessId)).filter((heading) => !isStandardHeading(heading));
+  const isCustomised = (heading: AccountHeading) => heading.displayName !== defaultDisplayName(heading.templateValue, heading.position);
+  const { matched, question } = matchHeadings(stored, incoming, options.used ?? new Set(), options.renames);
+  if (question) throw new HeadingRenameError(question);
+
+  // Positions are unique: whoever leaves a column goes above the sheet first, so the one that takes it finds it free.
+  const positions = new Set(stored.map((heading) => heading.position));
+  let parked = PARKED_POSITION;
+  const park = () => { while (positions.has(parked)) parked += 1; positions.add(parked); if (parked >= STANDARD_HEADING_POSITION) throw new HeadingError(HEADING_ERROR_CODES.INVALID_HEADING_IMPORT); return parked; };
+  const columns = new Set(incoming.map((item) => item.position));
+  const staying = new Set([...matched].filter(([position, heading]) => position === heading.position).map(([, heading]) => heading.id));
+  for (const heading of stored) {
+    if (columns.has(heading.position) && !staying.has(heading.id)) await headings.update({ ...heading, position: park() }, businessId);
+  }
+
   let inserted = 0;
   let updated = 0;
   let unchanged = 0;
   let missing = 0;
   for (const item of incoming) {
-    const existing = stored.get(item.position);
-    stored.delete(item.position);
-    const fields = { templateValue: item.templateValue, valueType: item.valueType, group: item.group, sortOrder: item.order, blockedReason: item.blockedReason, updatedAt: now };
+    const existing = matched.get(item.position);
+    const fields = { position: item.position, templateValue: item.templateValue, valueType: item.valueType, group: item.group, sortOrder: item.order, blockedReason: item.blockedReason, updatedAt: now };
     if (!existing) {
       await headings.create({
         ...fields,
         id: randomUUID(),
         businessId,
-        position: item.position,
         displayName: defaultDisplayName(item.templateValue, item.position),
-        isActive: item.blockedReason === null && !isPlaceholder(item),
+        isActive: item.blockedReason === null && !isPlaceholderName(item),
         createdAt: now,
       });
       inserted += 1;
       continue;
     }
-    const customised = existing.displayName !== defaultDisplayName(existing.templateValue, existing.position);
     const next: AccountHeading = {
       ...existing,
       ...fields,
-      displayName: customised ? existing.displayName : defaultDisplayName(item.templateValue, item.position),
-      isActive: item.blockedReason === null && existing.isActive,
+      displayName: isCustomised(existing) ? existing.displayName : defaultDisplayName(item.templateValue, item.position),
+      // Back in the workbook after an import without it: in use again.
+      isActive: item.blockedReason === null && (existing.isActive || (existing.blockedReason === "missing_from_template" && !isPlaceholderName(item))),
     };
-    // Only a heading whose stored fields change is rewritten and counted as updated.
-    if ((Object.keys(next) as (keyof AccountHeading)[]).every((key) => key === "updatedAt" || next[key] === existing[key])) {
-      unchanged += 1;
-      continue;
-    }
-    await headings.update(next, businessId);
-    updated += 1;
+    const changed = (Object.keys(next) as (keyof AccountHeading)[]).filter((key) => key !== "updatedAt" && next[key] !== existing[key]);
+    // Only a heading whose stored fields change is rewritten; one that only moved to another column is not counted as updated
+    // (a nameless one shows its column as its name).
+    if (changed.length > 0) await headings.update(next, businessId);
+    if (changed.some((key) => key !== "position" && key !== "sortOrder" && !(key === "displayName" && !item.templateValue.trim()))) updated += 1;
+    else unchanged += 1;
   }
-  for (const absent of stored.values()) {
-    await headings.update({ ...absent, isActive: false, blockedReason: "missing_from_template", updatedAt: now }, businessId);
+  const kept = new Set([...matched.values()].map((heading) => heading.id));
+  for (const absent of stored.filter((heading) => !kept.has(heading.id))) {
+    const current = await headings.findById(absent.id, businessId);
+    await headings.update({ ...absent, position: current?.position ?? absent.position, isActive: false, blockedReason: "missing_from_template", updatedAt: now }, businessId);
     missing += 1;
   }
   return { inserted, updated, unchanged, missing };

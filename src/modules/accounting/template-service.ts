@@ -6,8 +6,10 @@ import { readTemplate } from "../workbook/read-template";
 import { TEMPLATE_MAX_BYTES, TemplateReadError, type AccountSheet, type TemplateDefect, type TemplateProfile } from "../workbook/template-profile";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
+import type { HeadingRenames } from "./heading-match";
 import {
   HeadingError,
+  HeadingRenameError,
   applyHeadingImport,
   requireHeadingCapability,
   resolveDefaultHeadingRepository,
@@ -144,6 +146,8 @@ export interface TemplateDependencies {
   headings?: HeadingRepository;
   templates?: TemplateRepository;
   storage?: StorageAdapter;
+  /** The categories something stands on (entries, papers, rules, an account); one that loses its name is asked about. */
+  headingsInUse?: (businessId: BusinessId) => Promise<ReadonlySet<string>>;
 }
 
 export interface TemplateFileInput {
@@ -168,8 +172,8 @@ export interface TemplateSummary {
   defects: TemplateDefect[];
 }
 
-function mapBoundaryError(error: unknown): TemplateError {
-  if (error instanceof TemplateError) return error;
+function mapBoundaryError(error: unknown): TemplateError | HeadingRenameError {
+  if (error instanceof TemplateError || error instanceof HeadingRenameError) return error;
   if (error instanceof HeadingError && error.code in TEMPLATE_ERROR_CODES) return new TemplateError(error.code as TemplateErrorCode);
   return new TemplateError(TEMPLATE_ERROR_CODES.TEMPLATE_REPOSITORY_CONFLICT);
 }
@@ -208,7 +212,8 @@ function defectCounts(defects: TemplateDefect[]): Record<string, number> {
   return counts;
 }
 
-export async function importTemplate(businessId: BusinessId, file: TemplateFileInput, actor: OnboardingActor, dependencies: TemplateDependencies = {}): Promise<TemplateImportResult> {
+/** With categories in use whose name is gone, it refuses with `HeadingRenameError` and changes nothing until `renames` answers. */
+export async function importTemplate(businessId: BusinessId, file: TemplateFileInput, actor: OnboardingActor, dependencies: TemplateDependencies = {}, renames?: HeadingRenames): Promise<TemplateImportResult> {
   const tenancy = dependencies.tenancyRepository ?? defaultOnboardingRepository;
   const headings = dependencies.headings ?? resolveDefaultHeadingRepository();
   const templates = dependencies.templates ?? resolveDefaultTemplateRepository();
@@ -225,6 +230,7 @@ export async function importTemplate(businessId: BusinessId, file: TemplateFileI
     throw new TemplateError(TEMPLATE_ERROR_CODES.TEMPLATE_UNREADABLE, "INVALID_HEADINGS");
   }
 
+  const used = await dependencies.headingsInUse?.(businessId);
   const objectKey = `business/${businessId}/template/${randomUUID()}`;
   try {
     await storage.put({ objectKey, data: file.data });
@@ -238,7 +244,7 @@ export async function importTemplate(businessId: BusinessId, file: TemplateFileI
   try {
     counts = await headings.transaction(() => templates.transaction(async () => {
       previousKey = (await templates.findByBusinessId(businessId))?.privateObjectKey;
-      const applied = await applyHeadingImport(headings, businessId, incoming, now);
+      const applied = await applyHeadingImport(headings, businessId, incoming, now, { used, renames });
       const saved = await templates.upsert({
         id: randomUUID(),
         businessId,

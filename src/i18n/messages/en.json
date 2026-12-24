@@ -470,6 +470,10 @@
     "fileLabel": "Accountant's workbook (.xlsx)",
     "uploading": "Reading the workbook…",
     "uploaded": "Workbook read.",
+    "renamedTitle": "What are they called now?",
+    "renamedBody": "You have used these headings and the new workbook does not have them under that name.",
+    "renamedGone": "No longer in the workbook",
+    "renamedContinue": "Continue",
     "confirmReplace": "Codes you have already used are kept, and renamed headings keep their names.",
     "sheetsRead": {
       "one": "1 account sheet read:",

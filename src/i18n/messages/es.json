@@ -470,6 +470,10 @@
     "fileLabel": "Libro del contable (.xlsx)",
     "uploading": "Leyendo el libro…",
     "uploaded": "Libro leído.",
+    "renamedTitle": "¿Cómo se llaman ahora?",
+    "renamedBody": "Has usado estas partidas y el libro nuevo no las trae con ese nombre.",
+    "renamedGone": "Ya no está en el libro",
+    "renamedContinue": "Continuar",
     "confirmReplace": "Los códigos que ya has usado se conservan y las partidas renombradas mantienen su nombre.",
     "sheetsRead": {
       "one": "1 hoja de cuenta leída:",

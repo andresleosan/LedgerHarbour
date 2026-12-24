@@ -37,6 +37,7 @@ function mapHeading(row: typeof accountHeadings.$inferSelect): AccountHeading {
 
 function columns(heading: AccountHeading) {
   return {
+    position: heading.position,
     templateValue: heading.templateValue,
     valueType: heading.valueType,
     headingGroup: heading.group,
@@ -65,7 +66,6 @@ export function createPostgresHeadingRepository(database: Database): HeadingRepo
           ...columns(heading),
           id: heading.id,
           businessId: heading.businessId,
-          position: heading.position,
           createdAt: new Date(heading.createdAt),
         }).returning();
         if (!row) throw new HeadingError(HEADING_ERROR_CODES.HEADING_REPOSITORY_CONFLICT);

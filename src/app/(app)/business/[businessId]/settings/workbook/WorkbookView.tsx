@@ -4,11 +4,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
+import type { HeadingRenameQuestion, HeadingRenames } from "@/modules/accounting/heading-match";
 import { isStandardHeading } from "@/modules/accounting/standard-heading";
 import type { AccountSheet, TemplateDefect } from "@/modules/workbook/template-profile";
 import { formatDate } from "@/ui/format";
 import { humanLabel } from "@/ui/labels/human-label";
-import { Badge, Button, EmptyState, ErrorState, LoadingState, Notice, PageHeader, useConfirm, useToast } from "@/ui/primitives";
+import { Badge, Button, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { InlineRename } from "../_lib/InlineRename";
@@ -82,6 +83,8 @@ export default function WorkbookView({ businessId, access }: { businessId: strin
   const [uploading, setUploading] = useState(false);
   const [counts, setCounts] = useState<ImportCounts | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  // The categories in use the new workbook calls something else: answered once, and the same file goes again with the answers.
+  const [question, setQuestion] = useState<{ file: File; answers: HeadingRenames } & HeadingRenameQuestion | null>(null);
   const [readOnly, setReadOnly] = useState(access !== null && !access.canEdit);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -112,17 +115,28 @@ export default function WorkbookView({ businessId, access }: { businessId: strin
     input.value = "";
     if (!file) return;
     if (template && !(await confirm({ title: fill(copy.confirmReplaceTitle, { file: file.name }), body: copy.confirmReplace, confirmLabel: copy.replace, cancelLabel: copy.cancel, tone: "default" }))) return;
+    setQuestion(null);
+    await send(file);
+  };
+
+  const send = async (file: File, answers?: HeadingRenames) => {
     setUploading(true); setUploadError(null); setCounts(null);
     try {
       const body = new FormData();
       body.append("file", file);
+      if (answers) body.append("renames", JSON.stringify(answers));
       const response = await fetch(`/api/businesses/${businessId}/template`, { method: "POST", body });
-      const payload = await response.json().catch(() => ({})) as ImportCounts & ErrorPayload;
+      const payload = await response.json().catch(() => ({})) as ImportCounts & ErrorPayload & { renamed?: HeadingRenameQuestion };
       if (!response.ok) {
         if (response.status === 403) setReadOnly(true);
         setUploadError(uploadErrorFor(response.status, payload.error?.code, copy));
         return;
       }
+      if (payload.renamed) {
+        setQuestion({ file, ...payload.renamed, answers: Object.fromEntries(payload.renamed.lost.map((heading) => [heading.headingId, heading.proposed])) });
+        return;
+      }
+      setQuestion(null);
       setCounts({ inserted: payload.inserted, updated: payload.updated, unchanged: payload.unchanged, missing: payload.missing });
       await load();
       toast.show({ message: copy.uploaded });
@@ -245,7 +259,27 @@ export default function WorkbookView({ businessId, access }: { businessId: strin
               <h2 id="template-title">{copy.templateTitle}</h2>
               {template ? <p className={s.line}>{fill(copy.templateCurrent, { name: template.fileName, date: formatDate(template.uploadedAt, locale) })}</p> : <EmptyState title={copy.templateEmptyTitle} body={copy.templateEmpty} />}
               {uploadError ? <Notice tone="error">{uploadError}</Notice> : null}
-              {!readOnly ? (
+              {question && !readOnly ? (
+                <form className={s.stack} aria-labelledby="renamed-title" onSubmit={(event) => { event.preventDefault(); void send(question.file, question.answers); }}>
+                  <h3 id="renamed-title" className={s.rowTitle}>{copy.renamedTitle}</h3>
+                  <p className={s.hint}>{copy.renamedBody}</p>
+                  {question.lost.map((heading) => (
+                    <Field key={heading.headingId} label={heading.name}>
+                      {(control) => (
+                        <Select {...control} value={question.answers[heading.headingId] ?? ""} onChange={(event) => { const { value } = event.currentTarget; setQuestion({ ...question, answers: { ...question.answers, [heading.headingId]: value === "" ? null : Number(value) } }); }}>
+                          {question.names.map((name) => <option key={name.position} value={name.position}>{name.name}</option>)}
+                          <option value="">{copy.renamedGone}</option>
+                        </Select>
+                      )}
+                    </Field>
+                  ))}
+                  <div className="lh-actions">
+                    <Button variant="primary" type="submit" busy={uploading} busyLabel={copy.uploading}>{copy.renamedContinue}</Button>
+                    <Button disabled={uploading} onClick={() => setQuestion(null)}>{copy.cancel}</Button>
+                  </div>
+                </form>
+              ) : null}
+              {!readOnly && !question ? (
                 <div className={s.stack}>
                   <input ref={fileInputRef} hidden aria-label={copy.fileLabel} type="file" accept={ACCEPTED_FILES} onChange={(event) => void upload(event.currentTarget)} />
                   <div className="lh-actions">

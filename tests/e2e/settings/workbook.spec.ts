@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { buildSyntheticTemplate } from "../../fixtures/workbook/synthetic-template";
+import { buildSyntheticTemplate, SYNTHETIC_HEADINGS } from "../../fixtures/workbook/synthetic-template";
 import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
@@ -184,4 +184,28 @@ test("owner uploads the accountant template, sees what to tell the accountant an
   await stubNextTemplateUpload(page, 415, "UNSUPPORTED_TEMPLATE_TYPE");
   await pickTemplate(page, notes, true);
   await expect(templateSection.getByRole("alert")).toContainText("This file is not an Excel workbook (.xlsx).");
+});
+
+test("a renamed heading in use is asked about once, with the answer already chosen", async ({ page, browserWithDiagnostics: browser }) => {
+  const suffix = Date.now().toString();
+  await signIn(page, `workbook-renamed-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Renamed Books ${suffix}`);
+  await page.goto(`/business/${businessId}/settings/workbook?locale=en`);
+  await pickTemplate(page, { name: "accounts.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate() }, false);
+  await expectToast(page, "Workbook read.");
+  const row = page.getByRole("region", { name: "Headings", exact: true }).getByRole("listitem").filter({ has: page.getByText("Premises", { exact: true }) });
+  await row.getByRole("button", { name: "Rename" }).click();
+  await page.getByLabel("New name for Premises").fill("Shop rent");
+  await page.getByLabel("New name for Premises").press("Enter");
+  await expectToast(page, "Renamed to Shop rent.");
+
+  const headings = SYNTHETIC_HEADINGS.map((heading) => (heading.value === "Premises" ? { ...heading, value: "Rent and rates" } : heading));
+  await pickTemplate(page, { name: "accounts-new.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate({ headings }) }, true);
+  const form = page.getByRole("form", { name: "What are they called now?" });
+  await expect(form.getByLabel("Shop rent").locator("option:checked")).toHaveText("Rent and rates");
+  await expectNoHorizontalOverflow(page);
+  await form.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("region", { name: "The file", exact: true })).toContainText("accounts-new.xlsx");
+  await expect(form).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Headings", exact: true })).toContainText("In the workbook: Rent and rates");
 });
