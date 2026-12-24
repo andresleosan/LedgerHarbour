@@ -4,6 +4,8 @@ import { getPersistenceContext } from "../persistence/repository-factory";
 import { LedgerError } from "../ledger/contract";
 import { InvoiceError, invoiceErrorStatus, type InvoiceDependencies } from "./invoice-service";
 import type { InvoiceReviewDependencies } from "./invoice-review-service";
+import type { CorrectInvoiceDependencies } from "./correct-invoice";
+import type { UndoApprovalDependencies } from "./undo-approval";
 import { MAX_REVIEW_PATCH_BYTES } from "./review-validation";
 
 /** The payment, void and unpaid-list routes: repositories of the configured persistence mode. */
@@ -25,6 +27,17 @@ export function invoiceRouteDependencies(): InvoiceDependencies {
 export function invoiceReviewDependencies(): InvoiceReviewDependencies {
   const persistence = getPersistenceContext();
   return { ...invoiceRouteDependencies(), purchases: persistence.purchasesRepository, profileReader: persistence.profileReader, readerSettings: persistence.profileRepository };
+}
+
+/** Undoing an approval also asks what was matched or filed on top of it. */
+export function undoApprovalDependencies(): UndoApprovalDependencies {
+  const persistence = getPersistenceContext();
+  return { ...invoiceRouteDependencies(), purchases: persistence.purchasesRepository, allocations: persistence.allocationReader, obligations: persistence.profileRepository };
+}
+
+/** Taking an approved invoice back may also have to let go of its bank line. */
+export function correctInvoiceDependencies(): CorrectInvoiceDependencies {
+  return { ...undoApprovalDependencies(), allocationWriter: getPersistenceContext().allocationWriter };
 }
 
 export function invoiceErrorResponse(error: unknown): NextResponse {

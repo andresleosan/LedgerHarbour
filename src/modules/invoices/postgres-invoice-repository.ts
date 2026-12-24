@@ -9,6 +9,7 @@ import {
   INVOICE_ERROR_CODES,
   InvoiceError,
   READER_CURRENCIES,
+  type BeforeApproval,
   type Invoice,
   type InvoiceKind,
   type InvoiceRepository,
@@ -97,6 +98,25 @@ function readerPaper(value: unknown): InvoicePaper | undefined {
 /** What the readers did not agree on, there too; a damaged one reads as none. */
 function readerCrossCheck(value: unknown): CrossCheck | undefined {
   return isRecord(value) ? crossCheckSchema.safeParse(value.readerCrossCheck).data : undefined;
+}
+
+/** How it had been paid before it was taken back to correct, there too. */
+function correctedFrom(value: unknown): Pick<Invoice, "correctedFrom"> {
+  const kept = isRecord(value) ? value.correctedFrom : undefined;
+  if (!isRecord(kept) || (kept.paymentStatus !== "paid" && kept.paymentStatus !== "unpaid" && kept.paymentStatus !== "paid_privately")) return {};
+  const text = (field: unknown) => (typeof field === "string" ? field : null);
+  return { correctedFrom: { paymentStatus: kept.paymentStatus, paidAccountId: text(kept.paidAccountId), paidOn: text(kept.paidOn), amountDebited: text(kept.amountDebited) } };
+}
+
+/** How it stood before its approval, there too, for «Deshacer»; one that cannot be read whole reads as none, and nothing is undone from it. */
+function beforeApproval(value: unknown): Pick<Invoice, "beforeApproval"> {
+  const kept = isRecord(value) ? value.beforeApproval : undefined;
+  if (!isRecord(kept) || !Array.isArray(kept.coding) || (kept.reviewState !== "draft" && kept.reviewState !== "needs_review")) return {};
+  try {
+    return { beforeApproval: { ...kept, confidenceData: confidenceData(kept.confidenceData) } as BeforeApproval };
+  } catch {
+    return {};
+  }
 }
 
 function readerCurrency(value: unknown): Pick<Invoice, "readerCurrency"> {
@@ -204,6 +224,8 @@ function invoiceOf(row: InvoiceRow, references: References): Invoice {
     ...(isRecord(row.confidenceData) && typeof row.confidenceData.readerHeadingId === "string" ? { readerHeadingId: row.confidenceData.readerHeadingId } : {}),
     // LH-082 (AUT-4): the reader's automatic approval rides in the same JSON, so it needs no column either.
     ...(isRecord(row.confidenceData) && row.confidenceData.approvedBy === "reader" ? { approvedBy: "reader" as const } : {}),
+    ...beforeApproval(row.confidenceData),
+    ...correctedFrom(row.confidenceData),
     reviewState: row.reviewState,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -242,6 +264,8 @@ async function valuesFor(database: Database, invoice: Invoice) {
       ...(invoice.readerCurrency ? { readerCurrency: invoice.readerCurrency } : {}),
       ...(invoice.readerHeadingId ? { readerHeadingId: invoice.readerHeadingId } : {}),
       ...(invoice.approvedBy === "reader" ? { approvedBy: "reader" } : {}),
+      ...(invoice.beforeApproval ? { beforeApproval: invoice.beforeApproval } : {}),
+      ...(invoice.correctedFrom ? { correctedFrom: invoice.correctedFrom } : {}),
     },
     notes: invoice.notes,
     reviewState: invoice.reviewState,

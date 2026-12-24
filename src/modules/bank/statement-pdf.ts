@@ -235,7 +235,8 @@ export async function startStatementReading(businessId: BusinessId, upload: Vali
   if (live) return viewWithMatch(context, dependencies, live, queue);
   // The same file was read before and then discarded: what was read, with its corrections, comes back without a new read.
   const earlier = await readings.findLatestByHash(context.businessId, upload.checksum);
-  if (earlier?.reading) {
+  // Unless its paper was taken away: that reading went with it, and this is a new paper.
+  if (earlier?.reading && await documentsOf(dependencies).findById(earlier.documentId)) {
     const now = new Date().toISOString();
     const again = await createOrLive(context, readings, upload.checksum, {
       ...earlier, id: randomUUID(), status: "ready", attempts: 0, failure: null, moneyAccountId: null, statementPeriodId: null, createdBy: context.actorId,
@@ -305,7 +306,8 @@ export async function getStatementReading(businessId: BusinessId, readingId: str
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   const readings = readingsOf(dependencies);
   let record = typeof readingId === "string" ? await readings.find(context.businessId, readingId) : null;
-  if (!record) throw new BankError(BANK_ERROR_CODES.READING_NOT_FOUND);
+  // What was read on a paper the owner took away is not shown either.
+  if (!record || (record.status === "discarded" && !(await documentsOf(dependencies).findById(record.documentId)))) throw new BankError(BANK_ERROR_CODES.READING_NOT_FOUND);
   if (record.status === "confirming" && Date.now() - Date.parse(record.updatedAt) > CONFIRM_STALE_MS) {
     record = (await readings.update({ ...record, status: "ready", updatedAt: after(record) }, record)) ?? (await readings.find(context.businessId, record.id))!;
   }

@@ -8,6 +8,7 @@ import { createTenantContext } from "../tenancy/tenant-context";
 import { MAX_RETRY_COUNT } from "../jobs/job-service";
 import { discardInvoice, restoreInvoice } from "./invoice-payment-service";
 import { cancelInvoiceReading, type InvoiceReadingDependencies } from "./invoice-reading";
+import { correctInvoice, type CorrectInvoiceDependencies } from "./correct-invoice";
 import type { InvoiceDependencies } from "./invoice-service";
 import type { DocumentId } from "./ocr-provider";
 
@@ -25,7 +26,7 @@ async function editableDocument(documentId: string, actor: OnboardingActor, { te
   return { document, actorId };
 }
 
-type RefileDependencies = InvoiceReadingDependencies & Pick<InvoiceDependencies, "transaction"> & { statements: StatementPdfDependencies & { readings: StatementReadingRepository } };
+type RefileDependencies = InvoiceReadingDependencies & Pick<InvoiceDependencies, "transaction"> & { corrections?: CorrectInvoiceDependencies; statements: StatementPdfDependencies & { readings: StatementReadingRepository } };
 
 const inUse = () => new DocumentError(DOCUMENT_ERROR_CODES.IN_USE);
 
@@ -56,6 +57,11 @@ export async function refileAsInvoice(documentId: string, actor: OnboardingActor
   const { document, actorId } = await editableDocument(documentId, actor, dependencies);
   const paper = await withoutType(document, actor, dependencies);
   const invoice = await invoices.findByDocumentId(documentId as DocumentId);
+  // Voided after its approval: nothing of it is left in the books, so it can be reviewed and approved again.
+  if (invoice?.voidedAt && invoice.reviewState === "approved" && dependencies.corrections) {
+    try { await correctInvoice(invoice.id, actorId, dependencies.corrections); } catch { throw inUse(); }
+    return (await documentRepository.findById(documentId)) ?? paper;
+  }
   if (invoice?.voidedAt && invoice.reviewState !== "approved") {
     try { await restoreInvoice(invoice.id, actorId, { tenancyRepository, documentRepository, invoices, transaction }); } catch { throw inUse(); }
     return (await documentRepository.setStatus(documentId, "needs_review")) ?? paper;

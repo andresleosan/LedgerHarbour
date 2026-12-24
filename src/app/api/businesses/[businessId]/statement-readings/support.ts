@@ -1,3 +1,4 @@
+import { correctInvoiceDependencies } from "../../../../../modules/invoices/invoice-route-support";
 import { invoiceReadingDependencies } from "../../../../../modules/invoices/reading-route-support";
 import { NextResponse } from "next/server";
 
@@ -36,7 +37,7 @@ export function statementPdfDependencies(): StatementPdfDependencies {
 /** What changing the kind of a stored paper uses: the invoices' readings and the statements'. */
 export function refileDependencies() {
   const { statementReadingRepository, transaction } = getPersistenceContext();
-  return { ...invoiceReadingDependencies(), transaction, statements: { ...statementPdfDependencies(), readings: statementReadingRepository } };
+  return { ...invoiceReadingDependencies(), transaction, corrections: correctInvoiceDependencies(), statements: { ...statementPdfDependencies(), readings: statementReadingRepository } };
 }
 
 /** Upload refusals as the document upload answers them; import refusals as the CSV import does; the rest as the bank routes. */

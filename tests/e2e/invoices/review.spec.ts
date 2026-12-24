@@ -187,11 +187,11 @@ test.describe("invoice review workspace", () => {
     await page.getByRole("button", { name: "Approve", exact: true }).click();
     await expectToast(page, "Invoice approved.");
     await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
-    await expect(page.getByLabel(/notes/i)).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Approve invoice" })).toBeDisabled();
+    await expect(page.getByTestId("invoice-summary")).toContainText("REVIEW-001");
+    await expect(page.getByRole("button", { name: "Approve invoice" })).toHaveCount(0);
 
     await page.reload();
-    await expect(page.getByLabel(/notes/i)).toHaveValue("Checked by finance");
-    await expect(page.getByLabel(/notes/i)).toBeDisabled();
+    await expect(page.getByTestId("invoice-summary")).toContainText("Checked by finance");
+    await expect(page.getByLabel(/notes/i)).toHaveCount(0);
   });
 });

@@ -193,6 +193,7 @@ const ACCESS: Record<Rule, string> = {
     PATCH […]/transfers/[transferGroupId]
     DELETE […]/transfers/[transferGroupId]
     POST […]/year-end/[yearId]
+    DELETE documents/[documentId]
     POST documents/[documentId]/as-invoice
     POST documents/[documentId]/manual-invoice
     POST documents/[documentId]/process
@@ -200,10 +201,12 @@ const ACCESS: Record<Rule, string> = {
     POST documents/[documentId]/type
     PATCH invoices/[invoiceId]
     POST invoices/[invoiceId]/category
+    POST invoices/[invoiceId]/correct
     POST invoices/[invoiceId]/discard
     PUT invoices/[invoiceId]/lines
     PATCH invoices/[invoiceId]/payment
     PATCH invoices/[invoiceId]/review
+    POST invoices/[invoiceId]/undo-approval
     POST invoices/[invoiceId]/void`,
   people: `
     GET […]/join-requests

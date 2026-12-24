@@ -16,6 +16,7 @@ import { AddAccountButton } from "@/ui/start-books/StartBooks";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
 import { approvePaper, sendReview, singleCoding } from "../_components/approve-paper";
+import { approvedPaper, useApprovedToast } from "../_components/useApprovedToast";
 import { noteReasons } from "../_components/pending-shared";
 import { FieldInput } from "./FieldInput";
 import { PaperPdf } from "./PaperPdf";
@@ -50,6 +51,8 @@ export interface CaptureFlowProps {
   onInvoice(invoice: Invoice): void;
   onOpenForm(): void;
   onApproved(invoice: Invoice): void;
+  /** Its approval was undone from the toast. */
+  onUndone(invoiceId: string): void;
   onDiscarded(): void;
   /** The business now has categories, or an account, that it did not have: the page reads them again. */
   onHeadingsChanged(): void;
@@ -88,12 +91,13 @@ const paidAlreadyBy = (paper: InvoicePaper, warnings: readonly ReaderWarning[]) 
  * Filling one in by hand asks one question per screen. Nothing is approved without the owner's tap.
  */
 export function CaptureFlow(props: CaptureFlowProps) {
-  const { businessId, invoiceId, payload, headings, accounts, hasOpenYear, hasAnyYear, locale, hrefFor, onInvoice, onOpenForm, onApproved, onDiscarded, onHeadingsChanged, wide } = props;
+  const { businessId, invoiceId, payload, headings, accounts, hasOpenYear, hasAnyYear, locale, hrefFor, onInvoice, onOpenForm, onApproved, onUndone, onDiscarded, onHeadingsChanged, wide } = props;
   const { capture } = useCaptureText();
   const copy = messages[locale].invoices;
   const gstCopy = messages[locale].purchases.gst;
   const groupLabels = messages[locale].workbookSettings.groups;
   const toast = useToast();
+  const approvedToast = useApprovedToast(businessId, locale);
   const confirm = useConfirm();
   const router = useRouter();
 
@@ -186,7 +190,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
     const recent = storage.get("local", recentKey);
     if (recent) try { setRecentIds((JSON.parse(recent) as string[]).filter((id) => typeof id === "string")); } catch { /* ignore */ }
     const stored = storage.get("session", paymentKey);
-    const paidAccount = accounts.find((account) => account.id === invoice.paidAccountId);
+    // Taken back to correct: how it had been paid is proposed again.
+    const paidBefore = invoice.paymentStatus ? invoice : (invoice as unknown as { correctedFrom?: Record<string, string | null> }).correctedFrom;
+    const paidAccount = accounts.find((account) => account.id === paidBefore?.paidAccountId);
     const keepTyped = (saved: { paidOn: string; amount: string }) => {
       const own = proposedPayment(values, []);
       paymentTyped.current = { paidOn: saved.paidOn !== "" && saved.paidOn !== own.paidOn, amount: saved.amount !== "" && saved.amount !== own.amount };
@@ -197,10 +203,10 @@ export function CaptureFlow(props: CaptureFlowProps) {
         setAnswer(saved.answer); setAccountId(saved.accountId); setPaidOn(saved.paidOn); setAmount(saved.amount);
         keepTyped(saved);
       } catch { /* ignore */ }
-    } else if (invoice.paymentStatus) {
-      setAnswer(answerFromStored(invoice.paymentStatus, paidAccount));
-      setAccountId(invoice.paidAccountId ?? ""); setPaidOn(invoice.paidOn ?? ""); setAmount(invoice.amountDebited ?? "");
-      keepTyped({ paidOn: invoice.paidOn ?? "", amount: invoice.amountDebited ?? "" });
+    } else if (paidBefore?.paymentStatus) {
+      setAnswer(answerFromStored(paidBefore.paymentStatus, paidAccount));
+      setAccountId(paidBefore.paidAccountId ?? ""); setPaidOn(paidBefore.paidOn ?? ""); setAmount(paidBefore.amountDebited ?? "");
+      keepTyped({ paidOn: paidBefore.paidOn ?? "", amount: paidBefore.amountDebited ?? "" });
     } else if (saysPaid(props.initialPaper, payload.warnings ?? []) && canPayFromAccount) {
       // Paid already, and there is only one place it can have been paid from: that is the answer proposed.
       const only = accounts.filter((account) => account.isActive);
@@ -577,12 +583,14 @@ export function CaptureFlow(props: CaptureFlowProps) {
       if ("code" in result) { failApproval(result.code); return; }
       setInvoice(result.invoice);
       onApproved(result.invoice);
-      left = await finish("approved", result.gstNotClaimed);
+      left = await finish("approved", result.gstNotClaimed, result.invoice);
     } finally { if (!left) setBusy(null); }
   };
 
   /** The end of this paper: its answers kept in the browser go, and the next one waiting opens; with none left, it says so. True when it opens another. */
-  const finish = async (how: "approved" | "discarded", gstNotClaimed = false): Promise<boolean> => {
+  const finish = async (how: "approved" | "discarded", gstNotClaimed = false, approved?: Invoice): Promise<boolean> => {
+    const supplier = current("supplier");
+    const offerUndo = (message: string) => approvedToast(message, approved ? [approvedPaper(approved, supplier)] : [], () => onUndone(invoiceId));
     for (const key of [paymentKey, stepsKey, draftKey]) storage.set("session", key, null);
     pendingChanged();
     const waiting = await fetch(`/api/businesses/${businessId}/invoices/pending`, { cache: "no-store" }).then(async (response) => (response.ok ? await response.json() as PendingInvoices : null)).catch(() => null);
@@ -590,12 +598,13 @@ export function CaptureFlow(props: CaptureFlowProps) {
     if (others.length > 0) {
       const done = (run?.done ?? 0) + 1;
       storage.set("session", runKey, JSON.stringify({ at: others[0].id, done, total: done + others.length }));
-      const said = how === "approved" ? fillText(capture.pending.approvedToast, { supplier: current("supplier") }) : capture.pending.discardedToast;
-      toast.show({ message: gstNotClaimed ? `${said}. ${capture.simple.gstNotClaimed}` : said });
+      const said = how === "approved" ? fillText(capture.pending.approvedToast, { supplier }) : capture.pending.discardedToast;
+      offerUndo(gstNotClaimed ? `${said}. ${capture.simple.gstNotClaimed}` : said);
       router.replace(`${hrefFor(`/business/${businessId}/invoices/${others[0].id}`)}${others[0].unread ? "&mode=manual" : ""}`);
       return true;
     }
     storage.set("session", runKey, null);
+    if (approved) offerUndo(fillText(capture.pending.approvedToast, { supplier }));
     setEnding(how);
     setGstNote(gstNotClaimed);
     setAllClear(waiting !== null);

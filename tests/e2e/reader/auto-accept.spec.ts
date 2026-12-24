@@ -371,7 +371,7 @@ test("LH-082 auto-accept: a paper that is not plainly an invoice still to pay wa
 test("LH-082 auto-accept: a clean reading of a known supplier is registered by itself, and the lists and the activity say so", async ({ page, request, browserWithDiagnostics: browser }) => {
   test.setTimeout(upTo(ceiling.s360, ceiling.s180));
   const pc = reader(request);
-  const { businessId, firstId, premises } = await businessWithKnownSupplier(page, pc, browser);
+  const { businessId, firstId } = await businessWithKnownSupplier(page, pc, browser);
   await setAutoAccept(page, businessId, true);
   // One that waits, so the lists below have both kinds.
   const doubtful = await readPaper(page, pc, businessId, "con-aviso.pdf", invoiceReading("IQ-3003", "2026-11-16", "42.00", { warnings: [{ field: "total", code: "sum_mismatch" }] }));
@@ -387,8 +387,8 @@ test("LH-082 auto-accept: a clean reading of a known supplier is registered by i
   await expectFits(page);
   await open.click();
   await expect(page).toHaveURL(/\/invoices\/[^/?]+/, firstCompile);
-  await expect(page.getByLabel("Número de factura")).toHaveValue("IQ-3004", firstCompile);
-  await expect(page.getByLabel("Categoría", { exact: true })).toHaveValue(premises.id);
+  await expect(page.getByTestId("invoice-summary")).toContainText("IQ-3004", firstCompile);
+  await expect(page.getByTestId("invoice-summary")).toContainText("Premises");
   await expect(page.getByTestId("review-state")).toHaveText("Aprobada Registrada automáticamente");
   await expect(page.getByTestId("review-auto-approved")).toHaveText("Registrada automáticamente");
   const cleanPath = new URL(page.url()).pathname;

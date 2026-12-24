@@ -141,8 +141,10 @@ export async function automaticThisMonth(businessId: BusinessId, deps: PendingDe
     readerFiled(deps.tenancy, businessId),
     movementsInRange(deps.bank, businessId, WHOLE_HISTORY),
   ]);
+  // One whose approval was undone, or taken back to correct, counts as a line sent back.
+  const undone = new Set(events.filter((event) => event.type === "invoice_approval_undone" || event.type === "invoice_reopened").map((event) => event.entityId));
   const papers = new Set(events
-    .filter((event) => PAPER_EVENTS.has(event.type) && event.metadata?.by === AUTO_ACCEPT_AUDIT.by && jerseyMonth(event.createdAt) === month)
+    .filter((event) => PAPER_EVENTS.has(event.type) && event.metadata?.by === AUTO_ACCEPT_AUDIT.by && !undone.has(event.entityId) && jerseyMonth(event.createdAt) === month)
     .map((event) => event.entityId));
   const lines = movements.filter((movement) => {
     if (movement.origin !== "statement" || movement.deletedAt !== null || movement.headingId === null) return false;

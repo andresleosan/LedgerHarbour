@@ -91,6 +91,25 @@
       "unavailable": "It could not be read"
     }
   },
+  "removePaper": {
+    "button": "Delete this paper",
+    "title": "Delete “{name}”?",
+    "body": "It leaves your papers and To review, and you will not be able to open it or bring it back. If you upload it again, it comes in as new. We keep the file for ten years, out of reach, as the terms say.",
+    "confirm": "Delete",
+    "cancel": "Cancel",
+    "done": "Paper deleted",
+    "failed": "It could not be deleted. Try again.",
+    "seeInvoice": "See the invoice",
+    "uses": {
+      "invoice": "It cannot be deleted: it is the paper of an approved invoice.",
+      "statement": "It cannot be deleted: its lines are already in your bank movements.",
+      "loan": "It cannot be deleted: it is the paper of a loan.",
+      "distribution": "It cannot be deleted: it is the voucher of a distribution.",
+      "filing": "It cannot be deleted: it is part of a return.",
+      "year_end": "It cannot be deleted: a year end uses it.",
+      "ledger": "It cannot be deleted: entries in your books rest on it."
+    }
+  },
   "queue": {
     "waiting": "Waiting",
     "uploading": "Uploading…",
@@ -99,6 +118,8 @@
     "duplicate": "You already had it",
     "seeIt": "See it",
     "discarded": "You had discarded it",
+    "voided": "You had voided it",
+    "reviewAgain": "Review it again",
     "recover": "Bring it back",
     "twice": "It is in this list twice",
     "statementReading": "Bank statement. Reading…",
@@ -472,6 +493,18 @@
     "approving": "Approving…",
     "changed": "It had changed since this list was drawn. This is how it stands now: look at it and approve it again.",
     "approvedToast": "Approved: {supplier}",
+    "undo": "Undo",
+    "undoing": "Undoing…",
+    "undone": "{supplier} is back in To review",
+    "undoneMany": "{n} invoices are back in To review",
+    "undoLate": "it is too late to undo it. You can void it.",
+    "undoChanged": "it has changed since you approved it and cannot be undone. You can void it.",
+    "undoBank": "it is already matched with a bank payment and cannot be undone. You can void it.",
+    "undoPeriod": "its period is already closed or filed and it cannot be undone. You can void it.",
+    "undoAsset": "it added an asset and cannot be undone. You can void it.",
+    "undoVoided": "it is already voided.",
+    "undoFailed": "It could not be undone. Try again.",
+    "seeInvoice": "See the invoice",
     "approveAll": "Approve the {n} ready",
     "approvingAll": "Approving {i} of {n}…",
     "allTitle": "Approve {n} invoices?",

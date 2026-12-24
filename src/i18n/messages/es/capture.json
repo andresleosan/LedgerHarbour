@@ -91,6 +91,25 @@
       "unavailable": "No se pudo leer"
     }
   },
+  "removePaper": {
+    "button": "Borrar este papel",
+    "title": "¿Borrar «{name}»?",
+    "body": "Sale de tus papeles y de Por revisar, y ya no podrás abrirlo ni recuperarlo. Si lo subes otra vez, entra como nuevo. Guardamos el archivo diez años, sin acceso, como dicen las condiciones.",
+    "confirm": "Borrar",
+    "cancel": "Cancelar",
+    "done": "Papel borrado",
+    "failed": "No se pudo borrar. Inténtalo de nuevo.",
+    "seeInvoice": "Ver la factura",
+    "uses": {
+      "invoice": "No se puede borrar: es el papel de una factura aprobada.",
+      "statement": "No se puede borrar: sus líneas ya están en tus movimientos del banco.",
+      "loan": "No se puede borrar: es el papel de un préstamo.",
+      "distribution": "No se puede borrar: es el justificante de un reparto de beneficios.",
+      "filing": "No se puede borrar: forma parte de una declaración.",
+      "year_end": "No se puede borrar: lo usa el cierre de un año.",
+      "ledger": "No se puede borrar: hay apuntes en tus cuentas que se apoyan en él."
+    }
+  },
   "queue": {
     "waiting": "En espera",
     "uploading": "Subiendo…",
@@ -99,6 +118,8 @@
     "duplicate": "Ya la tenías",
     "seeIt": "Verla",
     "discarded": "La habías descartado",
+    "voided": "La habías anulado",
+    "reviewAgain": "Revisarla de nuevo",
     "recover": "Recuperar",
     "twice": "Está dos veces en esta lista",
     "statementReading": "Extracto del banco. Leyendo…",
@@ -472,6 +493,18 @@
     "approving": "Aprobando…",
     "changed": "Había cambiado desde que se hizo esta lista. Ya la ves como está ahora: mírala y apruébala otra vez.",
     "approvedToast": "Aprobada: {supplier}",
+    "undo": "Deshacer",
+    "undoing": "Deshaciendo…",
+    "undone": "{supplier} vuelve a Por revisar",
+    "undoneMany": "{n} facturas vuelven a Por revisar",
+    "undoLate": "ya no se puede deshacer, ha pasado demasiado tiempo. Puedes anularla.",
+    "undoChanged": "ha cambiado desde que la aprobaste y no se puede deshacer. Puedes anularla.",
+    "undoBank": "ya está unida a un pago del banco y no se puede deshacer. Puedes anularla.",
+    "undoPeriod": "su periodo ya está cerrado o presentado y no se puede deshacer. Puedes anularla.",
+    "undoAsset": "ha dado de alta un bien y no se puede deshacer. Puedes anularla.",
+    "undoVoided": "ya está anulada.",
+    "undoFailed": "No se pudo deshacer. Inténtalo de nuevo.",
+    "seeInvoice": "Ver la factura",
     "approveAll": "Aprobar las {n} que están listas",
     "approvingAll": "Aprobando {i} de {n}…",
     "allTitle": "¿Aprobar {n} facturas?",

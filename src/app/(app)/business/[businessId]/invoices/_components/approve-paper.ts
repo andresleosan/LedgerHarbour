@@ -50,7 +50,7 @@ export async function approvePaper(paper: PaperToApprove, onSaved?: (invoice: In
   const { invoiceId, headingId } = paper;
   const total = paper.fields.total ?? null;
   const coding = headingId ? singleCoding(headingId, total, paper.taxAmount, paper.storedLine) : null;
-  const saved = await sendReview(invoiceId, { ...paper.fields, ...(paper.seen ? { seen: paper.seen } : {}), ...(paper.currencyChosen ? { currencyChosen: true } : {}), kind: paper.kind, ...(coding ? { coding } : {}) });
+  const saved = await sendReview(invoiceId, { approving: true, ...paper.fields, ...(paper.seen ? { seen: paper.seen } : {}), ...(paper.currencyChosen ? { currencyChosen: true } : {}), kind: paper.kind, ...(coding ? { coding } : {}) });
   if ("code" in saved) return saved;
   onSaved?.(saved.invoice);
   let seen = saved.invoice.updatedAt ?? undefined;
@@ -61,7 +61,7 @@ export async function approvePaper(paper: PaperToApprove, onSaved?: (invoice: In
     if (reasons.includes("lines_total_mismatch") && !(await fetch(`/api/invoices/${invoiceId}/lines`, json("PUT", { lines: [] }))).ok) return { code: "REVIEW_FAILED" };
     const unclaimed = reasons.includes("supplier_gst_number_missing") && headingId ? singleCoding(headingId, total, null, undefined, true) : null;
     if (unclaimed) {
-      const settled = await sendReview(invoiceId, { coding: unclaimed, seen });
+      const settled = await sendReview(invoiceId, { approving: true, coding: unclaimed, seen });
       if ("code" in settled) return settled;
       seen = settled.invoice.updatedAt ?? undefined;
       onSaved?.(settled.invoice);

@@ -4,7 +4,7 @@ import { NEEDS_ANOTHER_FILE, UPLOAD_ERROR_KEYS } from "@/modules/documents/uploa
 
 import { totalText } from "../invoices/_components/invoice-text";
 import { pendingState, reasonText } from "../invoices/_components/pending-shared";
-import { isLeaving, isMoving, isSettled, type Hold, type Paper, type PaperError } from "./paper-queue";
+import { comesBack, isLeaving, isMoving, isSettled, type Hold, type Paper, type PaperError } from "./paper-queue";
 
 type Texts = Pick<(typeof messages)["en"], "documents" | "capture">;
 /** "help": it is stuck without the owner. "review": read, waits for a look. "moving": wait. "done": nothing to do. */
@@ -41,7 +41,7 @@ export function stateOf(paper: Paper, texts: Texts, locale: string): { text: str
     case "waiting": return { text: queue.waiting };
     case "sending": return { text: paper.documentId ? reader.reading : queue.uploading };
     case "kept": return { text: queue.kept };
-    case "duplicate": return paper.existing?.discarded ? { text: queue.discarded, tone: "doubt" } : { text: paper.existing ? queue.duplicate : queue.twice };
+    case "duplicate": return comesBack(paper.existing) ? { text: paper.existing!.voided ? queue.voided : queue.discarded, tone: "doubt" } : { text: paper.existing ? queue.duplicate : queue.twice };
     case "refused": return { text: errorText(paper.error, paper.file?.size ?? 0, texts.documents, locale), tone: "bad" };
     case "statement": {
       const status = paper.statement?.status;

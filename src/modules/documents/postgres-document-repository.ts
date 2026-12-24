@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNull, notLike, sql, type SQL } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
@@ -6,6 +6,7 @@ import { documents } from "../../db/schema";
 import {
   DOCUMENT_ERROR_CODES,
   DocumentError,
+  REMOVED_KEY_PREFIX,
   type Document,
   type OtherDocumentType,
   type DocumentRepository,
@@ -79,10 +80,13 @@ function mapDocument(row: typeof documents.$inferSelect): Document {
   };
 }
 
+/** A paper the owner took away is not there, for any question or change. */
+const here = notLike(documents.privateObjectKey, `${REMOVED_KEY_PREFIX}%`);
+
 function createRepository(database: Database): DocumentRepository {
   const list = async (matching: SQL | undefined): Promise<Document[]> => {
     try {
-      return (await databaseForOperation(database).select().from(documents).where(matching)).map(mapDocument);
+      return (await databaseForOperation(database).select().from(documents).where(and(matching, here))).map(mapDocument);
     } catch (error) {
       return preserveOrMap(error);
     }
@@ -131,7 +135,7 @@ function createRepository(database: Database): DocumentRepository {
     async findById(documentId) {
       const db = databaseForOperation(database);
       try {
-        const [row] = await db.select().from(documents).where(eq(documents.id, documentId)).limit(1);
+        const [row] = await db.select().from(documents).where(and(eq(documents.id, documentId), here)).limit(1);
         return row ? mapDocument(row) : null;
       } catch (error) {
         return preserveOrMap(error);
@@ -144,6 +148,7 @@ function createRepository(database: Database): DocumentRepository {
         const [row] = await db.select().from(documents).where(and(
           eq(documents.businessId, businessId),
           eq(documents.checksum, checksum),
+          here,
         )).limit(1);
         return row ? mapDocument(row) : null;
       } catch (error) {
@@ -161,7 +166,7 @@ function createRepository(database: Database): DocumentRepository {
           originalSizeBytes: replacement.originalSizeBytes,
           status: "uploaded",
           updatedAt: new Date(),
-        }).where(and(eq(documents.id, documentId), eq(documents.status, "failed"))).returning();
+        }).where(and(eq(documents.id, documentId), eq(documents.status, "failed"), here)).returning();
         return row ? mapDocument(row) : null;
       } catch (error) {
         return preserveOrMap(error);
@@ -176,7 +181,7 @@ function createRepository(database: Database): DocumentRepository {
     async setStatus(documentId, status) {
       const db = databaseForOperation(database);
       try {
-        const [row] = await db.update(documents).set({ status, updatedAt: new Date() }).where(eq(documents.id, documentId)).returning();
+        const [row] = await db.update(documents).set({ status, updatedAt: new Date() }).where(and(eq(documents.id, documentId), here)).returning();
         return row ? mapDocument(row) : null;
       } catch (error) {
         return preserveOrMap(error);
@@ -187,8 +192,19 @@ function createRepository(database: Database): DocumentRepository {
       const db = databaseForOperation(database);
       try {
         const [row] = await db.update(documents).set({ status: to, updatedAt: new Date() })
-          .where(and(eq(documents.id, documentId), eq(documents.status, from))).returning();
+          .where(and(eq(documents.id, documentId), eq(documents.status, from), here)).returning();
         return row ? mapDocument(row) : null;
+      } catch (error) {
+        return preserveOrMap(error);
+      }
+    },
+
+    async remove(documentId) {
+      try {
+        const rows = await databaseForOperation(database).update(documents)
+          .set({ privateObjectKey: sql`${REMOVED_KEY_PREFIX} || ${documents.privateObjectKey}`, checksum: null, updatedAt: new Date() })
+          .where(and(eq(documents.id, documentId), here)).returning({ id: documents.id });
+        return rows.length > 0;
       } catch (error) {
         return preserveOrMap(error);
       }
@@ -198,7 +214,7 @@ function createRepository(database: Database): DocumentRepository {
       const db = databaseForOperation(database);
       try {
         const [row] = await db.update(documents).set({ documentType: type, documentYear: year, status: "uploaded", updatedAt: new Date() })
-          .where(and(eq(documents.id, documentId), isNull(documents.documentType))).returning();
+          .where(and(eq(documents.id, documentId), isNull(documents.documentType), here)).returning();
         return row ? mapDocument(row) : null;
       } catch (error) {
         return preserveOrMap(error);
@@ -208,7 +224,7 @@ function createRepository(database: Database): DocumentRepository {
     async clearDocumentType(documentId, type) {
       try {
         const [row] = await databaseForOperation(database).update(documents).set({ documentType: null, documentYear: null, status: "uploaded", updatedAt: new Date() })
-          .where(and(eq(documents.id, documentId), eq(documents.documentType, type))).returning();
+          .where(and(eq(documents.id, documentId), eq(documents.documentType, type), here)).returning();
         return row ? mapDocument(row) : null;
       } catch (error) {
         return preserveOrMap(error);

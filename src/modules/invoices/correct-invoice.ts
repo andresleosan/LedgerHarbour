@@ -1,0 +1,96 @@
+import { PURCHASE_SOURCE } from "../purchases/open-items";
+import { LedgerError } from "../ledger/contract";
+import type { AllocationWriter } from "../registry/contract";
+import { resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
+import { requireBusinessCapability, resolveInvoiceDependencies, restoreInvoice } from "./invoice-payment-service";
+import { getInvoice, INVOICE_ERROR_CODES, InvoiceError, resolvePurchases, writeInvoiceMovements, type Invoice } from "./invoice-service";
+import type { InvoiceId } from "./ocr-provider";
+import { periodDone, tellOutOfBooks, unlearn, type UndoApprovalDependencies } from "./undo-approval";
+
+export type CorrectInvoiceDependencies = UndoApprovalDependencies & { allocationWriter: AllocationWriter };
+
+export interface CorrectionRequest {
+  /** `updatedAt` of the invoice the person was looking at: one changed since is refused. */
+  seen?: string;
+  /** They were told that a bank line pays it and want that line back in «Por revisar». */
+  releaseBank?: boolean;
+}
+
+/**
+ * «Corregir»: an approved invoice goes back to review with its details and its paper, to be put right and approved again. It
+ * is the same invoice all along, so there are never two of it: the ledger cancels its entries on their own day and the next
+ * approval writes new ones. One that was voided or discarded comes back the same way. The payment is taken out with it and
+ * kept only as the answer proposed next time. A closed or filed period refuses it, as does a bank line that pays it, unless
+ * the person lets go of the line. Asked twice, the second changes nothing.
+ */
+export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: CorrectInvoiceDependencies, request: CorrectionRequest = {}): Promise<Invoice> {
+  const resolved = resolveInvoiceDependencies(input);
+  const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
+  const seen = await getInvoice(invoiceId, actorId, input);
+  const { businessId } = seen;
+  await requireBusinessCapability(resolved.tenancyRepository, businessId, actorId, "edit_finance");
+  if (seen.reviewState !== "approved") return seen.voidedAt ? restoreInvoice(invoiceId, actorId, input) : seen;
+  if (request.seen !== undefined && request.seen !== seen.updatedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
+  const { purchases } = await resolvePurchases(input);
+
+  const refuseIfPeriodDone = async (invoice: Invoice) => {
+    // A voided one has nothing left in the books to take out.
+    const done = invoice.voidedAt ? null : await periodDone(invoice, resolved, input.obligations);
+    if (done) throw new InvoiceError(INVOICE_ERROR_CODES[done === "filed" ? "CORRECTION_FILED" : "CORRECTION_CLOSED"]);
+  };
+  const matched = () => input.allocations.forItem(businessId, PURCHASE_SOURCE, invoiceId);
+  await refuseIfPeriodDone(seen);
+  // The line goes back to «Por revisar» first, in its own write: if what follows is refused, the invoice is only not paid yet.
+  if (request.releaseBank || seen.voidedAt) {
+    const parts = await matched();
+    for (const part of parts) if (await resolved.ledger.isLocked(businessId, part.date)) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_CLOSED);
+    for (const movementId of new Set(parts.map((part) => part.movementId))) {
+      await input.allocationWriter.allocate(businessId, movementId, [{ source: PURCHASE_SOURCE, itemId: invoiceId, amountPence: 0 }], actorId);
+    }
+  }
+
+  const reopen = async (tenancy: OnboardingRepository): Promise<{ invoice: Invoice; left: string[] | null }> => {
+    const latest = await resolved.invoices.findById(invoiceId);
+    if (!latest) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_NOT_FOUND);
+    if (latest.reviewState !== "approved") return { invoice: latest, left: null };
+    if (Boolean(latest.voidedAt) !== Boolean(seen.voidedAt)) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
+    if ((await matched()).length > 0) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_BANK);
+    await refuseIfPeriodDone(latest);
+
+    const approval = latest.beforeApproval?.approval;
+    const payments = (await resolved.money.listInvoiceMovements(businessId, latest.id)).map((movement) => movement.id);
+    if (!latest.voidedAt) {
+      await writeInvoiceMovements(resolved, tenancy, actorId, latest, { status: "unpaid" });
+      if (purchases && approval) await unlearn(latest, approval, resolved, purchases);
+    }
+    const { paymentStatus, paidAccountId, paidOn, amountDebited } = latest;
+    const at = new Date(Math.max(Date.now(), Date.parse(latest.updatedAt) + 1)).toISOString();
+    const saved = await resolved.invoices.updateIfUnchanged({
+      ...latest, beforeApproval: undefined, approvedBy: undefined, reviewState: "needs_review", voidedAt: null,
+      // The number its approval took from the supplier is looked up again: the supplier may be what is wrong.
+      ...(approval ? { supplierGstNumber: approval.supplierGstNumber } : {}),
+      ...(paymentStatus ? { correctedFrom: { paymentStatus, paidAccountId: paidAccountId ?? null, paidOn: paidOn ?? null, amountDebited: amountDebited ?? null } } : {}),
+      paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, updatedAt: at,
+    }, "approved", latest.updatedAt);
+    if (!await resolved.documentRepository.setStatusIf(saved.documentId, "approved", "needs_review")) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
+    await tenancy.appendAuditEvent({ businessId, actorId, type: "invoice_reopened", entityId: saved.id });
+    return { invoice: saved, left: latest.voidedAt ? null : payments };
+  };
+
+  // Money first, then invoice and tenancy: the lock order of the approval.
+  const { invoice, left } = await resolved.money.transaction(async () => {
+    await resolved.money.lockYears(businessId);
+    const told = async (tenancy: OnboardingRepository) => {
+      try {
+        return await reopen(tenancy);
+      } catch (error) {
+        const closed = error instanceof LedgerError || (error instanceof InvoiceError && error.code === INVOICE_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
+        throw closed ? new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_CLOSED) : error;
+      }
+    };
+    if (resolved.transaction) return resolved.transaction(told);
+    return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(told));
+  });
+  if (left) await tellOutOfBooks(invoice, left, actorId, resolved.tenancyRepository);
+  return invoice;
+}

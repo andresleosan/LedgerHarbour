@@ -19,7 +19,7 @@ const MAX_LOST = 5;
 const SIGNING_OUT = "lh:signing-out";
 
 /** A paper of the business that is this same file (POST /documents/check, or a refused duplicate). */
-export interface ExistingPaper { documentId: string; invoiceId: string | null; statementReadingId: string | null; checksum?: string; uploadedAt?: string; replaceable?: boolean; /** The owner threw its invoice away: it can be brought back. */ discarded?: boolean }
+export interface ExistingPaper { documentId: string; invoiceId: string | null; statementReadingId: string | null; checksum?: string; uploadedAt?: string; replaceable?: boolean; /** The owner threw its invoice away: it can be brought back. */ discarded?: boolean; /** Approved and voided afterwards: it can be reviewed again. */ voided?: boolean }
 export interface PaperError { code: string; pages?: number; maxPages?: number }
 /** What an invoice just read says: `pending` while it waits for the owner. */
 export interface PaperInvoice { id: string; supplier: string | null; total: string | null; currencyReference: string | null; pending: PendingInvoice | null }
@@ -71,8 +71,10 @@ const isInLine = (paper: Paper) => paper.step === "waiting" || paper.step === "s
 /** The server does not have it yet: closing the tab now would lose it. */
 export const isLeaving = (paper: Paper) => isInLine(paper) && !paper.documentId;
 export const isMoving = (paper: Paper) => isInLine(paper) || isReadingOn(paper) || isStatementOn(paper);
+/** The one there was is out of the books, so uploading its paper again is a way to bring it back. */
+export const comesBack = (existing: ExistingPaper | undefined) => Boolean(existing?.discarded || existing?.voided);
 /** Nothing is left to do with it. */
-export const isSettled = (paper: Paper) => paper.step === "kept" || (paper.step === "duplicate" && !paper.existing?.discarded) || (paper.step === "statement" && paper.statement?.status === "confirmed")
+export const isSettled = (paper: Paper) => paper.step === "kept" || (paper.step === "duplicate" && !comesBack(paper.existing)) || (paper.step === "statement" && paper.statement?.status === "confirmed")
   || (paper.step === "reading" && paper.reading?.state === "ready" && (paper.reading.autoApproved || (Boolean(paper.invoice) && !paper.invoice!.pending)));
 
 const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -373,7 +375,7 @@ export class PaperQueue {
     if (code === "DOCUMENT_DUPLICATE_CHECKSUM") {
       // The answer to its first journey was lost: the one already there is this one.
       if (this.find(key)?.resent && this.find(key)!.other && existing && !existing.invoiceId && !existing.statementReadingId) { this.update(key, { step: "kept", documentId: existing.documentId }); return; }
-      if (this.find(key)?.resent && existing && !existing.statementReadingId && !existing.discarded) { this.update(key, { step: "reading", documentId: existing.documentId }); this.askIn(0); return; }
+      if (this.find(key)?.resent && existing && !existing.statementReadingId && !comesBack(existing)) { this.update(key, { step: "reading", documentId: existing.documentId }); this.askIn(0); return; }
       this.update(key, { step: "duplicate", existing });
       return;
     }

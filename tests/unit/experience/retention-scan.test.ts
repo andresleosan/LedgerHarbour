@@ -41,6 +41,7 @@ const SITES: Record<string, Entry> = {
   "src/app/api/businesses/[businessId]/statement-readings/[readingId]/route.ts": { reason: "discards a statement reading: the row stays, marked discarded, and its PDF stays among the stored documents" },
   "src/app/api/platform/administrators/[membershipId]/route.ts": { reason: "removes a platform administrator's access, not a business record" },
   "src/app/api/documents/[documentId]/reading/route.ts": { reason: "LH-082: stops a reading that waits for the local reader; the reading is marked failed (cancelled) and the document stays among the stored documents" },
+  "src/app/api/documents/[documentId]/route.ts": { reason: "takes a paper uploaded by mistake off the lists and out of reach: its row stays, marked, and the stored file is never touched" },
   "src/modules/documents/statement-detect.ts": { reason: "the temporary folder where one PDF is looked at to tell whether it is a statement; the stored document is never touched" },
   "src/modules/documents/upload-checks.ts": { reason: "LH-082: the temporary folder where one uploaded PDF is asked for its pages and its password; the stored document is never touched" },
   "src/modules/worker/input.ts": { reason: "LH-082: the temporary folder of one photo conversion for the local reader; the stored document is never touched" },

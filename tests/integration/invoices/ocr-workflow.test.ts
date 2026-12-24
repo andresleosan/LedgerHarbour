@@ -526,6 +526,7 @@ describe("OCR workflow boundaries", () => {
       getStatus: documentRepository.getStatus.bind(documentRepository),
       setStatus: documentRepository.setStatus.bind(documentRepository),
       setStatusIf: documentRepository.setStatusIf.bind(documentRepository),
+      remove: documentRepository.remove.bind(documentRepository),
       listByBusinessId: documentRepository.listByBusinessId.bind(documentRepository),
       listByIds: documentRepository.listByIds.bind(documentRepository),
       listByChecksums: documentRepository.listByChecksums.bind(documentRepository),

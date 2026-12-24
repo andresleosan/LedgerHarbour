@@ -139,6 +139,8 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
 
       const touched = new Map<string, { source: string; itemId: string; account: AccountKey }>();
       const saved = await resolved.bank.transaction(async () => {
+        // One at a time with the approvals and their undoing: an item that has just stopped being owed is not paid by this line.
+        await resolved.money.lockYears(businessId);
         const existing = await resolved.bank.listAllocationsForMovement(businessId, movementId);
         const replaced = new Set(parts.map((part) => `${part.source}\u0000${part.itemId}`));
         let committed = existing.filter((row) => !replaced.has(`${row.source}\u0000${row.itemId}`)).reduce((sum, row) => sum + Math.abs(row.amountPence), 0);

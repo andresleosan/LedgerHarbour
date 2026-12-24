@@ -203,6 +203,7 @@ export async function handleLedgerEvent(deps: LedgerDeps, event: DomainEvent): P
     case "invoice_approved":
     case "invoice_payment_changed":
     case "invoice_voided":
+    case "invoice_approval_undone":
       await reconcileInvoice(deps, event.businessId, event.invoiceId);
       return;
     case "movement_saved":

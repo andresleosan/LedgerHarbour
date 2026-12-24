@@ -9,16 +9,19 @@ import { formatPence } from "@/modules/accounting/money";
 import { formatDate, formatMoney } from "@/ui/format";
 import { Badge, Button, ErrorState, LoadingState, Notice, PageHeader, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
 import { useIsWide } from "../../_money/useIsWide";
+import { pendingChanged } from "@/ui/shell/pending-count";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import moneyStyles from "../../_money/money.module.css";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
 import { lacksPayment } from "../_components/invoice-text";
+import { approvedPaper, useApprovedToast } from "../_components/useApprovedToast";
 import { CaptureFlow, type FlowView } from "./CaptureFlow";
 import { isPaperParam, mustChooseCurrency, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
 import { CodingBlock } from "./CodingBlock";
 import { DocumentPreview } from "./DocumentPreview";
+import { InvoiceSummary } from "./InvoiceSummary";
 import { PaymentStep } from "./PaymentStep";
 import { ReviewFields } from "./ReviewFields";
 import styles from "./review.module.css";
@@ -27,7 +30,9 @@ import {
   type ApprovalReason, type CodingLine, type FieldKey, type Invoice, type Kind, type MoneyAccount, type Payment, type PaymentChoice, type ReviewPayload,
 } from "./review-shared";
 
-type BusyAction = "save" | "payment" | "void" | null;
+type BusyAction = "save" | "payment" | "void" | "correct" | null;
+/** Why an approved invoice cannot be taken back to correct it, as the server says it. */
+type CorrectionRefusal = "CORRECTION_BANK" | "CORRECTION_CLOSED" | "CORRECTION_FILED";
 type ApiError = { error?: { code?: string } };
 
 const DEFAULT_LINES: CodingLine[] = [{ headingId: "", amount: "" }];
@@ -37,6 +42,7 @@ const FORBIDDEN_CODES = ["BUSINESS_ACCESS_DENIED", "INSUFFICIENT_CAPABILITY"];
 export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: string; invoiceId: string; canEdit: boolean }) {
   const { locale, hrefFor } = useUrlLocale();
   const toast = useToast();
+  const approvedToast = useApprovedToast(businessId, locale);
   const confirm = useConfirm();
   const copy = messages[locale].invoices;
   const gstCopy = messages[locale].purchases.gst;
@@ -74,6 +80,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [reasons, setReasons] = useState<ApprovalReason[]>([]);
   const [reasonsVersion, setReasonsVersion] = useState(0);
+  const [refusal, setRefusal] = useState<CorrectionRefusal | null>(null);
 
   // LH-082: an invoice to review opens on the simple screen (CaptureFlow) on any width; "?view=form" is this full form,
   // which an approved one always shows. "?mode=manual" asks one question per screen.
@@ -94,6 +101,9 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const errorRef = useRef<HTMLDivElement>(null);
   const focusAfterRender = useRef<string | null>(null);
   const readOnly = !canEdit || forbidden;
+  /** The invoice on screen now: the toast of one approved before may still be there. */
+  const onScreen = useRef<string | null>(invoiceId);
+  useEffect(() => { onScreen.current = invoiceId; return () => { onScreen.current = null; }; }, [invoiceId]);
 
   useEffect(() => {
     // A superseded load (strict-mode remount, new params, a retry) must not overwrite what the user has started editing.
@@ -161,7 +171,9 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const approved = payload?.invoice.reviewState === "approved";
   const voided = Boolean(payload?.invoice.voidedAt);
   const discarded = voided && !approved;
-  const locked = approved || voided || readOnly;
+  /** Nobody writes on it as it is: a few lines tell what it says. */
+  const settled = approved || voided;
+  const locked = settled || readOnly;
   const flowWanted = modeParam === "manual" || viewParam !== "form";
   const flowActive = Boolean(payload) && !readOnly && ((!voided && (!approved || flowApproved)) || flowDiscarded) && flowWanted;
   // Leaving the guided review for the full form reads the invoice again, so the form shows what the flow saved.
@@ -189,6 +201,12 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   useEffect(() => {
     const key = focusAfterRender.current;
     if (!key) return;
+    // The page itself, once it has been read again.
+    if (key === "title") {
+      const title = payload ? document.querySelector<HTMLElement>("#main h1, h1") : null;
+      if (title) { focusAfterRender.current = null; title.tabIndex = -1; title.focus(); }
+      return;
+    }
     focusAfterRender.current = null;
     const target = key === "heading" ? document.getElementById("payment-title") : formRef.current?.querySelector<HTMLElement>(`[data-focus-key="${key}"]`);
     target?.focus();
@@ -231,7 +249,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   };
 
   /** Saves the fields and the category. Returns the saved invoice, or null when nothing was saved (the error is on screen). */
-  const save = async (options: { quiet?: boolean } = {}): Promise<Invoice | null> => {
+  const save = async (options: { quiet?: boolean; approving?: boolean } = {}): Promise<Invoice | null> => {
     setError(null); setCodingError(null); setFieldErrors({});
     const coding = codingPayload();
     if (coding === null) return null;
@@ -239,7 +257,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     const currencyChosen = (values.currencyReference ?? "").trim() !== "" && (currencyAsked.current || mustChooseCurrency(payload?.warnings, payload?.invoice.confidenceData?.currencyReference));
     setBusy("save");
     try {
-      const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, kind, ...(coding === undefined ? {} : { coding }), ...(currencyChosen ? { currencyChosen } : {}) }) });
+      const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, kind, ...(options.approving ? { approving: true } : {}), ...(coding === undefined ? {} : { coding }), ...(currencyChosen ? { currencyChosen } : {}) }) });
       const result = await response.json() as Invoice & ApiError;
       if (!response.ok) { showFailure(result.error?.code); return null; }
       setPayload((previous) => previous && { ...previous, invoice: result });
@@ -274,7 +292,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const needsSaveBeforeApprove = dirty || suggested || requiredLowConfidence;
 
   const startApprove = async () => {
-    if (needsSaveBeforeApprove && !await save({ quiet: true })) return;
+    if (needsSaveBeforeApprove && !await save({ quiet: true, approving: true })) return;
     openPayment("approve", "");
   };
 
@@ -304,7 +322,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     const approving = paymentStep === "approve";
     let stored = payload.invoice;
     if (approving && needsSaveBeforeApprove) {
-      const saved = await save({ quiet: true });
+      const saved = await save({ quiet: true, approving: true });
       if (!saved) return;
       stored = saved;
     }
@@ -325,10 +343,21 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
         return;
       }
       setPayload((previous) => previous && { ...previous, invoice: result });
-      toast.show({ message: approving ? copy.approved : copy.paymentSaved });
+      if (approving) approvedToast(copy.approved, [approvedPaper(result, result.supplier ?? copy.rowTitleUnknown)], () => backInReview(result.id)); else toast.show({ message: copy.paymentSaved });
       focusAfterRender.current = approving ? "heading" : "change";
       setPaymentStep(null);
     } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
+  };
+
+  /** Its approval was undone: read again as it is now, or opened when another one is on screen. Nothing when the owner has left the review. */
+  const backInReview = (id: string) => {
+    if (onScreen.current === null) return;
+    if (onScreen.current !== id) { router.push(hrefFor(`/business/${businessId}/invoices/${id}`)); return; }
+    readAgain();
+  };
+  const readAgain = () => {
+    focusAfterRender.current = "title";
+    setFlowApproved(false); setFlowDiscarded(false); setPayload(null); setPaymentStep(null); setRefusal(null); setReloadKey((key) => key + 1);
   };
 
   const cancelPayment = () => {
@@ -348,6 +377,25 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
       setPayload((previous) => previous && { ...previous, invoice: result });
       toast.show({ message: copy.voided });
       focusAfterRender.current = "heading";
+    } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
+  };
+
+  /** «Corregir», or «Revisar de nuevo» for one voided or discarded: the same invoice goes back to review and opens there. */
+  const correct = async (releaseBank = false) => {
+    if (!payload) return;
+    const asset = lines.some((line) => line.isAsset);
+    if (!voided && !releaseBank && !await confirm({ title: copy.correctTitle, body: asset ? `${copy.correctBody} ${copy.correctAsset}` : copy.correctBody, confirmLabel: copy.correct, cancelLabel: copy.cancel, tone: "default" })) return;
+    setBusy("correct"); setError(null); setRefusal(null);
+    try {
+      const response = await fetch(`/api/invoices/${invoiceId}/correct`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seen: payload.invoice.updatedAt, ...(releaseBank ? { releaseBank: true } : {}) }) });
+      if (!response.ok) {
+        const code = (await response.json() as ApiError).error?.code;
+        if (code === "CORRECTION_BANK" || code === "CORRECTION_CLOSED" || code === "CORRECTION_FILED") setRefusal(code); else showFailure(code);
+        return;
+      }
+      pendingChanged();
+      router.replace(urlWith({ view: null, mode: null }));
+      readAgain();
     } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
   };
 
@@ -402,7 +450,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
         initialView={(modeParam === "manual" ? "manual" : "review") satisfies FlowView}
         onInvoice={(next) => { flowSaved.current = true; setPayload((previous) => previous && { ...previous, invoice: next }); }}
         onApproved={(next) => { setFlowApproved(true); setPayload((previous) => previous && { ...previous, invoice: next }); }}
-        onDiscarded={() => setFlowDiscarded(true)}
+        onDiscarded={() => setFlowDiscarded(true)} onUndone={backInReview}
         onOpenForm={() => { setFlowApproved(false); router.replace(urlWith({ view: "form", mode: null })); }}
       />
     );
@@ -431,15 +479,15 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
           <DocumentPreview copy={copy} fileName={payload.document.originalFileName} mimeType={payload.document.originalMimeType} downloadUrl={payload.documentDownloadUrl} />
           <section className="lh-card" aria-labelledby="fields-title">
             <form ref={formRef} className={moneyStyles.stack} noValidate onSubmit={(event) => event.preventDefault()}>
-              <h2 className={moneyStyles.sectionTitle} id="fields-title">{copy.extractedFields}</h2>
-              {voided ? <Notice tone="warning">{discarded ? copy.discardedBanner : copy.voidedBanner}</Notice> : approved ? <Notice tone="info">{copy.approvedNotice}</Notice> : null}
+              <h2 className={moneyStyles.sectionTitle} id="fields-title">{settled ? copy.summaryTitle : copy.extractedFields}</h2>
+              {voided ? <Notice tone="warning">{discarded ? copy.discardedBanner : copy.voidedBanner}</Notice> : null}
               {/* LH-082: what the reader noted about the paper as a whole (its lines, or the document), as on the phone. */}
-              {!approved && paperWarnings(payload.warnings ?? [], chosenPaper).length > 0 ? (
+              {!settled && paperWarnings(payload.warnings ?? [], chosenPaper).length > 0 ? (
                 <Notice tone="warning">{paperWarningTexts(payload.warnings ?? [], messages[locale].capture.warnings, chosenPaper).join(". ")}</Notice>
               ) : null}
-              {/* LH-082: once approved nothing is left to check; the reader's own entry keeps the reader's low scores. */}
+              {settled ? <InvoiceSummary copy={copy} locale={locale} invoice={payload.invoice} kind={kind} coding={lines.filter((line) => line.headingId !== "")} categoryName={(id) => headings.find((heading) => heading.id === id)?.displayName ?? "-"} /> : <>
               <ReviewFields
-                copy={copy} kind={kind} onKind={setKind} values={values} onValue={changeValue} confidence={approved ? undefined : payload.invoice.confidenceData} warnings={payload.warnings ?? []}
+                copy={copy} kind={kind} onKind={setKind} values={values} onValue={changeValue} confidence={payload.invoice.confidenceData} warnings={payload.warnings ?? []}
                 fieldErrors={fieldErrors} disabled={locked} suppliersHref={hrefFor(`/business/${businessId}/contacts`)}
               />
               <CodingBlock
@@ -448,6 +496,18 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                 standardCategories={<UseStandardCategories businessId={businessId} locale={locale} onDone={() => setReloadKey((key) => key + 1)} />} standardCategoriesHint={messages[locale].standardCategories.hint}
                 onChangeLine={changeLine} onStartSplit={startSplit} onRemoveLine={removeLine} onAddLine={() => setLines((previous) => [...previous, { headingId: "", amount: "" }])}
               />
+              </>}
+              {approved && !voided && !readOnly && paymentStep === null ? (
+                <>
+                  <div><Button variant="secondary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.correct}</Button></div>
+                  {refusal ? (
+                    <Notice tone="warning" action={refusal === "CORRECTION_BANK" ? <Button disabled={anyBusy} onClick={() => void correct(true)}>{copy.correctRelease}</Button> : undefined}>
+                      {refusal === "CORRECTION_BANK" ? copy.correctBank : refusal === "CORRECTION_FILED" ? copy.correctFiled : copy.correctClosed}
+                    </Notice>
+                  ) : null}
+                </>
+              ) : null}
+              {voided && !readOnly ? <div><Button variant="primary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.reviewAgain}</Button></div> : null}
               {approved ? (
                 <section className={moneyStyles.stackTight} aria-labelledby="payment-title">
                   <h3 className={moneyStyles.subTitle} id="payment-title" tabIndex={-1}>{copy.paymentTitle}</h3>
@@ -467,18 +527,18 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                   {!voided && paymentStep === "change" ? paymentStepView : null}
                 </section>
               ) : paymentStep === "approve" ? paymentStepView : null}
-              {!approved && reasons.length > 0 ? (
+              {!settled && reasons.length > 0 ? (
                 <Notice tone="warning" title={gstCopy.reasonsTitle}>
                   <ul className={styles.reasonList}>{reasons.map((reason) => <li key={reason}>{gstCopy.reasons[reason] ?? reason}</li>)}</ul>
                 </Notice>
               ) : null}
               {error ? <div ref={errorRef}><Notice tone="error">{error}</Notice></div> : null}
-              {!readOnly && !voided ? (
+              {!readOnly && !settled ? (
                 <>
-                  {dirty && !approved ? <p className={moneyStyles.muted}>{copy.unsavedHint}</p> : null}
+                  {dirty ? <p className={moneyStyles.muted}>{copy.unsavedHint}</p> : null}
                   <div className="lh-actions">
-                    <Button variant="secondary" busy={busy === "save"} busyLabel={copy.saving} disabled={anyBusy || approved} onClick={() => void save()}>{copy.save}</Button>
-                    <Button variant={paymentStep === null ? "primary" : "secondary"} data-focus-key="approve" disabled={anyBusy || approved || paymentStep !== null} onClick={() => void startApprove()}>{copy.approve}</Button>
+                    <Button variant="secondary" busy={busy === "save"} busyLabel={copy.saving} disabled={anyBusy} onClick={() => void save()}>{copy.save}</Button>
+                    <Button variant={paymentStep === null ? "primary" : "secondary"} data-focus-key="approve" disabled={anyBusy || paymentStep !== null} onClick={() => void startApprove()}>{copy.approve}</Button>
                   </div>
                 </>
               ) : null}

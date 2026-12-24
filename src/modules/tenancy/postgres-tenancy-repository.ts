@@ -144,6 +144,7 @@ const AUDIT_ENTITY_TYPES: readonly (readonly [action: string, entityType: string
   ["ownership_transferred", "membership"],
   ["project_", "project"],
   ["document_uploaded", "document"],
+  ["document_removed", "document"],
   ["statement_imported", "statement_import"],
   // LH-080: a statement PDF was read; the entity is the reading, and only its line count is noted.
   ["statement_read", "statement_reading"],
