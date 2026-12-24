@@ -12,7 +12,8 @@
 .arrow { grid-column: 3; grid-row: 1 / 3; width: 1.25rem; height: 1.25rem; color: var(--lh-ink-muted); }
 .arrow[data-open="true"] { transform: rotate(180deg); }
 /* The date is the control and its area is the row; what opens below it stays above that area. */
-.whole { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
+/* 44 px high in itself; the margin gives back what the padding takes, so the row keeps its height. */
+.whole { display: inline-block; min-height: var(--lh-target); margin-block: calc((1.5rem - var(--lh-target)) / 2); padding: calc((var(--lh-target) - 1.5rem) / 2) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: none; cursor: pointer; }
 .whole::after { content: ""; position: absolute; inset: 0; border-radius: var(--lh-radius-md); }
 .whole:focus-visible { outline: none; }
 .whole:focus-visible::after { outline: 3px solid var(--lh-focus); outline-offset: -3px; }

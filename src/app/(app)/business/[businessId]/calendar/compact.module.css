@@ -17,7 +17,8 @@
 .name { margin: 0; font-size: var(--lh-text-md); font-weight: 600; }
 /* A name whose row is one button; what else the row offers sits above it. */
 .row:has(> .main > .cover) { position: relative; }
-.cover { justify-self: start; padding: 0; border: 0; background: none; color: inherit; font-family: inherit; text-align: start; cursor: pointer; }
+/* A real 44 px high button; the margin gives back what the padding takes, so the row keeps its height. */
+.cover { justify-self: start; min-height: var(--lh-target); margin-block: calc((1.5rem - var(--lh-target)) / 2); padding: calc((var(--lh-target) - 1.5rem) / 2) 0; border: 0; background: none; color: inherit; font-family: inherit; text-align: start; cursor: pointer; }
 .cover::after { content: ""; position: absolute; inset: 0; }
 .cover:hover:not(:disabled) { color: var(--lh-brand-strong); }
 .side > button { position: relative; z-index: 1; }
