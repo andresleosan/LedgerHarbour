@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { sumPence } from "@/modules/accounting/money";
+import type { InvoiceQuote } from "@/modules/sales/invoices";
 import { AmountInput, Badge, Button, ButtonLink, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, TextInput, useFormSteps, useKeepDraft, useKeyedSave, useSendKey, useToast, withFields } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { dateText, fill, invoiceNumber, poundsText, todayIso, typedPence } from "./money-format";
 import { statusOf } from "./invoice-status";
-import { errorText, focusInvalidSoon, useMounted, writer, type InvoiceView, type SectionProps } from "./sales-api";
+import { callApi, errorText, focusInvalidSoon, useMounted, writer, type InvoiceView, type SectionProps } from "./sales-api";
 import styles from "./sales.module.css";
 
 type Line = { key: number; description: string; amount: string };
@@ -57,6 +58,21 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
   const owed = sumPence(invoices.map((invoice) => invoice.outstandingPence));
   const typedTotal = sumPence(lines.map((line) => typedPence(line.amount) ?? 0));
 
+  // What it comes to is the server's own sum, asked as it is written: nobody meets the GST once the invoice is made.
+  const asked = [`date=${issueDate}`, ...lines.map((line) => typedPence(line.amount)).filter(Boolean).map((pence) => `net=${pence}`)].join("&");
+  const [quote, setQuote] = useState<{ of: string; is: InvoiceQuote } | null>(null);
+  const [gstNumber, setGstNumber] = useState("");
+  useEffect(() => {
+    if (!canEdit || !mounted || !issueDate) return undefined;
+    let current = true;
+    const timer = setTimeout(() => {
+      void callApi<InvoiceQuote>(`${api}/invoices/quote?${asked}`).then((result) => { if (current && result.ok) setQuote({ of: asked, is: result.data }); });
+    }, 250);
+    return () => { current = false; clearTimeout(timer); };
+  }, [api, asked, canEdit, mounted, issueDate, saved]);
+  const total = quote?.of === asked ? quote.is : null;
+  const asksNumber = quote?.is.numberMissing ?? false;
+
   const patchLine = (key: number, patch: Partial<Line>) => setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
 
   useKeepDraft(draftKey, customer.trim() || dueDate || lines.some((line) => line.description.trim() || line.amount) ? { customer, issueDate, dueDate, lines: lines.map(({ description, amount }) => ({ description, amount })) } satisfies Draft : null);
@@ -78,6 +94,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
     const found: Errors = {};
     if (!customer.trim()) found.customer = text.validation.customer;
     if (!issueDate) found.issueDate = text.validation.issueDate;
+    if (asksNumber && !gstNumber.trim()) found.gstNumber = text.validation.gstNumber;
     if (dueDate && issueDate && dueDate < issueDate) found.dueDate = text.validation.dueDate;
     lines.forEach((line) => {
       if (!line.description.trim()) found[`description-${line.key}`] = text.validation.description;
@@ -91,6 +108,12 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
     setErrors(found);
     if (Object.keys(found).length > 0) { focusInvalidSoon(formRef.current); return; }
     setBusy(true);
+    if (asksNumber) {
+      const kept = await callApi<unknown>(`/api/businesses/${businessId}/profile`, "PUT", { identifiers: { gstNumber: gstNumber.trim() } });
+      if (!kept.ok) { setErrors({ form: errorText(kept.status === 403 ? "GST_NUMBER_REQUIRED" : kept.code, copy) }); setBusy(false); return; }
+      setQuote((current) => current && { ...current, is: { ...current.is, numberMissing: false } });
+      setGstNumber("");
+    }
     const body = {
       customerName: customer.trim(),
       issueDate,
@@ -118,7 +141,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
   };
 
   const flow = useFormSteps({
-    steps: withFields(text.steps, ["customer", "issueDate", "dueDate"], ["description-", "amount-"], []),
+    steps: withFields(text.steps, ["customer", "issueDate", "dueDate", "gstNumber"], ["description-", "amount-"], []),
     formRef, errors, validate, onErrors: setErrors, resetKey: saved,
   });
 
@@ -210,6 +233,11 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
                 {(control) => <TextInput {...control} type="date" value={dueDate} min={issueDate || undefined} disabled={busy} onChange={(event) => setDueDate(event.target.value)} />}
               </Field>
             </div>
+            {asksNumber && (
+              <Field label={text.gstNumber} hint={text.gstNumberHint} {...fieldProps("gstNumber")}>
+                {(control) => <TextInput {...control} value={gstNumber} maxLength={100} inputMode="numeric" autoComplete="off" disabled={busy} onChange={(event) => setGstNumber(event.target.value)} />}
+              </Field>
+            )}
             </FormStep>
             <FormStep n={1}>
             <fieldset className={styles.fieldset}>
@@ -236,7 +264,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
                 <Button variant="secondary" disabled={busy} onClick={() => setLines((current) => [...current, emptyLine()])}>{text.addLine}</Button>
               </div>
             </fieldset>
-            <p className={styles.previewLine}>{fill(text.beforeGst, { amount: poundsText(typedTotal) })}</p>
+            <p className={styles.previewLine}>{!total ? fill(text.beforeGst, { amount: poundsText(typedTotal) }) : total.registered ? fill(text.withGst, { net: poundsText(total.netPence), gst: poundsText(total.gstPence), total: poundsText(total.grossPence) }) : fill(text.noGst, { total: poundsText(total.grossPence) })}</p>
             </FormStep>
             <FormStep n={2}>
               <dl className={styles.check}>
@@ -244,12 +272,16 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
                 <div><dt>{text.issueDate}</dt><dd>{issueDate ? dateText(issueDate, locale) : copy.common.none}</dd></div>
                 <div><dt>{text.columns.due}</dt><dd>{dueDate ? dateText(dueDate, locale) : copy.common.none}</dd></div>
                 {lines.map((line) => <div key={line.key}><dt>{line.description}</dt><dd>{poundsText(typedPence(line.amount) ?? 0)}</dd></div>)}
-                <div><dt>{text.checkTotal}</dt><dd>{poundsText(typedTotal)}</dd></div>
+                {total && !total.registered ? null : <div><dt>{text.checkTotal}</dt><dd>{poundsText(typedTotal)}</dd></div>}
+                {total?.registered ? <div><dt>{text.checkGst}</dt><dd>{poundsText(total.gstPence)}</dd></div> : null}
+                {total ? <div data-testid="invoice-total"><dt>{text.columns.total}</dt><dd>{poundsText(total.grossPence)}</dd></div> : null}
               </dl>
             </FormStep>
-            <FormStep n={[1, 2]}>
-              <p className="lh-field-hint">{text.gstNote}</p>
-            </FormStep>
+            {total ? null : (
+              <FormStep n={[1, 2]}>
+                <p className="lh-field-hint">{text.gstNote}</p>
+              </FormStep>
+            )}
             </FormSteps>
           </form>
         </details>

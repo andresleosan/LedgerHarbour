@@ -74,6 +74,34 @@ async function save(deps: SalesDependencies, invoice: Omit<SalesInvoice, "serial
   });
 }
 
+/** What each line adds up to with the GST the business charges on `date`: the one sum, for the invoice and for what is shown before it is made. */
+async function withGst<Line extends { netPence: number; gstTreatment: GstTreatment }>(businessId: BusinessId, date: string, lines: readonly Line[], deps: Pick<SalesDependencies, "profile">) {
+  const { registered } = (await deps.profile.profileAt(businessId, date)).gst;
+  const rate = registered ? await rateRuleAt("gst.standard_rate", date) : { numerator: 0, denominator: 1 };
+  const priced = lines.map((line) => ({ ...line, gstPence: line.gstTreatment === "standard" ? roundDiv(line.netPence, rate.numerator, rate.denominator) : 0 }));
+  const netPence = priced.reduce((sum, line) => sum + line.netPence, 0);
+  const gstPence = priced.reduce((sum, line) => sum + line.gstPence, 0);
+  return { registered, lines: priced, netPence, gstPence, grossPence: netPence + gstPence };
+}
+
+export interface InvoiceQuote {
+  registered: boolean;
+  /** Registered with no number to print on it: the invoice would be refused. */
+  numberMissing: boolean;
+  netPence: number;
+  gstPence: number;
+  grossPence: number;
+}
+
+/** What an invoice would come to, for the owner to see before it is made. Nothing is saved; with no lines it only says how the business stands. */
+export async function quoteSalesInvoice(businessId: BusinessId, input: { issueDate: string; lines: { netPence: number }[] }, actor: OnboardingActor, deps: SalesDependencies): Promise<InvoiceQuote> {
+  await authorize(businessId, actor, deps, "edit_finance");
+  if (input.lines.length > 100) throw new SalesError("INVALID_SALES_REQUEST", "lines");
+  const lines = input.lines.map((line, index) => ({ netPence: positivePence(line.netPence, `lines.${index}.netPence`), gstTreatment: "standard" as const }));
+  const { registered, netPence, gstPence, grossPence } = await withGst(businessId, isoDate(input.issueDate), lines, deps);
+  return { registered, numberMissing: registered && !(await deps.supplierGstNumber?.(businessId)), netPence, gstPence, grossPence };
+}
+
 export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvoiceInput, actor: OnboardingActor, deps: SalesDependencies): Promise<SalesInvoice> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
   const clientKey = optionalClientKey(input?.clientKey);
@@ -91,11 +119,8 @@ export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvo
   if (!Array.isArray(input.lines) || input.lines.length === 0 || input.lines.length > 100) throw new SalesError("INVALID_SALES_REQUEST", "lines");
   await assertPeriodOpen(deps.ledger, businessId, issueDate);
 
-  const profile = await deps.profile.profileAt(businessId, taxPointDate ?? issueDate);
-  const registered = profile.gst.registered;
-  const rate = registered ? await rateRuleAt("gst.standard_rate", taxPointDate ?? issueDate) : { numerator: 0, denominator: 1 };
   const income = await incomeAccounts(deps, businessId);
-  const lines: SalesInvoiceLine[] = input.lines.map((line, index) => {
+  const { registered, lines, netPence, gstPence } = await withGst(businessId, taxPointDate ?? issueDate, input.lines.map((line, index) => {
     const netPence = positivePence(line?.netPence, `lines.${index}.netPence`);
     const gstTreatment = line.gstTreatment ?? "standard";
     if (!TREATMENTS.includes(gstTreatment)) throw new SalesError("INVALID_SALES_REQUEST", `lines.${index}.gstTreatment`);
@@ -108,13 +133,10 @@ export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvo
       description: boundedText(line.description, `lines.${index}.description`, 300)!,
       quantity,
       netPence,
-      gstPence: gstTreatment === "standard" ? roundDiv(netPence, rate.numerator, rate.denominator) : 0,
       gstTreatment,
       accountKey,
     };
-  });
-  const netPence = lines.reduce((sum, line) => sum + line.netPence, 0);
-  const gstPence = lines.reduce((sum, line) => sum + line.gstPence, 0);
+  }), deps);
   if (netPence <= 0) throw new SalesError("INVALID_SALES_REQUEST", "lines");
   if (registered && !(await deps.supplierGstNumber?.(businessId))) throw new SalesError("GST_NUMBER_REQUIRED");
 

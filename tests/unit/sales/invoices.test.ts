@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { CONTROL, SYSTEM } from "../../../src/modules/ledger/standard-chart";
 import { extractPdfText } from "../../../src/modules/pdf/extract-text";
 import { renderSalesInvoicePdf } from "../../../src/modules/sales/invoice-pdf";
-import { creditedAgainst, getSalesInvoice, issueCreditNote, issueSalesInvoice, listSalesInvoices, voidSalesInvoice } from "../../../src/modules/sales/invoices";
+import { creditedAgainst, getSalesInvoice, issueCreditNote, issueSalesInvoice, listSalesInvoices, quoteSalesInvoice, voidSalesInvoice } from "../../../src/modules/sales/invoices";
 import { SalesError } from "../../../src/modules/sales/types";
 import { fixedProfileReader, registeredProfile, salesKit, MODES, SYNTHETIC_GST_NUMBER } from "../../helpers/synthetic/sales";
 
@@ -39,6 +39,16 @@ describe.each(MODES)("sales invoices (%s)", (mode) => {
     expect(balances.get(CONTROL.gst)).toBe(-5000);
     const [entry] = await kit.ledger.listEntries(kit.businessId, { sourceKind: "sales_invoice", sourceId: invoice.id });
     expect(entry.lines.find((posted) => posted.account === SYSTEM.sales)).toMatchObject({ gstTreatment: "standard", gstSide: "sale" });
+  });
+
+  it("quotes before the invoice is made exactly what the invoice comes to", async () => {
+    const kit = await salesKit("S2", { mode, profile: fixedProfileReader(registeredProfile()) });
+    // Each line rounds on its own: the GST of the sum would be a penny less.
+    const lines = [12050, 1010, 1010].map((netPence) => ({ description: "Bread", netPence }));
+    const quote = await quoteSalesInvoice(kit.businessId, { issueDate: "2026-08-10", lines }, kit.ownerId, kit.deps);
+    const invoice = await issueSalesInvoice(kit.businessId, { customerName: "Invented Customer Ltd", issueDate: "2026-08-10", lines }, kit.ownerId, kit.deps);
+    expect(quote).toMatchObject({ registered: true, numberMissing: false, netPence: 14070, gstPence: invoice.gstPence, grossPence: invoice.grossPence });
+    expect(await quoteSalesInvoice(kit.businessId, { issueDate: "2026-08-10", lines: [] }, kit.ownerId, { ...kit.deps, supplierGstNumber: async () => null })).toMatchObject({ numberMissing: true });
   });
 
   it("posts no GST for a business that is not registered", async () => {
