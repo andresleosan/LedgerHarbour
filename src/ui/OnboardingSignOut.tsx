@@ -1,7 +1,7 @@
 "use client";
 
 import { signOutAction } from "@/app/onboarding/actions";
-import { signOutFirebaseUser } from "@/modules/auth/firebase-client";
+import { signOutFirebase } from "@/modules/auth/sign-out";
 import { useOnboardingFirebaseConfig } from "@/ui/OnboardingFirebaseConfigProvider";
 import { Button } from "@/ui/primitives/Button";
 import { forgetTab } from "@/ui/shell/tab-memory";
@@ -16,7 +16,7 @@ export default function OnboardingSignOut({ label }: { label: string }) {
         event.preventDefault();
         forgetTab();
         try {
-          await signOutFirebaseUser(firebaseConfig);
+          await signOutFirebase(firebaseConfig);
         } finally {
           await signOutAction();
         }

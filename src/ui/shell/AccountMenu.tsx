@@ -3,7 +3,8 @@
 import Link from "next/link";
 
 import type { AuthIdentity } from "@/modules/auth/auth-provider";
-import { signOutFirebaseUser, type FirebaseClientConfig } from "@/modules/auth/firebase-client";
+import type { FirebaseClientConfig } from "@/modules/auth/firebase-config";
+import { signOutFirebase } from "@/modules/auth/sign-out";
 import { messages } from "@/i18n/config";
 import LanguageSwitcher from "@/ui/LanguageSwitcher";
 import { Button } from "@/ui/primitives/Button";
@@ -47,7 +48,7 @@ export default function AccountMenu({ state, identity, firebaseConfig, signOutAc
           onSubmit={async (event) => {
             event.preventDefault();
             forgetTab();
-            try { await signOutFirebaseUser(firebaseConfig); } finally { await signOutAction(); }
+            try { await signOutFirebase(firebaseConfig); } finally { await signOutAction(); }
           }}
         >
           <Button type="submit" variant="secondary">{copy.signOut}</Button>

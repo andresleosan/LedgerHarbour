@@ -2,7 +2,7 @@
 
 import { messages } from "@/i18n/config";
 import type { AuthIdentity } from "@/modules/auth/auth-provider";
-import type { FirebaseClientConfig } from "@/modules/auth/firebase-client";
+import type { FirebaseClientConfig } from "@/modules/auth/firebase-config";
 import { Sheet } from "@/ui/primitives/Sheet";
 import AccountMenu from "./AccountMenu";
 import SectionLink from "./SectionLink";

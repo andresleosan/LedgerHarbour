@@ -5,7 +5,8 @@ import type { ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 
 import type { AuthIdentity } from "@/modules/auth/auth-provider";
-import { signOutFirebaseUser, type FirebaseClientConfig } from "@/modules/auth/firebase-client";
+import type { FirebaseClientConfig } from "@/modules/auth/firebase-config";
+import { signOutFirebase } from "@/modules/auth/sign-out";
 import { messages } from "@/i18n/config";
 import LanguageSwitcher from "@/ui/LanguageSwitcher";
 import { Button } from "@/ui/primitives/Button";
@@ -49,7 +50,7 @@ export default function PlatformShell({ children, identity, locale, firebaseConf
             <div className="platform-user">
               <LanguageSwitcher locale={activeLocale} labels={{ ariaLabel: copy.languageLabel, english: copy.localeEnglish, spanish: copy.localeSpanish }} />
               <span><strong>{identity.displayName}</strong>{identity.email}</span>
-              <form action={signOutAction} onSubmit={async (event) => { event.preventDefault(); forgetTab(); try { await signOutFirebaseUser(firebaseConfig); } finally { await signOutAction(); } }}>
+              <form action={signOutAction} onSubmit={async (event) => { event.preventDefault(); forgetTab(); try { await signOutFirebase(firebaseConfig); } finally { await signOutAction(); } }}>
                 <Button type="submit" variant="secondary">{copy.signOut}</Button>
               </form>
             </div>
