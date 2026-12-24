@@ -26,8 +26,9 @@ export function workerAccess(request: Request, env: WorkerEnv = process.env): Wo
   const match = /^Bearer ([^\s]+)$/.exec(request.headers.get("authorization")?.trim() ?? "");
   if (!match || !TOKEN.test(match[1])) return "denied";
   const given = Buffer.from(createHash("sha256").update(match[1], "utf8").digest("hex"), "utf8");
-  const expected = Buffer.from(config.hash, "utf8");
-  return given.length === expected.length && timingSafeEqual(given, expected) ? "ok" : "denied";
+  // Every hash is compared, so the time taken does not tell which one is close.
+  const matches = config.hashes.map((hash) => timingSafeEqual(given, Buffer.from(hash, "utf8")));
+  return matches.includes(true) ? "ok" : "denied";
 }
 
 const NO_STORE = { "Cache-Control": "no-store" } as const;
@@ -45,7 +46,10 @@ export function workerError(code: string, status: number): NextResponse {
 export function workerGate(request: Request, env: WorkerEnv = process.env): NextResponse | null {
   const access = workerAccess(request, env);
   if (access === "off") return workerError("NOT_FOUND", 404);
-  if (access === "denied") return workerError("UNAUTHORIZED", 401);
+  if (access === "denied") {
+    logWorkerRoute("refused", { status: 401 });
+    return workerError("UNAUTHORIZED", 401);
+  }
   return null;
 }
 
