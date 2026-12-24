@@ -86,6 +86,8 @@ export function EmployeesSection({ copy, employees, canReadIdentifiers, send, re
     sendKey.done();
     setFormNumber((number) => number + 1);
     setAddOpen(false);
+    // The form closes with the button that had the focus: its title takes it.
+    addRef.current?.querySelector<HTMLElement>("summary")?.focus();
     announce(result.json as EmployeeView);
   };
 

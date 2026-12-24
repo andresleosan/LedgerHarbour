@@ -40,7 +40,7 @@ function AddLoanForm({ ctx, noLoans, onAdded }: { ctx: Ctx; noLoans: boolean; on
     setBusy(true);
     const body = { lender: lender.trim(), principalPence, drawnOn };
     const result = await send(ctx, `${ctx.api}/bank/loans`, "POST", { clientKey: sendKey.of(body), ...body });
-    if (result.ok) { sendKey.done(); toast.show({ message: text.added }); setLender(""); setAmount(""); onAdded(); }
+    if (result.ok) { sendKey.done(); toast.show({ message: text.added }); setLender(""); setAmount(""); formRef.current?.closest("details")?.querySelector<HTMLElement>("summary")?.focus(); onAdded(); }
     else if (result.code === "INVALID_LOAN") setFields({ lender: errorText(copy, result.code) });
     else setError(errorText(copy, result.code));
     setBusy(false);
