@@ -123,7 +123,7 @@ it("a mistake both readings share is caught: the field is flagged and the photo 
   expect(output.independentReading).toBe(false);
   expect(output.warnings).toEqual([{ field: "invoiceDate", code: "readers_disagree" }]);
   // Never corrected with what the other model read.
-  expect(output.fields.invoiceDate).toBe("8 Feb 2026");
+  expect(output.fields.invoiceDate).toBe("2026-02-08");
 });
 it("what the other model left out of the whole page is looked for in its halves", async () => {
   const other = says(invoiceText.replace("INV-58193", ""), "INV-58193", "nothing");
@@ -133,7 +133,7 @@ it("what the other model left out of the whole page is looked for in its halves"
 });
 it("when the other model fails the photo is read as always and is not proven; without one nothing is said", async () => {
   const failed = await readInvoice(answer, says(new LlmError("model_unavailable")));
-  expect(failed).toMatchObject({ independentReading: false, warnings: [], fields: invoice.fields });
+  expect(failed).toMatchObject({ independentReading: false, warnings: [], fields: { ...invoice.fields, invoiceDate: "2026-02-09", dueDate: "2026-03-10" } });
   expect(await readInvoice(answer, says(new LlmError("cut_off")))).toMatchObject({ independentReading: false });
   expect(await readInvoice(answer, null)).not.toHaveProperty("independentReading");
 });

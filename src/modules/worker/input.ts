@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -12,6 +13,7 @@ import { CONVERT_LIMITS, IMAGE_FORMATS, MAX_EDGE, TIME_LIMIT_MS } from "../invoi
 import { imageConverterAvailable, imageMagickCommand } from "../invoices/tool-probe";
 import type { PersistenceContext } from "../persistence/repository-factory";
 import type { BusinessId } from "../tenancy/types";
+import { jpegAsPdf } from "../pdf/photo";
 import { jpegInfo, stripJpegMetadata } from "./jpeg";
 import type { WorkerJob } from "./queue";
 
@@ -30,7 +32,7 @@ export interface WorkerFile {
  */
 export interface WorkerInputSources {
   reading(businessId: BusinessId, readingId: string): Promise<Pick<StatementReadingRecord, "documentId" | "status"> | null>;
-  document(documentId: string): Promise<Pick<Document, "businessId" | "privateObjectKey" | "originalMimeType"> | null>;
+  document(documentId: string): Promise<Pick<Document, "businessId" | "privateObjectKey" | "originalMimeType" | "checksum"> | null>;
   bytes(objectKey: string): Promise<Uint8Array>;
 }
 
@@ -46,11 +48,12 @@ export function persistenceInputSources(
 
 /**
  * "missing": the document is gone or no longer belongs to the job. "unreadable": it is there but cannot be handed over.
+ * "altered": what the store gives back is not what was uploaded.
  * "converter_missing": the photo needs ImageMagick to be handed over (it is not a JPEG, or is too big) and there is none.
  */
 export class WorkerInputError extends Error {
   readonly name = "WorkerInputError";
-  constructor(readonly code: "missing" | "unreadable" | "converter_missing") {
+  constructor(readonly code: "missing" | "unreadable" | "altered" | "converter_missing") {
     super(code);
   }
 }
@@ -68,15 +71,46 @@ async function sourceOf(job: WorkerJob, sources: WorkerInputSources) {
   // The document must be the job's business's: a job never reaches another business's papers.
   if (!document || document.businessId !== job.businessId) throw new WorkerInputError("missing");
   const mimeType = document.originalMimeType;
-  if (job.kind === "statement_read" && mimeType !== "application/pdf") throw new WorkerInputError("unreadable");
   if (mimeType !== "application/pdf" && !IMAGE_FORMATS.has(mimeType)) throw new WorkerInputError("unreadable");
   return document;
+}
+
+export const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+/** The paper exactly as it was uploaded, by its fingerprint; a download that came wrong is asked for once more. */
+async function uploadedBytes(document: Pick<Document, "privateObjectKey" | "checksum">, job: WorkerJob, sources: WorkerInputSources): Promise<Uint8Array> {
+  if (!document.checksum) {
+    // Stored before fingerprints were kept: there is nothing to compare with, and the paper can be read all the same.
+    console.warn("stored document has no fingerprint", JSON.stringify({ jobId: job.id, kind: job.kind }));
+    return sources.bytes(document.privateObjectKey);
+  }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const bytes = await sources.bytes(document.privateObjectKey);
+    if (sha256Of(bytes) === document.checksum) return bytes;
+  }
+  throw new WorkerInputError("altered");
+}
+
+const HANDED_KEPT = 200;
+/** The fingerprint of the last file handed over for each job, in this process. */
+const handed = new Map<string, string>();
+
+export function noteHandedInput(jobId: string, sha256: string): void {
+  handed.delete(jobId);
+  handed.set(jobId, sha256);
+  if (handed.size > HANDED_KEPT) handed.delete(handed.keys().next().value!);
+}
+
+/** Whether a result that names the file it read (`X-Input-SHA256`) names another one. A reader that does not say, or a file handed over by another process, passes. */
+export function readAnotherInput(jobId: string, sha256: string | null): boolean {
+  const known = handed.get(jobId);
+  return sha256 !== null && known !== undefined && known !== sha256.trim().toLowerCase();
 }
 
 /** The type the reader will receive for a job, told when the job is claimed. */
 export async function workerInputType(job: WorkerJob, sources: WorkerInputSources): Promise<WorkerFileType> {
   const document = await sourceOf(job, sources);
-  return document.originalMimeType === "application/pdf" ? "application/pdf" : "image/jpeg";
+  return job.kind === "statement_read" || document.originalMimeType === "application/pdf" ? "application/pdf" : "image/jpeg";
 }
 
 export type ImageToJpeg = (bytes: Uint8Array, mimeType: string) => Promise<Uint8Array>;
@@ -113,19 +147,29 @@ export async function workerCanPrepare(bytes: Uint8Array, mimeType: string, conv
   return isPassThroughJpeg(bytes, mimeType) || converter();
 }
 
-/**
- * The file of a statement or invoice job: a PDF as stored; a JPEG within the limits (10 MB, 50 megapixels) as it is,
- * only without its metadata (stripJpegMetadata: the place and camera data go, the orientation stays); any other photo, or a JPEG with an
- * orientation to apply, turned upright and into a JPEG by ImageMagick when it is installed.
- */
+/** The file of a job. The reader takes statements as PDF only, so the photo of one goes inside a PDF of one page. */
 export async function workerInput(
   job: WorkerJob,
   sources: WorkerInputSources,
   toJpeg: ImageToJpeg = imageToJpeg,
   converter: () => Promise<boolean> = imageConverterAvailable,
 ): Promise<WorkerFile> {
+  const file = await paperOf(job, sources, toJpeg, converter);
+  if (job.kind !== "statement_read" || file.mimeType === "application/pdf") return file;
+  const info = jpegInfo(file.bytes);
+  const bytes = info ? await jpegAsPdf(file.bytes, info).catch(() => null) : null;
+  if (!bytes || bytes.byteLength > MAX_UPLOAD_SIZE_BYTES) throw new WorkerInputError("unreadable");
+  return { bytes, mimeType: "application/pdf" };
+}
+
+/**
+ * The paper of a statement or invoice job: a PDF as stored; a JPEG within the limits (10 MB, 50 megapixels) as it is,
+ * only without its metadata (stripJpegMetadata: the place and camera data go, the orientation stays); any other photo, or a JPEG with an
+ * orientation to apply, turned upright and into a JPEG by ImageMagick when it is installed.
+ */
+async function paperOf(job: WorkerJob, sources: WorkerInputSources, toJpeg: ImageToJpeg, converter: () => Promise<boolean>): Promise<WorkerFile> {
   const document = await sourceOf(job, sources);
-  const bytes = await sources.bytes(document.privateObjectKey);
+  const bytes = await uploadedBytes(document, job, sources);
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_UPLOAD_SIZE_BYTES) throw new WorkerInputError("unreadable");
   if (document.originalMimeType === "application/pdf") return { bytes, mimeType: "application/pdf" };
   const canConvert = await converter();

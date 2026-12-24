@@ -140,17 +140,26 @@ export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, 
  * The owner throws away a paper that was read but not approved: it leaves everything that waits for them, its document stays
  * kept, and nothing had reached the books. An approved invoice is voided instead (voidInvoice). Twice changes nothing.
  */
-export async function discardInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<Invoice> {
+export function discardInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<Invoice> {
+  return setDiscarded(invoiceId, actor, input, true);
+}
+
+/** LH-082: brings back to review an invoice discarded before it was approved: its paper has one invoice for good, so it is not read again. */
+export function restoreInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<Invoice> {
+  return setDiscarded(invoiceId, actor, input, false);
+}
+
+async function setDiscarded(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies, discarded: boolean): Promise<Invoice> {
   const resolved = resolve(input);
   const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
   const current = await getInvoice(invoiceId, actorId, input);
   await requireBusinessCapability(resolved.tenancyRepository, current.businessId, actorId, "edit_finance");
   if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
-  if (current.voidedAt) return current;
+  if (Boolean(current.voidedAt) === discarded) return current;
   const inTransaction = async (transactionTenancy: OnboardingRepository) => {
     const at = new Date().toISOString();
-    const saved = await resolved.invoices.updateIfUnchanged({ ...current, voidedAt: at, updatedAt: at }, current.reviewState, current.updatedAt);
-    await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_discarded", entityId: saved.id });
+    const saved = await resolved.invoices.updateIfUnchanged({ ...current, voidedAt: discarded ? at : null, updatedAt: at }, current.reviewState, current.updatedAt);
+    await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: discarded ? "invoice_discarded" : "invoice_restored", entityId: saved.id });
     return saved;
   };
   if (resolved.transaction) return resolved.transaction(inTransaction);

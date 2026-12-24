@@ -106,6 +106,7 @@ const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "GET reports/[report]": () => ({ query: YEAR }),
   "GET statement-imports/tray": ({ ids }) => ({ query: `yearId=${ids.yearId}` }),
   "GET join-requests": () => ({}),
+  "GET readings": () => ({ query: "ids=unknown" }),
 
   "GET documents/[documentId]/download": () => ({}),
   "POST documents/[documentId]/type": () => ({ body: { type: "licence" } }),
@@ -131,6 +132,7 @@ const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "PATCH contacts/[contactId]": () => ({ body: { name: "Renamed Customer Ltd" } }),
   "POST currencies": () => ({ body: { name: "Second currency", symbol: "Y$", decimalCount: 2 } }),
   "PATCH currencies": ({ ids }) => ({ body: { currencyId: ids.currencyId, isActive: false } }),
+  "POST documents/check": () => ({ body: { checksums: ["0".repeat(64)] } }),
   "POST documents": () => ({ raw: () => pdfForm(`doc-${randomUUID().slice(0, 8)}`) }),
   "POST statement-readings": () => ({ raw: () => statementPdfForm(`statement-${randomUUID().slice(0, 8)}`) }),
   "POST statement-readings/[readingId]/confirm": ({ ids }) => ({ body: { accountId: ids.accountId } }),

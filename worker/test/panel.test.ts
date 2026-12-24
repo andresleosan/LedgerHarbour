@@ -75,7 +75,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await panel.close();
-  await rm(dataDir, { recursive: true, force: true });
+  await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 interface Answer { status: number; headers: IncomingHttpHeaders; text: string }

@@ -85,6 +85,6 @@ export function createR2PrivateStorage(): R2PrivateStorage {
   if (new URL(endpoint).protocol !== "https:") throw new Error("R2 endpoint must use HTTPS");
   return new R2PrivateStorage({
     bucket,
-    client: new S3Client({ endpoint, region: "auto", maxAttempts: 1, credentials: { accessKeyId, secretAccessKey } }),
+    client: new S3Client({ endpoint, region: "auto", maxAttempts: 3, credentials: { accessKeyId, secretAccessKey } }),
   });
 }

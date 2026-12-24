@@ -21,6 +21,9 @@ const isFrame = (marker: number) => marker >= 0xc0 && marker <= 0xcf && marker !
 /** Markers that stand alone, with no length: TEM and RST0-RST7. */
 const standsAlone = (marker: number) => marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7);
 
+/** A camera writes some dozens of segments before the picture, a big colour profile some hundreds; only a crafted file has more. */
+const MAX_SEGMENTS = 10_000;
+
 interface Segment {
   marker: number;
   /** Where the segment starts (its 0xFF) and ends (exclusive), header included. */
@@ -50,6 +53,7 @@ function segmentsOf(bytes: Uint8Array): { segments: Segment[]; scanStart: number
     const end = markerAt + 1 + length;
     if (length < 2 || end > bytes.byteLength) return null;
     if (marker === SOS) return { segments, scanStart: at };
+    if (segments.length >= MAX_SEGMENTS) return null;
     segments.push({ marker, start: at, end });
     at = end;
   }

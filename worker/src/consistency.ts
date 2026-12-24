@@ -12,7 +12,7 @@ import type { AuditStep, JobAudit, ReaderPair } from "./double/types.ts";
 import type { FixtureEntry } from "./fixtures/generate.ts";
 import { LABELLED_LINES, LINE_OPTIONS } from "./fixtures/lines.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
-import { sameValue, type ValueKind } from "./pipelines/evidence.ts";
+import { dateForTheApp, sameValue, type ValueKind } from "./pipelines/evidence.ts";
 import { FIELD_KIND, LINE_KIND, type FieldKey } from "./pipelines/read.ts";
 import { LlmError, UnreadableDocumentError, type LlmClient, type LlmRequest, type LogFields, type Logger, type PipelineDeps, type Pipelines } from "./types.ts";
 
@@ -85,7 +85,8 @@ export function wouldEnter(kind: FixtureEntry["kind"], output: InvoiceReading | 
   if (crossCheck && (crossCheck.choices.length > 0 || !crossCheck.complete)) return false;
   const agreed = !!crossCheck?.complete && crossCheck.readers.length > 1 && crossCheck.readers[0] !== crossCheck.readers[1];
   if (!checks?.sums || !(checks.evidence || o.independentReading === true || agreed)) return false;
-  return [f.supplier, f.invoiceNumber, f.invoiceDate, f.total].every((v) => !!v?.trim());
+  // A date the app cannot read reaches its books as no date.
+  return [f.supplier, f.invoiceNumber, f.total].every((v) => !!v?.trim()) && !!f.invoiceDate && dateForTheApp(f.invoiceDate) === f.invoiceDate.trim();
 }
 
 export interface Wrong {

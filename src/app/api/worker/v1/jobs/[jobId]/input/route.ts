@@ -1,5 +1,5 @@
 import { isWorkerJobId, logWorkerRoute, workerError, workerGate, workerIdOf } from "../../../../../../../modules/worker/auth";
-import { persistenceInputSources, WorkerInputError, workerInput } from "../../../../../../../modules/worker/input";
+import { noteHandedInput, persistenceInputSources, sha256Of, WorkerInputError, workerInput } from "../../../../../../../modules/worker/input";
 import { getPersistenceContext } from "../../../../../../../modules/persistence/repository-factory";
 
 type RouteContext = { params: Promise<{ jobId: string }> };
@@ -25,6 +25,8 @@ export async function GET(request: Request, context: RouteContext) {
     }
     try {
       const file = await workerInput(job, persistenceInputSources(persistence));
+      const sha256 = sha256Of(file.bytes);
+      noteHandedInput(jobId, sha256);
       logWorkerRoute("input", { jobId, kind: job.kind, status: 200 });
       return new Response(new Uint8Array(file.bytes), {
         status: 200,
@@ -33,10 +35,13 @@ export async function GET(request: Request, context: RouteContext) {
           "Content-Length": String(file.bytes.byteLength),
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
+          // An older reader ignores it.
+          "X-Content-SHA256": sha256,
         },
       });
     } catch (error) {
       if (!(error instanceof WorkerInputError)) throw error;
+      if (error.code === "altered") console.error("stored document does not match its fingerprint", JSON.stringify({ jobId, kind: job.kind }));
       // Another attempt would find the same file: the job ends here instead of spending its attempts.
       await persistence.workerQueue.fail(jobId, workerId, "unreadable");
       const status = error.code === "missing" ? 404 : 422;

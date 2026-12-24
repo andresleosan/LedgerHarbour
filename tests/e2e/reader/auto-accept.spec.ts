@@ -95,11 +95,18 @@ function invoiceReading(number: string, date: string, total: string, given: { su
   };
 }
 
+/** Ends the category questions that the invoices of earlier tests left in the shared queue: they are nothing of this test. */
+async function endLeftProposals(pc: ReturnType<typeof reader>) {
+  for (let job = await pc.claim(["line_proposal"]); job; job = await pc.claim(["line_proposal"])) {
+    expect((await pc.result(job.id, { optionId: "none", reason: "Invented reason.", ruleText: "", source: "local", externalPending: false, agreement: "none" })).status()).toBe(200);
+  }
+}
+
 /** Uploads a photo (.jpg) or a PDF, lets the simulated reader take it and answer with `reading`; returns the paper's row on the upload screen. */
 async function readPaper(page: Page, pc: ReturnType<typeof reader>, businessId: string, name: string, reading: unknown, locale: "es" | "en" = "es") {
   // The reader is on (it asks for proposals only, so the paper stays queued until it asks for invoices).
-  // (a category asked for by a review opened before may still be waiting: it is nothing of this paper)
-  await pc.claim(["line_proposal"]);
+  // The categories asked for the papers before it are ended: one taken and left would come back later, in another test.
+  await endLeftProposals(pc);
   await page.goto(`/business/${businessId}/upload?locale=${locale}`);
   await expect(page.getByRole("button", { name: locale === "es" ? "Elegir archivos" : "Choose files" })).toBeVisible(firstCompile);
   const file = name.endsWith(".pdf")
@@ -494,6 +501,7 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
   await api(page, `/api/businesses/${businessId}/financial-years`, "POST", { startDate: "2026-01-01", endDate: "2026-12-31" });
   const number = "40001234567821";
+  await endLeftProposals(pc);
 
   // October: no account holds its number yet, so the owner confirms it into a new account, which now holds the account number.
   const october = await readStatement(page, pc, businessId, "octubre.pdf", statement(number, "2026-10-01", "2026-10-31", "1000.00", [

@@ -139,11 +139,21 @@ describe("PostgreSQL invoice codings", () => {
       await repository.replace(a.business.id, otherSupplier, [{ headingId: a.sales.id, amount: "10.00" }], "2026-08-15T10:00:00.000Z");
       await repository.replace(b.business.id, elsewhere, [{ headingId: b.sales.id, amount: "10.00" }], "2026-08-19T10:00:00.000Z");
 
-      await expect(repository.findSupplierHeadingId(a.business.id, "acme ltd", current)).resolves.toBe(a.rent.id);
-      await expect(repository.findSupplierHeadingId(a.business.id, "acme ltd", newer)).resolves.toBe(a.sales.id);
-      await expect(repository.findSupplierHeadingId(a.business.id, "nobody", current)).resolves.toBeNull();
-      await expect(repository.findSupplierHeadingId(b.business.id, "acme ltd", elsewhere)).resolves.toBeNull();
-      await expect(getInvoiceReview(current, a.owner, dependencies)).resolves.toMatchObject({ coding: [], suggestedHeadingId: a.rent.id });
+      await expect(repository.findSupplierHeading(a.business.id, "acme ltd", current)).resolves.toEqual({ headingId: a.rent.id, approvedByPerson: false });
+      await expect(repository.findSupplierHeading(a.business.id, "acme ltd", newer)).resolves.toEqual({ headingId: a.sales.id, approvedByPerson: false });
+      await expect(repository.findSupplierHeading(a.business.id, "nobody", current)).resolves.toBeNull();
+      await expect(repository.findSupplierHeading(b.business.id, "acme ltd", elsewhere)).resolves.toBeNull();
+      await expect(getInvoiceReview(current, a.owner, dependencies)).resolves.toMatchObject({ coding: [], suggestedHeadingId: a.rent.id, suggestedBy: "reader" });
+
+      // What a person approved comes first, and what the reader entered by itself is not a person's.
+      const approve = async (id: typeof older, approvedBy?: "reader") => {
+        const invoice = (await context.invoiceRepository.findById(id))!;
+        await context.invoiceRepository.updateIfUnchanged({ ...invoice, reviewState: "approved", ...(approvedBy ? { approvedBy } : {}) }, invoice.reviewState, invoice.updatedAt);
+      };
+      await approve(newer, "reader");
+      await expect(repository.findSupplierHeading(a.business.id, "acme ltd", current)).resolves.toEqual({ headingId: a.rent.id, approvedByPerson: false });
+      await approve(older);
+      await expect(repository.findSupplierHeading(a.business.id, "acme ltd", current)).resolves.toEqual({ headingId: a.sales.id, approvedByPerson: true });
     } finally {
       await close();
     }

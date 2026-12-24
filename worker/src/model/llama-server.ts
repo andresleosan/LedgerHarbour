@@ -98,6 +98,10 @@ const CHECK_MS = 20_000;
 const RETRY_WAIT_MS = 2_000;
 const RETRY_WITHIN_MS = 60_000;
 const RETRIED: readonly RuntimeFailure[] = ["load", "engine", "probe", "vram"];
+/** How long a model of whole layers waits for room for all of them, and how long it goes without waiting after that. */
+const WHOLE_WAIT_MS = 20_000;
+const WHOLE_POLL_MS = 2_000;
+const WHOLE_RETRY_MS = 10 * 60_000;
 /** Attempts with a new port when the chosen one was taken in the meantime. */
 const PORT_ATTEMPTS = 3;
 /** Creation times compare within this tolerance (CIM rounds; uptime is approximate). */
@@ -128,22 +132,33 @@ export interface Placement {
   gpuLayers: number;
 }
 /**
+ * Parts of the experts that go to the card when they do not all fit: always one of these, not as many as fit. The same
+ * photo is read otherwise with another number of layers (measured: 3 of 4 blurred or dark ones), and the free memory
+ * changes with every window that is open. Of the 40 layers of the usual model, 28, 20, 12 or none.
+ */
+const EXPERT_SHARES = [0.7, 0.5, 0.3, 0];
+/**
  * How much of the model goes to the card, from the measured free memory:
  * everything but the margin, at `vramBaseMb` plus `vramPerLayerMb` for each
- * layer of experts. Null when even the base does not fit.
+ * layer of experts, down to the next of EXPERT_SHARES. Null when even the base
+ * does not fit. Whole layers are not rounded: their number changes the time
+ * and not the answer (measured: 45 of 45 alike).
  */
 export function placeModel(
   free: number,
-  server: Pick<LlamaServerConfig, "vramMarginMb" | "vramBaseMb" | "vramPerLayerMb" | "expertLayers">,
+  server: Pick<LlamaServerConfig, "vramMarginMb" | "vramBaseMb" | "vramPerLayerMb" | "expertLayers" | "wholeLayers">,
   minFreeVramMb: number,
 ): Placement | null {
   const budget = free - server.vramMarginMb;
   if (free < minFreeVramMb || budget < server.vramBaseMb) return null;
-  const gpuLayers = Math.max(
-    0,
-    Math.min(server.expertLayers, Math.floor((budget - server.vramBaseMb) / server.vramPerLayerMb)),
-  );
+  const fit = Math.max(0, Math.min(server.expertLayers, Math.floor((budget - server.vramBaseMb) / server.vramPerLayerMb)));
+  const gpuLayers = server.wholeLayers ? fit : stepDown(fit, server.expertLayers);
   return { device: gpuLayers >= server.expertLayers ? "gpu" : "gpu_partial", gpuLayers };
+}
+
+function stepDown(fit: number, layers: number) {
+  if (fit >= layers) return layers;
+  return EXPERT_SHARES.map((share) => Math.floor(layers * share)).find((step) => step <= fit) ?? 0;
 }
 
 /** Real process and file helpers for Windows (they also work elsewhere for tests by hand). */
@@ -283,6 +298,7 @@ export function createLlamaServerRuntime(
   let device: RuntimeDevice | null = null;
   let speed: number | null = null;
   let slowUntil = 0;
+  let noWaitUntil = 0;
   let pending: Promise<void> | null = null;
   let lastFree: number | null = null;
   let orphansChecked = false;
@@ -618,6 +634,26 @@ export function createLlamaServerRuntime(
     deps.log.warn("engine_restarted");
     return false;
   }
+
+  /**
+   * The second reader is 3 to 6 times slower with a few layers off the card (measured), and what is missing is often the
+   * memory the first one is still giving back: it is waited for a moment, saying why. The answer is the same either way,
+   * so after that it is loaded as it fits; and not waited for again for a while, when another program holds the memory.
+   */
+  async function chooseWhole(): Promise<Placement> {
+    lastFree = await freeVramMb();
+    if (!server!.wholeLayers || lastFree === null || options.reserveMb?.() || deps.now() < noWaitUntil) return choose(lastFree);
+    const short = () => placeModel(lastFree!, server!, 0)?.device !== "gpu";
+    const until = deps.now() + WHOLE_WAIT_MS;
+    while (short() && deps.now() < until) {
+      setFailure("vram");
+      await deps.sleep(WHOLE_POLL_MS);
+      lastFree = (await freeVramMb()) ?? lastFree;
+    }
+    if (short()) noWaitUntil = deps.now() + WHOLE_RETRY_MS;
+    return choose(lastFree);
+  }
+
   async function start() {
     if (state === "ready") {
       if (await wellLoaded()) return;
@@ -652,8 +688,7 @@ export function createLlamaServerRuntime(
       }
       if (!(await llama.exists(executable)) || !(await llama.exists(model)) || (role.images && mmproj && !(await llama.exists(mmproj))))
         throw new RuntimeError("engine");
-      lastFree = await freeVramMb();
-      let place = choose(lastFree);
+      let place = await chooseWhole();
       const started = deps.now();
       const deadline = started + config.startTimeoutSeconds * 1000;
       launched = true;
@@ -663,7 +698,8 @@ export function createLlamaServerRuntime(
       // promised, fewer layers go to the card and the server starts once more.
       if (after !== null && after < margin && place.device !== "cpu" && server!.expertLayers > 0) {
         const short = margin - after;
-        const fewer = Math.max(0, place.gpuLayers - Math.ceil(short / server!.vramPerLayerMb) - 1);
+        const fit = Math.max(0, place.gpuLayers - Math.ceil(short / server!.vramPerLayerMb) - 1);
+        const fewer = server!.wholeLayers ? fit : stepDown(fit, server!.expertLayers);
         deps.log.warn("margin_short", { freeVramMb: after, gpuLayers: fewer });
         if (!(await kill())) throw new RuntimeError("unload");
         lastFree = await freeVramMb();

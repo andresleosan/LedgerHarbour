@@ -13,7 +13,7 @@ const opened: ReturnType<typeof createModelSwitch>[] = [];
 afterEach(async () => {
   // stop() waits for the file being written; one test leaves an engine that will not stop.
   await Promise.allSettled(opened.splice(0).map((s) => s.stop()));
-  await rm(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 const settings = (name: string, images: boolean): ModelSettings => ({

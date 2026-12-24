@@ -1,8 +1,8 @@
-import { createInvoiceRepository, getInvoice, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
+import { createInvoiceRepository, currencyNotChosen, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoicePatch, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
-import { paymentMayBeFiled, possibleDuplicate, supplierKnown } from "./reader-doubts";
+import { paymentMayBeFiled, possibleDuplicate, supplierKnown, unusualTotal } from "./reader-doubts";
 import { isInvoiceField, readerChoices, type ReaderChoice } from "./reader-choices";
 import { isInPounds, paperNotes, type PaperNoteCode } from "./reader-paper";
 import type { Document } from "../documents/document-service";
@@ -19,7 +19,7 @@ export type InvoiceReviewDependencies = InvoiceDependencies & {
   /** LH-082: the profile facts that hold the business's auto-accept choice; without them the review does not say that a new supplier keeps the invoice waiting. */
   readerSettings?: Pick<ProfileRepository, "listFacts"> | null;
 };
-export type DraftFieldPatch = Partial<Pick<Invoice, "supplier" | "invoiceNumber" | "invoiceDate" | "dueDate" | "subtotal" | "taxAmount" | "total" | "currencyReference" | "expenseCategoryReference" | "notes">> & { kind?: InvoiceKind };
+export type DraftFieldPatch = Partial<Pick<Invoice, "supplier" | "invoiceNumber" | "invoiceDate" | "dueDate" | "subtotal" | "taxAmount" | "total" | "currencyReference" | "expenseCategoryReference" | "notes">> & Pick<InvoicePatch, "kind" | "currencyChosen">;
 
 export interface UpdateInvoiceDraftInput {
   invoiceId: InvoiceId;
@@ -33,6 +33,8 @@ export interface InvoiceReview {
   invoice: Invoice;
   coding: InvoiceCodingLine[];
   suggestedHeadingId: string | null;
+  /** Where the suggestion comes from: the supplier's last invoice, or the reader. */
+  suggestedBy: "supplier" | "reader" | null;
   kind: InvoiceKind;
   payment: { status: PaymentStatus | null; accountId: string | null; paidOn: string | null; amountDebited: string | null };
   voidedAt: string | null;
@@ -62,14 +64,18 @@ async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDepende
   // LH-082: what the paper looks like, until the owner has said it is a credit note.
   for (const code of paperNotes(invoice.readerPaper)) if (!(code === "paper_credit_note" && invoice.kind === "credit_note")) note(code);
   // Approved as it stands, its figures would count as pounds.
-  if (invoice.readerPaper && invoice.currencyReference && !isInPounds(invoice.currencyReference)) note("paper_not_pounds");
-  if (invoice.readerPaper && !invoice.currencyReference) open.push({ field: "currencyReference", code: "paper_no_currency" });
+  if ((invoice.readerPaper && invoice.currencyReference && !isInPounds(invoice.currencyReference)) || currencyNotChosen(invoice)) note("paper_not_pounds");
+  const currency = (code: PaperNoteCode) => open.push({ field: "currencyReference", code });
+  if (invoice.readerCurrency === "jersey" && invoice.confidenceData.currencyReference < 1) currency("paper_jersey_pounds");
+  if (!invoice.currencyReference && invoice.readerCurrency === "other") currency("paper_other_currency");
+  else if (invoice.readerPaper && !invoice.currencyReference) currency("paper_no_currency");
   if (invoice.readerUnproven) note("paper_not_proven");
   if (invoice.reviewState === "approved" || invoice.voidedAt) return open;
   // Only a business whose readings go in by themselves wonders why this one did not.
   if (invoice.readerPaper && await businessAutoAccepts(invoice.businessId, dependencies.readerSettings)) {
     const { purchases } = await resolvePurchases(dependencies);
     if (!supplierKnown(purchases && invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null)) note("paper_new_supplier");
+    else if (await unusualTotal(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_unusual_total");
   }
   if (await possibleDuplicate(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_possible_duplicate");
   if (await paymentMayBeFiled(invoice, dependencies.money ?? resolveDefaultMoneyRepository())) note("paper_payment_filed");
@@ -113,7 +119,7 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
 }
 
 export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceReview> {
-  const { invoice, coding, suggestedHeadingId } = await getInvoiceWithCoding(invoiceId, actor, dependencies);
+  const { invoice, coding, suggestedHeadingId, suggestedBy } = await getInvoiceWithCoding(invoiceId, actor, dependencies);
   const document = await (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).findById(invoice.documentId);
   if (!document) {
     throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
@@ -121,7 +127,7 @@ export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingAc
   const safeDocument = { ...document };
   Reflect.deleteProperty(safeDocument, "privateObjectKey");
   const payment = { status: invoice.paymentStatus ?? null, accountId: invoice.paidAccountId ?? null, paidOn: invoice.paidOn ?? null, amountDebited: invoice.amountDebited ?? null };
-  return { invoice, coding, suggestedHeadingId, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies), choices: openChoices(invoice) };
+  return { invoice, coding, suggestedHeadingId, suggestedBy, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies), choices: openChoices(invoice) };
 }
 
 export async function listInvoices(businessId: BusinessId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceListItem[]> {
@@ -132,18 +138,16 @@ export async function listInvoices(businessId: BusinessId, actor: OnboardingActo
     await requireBusinessOperational(tenancy, businessId);
     const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
     requireCapability(membership!, "read_finance");
-    const values = await invoices.listByBusinessId(businessId);
-    const result: InvoiceListItem[] = [];
-    for (const invoice of values) {
-      try {
-        const visibleInvoice = await getInvoice(invoice.id, actorId, dependencies);
-        const document = await (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).findById(visibleInvoice.documentId);
-        if (document) result.push({ ...visibleInvoice, documentStatus: document.status });
-      } catch {
-        // A broken document link is not returned as an invoice review row.
-      }
-    }
-    return result;
+    const [values, documents] = await Promise.all([
+      invoices.listByBusinessId(businessId),
+      (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).listByBusinessId(businessId),
+    ]);
+    const statusOf = new Map(documents.map((document) => [document.id, document.status]));
+    // A broken document link is not returned as an invoice review row.
+    return values.flatMap((invoice) => {
+      const documentStatus = statusOf.get(invoice.documentId);
+      return documentStatus ? [{ ...invoice, documentStatus }] : [];
+    });
   } catch (error) {
     if (error instanceof BusinessLifecycleError || error instanceof AuthorizationError) throw error;
     throw error;

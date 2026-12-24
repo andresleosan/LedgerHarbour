@@ -192,6 +192,7 @@ const JS = String.raw`
     sum_mismatch: "No cuadra con los otros importes",
     readers_disagree: "Las dos lecturas no coinciden",
     too_many_lines: "Hay más líneas de las que se pueden leer",
+    several_invoices: "Hay más de una factura en el archivo",
     balance_mismatch: "El saldo no cuadra aquí"
   };
   var PAPERS = { invoice: "Factura", receipt: "Recibo", credit_note: "Nota de abono", other: "Otro documento (albarán, presupuesto…)", unsure: "No está claro" };
@@ -347,7 +348,8 @@ const JS = String.raw`
       return look(KINDS, job.kind, { now: "trabajando" }).now + (job.page && job.pages ? ", página " + job.page + " de " + job.pages : "");
     });
     var paused = status.paused ? "en pausa, no toma trabajos nuevos" : "";
-    if (jobs.length) return jobs.join("; ") + (paused ? " (" + paused + ")" : "") + ".";
+    var held = engine.reason ? ", esperando porque " + look(REASONS, engine.reason, ["el motor no está listo"])[0] : "";
+    if (jobs.length) return jobs.join("; ") + held + (paused ? " (" + paused + ")" : "") + ".";
     if (paused) return paused + ".";
     if (app.ok === false) return "sin conexión con LedgerHarbour" + (app.lastContactAt ? " desde el " + when(app.lastContactAt) : "") + ". Se sigue intentando.";
     if (engine.reason) return "esperando, porque " + look(REASONS, engine.reason, ["el motor no está listo"])[0] + ".";

@@ -1,4 +1,4 @@
-import { claimRequestSchema, claimResponseSchema, LEASE_MS, OPTIONAL_OUTPUT_FIELDS, READER_ACCEPTS_HEADER, WORKER_CONTRACT_VERSION, type ClaimedJob, type ReaderFeature } from "../../../../../modules/worker/contract";
+import { claimRequestSchema, claimResponseSchema, LEASE_MS, OPTIONAL_OUTPUT_FIELDS, OPTIONAL_WARNING_CODES, READER_ACCEPTS_HEADER, WORKER_CONTRACT_VERSION, type ClaimedJob, type ReaderFeature } from "../../../../../modules/worker/contract";
 import { logWorkerRoute, readWorkerBody, workerError, workerGate, workerJson } from "../../../../../modules/worker/auth";
 import { proposalInputOf } from "../../../../../modules/worker/auto-proposal";
 import { persistenceInputSources, workerInputType } from "../../../../../modules/worker/input";
@@ -9,8 +9,8 @@ import { getPersistenceContext } from "../../../../../modules/persistence/reposi
 
 const MAX_BODY_BYTES = 16 * 1024;
 
-/** The answer to a claim, with or without a job: it also says which optional output fields this app accepts. */
-const claimAnswer = (job: ClaimedJob | null) => workerJson({ job }, 200, { [READER_ACCEPTS_HEADER]: OPTIONAL_OUTPUT_FIELDS.join(",") });
+/** The answer to a claim, with or without a job: it also says which optional output fields and warning codes this app accepts. */
+const claimAnswer = (job: ClaimedJob | null) => workerJson({ job }, 200, { [READER_ACCEPTS_HEADER]: [...OPTIONAL_OUTPUT_FIELDS, ...OPTIONAL_WARNING_CODES].join(",") });
 
 /** What the reader is told about a job; null when the job cannot be handed over as it stands. */
 async function handOver(job: WorkerJob, features: ReadonlySet<ReaderFeature>): Promise<ClaimedJob | null> {

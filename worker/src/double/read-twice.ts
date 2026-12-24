@@ -14,6 +14,8 @@ import {
   FIELD_KIND,
   INVOICE_TASK,
   invoiceBlocks,
+  invoiceSumsChecked,
+  invoiceSumWarnings,
   joinInvoice,
   LINE_KIND,
   openPages,
@@ -23,6 +25,7 @@ import {
   type InvoiceCopy,
   type InvoiceTranscript,
 } from "../pipelines/read.ts";
+import { differentInvoices } from "../pipelines/printed.ts";
 import { modelSecondReader, READING_SYSTEM } from "../pipelines/second-reader.ts";
 import { LlmError, UnreadableDocumentError, type JobFile, type LlmClient, type Logger, type PdfPage } from "../types.ts";
 import {
@@ -72,6 +75,8 @@ export interface TwiceOptions {
 
 /** Fields asked again in one question. A reading with more in doubt is a bad photo: the person sees the rest. */
 const MAX_ASKED = 12;
+/** How the two readers are numbered and compared: the main one first. */
+const ROLES: readonly [ReaderRole, ReaderRole] = ["first", "second"];
 const readable = (error: unknown) => error instanceof LlmError || error instanceof UnreadableDocumentError;
 /** Stands in for a model that does not load when a reading only lacks its last checks: they confirm nothing. */
 const NO_MODEL: LlmClient = {
@@ -184,15 +189,17 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
     return { ...alone, crossCheck: { readers: [nameOf(role)], complete: false, choices: [] } };
   }
 
-  const [a, b] = order.map((role) => copies.get(role)!);
+  // Compared always in this order, whichever read first: that only depends on which model the card had, and it decided
+  // what was kept when nothing else did (measured: a photo that entered by itself 2 times of 3).
+  const [a, b] = ROLES.map((role) => copies.get(role)!);
   const outer = await leaving.reading;
   signal.throwIfAborted();
   const allText = pages.every((page) => page.text !== null);
   const voices: [Voice, Voice, ...Voice[]] = [
-    { reader: 0, copy: a, eyes: () => order[0] },
-    { reader: 1, copy: b, eyes: () => order[1] },
+    { reader: 0, copy: a, eyes: () => ROLES[0] },
+    { reader: 1, copy: b, eyes: () => ROLES[1] },
   ];
-  // Of a photo it only saw what the first model copied.
+  // Of a photo it only saw what the model that read first copied.
   if (outer) voices.push({ reader: 2, copy: outer, eyes: (block) => ((block ? block.text !== null : allText) ? CODEX : order[0]) });
   const mark = detectDecimalMark(
     ...pages.map((page) => page.text),
@@ -205,6 +212,15 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
   const both = { paper: agreedPaper(papers(a), papers(b)), copied: copied.flatMap((text) => text.split("\n")) };
   const checked = await onCard(loaded, (llm) => checkInvoice(pages, mergedCopy(merged, a), llm, modelSecondReader(llm), reading, both));
   const left = doubts(merged);
+  // A paper that is not to pay has no date to pay by (see checkInvoice), nor a doubt about it.
+  if (checked.paper?.kind === "other") left.warnings = left.warnings.filter(({ field }) => field !== "dueDate");
+  // Each one took a different invoice of the file, whole and adding up; or one found several among the pages.
+  const whole = [a, b].filter((copy) => {
+    const lines = copy.lines.map(({ line }) => line);
+    return invoiceSumsChecked(copy.fields, lines, mark) && !invoiceSumWarnings(copy.fields, lines, mark).length;
+  });
+  const several = [whole.map((copy) => copy.fields), ...[a, b].map((copy) => [...copy.parts.values()].map((part) => part.fields))].some((heads) => differentInvoices(heads, mark));
+  if (several && checked.paper?.kind !== "other" && checked.paper?.kind !== "credit_note") left.warnings.push({ field: "document", code: "several_invoices" });
   const warnings = capInvoiceWarnings([...checked.warnings, ...left.warnings]);
   const doubtful = left.warnings.length > 0;
   return {
@@ -214,7 +230,7 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
     checks: { ...checked.checks!, evidence: checked.checks!.evidence && !doubtful },
     ...(checked.independentReading === undefined ? {} : { independentReading: checked.independentReading && !doubtful }),
     crossCheck: {
-      readers: [...order.map(nameOf), ...(outer ? [CODEX] : [])],
+      readers: [...ROLES.map(nameOf), ...(outer ? [CODEX] : [])],
       complete: true,
       choices: left.choices.filter(({ field }) => warnings.some((w) => w.field === field && w.code === "readers_disagree")).slice(0, 50),
     },
@@ -355,13 +371,18 @@ async function compareAndTest(r: Readings, o: TwiceOptions & { signal: AbortSign
     if (seen === null) signal.throwIfAborted();
   }
 
-  // The model on the card first; the other one only when something essential is still open. On a blurred photo a second
-  // word decides nothing (see settleByMajority): the person sees both values without waiting for it.
+  // Both are asked the same, the one on the card first, and only then is anything settled: with only one of them, or
+  // stopping at the first that changes its mind, the result would depend on which one the card had. On a blurred photo a
+  // second word decides nothing (see settleByMajority): the person sees both values without waiting for it.
   let loaded = order[1];
-  for (const role of blurredPhoto ? [] : [order[1], order[0]]) {
-    const cells = waiting();
-    if (!cells.length || (role !== loaded && !cells.some((cell) => ESSENTIAL.includes(cell.key)))) break;
-    const asked = cells.slice(0, MAX_ASKED);
+  const cells = blurredPhoto ? [] : waiting();
+  const asked = [...cells.filter(({ key }) => ESSENTIAL.includes(key)), ...cells.filter(({ key }) => !ESSENTIAL.includes(key))].slice(0, MAX_ASKED);
+  const said = new Map<ReaderRole, string[]>();
+  const decide = () => {
+    for (const role of ROLES) asked.forEach((cell, i) => backByAnswer(merged, cell, said.get(role)?.[i] ?? "", role));
+    byCode();
+  };
+  for (const role of asked.length ? [order[1], order[0]] : []) {
     try {
       await readers.use(
         role,
@@ -369,8 +390,8 @@ async function compareAndTest(r: Readings, o: TwiceOptions & { signal: AbortSign
           loaded = role;
           await recorded(audit, { step: "recheck", by: readers.nameOf(role) }, async () => {
             const answers = await askAgain(llm, asked, merged, pages, signal);
-            asked.forEach((cell, i) => backByAnswer(merged, cell, answers[i], role));
-            byCode();
+            said.set(role, answers);
+            if (said.size === order.length) decide();
           }, () => tested(asked));
         },
         signal,
@@ -382,6 +403,8 @@ async function compareAndTest(r: Readings, o: TwiceOptions & { signal: AbortSign
         await recorded(audit, { step: "recheck", by: readers.nameOf(role), fields: asked.map((cell) => names.get(cell)!) }, () => Promise.reject(error)).catch(() => undefined);
     }
   }
+  // One of them could not answer: what the other said still counts.
+  if (said.size === 1) decide();
   return { merged, loaded };
 }
 

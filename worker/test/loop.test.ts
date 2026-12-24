@@ -5,7 +5,7 @@ import {
   type ServerClient,
 } from "../src/api-client.ts";
 import type { ClaimedJob, ResultRequest, WorkerJobKind } from "../src/contract.ts";
-import type { AuditDocument, AuditJob, AuditOutcome, AuditTrail, ReaderPair } from "../src/double/types.ts";
+import type { AuditDocument, AuditJob, AuditOutcome, AuditTrail, ReaderPair, ReaderRole } from "../src/double/types.ts";
 import { fitImage } from "../src/documents/image.ts";
 import { runLoop, type FinishedJob, type LoopDeps } from "../src/loop.ts";
 import {
@@ -511,4 +511,86 @@ it("a document that brings its process down is unreadable, whatever the pipeline
   const h = harness({ jobs: [file("i1", "invoice_read")], pipelines: { invoice_read: async () => fitImage(huge) as never } });
   await h.run();
   expect(h.delivered).toEqual([["i1", { ok: false, failure: "unreadable" }]]);
+});
+
+/** A pair that notes who is on the card, and a pipeline that reads as the real one does: each model once, in its order. */
+function cards() {
+  const llm = { supportsImages: true, completeJson: async () => ({}) as never };
+  const turns: string[] = [];
+  let loaded: ReaderRole = "first";
+  let using = 0;
+  const pair: ReaderPair = {
+    nameOf: (role) => role,
+    order: () => (loaded === "first" ? ["first", "second"] : ["second", "first"]),
+    async use(role, work) {
+      expect(++using).toBe(1);
+      if (role !== loaded) turns.push("-> " + role);
+      loaded = role;
+      try {
+        return await work(llm);
+      } finally {
+        using--;
+      }
+    },
+  };
+  const invoice_read: Pipelines["invoice_read"] = async (_file, { readers, ctx }) => {
+    for (const role of readers!.order())
+      await readers!.use(role, async () => {
+        turns.push(role);
+        await new Promise((done) => setTimeout(done, 5));
+      }, ctx.signal);
+    throw new UnreadableDocumentError();
+  };
+  return { pair, turns, invoice_read };
+}
+
+it("reads up to three waiting invoices together: one change of model for all of them, and each is delivered", async () => {
+  const { pair, turns, invoice_read } = cards();
+  const h = harness({
+    jobs: [file("i1", "invoice_read"), file("i4", "invoice_read")],
+    interactive: [file("i2", "invoice_read"), file("i3", "invoice_read"), null, null, null, null],
+    models: { readersFor: () => pair },
+    pipelines: { invoice_read },
+  });
+  await h.run();
+  expect(turns.slice(0, 7)).toEqual(["first", "first", "first", "-> second", "second", "second", "second"]);
+  expect(h.delivered.map(([id]) => id).sort()).toEqual(["i1", "i2", "i3", "i4"]);
+  // Never a fourth while three are held.
+  expect(h.claims.slice(1, 3)).toEqual([{ kinds: ["invoice_read"], waitMs: 0 }, { kinds: ["invoice_read"], waitMs: 0 }]);
+  expect(h.claims.slice(3, 6).map(({ kinds }) => kinds)).toEqual([["line_proposal"], ["line_proposal"], ["line_proposal"]]);
+});
+
+it("a person's question goes in between the invoices of a batch, and one that failed before is read alone", async () => {
+  const { pair, turns, invoice_read } = cards();
+  const h = harness({
+    jobs: [file("i1", "invoice_read")],
+    interactive: [file("i2", "invoice_read"), null, proposal("p1")],
+    models: { readersFor: () => pair },
+    pipelines: { invoice_read, line_proposal: async () => (turns.push("proposal"), proposalOutput) },
+  });
+  await h.run();
+  expect(turns.slice(0, 3)).toEqual(["first", "proposal", "first"]);
+  expect(h.runtime.borrow).toHaveBeenCalledWith("line_proposal", "invoice_read");
+
+  const again = harness({
+    jobs: [{ ...file("i1", "invoice_read"), attempt: 2 }],
+    interactive: [file("i2", "invoice_read")],
+    models: { readersFor: () => pair },
+    pipelines: { invoice_read },
+  });
+  await again.run();
+  expect(again.delivered.map(([id]) => id)).toEqual(["i1"]);
+});
+
+it("an invoice of a batch whose lease is lost while it waits its turn leaves the others alone", async () => {
+  const { pair, invoice_read } = cards();
+  const h = harness({
+    jobs: [file("i1", "invoice_read")],
+    interactive: [file("i2", "invoice_read")],
+    models: { readersFor: () => pair },
+    pipelines: { invoice_read: async (read, deps) => (h.client.input.mock.calls.length > 1 ? invoice_read(read, { ...deps, ctx: { ...deps.ctx, signal: AbortSignal.abort(new ServerError(409)) } }) : invoice_read(read, deps)) },
+  });
+  await h.run();
+  expect(h.delivered.length).toBeLessThan(2);
+  expect(h.finished.map(({ result }) => result).sort()).toContain("not_delivered");
 });

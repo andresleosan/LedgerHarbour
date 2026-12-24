@@ -528,7 +528,8 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
   return {
     identifier: mainRuntime.identifier,
     state: () => (moving ? "starting" : (engine?.runtime.state() ?? "stopped")),
-    reason: () => failure,
+    // While an engine starts, what it is waiting for.
+    reason: () => failure ?? (moving ? (engine?.runtime.reason() ?? null) : null),
     device: () => (moving ? null : (engine?.runtime.device() ?? null)),
     doubt: (how) => engine?.runtime.doubt?.(how),
     tokensPerSecond: () => engine?.runtime.tokensPerSecond() ?? null,

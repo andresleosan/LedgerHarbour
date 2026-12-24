@@ -13,6 +13,8 @@ const emptyDocumentRepository: DocumentRepository = {
   setStatus: async () => null,
   setStatusIf: async () => null,
   listByBusinessId: async () => [],
+  listByIds: async () => [],
+  listByChecksums: async () => [],
 };
 
 const emptyInvoiceRepository: InvoiceRepository = {
@@ -23,6 +25,7 @@ const emptyInvoiceRepository: InvoiceRepository = {
   hasCurrencyReference: async () => false,
   update: async (invoice) => invoice,
   updateIfUnchanged: async (invoice) => invoice,
+  listByDocumentIds: async () => [],
   listByBusinessId: async () => [],
 };
 
@@ -40,6 +43,7 @@ const persistentJobRepository: import("../../../src/modules/jobs/job-service").J
   create: async (job: Job) => job,
   findById: async () => null,
   findByDocumentId: async () => null,
+  listByDocumentIds: async () => [],
   createOrReuse: async (factory) => factory(),
   claim: async () => null,
   update: async (job: Job) => job,

@@ -208,8 +208,11 @@ function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 
 it("places the model from the measured free memory, leaving the margin", () => {
-  // Measured on the target PC: 20.8 GB free → 37 layers of experts on the card.
-  expect(placeModel(20841, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 36 });
+  // Always one of a few steps: 36 would fit in the 20.8 GB measured on the target PC, and 32 in its 19.1 on another day.
+  for (const free of [20841, 19152, 17560]) expect(placeModel(free, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 28 });
+  expect(placeModel(17559, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 20 });
+  // Whole layers go as they fit: their number does not change the answer.
+  expect(placeModel(17559, { ...server, wholeLayers: true }, 7200)!.gpuLayers).toBe(27);
   expect(placeModel(40000, server, 7200)).toEqual({ device: "gpu", gpuLayers: 40 });
   expect(placeModel(12000, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 12 });
   expect(placeModel(7200, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 0 });
@@ -226,7 +229,7 @@ it("starts its own server on loopback with explicit layers, a random key in the 
   expect(flag(args, "--host")).toBe("127.0.0.1");
   expect(flag(args, "--port")).toBe(String(port));
   expect(flag(args, "-ngl")).toBe("all");
-  expect(flag(args, "--n-cpu-moe")).toBe("4");
+  expect(flag(args, "--n-cpu-moe")).toBe("12");
   expect(flag(args, "-c")).toBe("16384");
   expect(flag(args, "-np")).toBe("1");
   expect(flag(args, "--fit")).toBe("off");
@@ -239,21 +242,42 @@ it("starts its own server on loopback with explicit layers, a random key in the 
   expect(s.chats).toHaveLength(1);
   expect(s.chats[0]).toMatchObject({ auth: "Bearer " + KEY, body: { max_tokens: 1, reasoning_effort: "none" } });
   expect(s.runtime.endpoint()).toEqual({ baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: KEY });
-  expect(s.events).toContainEqual(["info", "model_ready", expect.objectContaining({ gpuLayers: 36, status: "gpu_partial" })]);
+  expect(s.events).toContainEqual(["info", "model_ready", expect.objectContaining({ gpuLayers: 28, status: "gpu_partial" })]);
 });
 
 it("leaves room for a companion engine when it fits, and goes first when it does not", async () => {
-  const roomy = setup({ free: 20841 }, {}, { reserveMb: () => 2800 });
+  const roomy = setup({ free: 18000 }, {}, { reserveMb: () => 2800 });
   await roomy.runtime.ensureReady();
-  // (20841 - 2500 - 2800 - 4700) / 370
-  expect(flag(roomy.starts[0].args, "--n-cpu-moe")).toBe("11");
+  // (18000 - 2500 - 2800 - 4700) / 370 is 21: 20 of 40 on the card.
+  expect(flag(roomy.starts[0].args, "--n-cpu-moe")).toBe("20");
   expect(roomy.starts).toHaveLength(1);
   const busy = setup({ free: 8000 }, {}, { reserveMb: () => 2800 });
   await busy.runtime.ensureReady();
-  expect(flag(busy.starts[0].args, "--n-cpu-moe")).toBe("38");
-  const loaded = setup({ free: 20841 }, {}, { reserveMb: () => 0 });
+  expect(flag(busy.starts[0].args, "--n-cpu-moe")).toBe("40");
+  const loaded = setup({ free: 18000 }, {}, { reserveMb: () => 0 });
   await loaded.runtime.ensureReady();
-  expect(flag(loaded.starts[0].args, "--n-cpu-moe")).toBe("4");
+  expect(flag(loaded.starts[0].args, "--n-cpu-moe")).toBe("12");
+});
+
+it("a model of whole layers waits a moment for room for all of them, saying why, and then goes as it fits", async () => {
+  // 52 layers of 300 MB over a base of 2200, 700 to spare: whole from 18500.
+  const whole = { ...server, expertLayers: 52, vramBaseMb: 2200, vramPerLayerMb: 300, vramMarginMb: 700, wholeLayers: true };
+  const config = { llamaServer: whole, minFreeVramMb: 12300, args: [] };
+  // The memory of the model before comes back while it waits.
+  let reads = 0;
+  const said: (string | null)[] = [];
+  const s = setup({ get free() { said.push(s?.runtime.reason() ?? null); return reads++ < 8 ? 18000 : 19000; } }, config);
+  await s.runtime.ensureReady();
+  expect(said).toContain("vram");
+  expect(flag(s.starts[0].args, "-ngl")).toBe("all");
+  expect(s.runtime.reason()).toBeNull();
+  // Another program keeps it: slower, but read, and the next load does not wait again.
+  const held = setup({ free: 18000 }, config);
+  await held.runtime.ensureReady();
+  expect(flag(held.starts[0].args, "-ngl")).toBe("50");
+  await held.runtime.stop();
+  await held.runtime.ensureReady();
+  expect(held.events.filter(([, event]) => event === "runtime_waiting")).toEqual([["warn", "runtime_waiting", { failure: "vram", freeVramMb: 18000 }]]);
 });
 
 it("a small model runs whole on the card or not at all", async () => {
@@ -347,12 +371,11 @@ it("an engine Windows will not run, or that runs out of card memory, says so", a
 });
 
 it("when the margin is not really left, starts once more with fewer layers", async () => {
-  const s = setup({ free: 20841, extraUse: 1500 });
+  const s = setup({ free: 17600, extraUse: 1500 });
   await s.runtime.ensureReady();
   expect(s.starts).toHaveLength(2);
-  expect(flag(s.starts[0].args, "--n-cpu-moe")).toBe("4");
-  const second = Number(flag(s.starts[1].args, "--n-cpu-moe"));
-  expect(second).toBeGreaterThan(4);
+  expect(flag(s.starts[0].args, "--n-cpu-moe")).toBe("12");
+  expect(flag(s.starts[1].args, "--n-cpu-moe")).toBe("20");
   // The first server is gone before the second starts: never two at once.
   expect(s.running.size).toBe(1);
   expect(s.events.some(([, e]) => e === "margin_short")).toBe(true);
