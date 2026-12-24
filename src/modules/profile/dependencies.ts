@@ -8,7 +8,7 @@ import { PROFILE_ERROR_CODES, ProfileError } from "./errors";
 import type { ProfileRepository } from "./repository";
 import { AuthorizationError, can, requireCapability } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
-import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, UserId } from "../tenancy/types";
 
@@ -37,9 +37,8 @@ export function todayOf(deps: Pick<ProfileDependencies, "today">): string {
 /** SEC-1: the actor must belong to the business and hold the capability before anything is read or written. */
 export async function requireProfileCapability(businessId: BusinessId, actorId: UserId, tenancy: OnboardingRepository, capability: Capability): Promise<void> {
   try {
-    await requireBusinessOperational(tenancy, businessId);
-    const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
-    requireCapability(membership!, capability);
+    const membership = await requireOperationalMembership(tenancy, actorId, businessId);
+    requireCapability(membership, capability);
   } catch (error) {
     if (error instanceof ProfileError) throw error;
     if (error instanceof BusinessLifecycleError && error.code === LIFECYCLE_ERROR_CODES.INACTIVE_BUSINESS) throw new ProfileError(PROFILE_ERROR_CODES.INACTIVE_BUSINESS);

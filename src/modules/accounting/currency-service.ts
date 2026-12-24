@@ -1,8 +1,7 @@
 import { standardCurrencySeeds } from "../../db/seed/default-categories";
 import { defaultOnboardingRepository, type OnboardingRepository } from "../tenancy/business-service";
-import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
-import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import type { InvoiceRepository } from "../invoices/invoice-service";
@@ -153,9 +152,8 @@ function mapBoundaryError(error: unknown): CurrencyError {
 
 async function requireCurrencyAdmin(businessId: BusinessId, actorId: UserId, repository: OnboardingRepository): Promise<void> {
   try {
-    await requireBusinessOperational(repository, businessId);
-    const membership = await createTenantContext(repository).getMembership(actorId, businessId);
-    requireCapability(membership!, "edit_finance");
+    const membership = await requireOperationalMembership(repository, actorId, businessId);
+    requireCapability(membership, "edit_finance");
   } catch (error) {
     throw mapBoundaryError(error);
   }
@@ -204,9 +202,8 @@ export async function listCurrencies(businessId: BusinessId, actor: OnboardingAc
    const repository = dependencies.currencies ?? resolveDefaultCurrencyRepository();
   const actorId = await resolveOnboardingActor(tenancy, actor);
   try {
-    await requireBusinessOperational(tenancy, businessId);
-    const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
-    requireCapability(membership!, "read_finance");
+    const membership = await requireOperationalMembership(tenancy, actorId, businessId);
+    requireCapability(membership, "read_finance");
     return await repository.transaction(async () => {
        const existing = await repository.listByBusinessId(businessId);
       for (const seed of standardCurrencySeeds) {

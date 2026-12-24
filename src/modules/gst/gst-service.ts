@@ -2,10 +2,9 @@ import { LedgerError } from "../ledger/contract";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
 import type { GstScheme } from "../profile/contract";
-import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { isClientKey } from "../shared/client-key";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
-import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId } from "../tenancy/types";
 import { gstChecks, partialExemptionTest, type GstChecks, type PartialExemptionResult } from "./checks";
 import { GstCorrectionError, markCorrectionReported, recordCorrection, type CorrectionInput } from "./corrections";
@@ -40,9 +39,7 @@ async function authorize(businessId: unknown, actor: OnboardingActor, capability
   const actorId = await resolveOnboardingActor(tenancy, actor);
   if (typeof businessId !== "string" || !businessId.trim()) throw new GstError(GST_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   try {
-    await requireBusinessOperational(tenancy, businessId as BusinessId);
-    const membership = await createTenantContext(tenancy).getMembership(actorId, businessId as BusinessId);
-    if (!membership) throw new GstError(GST_ERROR_CODES.BUSINESS_ACCESS_DENIED);
+    const membership = await requireOperationalMembership(tenancy, actorId, businessId as BusinessId);
     requireCapability(membership, capability);
   } catch (error) {
     if (error instanceof GstError) throw error;

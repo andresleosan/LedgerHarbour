@@ -1,7 +1,6 @@
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
-import { requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { requireCapability } from "../permissions/authorize";
-import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
 import { resolveDefaultHeadingRepository } from "../accounting/heading-service";
@@ -56,8 +55,7 @@ function resolve(input: InvoiceDependencies): InvoiceTransactionDependencies {
 async function requireBusinessCapability(tenancy: OnboardingRepository, businessId: BusinessId, actorId: UserId, capability: "read_finance" | "edit_finance"): Promise<void> {
   let membership;
   try {
-    await requireBusinessOperational(tenancy, businessId);
-    membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
+    membership = await requireOperationalMembership(tenancy, actorId, businessId);
   } catch {
     throw new InvoiceError(INVOICE_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   }

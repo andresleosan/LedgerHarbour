@@ -10,9 +10,8 @@ import type { ProfileRepository } from "../profile/repository";
 import { survivingContact } from "../purchases/repository";
 import type { BusinessId } from "../tenancy/types";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
-import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
-import { createTenantContext } from "../tenancy/tenant-context";
 import { businessAutoAccepts } from "../worker/auto-accept";
 
 export type InvoiceReviewDependencies = InvoiceDependencies & {
@@ -135,9 +134,8 @@ export async function listInvoices(businessId: BusinessId, actor: OnboardingActo
   const invoices = dependencies.invoices ?? defaultInvoiceRepository();
   const actorId = await resolveOnboardingActor(tenancy, actor);
   try {
-    await requireBusinessOperational(tenancy, businessId);
-    const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
-    requireCapability(membership!, "read_finance");
+    const membership = await requireOperationalMembership(tenancy, actorId, businessId);
+    requireCapability(membership, "read_finance");
     const [values, documents] = await Promise.all([
       invoices.listByBusinessId(businessId),
       (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).listByBusinessId(businessId),

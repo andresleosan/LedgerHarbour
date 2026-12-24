@@ -5,9 +5,8 @@ import type { Capability } from "../permissions/capabilities";
 import { renderPdf } from "../pdf/render";
 import { PROFILE_ERROR_CODES, ProfileError } from "../profile/errors";
 import { readIdentifiers, setObligationStatus, type IdentifierRead } from "../profile/service";
-import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
-import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { toCsv } from "../shared/csv";
 import { canonicalJson, yearSnapshot } from "../yearend/close";
@@ -34,9 +33,7 @@ export async function authorizeFiling(businessId: unknown, actor: OnboardingActo
   const actorId = await resolveOnboardingActor(deps.tenancy, actor);
   if (typeof businessId !== "string" || !businessId.trim()) throw new FilingError(FILING_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   try {
-    await requireBusinessOperational(deps.tenancy, businessId as BusinessId);
-    const membership = await createTenantContext(deps.tenancy).getMembership(actorId, businessId as BusinessId);
-    if (!membership) throw new FilingError(FILING_ERROR_CODES.BUSINESS_ACCESS_DENIED);
+    const membership = await requireOperationalMembership(deps.tenancy, actorId, businessId as BusinessId);
     requireCapability(membership, capability);
     return { businessId: businessId as BusinessId, actorId, deps, membership };
   } catch (error) {

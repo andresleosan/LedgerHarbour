@@ -1,7 +1,6 @@
 import { defaultOnboardingRepository, type Category, type OnboardingRepository } from "../tenancy/business-service";
-import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
-import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 
@@ -78,9 +77,8 @@ function mapBoundaryError(error: unknown): CategoryError {
 
 async function requireCategoryAdmin(businessId: BusinessId, actorId: UserId, repository: OnboardingRepository): Promise<void> {
   try {
-    await requireBusinessOperational(repository, businessId);
-    const membership = await createTenantContext(repository).getMembership(actorId, businessId);
-    requireCapability(membership!, "edit_finance");
+    const membership = await requireOperationalMembership(repository, actorId, businessId);
+    requireCapability(membership, "edit_finance");
   } catch (error) {
     throw mapBoundaryError(error);
   }
@@ -146,9 +144,8 @@ export async function listCategories(businessId: BusinessId, actor: OnboardingAc
   const repository = dependencies.tenancyRepository ?? defaultOnboardingRepository;
   const actorId = await resolveOnboardingActor(repository, actor);
   try {
-    await requireBusinessOperational(repository, businessId);
-    const membership = await createTenantContext(repository).getMembership(actorId, businessId);
-    requireCapability(membership!, "read_finance");
+    const membership = await requireOperationalMembership(repository, actorId, businessId);
+    requireCapability(membership, "read_finance");
      return repository.listCategories(businessId);
   } catch (error) {
     throw mapBoundaryError(error);

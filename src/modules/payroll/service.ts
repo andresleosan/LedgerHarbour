@@ -9,9 +9,8 @@ import { AuthorizationError, can, requireCapability } from "../permissions/autho
 import { renderPdf, type PdfBlock } from "../pdf/render";
 import { decryptIdentifier, encryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
 import { CLIENT_KEY_PATTERN, MAX_PREVIOUS_KEYS, refuseSavedBefore } from "../shared/client-key";
-import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
-import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, Membership, UserId } from "../tenancy/types";
 import { calculatePay, fractionFromRatio, ratioFromFraction, type CalcEmployee } from "./calculation";
 import { percentLabel } from "./format";
@@ -63,8 +62,7 @@ async function authorize(businessId: unknown, actor: OnboardingActor, dependenci
   if (typeof businessId !== "string" || !businessId.trim()) throw new PayrollError(PAYROLL_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   let membership: Membership;
   try {
-    await requireBusinessOperational(tenancy, businessId as BusinessId);
-    membership = (await createTenantContext(tenancy).getMembership(actorId, businessId as BusinessId))!;
+    membership = await requireOperationalMembership(tenancy, actorId, businessId as BusinessId);
     requireCapability(membership, capability);
   } catch (error) {
     if (error instanceof AuthorizationError && error.code === "CAPABILITY_REQUIRED") throw new PayrollError(PAYROLL_ERROR_CODES.INSUFFICIENT_CAPABILITY);
