@@ -57,6 +57,7 @@ export function paymentMessageFor(code: string | undefined, copy: Copy): string 
   if (code === "MONEY_ACCOUNT_NOT_FOUND") return copy.accountNotFound;
   if (code === "MONEY_ACCOUNT_INACTIVE") return copy.accountInactive;
   if (code === "FINANCIAL_YEAR_CLOSED") return copy.yearClosed;
+  if (code === "PERIOD_LOCKED") return copy.periodLocked;
   if (code === "INVOICE_VOIDED") return copy.voidedError;
   return null;
 }

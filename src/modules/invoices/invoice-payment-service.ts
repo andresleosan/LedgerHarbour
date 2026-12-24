@@ -20,10 +20,13 @@ import {
   type InvoiceTransactionDependencies,
   type PaymentStatus,
 } from "./invoice-service";
+import { releaseItemAllocations } from "../bank/allocations";
+import { resolveDefaultBankRepository, type BankRepository } from "../bank/repository";
 import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { resolveInvoiceCodingRepository } from "./invoice-coding-repository";
 import type { InvoiceId } from "./ocr-provider";
+import { PURCHASE_SOURCE } from "../purchases/open-items";
 import { emit } from "../registry/contract";
 
 /** One line of the year-end lists of invoices that did not go through a business account. */
@@ -52,6 +55,13 @@ function resolve(input: InvoiceDependencies): InvoiceTransactionDependencies {
   };
 }
 
+/** Where the bank lines matched to these invoices are: the store given, else the runtime's when the invoices are the runtime's. */
+async function bankOf(input: InvoiceDependencies): Promise<BankRepository> {
+  if (input.bank) return input.bank;
+  const context = (await import("../persistence/repository-factory")).getPersistenceContext();
+  return !input.invoices || input.invoices === context.invoiceRepository ? context.bankRepository : resolveDefaultBankRepository();
+}
+
 async function requireBusinessCapability(tenancy: OnboardingRepository, businessId: BusinessId, actorId: UserId, capability: "read_finance" | "edit_finance"): Promise<void> {
   let membership;
   try {
@@ -73,7 +83,8 @@ async function changeApproved(
   actor: OnboardingActor,
   input: InvoiceDependencies,
   change: (current: Invoice, resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId) => Promise<Invoice>,
-  options: { allowVoided?: boolean; emits?: "invoice_payment_changed" | "invoice_voided" } = {},
+  /** `freed`: the bank lines `change` took the invoice off, announced after the save. */
+  options: { allowVoided?: boolean; emits?: "invoice_payment_changed" | "invoice_voided"; freed?: readonly string[] } = {},
 ): Promise<Invoice> {
   const resolved = resolve(input);
   const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
@@ -105,6 +116,7 @@ async function changeApproved(
   }
   // After the save, outside every transaction: handlers may read the repositories again.
   if (options.emits) await emit({ kind: options.emits, businessId: saved.businessId, invoiceId: saved.id }, actorId, { tenancy: resolved.tenancyRepository });
+  for (const movementId of options.freed ?? []) await emit({ kind: "movement_allocated", businessId: saved.businessId, movementId }, actorId, { tenancy: resolved.tenancyRepository });
   return saved;
 }
 
@@ -123,15 +135,18 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
   }, { emits: "invoice_payment_changed" });
 }
 
-/** Voids an approved invoice for good and removes its movements. Voiding twice changes nothing. */
+/** Voids an approved invoice for good and removes its movements; a bank line that paid it goes back to review. Voiding twice changes nothing. */
 export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<Invoice> {
+  const bank = await bankOf(input);
+  const freed: string[] = [];
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
     const at = new Date().toISOString();
     await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
+    freed.push(...await releaseItemAllocations(current.businessId, PURCHASE_SOURCE, current.id, { bank, money: resolved.money, ledger: resolved.ledger }));
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_voided", entityId: saved.id });
     return saved;
-  }, { allowVoided: true, emits: "invoice_voided" });
+  }, { allowVoided: true, emits: "invoice_voided", freed });
 }
 
 /**

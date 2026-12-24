@@ -18,6 +18,7 @@ export function invoiceRouteDependencies(): InvoiceDependencies {
     headings: persistence.headingRepository,
     money: persistence.moneyRepository,
     ledger: persistence.ledgerStore,
+    bank: persistence.bankRepository,
   };
 }
 

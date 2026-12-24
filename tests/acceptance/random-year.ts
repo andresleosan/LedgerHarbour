@@ -63,8 +63,6 @@ export const KNOWN = {
   approveInLocked: true,
   /** A payment dated before its invoice survives in the books when the payment is taken back. */
   paidBeforeInvoice: true,
-  /** Voiding an invoice that a bank line paid leaves the line attached to nothing. */
-  voidMatched: true,
   /** Saying again how an invoice was paid when a bank line paid it, or part of it. */
   repayMatched: true,
 };
@@ -128,11 +126,16 @@ export class Machine {
       return `${p.gross} of ${p.date} now ${how}${how === "paid" ? ` on ${paidOn}` : ""}`;
     }],
     [3, "void purchase", async () => {
-      const live = this.purchases.filter((p) => p.state === "approved" && !(this.known.voidMatched && this.allocatedTo("purchase_invoice", p.id) > 0));
+      const live = this.purchases.filter((p) => p.state === "approved");
       if (live.length === 0) return null;
       const p = this.r.pick(live); const answer = await this.call("POST", `/api/invoices/${p.id}/void`, {});
       if (answer.status >= 300) return `refused ${answer.status}`;
       p.state = "void"; p.paidPence = 0; p.payment = "unpaid";
+      // A bank line that paid it waits again, for what it paid of it.
+      for (const line of this.lines) {
+        line.items = line.items.filter((item) => item.id !== p.id);
+        if (line.state === "allocated" && line.items.length === 0) line.state = "waiting";
+      }
       return `${p.gross} of ${p.date}`;
     }],
     [7, "sale", async () => {

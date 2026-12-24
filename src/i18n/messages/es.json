@@ -252,6 +252,7 @@
     "accountNotFound": "No se encontró esa cuenta. Elige otra.",
     "accountInactive": "Esa cuenta ya no está en uso. Elige otra.",
     "yearClosed": "Ese año está cerrado, así que este pago no puede cambiar.",
+    "periodLocked": "Esa fecha está en un periodo cerrado de tus libros. Para cambiarlo, reábrelo antes.",
     "voidedError": "Esta factura se anuló y no se puede cambiar.",
     "paymentTitle": "Pago",
     "paymentPaidSummary": "Pagada desde {account} el {date}: {amount}",

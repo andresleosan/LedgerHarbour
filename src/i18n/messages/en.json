@@ -252,6 +252,7 @@
     "accountNotFound": "That account was not found. Choose another one.",
     "accountInactive": "That account is no longer in use. Choose another one.",
     "yearClosed": "That financial year is closed, so this payment cannot change.",
+    "periodLocked": "That date is in a closed period of your books. To change it, reopen the period first.",
     "voidedError": "This invoice was voided and cannot be changed.",
     "paymentTitle": "Payment",
     "paymentPaidSummary": "Paid from {account} on {date}: {amount}",

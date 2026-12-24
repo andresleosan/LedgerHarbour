@@ -205,6 +205,21 @@ export async function releaseMovementAllocations(businessId: BusinessId, movemen
 }
 
 /**
+ * Takes an item off every bank line that paid it, inside the caller's transaction, because the item is no more (a voided
+ * invoice). Gives those lines: the caller emits `movement_allocated` for each once it has saved, and what the item took of
+ * them waits to be filed again. A line in a closed period refuses it all, as when its part is taken back by hand.
+ */
+export async function releaseItemAllocations(businessId: BusinessId, source: string, itemId: string, dependencies: AllocationDependencies = {}): Promise<string[]> {
+  const { bank, money, ledger } = resolve(dependencies);
+  return bank.transaction(async () => {
+    const rows = await bank.listAllocationsForItem(businessId, source, itemId);
+    for (const row of await liveAllocations(money, businessId, rows)) await assertPeriodOpen(ledger, businessId, row.date);
+    for (const row of rows) await bank.deleteAllocation(businessId, row.id);
+    return [...new Set(rows.map((row) => row.movementId))];
+  });
+}
+
+/**
  * After a movement changes: a deleted one, or one whose amount no longer covers its parts, loses them;
  * a moved one carries its new date to the parts so "outstanding at a date" stays right.
  */

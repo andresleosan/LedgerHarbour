@@ -8,7 +8,7 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
   const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
   return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
 });
-import { approve, books, buy, claimed, closeLab, fromBank, match, openLab, paper, readerDelivers, statement, type Lab } from "./purchase-flows";
+import { approve, books, buy, claimed, closeLab, fromBank, match, openLab, paper, readerDelivers, statement, waiting, type Lab } from "./purchase-flows";
 import { enterPurchase, openItems } from "./s2-flows";
 
 let l: Lab;
@@ -98,5 +98,37 @@ describe("GST on a purchase still unpaid after six months", () => {
     await l.w.ok("POST", `${l.w.base}/financial-years`, { startDate: "2027-01-01", endDate: "2027-12-31" });
     await l.w.ok("PATCH", `/api/invoices/${unpaid.invoiceId}/payment`, fromBank(l, "2027-02-10", "42.00"));
     expect(await claimed(l, from, to)).toBe(0);
+  });
+});
+
+describe("voiding an invoice a bank line paid", () => {
+  const voided = (invoiceId: string) => l.w.call<{ error?: { code?: string } }>("POST", `/api/invoices/${invoiceId}/void`, {});
+
+  it("sends the line back to review for what it paid of it, and only that", async () => {
+    l = await openLab("S1");
+    const one = await buy(l, paper("ONE", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const two = await buy(l, paper("TWO", "2026-03-21", 5_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-03-25", narrative: "PAYS ONE", amountPence: -10_000 }, { date: "2026-03-26", narrative: "PAYS TWO", amountPence: -5_000 }]);
+    await match(l, lines["PAYS ONE"], one.invoiceId, 10_000);
+    await match(l, lines["PAYS TWO"], two.invoiceId, 5_000);
+    expect(await waiting(l)).toEqual([]);
+
+    expect((await voided(one.invoiceId)).status).toBe(200);
+    expect(await waiting(l)).toEqual([lines["PAYS ONE"]]);
+    expect(await books(l)).toEqual({ bank: -15_000, suspense: 10_000, "cos.purchases": 5_000 });
+    expect((await voided(one.invoiceId)).status).toBe(200);
+    expect(await l.w.domainEventFailures()).toBe(0);
+  });
+
+  it("is refused, with nothing changed, while the line is in a closed month", async () => {
+    l = await openLab("S1");
+    const bill = await buy(l, paper("LATE", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-04-05", narrative: "PAYS IT", amountPence: -10_000 }]);
+    await match(l, lines["PAYS IT"], bill.invoiceId, 10_000);
+    await l.w.ok("POST", `${l.w.base}/ledger/locks`, { from: "2026-04-01", to: "2026-04-30", kind: "month", reason: "closed" });
+    const before = await books(l);
+    expect(await voided(bill.invoiceId)).toMatchObject({ status: 409, body: { error: { code: "PERIOD_LOCKED" } } });
+    expect(await books(l)).toEqual(before);
+    expect(await waiting(l)).toEqual([]);
   });
 });

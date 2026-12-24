@@ -33,6 +33,7 @@ import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit } from "../registry/contract";
 import { resolveInvoiceCodingRepository, supplierKey, type InvoiceCodingLine, type InvoiceCodingRepository } from "./invoice-coding-repository";
 import { invoiceNarrative, shareDebit } from "./payment-shares";
+import type { BankRepository } from "../bank/repository";
 import type { GstTreatment } from "../gst/contract";
 import { createDefaultProfileReader, type ProfileReader } from "../profile/contract";
 import { isInPounds } from "./reader-paper";
@@ -324,6 +325,8 @@ export interface InvoiceDependencies {
   money?: MoneyRepository;
   /** The ledger whose period locks guard payment movements; the runtime ledger when absent. */
   ledger?: LedgerStore;
+  /** What the bank lines were matched to; when absent, the runtime's own if these invoices are the runtime's. */
+  bank?: BankRepository;
   /** Contacts and invoice lines. When absent, the runtime's own store is used if these invoices are the runtime's. */
   purchases?: PurchasesRepository;
   /** Decides GST on each invoice date; the runtime's reader (the default profile until set up) when absent. */
