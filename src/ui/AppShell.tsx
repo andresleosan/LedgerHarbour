@@ -19,6 +19,7 @@ import SectionNav from "@/ui/shell/SectionNav";
 import ShellMenu from "@/ui/shell/ShellMenu";
 import Sidebar from "@/ui/shell/Sidebar";
 import TabBar from "@/ui/shell/TabBar";
+import { claimTab } from "@/ui/shell/tab-memory";
 import { buildNavSections, navHref, placeOf, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
 import { usePendingCount } from "@/ui/shell/pending-count";
 import type { ShellState } from "@/ui/shell/shell-context";
@@ -39,6 +40,8 @@ export default function AppShell({ children, identity, businesses, locale, platf
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [sheet, setSheet] = useState<"more" | "business" | null>(null);
+  // While the shell is drawn, before the forms inside it look for what was being typed.
+  useState(() => claimTab(identity.providerUserId));
   const activeLocale = searchParams?.get("locale") === "es" ? "es" : resolveLocale(locale);
   const copy = messages[activeLocale].ui.shell;
   const businessIdFromPath = pathname.match(/^\/business\/([^/]+)/)?.[1];

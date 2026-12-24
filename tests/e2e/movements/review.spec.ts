@@ -224,3 +224,37 @@ test("«Confirmar N seguras» takes only the answers something backs and names e
   await page.clock.runFor(11_000);
   await expect(filed).toHaveCount(0);
 });
+
+test("undoing a tap never brings back a rule the owner had taken away", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s240, ceiling.s120));
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await signIn(page, `review-rule-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Reglas ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco principal", kind: "bank", sheetName: null, locale: "es" });
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n${year}-03-14,Nobody Knows,-7.50\n${year}-03-15,Somebody Else,-41.20\n` });
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
+  const rows = page.getByTestId("review-line");
+  await expect(rows).toHaveCount(2, firstCompile);
+  const file = async (narrative: string) => {
+    const row = rows.filter({ hasText: narrative });
+    await row.getByRole("button", { name: /^Elegir/ }).click();
+    await row.getByLabel("¿Qué es?").fill("Comisiones");
+    await row.getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
+    await expect(page.getByTestId("review-filed").filter({ hasText: narrative })).toBeVisible(firstCompile);
+  };
+  const rules = async () => Object.fromEntries((await api<{ descriptionContains: string; isActive: boolean }[]>(page, `${base}/bank/rules`, "GET", undefined)).map((rule) => [rule.descriptionContains.toUpperCase(), rule.isActive]));
+
+  await file("Nobody Knows");
+  await expect.poll(rules).toEqual({ "NOBODY KNOWS": true });
+  await page.getByRole("button", { name: "Quitar la regla" }).click();
+  await expectToast(page, "Regla quitada.");
+  await file("Somebody Else");
+  await expect.poll(rules).toEqual({ "NOBODY KNOWS": false, "SOMEBODY ELSE": true });
+  await page.getByTestId("review-filed").filter({ hasText: "Somebody Else" }).getByRole("button", { name: /^Deshacer/ }).click();
+  await expect(rows.filter({ hasText: "Somebody Else" })).toBeVisible(firstCompile);
+  expect(await rules()).toEqual({ "NOBODY KNOWS": false, "SOMEBODY ELSE": false });
+});

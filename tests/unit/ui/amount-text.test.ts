@@ -17,8 +17,30 @@ describe("cleanMagnitude", () => {
     ["12.345", "12.34", false],
     ["1.2.3", "1.23", false],
     ["abc4", "4", false],
+    // As a bank writes money out.
+    ["£-12.50", "12.50", true],
+    ["12.50-", "12.50", true],
+    ["(1,234.50)", "1234.50", true],
+    ["(£12.50)", "12.50", true],
+    ["GBP −12.50", "12.50", true],
+    // The same mark for thousands and decimals.
+    ["1,234,50", "1234.50", false],
+    ["1.234.50", "1234.50", false],
+    ["1.234.567,89", "1234567.89", false],
+    ["1'234.50", "1234.50", false],
+    ["0,125", "0.12", false],
   ])("%s becomes %s (minus seen: %s)", (raw, magnitude, sawMinus) => {
     expect(cleanMagnitude(raw)).toEqual({ magnitude, sawMinus });
+  });
+});
+
+describe("cleanMagnitude for someone who writes in Spanish", () => {
+  it.each([
+    ["1.234", "1234"], ["12.345", "12345"], ["1.234.567", "1234567"], ["1.234,5", "1234.5"],
+    // The box shows "1234.50" and "0.50" with a point: a digit too many after it never makes thousands of them.
+    ["1234.505", "1234.50"], ["0.505", "0.50"],
+  ])("%s becomes %s", (raw, magnitude) => {
+    expect(cleanMagnitude(raw, { dotThousands: true }).magnitude).toBe(magnitude);
   });
 });
 

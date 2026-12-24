@@ -123,6 +123,12 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     rulesOn.current = rules && new Set(rules.filter((rule) => rule.isActive).map((rule) => rule.id));
   };
   useEffect(() => { if (canEdit) void rememberRules(); }, [api, canEdit]);
+  /** A rule the owner has taken away is no longer one that was on before a tap: undoing a later tap must not bring it back. */
+  const ruleTakenAway = (ruleId: string) => {
+    const without = (rules: ReadonlySet<string> | null) => rules && new Set([...rules].filter((id) => id !== ruleId));
+    rulesOn.current = without(rulesOn.current);
+    setFiled((current) => current.map((item) => ({ ...item, rulesBefore: without(item.rulesBefore) })));
+  };
 
   // What the panel chooses from, when the first one opens.
   const needOptions = open !== null && !optionsRead;
@@ -331,6 +337,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     try {
       const response = await fetch(`${api}/bank/rules/${kept.id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ isActive: false }) });
       if (!response.ok) { setRuleError(copy.errors.generic); return; }
+      ruleTakenAway(kept.id);
       setKept(null);
       toast.show({ message: copy.ruleRemoved });
     } catch {
@@ -394,6 +401,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     if (failure) { setFiledErrors((current) => ({ ...current, [id]: failure! })); await load(); return; }
     if (item.group.proposal) setRestored((current) => ({ ...current, ...Object.fromEntries(item.movementIds.map((movementId) => [movementId, item.group.proposal!])) }));
     setFiled((current) => current.filter((other) => other !== item));
+    if (item.ruleId && item.rulesBefore && !item.rulesBefore.has(item.ruleId)) ruleTakenAway(item.ruleId);
     // Without knowing which rules were on, the notice stays, with its own «Quitar la regla».
     if (kept?.id === item.ruleId && item.rulesBefore) setKept(null);
     setAnnounced("");

@@ -12,6 +12,7 @@ import { Button } from "@/ui/primitives/Button";
 import { ConfirmProvider } from "@/ui/primitives/ConfirmDialog";
 import { ToastProvider } from "@/ui/primitives/Toast";
 import { navHref } from "@/ui/shell/nav-model";
+import { forgetTab } from "@/ui/shell/tab-memory";
 
 interface PlatformShellProps {
   children: ReactNode;
@@ -48,7 +49,7 @@ export default function PlatformShell({ children, identity, locale, firebaseConf
             <div className="platform-user">
               <LanguageSwitcher locale={activeLocale} labels={{ ariaLabel: copy.languageLabel, english: copy.localeEnglish, spanish: copy.localeSpanish }} />
               <span><strong>{identity.displayName}</strong>{identity.email}</span>
-              <form action={signOutAction} onSubmit={async (event) => { event.preventDefault(); try { await signOutFirebaseUser(firebaseConfig); } finally { await signOutAction(); } }}>
+              <form action={signOutAction} onSubmit={async (event) => { event.preventDefault(); forgetTab(); try { await signOutFirebaseUser(firebaseConfig); } finally { await signOutAction(); } }}>
                 <Button type="submit" variant="secondary">{copy.signOut}</Button>
               </form>
             </div>

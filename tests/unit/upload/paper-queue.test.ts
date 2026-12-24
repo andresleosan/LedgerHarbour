@@ -130,6 +130,15 @@ describe("the papers a browser sends", () => {
     queue.stop();
   });
 
+  it("does not give for read a paper whose invoice had been discarded, though the first answer was lost", async () => {
+    uploads = (_name, nth) => { if (nth === 1) throw new TypeError("network"); return answer({ error: { code: "DOCUMENT_DUPLICATE_CHECKSUM", existing: { documentId: "doc-a", invoiceId: "inv-a", statementReadingId: null, discarded: true } } }, 409); };
+    const queue = new PaperQueue("b1");
+    queue.add([file("a.pdf")]);
+    await until(all(queue, "duplicate"));
+    expect(queue.getState().papers[0]).toMatchObject({ step: "duplicate", existing: { documentId: "doc-a", discarded: true } });
+    queue.stop();
+  });
+
   it("asks nothing with the tab hidden or nobody looking, and at once on coming back", async () => {
     const queue = new PaperQueue("b1");
     const leave = queue.subscribe(() => undefined);
