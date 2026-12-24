@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isBankStatementPdf, looksLikeBankStatement } from "../../../src/modules/documents/statement-detect";
+import { isBankStatementPdf, looksLikeBankStatement, pdfTextLayer } from "../../../src/modules/documents/statement-detect";
 import { renderPdf } from "../../../src/modules/pdf/render";
 
 // Invented bank, payees and amounts.
@@ -21,4 +21,19 @@ describe("telling a bank statement from an invoice", () => {
     expect(looksLikeBankStatement("Opening balance 1,250.00\nPaid in\nPaid out\n02/11/2026 3.20")).toBe(false);
     expect(await isBankStatementPdf({ originalMimeType: "application/pdf", data: Buffer.from("%PDF-1.7\nnothing\n%%EOF") })).toBe(false);
   });
+
+  it("answers in a moment whatever a crafted file repeats, so one upload cannot hold the server", async () => {
+    const size = 4 * 1024 * 1024;
+    const filled = (piece: string, end = "") => Buffer.from(`%PDF-1.4\n${piece.repeat(Math.floor(size / piece.length))}${end}\n%%EOF`, "latin1");
+    const files = [filled("stream\n", "endstream"), filled("stream\nendstream\n"), filled("BT\n"), filled("BT\n\nET\n"), filled("[", "\nET").fill("BT\n", 9, 12), filled("(", "\nET").fill("BT\n", 9, 12), filled("[]", "\nET").fill("BT\n", 9, 12)];
+    for (const file of files) {
+      const from = performance.now();
+      await pdfTextLayer(file);
+      // Before, 400 KB of the first ones took 4 s and grew with the square of the size.
+      expect(performance.now() - from).toBeLessThan(5_000);
+    }
+    const from = performance.now();
+    expect(looksLikeBankStatement(`bank statement opening balance ${"111 ".repeat(500_000)}`)).toBe(false);
+    expect(performance.now() - from).toBeLessThan(1_000);
+  }, 60_000);
 });

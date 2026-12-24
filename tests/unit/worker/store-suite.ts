@@ -54,8 +54,8 @@ export function storeSuite(name: string, create: () => WorkerJobStore | Promise<
       const person = await store.insert(makeJob({ kind: "line_proposal", createdAt: at(3_000).toISOString() }));
       const kinds = ["line_proposal", "invoice_read", "statement_read"] as const;
       // Counted the same way: a person's question has no automatic one ahead of it.
-      expect(await store.countAhead(person, at(10_000))).toBe(0);
-      expect(await store.countAhead(automatic, at(10_000))).toBe(3);
+      expect((await store.countAhead(at(10_000))).get(person.id)).toBe(0);
+      expect((await store.countAhead(at(10_000))).get(automatic.id)).toBe(3);
       const order = [];
       for (let i = 0; i < 5; i += 1) order.push((await store.claimNext(kinds, "reader-1", at(10_000), 120_000))?.id ?? null);
       expect(order).toEqual([person.id, invoice.id, statement.id, automatic.id, null]);
@@ -164,10 +164,32 @@ export function storeSuite(name: string, create: () => WorkerJobStore | Promise<
       await store.insert(makeJob({ kind: "invoice_read", createdAt: at(1_800).toISOString(), expiresAt: at(9_000).toISOString() }));
       // The claimed statement, the older invoice and the proposal (it jumps the line); not the later invoice, the
       // queued statement or the expired invoice.
-      expect(await store.countAhead(mine, at(10_000))).toBe(3);
-      expect(await store.countAhead(olderInvoice, at(10_000))).toBe(2);
+      expect((await store.countAhead(at(10_000))).get(mine.id)).toBe(3);
+      expect((await store.countAhead(at(10_000))).get(olderInvoice.id)).toBe(2);
       // A lease that ran out no longer counts.
-      expect(await store.countAhead(mine, at(200_000))).toBe(2);
+      expect((await store.countAhead(at(200_000))).get(mine.id)).toBe(2);
+    });
+
+    it("gives each business its turn, and a statement that has waited half an hour goes with the invoices (LH-082)", async () => {
+      const store = await create();
+      const invoice = (businessId: string, ms: number) => store.insert(makeJob({ kind: "invoice_read", businessId, createdAt: at(ms).toISOString() }));
+      const batch = [await invoice("business-test", 1), await invoice("business-test", 2), await invoice("business-test", 3)];
+      const other = [await invoice("business-other", 10), await invoice("business-other", 11)];
+      const statement = await store.insert(makeJob({ kind: "statement_read", businessId: "business-other", createdAt: at(12).toISOString() }));
+      const ahead = await store.countAhead(at(1_000));
+      expect([...batch, ...other, statement].map((job) => ahead.get(job.id))).toEqual([0, 2, 4, 1, 3, 5]);
+      const take = async (ms: number) => (await store.claimNext(["invoice_read", "statement_read"], "reader-1", at(ms), 120_000))?.id;
+      expect([await take(1_000), await take(2_000), await take(3_000)]).toEqual([batch[0].id, other[0].id, batch[1].id]);
+      const later = await invoice("business-other", 20 * 60_000);
+      expect([await take(31 * 60_000), await take(32 * 60_000), await take(33 * 60_000), await take(34 * 60_000)]).toEqual([other[1].id, batch[2].id, statement.id, later.id]);
+    });
+
+    it("does not hand over a job before the time it waits until", async () => {
+      const store = await create();
+      const job = await store.insert(makeJob({ leaseUntil: at(30_000).toISOString() }));
+      expect(await store.claimNext(["statement_read"], "reader-1", at(29_000), 120_000)).toBeNull();
+      expect((await store.countAhead(at(29_000))).get(job.id)).toBe(0);
+      expect((await store.claimNext(["statement_read"], "reader-1", at(30_000), 120_000))?.id).toBe(job.id);
     });
 
     it("names what one business still has waiting or being read, of one kind, and nothing else", async () => {

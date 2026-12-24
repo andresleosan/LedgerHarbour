@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { describe, expect, it } from "vitest";
 
 import { imageMagickCommand, isPassThroughJpeg, PASS_THROUGH_MAX_PIXELS, WorkerInputError, workerCanPrepare, workerInput, workerInputType, type WorkerInputSources } from "../../../src/modules/worker/input";
@@ -17,11 +19,13 @@ function job(kind: WorkerJob["kind"], subjectId: string, businessId = "biz-a"): 
   };
 }
 
-function sources(overrides: { readingStatus?: string; documentBusiness?: string; mimeType?: string; photo?: Uint8Array } = {}): WorkerInputSources {
+function sources(overrides: { readingStatus?: string; documentBusiness?: string; mimeType?: string; photo?: Uint8Array; checksum?: string } = {}): WorkerInputSources {
+  const stored = overrides.mimeType?.startsWith("image/") ? overrides.photo ?? png : pdf;
+  const checksum = overrides.checksum ?? createHash("sha256").update(stored).digest("hex");
   return {
     reading: async (businessId, id) => (businessId === "biz-a" && id === "reading-1" ? { documentId: "doc-1", status: (overrides.readingStatus ?? "reading") as never } : null),
-    document: async (id) => (id === "doc-1" ? { businessId: (overrides.documentBusiness ?? "biz-a") as never, privateObjectKey: "key-1", originalMimeType: overrides.mimeType ?? "application/pdf" } : null),
-    bytes: async (key) => (key === "key-1" ? (overrides.mimeType?.startsWith("image/") ? overrides.photo ?? png : pdf) : new Uint8Array()),
+    document: async (id) => (id === "doc-1" ? { businessId: (overrides.documentBusiness ?? "biz-a") as never, privateObjectKey: "key-1", originalMimeType: overrides.mimeType ?? "application/pdf", checksum } : null),
+    bytes: async (key) => (key === "key-1" ? stored : new Uint8Array()),
   };
 }
 
@@ -44,6 +48,15 @@ describe("workerInput", () => {
     expect(photo.mimeType).toBe("image/jpeg");
     expect([photo.bytes[0], photo.bytes[1]]).toEqual([0xff, 0xd8]);
     expect(await workerInputType(job("invoice_read", "doc-1"), sources({ mimeType: "image/heic" }))).toBe("image/jpeg");
+  });
+
+  it("never hands over something other than what was uploaded (LH-082)", async () => {
+    await expect(workerInput(job("invoice_read", "doc-1"), sources({ checksum: "0".repeat(64) }))).rejects.toMatchObject({ code: "altered" });
+    // A download cut short is asked for again.
+    let asked = 0;
+    const given = sources();
+    const cut: WorkerInputSources = { ...given, bytes: async (key) => (asked++ === 0 ? pdf.slice(0, 5) : given.bytes(key)) };
+    expect((await workerInput(job("invoice_read", "doc-1"), cut)).bytes).toEqual(pdf);
   });
 
   it("a discarded reading has nothing to hand over", async () => {

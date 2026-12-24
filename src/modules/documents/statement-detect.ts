@@ -12,21 +12,32 @@ const TIME_LIMIT_MS = 10_000;
 /** A statement says what it is, and lists its first movements, on its first pages. */
 const PAGES = 3;
 const INFLATE_BUDGET_BYTES = 8 * 1024 * 1024;
+/** What reading the text without Poppler may hold the server, whatever the file: past it, what was found is used. */
+const PLAIN_TIME_MS = 500;
+/** A statement's first pages have far less text than this; only a crafted file has more. */
+const MAX_TEXT = 60_000;
+const MAX_LINE = 400;
 
 /** What an app without Poppler can still read: text written in plain or Flate streams. Anything else gives nothing. */
 function plainText(bytes: Uint8Array): string {
   const source = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString("latin1");
   const parts = [source];
+  const until = performance.now() + PLAIN_TIME_MS;
   let budget = INFLATE_BUDGET_BYTES;
-  for (const match of source.matchAll(/stream\r?\n/g)) {
-    const start = match.index + match[0].length;
-    const end = source.indexOf("endstream", start);
-    if (end === -1 || budget < 1) break;
+  const open = /stream\r?\n/g;
+  // One pass: each stream is looked for after the end of the one before, so no stretch of the file is read twice.
+  for (let found = open.exec(source); found && budget > 0 && performance.now() < until; found = open.exec(source)) {
+    const end = source.indexOf("endstream", open.lastIndex);
+    if (end === -1) break;
     try {
-      const inflated = inflateSync(bytes.subarray(start, end), { maxOutputLength: budget });
+      const inflated = inflateSync(bytes.subarray(open.lastIndex, end), { maxOutputLength: budget });
       budget -= inflated.byteLength;
       parts.push(inflated.toString("latin1"));
-    } catch { /* an image or a font */ }
+    } catch (error) {
+      // One that does not fit ends the search; an image or a font is passed over.
+      if ((error as { code?: unknown }).code === "ERR_BUFFER_TOO_LARGE") break;
+    }
+    open.lastIndex = end + "endstream".length;
   }
   return extractPdfText(Buffer.from(parts.join("\n"), "latin1"));
 }
@@ -61,9 +72,12 @@ const MIN_ROWS = 5;
  * several dated amounts. Careful on purpose: anything that also looks like an invoice is read as an invoice.
  */
 export function looksLikeBankStatement(text: string): boolean {
-  const plain = text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\S\n]+/g, " ");
+  const lines = text.slice(0, MAX_TEXT).normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\S\n]+/g, " ").split("\n").map((line) => line.slice(0, MAX_LINE));
+  const plain = lines.join("\n");
   if (INVOICE.test(plain) || !BALANCES.test(plain) || !(TITLE.test(plain) || COLUMNS.test(plain))) return false;
-  return Math.min(plain.match(DATES)?.length ?? 0, plain.match(AMOUNTS)?.length ?? 0) >= MIN_ROWS;
+  // Line by line: a long run of digits costs the pattern the square of its length, and a line is short.
+  const has = (pattern: RegExp) => lines.reduce((total, line) => total + (line.match(pattern)?.length ?? 0), 0) >= MIN_ROWS;
+  return has(DATES) && has(AMOUNTS);
 }
 
 export async function isBankStatementPdf(upload: { originalMimeType: string; data: Uint8Array }): Promise<boolean> {

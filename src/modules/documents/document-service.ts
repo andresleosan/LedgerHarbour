@@ -105,6 +105,10 @@ export interface DocumentRepository {
   /** Turns a purchase document into another kind of paper, stored and not read; null when it already was one. */
   setDocumentType?(documentId: string, type: OtherDocumentType, year: number): Promise<Document | null>;
   listByBusinessId(businessId: BusinessId): Promise<Document[]>;
+  /** Those of the business among these ids. */
+  listByIds(businessId: BusinessId, documentIds: readonly string[]): Promise<Document[]>;
+  /** Those of the business with one of these fingerprints. */
+  listByChecksums(businessId: BusinessId, checksums: readonly string[]): Promise<Document[]>;
 }
 
 export interface InMemoryDocumentRepository extends DocumentRepository {
@@ -193,6 +197,14 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
     return [...this.documents!.values()]
       .filter((document) => document.businessId === businessId)
       .map((document) => ({ ...document }));
+  }
+
+  async listByIds(businessId: BusinessId, documentIds: readonly string[]): Promise<Document[]> {
+    return (await this.listByBusinessId(businessId)).filter((document) => documentIds.includes(document.id));
+  }
+
+  async listByChecksums(businessId: BusinessId, checksums: readonly string[]): Promise<Document[]> {
+    return (await this.listByBusinessId(businessId)).filter((document) => checksums.includes(document.checksum));
   }
 }
 
