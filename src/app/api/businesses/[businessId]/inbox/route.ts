@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { readOnce } from "../../../../../db/read-once";
 import { loadInbox } from "../../../../../modules/experience/inbox";
 import { automaticThisMonth, loadPending } from "../../../../../modules/experience/pending";
 import { statementQuestions } from "../../../../../modules/experience/questions";
@@ -17,7 +18,7 @@ const QUESTIONS_SHOWN = 5;
  * EXP-1 and EXP-2: the owner's inbox, and the first bank-line questions with their answers.
  * `?view=pending` answers for the «Por revisar» screen instead: the totals, the rows of notices and what the app did by itself. `?view=stops` answers only with where the app stops.
  */
-export async function GET(request: Request, context: RouteContext) {
+async function read(request: Request, context: RouteContext) {
   try {
     const actor = await currentActorId();
     if (!actor) return identityRequired();
@@ -42,3 +43,6 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json({ ...view, stops: await stopsFor() });
   } catch (error) { return experienceErrorResponse(error); }
 }
+
+/** The whole answer asks the database each question once. */
+export const GET = (request: Request, context: RouteContext) => readOnce(() => read(request, context));

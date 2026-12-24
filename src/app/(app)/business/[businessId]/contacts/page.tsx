@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { readOnce } from "@/db/read-once";
 import { messages, type SupportedLocale } from "@/i18n/config";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { ButtonLink, EmptyState, Notice, PageHeader, SearchableRows } from "@/ui/primitives";
@@ -12,7 +13,7 @@ import ContactMerge from "./ContactMerge";
 import { loadSuppliers } from "./load-suppliers";
 import { supplierLine } from "./supplier-line";
 
-export default async function ContactsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
+async function drawContactsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
   const { businessId } = await params;
   const locale: SupportedLocale = (await searchParams)?.locale === "es" ? "es" : "en";
   const copy = messages[locale].purchases;
@@ -45,4 +46,9 @@ export default async function ContactsPage({ params, searchParams }: { params: P
       )}
     </div>
   );
+}
+
+/** Everything it shows is read asking the database each question once. */
+export default function ContactsPage(props: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
+  return readOnce(() => drawContactsPage(props));
 }

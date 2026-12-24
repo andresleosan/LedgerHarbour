@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { readOnce } from "../../../../../../db/read-once";
 import { getCurrentIdentity } from "../../../../../../modules/auth/session";
 import { identityRequired } from "../../../../../../modules/accounting/money-route-support";
 import { listStatementPeriods } from "../../../../../../modules/bank/statement-periods";
@@ -8,7 +9,7 @@ import type { BusinessId } from "../../../../../../modules/tenancy/types";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
-export async function GET(request: Request, context: RouteContext) {
+async function read(request: Request, context: RouteContext) {
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   const accountId = new URL(request.url).searchParams.get("accountId") ?? undefined;
@@ -16,3 +17,6 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json(await listStatementPeriods((await context.params).businessId as BusinessId, accountId, actor, bankDependencies()));
   } catch (error) { return bankErrorResponse(error); }
 }
+
+/** The whole answer asks the database each question once. */
+export const GET = (request: Request, context: RouteContext) => readOnce(() => read(request, context));

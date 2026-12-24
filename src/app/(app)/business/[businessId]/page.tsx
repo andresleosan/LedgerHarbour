@@ -1,6 +1,8 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { readOnce } from "@/db/read-once";
+import { askAhead } from "@/db/transaction-scope";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { getBusinessDashboard, listUserBusinesses } from "@/modules/tenancy/portfolio-service";
 import type { BusinessId } from "@/modules/tenancy/types";
@@ -27,12 +29,14 @@ const NOT_OPEN: Record<string, NotOpenReason> = {
   [BUSINESS_ACCESS_DENIAL_REASONS.BUSINESS_SUSPENDED]: "paused",
 };
 
-export default async function BusinessDashboardPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
+async function drawBusinessDashboardPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
   const identity = await getCurrentIdentity();
   if (!identity) redirect("/login");
   const { businessId } = await params;
   const locale = (await searchParams)?.locale === "es" ? "es" : "en";
   const persistence = getPersistenceContext();
+  // Its own check of who asks comes first, so it can leave together with the one below.
+  const overviewAsked = askAhead(async () => loadDashboard(businessId as BusinessId, await resolveOnboardingActor(persistence.tenancyRepository, identity), await runtimeExperienceDependencies()));
   let dashboard;
   try {
     dashboard = await getBusinessDashboard(businessId as BusinessId, identity, {
@@ -55,7 +59,7 @@ export default async function BusinessDashboardPage({ params, searchParams }: { 
   let overview: Dashboard | null = null;
   let overviewFailed = false;
   try {
-    overview = await loadDashboard(businessId as BusinessId, await resolveOnboardingActor(persistence.tenancyRepository, identity), await runtimeExperienceDependencies());
+    overview = await overviewAsked();
   } catch {
     overview = null;
     overviewFailed = true;
@@ -76,4 +80,9 @@ export default async function BusinessDashboardPage({ params, searchParams }: { 
       {overview && <DashboardSections dashboard={overview} businessId={businessId} locale={locale} canSetUp={canSetUp} canEdit={canEdit} missing={canEdit && overview.setup.done ? { paper: dashboard.documentCount === 0, account: !overview.hasAccounts } : undefined} />}
     </div>
   );
+}
+
+/** Everything it shows is read asking the database each question once. */
+export default function BusinessDashboardPage(props: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
+  return readOnce(() => drawBusinessDashboardPage(props));
 }

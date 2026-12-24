@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { readOnce } from "../../../../../../db/read-once";
 import { identityRequired } from "../../../../../../modules/accounting/money-route-support";
 import { getCurrentIdentity } from "../../../../../../modules/auth/session";
 import { exportReport, readReport } from "../../../../../../modules/reports/report-service";
@@ -9,7 +10,7 @@ import type { BusinessId } from "../../../../../../modules/tenancy/types";
 type RouteContext = { params: Promise<{ businessId: string; report: string }> };
 
 /** One report as JSON, or as a CSV or PDF download with `format=csv` or `format=pdf`. For members with `read_finance`. */
-export async function GET(request: Request, context: RouteContext) {
+async function read(request: Request, context: RouteContext) {
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   try {
@@ -25,3 +26,6 @@ export async function GET(request: Request, context: RouteContext) {
     return response;
   } catch (error) { return reportErrorResponse(error); }
 }
+
+/** The whole answer asks the database each question once. */
+export const GET = (request: Request, context: RouteContext) => readOnce(() => read(request, context));

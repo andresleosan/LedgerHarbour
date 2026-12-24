@@ -1,3 +1,4 @@
+import { readOnce } from "../../../../../../db/read-once";
 import { getCurrentIdentity } from "../../../../../../modules/auth/session";
 import type { BusinessId } from "../../../../../../modules/tenancy/types";
 import { yearEndDepsFor } from "../../../../../../modules/yearend/runtime";
@@ -13,7 +14,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
 /** The year-end screen's data, for members with `read_finance`. */
-export async function GET(_request: Request, context: RouteContext) {
+async function read(_request: Request, context: RouteContext) {
   const actor = await getCurrentIdentity();
   if (!actor) return yearEndIdentityRequired();
   try {
@@ -38,6 +39,9 @@ export async function GET(_request: Request, context: RouteContext) {
     });
   } catch (error) { return yearEndErrorResponse(error); }
 }
+
+/** The whole answer asks the database each question once. */
+export const GET = (request: Request, context: RouteContext) => readOnce(() => read(request, context));
 
 /** One action of the year-end questions, named in the body. Entering figures needs `edit_finance`; approving `approve_filing`; reopening `unlock_period`. */
 export async function POST(request: Request, context: RouteContext) {

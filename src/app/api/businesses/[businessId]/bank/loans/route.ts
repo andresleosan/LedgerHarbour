@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { readOnce } from "../../../../../../db/read-once";
 import { getCurrentIdentity } from "../../../../../../modules/auth/session";
 import { identityRequired, invalidMoneyRequest, readJson } from "../../../../../../modules/accounting/money-route-support";
 import { createLoan, listLoans } from "../../../../../../modules/bank/loans";
@@ -20,13 +21,16 @@ const bodySchema = z.object({
   documentId: z.string().min(1).nullable().optional(),
 }).strict();
 
-export async function GET(_request: Request, context: RouteContext) {
+async function read(_request: Request, context: RouteContext) {
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   try {
     return NextResponse.json(await listLoans((await context.params).businessId as BusinessId, actor, bankDependencies()));
   } catch (error) { return bankErrorResponse(error); }
 }
+
+/** The whole answer asks the database each question once. */
+export const GET = (request: Request, context: RouteContext) => readOnce(() => read(request, context));
 
 export async function POST(request: Request, context: RouteContext) {
   const readOnly = await refuseReadOnlyMember(context);

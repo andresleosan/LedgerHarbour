@@ -2,6 +2,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
+import { readOnce } from "@/db/read-once";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { getFirebaseClientConfig } from "@/modules/auth/firebase-config";
 import { listUserBusinesses } from "@/modules/tenancy/portfolio-service";
@@ -14,7 +15,7 @@ import { loginRedirectTarget } from "@/ui/shell/safe-next";
 
 export const dynamic = "force-dynamic";
 
-export default async function AppLayout({ children }: { children: ReactNode }) {
+async function drawAppLayout({ children }: { children: ReactNode }) {
   const identity = await getCurrentIdentity();
   if (!identity) {
     console.info("app layout", "no session");
@@ -22,13 +23,16 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
   }
 
   const persistence = getPersistenceContext();
-  const businesses = await listUserBusinesses(identity, {
-    tenancyRepository: persistence.tenancyRepository,
-    documentRepository: persistence.documentRepository,
-    invoiceRepository: persistence.invoiceRepository,
-  }, true);
   const userId = await resolveOnboardingActor(persistence.tenancyRepository, identity);
-  const platformAdmin = Boolean(await persistence.platformRepository.findActiveMemberByUserId(userId));
+  const [businesses, member] = await Promise.all([
+    listUserBusinesses(identity, {
+      tenancyRepository: persistence.tenancyRepository,
+      documentRepository: persistence.documentRepository,
+      invoiceRepository: persistence.invoiceRepository,
+    }, true),
+    persistence.platformRepository.findActiveMemberByUserId(userId),
+  ]);
+  const platformAdmin = Boolean(member);
   const locale = "en" as const;
   const extraNav = await shellNavForBusinesses(businesses.filter((business) => business.isActive).map((business) => business.id), persistence.profileReader, new Date().toISOString().slice(0, 10));
   const firebaseConfig = process.env.AUTH_MODE === "firebase"
@@ -36,4 +40,9 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
     : undefined;
 
   return <AppShell identity={identity} businesses={businesses} locale={locale} platformAdmin={platformAdmin} firebaseConfig={firebaseConfig} signOutAction={signOutAction} extraNav={extraNav}>{children}</AppShell>;
+}
+
+/** Everything it shows is read asking the database each question once. */
+export default function AppLayout(props: { children: ReactNode }) {
+  return readOnce(() => drawAppLayout(props));
 }
