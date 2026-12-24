@@ -5,6 +5,7 @@ import { z } from "zod";
 import { formatPence, parsePounds } from "../accounting/money";
 import { assertPeriodOpen, type LedgerStore } from "../ledger/contract";
 import type { Capability } from "../permissions/capabilities";
+import type { AllocationReader } from "../registry/contract";
 import { AuthorizationError, can, requireCapability } from "../permissions/authorize";
 import { renderPdf, type PdfBlock } from "../pdf/render";
 import { decryptIdentifier, encryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
@@ -30,6 +31,8 @@ export interface PayrollDependencies {
   tenancyRepository?: OnboardingRepository;
   payroll?: PayrollRepository;
   ledger?: LedgerStore;
+  /** What the bank lines paid; without it a posted run is cancelled unchecked, so the routes always give it. */
+  allocations?: AllocationReader;
   /** Today as an ISO date; the clock when absent. */
   today?: () => string;
   newId?: () => string;
@@ -41,6 +44,7 @@ interface Context {
   membership: Membership;
   tenancy: OnboardingRepository;
   payroll: PayrollRepository;
+  allocations: AllocationReader | null;
   ledger: LedgerStore;
   today: () => string;
   newId: () => string;
@@ -76,6 +80,7 @@ async function authorize(businessId: unknown, actor: OnboardingActor, dependenci
     tenancy,
     payroll: dependencies.payroll ?? persistence!.payrollRepository,
     ledger: dependencies.ledger ?? persistence!.ledgerStore,
+    allocations: dependencies.allocations ?? persistence?.allocationReader ?? null,
     today: dependencies.today ?? (() => new Date().toISOString().slice(0, 10)),
     newId: dependencies.newId ?? randomUUID,
   };
@@ -432,12 +437,27 @@ export async function postPayRun(businessId: BusinessId, payRunId: string, actor
   return postRun(context, run);
 }
 
+/**
+ * True when a payment is matched to the run: its net pay, or the month's tax or contributions beyond what the other runs of
+ * the month owe. Cancelling it then would leave that payment owed to nobody.
+ */
+async function hasPayments(context: Context, run: PayRun): Promise<boolean> {
+  const { allocations } = context;
+  if (!allocations) return false;
+  const paid = async (source: string, itemId: string) => (await allocations.forItem(context.businessId, source, itemId)).reduce((total, part) => total + Math.abs(part.amountPence), 0);
+  if ((await paid("net_pay", run.id)) > 0) return true;
+  const others = (await context.payroll.listPayRuns(context.businessId, { period: run.period, status: "posted" })).filter((other) => other.id !== run.id);
+  return (await paid("itis_payment", run.period)) > others.reduce((total, other) => total + other.itisPence, 0)
+    || (await paid("contributions_payment", run.period)) > others.reduce((total, other) => total + other.primaryPence + other.secondaryPence, 0);
+}
+
 /** Reverses a posted run in the books (in the open period when its own is locked) and marks it void. */
 export async function voidPayRun(businessId: BusinessId, payRunId: string, actor: OnboardingActor, dependencies: PayrollDependencies = {}): Promise<PayRun> {
   const context = await authorize(businessId, actor, dependencies, "manage_payroll");
   const run = await context.payroll.getPayRun(context.businessId, payRunId);
   if (!run) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
   if (run.status === "void") return run;
+  if (run.status === "posted" && await hasPayments(context, run)) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_HAS_PAYMENTS);
   if (run.status === "posted") await context.ledger.voidSource(context.businessId, "pay_run", run.id, context.today());
   const voided = await context.payroll.savePayRun({ ...run, status: "void" });
   await audit(context, "payroll_run_voided", voided.id, { period: voided.period });

@@ -137,6 +137,7 @@ export async function voidTaking(businessId: BusinessId, takingId: string, input
     const movement = await deps.money.findMovement(taking.movementId, businessId);
     if (movement && movement.deletedAt === null) throw new SalesError("TAKING_HAS_CASH_MOVEMENT");
   }
+  if ((await deps.allocationReader.forItem(businessId, SALES_SOURCES.takings, taking.id)).length > 0) throw new SalesError("INVOICE_HAS_RECEIPTS", "takings already matched to a bank line");
   return deps.sales.transaction(async () => {
     const now = new Date().toISOString();
     const saved = await deps.sales.saveTaking({ ...taking, voidedAt: now, updatedAt: now });

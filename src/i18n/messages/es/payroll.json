@@ -16,6 +16,7 @@
     "opensNewTab": "se abre en una pestaña nueva"
   },
   "errors": {
+    "paid": "El pago de esta nómina ya está casado con el banco. Deshaz eso primero en Entradas y salidas.",
     "importRow": "La línea {row} del resumen no se pudo leer, o su empleado no coincide exactamente con uno de los tuyos.",
     "import": "No se pudo leer el resumen. Revisa las columnas y que cada empleado aparezca una sola vez.",
     "ruleMissing": "Los tipos de esa fecha todavía no están en la app. Elige otra fecha de pago.",

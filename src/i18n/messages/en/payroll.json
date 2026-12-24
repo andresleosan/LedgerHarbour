@@ -16,6 +16,7 @@
     "opensNewTab": "opens in a new tab"
   },
   "errors": {
+    "paid": "The payment of this pay run is already matched to the bank. Undo that first in Money in and out.",
     "importRow": "Line {row} of the summary could not be read, or its employee does not match exactly one of your employees.",
     "import": "The summary could not be read. Check the columns and that each employee appears once.",
     "ruleMissing": "The rates for that date are not in the app yet. Choose another pay date.",

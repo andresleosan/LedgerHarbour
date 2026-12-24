@@ -147,12 +147,13 @@ export function runLines(form: RunFormState, employees: EmployeeView[]): Array<{
 
 // ---------------------------------------------------------------- errors
 
-export interface PayrollErrorCopy { locked: string; importRow: string; import: string; ruleMissing: string; network: string; save: string }
+export interface PayrollErrorCopy { locked: string; importRow: string; import: string; ruleMissing: string; network: string; save: string; paid?: string }
 
 /** The sentence for an error code of the payroll API. `NETWORK` stands for a request that never got an answer. */
 export function payrollErrorText(code: string | undefined, detail: { row?: number } | undefined, copy: PayrollErrorCopy): string {
   if (code === "PERIOD_LOCKED") return copy.locked;
   if (code === "IMPORT_INVALID") return typeof detail?.row === "number" ? copy.importRow.replace("{row}", String(detail.row)) : copy.import;
+  if (code === "PAY_RUN_HAS_PAYMENTS" && copy.paid) return copy.paid;
   if (code === "RULE_MISSING") return copy.ruleMissing;
   if (code === "NETWORK") return copy.network;
   return copy.save;
@@ -190,5 +191,5 @@ export type Send = (method: "GET" | "POST" | "PATCH", path: string, body?: unkno
 export type Failure = Extract<ApiResult, { ok: false }>;
 
 export function errorCopyOf(copy: PayrollCopy): PayrollErrorCopy {
-  return { locked: copy.lockedError, importRow: copy.errors.importRow, import: copy.errors.import, ruleMissing: copy.errors.ruleMissing, network: copy.errors.network, save: copy.saveError };
+  return { locked: copy.lockedError, importRow: copy.errors.importRow, import: copy.errors.import, ruleMissing: copy.errors.ruleMissing, network: copy.errors.network, save: copy.saveError, paid: copy.errors.paid };
 }

@@ -202,3 +202,25 @@ it("saying late that the business is registered points at what has no GST", asyn
   await issueSale(l.w, { key: "NEW", customer: "Cafe", date: "2026-08-22", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
   expect((await alerts(l, "gst_entries_without"))[0].es.title).toBe("1 venta y 1 compra o gasto no llevan GST");
 });
+
+it("takings and pay already matched to the bank are not cancelled under the match", async () => {
+  l = await lab("E");
+  const [taking] = await l.w.ok<Array<{ id: string }>>("POST", `${l.w.base}/sales/takings`, { date: "2026-03-10", rows: [{ method: "transfer", grossPence: 12_000 }] });
+  const employee = await l.w.ok<{ id: string }>("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const run = await l.w.ok<{ id: string; netPence: number; itisPence: number }>("POST", `${l.w.base}/payroll/runs`, { period: "2026-03", runDate: "2026-03-31", lines: [{ employeeId: employee.id }] });
+  await l.w.ok("POST", `${l.w.base}/payroll/runs/${run.id}/post`, {});
+  await statement(l, "2026-03-01", "2026-04-30", [{ date: "2026-03-11", narrative: "SHOP DAY", amountPence: 12_000 }, { date: "2026-03-31", narrative: "ALEX PAY", amountPence: -run.netPence }, { date: "2026-04-10", narrative: "TAX PAY", amountPence: -run.itisPence }]);
+  const match = async (narrative: string, source: string, itemId: string, amountPence: number) => l!.w.ok("POST", `${l!.w.base}/bank/allocations`, { movementId: (await movementCalled(l!, narrative)).id, parts: [{ source, itemId, amountPence }] });
+  await match("SHOP DAY", "takings", taking.id, 12_000);
+  await match("TAX PAY", "itis_payment", "2026-03", run.itisPence);
+  const before = await balances(l);
+  const refused = async (path: string) => { const answer = await l!.w.call<{ error: { code: string } }>("POST", `${l!.w.base}/${path}/void`, {}); return [answer.status, answer.body.error?.code]; };
+  expect(await refused(`sales/takings/${taking.id}`)).toEqual([409, "INVOICE_HAS_RECEIPTS"]);
+  expect(await refused(`payroll/runs/${run.id}`)).toEqual([409, "PAY_RUN_HAS_PAYMENTS"]);
+  expect(await balances(l)).toEqual(before);
+  await match("ALEX PAY", "net_pay", run.id, run.netPence);
+  await match("TAX PAY", "itis_payment", "2026-03", 0);
+  expect(await refused(`payroll/runs/${run.id}`)).toEqual([409, "PAY_RUN_HAS_PAYMENTS"]);
+  await match("ALEX PAY", "net_pay", run.id, 0);
+  expect((await l.w.call("POST", `${l.w.base}/payroll/runs/${run.id}/void`, {})).status).toBe(200);
+});
