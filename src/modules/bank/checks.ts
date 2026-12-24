@@ -2,6 +2,7 @@ import type { BusinessId } from "../tenancy/types";
 import type { Movement } from "../accounting/money-repository";
 import type { CloseCheck, InboxItem, InboxSource } from "../registry/contract";
 import { liveAllocations } from "./allocations";
+import type { StatementReadingRepository } from "./reading-repository";
 import { movementsInRange, penceOf, type BankData } from "./context";
 import { loanSplitOf } from "./loans";
 import { accountCoverage, reconcile, type DateRange } from "./statement-periods";
@@ -12,11 +13,9 @@ type DataSource = () => Promise<BankData> | BankData;
 /** Statement lines in the range that still wait for a heading, an invoice or a kind. */
 export async function linesToCode(data: BankData, businessId: BusinessId, range: DateRange): Promise<Movement[]> {
   const waiting = (await movementsInRange(data, businessId, range)).filter((movement) => movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary");
-  const open: Movement[] = [];
-  for (const movement of waiting) {
-    if ((await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length === 0) open.push(movement);
-  }
-  return open;
+  // Asked for together: the menu's number waits for this on every page, and a month can bring hundreds of lines.
+  const settled = await Promise.all(waiting.map(async (movement) => (await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length > 0));
+  return waiting.filter((_, index) => !settled[index]);
 }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -94,6 +93,23 @@ export function createBankInboxSource(data: DataSource): InboxSource {
         });
       }
       return items;
+    },
+  };
+}
+
+/** A statement the reader finished and nobody confirmed: its lines are in no figure, and nothing else says that it waits. */
+export function createStatementInboxSource(data: () => Promise<{ readings: Pick<StatementReadingRepository, "listReady"> }>): InboxSource {
+  return {
+    async list(businessId): Promise<InboxItem[]> {
+      return (await (await data()).readings.listReady(businessId)).map(({ id, reading }) => {
+        const bank = reading?.bankName?.trim() ?? "";
+        return {
+          id: `statement-to-confirm:${id}`, kind: "statement_to_confirm", title: bank ? `Statement from ${bank} to confirm` : "A bank statement to confirm",
+          why: "It has been read. Look at it and import its lines.", ifSkipped: "Its lines are not in your accounts until you import them.",
+          es: { title: bank ? `Extracto de ${bank} por confirmar` : "Un extracto del banco por confirmar", why: "Ya está leído. Míralo e importa sus líneas.", ifSkipped: "Sus líneas no están en tus cuentas hasta que las importes." },
+          href: `/business/${businessId}/movements/import?reading=${encodeURIComponent(id)}`, urgency: 2 as const, dueDate: null,
+        };
+      });
     },
   };
 }
