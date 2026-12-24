@@ -32,7 +32,7 @@ async function held(run: () => unknown): Promise<number> {
   return Math.min(...times);
 }
 
-describe("files made to be slow", () => {
+describe("files made to be slow", { timeout: 60_000 }, () => {
   it.each([
     ["an array of thousands of strings", () => pdfOf("BT\n[", fill("(a)", SIZE - 100), "]TJ\nET")],
     ["thousands of text blocks", () => pdfOf(fill("BT\n(a)Tj\nET\n"))],

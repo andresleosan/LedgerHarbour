@@ -58,7 +58,7 @@ describe("workerAccess", () => {
   it("takes the old and the new token while it is being changed, and nothing else (LH-082)", () => {
     const next = randomBytes(32).toString("base64url");
     const both = { ...env, WORKER_TOKEN_SHA256_NEXT: createHash("sha256").update(next).digest("hex") };
-    const access = (given: string, by = both) => workerAccess(request({ host, authorization: `Bearer ${given}` }), by);
+    const access = (given: string, by: Record<string, string> = both) => workerAccess(request({ host, authorization: `Bearer ${given}` }), by);
     expect([access(token), access(next), access(randomBytes(32).toString("base64url"))]).toEqual(["ok", "ok", "denied"]);
     expect(workerConfigured(both)).toBe(true);
     expect(access(next, env)).toBe("denied");
