@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import type { SupportedLocale } from "@/i18n/config";
+import { messages, type SupportedLocale } from "@/i18n/config";
 import type { InvitationView } from "@/modules/experience/invitations";
 import { t } from "@/modules/experience/text";
 import { Button, Field, Notice, Select, TextInput, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
@@ -33,13 +33,14 @@ export default function InvitationsSection({ businessId, locale, onChanged }: { 
   const formRef = useRef<HTMLFormElement>(null);
   const linkRef = useRef<HTMLElement>(null);
 
-  const load = async () => {
+  /** `quiet`: a look after a failed save must not take the form away. */
+  const load = async (quiet = false) => {
     try {
       const response = await fetch(api);
       // Only the owner may invite: for anyone else the section stays out of the way.
       if (!response.ok) { setInvitations(null); return; }
       setInvitations((await response.json() as { invitations: InvitationView[] }).invitations);
-    } catch { setInvitations(null); }
+    } catch { if (!quiet) setInvitations(null); }
   };
   useEffect(() => { void load(); }, [businessId]);
 
@@ -65,7 +66,11 @@ export default function InvitationsSection({ businessId, locale, onChanged }: { 
       setCreated(await response.json() as Created);
       setEmail("");
       await load();
-    } catch { setSendError(t(locale, "members.people.inviteError")); } finally { setBusy(null); }
+    } catch {
+      setSendError(messages[locale].ui.common.offline);
+      // It may have been created: the list below says so, and it can be withdrawn there.
+      await load(true);
+    } finally { setBusy(null); }
   };
 
   const withdraw = async (invitation: InvitationView) => {

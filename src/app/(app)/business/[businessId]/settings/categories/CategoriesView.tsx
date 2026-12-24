@@ -56,7 +56,7 @@ export default function CategoriesView({ businessId, access }: { businessId: str
 
   const readOnly = (access !== null && !access.canEdit) || denied !== null;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (quiet = false) => {
     try {
       const response = await fetch(api);
       const payload = await response.json() as Category[] & ErrorPayload;
@@ -64,7 +64,7 @@ export default function CategoriesView({ businessId, access }: { businessId: str
       setCategories((payload as Category[]).map((category) => ({ ...category, name: labelFrom(copy.standard, category.name, category.name) })));
       setLoadError(null);
     } catch (cause) {
-      setLoadError(messageForError(cause instanceof ApiError ? cause.code : undefined, copy));
+      if (!quiet) setLoadError(messageForError(cause instanceof ApiError ? cause.code : undefined, copy));
     }
   }, [api, copy]);
 
@@ -90,13 +90,15 @@ export default function CategoriesView({ businessId, access }: { businessId: str
       toast.show({ message: fill(copy.added, submittedName) });
     } catch (cause) {
       const code = cause instanceof ApiError ? cause.code : undefined;
-      const message = messageForError(code, copy);
+      const message = cause instanceof ApiError ? messageForError(code, copy) : messages[locale].ui.common.offline;
       if (isAccessCode(code)) setDenied(message);
       if (isNameCode(code)) {
         setNameError(message);
         requestAnimationFrame(() => { if (formRef.current) focusFirstInvalid(formRef.current); });
       } else {
         setFormError(message);
+        // Without an answer it may have been saved: the list below says so.
+        if (!(cause instanceof ApiError)) void load(true);
       }
     } finally {
       setBusy(null);
