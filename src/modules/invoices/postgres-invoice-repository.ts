@@ -8,6 +8,7 @@ import { standardCurrencySeeds } from "../../db/seed/default-categories";
 import {
   INVOICE_ERROR_CODES,
   InvoiceError,
+  READER_CURRENCIES,
   type Invoice,
   type InvoiceKind,
   type InvoiceRepository,
@@ -96,6 +97,11 @@ function readerPaper(value: unknown): InvoicePaper | undefined {
 /** What the readers did not agree on, there too; a damaged one reads as none. */
 function readerCrossCheck(value: unknown): CrossCheck | undefined {
   return isRecord(value) ? crossCheckSchema.safeParse(value.readerCrossCheck).data : undefined;
+}
+
+function readerCurrency(value: unknown): Pick<Invoice, "readerCurrency"> {
+  const known = isRecord(value) ? READER_CURRENCIES.find((currency) => currency === value.readerCurrency) : undefined;
+  return known ? { readerCurrency: known } : {};
 }
 
 function dateValue(value: string | null): string | null {
@@ -194,6 +200,7 @@ function invoiceOf(row: InvoiceRow, references: References): Invoice {
     ...(readerPaper(row.confidenceData) ? { readerPaper: readerPaper(row.confidenceData) } : {}),
     ...(readerCrossCheck(row.confidenceData) ? { readerCrossCheck: readerCrossCheck(row.confidenceData) } : {}),
     ...(isRecord(row.confidenceData) && row.confidenceData.readerUnproven === true ? { readerUnproven: true as const } : {}),
+    ...readerCurrency(row.confidenceData),
     // LH-082 (AUT-4): the reader's automatic approval rides in the same JSON, so it needs no column either.
     ...(isRecord(row.confidenceData) && row.confidenceData.approvedBy === "reader" ? { approvedBy: "reader" as const } : {}),
     reviewState: row.reviewState,
@@ -231,6 +238,7 @@ async function valuesFor(database: Database, invoice: Invoice) {
       ...(invoice.readerPaper ? { readerPaper: invoice.readerPaper } : {}),
       ...(invoice.readerCrossCheck ? { readerCrossCheck: invoice.readerCrossCheck } : {}),
       ...(invoice.readerUnproven ? { readerUnproven: true } : {}),
+      ...(invoice.readerCurrency ? { readerCurrency: invoice.readerCurrency } : {}),
       ...(invoice.approvedBy === "reader" ? { approvedBy: "reader" } : {}),
     },
     notes: invoice.notes,
@@ -308,6 +316,17 @@ function createRepository(database: Database): InvoiceRepository {
             or(eq(currencies.id, reference), eq(currencies.isoCode, reference)),
           )).limit(1);
         return rows.length > 0;
+      } catch (error) {
+        return preserveOrMap(error);
+      }
+    },
+
+    async keepsCurrency(businessId, reference) {
+      if (standardCurrencySeeds.some((seed) => seed.isoCode === reference)) return true;
+      try {
+        const [row] = await databaseForOperation(database).select({ id: currencies.id }).from(currencies)
+          .where(and(eq(currencies.businessId, businessId), or(eq(currencies.id, reference), eq(currencies.isoCode, reference)))).limit(1);
+        return row !== undefined;
       } catch (error) {
         return preserveOrMap(error);
       }

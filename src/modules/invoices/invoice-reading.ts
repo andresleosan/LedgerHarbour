@@ -269,7 +269,7 @@ export function readerChecksPassed(reading: InvoiceReading): boolean {
 async function autoApprovalBlock(invoice: Invoice, reading: InvoiceReading, dependencies: InvoiceSettleDependencies, input: InvoiceDependencies, supplier: "known" | "new" | "new_uncoded" = "known"): Promise<string | null> {
   // It would go in as an unpaid invoice, so the reader must have seen exactly that: an older reader, which does not say, waits.
   if (!isUnpaidInvoice(reading.paper)) return "paper_not_unpaid_invoice";
-  if (!isInPounds(invoice.currencyReference)) return "not_in_pounds";
+  if (!isInPounds(invoice.currencyReference) || invoice.readerCurrency) return "not_in_pounds";
   if (reading.warnings.length > 0 || (invoice.readerWarnings?.length ?? 0) > 0) return "reader_warning";
   if (readersLeftDoubt(reading.crossCheck) || readersLeftDoubt(invoice.readerCrossCheck)) return "readers_differ";
   if (!readerChecksPassed(reading)) return "checks_not_run";

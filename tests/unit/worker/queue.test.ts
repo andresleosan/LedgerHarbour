@@ -182,6 +182,15 @@ describe("worker queue", () => {
     expect(await t.queue.complete(lost.id, "reader-1", reading)).toBe("lease_lost");
   });
 
+  it("drops from an answer the characters the database refuses instead of losing it (LH-082)", async () => {
+    const t = setup();
+    const job = await t.enqueue("line_proposal");
+    await t.claim();
+    const reason = `An invented${String.fromCharCode(0)} reason ${String.fromCharCode(0xd83d)}`;
+    expect(await t.queue.complete(job.id, "reader-1", { optionId: "c1", reason, ruleText: "", source: "local", externalPending: false })).toBe("ok");
+    expect(t.ends[0]).toMatchObject({ ok: true, output: { reason: "An invented reason \ufffd" } });
+  });
+
   it("a second worker cannot complete a job it does not hold", async () => {
     const t = setup();
     const job = await t.enqueue();

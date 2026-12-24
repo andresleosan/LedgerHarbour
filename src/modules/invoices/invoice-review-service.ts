@@ -63,7 +63,10 @@ async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDepende
   for (const code of paperNotes(invoice.readerPaper)) if (!(code === "paper_credit_note" && invoice.kind === "credit_note")) note(code);
   // Approved as it stands, its figures would count as pounds.
   if (invoice.readerPaper && invoice.currencyReference && !isInPounds(invoice.currencyReference)) note("paper_not_pounds");
-  if (invoice.readerPaper && !invoice.currencyReference) open.push({ field: "currencyReference", code: "paper_no_currency" });
+  const currency = (code: PaperNoteCode) => open.push({ field: "currencyReference", code });
+  if (invoice.readerCurrency === "jersey" && invoice.confidenceData.currencyReference < 1) currency("paper_jersey_pounds");
+  if (!invoice.currencyReference && invoice.readerCurrency === "other") currency("paper_other_currency");
+  else if (invoice.readerPaper && !invoice.currencyReference) currency("paper_no_currency");
   if (invoice.readerUnproven) note("paper_not_proven");
   if (invoice.reviewState === "approved" || invoice.voidedAt) return open;
   // Only a business whose readings go in by themselves wonders why this one did not.

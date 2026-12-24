@@ -170,6 +170,17 @@ function copy(job: WorkerJob): WorkerJob {
   return { ...job };
 }
 
+/** Characters PostgreSQL refuses in a text or a JSON (NUL, half of a surrogate pair): one of them would lose the whole answer. */
+const UNSTORABLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g;
+
+/** What the reader answered, without those characters. */
+function storable(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(UNSTORABLE, "").toWellFormed();
+  if (Array.isArray(value)) return value.map(storable);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, storable(entry)]));
+  return value;
+}
+
 /** An app process is settling this job's end, and its time to do so has not run out. */
 function settling(job: WorkerJob, at: number): boolean {
   return job.status === "claimed" && (job.workerId?.startsWith(SETTLE_PREFIX) ?? false) && job.leaseUntil !== null && Date.parse(job.leaseUntil) > at;
@@ -580,7 +591,7 @@ export function createWorkerQueue(
       await seen(workerId);
       const job = await stillWith(jobId, workerId);
       if (!job) return "lease_lost";
-      const parsed = outputSchemaFor(job.kind).safeParse(output);
+      const parsed = outputSchemaFor(job.kind).safeParse(storable(output));
       if (!parsed.success) {
         return (await failHeld(job, "invalid_answer")) ? "invalid_output" : "lease_lost";
       }
