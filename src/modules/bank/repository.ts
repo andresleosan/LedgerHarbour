@@ -4,6 +4,7 @@ import { and, asc, eq } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { allocations, codingRules, loans, statementPeriods } from "../../db/schema";
+import { groupedBy, readTogether } from "../../db/read-once";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
 import { formatPence, parsePounds } from "../accounting/money";
 import type { AccountKey } from "../ledger/contract";
@@ -463,10 +464,14 @@ export function createPostgresBankRepository(database: Database): BankRepository
       return (await db().select().from(allocations).where(eq(allocations.businessId, businessId))).map(mapAllocation).sort(byCreation);
     },
     async listAllocationsForItem(businessId, source, itemId) {
+      const all = await readTogether(database, `allocations of items:${businessId}`, async () => groupedBy(await this.listAllocations(businessId), (row) => JSON.stringify([row.source, row.itemId])));
+      if (all) return (all.get(JSON.stringify([source, itemId])) ?? []).map((row) => ({ ...row }));
       return (await db().select().from(allocations)
         .where(and(eq(allocations.businessId, businessId), eq(allocations.source, source), eq(allocations.itemId, itemId)))).map(mapAllocation).sort(byCreation);
     },
     async listAllocationsForMovement(businessId, movementId) {
+      const all = await readTogether(database, `allocations of movements:${businessId}`, async () => groupedBy(await this.listAllocations(businessId), (row) => row.movementId));
+      if (all) return (all.get(movementId) ?? []).map((row) => ({ ...row }));
       return (await db().select().from(allocations)
         .where(and(eq(allocations.businessId, businessId), eq(allocations.movementId, movementId)))).map(mapAllocation).sort(byCreation);
     },
