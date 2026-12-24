@@ -163,6 +163,16 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
   const amountOf = (group: LineGroup) => group.lines.reduce((sum, line) => sum + signedPence(line), 0);
   const titleOf = (group: LineGroup) => group.lines[0].narrative || copy.noDescription;
   const codeOf = async (response: Response) => (await response.json().catch(() => null) as { error?: { code?: string } } | null)?.error?.code;
+  // Where the keyboard goes once the row it was on has left. An effect, so the new list is already on the page, and only
+  // when the focus was lost with the row: whoever moved on meanwhile, to «Deshacer» for example, stays where they are.
+  const [landing, setLanding] = useState<{ find?: () => HTMLElement | null | undefined } | null>(null);
+  useEffect(() => {
+    if (!landing) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.matches(":disabled")) return;
+    (landing.find?.() ?? top.current)?.focus();
+  }, [landing]);
+
   const show = (id: string | null) => {
     setOpen(id);
     if (id) requestAnimationFrame(() => document.getElementById(`line-${id}`)?.focus());
@@ -230,11 +240,10 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     }
     await load();
     // The row is gone: the focus goes to the one that took its place.
-    if (!failure) requestAnimationFrame(() => {
+    if (!failure) setLanding({ find: () => {
       const rows = top.current?.querySelectorAll<HTMLElement>("[data-testid='review-line'] button");
-      const next = top.current?.querySelectorAll("[data-testid='review-line']")[at]?.querySelector<HTMLElement>("button") ?? rows?.[rows.length - 1];
-      (next ?? top.current)?.focus();
-    });
+      return top.current?.querySelectorAll("[data-testid='review-line']")[at]?.querySelector<HTMLElement>("button") ?? rows?.[rows.length - 1];
+    } });
   };
 
   /** Confirms a proposed answer; the owner's own words count as having changed the one that was marked. */
@@ -296,7 +305,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
       setBusy(null);
     }
     await load();
-    requestAnimationFrame(() => top.current?.focus());
+    setLanding({});
   };
 
   const saveRuleText = async () => {
@@ -391,7 +400,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     toast.show({ message: copy.undone });
     void rememberRules();
     await load();
-    requestAnimationFrame(() => (top.current?.querySelector<HTMLElement>(`[data-movement="${id}"] button`) ?? top.current)?.focus());
+    setLanding({ find: () => top.current?.querySelector<HTMLElement>(`[data-movement="${id}"] button`) });
   };
 
   /** «Deshacer» of «Confirmar N seguras»: it kept no rules, so only the lines go back. */
@@ -405,7 +414,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     if (failure) setResult({ ...result, filed: result.filed.filter(({ movementId }) => !done.has(movementId)), failures: [`${fill(copy.undoPartial, { done: done.size, total: result.filed.length })} ${failure}`] });
     else { setResult(null); toast.show({ message: copy.undone }); }
     await load();
-    requestAnimationFrame(() => top.current?.focus());
+    setLanding({});
   };
 
   const undo = async (id: string) => {
@@ -433,7 +442,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
       setOpen(null);
       toast.show({ message: copy.deleted });
       await load();
-      requestAnimationFrame(() => top.current?.focus());
+      setLanding({});
     } catch {
       patch(group.id, { error: copy.errors.generic, late: false });
     } finally {
