@@ -9,8 +9,8 @@ import LanguageSwitcher from "@/ui/LanguageSwitcher";
 import { Button } from "@/ui/primitives/Button";
 import NavIcon from "./NavIcon";
 import { ACCOUNT_NAV_ITEMS } from "./nav-model";
-import { stopPendingCount } from "./pending-count";
 import type { ShellState } from "./shell-context";
+import { forgetTab } from "./tab-memory";
 
 interface AccountMenuProps {
   state: ShellState;
@@ -46,7 +46,7 @@ export default function AccountMenu({ state, identity, firebaseConfig, signOutAc
           action={signOutAction}
           onSubmit={async (event) => {
             event.preventDefault();
-            stopPendingCount();
+            forgetTab();
             try { await signOutFirebaseUser(firebaseConfig); } finally { await signOutAction(); }
           }}
         >

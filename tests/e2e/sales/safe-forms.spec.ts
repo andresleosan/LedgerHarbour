@@ -104,3 +104,31 @@ test("a credit note: the whole invoice only after saying so, and once when its a
   const list = await api<Array<{ kind: string }>>(page, `/api/businesses/${businessId}/sales/invoices`);
   expect(list.filter((row) => row.kind === "credit_note")).toHaveLength(1);
 });
+
+test("what was typed and not saved does not stay for whoever uses the tab next", async ({ page }) => {
+  const kept = () => page.evaluate(() => Object.keys(window.sessionStorage).filter((key) => /^lh[-:]/.test(key)).map((key) => `${key}=${window.sessionStorage.getItem(key)}`).join(" "));
+  const type = async () => {
+    await page.goto(`/business/${businessId}/sales?locale=en`);
+    const invoice = page.locator("#new-invoice");
+    await expect(invoice.getByLabel("Customer name")).toBeVisible(firstCompile);
+    await invoice.getByLabel("Customer name").fill("Example Hotel");
+    await expect.poll(kept).toContain("Example Hotel");
+  };
+  await type();
+  await page.locator(".shell-account-menu summary").click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/login/, firstCompile);
+  expect(await kept()).toBe("");
+
+  // A session that ended by itself, with nobody signing out, and then somebody else.
+  await signIn(page, `safe-next-${Date.now()}@example.com`);
+  await page.goto("/portfolio?locale=en");
+  await expect(page.locator("#main")).toBeVisible(firstCompile);
+  await page.evaluate(() => window.sessionStorage.setItem("lh-draft:sales-invoice:someone", JSON.stringify({ customer: "Example Hotel" })));
+  await page.reload();
+  expect(await kept(), "the same person finds it").toContain("Example Hotel");
+  await signIn(page, `safe-third-${Date.now()}@example.com`);
+  await page.goto("/portfolio?locale=en");
+  await expect(page.locator("#main")).toBeVisible(firstCompile);
+  await expect.poll(kept).not.toContain("Example Hotel");
+});

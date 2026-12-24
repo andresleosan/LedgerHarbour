@@ -223,7 +223,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
       {canEdit && mounted && (
         <details className={styles.create} open={startOpen}>
           <summary>{text.formTitle}</summary>
-          {restored && <DraftNote onClear={clear} />}
+          {restored && <DraftNote onClear={() => { clear(); setDate(todayIso()); }} />}
           <form className={styles.form} ref={formRef} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
             <FormSteps
               flow={flow}
