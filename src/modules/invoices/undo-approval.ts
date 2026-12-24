@@ -27,6 +27,19 @@ export type UndoApprovalDependencies = InvoiceDependencies & {
 /** The returns and accounts made from the books. */
 const MADE_FROM_BOOKS: ReadonlySet<string> = new Set(["gst_return", "personal_return", "corporate_return", "accounts_approval"]);
 
+/** The period of an approved invoice, or of its payment: closed or locked, already filed, or null when it is still open. */
+export async function periodDone(invoice: Invoice, resolved: InvoiceTransactionDependencies, obligations: UndoApprovalDependencies["obligations"]): Promise<"closed" | "filed" | null> {
+  const { businessId } = invoice;
+  const dates = [invoice.invoiceDate, invoice.paidOn].filter((date): date is string => typeof date === "string");
+  const covers = (from: string, to: string) => dates.some((date) => from <= date && date <= to);
+  if ((await resolved.money.listYears(businessId)).some((year) => year.status === "closed" && covers(year.startDate, year.endDate))) return "closed";
+  const filed = (await obligations.listPeriods(businessId, { from: "0001-01-01", to: "9999-12-31" }))
+    .some((period) => MADE_FROM_BOOKS.has(period.kind) && (period.status === "filed" || period.status === "paid") && period.periodStart && period.periodEnd && covers(period.periodStart, period.periodEnd));
+  if (filed) return "filed";
+  for (const date of dates) if (await resolved.ledger.isLocked(businessId, date)) return "closed";
+  return null;
+}
+
 /** Refuses when something already stands on this approval: what comes after is told by its own code, and voiding is still there. */
 async function refuseIfBuiltUpon(invoice: Invoice, approval: NonNullable<BeforeApproval["approval"]>, resolved: InvoiceTransactionDependencies, tenancy: OnboardingRepository, input: UndoApprovalDependencies): Promise<void> {
   const { businessId } = invoice;
@@ -42,18 +55,11 @@ async function refuseIfBuiltUpon(invoice: Invoice, approval: NonNullable<BeforeA
   if (invoice.paymentStatus === "paid" && (await tenancy.listAuditEvents(businessId)).some((event) =>
     event.type === "statement_imported" && event.entityId === invoice.paidAccountId && event.createdAt >= approval.at && Number(event.metadata?.alreadyRecorded ?? 0) > 0)) refuse("UNDO_BANK");
 
-  const dates = [invoice.invoiceDate, invoice.paidOn].filter((date): date is string => typeof date === "string");
-  const closed = (await resolved.money.listYears(businessId)).filter((year) => year.status === "closed").map((year) => ({ from: year.startDate, to: year.endDate }));
-  const filed = (await input.obligations.listPeriods(businessId, { from: "0001-01-01", to: "9999-12-31" }))
-    .filter((period) => MADE_FROM_BOOKS.has(period.kind) && (period.status === "filed" || period.status === "paid") && period.periodStart && period.periodEnd)
-    .map((period) => ({ from: period.periodStart!, to: period.periodEnd! }));
-  for (const date of dates) {
-    if (await resolved.ledger.isLocked(businessId, date) || [...closed, ...filed].some((range) => range.from <= date && date <= range.to)) refuse("UNDO_PERIOD");
-  }
+  if (await periodDone(invoice, resolved, input.obligations)) refuse("UNDO_PERIOD");
 }
 
 /** The supplier forgets what only this approval taught it: a mistaken category would file its next invoices by itself. */
-async function unlearn(invoice: Invoice, approval: NonNullable<BeforeApproval["approval"]>, resolved: InvoiceTransactionDependencies, purchases: PurchasesRepository): Promise<void> {
+export async function unlearn(invoice: Invoice, approval: NonNullable<BeforeApproval["approval"]>, resolved: InvoiceTransactionDependencies, purchases: PurchasesRepository): Promise<void> {
   if (!invoice.contactId || approval.taught.length === 0) return;
   const alsoApproved = (await resolved.invoices.listByBusinessId(invoice.businessId))
     .some((other) => other.id !== invoice.id && other.contactId === invoice.contactId && other.reviewState === "approved" && !other.voidedAt);

@@ -56,6 +56,9 @@ export const INVOICE_ERROR_CODES = {
   UNDO_BANK: "APPROVAL_UNDO_BANK",
   UNDO_PERIOD: "APPROVAL_UNDO_PERIOD",
   UNDO_ASSET: "APPROVAL_UNDO_ASSET",
+  CORRECTION_BANK: "CORRECTION_BANK",
+  CORRECTION_CLOSED: "CORRECTION_CLOSED",
+  CORRECTION_FILED: "CORRECTION_FILED",
   INVALID_CODING: "INVALID_CODING",
   CODING_REQUIRED: "CODING_REQUIRED",
   CODING_TOTAL_MISMATCH: "CODING_TOTAL_MISMATCH",
@@ -93,6 +96,9 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
   APPROVAL_UNDO_BANK: "The invoice is matched with the bank, so its approval cannot be undone.",
   APPROVAL_UNDO_PERIOD: "The invoice's period is closed or filed, so its approval cannot be undone.",
   APPROVAL_UNDO_ASSET: "The invoice added an asset to the register, so its approval cannot be undone.",
+  CORRECTION_BANK: "The invoice is matched with a bank line. Release the line first.",
+  CORRECTION_CLOSED: "The invoice's period is closed. Reopen the period first.",
+  CORRECTION_FILED: "The invoice's period is already filed, so it is corrected in the current one.",
   INVALID_CODING: "The invoice coding is not valid.",
   CODING_REQUIRED: "Choose a code that covers the invoice total before approving it.",
   CODING_TOTAL_MISMATCH: "The coded amounts must add up to the invoice total.",
@@ -120,6 +126,9 @@ const conflictCodes = new Set<InvoiceErrorCode>([
   INVOICE_ERROR_CODES.UNDO_BANK,
   INVOICE_ERROR_CODES.UNDO_PERIOD,
   INVOICE_ERROR_CODES.UNDO_ASSET,
+  INVOICE_ERROR_CODES.CORRECTION_BANK,
+  INVOICE_ERROR_CODES.CORRECTION_CLOSED,
+  INVOICE_ERROR_CODES.CORRECTION_FILED,
   INVOICE_ERROR_CODES.CURRENCY_NOT_CHOSEN,
   INVOICE_ERROR_CODES.CODING_REQUIRED,
   INVOICE_ERROR_CODES.PAYMENT_REQUIRED,
@@ -222,7 +231,11 @@ export interface Invoice extends InvoiceDraft {
   /** LH-082 (AUT-4): "reader" when the reader approved it by itself (the business's auto-accept); absent for a person's approval. */
   approvedBy?: "reader";
   beforeApproval?: BeforeApproval;
+  /** How it had been paid when the owner took it back to correct it: proposed again, never applied by itself. */
+  correctedFrom?: CorrectedPayment;
 }
+
+export interface CorrectedPayment { paymentStatus: PaymentStatus; paidAccountId: string | null; paidOn: string | null; amountDebited: string | null }
 
 export interface InvoiceRepository {
   transaction<T>(operation: () => Promise<T>): Promise<T>;

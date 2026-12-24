@@ -16,6 +16,8 @@ export interface ExistingPaper {
   statementReadingId: string | null;
   /** Its invoice was discarded: POST /api/documents/{id}/as-invoice brings it back. */
   discarded: boolean;
+  /** Its invoice was approved and then voided: the same request brings it back to review. */
+  voided: boolean;
   /** Its reading failed, or a statement's was dropped: uploading it again is allowed and reads it again. */
   replaceable: boolean;
 }
@@ -47,6 +49,7 @@ export async function existingPapers(businessId: BusinessId, checksums: readonly
       uploadedAt: document.createdAt,
       invoiceId: invoices.get(document.id)?.id ?? null,
       discarded: !document.documentType && discardedInvoice(invoices.get(document.id)),
+      voided: !document.documentType && Boolean(invoices.get(document.id)?.voidedAt) && !discardedInvoice(invoices.get(document.id)),
       statementReadingId,
       replaceable: statement ? statementReadingId === null : document.status === "failed",
     };

@@ -218,6 +218,7 @@
       "invoice_discarded": "Se descartó una factura antes de aprobarla.",
       "invoice_voided": "Se anuló una factura.",
       "invoice_approval_undone": "Se deshizo la aprobación de una factura.",
+      "invoice_reopened": "Una factura volvió a revisión para corregirla.",
       "invoice_payment_changed": "Cambió el pago de una factura.",
       "invoice_created_manually": "Se escribió una factura a mano.",
       "sales_invoice_issued": "Se emitió una factura de venta.",

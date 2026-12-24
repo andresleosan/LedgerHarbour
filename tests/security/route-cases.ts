@@ -89,6 +89,7 @@ export const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "PUT invoices/[invoiceId]/lines": () => ({ body: { lines: [{ description: "Goods", net: "10.00" }] } }),
   "PATCH invoices/[invoiceId]/payment": () => ({ body: { status: "unpaid" } }),
   "PATCH invoices/[invoiceId]/review": () => ({ body: { supplier: "Reviewed Supplier Ltd" } }),
+  "POST invoices/[invoiceId]/correct": () => ({ body: { seen: "2026-01-01T00:00:00.000Z" } }),
   "POST invoices/[invoiceId]/undo-approval": () => ({ body: { approvedAt: "2026-01-01T00:00:00.000Z" } }),
 
   // writes

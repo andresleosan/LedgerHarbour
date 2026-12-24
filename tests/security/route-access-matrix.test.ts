@@ -201,6 +201,7 @@ const ACCESS: Record<Rule, string> = {
     POST documents/[documentId]/type
     PATCH invoices/[invoiceId]
     POST invoices/[invoiceId]/category
+    POST invoices/[invoiceId]/correct
     POST invoices/[invoiceId]/discard
     PUT invoices/[invoiceId]/lines
     PATCH invoices/[invoiceId]/payment

@@ -218,6 +218,7 @@
       "invoice_discarded": "An invoice was discarded before approving it.",
       "invoice_voided": "An invoice was cancelled.",
       "invoice_approval_undone": "The approval of an invoice was undone.",
+      "invoice_reopened": "An invoice went back to review to be corrected.",
       "invoice_payment_changed": "The payment on an invoice changed.",
       "invoice_created_manually": "An invoice was typed in.",
       "sales_invoice_issued": "A sales invoice was issued.",

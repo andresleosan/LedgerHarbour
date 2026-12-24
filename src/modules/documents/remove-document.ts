@@ -53,7 +53,7 @@ async function refuseIfInvoiceApproved(documentId: string, invoices: InvoiceRepo
 }
 
 /** Everything else that can point at a paper. One whose approval was undone leaves only entries that cancel each other. */
-async function refuseIfHeld(document: Document, deps: RemoveDocumentDependencies): Promise<void> {
+async function refuseIfHeld(document: Document, deps: RemoveDocumentDependencies, tenancy: OnboardingRepository): Promise<void> {
   const { businessId, id } = document;
   const held = (use: DocumentUse): never => { throw new DocumentHeldError(use); };
   await refuseIfInvoiceApproved(id, deps.invoices);
@@ -65,6 +65,9 @@ async function refuseIfHeld(document: Document, deps: RemoveDocumentDependencies
   for (const year of await deps.money.listYears(businessId)) {
     if ((await deps.yearEnd.listAnswers(businessId, year.id)).some((answer) => JSON.stringify(answer.answer ?? null).includes(id))) held("year_end");
   }
+  // One the owner took back to correct had been in the books: its entries, and the ones that cancel them, still point at the paper.
+  const reopened = await deps.invoices.findByDocumentId(id as DocumentId);
+  if (reopened && (await tenancy.listAuditEvents(businessId)).some((event) => event.type === "invoice_reopened" && event.entityId === reopened.id)) held("ledger");
   if (liveEntries(await deps.ledger.listEntries(businessId, {})).some((entry) => entry.documentId === id)) held("ledger");
 }
 
@@ -93,7 +96,7 @@ export async function removeDocument(documentId: string, actor: OnboardingActor,
   // The PostgreSQL tenancy transaction only passes through the error types it knows.
   let refusal: unknown;
   const take = async (tenancy: OnboardingRepository): Promise<void> => {
-    await refuseIfHeld(document, deps);
+    await refuseIfHeld(document, deps, tenancy);
     if (!(await documentRepository.remove(documentId))) return;
     const at = new Date().toISOString();
     // Looked at again now that the paper is held: a reading may have written its invoice, or somebody approved it, just before.
