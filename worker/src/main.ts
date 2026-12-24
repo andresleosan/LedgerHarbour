@@ -32,12 +32,15 @@ import {
   stopCommand,
   tokenCommand,
   waitForEngine,
+  DOCUMENTS_ES,
   REASON_ES,
   type Io,
 } from "./commands.ts";
 import { loadConfig, readToken } from "./config.ts";
 import { defaultDiagnoseDeps, diagnose, formatDiagnosis } from "./diagnose.ts";
+import { checkDocuments, documentsReason } from "./documents/check.ts";
 import { loadPdf } from "./documents/pdf.ts";
+import { SandboxError } from "./documents/sandbox.ts";
 import { DpapiUnavailableError } from "./drafts.ts";
 import { auditCheckCommand, auditCommand, auditDir } from "./audit/commands.ts";
 import { createAuditTrail } from "./audit/trail.ts";
@@ -501,6 +504,7 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
       watch,
       onWorking: (jobs) => void (working = jobs),
       client,
+      documents: checkDocuments,
       egress,
       log,
       io,
@@ -834,6 +838,7 @@ export async function readCommand(
 
 function describeError(command: string, error: unknown) {
   if (error instanceof LlmError) return "Fallo del lector local: " + error.reason;
+  if (error instanceof SandboxError) return DOCUMENTS_ES[documentsReason(error.code)] + ".";
   if (error instanceof RuntimeError) return "El motor local no está listo: " + REASON_ES[error.reason] + ".";
   if (error instanceof DpapiUnavailableError) return "Los borradores cifrados necesitan Windows (DPAPI).";
   if (error instanceof UnreadableDocumentError || command === "inspect") return "Documento ilegible o fuera de límites";

@@ -79,6 +79,26 @@ it("a picture that would fill the memory ends its process, not the reader", asyn
   expect((await work(() => loadPdf(plain()))).length).toBe(1);
 }, 60_000);
 
+it("a process ended from outside is replaced once; the second time the document is unreadable", async () => {
+  await work(async (session) => {
+    const [page] = await loadPdf(endlessPdf());
+    const drawing = page.render().catch((error: unknown) => error);
+    const killed = new Set<number>();
+    for (let i = 0; i < 2; i++) {
+      await until(() => children().some((pid) => !killed.has(pid)));
+      await new Promise((r) => setTimeout(r, 1500));
+      for (const pid of children().filter((pid) => !killed.has(pid))) {
+        process.kill(pid, "SIGKILL");
+        killed.add(pid);
+      }
+      if (i === 0) expect(session.failed).toBeNull();
+    }
+    expect(await drawing).toBeInstanceOf(UnreadableDocumentError);
+    expect(killed.size).toBe(2);
+    expect(session.failed).toBe("ended");
+  });
+}, 60_000);
+
 it("what declares too much is refused before it is opened", async () => {
   const huge = rawPdf("q /I Do Q", ["/Type/XObject/Subtype/Image/Width 20000/Height 20000/ColorSpace/DeviceGray/BitsPerComponent 8|x"], "/XObject<</I 6 0 R>>");
   const strokes = rawPdf("0 0 m 500 800 l S\n".repeat(1_500_000));

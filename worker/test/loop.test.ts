@@ -6,14 +6,18 @@ import {
 } from "../src/api-client.ts";
 import type { ClaimedJob, ResultRequest, WorkerJobKind } from "../src/contract.ts";
 import type { AuditDocument, AuditJob, AuditOutcome, AuditTrail, ReaderPair, ReaderRole } from "../src/double/types.ts";
+import { checkDocuments } from "../src/documents/check.ts";
 import { fitImage } from "../src/documents/image.ts";
-import { runLoop, type FinishedJob, type LoopDeps } from "../src/loop.ts";
+import { loadPdf } from "../src/documents/pdf.ts";
+import { DOCUMENTS_REST_MS, runLoop, type FinishedJob, type LoopDeps } from "../src/loop.ts";
 import {
   LlmError,
   UnreadableDocumentError,
   type LogFields,
   type Pipelines,
 } from "../src/types.ts";
+import { rawPdf } from "./support/pdfs.ts";
+import { blockedProgram, endsAtOnce } from "./support/processes.ts";
 
 const proposalInput = {
   line: { date: "2025-01-01", description: "SYNTHETIC", amountPence: -100 },
@@ -59,6 +63,7 @@ function harness(
     result?: () => Promise<"ok" | "lease_lost" | "invalid_output">;
     now?: () => number;
     onSleep?: (ms: number) => void;
+    documents?: LoopDeps["documents"];
   } = {},
 ) {
   const controller = new AbortController();
@@ -125,6 +130,7 @@ function harness(
       warn: (event, fields) => events.push([event, fields]),
     },
     config: { kinds: ["line_proposal", "invoice_read", "statement_read"] },
+    documents: options.documents,
     isPaused: () => options.paused ?? false,
     sleep: async (ms) => {
       sleeps.push(ms);
@@ -606,3 +612,55 @@ it("an invoice of a batch whose lease is lost while it waits its turn leaves the
   expect(h.delivered.length).toBeLessThan(2);
   expect(h.finished.map(({ result }) => result).sort()).toContain("not_delivered");
 });
+
+const paper = rawPdf("BT /F 12 Tf 40 700 Td (Invoice 2026-001 of 01/08/2026 for invented goods, total 1234.50 pounds) Tj ET");
+/** Three invoices opened for real, with `program` instead of Node once `from` of them are done and until a rest has gone by. */
+async function withProgram(program: string, from: number) {
+  const node = process.execPath;
+  const told: (string | null)[] = [];
+  let opened = 0;
+  let rested = 0;
+  let takenWhileBlocked = 0;
+  if (from === 0) process.execPath = program;
+  const h = harness({
+    jobs: ["i1", "i2", "i3"].map((id) => file(id, "invoice_read")),
+    input: (async () => ({ bytes: paper, mimeType: "application/pdf" })) as never,
+    maxSleeps: 200,
+    documents: { check: checkDocuments, told: (code) => told.push(code) },
+    onSleep(ms) {
+      if (!rested) takenWhileBlocked = h.claims.length;
+      if ((rested += ms) < DOCUMENTS_REST_MS) return;
+      expect(h.claims.length).toBe(takenWhileBlocked);
+      process.execPath = node;
+    },
+    pipelines: {
+      invoice_read: async (input) => {
+        if (++opened === from) process.execPath = program;
+        await loadPdf(input.bytes);
+        throw new LlmError("invalid_answer");
+      },
+    },
+  });
+  try {
+    await h.run();
+  } finally {
+    process.execPath = node;
+  }
+  return { ...h, told, failures: h.delivered.map(([id, body]) => [id, body.ok || body.failure]) };
+}
+it.each([
+  ["refuses to start it", blockedProgram, /^(EPERM|EACCES)$/],
+  ["does not find it", () => "no-such-program", /^ENOENT$/],
+  ["closes it as it starts", endsAtOnce, /^ended$/],
+])("when Windows %s, no document is taken until they can be opened again", async (_name, program, code) => {
+  const { told, failures, sleeps } = await withProgram(program(), 0);
+  expect(told).toEqual([expect.stringMatching(code), null]);
+  expect(sleeps.reduce((a, b) => a + b, 0)).toBe(DOCUMENTS_REST_MS);
+  expect(failures).toEqual([["i1", "invalid_answer"], ["i2", "invalid_answer"], ["i3", "invalid_answer"]]);
+}, 60_000);
+it("when the process that opens documents is blocked in the middle of the work, one job goes back and the rest wait", async () => {
+  const { told, failures, events } = await withProgram(blockedProgram(), 1);
+  expect(failures).toEqual([["i1", "invalid_answer"], ["i2", "internal"], ["i3", "invalid_answer"]]);
+  expect(told).toEqual([null, expect.stringMatching(/^(EPERM|EACCES)$/), expect.stringMatching(/^(EPERM|EACCES)$/), null]);
+  expect(events).toContainEqual(["documents_blocked", { jobId: "i2", failure: expect.stringMatching(/^(EPERM|EACCES)$/) }]);
+}, 60_000);

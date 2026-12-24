@@ -319,6 +319,9 @@ $Motivos = @{
   load = 'no se pudo cargar el modelo'; model_mismatch = 'modelo inesperado'
   probe = 'falló la prueba del modelo'; slow = 'modelo lento: tarjeta ocupada'
   unload = 'no se pudo descargar el modelo'; engine = 'no arranca el motor'
+  documents_denied = 'Windows no deja abrir documentos: antivirus'
+  documents_missing = 'Windows no deja abrir documentos: falta archivo'
+  documents_ended = 'Windows no deja abrir documentos: se cierra'
 }
 $Tipos = @{ line_proposal = 'propuesta'; invoice_read = 'factura'; statement_read = 'extracto' }
 

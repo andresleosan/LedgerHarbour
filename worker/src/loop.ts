@@ -45,6 +45,13 @@ export interface LoopDeps {
   audit?: AuditTrail | null;
   log: Logger;
   config: Pick<WorkerConfig, "kinds">;
+  /** Whether this PC lets documents be opened (documents/check.ts). While it does not, no job is taken. */
+  documents?: {
+    /** Null when it does; if not, the code of what went wrong. */
+    check(signal: AbortSignal): Promise<string | null>;
+    /** Told each time it is known. */
+    told(code: string | null): void;
+  };
   isPaused(): boolean;
   /** Told about every job that ends. Must not throw nor wait. */
   onFinished?(job: FinishedJob): void;
@@ -63,6 +70,8 @@ export const MAX_BACKOFF_MS = 60_000;
 const MAX_DELIVERY_WAIT_MS = 15_000;
 /** Longest rest when job after job finds the engine without an answer. */
 const MAX_REST_MS = 5 * 60_000;
+/** How often a PC that does not let documents be opened is tried again. */
+export const DOCUMENTS_REST_MS = 2 * 60_000;
 /** How long, and how many, results that could not be delivered are kept, in memory only. */
 const KEEP_RESULT_MS = 30 * 60_000;
 const MAX_KEPT_RESULTS = 20;
@@ -141,8 +150,15 @@ export async function runLoop(
   let fatal = false;
   let backoff = 0;
   let paused = false;
-  /** Jobs in a row that found the engine without an answer. */
+  /** Jobs in a row that found the engine without an answer, or could not open their document. */
   let unanswered = 0;
+  /** Documents can be opened, as far as is known. Looked at before the first job and after any trouble. */
+  let opens = !deps.documents;
+  const cannotOpen = (code: string) => {
+    if (!deps.documents) return;
+    opens = false;
+    deps.documents.told(code);
+  };
   const kept = new Map<string, KeptResult>();
   const slept = sleepWatch(deps.now);
   /** After a sleep the engine is asked for a token before it is trusted with a document. */
@@ -255,7 +271,7 @@ export async function runLoop(
     const running: Promise<void>[] = [];
     let invoices = 0;
     let asking = 0;
-    const open = () => !signal.aborted && !fatal && !deps.isPaused();
+    const open = () => !signal.aborted && !fatal && opens && !deps.isPaused();
     const more = () => invoices < BATCH_MAX && open();
     const take = (kinds: WorkerJobKind[]) => client.claim(kinds, 0, signal).catch(() => null);
     const batch = createBatch(pair, {
@@ -337,7 +353,7 @@ export async function runLoop(
     });
     const betweenSteps = async () => {
       if (within || job.kind !== "statement_read") return;
-      while (!signal.aborted && !fatal) {
+      while (!signal.aborted && !fatal && opens) {
         // Looked at every time: the owner may choose another model meanwhile.
         // An invoice that two models read would take this one off the card: it waits for its turn.
         const nestable = interactive.filter((kind) => models.sameModel(job.kind, kind) && !(kind === "invoice_read" && paired));
@@ -357,6 +373,8 @@ export async function runLoop(
       }
     };
     let body: ResultRequest;
+    /** Why this PC did not let the document be opened. */
+    let stopped: string | null = null;
     /** Fingerprint of what this job reads. */
     let sha256 = job.kind === "line_proposal" ? sha256Of(JSON.stringify(job.input)) : "";
     /** Read before, and never delivered. */
@@ -415,6 +433,7 @@ export async function runLoop(
         },
         { signal, now: deps.now },
       );
+      if (documents.blocked) throw documents.blocked;
       // A document that went over the limits is unreadable, whatever could be made of the rest of it.
       if (documents.failed) throw new UnreadableDocumentError();
       body = { ok: true, output };
@@ -439,11 +458,17 @@ export async function runLoop(
         finish({ ok: false, failure: "unreadable" }, true);
         return;
       }
-      const failure = signal.aborted ? "internal" : documents.failed ? "unreadable" : failureOf(error);
+      // Two processes ended with this document in hand: the document's fault only if one of ours still opens.
+      stopped = documents.blocked?.code ?? (documents.failed === "ended" && !signal.aborted ? ((await deps.documents?.check(signal)) ?? null) : null);
+      if (stopped && !signal.aborted) {
+        log.warn("documents_blocked", { jobId: job.id, failure: stopped });
+        cannotOpen(stopped);
+      }
+      const failure = signal.aborted || stopped ? "internal" : documents.failed ? "unreadable" : failureOf(error);
       log.warn("job_failed", { jobId: job.id, kind: job.kind, failure });
       body = { ok: false, failure };
     }
-    unanswered = body.ok ? 0 : body.failure === "model_unavailable" ? unanswered + 1 : unanswered;
+    unanswered = body.ok ? 0 : stopped || body.failure === "model_unavailable" ? unanswered + 1 : unanswered;
     const sent = await deliver(job, body, started);
     if (sent.delivered !== null || !sent.body.ok || !sha256 || signal.aborted) return finish(sent.body, sent.delivered === true);
     kept.set(job.id, { kind: job.kind, body: sent.body, sha256, at: deps.now(), finish: (delivered) => finish(sent.body, delivered) });
@@ -474,6 +499,18 @@ export async function runLoop(
       } catch {
         log.warn("contract_mismatch");
         return;
+      }
+      // Never claim either while documents cannot be opened: the queue is not spent on it, and nothing is opened any other way.
+      if (!opens && deps.documents) {
+        const code = await deps.documents.check(signal);
+        if (signal.aborted) break;
+        deps.documents.told(code);
+        if (code) {
+          log.warn("documents_blocked", { failure: code, ms: DOCUMENTS_REST_MS });
+          await rest(DOCUMENTS_REST_MS);
+          continue;
+        }
+        opens = true;
       }
       // Job after job without an answer, although the engine was started again: the queue is not spent on it.
       if (unanswered > 1) {
