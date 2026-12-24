@@ -7,7 +7,7 @@ import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { parsePounds } from "@/modules/accounting/money";
 import type { MoneyAccount } from "@/modules/accounting/money-repository";
 import type { KeptRule, ReviewChoice, ReviewProposal, ReviewQueue, TogetherResult } from "@/modules/bank/review";
-import { formatDate } from "@/ui/format";
+import { formatDate, formatMoney } from "@/ui/format";
 import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, TextInput, useConfirm, useToast } from "@/ui/primitives";
 
 import { fill, usable } from "../movements-shared";
@@ -487,6 +487,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
         <span className={styles.amount}><SignedAmount pence={amountOf(group)} copy={movementCopy} /></span>
         <span className={styles.meta}>
           {dates}
+          {line.ofPence !== undefined && <> · <span className={styles.note} data-testid="review-rest">{fill(copy.rest, { amount: formatMoney(line.ofPence) })}</span></>}
           {queue?.tooBig?.includes(id) && <> · <span className={styles.note} data-testid="review-too-big">{copy.tooBig}</span></>}
           {queue?.mayPay?.includes(id) && proposal?.choice.kind !== "invoice" && <> · <span className={styles.note} data-testid="review-may-pay">{copy.mayPay}</span></>}
           {classifying && queue?.readerOnline && <> · <span data-testid="review-classifying">{copy.classifying}</span></>}

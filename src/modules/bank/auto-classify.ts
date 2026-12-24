@@ -15,7 +15,7 @@ import { linesToCode } from "./checks";
 import { authorizeBank, penceOf } from "./context";
 import { plainlyControl } from "./control-lines";
 import { mayPayOpenItem, openItemsOf } from "./open-item-doubt";
-import { applyReaderCategory, openItemSources, reviewTargets, waitingReviewLine, type ReaderFiling, type ReviewDependencies } from "./review";
+import { applyReaderCategory, openItemSources, partlyPlaced, reviewTargets, waitingReviewLine, type ReaderFiling, type ReviewDependencies } from "./review";
 
 /**
  * LH-082 (AUT-4), the third automatic path: every statement line left in «Por revisar» (no rule filed it) is put to the
@@ -84,6 +84,8 @@ export async function queueAutoClassification(businessId: BusinessId, movementId
     for (const movementId of movementIds.slice(0, AUTO_CLASSIFY_PER_IMPORT)) {
       try {
         const line = await waitingReviewLine(context, movementId);
+        // The rest of a line that was paid too much is the person's to say.
+        if (await partlyPlaced(context, line)) continue;
         const targets = await reviewTargets(context, line, actor, dependencies);
         // A business's first account comes before its categories: with none to choose, the question waits for askAboutWaitingLines.
         if (!targets.some((target) => target.choice.kind === "category")) continue;

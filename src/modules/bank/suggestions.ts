@@ -49,22 +49,24 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
   const pence = penceOf(movement);
   const text = normalise(movement.narrative);
   const found: Suggestion[] = [];
-  const taken = (await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length > 0;
+  // What is matched already is not looked for again: an item has to be for the rest.
+  const matched = (await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).reduce((total, part) => total + Math.abs(part.amountPence), 0);
+  const left = Math.sign(pence) * Math.max(0, Math.abs(pence) - matched);
 
-  if (!taken && (movement.kind ?? "ordinary") === "ordinary") {
+  if (left !== 0 && (movement.kind ?? "ordinary") === "ordinary") {
     const candidates: Array<{ source: string; item: OpenItem }> = [];
     for (const source of await sourcesOf(dependencies)) {
       for (const item of await source.list(businessId)) {
         const name = item.contactName === null ? "" : normalise(item.contactName);
         const offset = daysBetween(item.date, movement.movementDate);
-        if (item.outstandingPence === pence && name !== "" && text.includes(name) && offset >= -MATCH_DAYS_AFTER && offset <= MATCH_DAYS_BEFORE) candidates.push({ source: source.source, item });
+        if (item.outstandingPence === left && name !== "" && text.includes(name) && offset >= -MATCH_DAYS_AFTER && offset <= MATCH_DAYS_BEFORE) candidates.push({ source: source.source, item });
       }
     }
     for (const { source, item } of candidates) {
       const alone = candidates.length === 1;
       found.push({
         type: "match",
-        reason: `${alone ? "Looks like" : "Could be"} the payment of ${item.reference ?? "an unpaid item"} from ${item.contactName} for £${formatPence(Math.abs(pence))}${alone ? "" : "; more than one item fits"}`,
+        reason: `${alone ? "Looks like" : "Could be"} the payment of ${item.reference ?? "an unpaid item"} from ${item.contactName} for £${formatPence(Math.abs(left))}${alone ? "" : "; more than one item fits"}`,
         confidence: alone ? 0.9 : 0.5,
         source,
         itemId: item.id,

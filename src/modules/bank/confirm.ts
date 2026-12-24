@@ -37,8 +37,11 @@ export async function confirmSuggestions(businessId: BusinessId, confirmations: 
         const sources = await (context.sources ? context.sources() : import("../registry").then((module) => module.registry.openItemSources));
         const item = (await sources.find((source) => source.source === confirmation.source)?.list(context.businessId))?.find((candidate) => candidate.id === confirmation.itemId);
         if (!item) throw new AllocationError(ALLOCATION_ERROR_CODES.ITEM_NOT_FOUND);
-        // The line pays as much of the item as it can; a smaller line leaves the rest owing.
-        await writer.allocate(context.businessId, movement.id, [{ source: confirmation.source, itemId: confirmation.itemId, amountPence: Math.min(Math.abs(penceOf(movement)), Math.abs(item.outstandingPence)) }], context.actorId);
+        // The line pays as much of the item as it can, beside what it pays already; a smaller line leaves the rest owing.
+        const parts = await context.bank.listAllocationsForMovement(context.businessId, movement.id);
+        const paid = (rows: typeof parts) => rows.reduce((total, part) => total + Math.abs(part.amountPence), 0);
+        const here = parts.filter((part) => part.source === confirmation.source && part.itemId === confirmation.itemId);
+        await writer.allocate(context.businessId, movement.id, [{ source: confirmation.source, itemId: confirmation.itemId, amountPence: Math.min(Math.abs(penceOf(movement)) - (paid(parts) - paid(here)), Math.abs(item.outstandingPence) + paid(here)) }], context.actorId);
       });
       results.push({ movementId: confirmation.movementId, ok: true });
     } catch (error) {

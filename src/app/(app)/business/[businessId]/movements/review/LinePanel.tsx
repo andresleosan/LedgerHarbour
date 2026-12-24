@@ -56,6 +56,8 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
   const [line] = group.lines;
   const many = group.lines.length > 1;
   const pence = signedPence(line);
+  // Part of the line is matched: only a category or another unpaid item can take the rest.
+  const part = line.ofPence !== undefined;
   const others = accounts.filter((account) => account.id !== line.accountId);
   const transferChoice = state.transferHeading || (transferHeading && headings.some((heading) => heading.id === transferHeading) ? transferHeading : "");
   const hidden = <span className="sr-only"> {context}</span>;
@@ -72,7 +74,7 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
   const typed = state.text.trim() !== "";
   const found = typed || all ? matchingHeadings(headings, state.text, line.direction, groupLabels) : [];
   // Nothing typed: the usual answers. One tap on any of them files the line.
-  const control: { key: string; label: string; choice: ReviewChoice }[] = !(typed || all) || many ? [] : [
+  const control: { key: string; label: string; choice: ReviewChoice }[] = !(typed || all) || many || part ? [] : [
     ...(gst ? [{ key: "gst", label: copy.kinds.gst, choice: { kind: "gst" as const } }] : []),
     ...(pence > 0 ? [{ key: "loan_in", label: copy.kinds.loan_in, choice: { kind: "loan_in" as const, loanId: null } }] : []),
   ].filter((option) => matchesText(option.label, state.text));
@@ -145,11 +147,11 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
         </form>
       )}
       {!pending && answer}
-      <div className={styles.others}>
+      {!part && <div className={styles.others}>
         <Button variant="quiet" disabled={disabled} onClick={() => onApply({ kind: pence < 0 ? "owner_out" : "owner_in" })}>{pence < 0 ? copy.ownerOut : copy.ownerIn}{hidden}</Button>
         {!many && others.length > 0 && <Button variant="quiet" disabled={disabled} aria-expanded={transfer} onClick={() => setTransfer(!transfer)}>{copy.transfer}{hidden}</Button>}
         {!many && <Button variant="quiet" disabled={disabled} onClick={onDelete}>{copy.delete}{hidden}</Button>}
-      </div>
+      </div>}
       {transfer && !many && others.length > 0 && (
         <div className={styles.fields}>
           <Field label={pence < 0 ? copy.transferTo : copy.transferFrom} error={missing && !state.account ? copy.chooseAccount : undefined}>

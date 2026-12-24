@@ -1219,6 +1219,7 @@
     "undone": "Back in To review.",
     "byReader": "{heading}, by the AI",
     "classifying": "The AI is looking at it…",
+    "rest": "this is what is left of {amount}",
     "tooBig": "Over £1,000",
     "mayPay": "It may pay an unpaid invoice",
     "transferTo": "To which account?",

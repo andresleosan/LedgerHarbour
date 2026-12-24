@@ -8,8 +8,7 @@ import { StatementAiUnavailableError, TOO_MANY_OPTIONS, type LineOption, type Li
 import { statementQuestions, type StatementQuestion } from "../experience/questions";
 import type { OpenItemSource } from "../registry/contract";
 import { createReviewAiRateLimiter, type RateLimiter } from "../security/rate-limit";
-import { liveAllocations } from "./allocations";
-import { linesToCode } from "./checks";
+import { leftToPlace, linesToCode } from "./checks";
 import { confirmSuggestions } from "./confirm";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, movementsInRange, penceOf, type BankContext, type BankDependencies } from "./context";
 import { listLoans, recordLoanRepayment } from "./loans";
@@ -152,11 +151,11 @@ export function acceptedRuleText(text: unknown, description: string): string | n
 export const openItemSources = (context: Pick<BankContext, "sources">): Promise<readonly OpenItemSource[]> =>
   Promise.resolve(context.sources ? context.sources() : import("../registry").then((module) => module.registry.openItemSources));
 
-/** The same lines the tray and the close checks count: statement lines with no category, no kind and nothing allocated. */
+/** The same lines the tray and the close checks count: statement lines with no category and no kind, and something of them not matched. */
 async function waitingLine(context: BankContext, movementId: unknown): Promise<Movement> {
   const line = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
   if (!line || line.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
-  const allocated = (await liveAllocations(context.money, context.businessId, await context.bank.listAllocationsForMovement(context.businessId, line.id))).length > 0;
+  const allocated = (await leftToPlace(context, context.businessId, line)) === 0;
   if (line.origin !== "statement" || line.headingId !== null || (line.kind ?? "ordinary") !== "ordinary" || allocated) throw new BankError(BANK_ERROR_CODES.LINE_NOT_WAITING);
   return line;
 }
@@ -167,6 +166,10 @@ export interface ReviewTarget {
   label: string;
 }
 type Target = ReviewTarget;
+
+/** Whether part of the line is matched already: only a category or another item can take the rest without undoing that. */
+export const partlyPlaced = async (context: BankContext, line: Movement): Promise<boolean> => (await leftToPlace(context, context.businessId, line)) < Math.abs(penceOf(line));
+const TAKES_THE_REST: readonly ReviewChoice["kind"][] = ["category", "invoice"];
 
 /** A line still waiting in «Por revisar», or a refusal (LINE_NOT_WAITING, MOVEMENT_NOT_FOUND). */
 export async function waitingReviewLine(context: BankContext, movementId: string): Promise<Movement> {
@@ -181,6 +184,7 @@ export async function reviewTargets(context: BankContext, line: Movement, actor:
 /** The closed list for one line. The AI sees opaque ids and names only; the ids map back here and nowhere else. */
 async function targetsFor(context: BankContext, line: Movement, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<Target[]> {
   const pence = penceOf(line);
+  const left = await leftToPlace(context, context.businessId, line);
   const targets: Target[] = [];
   const headings = (await context.headings.listByBusinessId(context.businessId)).filter((heading) => heading.isActive && heading.blockedReason === null);
   headings.forEach((heading, index) => targets.push({ option: { id: `c${index + 1}`, kind: "category", label: `${heading.displayName} (${heading.group})` }, choice: { kind: "category", headingId: heading.id }, label: heading.displayName }));
@@ -193,8 +197,10 @@ async function targetsFor(context: BankContext, line: Movement, actor: Onboardin
     const item = (await sources.find((source) => source.source === suggestion.source)?.list(context.businessId))?.find((candidate) => candidate.id === suggestion.itemId);
     const name = item?.contactName ?? "";
     invoices += 1;
-    targets.push({ option: { id: `i${invoices}`, kind: "invoice", label: `Unpaid item from ${name} for £${formatPence(Math.abs(pence))}` }, choice: { kind: "invoice", source: suggestion.source, itemId: suggestion.itemId }, label: name });
+    targets.push({ option: { id: `i${invoices}`, kind: "invoice", label: `Unpaid item from ${name} for £${formatPence(left)}` }, choice: { kind: "invoice", source: suggestion.source, itemId: suggestion.itemId }, label: name });
   }
+
+  if (left < Math.abs(pence)) return targets;
 
   targets.push(pence > 0
     ? { option: { id: "owner", kind: "owner_in", label: "Money the owner put into the business" }, choice: { kind: "owner_in" }, label: "" }
@@ -235,7 +241,8 @@ async function transferCounterpart(context: BankContext, line: Movement, account
   const shift = (days: number) => new Date((day(line.movementDate) + days) * 86_400_000).toISOString().slice(0, 10);
   const opposite = (await movementsInRange(context, context.businessId, { from: shift(-TRANSFER_MATCH_DAYS), to: shift(TRANSFER_MATCH_DAYS) }, accountId))
     .filter((movement) => penceOf(movement) === -pence);
-  const waiting = new Set((await linesToCode(context, context.businessId, { from: line.movementDate, to: line.movementDate })).map((movement) => movement.id));
+  const waiting = new Set<string>();
+  for (const movement of await linesToCode(context, context.businessId, { from: line.movementDate, to: line.movementDate })) if (!(await partlyPlaced(context, movement))) waiting.add(movement.id);
   const sameDay = opposite
     .filter((movement) => waiting.has(movement.id) && movement.transferGroupId === null && movement.movementDate === line.movementDate && movement.financialYearId === line.financialYearId)
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
@@ -336,12 +343,15 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   const line = await guarded(() => waitingLine(context, movementId));
   const choice = application?.choice;
+  const part = await partlyPlaced(context, line);
+  if (part && choice && !TAKES_THE_REST.includes(choice.kind)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
   let rule: KeptRule | null = null;
   let transferGroupId: string | null = null;
   switch (choice?.kind) {
     case "category": {
       // A line the bank gave no description keeps no rule: there is nothing in it to recognise the next one by.
-      const describable = line.narrative !== STATEMENT_DEFAULT_NARRATIVE;
+      // Nor does the rest of a line: the next one is not to be filed whole where only the rest of this one went.
+      const describable = !part && line.narrative !== STATEMENT_DEFAULT_NARRATIVE;
       const wanted = describable ? application.ruleText ?? null : null;
       const text = describable ? acceptedRuleText(wanted ?? line.narrative, line.narrative) : null;
       if (wanted !== null && text === null) throw new BankError(BANK_ERROR_CODES.INVALID_RULE);
@@ -416,7 +426,7 @@ export async function confirmTogether(businessId: BusinessId, lines: readonly { 
   for (const { movementId, choice } of lines) {
     try {
       const line = await guarded(() => waitingLine(context, movementId));
-      if (!TOGETHER_KINDS.includes(choice.kind) || Math.abs(penceOf(line)) > AUTO_CLASSIFY_MAX_PENCE || mayPayOpenItem(line, openItems)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      if (!TOGETHER_KINDS.includes(choice.kind) || Math.abs(penceOf(line)) > AUTO_CLASSIFY_MAX_PENCE || await partlyPlaced(context, line) || mayPayOpenItem(line, openItems)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
       await applyReviewChoice(context.businessId, movementId, { choice, proposal: "accepted", keepRule: false }, actor, dependencies);
       results.push({ movementId, ok: true });
     } catch (error) {
@@ -541,8 +551,10 @@ async function proposalsFor(context: BankContext, questions: readonly StatementQ
   const proposals: Record<string, LineProposalView> = {};
   for (const question of questions) {
     const together = (choice: ReviewChoice) => TOGETHER_KINDS.includes(choice.kind) && !alone.has(question.movementId);
-    const fromReader = kept.get(question.movementId);
-    const says = question.suggested?.basis === "invoice" ? null : await plain(question);
+    // The reader was asked about the whole line, and so is what the line says of itself.
+    const part = question.ofPence !== undefined;
+    const fromReader = part ? undefined : kept.get(question.movementId);
+    const says = part || question.suggested?.basis === "invoice" ? null : await plain(question);
     if (says) {
       proposals[question.movementId] = { ...says, basis: "text", reason: null, locale: null, ruleText: null, source: null, sure: true, together: false };
       continue;
@@ -603,7 +615,7 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
   const mayPay = questions
     .filter((question) => mayPayOpenItem({ movementDate: question.date, amount: formatPence(question.direction === "out" ? -question.amountPence : question.amountPence), narrative: question.narrative }, openItems))
     .map((question) => question.movementId);
-  const alone = new Set([...tooBig, ...mayPay]);
+  const alone = new Set([...tooBig, ...mayPay, ...questions.filter((question) => question.ofPence !== undefined).map((question) => question.movementId)]);
   const proposals = await proposalsFor(context, questions, alone, actor, dependencies);
   const alike: Record<string, string> = {};
   for (const question of questions) {

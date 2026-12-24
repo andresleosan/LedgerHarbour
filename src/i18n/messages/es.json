@@ -1219,6 +1219,7 @@
     "undone": "De vuelta en Por revisar.",
     "byReader": "{heading}, por la IA",
     "classifying": "La IA lo está mirando…",
+    "rest": "falta este resto de {amount}",
     "tooBig": "Más de £1,000",
     "mayPay": "Puede pagar una factura pendiente",
     "transferTo": "¿A qué cuenta?",

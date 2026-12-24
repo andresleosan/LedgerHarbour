@@ -338,3 +338,29 @@ it("an asset whose invoice is voided after its year was approved gives the allow
   expect(given).toBeGreaterThan(0);
   expect((await l.w.ok<Year>("GET", path(next.id))).taxBridge.taxableProfitPence).toBe(given);
 });
+
+it("a customer who pays too much: the line waits for the rest, and only for it", async () => {
+  l = await lab("S1");
+  const sale = (key: string, date: string, netPence: number) => issueSale(l!.w, { key, customer: "Quay Cafe", date, lines: [{ description: "Work", netPence, treatment: "standard" }] });
+  const first = await sale("A", "2026-03-21", 5_000);
+  await statement(l, "2026-04-01", "2026-04-30", [{ date: "2026-04-05", narrative: "QUAY CAFE", amountPence: 7_500 }]);
+  const { id } = await movementCalled(l, "QUAY CAFE");
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: id, parts: [{ source: "sales_invoice", itemId: first.id, amountPence: 5_000 }] });
+  const waiting = await review(l);
+  expect(waiting.lines).toMatchObject([{ movementId: id, amountPence: 2_500, ofPence: 7_500 }]);
+  expect(waiting.proposals).toEqual({});
+  const answer = (choice: unknown) => l!.w.call<{ rule: unknown }>("POST", `${l!.w.base}/review/${id}`, { choice });
+  // What takes the whole line would undo the match.
+  expect((await answer({ kind: "owner_in" })).status).toBeGreaterThanOrEqual(400);
+  // The next sale of that very amount is proposed for the rest.
+  const second = await sale("B", "2026-04-02", 2_500);
+  expect((await review(l)).proposals[id]).toMatchObject({ choice: { kind: "invoice", itemId: second.id }, basis: "invoice" });
+  expect((await answer({ kind: "invoice", source: "sales_invoice", itemId: second.id })).status).toBe(200);
+  expect(await balances(l)).toEqual({ [l.bankKey]: 7_500, "income.sales": -7_500 });
+  expect((await review(l)).total).toBe(0);
+  // Or it is something else: only the rest goes there, and no rule is learned from it.
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: id, parts: [{ source: "sales_invoice", itemId: second.id, amountPence: 0 }] });
+  expect((await answer({ kind: "category", headingId: l.books.headings["Sales"] })).body).toMatchObject({ rule: null });
+  expect(await balances(l)).toEqual({ [l.bankKey]: 7_500, trade_debtors: 2_500, "income.sales": -10_000 });
+  expect((await review(l)).total).toBe(0);
+});
