@@ -111,6 +111,9 @@
     "attentionUnknown": "Open “To review” and try again in a moment.",
     "seeCalendar": "See all dates",
     "review": "Review",
+    "see": "See what is left",
+    "waitingOne": "1 thing is left to review",
+    "waiting": "{count} things are left to review",
     "partUnknown": "Another amount",
     "notOpen": {
       "pendingTitle": "{name} is waiting for approval",

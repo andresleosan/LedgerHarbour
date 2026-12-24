@@ -73,7 +73,7 @@ export default async function BusinessDashboardPage({ params, searchParams }: { 
         <PageHeader title={dashboard.business.name} />
       </div>
       {overviewFailed && <OverviewError locale={locale} />}
-      {overview && <DashboardSections dashboard={overview} businessId={businessId} locale={locale} canSetUp={canSetUp} missing={canEdit && overview.setup.done ? { paper: dashboard.documentCount === 0, account: !overview.hasAccounts } : undefined} />}
+      {overview && <DashboardSections dashboard={overview} businessId={businessId} locale={locale} canSetUp={canSetUp} canEdit={canEdit} missing={canEdit && overview.setup.done ? { paper: dashboard.documentCount === 0, account: !overview.hasAccounts } : undefined} />}
     </div>
   );
 }

@@ -24,10 +24,10 @@
 .inlineLink { display: inline-flex; align-items: center; min-width: var(--lh-target); min-height: var(--lh-target); color: var(--lh-brand-strong); font-size: var(--lh-text-sm); font-weight: 600; text-decoration: none; }
 .inlineLink:hover { text-decoration: underline; }
 .figures { display: grid; gap: var(--lh-space-2); }
-.figureCard { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-width: 0; min-height: 3.25rem; padding-block: var(--lh-space-2); color: inherit; text-decoration: none; }
+.figureCard { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-width: 0; min-height: 3.25rem; padding-block: var(--lh-space-2); color: inherit; text-decoration: none; }
 .figureCard:hover { border-color: var(--lh-brand); }
 .figure { color: var(--lh-ink); font-size: var(--lh-text-xl); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; }
-.figureLabel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-1) var(--lh-space-2); font-weight: 600; }
+.figureLabel { display: flex; flex: 1 1 7rem; flex-wrap: wrap; align-items: center; min-width: 0; gap: var(--lh-space-1) var(--lh-space-2); font-weight: 600; }
 .gapRow { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-height: var(--lh-target); margin: 0; padding-block: var(--lh-space-2); color: var(--lh-ink); text-decoration: none; }
 a.gapRow:hover { border-color: var(--lh-brand); }
 .explain { margin-top: calc(-1 * var(--lh-space-1)); }
@@ -37,7 +37,8 @@ a.gapRow:hover { border-color: var(--lh-brand); }
 .compactCard { display: grid; gap: var(--lh-space-2); padding-block: var(--lh-space-4) var(--lh-space-2); }
 .cardHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--lh-space-3); }
 .rows { margin: 0; padding: 0; list-style: none; }
-.dateRow { display: flex; align-items: baseline; justify-content: space-between; gap: var(--lh-space-4); padding: var(--lh-space-3) 0; border-top: 1px solid var(--lh-border); }
+.dateRow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--lh-space-4); padding: var(--lh-space-3) 0; border-top: 1px solid var(--lh-border); }
+.dateRow > :first-child { flex: 1 1 9rem; min-width: 0; }
 .when { flex: none; color: var(--lh-ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .amountRow { display: flex; align-items: baseline; justify-content: space-between; gap: var(--lh-space-3); padding: var(--lh-space-2) 0; border-top: 1px solid var(--lh-border); }
 .amountRow:first-child { border-top: 0; }

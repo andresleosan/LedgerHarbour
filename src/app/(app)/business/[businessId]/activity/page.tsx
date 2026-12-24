@@ -53,14 +53,13 @@ export default function ActivityPage({ params }: { params: Promise<{ businessId:
   const filters = messages[locale].experience.activity.filters as Record<string, string>;
   const today = dayOf(new Date().toISOString());
   const yesterday = dayOf(new Date(Date.now() - 86_400_000).toISOString());
-  const generic = new Set<string>(Object.values(messages[locale].experience.activity.categories));
   const days: Array<{ day: string; entries: Array<ActivityEntry & { count: number }> }> = [];
   for (const entry of entries ?? []) {
     const day = dayOf(entry.at);
     const last = days[days.length - 1];
     const above = last?.day === day ? last.entries[last.entries.length - 1] : undefined;
-    // A run of entries that all say the same general sentence is one row with its count.
-    if (above && !entry.automatic && !above.automatic && generic.has(entry.label) && above.label === entry.label && above.actor === entry.actor) above.count += 1;
+    // A run of entries that all say the same is one row with its count: approving fifty invoices is one thing to read.
+    if (above && !entry.automatic && !above.automatic && above.label === entry.label && above.actor === entry.actor) above.count += 1;
     else if (last?.day === day) last.entries.push({ ...entry, count: 1 });
     else days.push({ day, entries: [{ ...entry, count: 1 }] });
   }

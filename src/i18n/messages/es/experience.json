@@ -111,6 +111,9 @@
     "attentionUnknown": "Abre «Por revisar» e inténtalo en un momento.",
     "seeCalendar": "Ver todas las fechas",
     "review": "Revisar",
+    "see": "Ver qué falta",
+    "waitingOne": "Queda 1 cosa por revisar",
+    "waiting": "Quedan {count} cosas por revisar",
     "partUnknown": "Otro importe",
     "notOpen": {
       "pendingTitle": "{name} está esperando aprobación",

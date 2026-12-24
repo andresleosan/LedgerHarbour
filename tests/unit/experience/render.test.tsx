@@ -119,6 +119,13 @@ describe("the dashboard sections (REP-7)", () => {
     expect(text(render())).not.toContain("para empezar");
   });
 
+  it("does not ask who only reads the books to review", () => {
+    const plain = text(renderToStaticMarkup(createElement(DashboardSections, { dashboard, businessId: "b1", locale: "en", canEdit: false })));
+    expect(plain).toContain("6 things are left to review");
+    expect(plain).toContain("See what is left");
+    expect(plain).not.toContain("You have 6");
+  });
+
   it("links what waits to its page and names the deadlines in words", () => {
     const markup = renderToStaticMarkup(createElement(DashboardSections, { dashboard, businessId: "b1", locale: "en" }));
     expect(markup).toContain('href="/business/b1/inbox?locale=en"');

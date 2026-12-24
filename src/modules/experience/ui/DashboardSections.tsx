@@ -35,7 +35,7 @@ function breakdown({ unread, invoices, lines, alerts }: PendingTotals, locale: S
  * REP-7: the overview: what waits for the owner, three figures and the next three dates.
  * No hooks, so it renders on the server and in unit tests.
  */
-export function DashboardSections({ dashboard, businessId, locale, canSetUp = false, missing }: { dashboard: Dashboard; businessId: string; locale: SupportedLocale; /** The viewer can answer the setup questions. */ canSetUp?: boolean; /** What a new business has not brought yet, for whoever can bring it. */ missing?: { paper: boolean; account: boolean } }) {
+export function DashboardSections({ dashboard, businessId, locale, canSetUp = false, canEdit = true, missing }: { dashboard: Dashboard; businessId: string; locale: SupportedLocale; /** The viewer can answer the setup questions. */ canSetUp?: boolean; /** Whoever only reads the books sees what waits, and is not asked to do it. */ canEdit?: boolean; /** What a new business has not brought yet, for whoever can bring it. */ missing?: { paper: boolean; account: boolean } }) {
   const { setAside, pending } = dashboard;
   const copy = messages[locale].experience.dashboard;
   const base = `/business/${businessId}`;
@@ -58,7 +58,7 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
   const asksSetup = !dashboard.setup.done && canSetUp;
   const { total } = pending.totals;
   const partial = pending.unavailableSources > 0;
-  const title = total === 1 ? t(locale, "dashboard.pendingOne") : total > 1 ? t(locale, "dashboard.pending", { count: total }) : t(locale, partial ? "dashboard.unknownTitle" : "dashboard.allDone");
+  const title = total > 0 && !canEdit ? t(locale, total === 1 ? "dashboard.waitingOne" : "dashboard.waiting", { count: total }) : total === 1 ? t(locale, "dashboard.pendingOne") : total > 1 ? t(locale, "dashboard.pending", { count: total }) : t(locale, partial ? "dashboard.unknownTitle" : "dashboard.allDone");
   const automatic = automaticSentence(dashboard.automatic, locale);
   const steps = [
     ...(missing?.paper ? [{ key: "paper", href: "/upload" }] as const : []),
@@ -88,7 +88,7 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
               {pending.reading > 0 ? <p className={styles.muted} data-testid="reading-now">{t(locale, pending.reading === 1 ? "inbox.readingOne" : "inbox.reading", { count: pending.reading })}</p> : null}
               {partial ? <p className={styles.muted}>{t(locale, total > 0 ? "dashboard.attentionPartial" : "dashboard.attentionUnknown")}</p> : total === 0 ? <p className={styles.muted}>{t(locale, "dashboard.allDoneBody")}</p> : null}
             </div>
-            {total > 0 || partial ? <ButtonLink variant={asksSetup ? "secondary" : "primary"} href={localeHref(`${base}/inbox`, locale)}>{t(locale, "dashboard.review")}</ButtonLink> : null}
+            {total > 0 || partial ? <ButtonLink variant={asksSetup || !canEdit ? "secondary" : "primary"} href={localeHref(`${base}/inbox`, locale)}>{t(locale, canEdit ? "dashboard.review" : "dashboard.see")}</ButtonLink> : null}
           </section>
           {automatic ? (
             <p className={styles.automaticLine} data-testid="automatic">
