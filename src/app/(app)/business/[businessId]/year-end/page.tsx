@@ -4,9 +4,10 @@ import Link from "next/link";
 import { use, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
-import { parsePounds } from "@/modules/accounting/money";
+import { formatPence, parsePounds } from "@/modules/accounting/money";
 import type { FinancialYear } from "@/modules/accounting/money-repository";
 import type { AssetRegisterRow } from "@/modules/yearend/assets";
+import type { SavedOpening } from "@/modules/yearend/opening-position";
 import type { Apportionment, CoverageSuggestion } from "@/modules/yearend/prepayments";
 import type { StockPosition } from "@/modules/yearend/stock";
 import type { TaxBridge } from "@/modules/yearend/tax-bridge";
@@ -35,6 +36,7 @@ type Overview = {
   taxBridge: TaxBridge;
   assets: AssetRegisterRow[];
   apportionments: { proposals: Apportionment[]; suggestions: CoverageSuggestion[] };
+  opening: SavedOpening | null;
   snapshot: { sha256: string; valid: boolean; invalidatedAt: string | null; approvedAt: string } | null;
 };
 
@@ -46,6 +48,13 @@ type ActOptions = { success?: string | ((json: unknown) => string) | null; after
 const EMPTY_ASSET = { description: "", acquiredOn: "", cost: "", rate: "", isCar: false, privateUse: "" };
 const EMPTY_SALE = { assetId: "", date: "", proceeds: "" };
 const EMPTY_OPENING = { banks: {} as Record<string, string>, ref: "", date: "", amount: "", stock: "" };
+
+/** The form as it was saved: saving again replaces the whole position. */
+const openingFrom = (saved: SavedOpening | null) => (saved === null ? EMPTY_OPENING : {
+  banks: Object.fromEntries(saved.bank.map((line) => [line.accountId, formatPence(line.pence)])),
+  stock: saved.stockPence === 0 ? "" : formatPence(saved.stockPence),
+  ref: saved.supplier?.reference ?? "", date: saved.supplier?.date ?? "", amount: saved.supplier ? formatPence(saved.supplier.pence) : "",
+});
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
 
@@ -152,8 +161,8 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     return base;
   };
 
-  /** One year's overview and its accounts. Only the newest request may write its answer. */
-  const loadYear = useCallback(async (id: string): Promise<boolean> => {
+  /** One year's overview and its accounts. Only the newest request may write its answer. `fresh` also fills the opening form with what is saved. */
+  const loadYear = useCallback(async (id: string, fresh = false): Promise<boolean> => {
     const ticket = ++latest.current;
     const [overview, moneyAccounts] = await Promise.all([
       fetch(`${api}/year-end/${encodeURIComponent(id)}`),
@@ -173,6 +182,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     const loadedAccounts = moneyAccounts.ok ? await moneyAccounts.json() as MoneyAccount[] : [];
     if (ticket !== latest.current) return false;
     setData(loaded);
+    if (fresh) setOpening(openingFrom(loaded.opening));
     setAccounts(loadedAccounts);
     setYearError(null);
     setView("ready");
@@ -189,7 +199,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
       setYears(list);
       if (!list[0]) { setData(null); setView("ready"); return; }
       setYearId(list[0].id);
-      await loadYear(list[0].id);
+      await loadYear(list[0].id, true);
     } catch { setView("failed"); }
   }, [api, loadYear]);
 
@@ -200,7 +210,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     setYearError(null);
     resetForms();
     setYearLoading(true);
-    try { await loadYear(id); } catch { setView("failed"); } finally { setYearLoading(false); }
+    try { await loadYear(id, true); } catch { setView("failed"); } finally { setYearLoading(false); }
   };
 
   const act = async (section: string, body: Record<string, unknown>, options: ActOptions = {}): Promise<ActResult> => {

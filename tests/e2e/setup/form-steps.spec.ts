@@ -196,4 +196,8 @@ test("the year end: something the business owns, and the opening position", asyn
   await shot(page, "steps-opening-3-390");
   await opening.getByRole("button", { name: "Save the opening position" }).click();
   await expect(opening.getByText(/^Saved\. Your capital is/)).toBeVisible();
+  // Saving again replaces the whole position: after a reload the form still holds what was saved.
+  await page.reload();
+  await page.locator("#opening > details > summary").click();
+  await expect(opening.getByLabel(/^Balance of Main bank/)).toHaveValue("500.00");
 });

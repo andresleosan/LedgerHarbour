@@ -4,7 +4,7 @@ import { createTestDatabase } from "../../../src/db/test-database";
 import { LedgerError } from "../../../src/modules/ledger/contract";
 import { CONTROL, SYSTEM } from "../../../src/modules/ledger/standard-chart";
 import { createPersistenceContext, type PersistenceContext } from "../../../src/modules/persistence/repository-factory";
-import { createOpeningItemSource, postOpeningPosition } from "../../../src/modules/yearend/opening-position";
+import { createOpeningItemSource, postOpeningPosition, savedOpeningPosition } from "../../../src/modules/yearend/opening-position";
 import { createAsset, disposeAsset, postDepreciation, assetRegister } from "../../../src/modules/yearend/assets";
 import { approveYear, openingPositionFor, reopenYear, yearSnapshot, hashSnapshot } from "../../../src/modules/yearend/close";
 import { createYearEndCloseChecks } from "../../../src/modules/yearend/close-checks";
@@ -332,6 +332,9 @@ function describeYearEnd(mode: string, create: Create) {
       expect(entries[0].lines.map((line) => [line.account, line.debitPence - line.creditPence]).sort()).toEqual([
         [CONTROL.fixedAssets, 300_000], [CONTROL.ownerCapital, -380_000], [CONTROL.tradeCreditors, -20_000], [h.bank, 100_000],
       ].sort());
+
+      // The form reads back what it saved, because saving again replaces it all.
+      expect(await savedOpeningPosition(h.deps, h.businessId, h.yearId)).toEqual({ bank: [{ accountId: h.bank.slice("bank:".length), pence: 100_000 }], stockPence: 0, supplier: { reference: "OLD-7", date: "2025-12-10", pence: 20_000 } });
 
       // Same position again: nothing new. The asset is in the register, the pool and losses are carried.
       await postOpeningPosition(h.deps, h.businessId, h.yearId, { bank: [{ accountId: h.bank.slice("bank:".length), pence: 100_000 }], unpaidSuppliers: [{ reference: "OLD-7", date: "2025-12-10", pence: 20_000, contactName: "Old Supplier" }], assets: [{ description: "Deck oven", acquiredOn: "2024-05-01", costPence: 300_000 }], taxPools: [{ poolKey: "general", label: "General pool", pence: 250_000 }], lossesBroughtForwardPence: 40_000, evidenceDocumentId: "doc-prior-accounts" }, h.ownerId as never);
