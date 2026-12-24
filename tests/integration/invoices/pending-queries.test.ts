@@ -4,10 +4,13 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { listDocuments } from "../../../src/modules/documents/document-list-service";
+import { listInvoiceReadings, type InvoiceReadingDependencies } from "../../../src/modules/invoices/invoice-reading";
 import { listInvoices } from "../../../src/modules/invoices/invoice-review-service";
 import { createInvoiceFromOcr } from "../../../src/modules/invoices/invoice-service";
 import { OCR_FIELD_NAMES, type DocumentId, type OcrResult } from "../../../src/modules/invoices/ocr-provider";
 import { listPendingInvoices } from "../../../src/modules/invoices/pending-invoices";
+import { createPostgresWorkerJobStore } from "../../../src/modules/worker/postgres-store";
+import { createWorkerQueue } from "../../../src/modules/worker/queue";
 import { purchasesFixture, type PurchasesFixture } from "../../helpers/synthetic/purchases";
 
 // LH-082: how many times the lists of papers and invoices ask the database. Invented suppliers and amounts.
@@ -32,6 +35,30 @@ describe("the questions the lists ask the database", () => {
     const spy = vi.spyOn(PGlite.prototype, "query");
     try { await run(); return spy.mock.calls.length; } finally { spy.mockRestore(); }
   }
+
+  it("the question about a batch being read costs the same for one paper and for forty", async () => {
+    const deps: InvoiceReadingDependencies = {
+      tenancyRepository: f.context.tenancyRepository, documentRepository: f.context.documentRepository, invoices: f.context.invoiceRepository, jobs: f.context.jobRepository,
+      storage: f.context.storage, workerQueue: createWorkerQueue(createPostgresWorkerJobStore(f.context.database!)),
+    };
+    vi.stubEnv("OCR_PROVIDER", "worker");
+    const ids: string[] = [];
+    for (let index = 0; index < 40; index += 1) {
+      const id = randomUUID();
+      ids.push(id);
+      await f.context.documentRepository.create({
+        id, businessId: f.businessId, uploaderId: f.ownerId, privateObjectKey: `private/${id}`, originalFileName: "invented.pdf", originalMimeType: "application/pdf",
+        originalSizeBytes: 4, checksum: `checksum-${id}`, status: "processing", createdAt: new Date().toISOString(),
+      });
+      await deps.workerQueue.enqueue({ businessId: f.businessId, kind: "invoice_read", subjectId: id, ttlMs: 60_000 });
+    }
+    const ask = (count: number) => listInvoiceReadings(f.businessId, ids.slice(0, count), f.ownerId, deps, async () => false);
+    await ask(1);
+    const [one, forty] = [await asked(() => ask(1)), await asked(() => ask(40))];
+    vi.unstubAllEnvs();
+    expect(forty).toBe(one);
+    expect(forty).toBeLessThan(20);
+  }, 60_000);
 
   it("do not grow with the invoices, except a few for each row shown", async () => {
     const documents = { tenancyRepository: f.context.tenancyRepository, documentRepository: f.context.documentRepository, invoices: f.context.invoiceRepository, jobs: f.context.jobRepository };

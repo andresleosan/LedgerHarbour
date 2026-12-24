@@ -464,34 +464,104 @@ async function authorizedDocument(documentId: string, actor: OnboardingActor, ca
 /** A paper "processing" with no reader job and an OCR job untouched for this long was dropped on the way. */
 const LOST_AFTER_MS = OCR_TOTAL_BUDGET_MS + 60_000;
 
-async function viewOf(document: Document, dependencies: InvoiceReadingDependencies, probe: typeof basicReaderAvailable): Promise<InvoiceReadingView> {
-  const queue = dependencies.workerQueue;
-  const readerOnline = invoicesUseReader() && (await queue.online());
+/** What tells where one paper's reading stands. */
+interface ReadingFacts {
+  readerOnline: boolean;
+  invoice: Invoice | null;
+  active: WorkerJob | null;
+  ahead: number;
+  job: Job | null;
+  basicReader: (mimeType: string) => Promise<boolean>;
+}
+
+/** The view these facts give, or "lost" when nobody is reading the paper any more. */
+async function viewFrom(document: Document, { readerOnline, invoice, active, ahead, job, basicReader }: ReadingFacts): Promise<InvoiceReadingView | "lost"> {
   const base = { readerOnline, invoiceId: null, failure: null, canRetry: false, basicReader: false, expiresAt: null, ahead: null, autoApproved: false };
-  const invoice = await dependencies.invoices.findByDocumentId(document.id as DocumentId);
   if (invoice) return { ...base, state: "ready", invoiceId: invoice.id, autoApproved: invoice.approvedBy === "reader" && invoice.reviewState === "approved" };
-  const active = invoicesUseReader() ? await queue.activeFor("invoice_read", document.id) : null;
   if (active?.status === "claimed") return { ...base, state: "reading", expiresAt: active.expiresAt };
   // With the reader away, the owner may take the paper out of its queue and have it read now by the basic reader.
-  if (active) return { ...base, state: "queued", expiresAt: active.expiresAt, ahead: await queue.aheadOf(active), basicReader: !readerOnline && await probe(document.originalMimeType) };
-  let job = await dependencies.jobs.findByDocumentId(document.id as DocumentId);
-  let status = document.status;
+  if (active) return { ...base, state: "queued", expiresAt: active.expiresAt, ahead, basicReader: !readerOnline && await basicReader(document.originalMimeType) };
   // To review with no invoice and its OCR job still going: the app stopped just before writing the invoice.
-  if (status === "processing" || (status === "needs_review" && job?.status === "processing")) {
-    if (!job || job.status !== "processing" || Date.now() - Date.parse(job.updatedAt) < LOST_AFTER_MS) return { ...base, state: "basic" };
-    await failInvoiceReading(job, document.id, "lost", dependencies, status);
-    job = await dependencies.jobs.findByDocumentId(document.id as DocumentId);
-    status = "failed";
+  if (document.status === "processing" || (document.status === "needs_review" && job?.status === "processing")) {
+    return !job || job.status !== "processing" || Date.now() - Date.parse(job.updatedAt) < LOST_AFTER_MS ? { ...base, state: "basic" } : "lost";
   }
+  if (document.status !== "failed") return { ...base, state: "idle", canRetry: true, basicReader: await basicReader(document.originalMimeType) };
   const canRetry = (job?.retryCount ?? 0) < MAX_RETRY_COUNT;
-  if (status !== "failed") return { ...base, state: "idle", canRetry: true, basicReader: await probe(document.originalMimeType) };
-  return {
-    ...base,
-    state: "failed",
-    failure: failureFromSummary(job?.errorSummary) ?? "unavailable",
-    canRetry,
-    basicReader: canRetry && await probe(document.originalMimeType),
+  return { ...base, state: "failed", failure: failureFromSummary(job?.errorSummary) ?? "unavailable", canRetry, basicReader: canRetry && await basicReader(document.originalMimeType) };
+}
+
+async function viewOf(document: Document, dependencies: InvoiceReadingDependencies, probe: typeof basicReaderAvailable): Promise<InvoiceReadingView> {
+  const queue = dependencies.workerQueue;
+  const documentId = document.id as DocumentId;
+  const [readerOnline, invoice, active] = await Promise.all([
+    invoicesUseReader() && queue.online(),
+    dependencies.invoices.findByDocumentId(documentId),
+    invoicesUseReader() ? queue.activeFor("invoice_read", document.id) : null,
+  ]);
+  const facts = { readerOnline, invoice, active, ahead: active && !invoice ? await queue.aheadOf(active) : 0, basicReader: (mimeType: string) => probe(mimeType) };
+  const job = await dependencies.jobs.findByDocumentId(documentId);
+  const view = await viewFrom(document, { ...facts, job });
+  if (view !== "lost") return view;
+  await failInvoiceReading(job, document.id, "lost", dependencies, document.status);
+  const failed = await viewFrom({ ...document, status: "failed" }, { ...facts, job: await dependencies.jobs.findByDocumentId(documentId) });
+  return failed as InvoiceReadingView;
+}
+
+/** The most papers one question may follow. */
+export const MAX_READINGS_ASKED = 100;
+/** When to ask again: soon while a paper is being read, later while they only wait their turn. */
+const POLL_READING_MS = 3_000;
+const POLL_QUEUED_MS = 10_000;
+
+export interface InvoiceReadings {
+  readings: (InvoiceReadingView & { documentId: string })[];
+  /** Not this business's, gone, or no longer a purchase: there is nothing to follow. */
+  missing: string[];
+  /** When to ask again; null when none of them waits any more. */
+  pollAfterMs: number | null;
+}
+
+/** Where the readings of several papers of one business stand, with the same few questions to the database for one or a hundred. */
+export async function listInvoiceReadings(businessId: BusinessId, documentIds: readonly string[], actor: OnboardingActor, dependencies: InvoiceReadingDependencies, probe: typeof basicReaderAvailable = basicReaderAvailable): Promise<InvoiceReadings> {
+  try {
+    const actorId = await resolveOnboardingActor(dependencies.tenancyRepository, actor);
+    requireCapability((await createTenantContext(dependencies.tenancyRepository).getMembership(actorId, businessId))!, "read_finance");
+    await requireBusinessOperational(dependencies.tenancyRepository, businessId);
+  } catch {
+    throw new InvoiceReadingError(INVOICE_READING_ERROR_CODES.BUSINESS_ACCESS_DENIED);
+  }
+  const queue = dependencies.workerQueue;
+  const useReader = invoicesUseReader();
+  if (useReader) await queue.sweepNowAndThen();
+  const ids = [...new Set(documentIds)];
+  const papers = new Map((await dependencies.documentRepository.listByIds(businessId, ids)).filter((document) => document.documentType === undefined).map((document) => [document.id, document]));
+  const found = [...papers.keys()];
+  const [readerOnline, invoices, jobs, active] = await Promise.all([
+    useReader && queue.online(),
+    dependencies.invoices.listByDocumentIds(businessId, found),
+    dependencies.jobs.listByDocumentIds(businessId, found),
+    useReader ? queue.activeJobs("invoice_read", businessId) : [],
+  ]);
+  const invoiceOf = new Map(invoices.map((invoice) => [invoice.documentId as string, invoice]));
+  const jobOf = new Map(jobs.map((job) => [job.documentId as string, job]));
+  const activeOf = new Map(active.map((job) => [job.subjectId, job]));
+  const ahead = await queue.aheadOfAll(active.filter((job) => papers.has(job.subjectId)));
+  const probes = new Map<string, Promise<boolean>>();
+  const basicReader = (mimeType: string) => {
+    if (!probes.has(mimeType)) probes.set(mimeType, probe(mimeType));
+    return probes.get(mimeType)!;
   };
+  const readings: InvoiceReadings["readings"] = [];
+  for (const id of ids) {
+    const document = papers.get(id);
+    if (!document) continue;
+    const waiting = activeOf.get(id) ?? null;
+    const view = await viewFrom(document, { readerOnline, invoice: invoiceOf.get(id) ?? null, active: waiting, ahead: waiting ? ahead.get(waiting.id) ?? 0 : 0, job: jobOf.get(id) ?? null, basicReader });
+    readings.push({ documentId: id, ...(view === "lost" ? await viewOf(document, dependencies, probe) : view) });
+  }
+  const states = new Set(readings.map((reading) => reading.state));
+  const pollAfterMs = states.has("reading") || states.has("basic") ? POLL_READING_MS : states.has("queued") ? POLL_QUEUED_MS : null;
+  return { readings, missing: ids.filter((id) => !papers.has(id)), pollAfterMs };
 }
 
 /** Where the reading of a paper stands. Ends first the reader's jobs whose time ran out, which may settle this one. */

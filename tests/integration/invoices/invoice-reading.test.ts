@@ -9,6 +9,7 @@ import {
   INVOICE_READ_TIMEOUT_DEFAULT_SECONDS,
   invoiceFailureOf,
   invoiceReadTimeoutMs,
+  listInvoiceReadings,
   settleInvoiceReading,
   startInvoiceReading,
   type InvoiceReadingDependencies,
@@ -283,6 +284,29 @@ describe("LH-082 invoice reading through the local reader's queue", () => {
     expect(await startInvoiceReading(job, photo, deps, { canPrepare: async () => false })).toBe("photo_needs_converter");
     expect(await queue.activeFor("invoice_read", documentId)).toBeNull();
     expect(await jobs.findById(job.id)).toMatchObject({ status: "failed", retryCount: 0, errorSummary: "reader:photo_needs_converter" });
+  });
+
+  it("follows a whole batch with one question, the same as each paper alone (LH-082)", async () => {
+    await readerOn();
+    const businessId = (await documentRepository.findById(documentId))!.businessId;
+    const others: string[] = [];
+    for (const [index, documentType] of ([undefined, undefined, "loan"] as const).entries()) {
+      others.push((await documentRepository.create({
+        id: `paper-${index}`, businessId, uploaderId: user("member"), privateObjectKey: `private/paper-${index}`, originalFileName: "invented.pdf", originalMimeType: "application/pdf",
+        originalSizeBytes: 4, checksum: `checksum-paper-${index}`, status: "uploaded", ...(documentType ? { documentType, documentYear: 2026 } : {}), createdAt: "2026-12-21T10:00:00.000Z",
+      })).id);
+    }
+    const ask = (ids: string[], who = "member") => listInvoiceReadings(businessId, ids, user(who), deps, noBasicReader);
+    await start();
+    const queued = await ask([others[1], documentId, others[2], "unknown"]);
+    expect(queued.readings.map(({ documentId: id, state }) => [id, state])).toEqual([[others[1], "idle"], [documentId, "queued"]]);
+    expect(queued).toMatchObject({ missing: [others[2], "unknown"], pollAfterMs: 10_000 });
+    for (const { documentId: id, ...view } of queued.readings) expect(view).toEqual(await getInvoiceReading(id, user("member"), deps, noBasicReader));
+    const job = await queue.claim({ workerId, kinds: ["invoice_read"], waitMs: 0 });
+    expect(await ask([documentId])).toMatchObject({ readings: [{ state: "reading" }], pollAfterMs: 3_000 });
+    await queue.complete(job!.id, workerId, reading);
+    expect(await ask([documentId])).toMatchObject({ readings: [{ state: "ready" }], missing: [], pollAfterMs: null });
+    await expect(ask([documentId], "outsider")).rejects.toMatchObject({ code: "BUSINESS_ACCESS_DENIED" });
   });
 
   it("someone outside the business cannot see or stop the reading", async () => {
