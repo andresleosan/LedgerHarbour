@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 import { AUTH_ERROR_CODES, AuthError } from "./auth-errors";
 import { closeSession, isSessionClosed, openSession } from "./closed-sessions";
 import type { AuthIdentity, AuthProvider, EmailSignInInput, GoogleSignInInput } from "./auth-provider";
@@ -31,6 +33,12 @@ function identityFromToken(token: FirebaseDecodedToken): AuthIdentity {
     emailVerified: token.email_verified === true,
   };
 }
+
+/**
+ * Asks Google whether a session is still good, once per page: the frame, the page and its parts each want to know who is
+ * there. The answer is of that one request and goes with it. A session closed here is looked at before, every time.
+ */
+const verifiedOnce = cache((auth: FirebaseAdminAuth, session: string) => auth.verifySessionCookie(session, true));
 
 export interface FirebaseAuthProviderOptions {
   auth?: FirebaseAdminAuth;
@@ -100,7 +108,7 @@ export class FirebaseAuthProvider implements AuthProvider {
     const session = await this.sessions.get();
     if (!session || isSessionClosed(session)) return null;
     try {
-      const identity = identityFromToken(await this.auth.verifySessionCookie(session, true));
+      const identity = identityFromToken(await verifiedOnce(this.auth, session));
       return identity.emailVerified ? identity : null;
     } catch (error) {
       // Only the error code is logged: Firebase messages can quote the cookie or the email.
