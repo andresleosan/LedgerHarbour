@@ -23,8 +23,12 @@ const plural = (count: number, one: string, many: string) => `${count} ${count =
 async function reconciledCheck(data: BankData, businessId: BusinessId, range: DateRange): Promise<Result> {
   const periods = (await data.bank.listStatementPeriods(businessId)).filter((period) => !period.noActivity && period.periodEnd >= range.from && period.periodStart <= range.to);
   if (periods.length === 0) return { status: "not_applicable", detail: "No bank statements in this range.", es: "No hay extractos en estas fechas." };
-  const notTied = periods.filter((period) => period.status !== "reconciled").length;
-  return notTied === 0 ? { status: "done", detail: "Every statement period is reconciled.", es: "Todos los extractos cuadran." } : { status: "open", detail: `${plural(notTied, "statement period is", "statement periods are")} not reconciled.`, es: notTied === 1 ? "1 extracto sin cuadrar." : `${notTied} extractos sin cuadrar.` };
+  const open = periods.filter((period) => period.status !== "reconciled");
+  if (open.length === 0) return { status: "done", detail: "Every statement period is reconciled.", es: "Todos los extractos cuadran." };
+  const notTied = (await Promise.all(open.map((period) => reconcile(data, businessId, period)))).filter((result) => !result.ties).length;
+  // They add up: what is left is a person saying that they looked (markStatementPeriodReconciled).
+  if (notTied === 0) return { status: "open", fix: "mark_reviewed", count: open.length, detail: `${plural(open.length, "statement adds", "statements add")} up and still ${open.length === 1 ? "has" : "have"} to be marked as checked.`, es: open.length === 1 ? "1 extracto cuadra y falta marcarlo como revisado." : `${open.length} extractos cuadran y falta marcarlos como revisados.` };
+  return { status: "open", detail: `${plural(notTied, "statement period is", "statement periods are")} not reconciled.`, es: notTied === 1 ? "1 extracto sin cuadrar." : `${notTied} extractos sin cuadrar.` };
 }
 
 async function coveredCheck(data: BankData, businessId: BusinessId, range: DateRange): Promise<Result> {

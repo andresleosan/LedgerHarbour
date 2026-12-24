@@ -34,6 +34,7 @@ export const settleWorkerJob: WorkerJobEnd = async (job, outcome) => {
       headings: persistence.headingRepository,
       money: persistence.moneyRepository,
       ledger: persistence.ledgerStore,
+      bank: persistence.bankRepository,
       readerSettings: persistence.profileRepository,
       classifier,
       chart: persistence.chartReader,

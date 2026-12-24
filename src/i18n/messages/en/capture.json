@@ -198,7 +198,7 @@
     "paper_other_currency": "It is in a currency the app does not keep: choose the currency and type the amounts in pounds",
     "paper_new_supplier": "We do not know this supplier yet: choose its category and GST",
     "paper_possible_duplicate": "You may already have this one: another invoice from this supplier has the same number, or the same total and date",
-    "paper_payment_filed": "It may already be in your books: a bank movement for the same amount and near this date already has a category, so approving this could count the cost twice",
+    "paper_payment_filed": "It may already be in your books: a bank movement for the same amount and near this date already has a category. When you approve it, you say whether it is its payment",
     "other": "The reader was not sure of this: check it"
   },
   "fields": {
@@ -481,6 +481,16 @@
     "halfDone": "Half done",
     "autoApproved": "Entered automatically",
     "fillByHand": "Fill in by hand"
+  },
+  "bankLine": {
+    "title": "Which bank payment is it?",
+    "titleOne": "Is this its payment?",
+    "body": "The bank already has a payment for this amount. If it is this invoice's, the cost is counted once.",
+    "noneOther": "None of these: it is another payment",
+    "noneUnpaid": "No, it is still to be paid",
+    "confirm": "Approve",
+    "cancel": "Cancel",
+    "choose": "Choose one"
   },
   "pending": {
     "listLabel": "Invoices to review",

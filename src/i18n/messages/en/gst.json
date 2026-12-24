@@ -7,6 +7,7 @@
   "forbidden": "You do not have access to the GST figures of this business.",
   "notFound": "We could not find this business.",
   "loadError": "We could not load the GST return. Try again in a moment.",
+  "noRates": "The app does not have the GST rates for these dates, so it cannot work out this return. Prepare it with your accountant.",
   "loading": "Loading the return...",
   "period": {
     "previous": "Previous period",
@@ -17,6 +18,7 @@
     "late": "Filing it late can cost a penalty."
   },
   "settlement": {
+    "unpaidReversal": "It includes {amount} of GST on purchases left unpaid for more than six months. You claim it back when you pay them.",
     "payable": "You owe {amount}",
     "refundable": "Revenue Jersey owes you {amount}",
     "nil": "Nothing to pay and nothing to get back: {amount}"
@@ -57,9 +59,12 @@
   },
   "review": {
     "ready": "Ready",
+    "empty": "No data",
+    "emptyHint": "Nothing is recorded for these dates. If you sold or bought anything, add it before you file a return of zeros.",
     "readyHint": "Nothing in your books is stopping it. Look over the figures and prepare the sheet to file it.",
     "blockers": {
       "uncoded_lines": "Some money in this period has no category yet.",
+      "bank_not_reviewed": "Your statements add up. They still have to be marked as checked.",
       "bank_not_reconciled": "A bank account does not match its statement yet.",
       "tray_not_empty": "Some bank statement lines have no category yet.",
       "not_supported": "This business is outside what the app can prepare for GST."

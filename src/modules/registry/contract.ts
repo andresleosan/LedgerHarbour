@@ -8,6 +8,8 @@ export type DomainEvent =
   | { kind: "movement_saved" | "movement_deleted"; businessId: BusinessId; movementId: string }
   | { kind: "movement_allocated"; businessId: BusinessId; movementId: string }
   | { kind: "statement_imported"; businessId: BusinessId; accountId: string; statementPeriodId: string }
+  /** What a money account began with was said or changed. */
+  | { kind: "opening_balance_set"; businessId: BusinessId; accountId: string }
   // LH-081: a transfer was undone and none of its legs may still carry its group, so the ledger is told the group itself.
   | { kind: "transfer_unlinked"; businessId: BusinessId; transferGroupId: string; financialYearId: string };
 
@@ -58,7 +60,7 @@ export interface AllocationWriter {
 
 /** A year or a GST period. */
 /** The lines of the accountant's workbook have to be linked to a category, or the books brought up to date after linking them. */
-export type CheckFix = "link_headings" | "books_behind";
+export type CheckFix = "link_headings" | "books_behind" | "mark_reviewed";
 
 export interface CloseCheck {
   key: string;
@@ -167,6 +169,8 @@ function entityOf(event: DomainEvent): string {
       return event.movementId;
     case "statement_imported":
       return event.statementPeriodId || event.accountId;
+    case "opening_balance_set":
+      return event.accountId;
     case "transfer_unlinked":
       return event.transferGroupId;
   }

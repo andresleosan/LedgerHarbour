@@ -56,7 +56,7 @@ export interface ReadingProposalProps {
   error: string | null;
   /** The account the server refused, so the question opens on it. */
   refusedAccount: boolean;
-  onConfirm: (target: { accountId: string } | { newAccountName: string }) => void;
+  onConfirm: (target: { accountId: string } | { newAccountName: string }, setOpening: boolean) => void;
   onDiscard: () => void;
   /** Saves the changed fields of one line; the error's text when it could not. */
   onCorrect: (row: ReadingRow, changes: Correction[]) => Promise<string | null>;
@@ -74,6 +74,7 @@ export function ReadingProposal({ view, proposal, locale, copy, accounts, busy, 
   const [asking, setAsking] = useState(known === "");
   const [newName, setNewName] = useState(proposal.bankName);
   const [missing, setMissing] = useState<string | null>(null);
+  const [starts, setStarts] = useState(true);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [editErrors, setEditErrors] = useState<EditErrors>({});
   const card = useRef<HTMLDivElement>(null);
@@ -96,6 +97,8 @@ export function ReadingProposal({ view, proposal, locale, copy, accounts, busy, 
     if (Object.keys(editErrors).length > 0 && form.current) focusFirstInvalid(form.current);
   }, [editErrors]);
 
+  // The first statement of an account that never said what it had says it for the owner, who can leave it out.
+  const opening = view.opening && (target === NEW ? view.opening.newAccount : view.opening.accountIds.includes(target)) ? view.opening : null;
   const { rows } = proposal;
   const manyPages = new Set(rows.map((row) => row.page)).size > 1;
   const corrected = new Set(view.corrections.map(rowKey));
@@ -144,7 +147,7 @@ export function ReadingProposal({ view, proposal, locale, copy, accounts, busy, 
       asked?.scrollIntoView({ block: "center" });
       return;
     }
-    onConfirm(target === NEW ? { newAccountName: newName.trim() } : { accountId: target });
+    onConfirm(target === NEW ? { newAccountName: newName.trim() } : { accountId: target }, opening !== null && starts);
   };
 
   const table = (shown: ReadingRow[], caption: string) => (
@@ -217,6 +220,10 @@ export function ReadingProposal({ view, proposal, locale, copy, accounts, busy, 
         <div data-new-account="">
           <Field label={copy.newAccountName} error={missing}>{(control) => <TextInput {...control} maxLength={100} autoComplete="off" value={newName} disabled={busy} onChange={(event) => { setNewName(event.target.value); setMissing(null); }} />}</Field>
         </div>
+      )}
+
+      {opening && (
+        <label className="lh-choice"><input type="checkbox" checked={starts} disabled={busy} onChange={(event) => setStarts(event.target.checked)} /><span>{fill(copy.startsWith, { amount: formatMoney(opening.pence), date: formatDate(opening.date, locale) })}</span></label>
       )}
 
       {/* One notice: whether it adds up, how many lines to look at and, when it waited, why. */}

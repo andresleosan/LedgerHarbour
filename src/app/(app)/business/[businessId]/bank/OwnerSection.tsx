@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 import type { OwnerMoneyLine } from "@/modules/bank/owner-money";
@@ -50,7 +51,7 @@ export function OwnerSection({ ctx }: { ctx: Ctx }) {
               {data.map((line) => (
                 <li className={styles.row} key={line.movement.id}>
                   <div className={styles.rowHead}>
-                    <p className={styles.rowTitle}>{line.movement.narrative}</p>
+                    <p className={styles.rowTitle}>{line.invoiceId ? <Link href={ctx.hrefFor(`/business/${ctx.businessId}/invoices/${line.invoiceId}`)}>{line.movement.narrative}</Link> : line.movement.narrative}</p>
                     <span className={styles.amount}>{formatMoney(Math.abs(parsePounds(line.movement.amount)))}</span>
                   </div>
                   <p className={styles.rowMeta}>{formatDate(line.movement.movementDate, ctx.locale)}</p>

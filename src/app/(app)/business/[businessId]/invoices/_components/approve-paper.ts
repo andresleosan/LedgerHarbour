@@ -1,9 +1,12 @@
 import { formatPence } from "@/modules/accounting/money";
 
+import type { PaymentLineChoice } from "@/modules/invoices/invoice-service";
+
 import { automaticTreatment } from "../[invoiceId]/capture-shared";
 import { penceOf, type ApprovalReason, type CodingLine, type FieldKey, type Invoice, type Kind, type Payment } from "../[invoiceId]/review-shared";
+import type { AskBankLine } from "./useBankLine";
 
-export type SendResult = { invoice: Invoice } | { code: string };
+export type SendResult = { invoice: Invoice } | { code: string; lines?: PaymentLineChoice[] };
 
 const json = (method: string, body: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
@@ -11,8 +14,8 @@ const json = (method: string, body: unknown): RequestInit => ({ method, headers:
 export async function sendReview(invoiceId: string, body: Record<string, unknown>): Promise<SendResult> {
   try {
     const response = await fetch(`/api/invoices/${invoiceId}/review`, json("PATCH", body));
-    const result = await response.json() as Invoice & { error?: { code?: string } };
-    return response.ok ? { invoice: result } : { code: result.error?.code ?? "REVIEW_FAILED" };
+    const result = await response.json() as Invoice & { error?: { code?: string }; lines?: PaymentLineChoice[] };
+    return response.ok ? { invoice: result } : { code: result.error?.code ?? "REVIEW_FAILED", ...(result.lines ? { lines: result.lines } : {}) };
   } catch {
     return { code: "NETWORK_ERROR" };
   }
@@ -24,6 +27,9 @@ export function singleCoding(headingId: string, total: string | null, tax: strin
   if (!headingId || pence === null || pence <= 0) return null;
   return [{ headingId, amount: formatPence(pence), gstTreatment: noClaim ? "unregistered_supplier" : automaticTreatment(tax, stored?.gstTreatment) }];
 }
+
+/** The owner left without saying which payment it was: nothing was approved, and there is nothing to tell them. */
+export const NOT_SAID = "NOT_SAID";
 
 export interface PaperToApprove {
   invoiceId: string;
@@ -37,6 +43,8 @@ export interface PaperToApprove {
   headingId: string | null;
   storedLine?: CodingLine;
   payment: Payment;
+  /** Asked when the bank may already have this payment; without it the paper is left as it was, with PAYMENT_LINE_CHOICE. */
+  askBankLine?: AskBankLine;
   /** `updatedAt` of what the owner was looking at: if it has changed since, nothing is saved or approved. */
   seen?: string;
 }
@@ -70,6 +78,11 @@ export async function approvePaper(paper: PaperToApprove, onSaved?: (invoice: In
   } catch {
     return { code: "NETWORK_ERROR" };
   }
-  const approved = await sendReview(invoiceId, { action: "approve", payment: paper.payment, seen });
+  let approved = await sendReview(invoiceId, { action: "approve", payment: paper.payment, seen });
+  if ("code" in approved && approved.lines && paper.askBankLine) {
+    const bankLine = await paper.askBankLine(approved.lines, paper.payment);
+    if (bankLine === null) return { code: NOT_SAID };
+    approved = await sendReview(invoiceId, { action: "approve", payment: { ...paper.payment, bankLine }, seen });
+  }
   return "code" in approved ? approved : { invoice: approved.invoice, gstNotClaimed };
 }

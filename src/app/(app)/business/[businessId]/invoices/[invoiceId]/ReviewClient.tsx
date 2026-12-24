@@ -6,6 +6,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { formatPence } from "@/modules/accounting/money";
+import type { PaymentLineChoice } from "@/modules/invoices/invoice-service";
 import { formatDate, formatMoney } from "@/ui/format";
 import { Badge, Button, ErrorState, LoadingState, Notice, PageHeader, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
 import { useIsWide } from "../../_money/useIsWide";
@@ -15,7 +16,8 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import moneyStyles from "../../_money/money.module.css";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
-import { lacksPayment } from "../_components/invoice-text";
+import { inYourFavour, lacksPayment } from "../_components/invoice-text";
+import { useBankLine } from "../_components/useBankLine";
 import { approvedPaper, useApprovedToast } from "../_components/useApprovedToast";
 import { CaptureFlow, type FlowView } from "./CaptureFlow";
 import { isPaperParam, mustChooseCurrency, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
@@ -33,7 +35,7 @@ import {
 type BusyAction = "save" | "payment" | "void" | "correct" | null;
 /** Why an approved invoice cannot be taken back to correct it, as the server says it. */
 type CorrectionRefusal = "CORRECTION_BANK" | "CORRECTION_CLOSED" | "CORRECTION_FILED";
-type ApiError = { error?: { code?: string } };
+type ApiError = { error?: { code?: string }; lines?: PaymentLineChoice[] };
 
 const DEFAULT_LINES: CodingLine[] = [{ headingId: "", amount: "" }];
 // An answer that says the viewer may look but not change: the page turns read-only instead of failing.
@@ -44,6 +46,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const toast = useToast();
   const approvedToast = useApprovedToast(businessId, locale);
   const confirm = useConfirm();
+  const [askBankLine, bankLineDialog] = useBankLine(locale);
   const copy = messages[locale].invoices;
   const gstCopy = messages[locale].purchases.gst;
   const groupLabels = messages[locale].workbookSettings.groups;
@@ -328,10 +331,17 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     }
     setBusy("payment");
     try {
-      const response = approving
-        ? await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "approve", payment }) })
-        : await fetch(`/api/invoices/${invoiceId}/payment`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payment) });
-      const result = await response.json() as Invoice & ApiError;
+      const send = (answer: Payment) => approving
+        ? fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "approve", payment: answer }) })
+        : fetch(`/api/invoices/${invoiceId}/payment`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(answer) });
+      let response = await send(payment);
+      let result = await response.json() as Invoice & ApiError;
+      if (!response.ok && result.lines) {
+        const bankLine = await askBankLine(result.lines, payment);
+        if (bankLine === null) return;
+        response = await send({ ...payment, bankLine } as Payment);
+        result = await response.json() as Invoice & ApiError;
+      }
       if (!response.ok) {
         if (result.error?.code === "INVOICE_INVALID_FOR_APPROVAL") {
           // Mark each field that is missing or unchecked and close the step: the owner fixes them, then approves again.
@@ -421,7 +431,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const paymentMissing = invoice ? lacksPayment(invoice as unknown as Parameters<typeof lacksPayment>[0]) : false;
   const paymentSummary = paymentStatus === "paid"
     ? fill(copy.paymentPaidSummary, { account: paidAccount?.name ?? "-", date: invoice?.paidOn ? formatDate(invoice.paidOn, locale) : "-", amount: paidPence === null ? "-" : formatMoney(paidPence) })
-    : paymentMissing ? copy.statePaymentMissing : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
+    : invoice && inYourFavour(invoice) ? copy.stateInYourFavour : paymentMissing ? copy.statePaymentMissing : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
   const notInPounds = (values.currencyReference ?? "").trim().toUpperCase() !== "GBP";
 
   const paymentStepView = paymentStep === null ? null : (
@@ -462,6 +472,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
 
   return (
     <div className={moneyStyles.page}>
+      {bankLineDialog}
       <PageHeader title={title} description={invoice ? invoiceDescription(invoice, locale) || undefined : undefined} back={{ href: hrefFor(`/business/${businessId}/invoices`), label: copy.backToList }} />
       {invoice ? <div className={moneyStyles.badges} data-testid="review-state">{stateBadge}{autoApproved ? <> <span data-testid="review-auto-approved"><Badge tone="neutral">{messages[locale].capture.list.autoApproved}</Badge></span></> : null}</div> : null}
       {readOnly ? <Notice tone="info">{copy.readOnly}</Notice> : null}

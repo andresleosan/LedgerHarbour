@@ -198,7 +198,7 @@
     "paper_other_currency": "Está en una moneda que la app no lleva: elige la moneda y escribe los importes en libras",
     "paper_new_supplier": "Aún no conocemos a este proveedor: elige su categoría y su GST",
     "paper_possible_duplicate": "Puede que ya la tengas: hay otra factura de este proveedor con el mismo número, o con el mismo total y la misma fecha",
-    "paper_payment_filed": "Puede que ya esté en tus libros: hay un movimiento del banco del mismo importe y de fecha cercana que ya tiene categoría, así que aprobarla podría contar el gasto dos veces",
+    "paper_payment_filed": "Puede que ya esté en tus libros: hay un movimiento del banco del mismo importe y de fecha cercana que ya tiene categoría. Al aprobarla dirás si es su pago",
     "other": "El lector no estaba seguro de este dato: compruébalo"
   },
   "fields": {
@@ -481,6 +481,16 @@
     "halfDone": "A medias",
     "autoApproved": "Registrada automáticamente",
     "fillByHand": "Rellenar a mano"
+  },
+  "bankLine": {
+    "title": "¿Qué pago del banco es?",
+    "titleOne": "¿Es este su pago?",
+    "body": "El banco ya tiene un pago de este importe. Si es el de esta factura, el gasto cuenta una sola vez.",
+    "noneOther": "Ninguno: es otro pago",
+    "noneUnpaid": "No, aún está por pagar",
+    "confirm": "Aprobar",
+    "cancel": "Cancelar",
+    "choose": "Elige una"
   },
   "pending": {
     "listLabel": "Facturas por revisar",

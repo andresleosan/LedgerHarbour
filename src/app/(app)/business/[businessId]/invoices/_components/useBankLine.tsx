@@ -1,0 +1,39 @@
+"use client";
+
+import { useCallback, useState, type ReactNode } from "react";
+
+import { messages, type SupportedLocale } from "@/i18n/config";
+import type { PaymentLineChoice } from "@/modules/invoices/invoice-service";
+import { formatDate, formatMoney } from "@/ui/format";
+import { ChoiceCards, ConfirmDialog } from "@/ui/primitives";
+
+import { penceOf, type Payment } from "../[invoiceId]/review-shared";
+
+/** Asks which movement of the bank paid an invoice: its id, "none", or null when the owner leaves without saying. */
+export type AskBankLine = (lines: PaymentLineChoice[], payment: Payment) => Promise<string | null>;
+
+/** The same money is never written twice in silence: the server says which movements may be this payment, and the owner which it is. */
+export function useBankLine(locale: SupportedLocale): [ask: AskBankLine, dialog: ReactNode] {
+  const text = messages[locale].capture.bankLine;
+  const [asked, setAsked] = useState<{ lines: PaymentLineChoice[]; paid: boolean; answer: (line: string | null) => void } | null>(null);
+  const [open, setOpen] = useState(false);
+  const [line, setLine] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const ask = useCallback<AskBankLine>((lines, payment) => new Promise((answer) => {
+    setLine(lines.length === 1 ? lines[0].id : ""); setError(null);
+    setAsked({ lines, paid: payment.status === "paid", answer });
+    setOpen(true);
+  }), []);
+  const settle = (answer: string | null) => { asked?.answer(answer); setOpen(false); };
+  const dialog = asked ? (
+    <ConfirmDialog open={open} tone="default" title={asked.lines.length === 1 ? text.titleOne : text.title} body={text.body} confirmLabel={text.confirm} cancelLabel={text.cancel}
+      onConfirm={() => { if (line) settle(line); else setError(text.choose); }} onCancel={() => settle(null)}>
+      <ChoiceCards name="bank-line" legend={text.title} legendHidden value={line} error={error} onChange={(value) => { setLine(value); setError(null); }}
+        options={[
+          ...asked.lines.map((one) => ({ value: one.id, label: one.narrative, description: `${formatDate(one.date, locale)} · ${formatMoney(Math.abs(penceOf(one.amount.replace("-", "")) ?? 0))}` })),
+          { value: "none", label: asked.paid ? text.noneOther : text.noneUnpaid },
+        ]} />
+    </ConfirmDialog>
+  ) : null;
+  return [ask, dialog];
+}

@@ -269,7 +269,8 @@ export default function AccountsView({ businessId, access }: { businessId: strin
     const choosingSheet = sheetId === account.id;
     const moreId = `account-${account.id}-more`;
     const canChooseSheet = sheets !== null && (freeSheets.length > 0 || account.sheetName !== null);
-    const canSetOpening = openYear !== undefined && account.openingBalance !== null;
+    // A later year begins with what the one before it closed with: only an account with nothing carried is asked.
+    const canSetOpening = openYear !== undefined && (openYear === years[0] || account.openingBalance === "0.00") && account.openingBalance !== null;
     const closeEditors = () => { setRenamingId(null); setOpening(null); setSheetId(null); clearRowError(account.id); };
     const cancelOpening = () => { setOpening(null); clearRowError(account.id); focusLater(moreId); };
     const chooseSheet = () => { closeEditors(); setSheetId(account.id); };

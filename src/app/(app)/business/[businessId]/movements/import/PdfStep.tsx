@@ -139,10 +139,10 @@ export function PdfStep({ api, locale, copy, accounts, chosen, disabled, reviewH
     void upload(chosen);
   });
 
-  const confirmReading = async (target: { accountId: string } | { newAccountName: string }) => {
+  const confirmReading = async (target: { accountId: string } | { newAccountName: string }, setOpening: boolean) => {
     if (!view) return;
     setBusy(true); setError(null); setRefusedAccount(false);
-    const result = await send(`${api}/statement-readings/${view.id}/confirm`, json({ ...target, locale }));
+    const result = await send(`${api}/statement-readings/${view.id}/confirm`, json({ ...target, locale, ...(setOpening ? { setOpening } : {}) }));
     if (result.ok) {
       const confirmed = result.body as { accountId: string; imported: number; rejected: unknown[] };
       const left = confirmed.rejected.length > 0 ? ` ${fill(copy.rejected, { count: confirmed.rejected.length })}` : "";
@@ -233,7 +233,7 @@ export function PdfStep({ api, locale, copy, accounts, chosen, disabled, reviewH
 
         {proposal && view && (
           <ReadingProposal key={view.id} view={view} proposal={proposal} locale={locale} copy={copy} accounts={accounts} busy={busy} disabled={disabled} error={error} refusedAccount={refusedAccount}
-            onConfirm={(target) => void confirmReading(target)} onDiscard={() => void discard()} onCorrect={correct} />
+            onConfirm={(target, setOpening) => void confirmReading(target, setOpening)} onDiscard={() => void discard()} onCorrect={correct} />
         )}
       </div>
     </section>

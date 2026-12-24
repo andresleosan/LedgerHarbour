@@ -2,6 +2,7 @@ import { createInvoiceRepository, currencyNotChosen, getInvoiceWithCoding, appro
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
+import { bankFor } from "../bank/payment-lines";
 import { paymentMayBeFiled, possibleDuplicate, supplierKnown, unusualTotal } from "./reader-doubts";
 import { isInvoiceField, readerChoices, type ReaderChoice } from "./reader-choices";
 import { isInPounds, paperNotes, type PaperNoteCode } from "./reader-paper";
@@ -77,7 +78,8 @@ async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDepende
     else if (await unusualTotal(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_unusual_total");
   }
   if (await possibleDuplicate(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_possible_duplicate");
-  if (await paymentMayBeFiled(invoice, dependencies.money ?? resolveDefaultMoneyRepository())) note("paper_payment_filed");
+  const money = dependencies.money ?? resolveDefaultMoneyRepository();
+  if (await paymentMayBeFiled(invoice, money, await bankFor(money, dependencies.bank))) note("paper_payment_filed");
   return open;
 }
 

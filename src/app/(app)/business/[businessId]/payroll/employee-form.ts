@@ -1,3 +1,4 @@
+import type { WageLine } from "@/modules/payroll/wage-payments";
 import type { messages } from "@/i18n/config";
 import type { PayRun } from "@/modules/payroll/repository";
 import type { EmployeeView } from "@/modules/payroll/service";
@@ -185,7 +186,7 @@ export type PayrollCopy = (typeof messages)["en"]["payroll"];
 /** What a request to the payroll API gave back: the body when it worked, the error fields when it did not. */
 export type ApiResult =
   | { ok: true; status: number; json: unknown }
-  | { ok: false; status: number; code: string | undefined; row?: number; employeeIds?: string[]; /** With ALREADY_SAVED: what an earlier try saved. */ saved?: unknown };
+  | { ok: false; status: number; code: string | undefined; row?: number; employeeIds?: string[]; /** With ALREADY_SAVED: what an earlier try saved. */ saved?: unknown; /** With WAGES_ALREADY_PAID: the payments that may be this run's. */ lines?: WageLine[] };
 export type Send = (method: "GET" | "POST" | "PATCH", path: string, body?: unknown) => Promise<ApiResult>;
 export type Failure = Extract<ApiResult, { ok: false }>;
 

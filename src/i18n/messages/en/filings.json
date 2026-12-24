@@ -224,6 +224,7 @@
     "IDENTIFIERS_MASKED": "Ask the business owner to prepare this sheet again, so the identifiers show in full.",
     "NO_OBLIGATION": "This kind of sheet has no filing date to record.",
     "INVALID_REQUEST": "Check what you entered and try again.",
+    "RULE_MISSING": "The app does not have the rates for those dates, so it cannot prepare this sheet. Do it with your accountant.",
     "KIND_NOT_BUILT": "This sheet is not available yet.",
     "default": "That could not be done. Try again in a moment.",
     "amount": "Enter an amount, for example 1250.50.",

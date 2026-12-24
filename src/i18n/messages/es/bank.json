@@ -186,6 +186,7 @@
     "invalidRange": "Elige dos fechas; la final debe ser igual o posterior a la inicial.",
     "empty": "No hay nada entre esas fechas.",
     "owner_put_in": "Pusiste dinero",
+    "owner_paid_paper": "Lo pagaste con tu dinero",
     "owner_took_out": "Sacaste dinero",
     "show": "Ver"
   },

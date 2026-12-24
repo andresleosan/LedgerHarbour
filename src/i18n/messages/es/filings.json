@@ -224,6 +224,7 @@
     "IDENTIFIERS_MASKED": "Pide al propietario del negocio que prepare esta hoja de nuevo, para que los identificadores se vean completos.",
     "NO_OBLIGATION": "Este tipo de hoja no tiene fecha de presentación que anotar.",
     "INVALID_REQUEST": "Revisa lo que escribiste e inténtalo de nuevo.",
+    "RULE_MISSING": "La app no tiene los tipos de esas fechas, así que no puede preparar esta hoja. Hazla con tu contable.",
     "KIND_NOT_BUILT": "Esta hoja aún no está disponible.",
     "default": "No se pudo hacer. Inténtalo de nuevo en un momento.",
     "amount": "Escribe un importe, por ejemplo 1250.50.",

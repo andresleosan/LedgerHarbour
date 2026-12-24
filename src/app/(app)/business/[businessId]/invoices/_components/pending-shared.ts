@@ -32,7 +32,8 @@ export function pendingState(invoice: PendingInvoice, headingId: string | null =
   const blocked = (reason: PendingReason): PendingState => ({ state: "blocked", reason });
   if (invoice.unread) return blocked({ kind: "unread" });
   const notes = noteReasons(invoice.warnings);
-  const early = notes.find((note) => note !== "compare");
+  // A receipt is paid already, so whether that payment is in the books is settled when it says how (useBankLine).
+  const early = notes.find((note) => note !== "compare" && !(note === "filed" && invoice.isReceipt));
   if (early) return blocked({ kind: early });
   for (const field of [...ESSENTIAL_FIELDS, "taxAmount"] as MoneyField[]) {
     const value = (invoice[field] ?? "").trim();

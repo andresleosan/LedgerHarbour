@@ -26,8 +26,12 @@ import type { StorageAdapter } from "../documents/storage-adapter";
 import { createStorageAdapter } from "../documents/storage-factory";
 import { resolveDefaultHeadingRepository, type HeadingRepository } from "../accounting/heading-service";
 import { formatPence, parsePounds, sumPence } from "../accounting/money";
-import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type MoneyErrorCode, type MoneyRepository } from "../accounting/money-repository";
+import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type MoneyErrorCode, type MoneyRepository, type Movement } from "../accounting/money-repository";
 import { replaceInvoiceMovements, type MovementWriteContext } from "../accounting/money-service";
+import { addDays } from "../bank/context";
+import { PAID_EARLY_DAYS, PAID_LATE_DAYS } from "../bank/open-item-doubt";
+import { PAYMENT_MATCH_DAYS, bankFor, matchInvoicePayment, paymentLines } from "../bank/payment-lines";
+import type { BankRepository } from "../bank/repository";
 import { LedgerError, type LedgerStore } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit } from "../registry/contract";
@@ -76,6 +80,7 @@ export const INVOICE_ERROR_CODES = {
   GST_TREATMENT_REQUIRED: "GST_TREATMENT_REQUIRED",
   INPUT_GST_EVIDENCE_MISSING: "INPUT_GST_EVIDENCE_MISSING",
   INVALID_GST_TREATMENT: "INVALID_GST_TREATMENT",
+  PAYMENT_LINE_CHOICE: "PAYMENT_LINE_CHOICE",
 } as const;
 
 export type InvoiceErrorCode = (typeof INVOICE_ERROR_CODES)[keyof typeof INVOICE_ERROR_CODES];
@@ -116,6 +121,7 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
   GST_TREATMENT_REQUIRED: "Choose how GST applies to each code before approving the invoice.",
   INPUT_GST_EVIDENCE_MISSING: "To claim the GST, the document needs the supplier's GST number. Add it, or mark the supplier as not registered for GST.",
   INVALID_GST_TREATMENT: "The GST treatment or amount is not valid.",
+  PAYMENT_LINE_CHOICE: "The bank already has a payment like this one. Say whether it is this invoice's.",
 };
 
 const conflictCodes = new Set<InvoiceErrorCode>([
@@ -139,6 +145,7 @@ const conflictCodes = new Set<InvoiceErrorCode>([
   INVOICE_ERROR_CODES.LINES_TOTAL_MISMATCH,
   INVOICE_ERROR_CODES.GST_TREATMENT_REQUIRED,
   INVOICE_ERROR_CODES.INPUT_GST_EVIDENCE_MISSING,
+  INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE,
 ]);
 
 /** HTTP status of an invoice error, shared by the invoice routes. */
@@ -151,10 +158,16 @@ export function invoiceErrorStatus(code: InvoiceErrorCode): number {
 export class InvoiceError extends Error {
   readonly name = "InvoiceError";
 
-  constructor(readonly code: InvoiceErrorCode) {
+  constructor(readonly code: InvoiceErrorCode, /** With PAYMENT_LINE_CHOICE: the movements to choose from. */ readonly lines?: PaymentLineChoice[]) {
     super(publicMessages[code]);
   }
 }
+
+/** A movement already in the books that may be the payment of the invoice. */
+export interface PaymentLineChoice { id: string; date: string; narrative: string; amount: string; accountId: string }
+
+/** The body of an invoice error, shared by the invoice routes. */
+export const invoiceErrorBody = (error: InvoiceError) => ({ error: { code: error.code, message: error.message }, ...(error.lines ? { lines: error.lines } : {}) });
 
 export const INVOICE_KINDS = ["invoice", "credit_note"] as const;
 export type InvoiceKind = (typeof INVOICE_KINDS)[number];
@@ -162,8 +175,9 @@ export const PAYMENT_STATUSES = ["paid", "unpaid", "paid_privately"] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 /** How an approved invoice was paid. `amountDebited` is the pounds the bank took ("120.00"). */
 export type InvoicePayment =
-  | { status: "paid"; accountId: string; paidOn: string; amountDebited: string }
-  | { status: "unpaid" }
+  /** `bankLine`: the movement already in the books that paid it, or "none" when the owner says it is none of them. */
+  | { status: "paid"; accountId: string; paidOn: string; amountDebited: string; bankLine?: string }
+  | { status: "unpaid"; bankLine?: string }
   | { status: "paid_privately" };
 
 export const READER_CURRENCIES = ["jersey", "other"] as const;
@@ -380,6 +394,8 @@ export interface InvoiceDependencies {
   money?: MoneyRepository;
   /** The ledger whose period locks guard payment movements; the runtime ledger when absent. */
   ledger?: LedgerStore;
+  /** What each movement pays; the rows that go with `money` when absent (bankFor in ../bank/payment-lines.ts). */
+  bank?: BankRepository;
   /** Contacts and invoice lines. When absent, the runtime's own store is used if these invoices are the runtime's. */
   purchases?: PurchasesRepository;
   /** Decides GST on each invoice date; the runtime's reader (the default profile until set up) when absent. */
@@ -397,6 +413,7 @@ function dependencies(input: InvoiceDependencies = {}) {
     headings: input.headings ?? resolveDefaultHeadingRepository(),
     money: input.money ?? resolveDefaultMoneyRepository(),
     ledger: input.ledger ?? resolveDefaultLedgerStore(),
+    bank: input.bank,
   };
 }
 
@@ -886,12 +903,15 @@ export function normalizePayment(input: unknown): InvoicePayment {
   if (input === undefined || input === null) throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_REQUIRED);
   const payment = input as Record<string, unknown>;
   if (typeof input !== "object" || !PAYMENT_STATUSES.includes(payment.status as PaymentStatus)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
-  if (payment.status !== "paid") return { status: payment.status as "unpaid" | "paid_privately" };
+  if (payment.bankLine !== undefined && (typeof payment.bankLine !== "string" || !payment.bankLine)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
+  const chosen = payment.bankLine === undefined ? {} : { bankLine: payment.bankLine as string };
+  if (payment.status === "paid_privately") return { status: "paid_privately" };
+  if (payment.status === "unpaid") return { status: "unpaid", ...chosen };
   const pence = typeof payment.amountDebited === "string" ? penceOf(payment.amountDebited) : null;
   if (typeof payment.accountId !== "string" || !payment.accountId || !isCalendarDate(payment.paidOn) || pence === null || !Number.isSafeInteger(pence) || pence <= 0) {
     throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
   }
-  return { status: "paid", accountId: payment.accountId, paidOn: payment.paidOn, amountDebited: formatPence(pence) };
+  return { status: "paid", accountId: payment.accountId, paidOn: payment.paidOn, amountDebited: formatPence(pence), ...chosen };
 }
 
 /** The invoice's stored payment columns for an answer. */
@@ -936,6 +956,37 @@ function inlineTenancy(tenancy: OnboardingRepository): OnboardingRepository {
 
 export type InvoiceTransactionDependencies = ReturnType<typeof dependencies>;
 
+const signOf = (invoice: Pick<Invoice, "kind">) => (invoice.kind ?? "invoice") === "credit_note" ? 1 : -1;
+/** At most this many are put to the owner, the nearest in time. */
+const MAX_LINE_CHOICES = 6;
+
+/**
+ * The movement already in the books that is this payment, so that the same money is not written twice; null when there is
+ * none. One that fits is it. Between several, or when the owner says that nothing is paid yet and a cost like it is
+ * already filed, only they can tell: with `ask`, they are told which ones (PAYMENT_LINE_CHOICE).
+ */
+async function existingPayment(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: InvoicePayment, ask: boolean): Promise<Movement | null> {
+  if (payment.status === "paid_privately" || payment.bankLine === "none") return null;
+  const paid = payment.status === "paid";
+  const near = paid ? payment.paidOn : invoice.invoiceDate;
+  if (!near || (!paid && (invoice.total === null || !isInPounds(invoice.currencyReference)))) return null;
+  const found = await paymentLines(books, invoice.businessId, {
+    pence: signOf(invoice) * parsePounds(paid ? payment.amountDebited : invoice.total!), ...(paid ? { accountId: payment.accountId } : { filed: true }),
+    from: addDays(near, -(paid ? PAYMENT_MATCH_DAYS : PAID_EARLY_DAYS)), to: addDays(near, paid ? PAYMENT_MATCH_DAYS : PAID_LATE_DAYS),
+  });
+  if (payment.bankLine !== undefined) {
+    const chosen = found.find((movement) => movement.id === payment.bankLine);
+    if (!chosen) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
+    return chosen;
+  }
+  // Two payments that say the same on the same day are one as good as the other.
+  if (paid && found.length > 0 && found.every((movement) => movement.movementDate === found[0].movementDate && movement.narrative === found[0].narrative && movement.headingId === found[0].headingId)) return found[0];
+  if (found.length === 0 || !ask) return null;
+  const away = (movement: Movement) => Math.abs(Date.parse(movement.movementDate) - Date.parse(near));
+  const nearest = [...found].sort((left, right) => away(left) - away(right)).slice(0, MAX_LINE_CHOICES);
+  throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, found.filter((movement) => nearest.includes(movement)).map((movement) => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount, accountId: movement.moneyAccountId })));
+}
+
 /**
  * Writes the invoice's movements for a payment inside the caller's transaction: one per coding line
  * when paid (negative for an invoice, positive for a credit note), none otherwise.
@@ -953,7 +1004,7 @@ export async function writeInvoiceMovements(
     return;
   }
   const lines = await resolved.codings.list(invoice.businessId, invoice.id);
-  const sign = (invoice.kind ?? "invoice") === "credit_note" ? 1 : -1;
+  const sign = signOf(invoice);
   const shares = shareDebit(lines.map((line) => parsePounds(line.amount)), parsePounds(payment.amountDebited));
   const narrative = invoiceNarrative(invoice.supplier, invoice.invoiceNumber);
   const rows = lines.flatMap((line, index) => shares[index] === 0 ? [] : [{
@@ -966,9 +1017,24 @@ export async function writeInvoiceMovements(
   await asInvoiceError(() => replaceInvoiceMovements(context, invoice.id, rows));
 }
 
+/**
+ * Records how an invoice was paid inside the caller's transaction: with the movement already in the books when that is the
+ * payment, matched with it as from «Por revisar», else with movements of its own. The line keeps its category, which only
+ * counts again if it is ever let go. Returns the payment as it stands, on the day the bank took it, and that movement:
+ * its entry has to be posted again once this is saved.
+ */
+export async function payInvoice(resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId, invoice: Invoice, payment: InvoicePayment, options: { ask: boolean }): Promise<{ payment: InvoicePayment; matched: string | null }> {
+  const books = { money: resolved.money, ledger: resolved.ledger, bank: await bankFor(resolved.money, resolved.bank) };
+  const existing = await existingPayment(books, invoice, payment, options.ask);
+  await writeInvoiceMovements(resolved, transactionTenancy, actorId, invoice, existing ? { status: "unpaid" } : payment);
+  if (!existing) return { payment, matched: null };
+  await asInvoiceError(() => matchInvoicePayment(books, invoice.businessId, invoice, existing));
+  return { payment: { status: "paid", accountId: existing.moneyAccountId, paidOn: existing.movementDate, amountDebited: formatPence(Math.abs(parsePounds(existing.amount))), bankLine: existing.id }, matched: existing.id };
+}
+
 /** Payment audit metadata: ids only, never amounts or names. */
 export function paymentAudit(payment: InvoicePayment): Record<string, unknown> {
-  return payment.status === "paid" ? { paymentStatus: payment.status, moneyAccountId: payment.accountId } : { paymentStatus: payment.status };
+  return payment.status === "paid" ? { paymentStatus: payment.status, moneyAccountId: payment.accountId, ...(payment.bankLine && payment.bankLine !== "none" ? { movementId: payment.bankLine } : {}) } : { paymentStatus: payment.status };
 }
 
 /**
@@ -1025,6 +1091,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
   const lesson = supplierLesson(current, approvedCoding, answer);
   const taught = supplier ? SUPPLIER_DEFAULTS.filter((key) => supplier[key] === null && lesson[key] !== null) : [];
 
+  let matched: string | null = null;
   const approveInTransaction: ApprovalTransaction = async (transactionTenancy) => {
       const latest = await resolved.invoices.findById(invoiceId);
       if (!latest || latest.reviewState === "approved" || latest.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
@@ -1041,11 +1108,12 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
           ...(approvedCoding.some((line) => line.isAsset) && current.kind !== "credit_note" ? { asset: true as const } : {}),
         },
       };
-      const approved: Invoice = { ...current, beforeApproval: before, ...(gstEvidence ? { supplierGstNumber: gstEvidence } : {}), ...(auto ? { approvedBy: "reader" as const } : {}), reviewState: "approved", kind: current.kind ?? "invoice", ...paymentFields(answer), voidedAt: current.voidedAt ?? null, updatedAt: at };
+      const approving: Invoice = { ...current, beforeApproval: before, ...(gstEvidence ? { supplierGstNumber: gstEvidence } : {}), ...(auto ? { approvedBy: "reader" as const } : {}), reviewState: "approved", kind: current.kind ?? "invoice", voidedAt: current.voidedAt ?? null, updatedAt: at };
       try {
         // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
-        if (answer.status === "paid") await writeInvoiceMovements(resolved, transactionTenancy, actorId, approved, answer);
-        const saved = await resolved.invoices.updateIfUnchanged(approved, current.reviewState, current.updatedAt);
+        const written = await payInvoice(resolved, transactionTenancy, actorId, approving, answer, { ask: !auto });
+        matched = written.matched;
+        const saved = await resolved.invoices.updateIfUnchanged({ ...approving, ...paymentFields(written.payment) }, current.reviewState, current.updatedAt);
       if (!await setDocumentState(resolved.documentRepository, saved.documentId, "approved")) {
         throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
       }
@@ -1054,7 +1122,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
         actorId,
         type: "invoice_approved",
         entityId: saved.id,
-        metadata: { ...paymentAudit(answer), ...(auto ? AUTO_ACCEPT_AUDIT : {}) },
+        metadata: { ...paymentAudit(written.payment), ...(auto ? AUTO_ACCEPT_AUDIT : {}) },
       });
       const choices = readingChoiceAudit(saved.readerCrossCheck, "approved", saved, saved.confidenceData);
       if (choices) await auditReadingChoice(transactionTenancy, saved, actorId, choices);
@@ -1077,13 +1145,16 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
     }
   };
   let approved: Invoice;
+  const bank = await bankFor(resolved.money, resolved.bank);
   try {
     approved = await resolved.money.transaction(async () => {
       // The reader files bank lines by itself only when they pay nothing open (bank/open-item-doubt.ts): one at a time (LH-082).
       await resolved.money.lockYears(current.businessId);
-      if (resolved.transaction) return resolved.transaction(guarded);
-      return resolved.invoices.transaction(async () => {
-        return resolved.tenancyRepository.transaction((transaction) => guarded(transaction));
+      return bank.transaction(async () => {
+        if (resolved.transaction) return resolved.transaction(guarded);
+        return resolved.invoices.transaction(async () => {
+          return resolved.tenancyRepository.transaction((transaction) => guarded(transaction));
+        });
       });
     });
   } catch (error) {
@@ -1093,6 +1164,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
   // Only a printed number teaches the supplier: the one written at approval may be the supplier's own, and the owner may have cleared it since.
   if (purchases) await learnSupplier(purchases, { ...approved, supplierGstNumber: current.supplierGstNumber ?? null }, approvedCoding, answer).catch(() => undefined);
   await emit({ kind: "invoice_approved", businessId: approved.businessId, invoiceId: approved.id }, actorId, { tenancy: resolved.tenancyRepository });
+  if (matched) await emit({ kind: "movement_allocated", businessId: approved.businessId, movementId: matched }, actorId, { tenancy: resolved.tenancyRepository });
   return approved;
 }
 

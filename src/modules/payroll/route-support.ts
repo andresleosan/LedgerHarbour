@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { wagePayments } from "../bank/wage-payments";
 import { LedgerError } from "../ledger/contract";
 import { getPersistenceContext } from "../persistence/repository-factory";
 import { RuleMissingError } from "../rules";
@@ -17,7 +18,7 @@ export function payrollErrorResponse(error: unknown): NextResponse {
     const body: { code: PayrollErrorCode; message: string; employeeIds?: string[]; row?: number } = { code: error.code, message: "The payroll request could not be completed." };
     if (error.detail?.employeeIds) body.employeeIds = error.detail.employeeIds;
     if (error.detail?.row !== undefined) body.row = error.detail.row;
-    return NextResponse.json({ error: body }, { status });
+    return NextResponse.json({ error: body, ...(error.detail?.lines ? { lines: error.detail.lines } : {}) }, { status });
   }
   if (error instanceof AlreadySavedError) return NextResponse.json({ error: { code: "ALREADY_SAVED", message: "An earlier try was saved.", saved: error.saved } }, { status: 409 });
   if (error instanceof RuleMissingError) return NextResponse.json({ error: { code: "RULE_MISSING", message: "The rates for that date are not available." } }, { status: 422 });
@@ -39,5 +40,5 @@ export async function readJson(request: Request): Promise<unknown> {
 
 export function payrollDependencies(): PayrollDependencies {
   const persistence = getPersistenceContext();
-  return { tenancyRepository: persistence.tenancyRepository, payroll: persistence.payrollRepository, ledger: persistence.ledgerStore };
+  return { tenancyRepository: persistence.tenancyRepository, payroll: persistence.payrollRepository, ledger: persistence.ledgerStore, wages: wagePayments(persistence) };
 }

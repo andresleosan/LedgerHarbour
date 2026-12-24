@@ -24,7 +24,7 @@ export type ReviewPayload = {
 export type FieldChoice = { field: string; options: { value: string; readable: boolean }[] };
 export type MoneyAccount = { id: string; name: string; kind: "bank" | "cash"; isActive: boolean };
 export type PaymentChoice = "" | "paid" | "unpaid" | "paid_privately";
-export type Payment = { status: "paid"; accountId: string; paidOn: string; amountDebited: string } | { status: "unpaid" } | { status: "paid_privately" };
+export type Payment = { status: "paid"; accountId: string; paidOn: string; amountDebited: string; bankLine?: string } | { status: "unpaid"; bankLine?: string } | { status: "paid_privately" };
 export type Copy = typeof messages.en.invoices;
 export type GstCopy = typeof messages.en.purchases.gst;
 
@@ -58,6 +58,7 @@ export function paymentMessageFor(code: string | undefined, copy: Copy): string 
   if (code === "MONEY_ACCOUNT_INACTIVE") return copy.accountInactive;
   if (code === "FINANCIAL_YEAR_CLOSED") return copy.yearClosed;
   if (code === "INVOICE_VOIDED") return copy.voidedError;
+  if (code === "PAYMENT_LINE_CHOICE") return copy.paymentLineChoice;
   return null;
 }
 

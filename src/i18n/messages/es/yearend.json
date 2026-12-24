@@ -53,6 +53,7 @@
       "stock_entered": "Cuenta tus existencias a coste el último día, o anota 0 si no tienes.",
       "assets_reviewed": "Revisa la lista de lo que tiene el negocio y confírmala.",
       "bank": "Faltan extractos del banco o algo no cuadra con ellos.",
+      "mark_reviewed": "Tus extractos cuadran. Falta marcarlos como revisados.",
       "link_headings": "Hay partidas del libro de tu contable sin enlazar a una categoría.",
       "books_behind": "Hay apuntes que faltan en tus cifras: hay que actualizar los libros."
     },
@@ -70,6 +71,7 @@
       "payroll_tied": "Ir a Nóminas",
       "stock_entered": "Anotar el recuento",
       "assets_reviewed": "Revisar los activos",
+      "mark_reviewed": "Ir a Cuentas y extractos",
       "link_headings": "Enlazar las partidas"
     },
     "pendingOne": "Falta 1 cosa",

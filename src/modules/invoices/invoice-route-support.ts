@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getPersistenceContext } from "../persistence/repository-factory";
 import { LedgerError } from "../ledger/contract";
-import { InvoiceError, invoiceErrorStatus, type InvoiceDependencies } from "./invoice-service";
+import { InvoiceError, invoiceErrorBody, invoiceErrorStatus, type InvoiceDependencies } from "./invoice-service";
 import type { InvoiceReviewDependencies } from "./invoice-review-service";
 import type { CorrectInvoiceDependencies } from "./correct-invoice";
 import type { UndoApprovalDependencies } from "./undo-approval";
@@ -20,6 +20,7 @@ export function invoiceRouteDependencies(): InvoiceDependencies {
     headings: persistence.headingRepository,
     money: persistence.moneyRepository,
     ledger: persistence.ledgerStore,
+    bank: persistence.bankRepository,
   };
 }
 
@@ -41,7 +42,7 @@ export function correctInvoiceDependencies(): CorrectInvoiceDependencies {
 }
 
 export function invoiceErrorResponse(error: unknown): NextResponse {
-  if (error instanceof InvoiceError) return NextResponse.json({ error: { code: error.code, message: error.message } }, { status: invoiceErrorStatus(error.code) });
+  if (error instanceof InvoiceError) return NextResponse.json(invoiceErrorBody(error), { status: invoiceErrorStatus(error.code) });
   if (error instanceof LedgerError) return NextResponse.json({ error: { code: error.code, message: "That period is locked." } }, { status: 409 });
   return NextResponse.json({ error: { code: "INVOICE_REQUEST_FAILED", message: "The invoice request could not be completed." } }, { status: 500 });
 }

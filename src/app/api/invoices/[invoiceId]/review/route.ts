@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { approveInvoice, getInvoiceReview, updateInvoiceDraft } from "../../../../../modules/invoices/invoice-review-service";
-import { InvoiceError, invoiceErrorStatus, INVOICE_KINDS, MAX_CODING_LINES } from "../../../../../modules/invoices/invoice-service";
+import { InvoiceError, invoiceErrorBody, invoiceErrorStatus, INVOICE_KINDS, MAX_CODING_LINES } from "../../../../../modules/invoices/invoice-service";
 import type { InvoiceId } from "../../../../../modules/invoices/ocr-provider";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import { readBoundedInvoiceJson } from "../../../../../modules/invoices/invoice-route-support";
@@ -33,7 +33,7 @@ const patch = z.union([z.object({ action: z.literal("approve"), payment: payment
 
 function responseFor(error: unknown): NextResponse {
   if (error instanceof InvoiceError) {
-    return NextResponse.json({ error: { code: error.code, message: error.message } }, { status: invoiceErrorStatus(error.code) });
+    return NextResponse.json(invoiceErrorBody(error), { status: invoiceErrorStatus(error.code) });
   }
   if (error instanceof LedgerError) return NextResponse.json({ error: { code: error.code, message: "That period is locked." } }, { status: 409 });
   return NextResponse.json({ error: { code: "INVOICE_REVIEW_FAILED", message: "The invoice review request could not be completed." } }, { status: 500 });
@@ -58,6 +58,7 @@ export async function GET(_request: Request, context: RouteContext) {
       codings: persistence.invoiceCodingRepository,
       headings: persistence.headingRepository,
       money: persistence.moneyRepository,
+      bank: persistence.bankRepository,
       purchases: persistence.purchasesRepository,
       profileReader: persistence.profileReader,
       readerSettings: persistence.profileRepository,
@@ -84,6 +85,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       headings: persistence.headingRepository,
       money: persistence.moneyRepository,
       ledger: persistence.ledgerStore,
+      bank: persistence.bankRepository,
       purchases: persistence.purchasesRepository,
       profileReader: persistence.profileReader,
     };
