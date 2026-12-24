@@ -41,11 +41,20 @@ export async function enforceAuthenticatedRateLimit(scope: AuthenticatedRateLimi
       createAuthenticatedRateLimiter(scope).limit(`authenticated:${scope}:identity:${identityKey}`),
       createAggregatedRateLimiter(scope).limit(`authenticated:${scope}:address:${address}`),
     ]);
-    if (!identityResult.success || !aggregateResult.success) throw new AuthenticatedRateLimitError();
+    const spent = [identityResult, aggregateResult].filter((result) => !result.success);
+    if (spent.length > 0) throw new AuthenticatedRateLimitError(Math.max(...spent.map((result) => result.resetAt)));
   } catch (error) {
     if (error instanceof AuthenticatedRateLimitError) throw error;
     throw new AuthenticatedRateLimitUnavailableError();
   }
+}
+
+/** The 429 for a limit reached. With `resetAt` it says when to ask again, so the screen waits and goes on by itself. */
+export function rateLimitedResponse(resetAt?: unknown, code: "RATE_LIMITED" | "BUSINESS_DAILY_LIMIT" = "RATE_LIMITED"): NextResponse {
+  const error = { code, message: "Too many requests." };
+  if (typeof resetAt !== "number" || !Number.isFinite(resetAt)) return NextResponse.json({ error }, { status: 429 });
+  const retryAfterSeconds = Math.max(1, Math.ceil((resetAt - Date.now()) / 1000));
+  return NextResponse.json({ error: { ...error, retryAfterSeconds, resetAt: new Date(resetAt).toISOString() } }, { status: 429, headers: { "Retry-After": String(retryAfterSeconds) } });
 }
 
 export async function authenticatedRateLimitResponse(
@@ -58,7 +67,7 @@ export async function authenticatedRateLimitResponse(
     return null;
   } catch (error) {
     if (error instanceof AuthenticatedRateLimitError) {
-      return NextResponse.json({ error: { code: "RATE_LIMITED", message: "Too many requests." } }, { status: 429 });
+      return rateLimitedResponse(error.resetAt);
     }
     return NextResponse.json({ error: { code: "RATE_LIMIT_UNAVAILABLE", message: "Platform protection is temporarily unavailable." } }, { status: 503 });
   }

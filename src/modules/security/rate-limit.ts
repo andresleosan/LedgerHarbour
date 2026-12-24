@@ -101,15 +101,29 @@ const AUTH_RATE_LIMIT: RateLimitDefinition = {
   windowMs: 5 * 60 * 1000,
 };
 
+// LH-082: a month's papers go up in one batch, one request each. What a business may store in a day has its own limit below.
 const AUTHENTICATED_RATE_LIMITS = {
   upload: {
     keyPrefix: "authenticated-upload",
-    maxRequests: 10,
+    maxRequests: 120,
     windowMs: 5 * 60 * 1000,
   },
+  // Asked before a batch: a few requests however many papers it has.
+  "documents-check": {
+    keyPrefix: "authenticated-documents-check",
+    maxRequests: 60,
+    windowMs: 5 * 60 * 1000,
+  },
+  // Putting a paper in the local reader's queue, which costs the server nothing.
   "ocr-process": {
     keyPrefix: "authenticated-ocr-process",
-    maxRequests: 5,
+    maxRequests: 60,
+    windowMs: 5 * 60 * 1000,
+  },
+  // Reading a paper inside the request (Tesseract), which keeps a processor of the server busy.
+  "ocr-in-request": {
+    keyPrefix: "authenticated-ocr-in-request",
+    maxRequests: 10,
     windowMs: 5 * 60 * 1000,
   },
   "project-request": {
@@ -134,12 +148,22 @@ export type AuthenticatedRateLimitScope = keyof typeof AUTHENTICATED_RATE_LIMITS
 const AGGREGATED_RATE_LIMITS = {
   upload: {
     keyPrefix: "authenticated-upload-address",
-    maxRequests: 20,
+    maxRequests: 240,
+    windowMs: 5 * 60 * 1000,
+  },
+  "documents-check": {
+    keyPrefix: "authenticated-documents-check-address",
+    maxRequests: 120,
     windowMs: 5 * 60 * 1000,
   },
   "ocr-process": {
     keyPrefix: "authenticated-ocr-process-address",
-    maxRequests: 10,
+    maxRequests: 120,
+    windowMs: 5 * 60 * 1000,
+  },
+  "ocr-in-request": {
+    keyPrefix: "authenticated-ocr-in-request-address",
+    maxRequests: 20,
     windowMs: 5 * 60 * 1000,
   },
   "project-request": {
@@ -189,8 +213,27 @@ const STATEMENT_READING_RATE_LIMIT: RateLimitDefinition = {
   windowMs: 24 * 60 * 60 * 1000,
 };
 
-export function createStatementReadingRateLimiter(): RateLimiter {
-  return createConfiguredRateLimiter(STATEMENT_READING_RATE_LIMIT);
+// LH-082: the local reader costs nothing per read, so a business may bring the statements of several years in a day.
+const LOCAL_STATEMENT_READING_RATE_LIMIT: RateLimitDefinition = {
+  keyPrefix: "business-statement-reading-local",
+  maxRequests: 60,
+  windowMs: 24 * 60 * 60 * 1000,
+};
+
+/** `local`: read by the local reader and not by a paid service. */
+export function createStatementReadingRateLimiter(local = false): RateLimiter {
+  return createConfiguredRateLimiter(local ? LOCAL_STATEMENT_READING_RATE_LIMIT : STATEMENT_READING_RATE_LIMIT);
+}
+
+// LH-082: at most 400 papers stored per business in 24 hours, so one account cannot fill the store or the reader's queue.
+const BUSINESS_DAILY_UPLOAD_LIMIT: RateLimitDefinition = {
+  keyPrefix: "business-daily-upload",
+  maxRequests: 400,
+  windowMs: 24 * 60 * 60 * 1000,
+};
+
+export function createBusinessUploadRateLimiter(): RateLimiter {
+  return createConfiguredRateLimiter(BUSINESS_DAILY_UPLOAD_LIMIT);
 }
 
 export function createAuthRateLimiter(): RateLimiter {

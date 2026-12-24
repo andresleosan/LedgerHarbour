@@ -82,7 +82,8 @@
       "company_tax": "Company tax is worked out at the standard rate of {rate}%.",
       "profit_basis": "Profit is the profit so far this year as your books show it, before any year-end adjustments.",
       "left_out": "Left out: long-term care contributions, payments on account you have already made and anything the app cannot see in your books."
-    },
+    },
+
     "loss": "Loss this year",
     "attentionPartial": "We could not check everything: there may be more.",
     "attentionUnknown": "Open “To review” and try again in a moment.",
@@ -181,6 +182,7 @@
     "types": {
       "invoice_approved": "An invoice was approved.",
       "statement_reading_confirmed": "A bank statement was imported.",
+      "document_uploaded": "A paper was uploaded.",
       "statement_read": "A bank statement PDF was read. Reading it enters nothing in your books.",
       "review_proposal_accepted": "A bank line was filed as proposed.",
       "invoice_reading_checked": "An invoice detail that was read in two ways was checked.",

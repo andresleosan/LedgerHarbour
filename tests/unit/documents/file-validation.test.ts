@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  hasSeveralPages,
   MAX_UPLOAD_SIZE_BYTES,
   UPLOAD_ERROR_CODES,
   validateUpload,
@@ -113,10 +114,40 @@ describe("document upload validation", () => {
     ["invoice.pdf", "image/png", bytes(0x25, 0x50, 0x44, 0x46, 0x2d)],
     ["invoice.png", "application/pdf", bytes(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)],
     ["invoice.jpg", "image/png", bytes(0xff, 0xd8, 0xff, 0xe0)],
-  ])("rejects extension and MIME mismatch for %s", (name, mimeType, data) => {
+  ])("rejects a broken %s whatever type it claims", (name, mimeType, data) => {
     expect(() => validateUpload(upload(name, mimeType, data))).toThrowError(
-      expect.objectContaining({ code: UPLOAD_ERROR_CODES.MIME_EXTENSION_MISMATCH }),
+      expect.objectContaining({ code: UPLOAD_ERROR_CODES.SIGNATURE_MISMATCH }),
     );
+  });
+
+  it.each([
+    ["photo.jfif", "image/jpeg", realBaselineJpegBytes, "image/jpeg"],
+    ["photo.png", "image/png", realBaselineJpegBytes, "image/jpeg"],
+    ["IMG_0001.HEIC", "", heicBytes, "image/heic"],
+    ["scan", "application/octet-stream", pdfBytes, "application/pdf"],
+  ])("takes %s (%s) for what its content is (LH-082)", (name, mimeType, data, stored) => {
+    expect(validateUpload(upload(name, mimeType, data))).toMatchObject({ originalFileName: name, originalMimeType: stored });
+  });
+
+  it("refuses content of another kind whatever its name says", () => {
+    const page = new Uint8Array(Buffer.from("<html><script>alert(1)</script></html>"));
+    for (const [name, code] of [["invoice.pdf", "SIGNATURE_MISMATCH"], ["page.html", "UNSUPPORTED_FORMAT"]] as const) {
+      expect(() => validateUpload(upload(name, "application/pdf", page))).toThrowError(expect.objectContaining({ code: UPLOAD_ERROR_CODES[code] }));
+    }
+  });
+
+  it("takes a PDF with something before or after it, a PDF 2.0, and a photo with a second picture after it (LH-082)", () => {
+    const text = Buffer.from(pdfBytes).toString("latin1");
+    for (const pdf of [`\r\n${text}`, `${text}\0\0 printed by an invented program`, text.replace("%PDF-1.7", "%PDF-2.0")]) {
+      expect(validateUpload(upload("a.pdf", "application/pdf", new Uint8Array(Buffer.from(pdf, "latin1")))).format).toBe("pdf");
+    }
+    expect(validateUpload(upload("a.jpg", "image/jpeg", new Uint8Array([...realBaselineJpegBytes, ...realBaselineJpegBytes, 0, 1, 2]))).format).toBe("jpeg");
+  });
+
+  it("knows a TIFF of several pages (LH-082)", () => {
+    const second = tiffBytes.slice();
+    second.set([8, 0, 0, 0], second.length - 4);
+    expect([tiffBytes, second].map((data) => hasSeveralPages(validateUpload(upload("a.tiff", "image/tiff", data))))).toEqual([false, true]);
   });
 
   it.each([

@@ -141,7 +141,8 @@ describe("Task 11 upload security matrix", () => {
   });
 
   it("rejects MIME spoofing, unsupported extensions, corrupt and empty content", () => {
-    expect(() => validateUpload(upload("invoice.pdf", "image/png"))).toThrowError(expect.objectContaining({ code: UPLOAD_ERROR_CODES.MIME_EXTENSION_MISMATCH }));
+    // The content decides: a PDF called an image is stored, and later served, as the PDF it is.
+    expect(validateUpload(upload("invoice.pdf", "image/png")).originalMimeType).toBe("application/pdf");
     expect(() => validateUpload(upload("invoice.exe", "application/octet-stream", new Uint8Array([0x4d, 0x5a])))).toThrowError(expect.objectContaining({ code: UPLOAD_ERROR_CODES.UNSUPPORTED_FORMAT }));
     expect(() => validateUpload(upload("corrupt.pdf", "application/pdf", new Uint8Array(Buffer.from("%PDF-1.7 corrupt"))))).toThrowError(expect.objectContaining({ code: UPLOAD_ERROR_CODES.SIGNATURE_MISMATCH }));
     expect(() => validateUpload(upload("empty.pdf", "application/pdf", new Uint8Array()))).toThrowError(expect.objectContaining({ code: UPLOAD_ERROR_CODES.EMPTY_FILE }));
