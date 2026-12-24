@@ -296,6 +296,14 @@ test("import: its own month and pay date, and the body is exactly period, runDat
   const march = page.locator("details").filter({ hasText: "March 2026" });
   await march.locator("summary").click();
   await expect(march.getByText("Imported", { exact: true })).toBeVisible();
+  // The same month corrected: it asks once, and a tap puts it in the place of the first.
+  await form.getByLabel("Monthly summary (CSV)").fill(csv.replace("3000.00", "3100.00").replace("2160.00", "2260.00"));
+  await form.getByRole("button", { name: "Add the summary" }).click();
+  await expect(form.getByText("£2,160.00 was paid on 28 Mar 2026. Does this summary correct it?")).toBeVisible();
+  await form.getByRole("button", { name: "Yes, replace it" }).click();
+  await expectToast(page, "The summary was added to your books.");
+  await expect(march).toContainText("£2,260.00");
+  await expect(march).not.toContainText("£2,160.00");
   await context.close();
 });
 

@@ -363,6 +363,33 @@ test("corrections: the sign comes from the choice, the key is renewed after a sa
   await context.close();
 });
 
+test("a filed return that changed says so, and one tap carries the difference", async ({ browserWithDiagnostics: browser }) => {
+  const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
+  const period = { from: "2026-07-01", to: "2026-09-30" };
+  // What the server says of a filed return is checked in tests/acceptance/books-guards; here, what the page does with it.
+  await page.route(/\/gst\/returns(\?|$)/, async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: {
+      ...await response.json(), filedChange: { period, corrections: [{ box: 6, gstEffectPence: 10_000 }, { box: 7, gstEffectPence: -1_000 }], gstEffectPence: 9_000 },
+      withoutGst: [{ entryId: "entry-1", date: "2026-08-21", side: "sale", name: "Invoice 1 Harbour Cafe" }],
+    } });
+  });
+  const sent: Array<Record<string, unknown>> = [];
+  page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/gst/corrections")) sent.push(request.postDataJSON()); });
+  await openGst(page, ids.A, `&from=${period.from}&to=${period.to}`);
+  await expect(page.getByText("Your books have £90.00 more GST than you filed.")).toBeVisible(firstCompile);
+  await expect(page.getByText("Entries with no GST (1)")).toBeVisible();
+  await expectNoOverflow(page, 390);
+  await page.getByRole("button", { name: "Carry to the current return" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(sent).toMatchObject([
+    { originalFrom: period.from, originalTo: period.to, box: 6, gstEffectPence: 10_000, counterAccount: "gst_control" },
+    { box: 7, gstEffectPence: -1_000, counterAccount: "gst_control" },
+  ]);
+  await expect(page.getByRole("button", { name: "Carry to the current return" })).toBeEnabled();
+  await context.close();
+});
+
 test("a refused write does not hide the page", async ({ browserWithDiagnostics: browser, diagnostics }) => {
   diagnostics.allowConsoleError(/Failed to load resource/, 1);
   const { context, page } = await open(browser, states.owner, VIEWPORTS["1280"]);

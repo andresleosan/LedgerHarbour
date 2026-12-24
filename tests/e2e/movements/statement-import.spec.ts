@@ -132,3 +132,32 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   await expect(trayRows.filter({ hasText: "Bank fee" })).toContainText("sale");
   await expectNoHorizontalOverflow(page);
 });
+
+test("a statement that is already in another account says so, with that account one tap away", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s120));
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `statement-both-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Two Accounts ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/movements?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  const [first, second] = [await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco uno", kind: "bank", locale: "es" }), await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco dos", kind: "bank", locale: "es" })];
+  const file = statementFile([`12/03/${year},SHOP ONE,-45.00`, `13/03/${year},SHOP TWO,120.00`]);
+  await api(page, `${base}/statement-imports`, "POST", { accountId: first.id, csv: file.buffer.toString("utf8") });
+  await page.goto(`/business/${businessId}/movements/import?locale=es`);
+  await expect(page.getByRole("region", { name: "Archivo del extracto" }).getByRole("button", { name: "Elegir archivo" })).toBeEnabled(firstCompile);
+  await page.locator("#statement-file").setInputFiles(file);
+  const account = page.getByRole("combobox").first();
+  await account.selectOption(second.id);
+  await expect(page.getByText("Todos sus movimientos están allí.")).toBeVisible(firstCompile);
+  await expect(page.getByRole("button", { name: /^Importar \d+ líneas/ })).toBeDisabled();
+  await expectNoHorizontalOverflow(page);
+  await page.getByRole("button", { name: "Es de «Banco uno»" }).click();
+  await expect(account).toHaveValue(first.id);
+  await expect(page.getByText("No hay líneas nuevas para importar.")).toBeVisible();
+  await account.selectOption(second.id);
+  await page.getByRole("button", { name: "Importar aquí también" }).click();
+  await expect(page.getByText("2 líneas importadas.")).toBeVisible();
+});

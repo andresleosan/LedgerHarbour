@@ -333,3 +333,30 @@ test("GST and a loan received are in the list of choices, one tap and one name a
   await page.goto(`/business/${businessId}/movements?locale=es`);
   await expect(page.getByRole("button", { name: /HARBOUR FINANCE.*Préstamo recibido/ })).toBeVisible(firstCompile);
 });
+
+test("a customer who paid too much: the row is about what is left, and only offers what can take it", async ({ page, browserWithDiagnostics: browser }) => {
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `review-rest-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Paga de más ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco", kind: "bank", locale: "es" });
+  const sale = await api<{ id: string }>(page, `${base}/sales/invoices`, "POST", { customerName: "Harbour Cafe", issueDate: `${year}-03-10`, lines: [{ description: "Work", quantity: "1", netPence: 5_000, gstTreatment: "standard" }] });
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n${year}-03-14,HARBOUR CAFE,75.00\n` });
+  const { lines: [line] } = await api<{ lines: { movementId: string }[] }>(page, `${base}/review`, "GET", undefined);
+  await api(page, `${base}/bank/allocations`, "POST", { movementId: line.movementId, parts: [{ source: "sales_invoice", itemId: sale.id, amountPence: 5_000 }] });
+  await page.reload();
+  const row = page.getByTestId("review-line").filter({ hasText: "HARBOUR CAFE" });
+  await expect(row.getByTestId("review-rest")).toHaveText("falta este resto de £75.00", firstCompile);
+  await expect(row).toContainText("£25.00");
+  await expectNoHorizontalOverflow(page);
+  await row.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
+  await expect(row.getByRole("button", { name: /^Es dinero mío/ })).toHaveCount(0);
+  await row.getByRole("button", { name: /^Ver todas las categorías/ }).click();
+  await expect(row.getByRole("button", { name: "Préstamo recibido" })).toHaveCount(0);
+  await row.getByRole("group", { name: /categor/i }).getByRole("button").first().click();
+  await expect(page.getByTestId("review-filed")).toContainText("£25.00");
+});
