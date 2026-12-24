@@ -337,13 +337,14 @@ function Distributions({ ctx }: { ctx: Ctx }) {
       {loadFailed ? <Notice tone="error" action={<Button variant="secondary" onClick={() => void reload()}>{copy.retry}</Button>}>{copy.distributions.loadError}</Notice> : null}
       {list === null ? null : list.length === 0 ? <p className={compact.muted}>{copy.distributions.empty}</p> : (
         <DataTable
+          compact
           caption={copy.distributions.title}
           captionHidden
           rows={list}
           rowKey={(row) => row.id}
           empty={null}
           columns={[
-            { key: "date", header: copy.distributions.date, cell: (row) => formatDate(row.date, locale) },
+            { key: "date", header: copy.distributions.date, hideLabelInCard: true, cell: (row) => formatDate(row.date, locale) },
             { key: "holder", header: copy.distributions.shareholder, primary: true, cell: (row) => row.shareholderName },
             { key: "amount", header: copy.distributions.amount, align: "end", cell: (row) => formatMoney(row.amountPence) },
           ]}

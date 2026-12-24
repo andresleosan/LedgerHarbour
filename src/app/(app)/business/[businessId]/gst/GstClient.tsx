@@ -309,6 +309,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       <Fold id="gst-compare" title={copy.compare.title} side={change(difference)}>
         <div className={`${compact.table} ${compact.plain}`}>
           <DataTable
+            compact
             caption={copy.compare.caption}
             captionHidden
             rows={[...BOXES]}

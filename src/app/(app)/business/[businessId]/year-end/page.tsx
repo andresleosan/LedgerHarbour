@@ -380,6 +380,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     <div className={compact.stack} key={key}>
       <h3 className={compact.subtitle}>{copy.unpaid[key]}</h3>
       <div className={compact.table}><DataTable
+        compact
         caption={copy.unpaid[key]}
         captionHidden
         rows={side.items}
@@ -387,8 +388,8 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
         empty={<p>{copy.unpaid.none}</p>}
         columns={[
           { key: "who", header: copy.unpaid.who, primary: true, cell: (item) => item.contactName || copy.unpaid.noName },
-          { key: "reference", header: copy.unpaid.reference, cell: (item) => item.reference ?? "" },
-          { key: "date", header: copy.unpaid.date, cell: (item) => formatDate(item.date, locale) },
+          { key: "reference", header: copy.unpaid.reference, hideLabelInCard: true, cell: (item) => item.reference ?? "" },
+          { key: "date", header: copy.unpaid.date, hideLabelInCard: true, cell: (item) => formatDate(item.date, locale) },
           { key: "amount", header: copy.unpaid.amount, align: "end", cell: (item) => formatMoney(item.owedPence) },
         ]}
       /></div>
@@ -508,6 +509,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
         {section("assets", copy.assets.title, stateBadge(["assets_reviewed"]), copy.assets.why, (
           <>
             <div className={compact.table}><DataTable
+              compact
               caption={copy.assets.title}
               captionHidden
               rows={data.assets}
@@ -515,7 +517,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
               empty={<p>{copy.assets.none}</p>}
               columns={[
                 { key: "what", header: copy.assets.description, primary: true, cell: (row) => row.asset.description },
-                { key: "date", header: copy.assets.date, cell: (row) => formatDate(row.asset.acquiredOn, locale) },
+                { key: "date", header: copy.assets.date, hideLabelInCard: true, cell: (row) => formatDate(row.asset.acquiredOn, locale) },
                 { key: "cost", header: copy.assets.cost, align: "end", cell: (row) => formatMoney(row.asset.costPence) },
                 { key: "book", header: copy.assets.bookValue, align: "end", cell: (row) => figure("yearend.asset_book_value", row.bookValuePence, row.asset.description) },
               ]}

@@ -323,6 +323,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
         {drill?.status === "ready" ? (
           <div className={compact.stack}>
             <DataTable
+              compact
               caption={fill(copy.drill.title, { row: drill.label })}
               captionHidden
               columns={[
@@ -337,7 +338,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
                     </span>
                   ),
                 },
-                { key: "date", header: copy.drill.date, cell: (entry: DrillEntry) => formatDate(entry.date, locale) },
+                { key: "date", header: copy.drill.date, hideLabelInCard: true, cell: (entry: DrillEntry) => formatDate(entry.date, locale) },
                 { key: "amount", header: copy.drill.amount, align: "end", cell: (entry: DrillEntry) => formatMoney(entry.pence) },
               ]}
               rows={drill.entries}
