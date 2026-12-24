@@ -34,6 +34,8 @@ import { basicReaderAvailable } from "./tool-probe";
 import { paymentMayBeFiled, possibleDuplicate, supplierKnown, unusualTotal } from "./reader-doubts";
 import { isInPounds, isUnpaidInvoice, twoReadersAgree, valuesProven } from "./reader-paper";
 import { readersLeftDoubt } from "./reader-choices";
+import { pdfTextLayer } from "../documents/statement-detect";
+import { readingShowsForeignCurrency, textShowsForeignCurrency, withoutCurrency } from "./printed-currency";
 import { ocrResultFromReading } from "./reader-result";
 
 /**
@@ -189,7 +191,7 @@ export async function startInvoiceReading(
  * and from then on it can no longer be stopped. A write that fails throws, so the job stays taken and the answer is not lost.
  */
 /** What settling an invoice reading uses: the reading's stores, and for an automatic entry the approval's own (runtime ones when absent). */
-export type InvoiceSettleDependencies = Omit<InvoiceReadingDependencies, "storage" | "workerQueue">
+export type InvoiceSettleDependencies = Omit<InvoiceReadingDependencies, "storage" | "workerQueue"> & Partial<Pick<InvoiceReadingDependencies, "storage">>
   & Pick<InvoiceDependencies, "transaction" | "codings" | "headings" | "money" | "ledger" | "purchases" | "profileReader">
   & {
     /** LH-082: the profile facts that hold the business's auto-accept choice; without them every invoice waits for a person. */
@@ -201,6 +203,20 @@ export type InvoiceSettleDependencies = Omit<InvoiceReadingDependencies, "storag
     /** Caps the questions asked by themselves to enter an invoice, per business; the default is the imported lines' own. */
     autoLimiter?: RateLimiter;
   };
+
+/** A paper read with no currency that shows one that is not pounds, in what the reader copied or in the PDF's own text. A photo has no text to look at. */
+async function showsForeignCurrency(reading: InvoiceReading, document: Document, storage: StorageAdapter | undefined): Promise<boolean> {
+  if (!withoutCurrency(reading)) return false;
+  if (readingShowsForeignCurrency(reading)) return true;
+  if (!storage || !reading.textLayer || document.originalMimeType !== "application/pdf") return false;
+  try {
+    return textShowsForeignCurrency(await pdfTextLayer(await bytesOf(storage, document.privateObjectKey)));
+  } catch (error) {
+    // Only the error's name, never the paper.
+    console.warn("currency not looked for in the paper", (error as Error)?.name ?? "error");
+    return false;
+  }
+}
 
 export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOutcome, dependencies: InvoiceSettleDependencies): Promise<void> {
   if (job.kind !== "invoice_read") return;
@@ -225,16 +241,17 @@ export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOut
     await failInvoiceReading(ocrJob, document.id, "unavailable", dependencies, "processing");
     return;
   }
+  const reading = outcome.output as InvoiceReading;
+  const foreignCurrency = await showsForeignCurrency(reading, document, dependencies.storage);
   // Taken from the owner's hands before anything is written: when the owner stopped it first, this finds it moved.
   if (!(await documents.setStatusIf(document.id, "processing", "needs_review"))) return;
-  const reading = outcome.output as InvoiceReading;
   // Said on the review only in a business that lets readings in by themselves: a photo no second reading confirmed, or one a reader did not finish.
   const unproven = ((reading.checks !== undefined && !valuesProven(reading)) || reading.crossCheck?.complete === false) && await businessAutoAccepts(document.businessId, dependencies.readerSettings);
   let invoiceState: "approved" | "needs_review";
   let invoice: Invoice;
   try {
     // The queue has checked the output against the contract.
-    invoice = await createInvoiceFromOcr(document.businessId, document.id as DocumentId, { ...ocrResultFromReading(reading), ...(unproven ? { unproven } : {}) }, invoiceDependenciesOf(dependencies));
+    invoice = await createInvoiceFromOcr(document.businessId, document.id as DocumentId, { ...ocrResultFromReading(reading), ...(unproven ? { unproven } : {}), ...(foreignCurrency ? { foreignCurrency } : {}) }, invoiceDependenciesOf(dependencies));
     invoiceState = invoice.reviewState === "approved" ? "approved" : "needs_review";
   } catch (error) {
     // A reading the invoice rules refuse will be refused the same way next time.

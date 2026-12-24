@@ -27,6 +27,7 @@ export const settleWorkerJob: WorkerJobEnd = async (job, outcome) => {
       documentRepository: persistence.documentRepository,
       invoices: persistence.invoiceRepository,
       jobs: persistence.jobRepository,
+      storage: persistence.storage,
       // The approval's stores, as the invoice routes use them, for an automatic entry (the business's auto-accept, AUT-4).
       transaction: persistence.transaction,
       codings: persistence.invoiceCodingRepository,

@@ -537,7 +537,7 @@ export async function createInvoiceFromOcr(
   const create = async (): Promise<Invoice> => {
     const existing = await resolved.invoices.findByDocumentId(documentId);
     if (existing) return existing;
-    const { draft, readerCurrency } = await withKnownCurrency(parsed, businessId, resolved.invoices);
+    const { draft, readerCurrency } = await withKnownCurrency(parsed, businessId, resolved.invoices, result.foreignCurrency === true);
     const now = new Date().toISOString();
     const { purchases, profileReader, codings: runtimeCodings, headings: runtimeHeadings } = await resolvePurchases(input);
     const codings = input.codings ?? runtimeCodings ?? resolved.codings;
@@ -601,8 +601,10 @@ export async function createInvoiceFromOcr(
  * An invoice read in a currency the business does not keep is not lost: Jersey pounds are proposed as pounds, any other is
  * left empty, and both wait for the owner, who is told.
  */
-async function withKnownCurrency(draft: InvoiceDraft, businessId: BusinessId, invoices: InvoiceRepository): Promise<{ draft: InvoiceDraft; readerCurrency?: ReaderCurrency }> {
+async function withKnownCurrency(draft: InvoiceDraft, businessId: BusinessId, invoices: InvoiceRepository, showsForeign: boolean): Promise<{ draft: InvoiceDraft; readerCurrency?: ReaderCurrency }> {
   const currency = draft.currencyReference;
+  // Not read, though the paper shows one: it waits for the owner too, never taken for pounds.
+  if (currency === null && showsForeign) return { draft: { ...draft, reviewState: "needs_review" }, readerCurrency: "other" };
   if (currency === null || currency === "GBP" || (await invoices.keepsCurrency?.(businessId, currency) ?? currency !== "JEP")) return { draft };
   const jersey = currency === "JEP";
   return {

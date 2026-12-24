@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { pendingState } from "../../../src/app/(app)/business/[businessId]/invoices/_components/pending-shared";
 import { POST as checkRoute } from "../../../src/app/api/businesses/[businessId]/documents/check/route";
 import { POST as uploadRoute } from "../../../src/app/api/businesses/[businessId]/documents/route";
 import { GET as readingsRoute } from "../../../src/app/api/businesses/[businessId]/readings/route";
@@ -10,6 +11,7 @@ import { POST as processRoute } from "../../../src/app/api/documents/[documentId
 import { POST as typeRoute } from "../../../src/app/api/documents/[documentId]/type/route";
 import { clearCurrentIdentity, getCurrentIdentity, setCurrentIdentity } from "../../../src/modules/auth/session";
 import { MAX_UPLOAD_REQUEST_BODY_BYTES, validateUpload } from "../../../src/modules/documents/file-validation";
+import { listPendingInvoices } from "../../../src/modules/invoices/pending-invoices";
 import { requireReadable } from "../../../src/modules/documents/upload-checks";
 import { renderPdf } from "../../../src/modules/pdf/render";
 import { getPersistenceContext } from "../../../src/modules/persistence/repository-factory";
@@ -80,6 +82,30 @@ describe("uploading a batch for the local reader", () => {
     expect(again.status).toBe(202);
     expect(await again.json()).toMatchObject({ reading: { state: "queued" } });
     for (const id of ids) await queue().cancel("invoice_read", id);
+  });
+
+  it("asks the currency of a paper that shows another one the reader did not name, and not of every ticket that prints none", async () => {
+    const persistence = getPersistenceContext();
+    const listed = async (lines: string[], currencyReference: string | null = null) => {
+      const text = [`Invented Shop ${randomUUID()}`, ...lines];
+      const { body } = await upload(new Uint8Array(await renderPdf({ title: "Invoice", blocks: text.map((line) => ({ type: "paragraph" as const, text: line })) })));
+      const job = await queue().claim({ workerId: "pc-test", kinds: ["invoice_read"], waitMs: 0 });
+      expect(await queue().complete(job!.id, "pc-test", {
+        fields: { supplier: text[0], invoiceNumber: "A-1", invoiceDate: "2026-11-04", dueDate: null, subtotal: null, taxAmount: null, total: "1200.00", currencyReference },
+        supplierGstNumber: null, lines: [], textLayer: true, warnings: [], paper: { kind: "invoice", payment: "unpaid" },
+      })).toBe("ok");
+      const pending = await listPendingInvoices(businessId, (await getCurrentIdentity())!, {
+        tenancyRepository: persistence.tenancyRepository, documentRepository: persistence.documentRepository, invoices: persistence.invoiceRepository, headings: persistence.headingRepository,
+        money: persistence.moneyRepository, codings: persistence.invoiceCodingRepository, readerSettings: persistence.profileRepository, purchases: persistence.purchasesRepository,
+      });
+      const invoice = pending.invoices.find((one) => one.documentId === body.id)!;
+      return { state: pendingState({ ...invoice, headingId: "category" }), invoice };
+    };
+    const asked = { state: "blocked", reason: { kind: "currency" } };
+    expect((await listed(["Paper 1200.00", "Total 1200.00 CZK"])).state).toEqual(asked);
+    expect((await listed(["Paper 1200.00", "Total 1200.00"], "Kc / zł")).state).toEqual(asked);
+    expect((await listed(["Paper 1200.00", "Total 1200.00"])).state).toEqual({ state: "ready" });
+    expect((await listed(["CAD drawings 1200.00", "Total £1200.00"])).state).toEqual({ state: "ready" });
   });
 
   it("leaves a paper waiting, as it was, when the basic reader asked for is not installed", async () => {

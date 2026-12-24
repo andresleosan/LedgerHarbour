@@ -60,6 +60,8 @@ export interface OcrResult {
   crossCheck?: CrossCheck;
   /** LH-082: the values could not be proven against the paper's own text, so it did not go in by itself (auto-accept on). */
   unproven?: boolean;
+  /** LH-082: no currency was read, but the paper shows one that is not pounds. */
+  foreignCurrency?: boolean;
 }
 
 export interface OcrProvider {
