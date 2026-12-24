@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest, type IncomingHttpHeaders } from "node:http";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -60,13 +61,15 @@ let panel: Panel;
 let port: number;
 let origin: string;
 let logged: unknown[][];
+let clock: number;
 const log = { info: (...a: unknown[]) => void logged.push(a), warn: (...a: unknown[]) => void logged.push(a) };
 
 beforeEach(async () => {
   dataDir = await mkdtemp(join(tmpdir(), "lh-panel-"));
   backend = fakeBackend();
   logged = [];
-  panel = await startPanel({ backend, dataDir, log });
+  clock = 0;
+  panel = await startPanel({ backend, dataDir, log, now: () => clock });
   origin = new URL(panel.url).origin;
   port = Number(new URL(panel.url).port);
 });
@@ -111,6 +114,61 @@ it("exchanges the opening address for a cookie and a clean address", async () =>
   // The address that stays in the browser's history opens nothing by itself.
   expect(base).not.toContain(key);
   expect(cookie).not.toContain(key);
+  expect((await send(base, { Cookie: cookie })).status).toBe(200);
+});
+
+it("the address that opened the page, left in the browser's history, is worth nothing a minute later", async () => {
+  const first = panel.url;
+  expect((await send(first.slice(origin.length))).status).toBe(303);
+  // The tray already has another one, and the browser may ask twice for the first.
+  const saved = JSON.parse(await readFile(join(dataDir, PANEL_FILE), "utf8"));
+  expect(saved.url).toBe(panel.url);
+  expect(saved.url).not.toBe(first);
+  expect((await send(first.slice(origin.length))).status).toBe(303);
+  expect(panel.url).toBe(saved.url);
+  clock += 60_001;
+  expect((await send(first.slice(origin.length))).status).toBe(403);
+  // Two at once change it once, and the session already open goes on.
+  const { base, cookie } = await enter();
+  const answers = await Promise.all([1, 2].map(() => send(panel.url.slice(origin.length))));
+  expect(answers.map(({ status }) => status)).toEqual([303, 303]);
+  expect((await send(base, { Cookie: cookie })).status).toBe(200);
+  expect(await readdir(dataDir)).toEqual([PANEL_FILE]);
+});
+
+/** Bytes as they are, for what no client would send. */
+const raw = (bytes: string) =>
+  new Promise<string>((resolve) => {
+    const socket = connect(port, "127.0.0.1", () => socket.end(bytes));
+    let text = "";
+    socket.on("data", (part) => (text += String(part)));
+    socket.on("error", () => resolve(text));
+    socket.on("close", () => resolve(text));
+  });
+it("gives nothing to odd requests", async () => {
+  const { base, cookie } = await enter();
+  const own = `Host: 127.0.0.1:${port}\r\nCookie: ${cookie}\r\n`;
+  const post = `Origin: ${origin}\r\nContent-Type: application/json\r\n`;
+  for (const [name, request] of Object.entries({
+    "address of another site": `GET http://evil.example${base}api/history HTTP/1.1\r\n${own}\r\n`,
+    "two hosts": `GET ${base}api/history HTTP/1.1\r\nHost: evil.example\r\n${own}\r\n`,
+    "no host": `GET ${base}api/history HTTP/1.0\r\nCookie: ${cookie}\r\n\r\n`,
+    "double slash": `GET /${base}api/history HTTP/1.1\r\n${own}\r\n`,
+    "folders": `GET ${base}../../../../Windows/win.ini HTTP/1.1\r\n${own}\r\n`,
+    "folders in disguise": `GET ${base}..%2f..%5c..%2fconfig.json HTTP/1.1\r\n${own}\r\n`,
+    "a route of the language": `GET ${base}__proto__ HTTP/1.1\r\n${own}\r\n`,
+    "another method": `TRACE ${base} HTTP/1.1\r\n${own}\r\n`,
+    "two lengths": `POST ${base}api/history/clear HTTP/1.1\r\n${own}${post}Content-Length: 4\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n`,
+    "a body that says it is huge": `POST ${base}api/history/clear HTTP/1.1\r\n${own}${post}Content-Length: 99999999999\r\n\r\n{`,
+    "a line without end": `GET ${base}${"a".repeat(20_000)} HTTP/1.1\r\n${own}\r\n`,
+    "a line break in a header": `GET ${base}api/history?text=%0d%0aSet-Cookie:%20a=b${"x".repeat(200)} HTTP/1.1\r\n${own}\r\n`,
+  })) {
+    const answer = await raw(request);
+    expect(answer, name).not.toMatch(/^HTTP\/1\.1 [23]/);
+    expect(answer, name).not.toMatch(/HACKED|\[fonts\]|Set-Cookie/i);
+  }
+  expect(backend.history.list).not.toHaveBeenCalled();
+  expect(backend.history.clear).not.toHaveBeenCalled();
   expect((await send(base, { Cookie: cookie })).status).toBe(200);
 });
 
@@ -308,6 +366,14 @@ it.skipIf(!browser)("shows document text with HTML and scripts as plain text in 
   expect(html).toContain("&lt;img src=x onerror=");
   expect(html).toContain("No aparece así en el documento");
   for (const shown of ["Nota de abono", "Sin pagar", "No pudo confirmar todos los datos"]) expect(html).toContain(shown);
+  expect(html).not.toMatch(/<img|<title>HACKED/);
+});
+it.skipIf(!browser)("tells that a model's file is another one, as plain text", { timeout: 60_000 }, async () => {
+  backend.status.mockReturnValue({ ...backend.status(), models: [{ name: HOSTILE, state: "changed", at: "2026-12-20T10:00:00.000Z" }, { name: "Probado", state: "tested", at: null }] });
+  const html = await rendered("#/historial");
+  expect(html).toMatch(/<div id="model-notice"(?![^>]*hidden)/);
+  expect(html).toContain("su archivo no es el que se usaba. Se prueba antes de usarse.");
+  expect(html).not.toContain("Probado");
   expect(html).not.toMatch(/<img|<title>HACKED/);
 });
 it.skipIf(!browser)("shows the audit history as plain text in a browser", { timeout: 60_000 }, async () => {

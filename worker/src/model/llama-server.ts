@@ -92,6 +92,12 @@ const HEALTH_REQUEST_MS = 3_000;
 const READY_PING_MS = 120_000;
 const STOP_WAIT_MS = 10_000;
 const SLOW_COOLDOWN_MS = 5 * 60_000;
+/** An engine in doubt that takes longer than this to give one token is started again. */
+const CHECK_MS = 20_000;
+/** A load that failed is tried once more after a moment, unless it took so long that nobody would wait for another. */
+const RETRY_WAIT_MS = 2_000;
+const RETRY_WITHIN_MS = 60_000;
+const RETRIED: readonly RuntimeFailure[] = ["load", "engine", "probe", "vram"];
 /** How long a model of whole layers waits for room for all of them, and how long it goes without waiting after that. */
 const WHOLE_WAIT_MS = 20_000;
 const WHOLE_POLL_MS = 2_000;
@@ -464,8 +470,8 @@ export function createLlamaServerRuntime(
       await response.body?.cancel().catch(() => undefined);
       throw new Error("status " + response.status);
     }
-    const answer = (await response.json()) as { usage?: { completion_tokens?: unknown }; tokens_predicted?: unknown };
-    return own ? { usage: { completion_tokens: answer.tokens_predicted } } : answer;
+    const answer = (await response.json()) as { usage?: { completion_tokens?: unknown }; tokens_predicted?: unknown; timings?: { predicted_per_second?: unknown } };
+    return { tokens: own ? answer.tokens_predicted : answer.usage?.completion_tokens, perSecond: answer.timings?.predicted_per_second };
   }
   async function healthy(port: number) {
     try {
@@ -495,6 +501,9 @@ export function createLlamaServerRuntime(
     });
     return record.startedMs;
   }
+  /** What was said by doubt(), and how many requests in a row failed. */
+  let doubted: "check" | "restart" | "reload" | null = null;
+  let failedRequests = 0;
   let childStarted: number | null = null;
   /** Ends our server, if any, and checks it is gone. */
   async function kill() {
@@ -564,19 +573,26 @@ export function createLlamaServerRuntime(
     }
   }
 
-  async function probe() {
+  /** Tokens a second while it writes, as the engine itself counts them; by the clock when it does not say. */
+  async function measure() {
     const started = deps.now();
-    let tokens: unknown;
+    let answer: Awaited<ReturnType<typeof chat>>;
     try {
-      tokens = (
-        await chat(64, "Count from 1 to 40, separated by spaces.", config.startTimeoutSeconds * 1000)
-      ).usage?.completion_tokens;
+      answer = await chat(64, "Count from 1 to 40, separated by spaces.", config.startTimeoutSeconds * 1000);
     } catch {
       throw new RuntimeError("probe");
     }
-    const seconds = Math.max(0.001, (deps.now() - started) / 1000);
-    if (typeof tokens !== "number" || tokens <= 0) return;
-    speed = Math.round((tokens / seconds) * 10) / 10;
+    const { tokens, perSecond } = answer;
+    if (typeof tokens !== "number" || tokens <= 0) return null;
+    const speed = typeof perSecond === "number" && Number.isFinite(perSecond) && perSecond > 0 ? perSecond : tokens / Math.max(0.001, (deps.now() - started) / 1000);
+    return Math.round(speed * 10) / 10;
+  }
+  async function probe() {
+    let measured = await measure();
+    // One slow answer can be the PC being busy at that moment: five minutes with one reader less need two.
+    if (measured !== null && measured < config.minTokensPerSecond) measured = Math.max(measured, (await measure()) ?? 0);
+    if (measured === null) return;
+    speed = measured;
     if (speed < config.minTokensPerSecond) {
       deps.log.warn("slow_model", { tokensPerSecond: speed });
       slowUntil = deps.now() + SLOW_COOLDOWN_MS;
@@ -603,6 +619,22 @@ export function createLlamaServerRuntime(
     throw new RuntimeError(free === null ? "vram_unknown" : "vram");
   }
 
+  /** The engine that is loaded can go on: it is there, it says so and nothing puts it in doubt. */
+  async function wellLoaded() {
+    if (!child || child.exit !== undefined || !(await healthy(child.port))) return deps.log.warn("model_gone"), false;
+    if (doubted === "check")
+      try {
+        await chat(1, "Say OK.", CHECK_MS);
+        doubted = null;
+      } catch {
+        doubted = "restart";
+      }
+    if (doubted === null) return true;
+    // It says it is well, but a reading failed or it gives no token: only a new process mends that.
+    deps.log.warn("engine_restarted");
+    return false;
+  }
+
   /**
    * The second reader is 3 to 6 times slower with a few layers off the card (measured), and what is missing is often the
    * memory the first one is still giving back: it is waited for a moment, saying why. The answer is the same either way,
@@ -624,14 +656,31 @@ export function createLlamaServerRuntime(
 
   async function start() {
     if (state === "ready") {
-      if (child && child.exit === undefined && (await healthy(child.port))) return;
-      deps.log.warn("model_gone");
-      await kill();
+      if (await wellLoaded()) return;
+      if (!(await kill())) throw new RuntimeError("unload");
       state = "stopped";
       device = null;
     }
     if (deps.now() < slowUntil) throw new RuntimeError("slow");
+    const started = deps.now();
+    for (let attempt = 1; ; attempt++)
+      try {
+        launched = false;
+        return await load();
+      } catch (error) {
+        const reason = error instanceof RuntimeError ? error.reason : null;
+        // With no room on the card, or no file, nothing was started: trying again at once would change nothing.
+        if (attempt > 1 || !launched || !reason || !RETRIED.includes(reason) || child || deps.now() - started > RETRY_WITHIN_MS) throw error;
+        deps.log.warn("load_retry", { failure: reason });
+        await deps.sleep(RETRY_WAIT_MS);
+      }
+  }
+  /** The last load got as far as starting the engine. */
+  let launched = false;
+  async function load() {
     state = "starting";
+    doubted = null;
+    failedRequests = 0;
     try {
       if (!orphansChecked) {
         orphansChecked = true;
@@ -642,6 +691,7 @@ export function createLlamaServerRuntime(
       let place = await chooseWhole();
       const started = deps.now();
       const deadline = started + config.startTimeoutSeconds * 1000;
+      launched = true;
       await launch(place, deadline);
       let after = place.device === "cpu" ? null : await freeVramMb();
       // The margin is measured, not assumed: if the card has less free than
@@ -680,7 +730,15 @@ export function createLlamaServerRuntime(
 
   return {
     identifier: role.model,
-    state: () => state,
+    // After two failed requests in a row it is not asked again until it has been started anew.
+    state: () => (state === "ready" && failedRequests > 1 ? "stopped" : state),
+    doubt(how) {
+      if (state !== "ready") return;
+      if (how === "reload") doubted = how;
+      if (doubted === "reload") return;
+      failedRequests = how === "restart" ? failedRequests + 1 : how === null ? 0 : failedRequests;
+      if (how === null || doubted !== "restart") doubted = how;
+    },
     reason: () => failure,
     device: () => device,
     tokensPerSecond: () => speed,

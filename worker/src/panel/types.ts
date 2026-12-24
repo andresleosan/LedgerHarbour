@@ -1,6 +1,7 @@
 // Shapes shared by the job history, the model choice and the local page.
 import type { AuditView } from "../audit/view.ts";
 import type { WorkerFailure, WorkerJobKind } from "../contract.ts";
+import type { ModelNotice } from "../model/fingerprints.ts";
 import type { RuntimeFailure } from "../model/runtime.ts";
 
 // ---------------------------------------------------------------- history
@@ -125,6 +126,8 @@ export interface PanelStatus {
   engine: { state: "stopped" | "starting" | "ready"; reason: string | null };
   app: { lastContactAt: string | null; ok: boolean | null };
   jobs: { kind: WorkerJobKind; page: number | null; pages: number | null }[];
+  /** Models whose files are missing or are not the ones that were in use. */
+  models?: ModelNotice[];
 }
 export interface PanelBackend {
   status(): PanelStatus;

@@ -74,6 +74,12 @@ export interface LocalRuntime extends ModelRuntime {
   device(): RuntimeDevice | null;
   /** Speed of the last test inference, or null. */
   tokensPerSecond(): number | null;
+  /**
+   * Something says the engine may not be well, although it answers that it is. The next ensureReady() starts it again
+   * ("restart": a request failed) or first asks it for a token ("check": the PC slept). Null: it answered since.
+   * "reload": its files are others now, so it is started again whatever it answers meanwhile.
+   */
+  doubt?(how: "check" | "restart" | "reload" | null): void;
   /** Address and key for the model requests; fixed for LM Studio, per start for llama-server. */
   endpoint(): RuntimeEndpoint;
 }

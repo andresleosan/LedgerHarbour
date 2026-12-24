@@ -19,7 +19,7 @@
       "thinkingLowBody": {
         "reasoning_effort": "low"
       },
-      "requestTimeoutSeconds": 600
+      "requestTimeoutSeconds": 180
     }
   },
   "runtime": {

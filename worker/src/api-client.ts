@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import {
   CLAIM_WAIT_MAX_MS,
@@ -24,6 +25,12 @@ export class ServerError extends Error {
   readonly name = "ServerError";
   constructor(readonly status: number) {
     super(`server ${status}`);
+  }
+}
+/** The app sent something that is neither a PDF nor a JPEG. */
+class WrongTypeError extends ServerError {
+  constructor() {
+    super(502);
   }
 }
 export class ContractMismatchError extends Error {
@@ -53,9 +60,17 @@ export interface ServerClientOptions {
   sleep?(ms: number): Promise<void>;
   /** Added to the claim wait; also the limit for every other request. */
   requestTimeoutMs?: number;
+  /** 0 to 1: how much of the extra wait each retry adds, so it is not always the same. None by default. */
+  random?(): number;
+  now?(): number;
 }
+/** The file as the app sent it, and the file as the reader read it: SHA-256 in hex. An older app sends and reads neither. */
+export const CONTENT_SHA256_HEADER = "x-content-sha256";
+export const INPUT_SHA256_HEADER = "x-input-sha256";
+/** No new try to download starts later than this: the job is lent for two minutes. */
+const INPUT_WITHIN_MS = 75_000;
 export const MAX_INPUT_BYTES = 10 * 1024 * 1024;
-const RESULT_RETRY_MS = [1000, 2000, 4000];
+const RETRY_MS = [1000, 2000, 4000];
 /** Claims whose accepted fields are remembered; far more than are ever in hand at once. */
 const MAX_REMEMBERED_CLAIMS = 50;
 
@@ -98,6 +113,10 @@ export function createServerClient(
   // What the app accepted when it handed each job over. Kept until the result is settled, because
   // the loop may call result() again for the same job.
   const accepts = new Map<string, ReadonlySet<Optional>>();
+  /** What was read for each job, said with its result: the app refuses the reading of another file. */
+  const inputs = new Map<string, string>();
+  const now = options.now ?? Date.now;
+  const pause = (attempt: number) => sleep(Math.round(RETRY_MS[attempt] * (1 + 0.5 * (options.random?.() ?? 0))));
   const job = (id: string, action: string) =>
     `jobs/${encodeURIComponent(id)}/${action}`;
 
@@ -172,6 +191,30 @@ export function createServerClient(
     return bytes;
   }
 
+  async function download(jobId: string, signal?: AbortSignal): Promise<JobFile> {
+    const response = await call(job(jobId, "input"), {
+      method: "GET",
+      signal,
+    });
+    if (!response.ok) await fail(response);
+    const mimeType = (response.headers.get("content-type") ?? "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    if (mimeType !== "application/pdf" && mimeType !== "image/jpeg") {
+      await response.body?.cancel().catch(() => undefined);
+      throw new WrongTypeError();
+    }
+    const bytes = await readLimited(response);
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const sent = response.headers.get(CONTENT_SHA256_HEADER);
+    if (sent !== null && sent.trim().toLowerCase() !== sha256) throw new ServerError(502);
+    inputs.delete(jobId);
+    inputs.set(jobId, sha256);
+    if (inputs.size > MAX_REMEMBERED_CLAIMS) inputs.delete(inputs.keys().next().value!);
+    return { bytes, mimeType };
+  }
+
   return {
     async ping() {
       const response = await call("ping", { method: "GET" });
@@ -208,20 +251,19 @@ export function createServerClient(
       return claimed;
     },
     async input(jobId, signal) {
-      const response = await call(job(jobId, "input"), {
-        method: "GET",
-        signal,
-      });
-      if (!response.ok) await fail(response);
-      const mimeType = (response.headers.get("content-type") ?? "")
-        .split(";")[0]
-        .trim()
-        .toLowerCase();
-      if (mimeType !== "application/pdf" && mimeType !== "image/jpeg") {
-        await response.body?.cancel().catch(() => undefined);
-        throw new ServerError(502);
+      const started = now();
+      for (let attempt = 0; ; attempt++) {
+        try {
+          return await download(jobId, signal);
+        } catch (error) {
+          signal?.throwIfAborted();
+          // A cut, a server in trouble or a file that came altered: asked again. Anything else is an answer.
+          const passing = error instanceof ServerError ? error.status >= 500 || error.status === 429 || error.status === 408 : !(error instanceof ContractMismatchError);
+          if (!passing || error instanceof WrongTypeError || attempt >= RETRY_MS.length || now() - started > INPUT_WITHIN_MS) throw error;
+          await pause(attempt);
+          signal?.throwIfAborted();
+        }
       }
-      return { bytes: await readLimited(response), mimeType };
     },
     async heartbeat(jobId, progress) {
       const body = heartbeatRequestSchema.safeParse(
@@ -241,12 +283,15 @@ export function createServerClient(
     },
     async result(jobId, body) {
       const payload = withoutUnaccepted(resultRequestSchema.parse(body), accepts.get(jobId) ?? new Set());
-      const settle = <T>(answer: T) => (accepts.delete(jobId), answer);
+      const read = payload.ok ? inputs.get(jobId) : undefined;
+      const headers = read === undefined ? undefined : { [INPUT_SHA256_HEADER]: read };
+      const settle = <T>(answer: T) => (accepts.delete(jobId), inputs.delete(jobId), answer);
       for (let attempt = 0; ; attempt++) {
         try {
           const response = await call(job(jobId, "result"), {
             method: "POST",
             body: payload,
+            headers,
           });
           if (response.status === 409) {
             await response.body?.cancel().catch(() => undefined);
@@ -275,9 +320,9 @@ export function createServerClient(
           const retry =
             !(error instanceof ContractMismatchError) &&
             (!(error instanceof ServerError) || error.status >= 500) &&
-            attempt < RESULT_RETRY_MS.length;
+            attempt < RETRY_MS.length;
           if (!retry) throw error;
-          await sleep(RESULT_RETRY_MS[attempt]);
+          await pause(attempt);
         }
       }
     },

@@ -1,6 +1,6 @@
 // A pretend LedgerHarbour app on 127.0.0.1 that speaks /api/worker/v1/ and
 // checks every request it receives and every answer it gives against the contract.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import {
@@ -37,6 +37,8 @@ export interface FakeApp {
   /** Requests refused because they broke the contract or lacked the token. */
   refused: string[];
   heartbeats(id: string): number;
+  /** The next downloads are cut half way, or arrive with a byte changed. */
+  spoilInputs(how: ("cut" | "altered")[]): void;
   close(): Promise<void>;
 }
 
@@ -54,6 +56,8 @@ export async function startFakeApp(token = "t".repeat(43), workerId = "pc-test",
   const waiting = new Map<string, (r: ResultRequest) => void>();
   const beats = new Map<string, number>();
   const refused: string[] = [];
+  let spoiled: ("cut" | "altered")[] = [];
+  const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
   const body = async (req: IncomingMessage) => {
     const chunks: Buffer[] = [];
@@ -107,8 +111,12 @@ export async function startFakeApp(token = "t".repeat(43), workerId = "pc-test",
       if (!m || !job) return json(res, 409, { error: { code: "LEASE_LOST" } });
       if (m[2] === "input" && req.method === "GET") {
         if (job.kind === "line_proposal") return json(res, 404, {});
-        res.writeHead(200, { "Content-Type": job.file.mimeType, "Content-Length": job.file.bytes.byteLength });
-        return res.end(Buffer.from(job.file.bytes));
+        const file = Buffer.from(job.file.bytes);
+        res.writeHead(200, { "Content-Type": job.file.mimeType, "Content-Length": file.byteLength, ...(old ? {} : { "X-Content-SHA256": sha256(file) }) });
+        const how = spoiled.shift();
+        if (how === "cut") return void res.write(file.subarray(0, file.length >> 1), () => res.destroy());
+        if (how === "altered") file[file.length >> 1] ^= 1;
+        return res.end(file);
       }
       if (m[2] === "heartbeat" && req.method === "POST") {
         heartbeatRequestSchema.parse(await body(req));
@@ -117,6 +125,10 @@ export async function startFakeApp(token = "t".repeat(43), workerId = "pc-test",
       }
       if (m[2] === "result" && req.method === "POST") {
         const result = resultRequestSchema.parse(await body(req));
+        if (!old && result.ok && job.kind !== "line_proposal" && req.headers["x-input-sha256"] !== sha256(job.file.bytes)) {
+          refused.push("another input " + job.kind);
+          return json(res, 422, { error: { code: "INVALID_OUTPUT" } });
+        }
         if (result.ok && !schemaOf(job.kind).safeParse(result.output).success) {
           refused.push("invalid output " + job.kind);
           return json(res, 422, { error: { code: "INVALID_OUTPUT" } });
@@ -149,6 +161,7 @@ export async function startFakeApp(token = "t".repeat(43), workerId = "pc-test",
       if (done) return Promise.resolve(done);
       return new Promise((resolve) => waiting.set(id, resolve));
     },
+    spoilInputs: (how) => void (spoiled = [...how]),
     heartbeats: (id) => beats.get(id) ?? 0,
     close: () =>
       new Promise<void>((done) => {

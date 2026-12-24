@@ -11,6 +11,7 @@ import {
 import type { ServerClient } from "../src/api-client.ts";
 import { runLoop } from "../src/loop.ts";
 import { createLlmClient } from "../src/model/llm-client.ts";
+import { readerLlm } from "../src/main.ts";
 import type { LlamaServerConfig, LogFields, ManagedRuntimeConfig } from "../src/types.ts";
 
 // Built with this platform's path rules, like the runtime builds them, so the suite also runs on Linux.
@@ -57,6 +58,10 @@ interface Machine {
   processes?: Map<number, { path: string; startedMs: number }>;
   /** PID files already in the folder. */
   pidFiles?: Record<string, string>;
+  /** What the engine says of its own speed in each answer, in order; the last one repeats. Null: it does not say. */
+  speeds?: (number | null)[];
+  /** Pids of servers that answer /health and nothing else. */
+  mute?: Set<number>;
   /** Our server ignores being killed by its handle (only a kill by id ends it). */
   stubborn?: boolean;
 }
@@ -165,8 +170,10 @@ function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}
     chats.push({ url: String(url), body: JSON.parse(String(init?.body)), auth: headers.get("authorization") });
     if (!target) throw new Error("refused");
     if (headers.get("authorization") !== "Bearer " + KEY) return new Response("{}", { status: 401 });
+    if (machine.mute?.has([...running].find(([, r]) => r === target)![0])) return new Response("{}", { status: 500 });
     clock += 2000;
-    return new Response(JSON.stringify({ usage: { completion_tokens: 40 }, choices: [{ message: { content: "1 2 3" } }] }));
+    const speed = machine.speeds && machine.speeds.length > 1 ? machine.speeds.shift() : machine.speeds?.[0];
+    return new Response(JSON.stringify({ ...(speed ? { timings: { predicted_per_second: speed } } : {}), usage: { completion_tokens: 40 }, choices: [{ message: { content: "1 2 3" } }] }));
   }) as typeof fetch;
   const runtime = createLlamaServerRuntime(
     { ...base, ...config },
@@ -196,7 +203,7 @@ function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}
     },
     { probe: options.probe ?? false, reserveMb: options.reserveMb },
   );
-  return { runtime, starts, killedPids, chats, events, files, atExit, running, processes };
+  return { runtime, fetch: fetchFake, starts, killedPids, chats, events, files, atExit, running, processes };
 }
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 
@@ -451,6 +458,85 @@ it("starts once for two callers and measures speed when asked", async () => {
   // 40 tokens in 2 s: 20 tok/s is under the minimum, so it waits with the reason and leaves nothing running.
   expect(s.runtime.reason()).toBe("slow");
   expect(s.running.size).toBe(0);
+});
+
+it("measures with the engine's own count, and twice before calling it slow", async () => {
+  // By the clock every answer would be 20 tokens a second; the first measured token of a load is not the one that counts.
+  const s = setup({ free: 20841, speeds: [48, 48.24] }, { minTokensPerSecond: 30 }, { probe: true });
+  await s.runtime.ensureReady();
+  expect(s.runtime.tokensPerSecond()).toBe(48.2);
+  const hiccup = setup({ free: 20841, speeds: [1.1, 1.1, 51] }, { minTokensPerSecond: 5 }, { probe: true });
+  await hiccup.runtime.ensureReady();
+  expect(hiccup.runtime.tokensPerSecond()).toBe(51);
+  expect(hiccup.starts).toHaveLength(1);
+  const slow = setup({ free: 20841, speeds: [1.1] }, { minTokensPerSecond: 5 }, { probe: true });
+  await expect(slow.runtime.ensureReady()).rejects.toMatchObject({ reason: "slow" });
+  expect(slow.chats).toHaveLength(3);
+});
+
+it("a load that fails is tried once more, but not when there is no room or it already took long", async () => {
+  const s = setup({ free: 20841, modes: ["blocked", "ok"] });
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+  expect(s.running.size).toBe(1);
+  expect(s.events).toContainEqual(["warn", "load_retry", { failure: "engine" }]);
+  const bad = setup({ free: 20841, modes: ["oom"] });
+  await expect(bad.runtime.ensureReady()).rejects.toMatchObject({ reason: "vram" });
+  expect(bad.starts).toHaveLength(2);
+  const hung = setup({ free: 20841, modes: ["never_healthy"] }, { startTimeoutSeconds: 120 });
+  await expect(hung.runtime.ensureReady()).rejects.toMatchObject({ reason: "load" });
+  expect(hung.starts).toHaveLength(1);
+});
+
+it("an engine that says it is well and answers nothing is started again before the next job", async () => {
+  const mute = new Set<number>();
+  const s = setup({ free: 20841, mute });
+  await s.runtime.ensureReady();
+  mute.add(s.starts[0].pid);
+  const ask = () =>
+    readerLlm({ baseUrl: "http://127.0.0.1:1234/v1", model: "reader", images: true, extraBody: {}, thinkingLowBody: {} }, s.runtime, s.fetch).completeJson({
+      system: "s", user: "u", schema: {}, parse: { parse: (v) => v }, maxTokens: 5,
+    });
+  await expect(ask()).rejects.toMatchObject({ reason: "model_unavailable" });
+  // One more try in the same job; after a second failure in a row it is not asked again.
+  expect(s.runtime.state()).toBe("ready");
+  await expect(ask()).rejects.toMatchObject({ reason: "model_unavailable" });
+  expect(s.runtime.state()).toBe("stopped");
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+  expect(s.running.size).toBe(1);
+  expect(s.runtime.state()).toBe("ready");
+  expect(s.events).toContainEqual(["warn", "engine_restarted", undefined]);
+  // An answer that is not what was asked for is an answer: the engine stays.
+  await expect(ask()).rejects.toMatchObject({ reason: "invalid_answer" });
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+});
+
+it("after a sleep it is asked for a token, and started again only when it gives none", async () => {
+  const mute = new Set<number>();
+  const s = setup({ free: 20841, mute });
+  await s.runtime.ensureReady();
+  s.runtime.doubt!("check");
+  await s.runtime.ensureReady();
+  expect([s.starts.length, s.chats.length]).toEqual([1, 2]);
+  await s.runtime.ensureReady();
+  expect(s.chats).toHaveLength(2);
+  mute.add(s.starts[0].pid);
+  s.runtime.doubt!("check");
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+});
+
+it("an engine whose files are others is started again whatever it answers meanwhile", async () => {
+  const s = setup({ free: 20841 });
+  await s.runtime.ensureReady();
+  s.runtime.doubt!("reload");
+  s.runtime.doubt!(null);
+  expect(s.runtime.state()).toBe("ready");
+  await s.runtime.ensureReady();
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
 });
 
 it("reads server output only as codes", () => {
