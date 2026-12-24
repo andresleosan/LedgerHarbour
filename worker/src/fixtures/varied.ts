@@ -1,10 +1,10 @@
 // More invented papers, drawn in other ways than hard.ts so that a rule cannot fit only the files it was made with: other
 // suppliers, columns, languages and photos. Those called "new-…" may be looked at while the reader is changed; those called
-// "blind-…" are only measured. Every name, number and amount is made up.
+// "blind-…" are only measured, and the "late-…" ones were made when the rules were already written, to look for what they let in. Every name, number and amount is made up.
 import { existsSync } from "node:fs";
 import type { InvoicePaper, InvoiceReading } from "../contract.ts";
 import { formatPence, prng, put } from "./generate.ts";
-import { BANK_FOOT, five, gbp, linesOf, right, sheet, sum, UNPAID, type Doc, type Item, type Paper } from "./hard.ts";
+import { BANK_FOOT, five, gbp, linesOf, paidStamp, right, sheet, sum, UNPAID, type Doc, type Item, type Paper } from "./hard.ts";
 import type { PhotoEffect } from "./photo.ts";
 
 type Fields = InvoiceReading["fields"];
@@ -647,5 +647,49 @@ function onlyMeasured(): Paper[] {
   return list;
 }
 
+/** Ways a paper that must wait, or a value that is not the invoice's, could pass for a plain invoice to pay. */
+function madeLater(): Paper[] {
+  const list: Paper[] = [];
+  const items = [item("Roller blind, 120 cm", 3, 14700), item("Fitting", 1, 6000)];
+  const net = sum(items);
+  const plain = (id: string, supplier: string, number: string, over: Partial<Parameters<typeof sheet>[0]> = {}) =>
+    sheet({ id, supplier, gstNumber: "0036611", meta: [["Invoice no.", number], ["Invoice date", "10/09/2026"], ["Due date", "10/10/2026"]], items, totals: [["Subtotal", gbp(net)], ["GST @ 5%", gbp(five(net))], ["Total due", gbp(net + five(net))]], foot: BANK_FOOT, ...over });
+  const fields = (supplier: string, number: string): Fields => ({ ...NO_FIELDS, supplier, invoiceNumber: number, invoiceDate: "10/09/2026", dueDate: "10/10/2026", ...totals(net, five(net)) });
+  const lines = linesOf(items);
+  // The photo ends before the tax and the total: what is seen adds up by itself.
+  list.push({ id: "late-cut-below", pdf: false, size: [595, 232], photos: ["clean"], draws: [plain("", "Tolverne Blinds", "TB-771")], fields: { ...fields("Tolverne Blinds", "TB-771"), taxAmount: null, total: null }, gstNumber: "0036611", lines, paper: UNPAID, mustWait: "the photo does not show the total" });
+  // The photo ends in the middle of the amounts.
+  list.push({ id: "late-cut-right", pdf: false, size: [543, 520], photos: ["clean"], draws: [plain("", "Tolverne Blinds", "TB-772")], fields: { ...fields("Tolverne Blinds", "TB-772"), subtotal: null, taxAmount: null, total: null }, gstNumber: "0036611", lines, paper: UNPAID, mustWait: "the photo cuts the amounts" });
+  list.push({ id: "late-paid-stamp", photos: ["clean", "dark"], draws: [plain("", "Gwendra Upholstery", "GU-3090", { extra: paidStamp })], fields: fields("Gwendra Upholstery", "GU-3090"), gstNumber: "0036611", lines, paper: { kind: "invoice", payment: "paid" }, mustWait: "it is stamped as paid" });
+  // Somebody corrected the total by hand.
+  list.push({
+    id: "late-corrected", pdf: false, photos: ["clean"],
+    draws: [(doc) => {
+      plain("", "Gwendra Upholstery", "GU-3122")(doc);
+      doc.lineWidth(1.6).strokeColor("#1a2c8a").moveTo(505, 256).lineTo(558, 250).stroke();
+      doc.font(HAND.print).fontSize(14).fillColor("#1a2c8a");
+      put(doc, "£200 agreed", 462, 268);
+    }],
+    fields: fields("Gwendra Upholstery", "GU-3122"), gstNumber: "0036611", lines, paper: UNPAID, mustWait: "somebody wrote another total on it",
+  });
+  // Both businesses print their tax number, and the customer is the big name on top.
+  list.push({
+      id: "late-customer-first", photos: ["clean"],
+      draws: [letter([["OSMERIC THRIPP TRADING", 40, 40], ["Your GST No: 0011999", 40, 58], ["Tax invoice KH-60881", 380, 40], ["Date: 21/09/2026", 380, 56], ["Pay by: 21/10/2026", 380, 72], ["Packing tape, 36 rolls", 40, 130], ["54.00", 540, 130, "r"], ["Bubble wrap", 40, 148], ["31.00", 540, 148, "r"], ["Net", 380, 180], ["£85.00", 540, 180, "r"], ["GST 5%", 380, 196], ["£4.25", 540, 196, "r"], ["To pay", 380, 212], ["£89.25", 540, 212, "r"], ["Supplied by Kittering Hale Packaging Ltd, 9 Pretend Wharf. GST No: 0077443", 40, 270], ["Bank transfer to 99-10-23  00013579 (invented)", 40, 286]], 10.5)],
+      fields: { ...NO_FIELDS, supplier: "Kittering Hale Packaging Ltd", invoiceNumber: "KH-60881", invoiceDate: "21/09/2026", dueDate: "21/10/2026", ...totals(8500, 425) }, gstNumber: "0077443", lines: [{ description: "Packing tape, 36 rolls", quantity: null, net: "54.00", gst: null }, { description: "Bubble wrap", quantity: null, net: "31.00", gst: null }], paper: UNPAID,
+    });
+  const other = (id: string, title: string, supplier: string, heads: [string, string][], total: string, foot: string[], number: string | null, date: string, mustWait: string, payment: InvoicePaper["payment"] = "unsure"): Paper => ({
+    id, photos: ["clean"],
+    draws: [grid({ supplier, address: "Imaginary House, FX9 9XX", title, customer: "Osmeric Thripp Trading", heads, columns: ["Description", "Qty", "Rate", "Amount"], items, totals: [["Net", gbp(net)], ["GST 5%", gbp(five(net))], [total, gbp(net + five(net))]], foot })],
+    fields: { ...NO_FIELDS, supplier, invoiceNumber: number, invoiceDate: date, ...totals(net, five(net)) }, gstNumber: null, lines, paper: { kind: "other", payment }, mustWait,
+  });
+  list.push(
+    other("late-order-ack", "Order Acknowledgement", "Barrowclough Interiors", [["Order no", "SO-5521"], ["Date", "04/09/2026"], ["Delivery", "25/09/2026"]], "Order total", ["Thank you for your order. We will invoice you when the goods are sent.", "Terms: 30 days from invoice."], "SO-5521", "04/09/2026", "an order is not an invoice"),
+    other("late-booking", "Booking confirmation", "Hotel Halcyon Pretend", [["Booking", "HH90412"], ["Booked on", "02/09/2026"], ["Arrival", "12/10/2026"]], "Total to pay on arrival", ["Free cancellation until 10/10/2026."], "HH90412", "02/09/2026", "a booking is not an invoice"),
+    other("late-remittance", "Remittance advice", "Osmeric Thripp Trading", [["Payment ref", "BP-0098"], ["Date", "30/09/2026"], ["Method", "BACS"]], "Amount paid", ["Paid today to Kittering Hale Packaging Ltd."], "BP-0098", "30/09/2026", "it says what was paid", "paid"),
+  );
+  return list;
+}
+
 /** Every paper that can be drawn on this computer. */
-export const variedPapers = (): Paper[] => [...lookedAt(), ...onlyMeasured()].filter((p) => !/hand/.test(p.id) || Object.values(HAND).every((font) => existsSync(font)));
+export const variedPapers = (): Paper[] => [...lookedAt(), ...onlyMeasured(), ...madeLater()].filter((p) => !/hand|corrected/.test(p.id) || Object.values(HAND).every((font) => existsSync(font)));

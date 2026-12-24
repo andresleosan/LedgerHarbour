@@ -121,7 +121,7 @@ export const BANK_FOOT = ["Please pay by bank transfer within 30 days.", "Sort c
 export const UNPAID: InvoicePaper = { kind: "invoice", payment: "unpaid" };
 
 /** "PAID" as strokes, the way a stamp is a picture: no text layer has it. */
-function paidStamp(doc: Doc) {
+export function paidStamp(doc: Doc) {
   doc.save();
   doc.translate(215, 470).rotate(-14).lineWidth(6).strokeColor("#b3202a").opacity(0.8);
   doc.roundedRect(-12, -12, 226, 74, 8).stroke();
