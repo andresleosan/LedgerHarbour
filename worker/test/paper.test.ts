@@ -18,7 +18,9 @@ describe("paperInText", () => {
     expect(read(row("ACME", "Invoice INV-T-1234"), "Due date 28/09/2026").kind).toBe("invoice");
     expect(read("CREDIT NOTE", row("Number", "CN-1")).kind).toBe("credit_note");
     expect(read(row("Credit note no. 12", "Invoice INV-9")).kind).toBe("unsure");
-    for (const title of ["Delivery note", "Quotation", "ESTIMATE", "Pro-forma invoice", "Statement of account", "Purchase order", "Albarán", "Presupuesto"])
+    expect([read("FACTURE"), read("Fatura"), read(row("Acme Power", "Your electricity bill"))].map(({ kind }) => kind)).toEqual(["invoice", "invoice", "invoice"]);
+    expect(read("AVOIR").kind).toBe("credit_note");
+    for (const title of ["Bon de livraison", "RELEVÉ DE COMPTE", "Guia de remessa", "PAYMENT REMINDER", "Final demand", "Rappel", "Delivery note", "Quotation", "ESTIMATE", "Pro-forma invoice", "Statement of account", "Purchase order", "Albarán", "Presupuesto"])
       expect(read(title).kind).toBe("other");
     expect(read("Receipt R-10")).toEqual({ kind: "receipt", payment: "unsure" });
     expect(read("Factura").kind).toBe("invoice");
@@ -67,14 +69,15 @@ describe("paperVeto: printed words forbid saying unpaid", () => {
       "Payment received - thank you", "Payment has been received", "We have received your payment", "Thank you for your payment", "Payment made by card", "Payments to date   40.00",
       "Less deposit   40.00", "Deposit received   40.00", "Part payment   40.00", "Payment on account   40.00", "Account settled", "No payment required", "Nothing further to pay",
       "Balance 0.00", "Balance due   £0.00", "BALANCE: £ 0.00", "Balance outstanding   nil", "Amount due   0.00", "This will be collected by Direct Debit", "Payment method: Visa",
-      "Card ending 1234", "VISA **** 1234", "Balance due   75.00", "Received with\nthanks",
+      "Card ending 1234", "VISA **** 1234", "Balance due   75.00", "Received with\nthanks", "Payment, thank you", "Payment - many thanks", "Pd chq 001234 14/9", "Your account is now in credit",
+      "Facture acquittée le 05/09/2026", "Réglée le 5/9/2026 par carte", "PAYÉ", "Règlement reçu, merci", "Pago por transferência em 14/09/2026", "Pagamento recebido", "Pago recibido", "LIQUIDADO",
     ])
       expect(veto(...words.split("\n")).paid, words).toBe(true);
     // A stamp next to an amount still printed as due.
     expect(veto("Amount due   115.00", "PAID").paid).toBe(true);
   });
   it("a credit note or refund is not an invoice either", () => {
-    for (const words of ["CREDIT NOTE", "Credit memo no. 4", "Refund issued 12/08/2026", "Refunded to your card", "This amount has been credited to your account"])
+    for (const words of ["CREDIT NOTE", "Credit memo no. 4", "AVOIR", "Avoir n° 12", "Facture d'avoir", "Refund issued 12/08/2026", "Refunded to your card", "This amount has been credited to your account"])
       expect(veto(words), words).toEqual({ paid: true, credit: true });
   });
   it("the usual wording of an unpaid invoice vetoes nothing", () => {
@@ -83,7 +86,8 @@ describe("paperVeto: printed words forbid saying unpaid", () => {
       "Amount paid   0.00", "Payments received   0.00", "Previous balance   0.00", "Goods remain our property until paid in full", "Title passes once payment has been received", "If payment is not received by the due date we charge interest",
       "Payment must be received within 30 days", "Accounts should be settled within 30 days", "Interest is charged on invoices paid late", "Carriage paid", "Thank you for your prompt payment", "Thank you for your business",
       "Payment method: bank transfer", "We accept Visa and Mastercard", "No refunds after 14 days", "Refund policy: see our website", "Credit notes will be issued within 30 days", "Non-refundable", "Amount paid: £______",
-      "Credit card payments accepted", "Total GST   0.00", "Goods remain ours until\npaid in full.", "All cheques payable to Acme Tools",
+      "Credit card payments accepted", "Total GST   0.00", "Goods remain ours until\npaid in full.", "All cheques payable to Acme Tools", "Part PD-1180", "Payee: Acme Tools", "We offer trade accounts in credit terms",
+      "La facture doit être réglée par virement", "Facture payable à 30 jours", "Pago por transferencia", "Forma de pago: transferencia", "Fecha de pago   28/09/2026", "Deve ser paga em 30 dias", "Pagamento por transferência",
     ])
       expect(veto(...words.split("\n")), words).toEqual({ paid: false, credit: false });
   });
