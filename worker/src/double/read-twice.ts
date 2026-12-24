@@ -489,8 +489,8 @@ async function everyPage(pages: PdfPage[], independent: IndependentReader, signa
 
 const ASKED: Record<FieldKey | keyof typeof LINE_KIND, string> = {
   supplier: "the name of the business that issues the invoice and asks to be paid, not its customer",
-  invoiceNumber: "the invoice number, or this paper's own number when it is not an invoice",
-  invoiceDate: "the date the invoice, or this paper, was issued",
+  invoiceNumber: "the invoice number",
+  invoiceDate: "the date the invoice was issued",
   dueDate: "the date payment is due",
   subtotal: "the subtotal before tax",
   taxAmount: "the total tax amount",

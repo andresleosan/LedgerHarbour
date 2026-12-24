@@ -129,12 +129,12 @@ function model(first: object, check: object, look: object | null, supportsImages
     supportsImages,
     async completeJson<T>(r: LlmRequest<T>) {
       const props = r.schema.properties as Record<string, unknown>;
+      if ("papers" in props) return r.parse.parse({ papers: 1 });
       const call = "fields" in props ? "read" : "lines" in props ? "check" : "look";
       asked.push(call);
       if (call === "look" && !look) throw new Error("no look");
-      // The question about the paper comes after every value; of a photo, how many it shows is the last one.
-      expect(Object.keys(props).filter((key) => key !== "papers").slice(-2)).toEqual(["paperKind", "payment"]);
-      if ("papers" in props) expect(Object.keys(props).at(-1)).toBe("papers");
+      // The question about the paper comes after every value.
+      expect(Object.keys(props).slice(-2)).toEqual(["paperKind", "payment"]);
       return r.parse.parse(call === "read" ? { ...values, ...first } : call === "check" ? { invoiceDate: fields.invoiceDate, dueDate: "", subtotal: "100.00", taxAmount: "15.00", total: "115.00", lines: [{ net: "100.00", gst: "15.00" }], ...check } : look);
     },
   };

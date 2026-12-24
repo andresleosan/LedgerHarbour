@@ -52,6 +52,8 @@ function model(...replies: unknown[]) {
   const llm: LlmClient = {
     supportsImages: true,
     async completeJson<T>(r: LlmRequest<T>) {
+      // How many papers a photo shows is a question apart, after its reading.
+      if ("papers" in (r.schema.properties as object)) return r.parse.parse({ papers: 1 });
       calls.push(r);
       return r.parse.parse(replies.shift());
     },

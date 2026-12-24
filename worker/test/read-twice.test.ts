@@ -67,10 +67,10 @@ const invoice = (over: Record<string, string> = {}, lines = [LINE]) => ({
   payment: "unsure",
 });
 
-type Kind = "find" | "copy" | "read" | "again" | "payment";
+type Kind = "find" | "copy" | "read" | "again" | "payment" | "own";
 const kindOf = (request: LlmRequest<unknown>): Kind => {
   const properties = (request.schema.properties ?? {}) as Record<string, unknown>;
-  return isFinder(request) ? "find" : "rows" in properties ? "copy" : "v1" in properties ? "again" : "paymentNote" in properties ? "payment" : "read";
+  return isFinder(request) ? "find" : "rows" in properties ? "copy" : "v1" in properties ? "again" : "paymentNote" in properties ? "payment" : "number" in properties ? "own" : "read";
 };
 interface Model {
   reads: unknown;
@@ -81,6 +81,10 @@ interface Model {
   copies?: string[];
   /** What it copies about a payment when that is looked for. */
   paymentNote?: string;
+  /** How many papers it sees in a photo. */
+  papers?: number | "nonsense";
+  /** What it copies of a paper that is not an invoice when its number and date are asked for apart. */
+  own?: { number: string; date: string; total: string };
 }
 function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, order = ["first", "second"] as [ReaderRole, ReaderRole], matcher = null as Matcher | null, codex = (text: string): unknown => text && invoice() } = {}) {
   const calls: string[] = [];
@@ -89,8 +93,11 @@ function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, orde
   const llm = (role: ReaderRole, model: Model): LlmClient => ({
     supportsImages: true,
     completeJson: async (request) => {
+      // Asked after each reading of a photo, and not listed among the calls.
+      if ("papers" in (request.schema.properties as object)) return request.parse.parse({ papers: model.papers ?? 1 });
       const kind = kindOf(request as LlmRequest<unknown>);
       calls.push(role + " " + kind);
+      if (kind === "own") return request.parse.parse(model.own);
       if (kind === "find") {
         if (model.finds instanceof Error) throw model.finds;
         return request.parse.parse({ items: (model.finds ?? []).filter(({ value }) => request.user.includes(value)) });
@@ -236,14 +243,30 @@ it("a photo of a supplier with a tax number and no tax waits: its foot may be ou
   expect(await said(cut(""), await pdf([...ROWS.slice(0, 5), "Total   £100.00", "GST No 0036611"]))).toEqual([]);
 });
 
+it("a paper that is not an invoice is asked for its own number and date when they were left out", async () => {
+  const none = { supplier: "Brindlewick Timber", invoiceNumber: "", invoiceDate: "", dueDate: "", subtotal: "", taxAmount: "", total: "", currencyReference: "" };
+  const own = { number: "DN-88120", date: "15/09/2026", total: "100.00" };
+  const note = (over: object = {}, paperKind = "other"): Model => ({ reads: { ...invoice({ ...none, ...over }), paperKind }, own });
+  const slip = await pdf(["DELIVERY NOTE", "Brindlewick Timber", "Delivery no.   DN-88120", "Delivered   15/09/2026", "Oak decking   2   100.00", "Value of goods   100.00"]);
+  const { read, calls } = await setup({ first: note(), second: note() });
+  expect(await read(slip)).toMatchObject({ fields: { invoiceNumber: "DN-88120", invoiceDate: "15/09/2026", total: "100.00" }, warnings: [], paper: { kind: "other" } });
+  expect(calls.slice(0, 4)).toEqual(["first read", "first own", "second read", "second own"]);
+  // What it did read is not asked for, and an invoice never is.
+  for (const model of [note({ invoiceDate: "15/09/2026" }), note({}, "invoice"), note({}, "unsure")]) {
+    const other = await setup({ first: model, second: model });
+    await other.read(slip);
+    expect(other.calls.filter((call) => call.endsWith("own"))).toEqual([]);
+  }
+});
+
 it("two papers in one photo are said, whatever they are and whoever sees them", async () => {
-  const sees = (papers: number | undefined, paperKind = "receipt") => ({ reads: { ...invoice(), paperKind, ...(papers === undefined ? {} : { papers }) } });
+  const sees = (papers: Model["papers"], paperKind = "receipt") => ({ reads: { ...invoice(), paperKind }, papers });
   const said = async (first: Model, second: Model, file = photo()) => (await setup({ first, second }).read(file)).warnings;
   for (const kind of ["receipt", "invoice"]) {
     expect(await said(sees(1, kind), sees(2, kind))).toEqual([{ field: "document", code: "several_invoices" }]);
     expect(await said(sees(3, kind), sees(1, kind))).toEqual([{ field: "document", code: "several_invoices" }]);
   }
-  expect(await said(sees(1), sees(undefined))).toEqual([]);
+  expect(await said(sees(1), sees("nonsense"))).toEqual([]);
 });
 
 it("the lines reach the app as the plain figures it keeps, and another currency as it is printed", async () => {

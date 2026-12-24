@@ -253,18 +253,13 @@ const INVOICE_MODEL_SCHEMA = z.toJSONSchema(
   invoiceAnswer((max) => z.string().max(max)).extend(paperAnswer).strict(),
   { target: "draft-7" },
 );
-/** Of a photo it is also asked, after everything else, how many papers it shows: only one of two tickets was read, and nothing said so (measured). */
-const INVOICE_PHOTO_SCHEMA = z.toJSONSchema(
-  invoiceAnswer((max) => z.string().max(max)).extend(paperAnswer).extend({ papers: z.int().min(0).max(20) }).strict(),
-  { target: "draft-7" },
-);
 /** Read back: a null (from another engine or a simulation) means not printed, like "". */
-const invoiceModelSchema = invoiceAnswer((max) => z.string().max(max).nullable()).extend(paperAnswerRead).extend({ papers: z.int().optional().catch(undefined) });
+const invoiceModelSchema = invoiceAnswer((max) => z.string().max(max).nullable()).extend(paperAnswerRead);
 const blank = (value: string | null) => (value?.trim() ? value : null);
 function invoiceFromModel(
   answer: z.infer<typeof invoiceModelSchema>,
 ): InvoiceTranscript {
-  return { paper: paperOf(answer), ...((answer.papers ?? 1) > 1 ? { papers: answer.papers } : {}), ...invoiceTranscriptSchema.parse({
+  return { paper: paperOf(answer), ...invoiceTranscriptSchema.parse({
     fields: Object.fromEntries(
       Object.entries(answer.fields).map(([k, v]) => [k, k === "currencyReference" ? currencyCode(v) : blank(v)]),
     ),
@@ -282,12 +277,8 @@ const statementTranscriptSchema = statementReadingSchema.omit({
   textEvidence: true,
   independentReading: true,
 });
-/** Asked for "the invoice number", both models leave out the number, the date and the total of a delivery note (measured). */
 const INVOICE_INSTRUCTION =
-  "Extract this business paper. It may not be an invoice: of a delivery note, a receipt, a quote or a statement, invoiceNumber is that paper's own number, invoiceDate its own date and total the amount it closes with. Use an empty string for a value that is not printed. Copy individual goods or services, excluding tax and total rows; a line's net is the amount printed on that line.";
-
-const PAPERS_INSTRUCTION =
-  " Last of all, papers: how many separate papers (sheets or tickets, each with its own heading and its own total) the picture shows.";
+  "Extract this invoice. Use an empty string for a value that is not printed. Copy individual goods or services, excluding tax and total rows; a line's net is the amount printed on that line.";
 
 /** The same question for Codex. */
 export const INVOICE_TASK: DocumentTask<InvoiceTranscript> = {
@@ -770,12 +761,12 @@ export async function copyInvoice(
               " of one invoice. Copy only what is printed in this part: header fields, lines and totals that are not in this part are empty or absent."
             : "") +
           " " +
-          PAPER_INSTRUCTION +
-          (block.image ? PAPERS_INSTRUCTION : ""),
+          PAPER_INSTRUCTION,
         options,
         "off",
-        block.image ? INVOICE_PHOTO_SCHEMA : INVOICE_MODEL_SCHEMA,
+        INVOICE_MODEL_SCHEMA,
       )));
+      await askApart(llm, block, parts.at(-1)!, options);
     } catch (error) {
       const two = tooLong(error) && block.text !== null && splits < MAX_SPLITS ? halves(block.text) : null;
       if (!two) throw error;
@@ -785,6 +776,39 @@ export async function copyInvoice(
     }
   }
   return joinInvoice(pages, blocks, parts, transcripts);
+}
+
+const ownModel = z.object({ number: z.string().max(200), date: z.string().max(80), total: z.string().max(80) });
+const OWN_SCHEMA = z.toJSONSchema(ownModel.strict(), { target: "draft-7" });
+const papersModel = z.object({ papers: z.int().min(0).max(20) });
+const PAPERS_SCHEMA = z.toJSONSchema(papersModel.strict(), { target: "draft-7" });
+/**
+ * Two short questions apart from the reading of an invoice. Said in its own instruction, either of them makes the models
+ * read invoices worse: a previous balance as the total, one letter of a supplier (measured). An answer that fails says nothing.
+ */
+async function askApart(llm: LlmClient, block: Block, part: InvoiceTranscript, options: ReadOptions) {
+  const { fields, paper } = part;
+  // Asked for "the invoice number", both models leave out the number, the date and the value of a delivery note.
+  if (paper.kind !== "invoice" && paper.kind !== "unsure" && !fields.invoiceNumber && !fields.invoiceDate) {
+    const own = await secondReading(
+      () => extract(llm, block, ownModel, "This paper is not an invoice. Copy its own number (the one that names this paper, not the customer's account), the date it was issued, and the total amount it states. Use an empty string for what is not printed.", options, "off", OWN_SCHEMA),
+      options.signal,
+    );
+    if (own) Object.assign(fields, { invoiceNumber: blank(own.number), invoiceDate: blank(own.date), total: fields.total ?? blank(own.total) });
+  }
+  // Of two tickets in one photo only one was read, and nothing said so.
+  if (block.image && llm.supportsImages) {
+    const image = await fitImage(await block.image.render(), 1000);
+    const seen = await secondReading(
+      async () =>
+        llm.completeJson({
+          system: READING_SYSTEM + " Say only papers: how many separate papers the picture shows. A paper is a sheet or a ticket of its own, with its own heading and its own total; the parts of one sheet are one paper.",
+          user: "Paper image 1", images: [image], parse: papersModel, schema: PAPERS_SCHEMA, maxTokens: 60, thinking: "off", signal: options.signal,
+        }),
+      options.signal,
+    );
+    if (seen && seen.papers > 1) part.papers = seen.papers;
+  }
 }
 
 /** The blocks of one reading as one invoice. Throws when there is nothing in it. */

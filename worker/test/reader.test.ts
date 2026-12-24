@@ -290,6 +290,8 @@ function scripted(replies: Reply[], supportsImages = true) {
   const llm: LlmClient = {
     supportsImages,
     async completeJson<T>(r: LlmRequest<T>) {
+      // How many papers a photo shows is a question apart, after its reading.
+      if ("papers" in (r.schema.properties as object)) return r.parse.parse({ papers: 1 });
       calls.push(r as LlmRequest<unknown>);
       const next = replies.shift();
       return r.parse.parse(
@@ -680,7 +682,7 @@ it("without a second reader the model reads amounts and dates of a photo again",
   expect(calls).toHaveLength(2);
   expect(calls[1].images).toEqual([jpeg.bytes]);
   expect(calls[1].system).toContain("Read only these values");
-  expect(calls[0].system).toContain("Extract this business paper");
+  expect(calls[0].system).toContain("Extract this invoice");
   for (const call of calls) {
     // Amounts as strings and the document as data, in every reading call.
     expect(call.system).toContain("never as a JSON number");
