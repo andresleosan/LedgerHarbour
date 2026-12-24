@@ -5,6 +5,7 @@ import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { createMovement, listMovements } from "../../../../../modules/accounting/money-service";
 import { MOVEMENT_ORIGINS } from "../../../../../modules/accounting/money-repository";
 import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson } from "../../../../../modules/accounting/money-route-support";
+import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
@@ -26,7 +27,11 @@ export async function GET(request: Request, context: RouteContext) {
   const yearId = query.get("yearId");
   if (!yearId) return invalidMoneyRequest();
   try {
-    return NextResponse.json(await listMovements((await context.params).businessId as BusinessId, { yearId, accountId: query.get("accountId") ?? undefined }, actor, moneyDependencies()));
+    const businessId = (await context.params).businessId as BusinessId;
+    const movements = await listMovements(businessId, { yearId, accountId: query.get("accountId") ?? undefined }, actor, moneyDependencies());
+    // A bank line that pays an invoice has no category of its own: the invoice carries it.
+    const pays = new Map((await getPersistenceContext().bankRepository.listAllocations(businessId)).map((allocation) => [allocation.movementId, allocation.source]));
+    return NextResponse.json(movements.map((movement) => (pays.has(movement.id) ? { ...movement, pays: pays.get(movement.id) } : movement)));
   } catch (error) { return moneyErrorResponse(error); }
 }
 

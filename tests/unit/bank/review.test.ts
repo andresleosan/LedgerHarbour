@@ -7,7 +7,7 @@ import { updateTransfer } from "../../../src/modules/accounting/money-service";
 import { codeStatementMovement, importStatement } from "../../../src/modules/accounting/statement-import-service";
 import { createLoan } from "../../../src/modules/bank/loans";
 import { setMovementKind } from "../../../src/modules/bank/owner-money";
-import { acceptedRuleText, applyReviewChoice, changeReviewRuleText, proposeForLine, reviewQueue, undoRuleCoding, undoTransfer, type ReviewDependencies } from "../../../src/modules/bank/review";
+import { acceptedRuleText, applyReviewChoice, changeReviewRuleText, confirmTogether, proposeForLine, reviewQueue, undoRuleCoding, undoTransfer, type ReviewDependencies } from "../../../src/modules/bank/review";
 import { createCodingRule, listCodingRules } from "../../../src/modules/bank/rules";
 import { suggestForMovement } from "../../../src/modules/bank/suggestions";
 import { overrideEventHandlers } from "../../../src/modules/registry/contract";
@@ -31,6 +31,23 @@ describe.each<BankMode>(["memory", "postgres"])("statement review: «Por revisar
 
   const world = () => createBankWorld(mode, database);
   const deps = (w: BankWorld, extra: ReviewDependencies = {}): ReviewDependencies => ({ ...w.dependencies, aiLimiter: new InMemoryRateLimiter({ maxRequests: 50, windowMs: 86_400_000 }), ...extra });
+
+  it("takes a payment for sure only when it can pay one invoice and no other line can pay it", async () => {
+    const w = await world();
+    const bill = (id: string, contactName: string, reference: string, pence: number) => ({ source: "purchase_invoice", id, account: "control:trade_creditors" as const, contactName, date: "2026-02-01", reference, outstandingPence: pence });
+    const items = [bill("milk", "Meadow Lane Dairy", "MLD-331", -8400), bill("rent", "Pier Properties", "RENT-12", -120000), bill("coffee", "Bean Quay Roasters", "BQ-1042", -18900), bill("bread-1", "Old Mill Bakery", "7781", -5000), bill("bread-2", "Old Mill Bakery", "7790", -5000), bill("phone", "Island Telecom", "IT-4490", -4725)];
+    const own = deps(w, { sources: () => [fakeSource("purchase_invoice", items)] });
+    const rows: Array<[string, string]> = [["MEADOW LANE DAIRY", "-84.00"], ["PIER PROPERTIES RENT", "-1200.00"], ["TFR 0029 BQ1042", "-189.00"], ["OLD MILL BAKERY", "-50.00"], ["ISLAND TELECOM DD", "-47.25"], ["ISLAND TELECOM DD FEB", "-47.25"]];
+    const ids: string[] = [];
+    for (const [narrative, amount] of rows) ids.push((await importLine(w, "2026-02-03", narrative, amount)).id);
+
+    const { proposals } = await reviewQueue(w.businessId, 25, w.identity, own);
+    expect(ids.map((id) => proposals?.[id]?.together ?? false)).toEqual([true, true, true, false, false, false]);
+
+    const pay = (id: string, itemId: string) => ({ movementId: id, choice: { kind: "invoice" as const, source: "purchase_invoice", itemId } });
+    const results = await confirmTogether(w.businessId, [pay(ids[0], "milk"), pay(ids[2], "coffee"), pay(ids[3], "bread-1"), pay(ids[4], "phone"), pay(ids[1], "milk")], w.identity, own);
+    expect(results.map((result) => result.ok)).toEqual([true, true, false, false, false]);
+  });
 
   it("asks the AI with only the line, the owner's words and option names, and maps its pick back on the server", async () => {
     const w = await world();

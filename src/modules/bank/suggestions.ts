@@ -25,6 +25,32 @@ export interface Suggestion {
   itemId?: string;
 }
 
+/**
+ * Whether a description carries an invoice's number: whole, written with or without its dashes and spaces. A short one, or a
+ * few digits alone, is in the description of anybody.
+ */
+function carriesReference(text: string, reference: string | null): boolean {
+  const own = [...(reference ?? "").toLowerCase()].filter((letter) => /[a-z0-9]/.test(letter));
+  if (own.length < 4 || !own.some((letter) => /\d/.test(letter)) || (own.length < 5 && own.every((letter) => /\d/.test(letter)))) return false;
+  return new RegExp(`(^|[^a-z0-9])${own.join("[^a-z0-9]*")}($|[^a-z0-9])`).test(text);
+}
+
+/**
+ * The open items a line may pay: its exact amount, near dates, and the contact's name or the invoice's number in the
+ * description. When several fit and the description carries the number of just one, it is that one.
+ */
+export function itemsPaidBy<Item extends OpenItem>(movement: Pick<Movement, "amount" | "movementDate" | "narrative">, items: readonly Item[]): Item[] {
+  const pence = penceOf(movement);
+  const text = normalise(movement.narrative);
+  const fit = items.filter((item) => {
+    const name = item.contactName === null ? "" : normalise(item.contactName);
+    const offset = daysBetween(item.date, movement.movementDate);
+    return item.outstandingPence === pence && offset >= -MATCH_DAYS_AFTER && offset <= MATCH_DAYS_BEFORE && ((name !== "" && text.includes(name)) || carriesReference(text, item.reference));
+  });
+  const numbered = fit.length > 1 ? fit.filter((item) => carriesReference(text, item.reference)) : [];
+  return numbered.length === 1 ? numbered : fit;
+}
+
 const normalise = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
 
 /** What was filed before, by the words of the line. A side of a transfer teaches nothing: its category only labels the transfer, it is not where the money went. */
@@ -52,15 +78,10 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
   const taken = (await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length > 0;
 
   if (!taken && (movement.kind ?? "ordinary") === "ordinary") {
-    const candidates: Array<{ source: string; item: OpenItem }> = [];
-    for (const source of await sourcesOf(dependencies)) {
-      for (const item of await source.list(businessId)) {
-        const name = item.contactName === null ? "" : normalise(item.contactName);
-        const offset = daysBetween(item.date, movement.movementDate);
-        if (item.outstandingPence === pence && name !== "" && text.includes(name) && offset >= -MATCH_DAYS_AFTER && offset <= MATCH_DAYS_BEFORE) candidates.push({ source: source.source, item });
-      }
-    }
-    for (const { source, item } of candidates) {
+    const open: Array<OpenItem & { from: string }> = [];
+    for (const source of await sourcesOf(dependencies)) open.push(...(await source.list(businessId)).map((item) => ({ ...item, from: source.source })));
+    const candidates = itemsPaidBy(movement, open);
+    for (const { from: source, ...item } of candidates) {
       const alone = candidates.length === 1;
       found.push({
         type: "match",

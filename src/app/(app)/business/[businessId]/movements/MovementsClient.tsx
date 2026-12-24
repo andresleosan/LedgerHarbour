@@ -23,6 +23,9 @@ import { FIELD_FOR, PAGE, emptyForm, errorFor, fill, typedPence, usable, default
 const NO_ERRORS: Errors = {};
 type Focus = { to: "row"; id: string } | { to: "heading" } | { to: "add" };
 
+/** `pays`: what an unfiled bank line was matched to, an invoice for example. */
+type Listed = Movement & { pays?: string };
+
 export function MovementsClient({ businessId, canEdit }: { businessId: string; canEdit: boolean }) {
   const { locale, hrefFor } = useUrlLocale();
   const router = useRouter();
@@ -38,7 +41,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const [year, setYear] = useState<FinancialYear | null>(null);
   const [accounts, setAccounts] = useState<MoneyAccountWithOpening[]>([]);
   const [headings, setHeadings] = useState<AccountHeading[]>([]);
-  const [movements, setMovements] = useState<Movement[]>([]);
+  const [movements, setMovements] = useState<Listed[]>([]);
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const [form, setForm] = useState<Form>(emptyForm);
   const [edit, setEdit] = useState<Edit | null>(null);
@@ -68,7 +71,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
         const yearId = encodeURIComponent(open.id);
         const responses = await Promise.all([fetch(`${api}/money-accounts?yearId=${yearId}`), fetch(`${api}/headings`), fetch(`${api}/movements?yearId=${yearId}`), fetch(`${api}/transfers/suggestion`)]);
         if (responses.some((response) => !response.ok)) throw new Error();
-        const [loadedAccounts, loadedHeadings, loadedMovements, loadedSuggestion] = await Promise.all(responses.map((response) => response.json())) as [MoneyAccountWithOpening[], AccountHeading[], Movement[], { headingId: string | null }];
+        const [loadedAccounts, loadedHeadings, loadedMovements, loadedSuggestion] = await Promise.all(responses.map((response) => response.json())) as [MoneyAccountWithOpening[], AccountHeading[], Listed[], { headingId: string | null }];
         const active = loadedAccounts.filter((account) => account.isActive);
         suggested = loadedSuggestion.headingId;
         setAccounts(loadedAccounts);
@@ -250,13 +253,14 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const ready = year !== null && activeAccounts.length > 0;
   const manyAccounts = accounts.length > 1;
 
-  const isWaiting = (movement: Movement) => movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary" && movement.transferGroupId === null;
+  const isWaiting = (movement: Listed) => movement.origin === "statement" && movement.headingId === null && !movement.pays && (movement.kind ?? "ordinary") === "ordinary" && movement.transferGroupId === null;
   /** Where the money went, in one or two words. */
-  const placeOf = (movement: Movement): string => {
+  const placeOf = (movement: Listed): string => {
     const kinds = messages[locale].review.kinds;
     if (movement.transferGroupId) return copy.origins.transfer;
     if (movement.kind === "owner_in" || movement.kind === "owner_out") return kinds[movement.kind];
     if (movement.kind === "loan_repayment") return kinds.loan;
+    if (movement.pays) return !movement.pays.endsWith("_invoice") ? copy.settles : parsePounds(movement.amount) < 0 ? copy.invoicePaid : copy.invoiceCollected;
     return headingName(movement.headingId) || (isWaiting(movement) ? copy.noCategory : "");
   };
 
@@ -274,7 +278,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     if (editable) startEdit(movement); else { setEdit(null); setErrors(null); }
   };
 
-  const renderMovement = (movement: Movement) => {
+  const renderMovement = (movement: Listed) => {
     const error = rowErrors[movement.id];
     const amount = signed(movement.amount);
     const context = <span className="sr-only"> {movement.narrative}, {amount}</span>;
@@ -320,7 +324,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     );
   };
 
-  const months: { month: string; items: Movement[] }[] = [];
+  const months: { month: string; items: Listed[] }[] = [];
   for (const movement of shown) {
     const month = movement.movementDate.slice(0, 7);
     if (months.at(-1)?.month !== month) months.push({ month, items: [] });

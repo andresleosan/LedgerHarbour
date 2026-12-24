@@ -751,6 +751,9 @@
     "deleteBody": "{description}, {amount}. No se puede deshacer.",
     "deleteBodyTransfer": "{description}, {amount}. No se puede deshacer. Se eliminan los dos lados.",
     "noCategory": "Sin categoría",
+    "invoicePaid": "Pago de factura",
+    "invoiceCollected": "Cobro de factura",
+    "settles": "Salda algo pendiente",
     "byHand": "Añadido a mano",
     "paidSomething": "¿Pagaste algo?",
     "paidLink": "Sube la factura o el ticket"
@@ -1185,7 +1188,7 @@
     "ruleWillKeep": "Al confirmar se guarda una regla: las próximas que contengan «{text}» irán a {heading}.",
     "kinds": {
       "category": "Categoría",
-      "invoice": "Pago de una factura pendiente",
+      "invoice": "Pago de factura",
       "owner_in": "Dinero que pones tú",
       "owner_out": "Dinero que sacas para ti",
       "loan": "Devolución de un préstamo",
@@ -1250,7 +1253,6 @@
     "proposed": "Respuesta propuesta",
     "unsure": "¿Es esto?",
     "basis": {
-      "invoice": "Coincide con una factura pendiente",
       "rule": "Por una regla tuya",
       "history": "Como la última vez"
     },

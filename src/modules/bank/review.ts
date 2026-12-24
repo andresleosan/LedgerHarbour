@@ -6,7 +6,7 @@ import { deleteTransfer, linkStatementTransfer, suggestTransferHeading, type Tra
 import { STATEMENT_DEFAULT_NARRATIVE, codeStatementMovement, normaliseDescription } from "../accounting/statement-import-service";
 import { StatementAiUnavailableError, TOO_MANY_OPTIONS, type LineOption, type LineProposal, type StatementAi } from "../ai/statement-ai-contract";
 import { statementQuestions, type StatementQuestion } from "../experience/questions";
-import type { OpenItemSource } from "../registry/contract";
+import type { OpenItem, OpenItemSource } from "../registry/contract";
 import { createReviewAiRateLimiter, type RateLimiter } from "../security/rate-limit";
 import { liveAllocations } from "./allocations";
 import { linesToCode } from "./checks";
@@ -18,7 +18,7 @@ import { setMovementKind } from "./owner-money";
 import type { CodingRule } from "./repository";
 import { readerFiled, standsAsReaderLeft } from "./reader-filed";
 import { createCodingRule, listCodingRules, setCodingRuleActive } from "./rules";
-import { suggestForMovement } from "./suggestions";
+import { itemsPaidBy, suggestForMovement } from "./suggestions";
 import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
 import { AUTO_CLASSIFY_MAX_PENCE, linesBeingClassified, type KeptProposal } from "../worker/auto-proposal";
 import type { WorkerQueue } from "../worker/queue";
@@ -78,7 +78,7 @@ export interface LineProposalView {
   source: LineProposal["source"] | null;
   /** False when nothing backs the reader's answer: the screen says so. */
   sure: boolean;
-  /** May be confirmed together with others: an everyday amount, paying nothing open, with nothing else to say about it. */
+  /** May be confirmed together with others: an everyday amount that pays nothing open, or the payment of the only invoice it can be. */
   together: boolean;
 }
 
@@ -381,17 +381,21 @@ export interface TogetherResult {
 
 /**
  * «Confirmar las N»: files several lines as proposed, one by one through the same path as a single tap. What must be looked
- * at on its own is refused here too, whatever the screen sent: a big amount, a line that may pay something open, or a
- * choice that needs more than a tap. It keeps no rules: a mistake in a batch must not file later lines by itself.
+ * at on its own is refused here too, whatever the screen sent: a big amount, a line that may pay something open (unless it is
+ * confirmed as the payment of the only thing it can pay), or a choice that needs more than a tap. It keeps no rules: a mistake in a batch must not file later lines by itself.
  */
 export async function confirmTogether(businessId: BusinessId, lines: readonly { movementId: string; choice: ReviewChoice }[], actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<TogetherResult[]> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   const openItems = await openItemsOf(context.businessId, await openItemSources(context));
+  const waiting = lines.some(({ choice }) => choice.kind === "invoice") ? await linesToCode(context, context.businessId, WHOLE_HISTORY) : [];
   const results: TogetherResult[] = [];
   for (const { movementId, choice } of lines) {
     try {
       const line = await guarded(() => waitingLine(context, movementId));
-      if (!TOGETHER_KINDS.includes(choice.kind) || Math.abs(penceOf(line)) > AUTO_CLASSIFY_MAX_PENCE || mayPayOpenItem(line, openItems)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      if (choice.kind === "invoice") {
+        const item = onlyItemPaidBy(line, openItems, waiting);
+        if (item?.id !== choice.itemId || item.source !== choice.source) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      } else if (!TOGETHER_KINDS.includes(choice.kind) || Math.abs(penceOf(line)) > AUTO_CLASSIFY_MAX_PENCE || mayPayOpenItem(line, openItems)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
       await applyReviewChoice(context.businessId, movementId, { choice, proposal: "accepted", keepRule: false }, actor, dependencies);
       results.push({ movementId, ok: true });
     } catch (error) {
@@ -467,6 +471,16 @@ export async function undoRuleCoding(businessId: BusinessId, movementId: string,
   return codeStatementMovement(context.businessId, line.id, null, actor, dependencies);
 }
 
+/**
+ * The one open item a line pays beyond doubt: no other fits it, and no other waiting line fits that item. The amount is the
+ * item's to the penny and the description names it, so it needs no look of its own, however big.
+ */
+function onlyItemPaidBy(line: Movement, items: readonly OpenItem[], waiting: readonly Movement[]): OpenItem | null {
+  const [item, another] = itemsPaidBy(line, items);
+  if (!item || another) return null;
+  return waiting.some((other) => other.id !== line.id && itemsPaidBy(other, [item]).length > 0) ? null : item;
+}
+
 /** Loans need their interest and transfers their other side: neither is a tap among many. */
 const TOGETHER_KINDS: readonly ReviewChoice["kind"][] = ["category", "owner_in", "owner_out"];
 
@@ -485,7 +499,7 @@ async function keptProposals(queue: WorkerQueue | null | undefined, businessId: 
  * An unpaid item with this very name and amount comes first (filed as a cost, it would count twice), then the reader's
  * answer, then the owner's rules and history. A line none of them knows has no proposal.
  */
-async function proposalsFor(context: BankContext, questions: readonly StatementQuestion[], alone: ReadonlySet<string>, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<Record<string, LineProposalView>> {
+async function proposalsFor(context: BankContext, questions: readonly StatementQuestion[], alone: ReadonlySet<string>, paysOne: ReadonlySet<string>, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<Record<string, LineProposalView>> {
   const kept = await keptProposals(dependencies.workerQueue, context.businessId);
   const headings = new Map((await context.headings.listByBusinessId(context.businessId)).filter((heading) => heading.isActive && heading.blockedReason === null).map((heading) => [heading.id, heading.displayName]));
   const kinds = new Set([...kept.values()].map((value) => value.choice.kind));
@@ -504,7 +518,7 @@ async function proposalsFor(context: BankContext, questions: readonly StatementQ
   };
   const proposals: Record<string, LineProposalView> = {};
   for (const question of questions) {
-    const together = (choice: ReviewChoice) => TOGETHER_KINDS.includes(choice.kind) && !alone.has(question.movementId);
+    const together = (choice: ReviewChoice) => choice.kind === "invoice" ? paysOne.has(question.movementId) : TOGETHER_KINDS.includes(choice.kind) && !alone.has(question.movementId);
     const fromReader = kept.get(question.movementId);
     const label = fromReader && fromReader.updatedAt === question.updatedAt ? labelOf(fromReader.choice, question) : null;
     if (fromReader && label !== null && question.suggested?.basis !== "invoice") {
@@ -557,13 +571,16 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
   }
   const withReader = await linesBeingClassified(dependencies.workerQueue, context.businessId);
   const classifying = questions.map((question) => question.movementId).filter((id) => withReader.has(id));
-  const tooBig = questions.filter((question) => question.amountPence > AUTO_CLASSIFY_MAX_PENCE).map((question) => question.movementId);
   const openItems = questions.length > 0 ? await openItemsOf(context.businessId, await openItemSources(context)) : [];
+  const waiting = openItems.length > 0 ? await linesToCode(data, context.businessId, WHOLE_HISTORY) : [];
+  const shown = new Set(questions.filter((question) => question.suggested?.basis === "invoice").map((question) => question.movementId));
+  const paysOne = new Set(waiting.filter((line) => shown.has(line.id) && onlyItemPaidBy(line, openItems, waiting)).map((line) => line.id));
+  const tooBig = questions.filter((question) => question.amountPence > AUTO_CLASSIFY_MAX_PENCE && !paysOne.has(question.movementId)).map((question) => question.movementId);
   const mayPay = questions
     .filter((question) => mayPayOpenItem({ movementDate: question.date, amount: formatPence(question.direction === "out" ? -question.amountPence : question.amountPence), narrative: question.narrative }, openItems))
     .map((question) => question.movementId);
   const alone = new Set([...tooBig, ...mayPay]);
-  const proposals = await proposalsFor(context, questions, alone, actor, dependencies);
+  const proposals = await proposalsFor(context, questions, alone, paysOne, actor, dependencies);
   const alike: Record<string, string> = {};
   for (const question of questions) {
     // What is looked at one by one, or says nothing, stands on its own.

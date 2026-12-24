@@ -751,6 +751,9 @@
     "deleteBody": "{description}, {amount}. This cannot be undone.",
     "deleteBodyTransfer": "{description}, {amount}. This cannot be undone. Both sides are removed.",
     "noCategory": "No category",
+    "invoicePaid": "Invoice paid",
+    "invoiceCollected": "Invoice collected",
+    "settles": "Settles something owed",
     "byHand": "Added by hand",
     "paidSomething": "Paid for something?",
     "paidLink": "Upload the invoice or receipt"
@@ -1185,7 +1188,7 @@
     "ruleWillKeep": "On confirming, a rule is kept: next lines that contain “{text}” will go to {heading}.",
     "kinds": {
       "category": "Category",
-      "invoice": "Payment of an unpaid invoice",
+      "invoice": "Invoice payment",
       "owner_in": "Money you put in",
       "owner_out": "Money you took out",
       "loan": "Loan repayment",
@@ -1250,7 +1253,6 @@
     "proposed": "Proposed answer",
     "unsure": "Is this right?",
     "basis": {
-      "invoice": "Matches an unpaid invoice",
       "rule": "From one of your rules",
       "history": "Same as last time"
     },
