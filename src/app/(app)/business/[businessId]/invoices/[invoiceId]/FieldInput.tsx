@@ -24,12 +24,14 @@ export interface FieldInputProps {
   "aria-labelledby"?: string;
   enterKeyHint?: "next" | "done";
   disabled?: boolean;
+  /** What is asked, for the controls that carry their own name (the currencies). */
+  question?: string;
 }
 
 const CURRENCIES = ["GBP", "EUR", "USD"] as const;
 
 /** The right control for one invoice detail: the right keyboard, its shortcuts and its one-tap answers. */
-export function FieldInput({ paper, field, value, onChange, id, values, invoiceId, suppliers = [], "aria-describedby": describedBy, "aria-invalid": invalid, "aria-labelledby": labelledBy, enterKeyHint = "next", disabled }: FieldInputProps) {
+export function FieldInput({ paper, field, value, onChange, id, values, invoiceId, suppliers = [], "aria-describedby": describedBy, "aria-invalid": invalid, "aria-labelledby": labelledBy, enterKeyHint = "next", disabled, question }: FieldInputProps) {
   const { capture } = useCaptureText();
   const shared = { id, "aria-describedby": describedBy, "aria-invalid": invalid, "aria-labelledby": labelledBy, disabled };
 
@@ -70,7 +72,7 @@ export function FieldInput({ paper, field, value, onChange, id, values, invoiceI
       <div className={styles.controlStack}>
         <ChoiceCards
           name={`${id}-currency`}
-          legend={labelledBy ? undefined : capture.fields.invoice.currencyReference.label}
+          legend={labelledBy ? undefined : question ?? capture.fields.invoice.currencyReference.label}
           legendHidden
           labelledBy={labelledBy}
           describedBy={describedBy}

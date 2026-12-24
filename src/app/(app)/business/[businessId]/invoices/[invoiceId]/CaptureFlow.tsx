@@ -821,13 +821,14 @@ export function CaptureFlow(props: CaptureFlowProps) {
       const problem = problemText(field, drafts[field]!);
       if (problem) { setOpen(field); setStepError(problem); }
     };
+    const title = field === "currencyReference" && asked ? capture.currency.paidIn : asked && isEssential(field) && values[field].trim() === "" ? words(field).question : label(field);
     return (
       <form className={`${styles.controlStack} ${styles.question}`} key={field} data-detail={field} noValidate onSubmit={(event) => { event.preventDefault(); if (busy === null) void saveDetail(field); }} onBlur={onLeave}>
-        <Field label={field === "currencyReference" && asked ? capture.currency.paidIn : asked && isEssential(field) && values[field].trim() === "" ? words(field).question : label(field)}
+        <Field label={title}
           hint={field === "total" && foreignTotal && asked ? fillText(capture.currency.paperSays, { amount: foreignTotal }) : asked ? warningText(field) : undefined} error={editing ? stepError : undefined}>
           {(control) => (
             <FieldInput
-              paper={paper} field={field} value={drafts[field] ?? values[field]} values={{ ...values, ...drafts }} invoiceId={invoiceId} suppliers={suppliers} enterKeyHint="done"
+              paper={paper} field={field} value={drafts[field] ?? values[field]} values={{ ...values, ...drafts }} invoiceId={invoiceId} suppliers={suppliers} enterKeyHint="done" question={title}
               onChange={(value) => { setDrafts((all) => ({ ...all, [field]: value })); setOpen(field); setStepError(null); }}
               id={control.id} aria-describedby={control["aria-describedby"]} aria-invalid={control["aria-invalid"]}
             />
