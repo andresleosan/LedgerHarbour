@@ -28,6 +28,7 @@
 .figureCard:hover { border-color: var(--lh-brand); }
 .figure { color: var(--lh-ink); font-size: var(--lh-text-xl); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; }
 .figureLabel { display: flex; flex: 1 1 7rem; flex-wrap: wrap; align-items: center; min-width: 0; gap: var(--lh-space-1) var(--lh-space-2); font-weight: 600; }
+.figureNote { flex-basis: 100%; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 400; font-variant-numeric: tabular-nums; }
 .gapRow { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-height: var(--lh-target); margin: 0; padding-block: var(--lh-space-2); color: var(--lh-ink); text-decoration: none; }
 a.gapRow:hover { border-color: var(--lh-brand); }
 .explain { margin-top: calc(-1 * var(--lh-space-1)); }

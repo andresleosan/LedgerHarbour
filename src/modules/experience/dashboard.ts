@@ -16,7 +16,7 @@ export interface Dashboard {
   /** Whether it has any bank or cash account yet. */
   hasAccounts: boolean;
   /** `incomplete` says why the figure is known to be short: money the books hold outside every category. */
-  profit: { from: string; to: string; pence: number; incomplete: ProfitGap | null };
+  profit: { from: string; to: string; pence: number; /** This month so far; null while the year began this month, which is the same figure. */ monthPence: number | null; incomplete: ProfitGap | null };
   /** Not done until the owner says what kind of business it is; no deadline is listed on an assumption. */
   setup: Pick<SetupState, "done" | "dates">;
   nextObligations: Array<Pick<ObligationPeriodView, "kind" | "periodKey" | "dueDate" | "status">>;
@@ -56,8 +56,10 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
   const bankKeys = new Set(accounts.filter((account) => account.kind === "bank").map((account) => `bank:${account.id}`));
   const bankBalancePence = [...balances].filter(([key]) => bankKeys.has(key)).reduce((total, [, pence]) => total + pence, 0);
 
-  const [report, incomplete, periods] = await Promise.all([
+  const monthStart = `${today.slice(0, 8)}01`;
+  const [report, month, incomplete, periods] = await Promise.all([
     profitAndLoss(businessId, range, { comparative: false, monthly: false }, deps.reports),
+    range.from >= monthStart ? null : profitAndLoss(businessId, { from: monthStart, to: today }, { comparative: false, monthly: false }, deps.reports),
     (balances.get(CONTROL.suspense) ?? 0) === 0 ? null : deps.closeChecks().then((checks) => profitGap(checks, businessId, range)),
     done ? listObligationPeriodsFor(businessId, actorId, { from: today, to: addDays(today, LOOK_AHEAD_DAYS) }, deps.profileDependencies) : [],
   ]);
@@ -74,7 +76,7 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
     today,
     bankBalancePence,
     hasAccounts: accounts.length > 0,
-    profit: { ...range, pence: profit, incomplete },
+    profit: { ...range, pence: profit, monthPence: month?.netProfit.current.pence ?? null, incomplete },
     setup: { done, dates },
     nextObligations,
     setAside,

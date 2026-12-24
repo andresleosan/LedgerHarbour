@@ -104,6 +104,7 @@
       "left_out": "Fuera de la cifra: las cotizaciones de cuidados de larga duración, los pagos a cuenta ya hechos y todo lo que la aplicación no ve en tus libros."
     },
     "loss": "Pérdida de este año",
+    "thisMonth": "Este mes: {amount}",
     "attentionPartial": "No pudimos comprobarlo todo: puede haber algo más.",
     "attentionUnknown": "Abre «Por revisar» e inténtalo en un momento.",
     "seeCalendar": "Ver todas las fechas",
