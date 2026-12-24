@@ -7,8 +7,9 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
 });
 import { buildSyntheticTemplate, SYNTHETIC_HEADINGS } from "../fixtures/workbook/synthetic-template";
 import { XLSX } from "./books";
+import { pinDate } from "./harness";
 import { balances, bill, closeLab, GST_ALL_YEAR, lab, movementCalled, movements, plainLab, purchase, review, statement, type Lab } from "./guard-lab";
-import { issueSale } from "./s2-flows";
+import { approvePack, buildGstPack, issueSale } from "./s2-flows";
 
 let l: Lab | undefined;
 vi.setConfig({ testTimeout: 60_000 });
@@ -135,4 +136,37 @@ it("a rule that filed the GST as a cost leaves the next GST payment for the pers
   expect(queue.gst).toBe(false);
   expect(queue.proposals[queue.lines[0].movementId]).toBeUndefined();
   expect((await l.w.call("POST", `${l.w.base}/review/${queue.lines[0].movementId}`, { choice: { kind: "gst" } })).status).toBe(400);
+});
+
+interface GstView { return: { boxes: number[]; warnings: string[] }; filedChange: { period: { from: string; to: string }; corrections: Array<{ box: number; gstEffectPence: number }>; gstEffectPence: number } | null }
+const gstView = (of: Lab, from: string, to: string) => of.w.ok<GstView>("GET", `${of.w.base}/gst/returns?from=${from}&to=${to}`);
+const alerts = async (of: Lab, kind: string) => (await of.w.ok<{ items: Array<{ kind: string; href: string; es: { title: string; why: string } }> }>("GET", `${of.w.base}/inbox`)).items.filter((item) => item.kind === kind);
+
+it("a GST return already filed says when the books change, and carries the difference once", async () => {
+  l = await lab("S2");
+  const sale = (key: string, netPence: number) => issueSale(l!.w, { key, customer: "Cafe", date: "2026-09-10", lines: [{ description: "Work", netPence, treatment: "standard" }] });
+  await sale("BEFORE", 100_000);
+  const { pack } = await buildGstPack(l.w, "2026-Q3");
+  expect((await approvePack(l.w, pack.id)).status).toBe(200);
+  await l.w.ok("POST", `${l.w.base}/filings/packs/${pack.id}/filed`, { filedOn: "2026-10-20", reference: "Q3" });
+  expect(await alerts(l, "gst_filed_changed")).toEqual([]);
+
+  pinDate("2026-12-21T10:00:00Z");
+  await sale("LATE", 200_000);
+  await purchase(l, bill("LATEBUY", "2026-09-12", 21_000, { treatment: "standard" }), { status: "unpaid" }, 1_000);
+  const [alert] = await alerts(l, "gst_filed_changed");
+  expect(alert).toMatchObject({ href: `/business/${l.w.businessId}/gst?from=2026-07-01&to=2026-09-30`, es: { why: expect.stringContaining("£90.00 más de GST") } });
+  const { filedChange } = await gstView(l, "2026-07-01", "2026-09-30");
+  expect(filedChange).toMatchObject({ gstEffectPence: 9_000, corrections: [{ box: 6, gstEffectPence: 10_000 }, { box: 7, gstEffectPence: -1_000 }] });
+
+  const owed = (await balances(l))["gst_control"];
+  for (const { box, gstEffectPence } of filedChange!.corrections) {
+    await l.w.ok("POST", `${l.w.base}/gst/corrections`, { originalFrom: "2026-07-01", originalTo: "2026-09-30", description: "Added after filing", gstEffectPence, box, date: "2026-12-21", counterAccount: "gst_control" });
+  }
+  const now = await gstView(l, "2026-10-01", "2026-12-31");
+  expect(now.return.boxes.slice(5)).toEqual([10_000, 1_000, 9_000]);
+  expect(now.return.warnings.some((warning) => warning.includes("not marked"))).toBe(false);
+  expect((await balances(l))["gst_control"]).toBe(owed); // the books had it already
+  expect(await alerts(l, "gst_filed_changed")).toEqual([]);
+  expect((await gstView(l, "2026-07-01", "2026-09-30")).filedChange).toBeNull();
 });

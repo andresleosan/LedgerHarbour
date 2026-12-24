@@ -73,6 +73,13 @@
       "other": "Faltan {count} cosas"
     }
   },
+  "filedChange": {
+    "title": "Ha cambiado desde que la presentaste",
+    "more": "Tus libros tienen {amount} más de GST que lo que presentaste.",
+    "less": "Tus libros tienen {amount} menos de GST que lo que presentaste.",
+    "carry": "Llevar a la declaración actual",
+    "reason": "Apuntes añadidos después de presentar"
+  },
   "compare": {
     "title": "Comparación con el periodo anterior",
     "caption": "Este periodo frente al anterior",

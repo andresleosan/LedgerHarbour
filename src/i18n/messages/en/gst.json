@@ -73,6 +73,13 @@
       "other": "{count} things left"
     }
   },
+  "filedChange": {
+    "title": "It has changed since you filed it",
+    "more": "Your books have {amount} more GST than you filed.",
+    "less": "Your books have {amount} less GST than you filed.",
+    "carry": "Carry to the current return",
+    "reason": "Entries added after filing"
+  },
   "compare": {
     "title": "Compared with the previous period",
     "caption": "This period against the previous one",

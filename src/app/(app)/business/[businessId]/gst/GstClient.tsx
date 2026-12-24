@@ -74,6 +74,9 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   const [saving, setSaving] = useState(false);
   // A double click, a retry or a retry after a reload sends the same key, so the server records it once.
   const sendKey = useSendKey(`gst-correction:${businessId}`);
+  const carryKeys = { 6: useSendKey(`gst-filed-change-6:${businessId}`), 7: useSendKey(`gst-filed-change-7:${businessId}`) };
+  const [carrying, setCarrying] = useState(false);
+  const [carryError, setCarryError] = useState("");
   const [formError, setFormError] = useState("");
   const [markingId, setMarkingId] = useState("");
   const [markError, setMarkError] = useState("");
@@ -160,6 +163,29 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       setFormError(messages[locale].ui.common.offline);
     } finally {
       setSaving(false);
+    }
+  };
+
+  /** The proposed correction, as it is: the books have the GST already, so only the return is told. */
+  const carry = async ({ period, corrections }: NonNullable<GstReturnView["filedChange"]>) => {
+    setCarrying(true);
+    setCarryError("");
+    try {
+      let waiting = false;
+      for (const { box: changed, gstEffectPence } of corrections) {
+        const body = { originalFrom: period.from, originalTo: period.to, description: copy.filedChange.reason, gstEffectPence, box: changed, date: todayIso(), counterAccount: "gst_control" };
+        const response = await fetch(`${api}/corrections`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ clientKey: carryKeys[changed].of(body), ...body }) });
+        if (response.status === 403) { setWriteForbidden(true); return; }
+        if (!response.ok) { setCarryError(copy.corrections.reportError); return; }
+        carryKeys[changed].done();
+        waiting ||= (await response.json() as GstAdjustment).route === "revenue_jersey";
+      }
+      toast.show({ message: waiting ? copy.corrections.form.savedWaiting : copy.corrections.form.savedCarried });
+    } catch {
+      setCarryError(messages[locale].ui.common.offline);
+    } finally {
+      await load(data?.period);
+      setCarrying(false);
     }
   };
 
@@ -422,10 +448,18 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     );
   };
 
+  const renderFiledChange = ({ filedChange }: GstReturnView) => (filedChange && (
+    <Notice tone="warning" title={copy.filedChange.title} action={canEdit ? <Button busy={carrying} busyLabel={copy.common.working} onClick={() => void carry(filedChange)}>{copy.filedChange.carry}</Button> : undefined}>
+      <p className={styles.noticeText}>{fill(filedChange.gstEffectPence < 0 ? copy.filedChange.less : copy.filedChange.more, { amount: formatMoney(Math.abs(filedChange.gstEffectPence)) })}</p>
+      {carryError && <p className={styles.noticeText} role="alert">{carryError}</p>}
+    </Notice>
+  ));
+
   const renderContent = (current: GstReturnView) => (
     <div className={compact.stack} aria-busy={loading}>
       <section className={`lh-card ${compact.stack}`} aria-labelledby="gst-period-title">
         {renderNav(current)}
+        {renderFiledChange(current)}
         {current.registered
           ? <>{renderOwe(current)}{renderReview(current)}</>
           : <Notice tone="info" title={copy.notRegisteredTitle}>{copy.notRegisteredBody}</Notice>}

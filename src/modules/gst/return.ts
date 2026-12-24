@@ -71,6 +71,10 @@ interface Context {
 function componentsOf(entry: JournalEntry, context: Context): Component[] {
   if (NEVER_IN_A_BOX.has(entry.sourceKind)) return [];
   const gstLines = entry.lines.filter((line) => line.account === CONTROL.gst);
+  // A correction is only its marked line; the other side may be the same account, when the books had the GST already.
+  if (entry.sourceKind === "gst_correction") {
+    return gstLines.flatMap((line): Component[] => (line.gstSide ? [{ box: line.gstSide === "sale" ? 6 : 7, pence: lineValue(line, line.gstSide) }] : []));
+  }
   if (entry.sourceKind === "bad_debt_relief") {
     const pence = sum(gstLines.map((line) => lineValue(line, "purchase")));
     return pence === 0 ? [] : [{ box: 7, pence }];
