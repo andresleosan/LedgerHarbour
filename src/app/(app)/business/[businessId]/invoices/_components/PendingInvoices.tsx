@@ -220,9 +220,9 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
           </p>
         </div>
         <div className={styles.side}>
-          <span className={styles.amount}>{totalText(invoice)}</span>
+          <span className={styles.amount} id={`amount-${invoice.id}`}>{totalText(invoice)}</span>
           {!data.canEdit || asking || waiting ? null : state.state === "ready" ? (
-            <span className={styles.action}><Button variant={ready.length > 1 ? "secondary" : "primary"} busy={busy === invoice.id} busyLabel={text.approving} disabled={busy !== null} onClick={() => void approve(invoice, { status: "unpaid" })}>{text.approve}<span className="sr-only"> {nameOf(invoice)}</span></Button></span>
+            <span className={styles.action}><Button variant={ready.length > 1 ? "secondary" : "primary"} aria-describedby={`amount-${invoice.id}`} busy={busy === invoice.id} busyLabel={text.approving} disabled={busy !== null} onClick={() => void approve(invoice, { status: "unpaid" })}>{text.approve}<span className="sr-only"> {nameOf(invoice)}</span></Button></span>
           ) : null}
         </div>
         <RowArrow />
