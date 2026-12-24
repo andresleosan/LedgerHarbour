@@ -132,3 +132,27 @@ describe("voiding an invoice a bank line paid", () => {
     expect(await waiting(l)).toEqual([]);
   });
 });
+
+describe("saying how an invoice was paid when a bank line paid it", () => {
+  const pay = (invoiceId: string, payment: Record<string, unknown>) => l.w.call<{ error?: { code?: string } }>("PATCH", `/api/invoices/${invoiceId}/payment`, payment);
+  const review = async (invoiceId: string) => (await l.w.ok<{ payment: { status: string; bankLinesPence: number } }>("GET", `/api/invoices/${invoiceId}/review`)).payment;
+
+  it.each([["all of it", 10_000], ["a part", 6_000]])("is refused for %s, and «not paid» sends the line back to review", async (_, pence) => {
+    l = await openLab("S1");
+    const bill = await buy(l, paper("BILL", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-03-25", narrative: "THE BANK", amountPence: -pence }]);
+    await match(l, lines["THE BANK"], bill.invoiceId, pence);
+    const before = await books(l);
+    expect(await review(bill.invoiceId)).toMatchObject({ status: pence === 10_000 ? "paid" : "unpaid", bankLinesPence: pence });
+
+    for (const payment of [fromBank(l, "2026-03-25", "100.00"), { status: "paid_privately" }]) expect(await pay(bill.invoiceId, payment)).toMatchObject({ status: 409, body: { error: { code: "PAID_BY_BANK_LINE" } } });
+    expect(await books(l)).toEqual(before);
+
+    expect((await pay(bill.invoiceId, { status: "unpaid" })).status).toBe(200);
+    expect(await review(bill.invoiceId)).toMatchObject({ status: "unpaid", bankLinesPence: 0 });
+    expect(await waiting(l)).toEqual([lines["THE BANK"]]);
+    expect(await owed()).toEqual([-10_000]);
+    expect(await books(l)).toEqual({ bank: -pence, suspense: pence, trade_creditors: -10_000, "cos.purchases": 10_000 });
+    expect((await pay(bill.invoiceId, { status: "paid_privately" })).status).toBe(200);
+  });
+});

@@ -20,7 +20,7 @@ import {
   type InvoiceTransactionDependencies,
   type PaymentStatus,
 } from "./invoice-service";
-import { releaseItemAllocations } from "../bank/allocations";
+import { createAllocationReader, releaseItemAllocations } from "../bank/allocations";
 import { resolveDefaultBankRepository, type BankRepository } from "../bank/repository";
 import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
@@ -60,6 +60,12 @@ async function bankOf(input: InvoiceDependencies): Promise<BankRepository> {
   if (input.bank) return input.bank;
   const context = (await import("../persistence/repository-factory")).getPersistenceContext();
   return !input.invoices || input.invoices === context.invoiceRepository ? context.bankRepository : resolveDefaultBankRepository();
+}
+
+/** What bank lines matched to the invoice paid of it, in pence. */
+export async function paidByBankLines(invoice: Pick<Invoice, "businessId" | "id">, input: InvoiceDependencies): Promise<number> {
+  const rows = await createAllocationReader(await bankOf(input), input.money ?? resolveDefaultMoneyRepository()).forItem(invoice.businessId, PURCHASE_SOURCE, invoice.id);
+  return rows.reduce((sum, row) => sum + Math.abs(row.amountPence), 0);
 }
 
 async function requireBusinessCapability(tenancy: OnboardingRepository, businessId: BusinessId, actorId: UserId, capability: "read_finance" | "edit_finance"): Promise<void> {
@@ -122,17 +128,22 @@ async function changeApproved(
 
 /**
  * Changes how an approved invoice was paid: its movements are replaced (paid) or removed (not paid,
- * paid privately) atomically. Movements of a closed year are never touched.
+ * paid privately) atomically. Movements of a closed year are never touched. One that a bank line paid, all or in part, was
+ * paid that way: any other payment would count twice. Saying it is not paid takes the line off it, back to review.
  */
 export async function changeInvoicePayment(invoiceId: InvoiceId, actor: OnboardingActor, payment: unknown, input: InvoiceDependencies = {}): Promise<Invoice> {
   const answer = normalizePayment(payment);
+  const bank = await bankOf(input);
+  const freed: string[] = [];
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
+    if (answer.status === "unpaid") freed.push(...await releaseItemAllocations(current.businessId, PURCHASE_SOURCE, current.id, { bank, money: resolved.money, ledger: resolved.ledger }));
+    else if (await paidByBankLines(current, { ...input, bank, money: resolved.money }) > 0) throw new InvoiceError(INVOICE_ERROR_CODES.PAID_BY_BANK_LINE);
     // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
     await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, answer);
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(answer), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(answer) });
     return saved;
-  }, { emits: "invoice_payment_changed" });
+  }, { emits: "invoice_payment_changed", freed });
 }
 
 /** Voids an approved invoice for good and removes its movements; a bank line that paid it goes back to review. Voiding twice changes nothing. */

@@ -12,6 +12,8 @@ export type ReviewPayload = {
   coding: CodingLine[];
   suggestedHeadingId: string | null;
   kind: Kind;
+  /** `bankLinesPence`: what bank lines matched to it paid; absent from an older server. */
+  payment?: { bankLinesPence?: number };
   document: { originalFileName: string; originalMimeType: string };
   documentDownloadUrl: string;
   /** LH-082: the reader's open warnings, by field (`document`, `lines` or `lines[i].net` are about the whole paper). */
@@ -58,6 +60,7 @@ export function paymentMessageFor(code: string | undefined, copy: Copy): string 
   if (code === "MONEY_ACCOUNT_INACTIVE") return copy.accountInactive;
   if (code === "FINANCIAL_YEAR_CLOSED") return copy.yearClosed;
   if (code === "PERIOD_LOCKED") return copy.periodLocked;
+  if (code === "PAID_BY_BANK_LINE") return copy.paidByBankLine;
   if (code === "INVOICE_VOIDED") return copy.voidedError;
   return null;
 }

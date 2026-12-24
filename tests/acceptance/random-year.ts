@@ -63,8 +63,6 @@ export const KNOWN = {
   approveInLocked: true,
   /** A payment dated before its invoice survives in the books when the payment is taken back. */
   paidBeforeInvoice: true,
-  /** Saying again how an invoice was paid when a bank line paid it, or part of it. */
-  repayMatched: true,
 };
 export type Known = typeof KNOWN;
 
@@ -94,6 +92,13 @@ export class Machine {
   private async call(method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", path: string, body?: unknown) { return this.l.w.call<Record<string, unknown>>(method, path, body); }
   private get base() { return this.l.w.base; }
 
+  /** The bank lines that paid an item wait again, for what they paid of it. */
+  private setFree(id: string): void {
+    for (const line of this.lines) {
+      line.items = line.items.filter((item) => item.id !== id);
+      if (line.state === "allocated" && line.items.length === 0) line.state = "waiting";
+    }
+  }
   private allocatedTo(source: string, id: string) { return this.lines.flatMap((line) => line.items).filter((item) => item.source === source && item.id === id).reduce((sum, item) => sum + item.pence, 0); }
 
   // ------------------------------------------------------------ operations: each answers what it did, or null when there was nothing to do
@@ -115,13 +120,15 @@ export class Machine {
       return `${credit ? "credit note" : "invoice"} ${gross} on ${date} ${how}${how === "paid" ? ` on ${paidOn}` : ""}`;
     }],
     [4, "repay", async () => {
-      const live = this.purchases.filter((p) => p.state === "approved" && !(this.known.repayMatched && this.allocatedTo("purchase_invoice", p.id) > 0));
+      const live = this.purchases.filter((p) => p.state === "approved");
       if (live.length === 0) return null;
       const p = this.r.pick(live); const how = this.r.pick(["unpaid", "paid", "private"] as const);
       if (this.known.approveInLocked && this.isLocked(p.date)) return null;
       const paidOn = this.known.paidBeforeInvoice ? this.laterThan(p.date) : this.day();
       const answer = await this.call("PATCH", `/api/invoices/${p.id}/payment`, how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (p.gross / 100).toFixed(2) });
       if (answer.status >= 300) return `refused ${answer.status}`;
+      if (how === "unpaid") this.setFree(p.id);
+      else if (this.allocatedTo("purchase_invoice", p.id) > 0) return "FAIL: paid again what a bank line had paid";
       p.payment = how; p.paidPence = how === "paid" ? p.gross : 0; p.paidOn = how === "paid" ? paidOn : null;
       return `${p.gross} of ${p.date} now ${how}${how === "paid" ? ` on ${paidOn}` : ""}`;
     }],
@@ -131,11 +138,7 @@ export class Machine {
       const p = this.r.pick(live); const answer = await this.call("POST", `/api/invoices/${p.id}/void`, {});
       if (answer.status >= 300) return `refused ${answer.status}`;
       p.state = "void"; p.paidPence = 0; p.payment = "unpaid";
-      // A bank line that paid it waits again, for what it paid of it.
-      for (const line of this.lines) {
-        line.items = line.items.filter((item) => item.id !== p.id);
-        if (line.state === "allocated" && line.items.length === 0) line.state = "waiting";
-      }
+      this.setFree(p.id);
       return `${p.gross} of ${p.date}`;
     }],
     [7, "sale", async () => {

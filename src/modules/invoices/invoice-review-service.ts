@@ -1,4 +1,5 @@
 import { createInvoiceRepository, currencyNotChosen, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoicePatch, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
+import { paidByBankLines } from "./invoice-payment-service";
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
@@ -35,7 +36,7 @@ export interface InvoiceReview {
   /** Where the suggestion comes from: the supplier's last invoice, or the reader. */
   suggestedBy: "supplier" | "reader" | null;
   kind: InvoiceKind;
-  payment: { status: PaymentStatus | null; accountId: string | null; paidOn: string | null; amountDebited: string | null };
+  payment: { status: PaymentStatus | null; accountId: string | null; paidOn: string | null; amountDebited: string | null; /** What bank lines matched to it paid. */ bankLinesPence: number };
   voidedAt: string | null;
   document: Omit<Document, "privateObjectKey">;
   documentDownloadUrl: string;
@@ -125,7 +126,7 @@ export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingAc
   }
   const safeDocument = { ...document };
   Reflect.deleteProperty(safeDocument, "privateObjectKey");
-  const payment = { status: invoice.paymentStatus ?? null, accountId: invoice.paidAccountId ?? null, paidOn: invoice.paidOn ?? null, amountDebited: invoice.amountDebited ?? null };
+  const payment = { status: invoice.paymentStatus ?? null, accountId: invoice.paidAccountId ?? null, paidOn: invoice.paidOn ?? null, amountDebited: invoice.amountDebited ?? null, bankLinesPence: invoice.reviewState === "approved" && !invoice.voidedAt ? await paidByBankLines(invoice, dependencies) : 0 };
   return { invoice, coding, suggestedHeadingId, suggestedBy, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies), choices: openChoices(invoice) };
 }
 

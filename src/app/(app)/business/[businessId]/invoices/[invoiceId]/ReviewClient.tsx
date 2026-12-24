@@ -331,6 +331,20 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
   };
 
+  /** «Not paid», when a bank line paid it: the line goes back to «Por revisar» and the invoice waits for its payment again. */
+  const takeBankPaymentOff = async () => {
+    if (!await confirm({ title: copy.bankPaymentOffTitle, body: copy.bankPaymentOffBody, confirmLabel: copy.bankPaymentOff, cancelLabel: copy.cancel })) return;
+    setBusy("payment"); setError(null); setPaymentError(null);
+    try {
+      const response = await fetch(`/api/invoices/${invoiceId}/payment`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "unpaid" }) });
+      const result = await response.json() as Invoice & ApiError;
+      if (!response.ok) { showFailure(result.error?.code); return; }
+      setPayload((previous) => previous && { ...previous, invoice: result, payment: { bankLinesPence: 0 } });
+      toast.show({ message: copy.bankPaymentOffDone });
+      focusAfterRender.current = "change";
+    } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
+  };
+
   const cancelPayment = () => {
     focusAfterRender.current = paymentStep === "approve" ? "approve" : "change";
     setPaymentStep(null);
@@ -370,9 +384,11 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const paymentStatus = invoice?.paymentStatus ?? null;
   const paidAccount = accounts.find((account) => account.id === invoice?.paidAccountId);
   const paidPence = penceOf(invoice?.amountDebited);
+  const bankLinesPence = payload?.payment?.bankLinesPence ?? 0;
   const paymentMissing = invoice ? lacksPayment(invoice as unknown as Parameters<typeof lacksPayment>[0]) : false;
   const paymentSummary = paymentStatus === "paid"
     ? fill(copy.paymentPaidSummary, { account: paidAccount?.name ?? "-", date: invoice?.paidOn ? formatDate(invoice.paidOn, locale) : "-", amount: paidPence === null ? "-" : formatMoney(paidPence) })
+    : bankLinesPence > 0 ? fill(copy.paymentPartSummary, { paid: formatMoney(bankLinesPence) })
     : paymentMissing ? copy.statePaymentMissing : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
   const notInPounds = (values.currencyReference ?? "").trim().toUpperCase() !== "GBP";
 
@@ -455,9 +471,13 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                   {!voided && !readOnly && paymentStep === null ? (
                     <>
                       <div className="lh-actions">
-                        <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => openPayment("change", paymentStatus === "paid_privately" ? "paid_privately" : paymentStatus === null ? "" : "paid")}>
-                          {paymentMissing ? copy.sayPayment : paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
-                        </Button>
+                        {bankLinesPence > 0 ? (
+                          <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => void takeBankPaymentOff()}>{copy.bankPaymentOff}</Button>
+                        ) : (
+                          <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => openPayment("change", paymentStatus === "paid_privately" ? "paid_privately" : paymentStatus === null ? "" : "paid")}>
+                            {paymentMissing ? copy.sayPayment : paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
+                          </Button>
+                        )}
                       </div>
                       <div className={styles.dividerBlock}>
                         <div><Button variant="danger" disabled={anyBusy} onClick={() => void voidInvoice()}>{copy.voidInvoice}</Button></div>
