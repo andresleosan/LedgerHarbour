@@ -23,7 +23,7 @@ const PAGES: Array<{ key: string; path: (ids: Ids) => string; en: string; es: st
   { key: "upload", path: () => "/upload", en: "Upload papers", es: "Subir papeles" },
   { key: "documents", path: () => "/documents", en: "Documents", es: "Documentos" },
   { key: "invoices", path: () => "/invoices", en: "Supplier invoices", es: "Facturas de compra" },
-  { key: "invoice review", path: (ids) => `/invoices/${ids.invoiceId}`, en: "Invoice", es: "Factura", populatedOnly: true },
+  { key: "invoice review", path: (ids) => `/invoices/${ids.invoiceId}`, en: "Check the invoice", es: "Revisa la factura", populatedOnly: true },
   { key: "contacts", path: () => "/contacts", en: "Suppliers", es: "Proveedores" },
 ];
 
