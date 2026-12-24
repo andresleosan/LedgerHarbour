@@ -66,6 +66,8 @@ export interface LedgerStore {
     businessId: BusinessId,
     filter: { from?: string; to?: string; account?: AccountKey; sourceKind?: SourceKind; sourceId?: string; documentId?: string },
   ): Promise<JournalEntry[]>;
+  /** The sources that have a live entry, as `kind:sourceId`: a cheap question, with no lines. */
+  liveSources(businessId: BusinessId): Promise<Set<string>>;
   /** Debit positive. */
   balances(businessId: BusinessId, range: { from?: string; to: string }): Promise<Map<AccountKey, number>>;
   lock(

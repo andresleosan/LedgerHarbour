@@ -2,6 +2,8 @@
  * A random year from a seed: real operations through the route handlers, with invented data, against a small independent model of what
  * the books must say. After every step the invariants are checked. Nothing here asks the application for an expected value.
  */
+import { ledgerDepsFrom } from "../../src/modules/ledger/ledger-deps";
+import { ledgerGaps } from "../../src/modules/ledger/ledger-posting";
 import { openBooks, type OpenBooks } from "./books";
 import { createWorld, pinDate, type AcceptanceMode, type World } from "./harness";
 import { approvePurchase, csvOf, enterPurchase, issueCredit, issueSale, openItems, trialBalance, type OpenItem, type StatementLine } from "./s2-flows";
@@ -385,6 +387,10 @@ export class Machine {
     for (const entry of entries) standing.set(`${entry.sourceKind} ${entry.sourceId}`, (standing.get(`${entry.sourceKind} ${entry.sourceId}`) ?? 0) + (entry.reversesEntryId ? -1 : 1));
     for (const [source, count] of standing) if (count !== 0 && count !== 1) problems.push(`${source} stands ${count} times in the books`);
     for (const p of this.purchases) same(`entries of the invoice of ${p.date}`, standing.get(`purchase_invoice ${p.id}`) ?? 0, p.state === "approved" ? 1 : 0);
+
+    // Nothing is missing from the books, or Home would enter it.
+    const gaps = await ledgerGaps(ledgerDepsFrom(this.l.w.persistence), this.l.w.businessId);
+    if (gaps.movements.length + gaps.invoices.length > 0) problems.push(`missing from the books: ${JSON.stringify(gaps)}`);
 
     // The money screens say the same as the ledger.
     const summary = await this.l.w.ok<{ byAccount: Array<{ accountId: string; closingPence: number }> }>("GET", `${this.base}/financial-years/${this.l.books.yearId}/summary`);

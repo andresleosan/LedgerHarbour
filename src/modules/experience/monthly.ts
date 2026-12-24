@@ -29,6 +29,7 @@ export interface MonthlyView {
 export interface MonthlyDependencies {
   tenancy: OnboardingRepository;
   closeChecks(): Promise<readonly CloseCheck[]>;
+  repairBooks(businessId: BusinessId): Promise<void>;
   today(): string;
 }
 
@@ -47,9 +48,10 @@ export function monthRange(month: string): { from: string; to: string } {
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
 export const isMonth = (value: unknown): value is string => typeof value === "string" && MONTH.test(value);
 
-/** EXP-4: the short monthly check. It only reads; each step says what it found for that month. */
+/** EXP-4: the short monthly check. Each step says what it found for that month, once what a cut left out of the books is in. */
 export async function loadMonthly(businessId: BusinessId, actorId: UserId, month: string | null, deps: MonthlyDependencies): Promise<MonthlyView> {
   await requireAccess(businessId, actorId, deps.tenancy, "read_finance");
+  await deps.repairBooks(businessId).catch(() => {});
   const chosen = month ?? previousMonth(deps.today());
   const range = monthRange(chosen);
   const registered = new Map((await deps.closeChecks()).map((check) => [check.key, check]));

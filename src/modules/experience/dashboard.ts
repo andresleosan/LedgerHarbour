@@ -41,6 +41,8 @@ async function profitRange(businessId: BusinessId, today: string, deps: Experien
 /** REP-7: money in the bank, profit so far, the next three deadlines, an estimate to set aside, and how much waits for the owner. */
 export async function loadDashboard(businessId: BusinessId, actorId: UserId, deps: ExperienceDependencies): Promise<Dashboard> {
   await requireAccess(businessId, actorId, deps.tenancy, "read_finance");
+  // Before the figures, so none is shown without what a cut left out. It asks what they ask, so it costs them little.
+  await deps.repairBooks(businessId).catch(() => {});
   const today = deps.today();
 
   // What does not depend on anything else travels together.

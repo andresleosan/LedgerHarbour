@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { LedgerError, type AccountKey, type ChartReader, type JournalEntry, type JournalLineInput, type LedgerStore, type PostingInput, type SourceKind } from "./contract";
 import type { BusinessId } from "../tenancy/types";
+import { liveEntries } from "./live-entries";
 
 interface LockRange {
   from: string;
@@ -117,6 +118,10 @@ export function createMemoryLedgerStore(options: MemoryLedgerOptions = {}): Ledg
     async voidSource(businessId, sourceKind, sourceId, date) {
       const live = liveEntry(businessId, sourceKind, sourceId);
       return live ? [reversalOf(live, date)] : [];
+    },
+
+    async liveSources(businessId) {
+      return new Set(liveEntries(book(businessId).entries).map((entry) => `${entry.sourceKind}:${entry.sourceId}`));
     },
 
     async listEntries(businessId, filter) {

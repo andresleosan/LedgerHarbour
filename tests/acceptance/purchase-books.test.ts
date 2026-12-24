@@ -8,6 +8,8 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
   const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
   return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
 });
+import { createLedgerCloseChecks } from "../../src/modules/ledger/close-checks";
+import { ledgerDepsFrom } from "../../src/modules/ledger/ledger-deps";
 import { approve, books, buy, claimed, closeLab, fromBank, match, openLab, paper, readerDelivers, statement, waiting, type Lab } from "./purchase-flows";
 import { enterPurchase, issueSale, openItems } from "./s2-flows";
 
@@ -223,5 +225,76 @@ describe("an invoice dated in a closed period", () => {
     await l.w.ok("PATCH", `/api/invoices/${bill.invoiceId}/payment`, fromBank(l, "2026-08-02", "210.00"));
     expect(await books(l)).toEqual({ bank: -21_000, "cos.purchases": 21_000 });
     expect(await l.w.domainEventFailures()).toBe(0);
+  });
+});
+
+describe("a save the app was cut off from, before the books", () => {
+  const minutes = (count: number) => vi.setSystemTime(new Date(Date.now() + count * 60_000));
+  /** What Home shows, and to how many people at once. */
+  const home = async (people = 1) => {
+    const { loadDashboard } = await import("../../src/modules/experience/dashboard");
+    const { runtimeExperienceDependencies } = await import("../../src/modules/experience/runtime");
+    const deps = await runtimeExperienceDependencies();
+    return Promise.all(Array.from({ length: people }, async () => {
+      const { bankBalancePence, profit } = await loadDashboard(l.w.businessId, l.w.ownerId, deps);
+      return [bankBalancePence, profit.pence];
+    }));
+  };
+  /** The monthly review, and then its check of the books on its own: run together, the test runner may hand the second one an empty database. */
+  const booksCheck = async () => {
+    await l.w.ok("GET", `${l.w.base}/monthly?month=2026-03`);
+    const deps = ledgerDepsFrom(l.w.persistence);
+    return createLedgerCloseChecks(async () => deps).find((check) => check.key === "ledger_in_step")!.run(l.w.businessId, { from: "2026-03-01", to: "2026-03-31" });
+  };
+  const entries = async () => (await l.w.persistence.ledgerStore.listEntries(l.w.businessId, {})).length;
+  /** Approved and paid, with the books cut off at the first thing they were given. */
+  async function lost(key: string) {
+    const cut = vi.spyOn(l.w.persistence.ledgerStore, "post").mockRejectedValueOnce(new Error("connection closed"));
+    const bill = await buy(l, paper(key, "2026-03-20", 10_000), fromBank(l, "2026-03-20", "100.00"), 0);
+    cut.mockRestore();
+    expect(await books(l)).toEqual({});
+    return bill;
+  }
+
+  it("enters them when Home is opened, once, however many open it", async () => {
+    l = await openLab("S1");
+    await lost("LOST");
+    // It may still be on its way: whoever saved it gets a minute to finish.
+    expect(await home()).toEqual([[0, 0]]);
+    minutes(2);
+    expect(await home(2)).toEqual([[-10_000, -10_000], [-10_000, -10_000]]);
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000 });
+    const written = await entries();
+    expect(written).toBe(2);
+    await home();
+    expect(await booksCheck()).toMatchObject({ status: "done" });
+    expect(await entries()).toBe(written);
+  });
+
+  it("leaves nothing in the books of an invoice voided while it was being entered", async () => {
+    l = await openLab("S1");
+    const bill = await lost("GONE");
+    minutes(2);
+    const store = l.w.persistence.ledgerStore;
+    const post = store.post.bind(store);
+    vi.spyOn(store, "post").mockImplementationOnce(async (input) => {
+      await l.w.ok("POST", `/api/invoices/${bill.invoiceId}/void`, {});
+      return post(input);
+    });
+    await home();
+    expect(await books(l)).toEqual({});
+  });
+
+  it("waits for a closed period to be opened again, and says so", async () => {
+    l = await openLab("S1");
+    await lost("CLOSED");
+    minutes(2);
+    await l.w.ok("POST", `${l.w.base}/ledger/locks`, { from: "2026-03-01", to: "2026-03-31", kind: "month", reason: "closed" });
+    await home();
+    expect(await books(l)).toEqual({});
+    expect(await booksCheck()).toMatchObject({ status: "open", es: expect.stringContaining("periodo cerrado") });
+    await l.w.ok("POST", `${l.w.base}/ledger/locks/unlock`, { from: "2026-03-01", to: "2026-03-31", reason: "a missing invoice" });
+    expect(await booksCheck()).toMatchObject({ status: "done" });
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000 });
   });
 });

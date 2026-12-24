@@ -245,24 +245,59 @@ export async function backfillLedger(businessId: BusinessId, givenDeps?: LedgerD
   return result;
 }
 
-/** What the ledger is missing: live movements and approved invoices with no live entry. Read only. */
-export async function ledgerGaps(deps: LedgerDeps, businessId: BusinessId): Promise<{ movements: number; invoices: number }> {
-  const movementIds = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "movement" })).map((entry) => entry.sourceId));
-  const transferIds = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "transfer" })).map((entry) => entry.sourceId));
-  const invoiceIds = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "purchase_invoice" })).map((entry) => entry.sourceId));
-  let movements = 0;
-  const seenTransfers = new Set<string>();
-  for (const year of await deps.money.listYears(businessId)) {
-    for (const movement of await deps.money.listMovements(businessId, year.id)) {
-      if (movement.transferGroupId === null) {
-        if (!movementIds.has(movement.id)) movements += 1;
-      } else if (!transferIds.has(movement.transferGroupId) && !seenTransfers.has(movement.transferGroupId)) {
-        seenTransfers.add(movement.transferGroupId);
-        movements += 1;
-      }
-    }
-  }
-  const invoices = (await deps.invoices.listByBusinessId(businessId)).filter((invoice) => invoice.reviewState === "approved" && !invoice.voidedAt && !invoiceIds.has(invoice.id)).length;
-  return { movements, invoices };
+/** Something saved that has no live entry: the app was cut off, or refused, before its books were written. */
+export interface LedgerGap {
+  id: string;
+  /** The day it would be entered on. */
+  date: string | null;
+  savedAt: string;
 }
 
+/** What the ledger is missing: live movements (a transfer counts once), and approved invoices, with the owner's own payment of them. Read only. */
+export async function ledgerGaps(deps: LedgerDeps, businessId: BusinessId): Promise<{ movements: LedgerGap[]; invoices: LedgerGap[] }> {
+  const [live, invoices, years] = await Promise.all([deps.ledger.liveSources(businessId), deps.invoices.listByBusinessId(businessId), deps.money.listYears(businessId)]);
+  const movements: LedgerGap[] = [];
+  const seenTransfers = new Set<string>();
+  for (const movement of (await Promise.all(years.map((year) => deps.money.listMovements(businessId, year.id)))).flat()) {
+    const transfer = movement.transferGroupId;
+    if (live.has(transfer === null ? `movement:${movement.id}` : `transfer:${transfer}`) || (transfer !== null && seenTransfers.has(transfer))) continue;
+    if (transfer !== null) seenTransfers.add(transfer);
+    movements.push({ id: movement.id, date: movement.movementDate, savedAt: movement.updatedAt });
+  }
+  const missing = (id: string) => !live.has(`purchase_invoice:${id}`);
+  return {
+    movements,
+    invoices: invoices.filter((invoice) => invoice.reviewState === "approved" && !invoice.voidedAt && (missing(invoice.id) || (invoice.paymentStatus === "paid_privately" && missing(`${invoice.id}:paid_privately`))))
+      .map((invoice) => ({ id: invoice.id, date: invoice.invoiceDate, savedAt: invoice.updatedAt })),
+  };
+}
+
+/** What was saved this recently may still be on its way to the books, by the hand of whoever saved it. */
+const ON_ITS_WAY_MS = 60_000;
+/** No screen waits for more than this; the next one goes on. */
+const REPAIRS_AT_A_TIME = 200;
+
+/**
+ * Enters what `ledgerGaps` finds, by the same rules as a live event. Any number of
+ * processes may do it at once: the ledger holds one entry per source and answers a second identical post with the first.
+ * Each thing is read again after it is entered, until there is nothing to write: whoever changes or voids it meanwhile
+ * either finds the entry and corrects it, or did so before that second look. A closed period stays as it is.
+ */
+export async function repairLedger(businessId: BusinessId, givenDeps?: LedgerDeps): Promise<void> {
+  const deps = givenDeps ?? (await runtimeLedgerDeps());
+  const gaps = await ledgerGaps(deps, businessId);
+  const settled = ({ date, savedAt }: LedgerGap) => date !== null && Date.now() - Date.parse(savedAt) >= ON_ITS_WAY_MS;
+  // An invoice brings its payments with it, so it goes first.
+  const work = [
+    ...gaps.invoices.filter(settled).map((gap) => ({ gap, enter: () => reconcileInvoice(deps, businessId, gap.id) })),
+    ...gaps.movements.filter(settled).map((gap) => ({ gap, enter: () => reconcileMovement(deps, businessId, gap.id) })),
+  ];
+  for (const { gap, enter } of work.slice(0, REPAIRS_AT_A_TIME)) {
+    try {
+      if (await deps.ledger.isLocked(businessId, gap.date!)) continue;
+      for (let look = 0; look < 5 && (await enter()).posted > 0;) look += 1;
+    } catch {
+      // One that cannot be entered does not keep the others out; `ledger_in_step` goes on naming it.
+    }
+  }
+}

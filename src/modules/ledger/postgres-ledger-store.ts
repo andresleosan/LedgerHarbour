@@ -53,6 +53,8 @@ async function lockedOn(db: Database, businessId: BusinessId, date: string): Pro
   return rows.length > 0;
 }
 
+const NOT_REVERSED = sql`NOT EXISTS (SELECT 1 FROM journal_entries r WHERE r.business_id = ${journalEntries.businessId} AND r.reverses_entry_id = ${journalEntries.id})`;
+
 /** The newest entry of the source that is not a reversal and has not been reversed. */
 async function liveEntry(db: Database, businessId: BusinessId, sourceKind: SourceKind, sourceId: string): Promise<JournalEntry | null> {
   const [row] = await db.select().from(journalEntries)
@@ -61,7 +63,7 @@ async function liveEntry(db: Database, businessId: BusinessId, sourceKind: Sourc
       eq(journalEntries.sourceKind, sourceKind),
       eq(journalEntries.sourceId, sourceId),
       isNull(journalEntries.reversesEntryId),
-      sql`NOT EXISTS (SELECT 1 FROM journal_entries r WHERE r.business_id = ${journalEntries.businessId} AND r.reverses_entry_id = ${journalEntries.id})`,
+      NOT_REVERSED,
     ))
     .orderBy(desc(journalEntries.version)).limit(1);
   if (!row) return null;
@@ -176,6 +178,12 @@ export function createPostgresLedgerStore(database: Database): LedgerStore {
         if (line) entries.at(-1)!.lines.push(line);
       }
       return entries.map(({ entry, lines }) => toEntry(entry, lines));
+    },
+
+    async liveSources(businessId) {
+      const rows = await databaseForOperation(database).select({ kind: journalEntries.sourceKind, id: journalEntries.sourceId }).from(journalEntries)
+        .where(and(eq(journalEntries.businessId, businessId), isNull(journalEntries.reversesEntryId), NOT_REVERSED));
+      return new Set(rows.map((row) => `${row.kind}:${row.id}`));
     },
 
     async balances(businessId, range) {
