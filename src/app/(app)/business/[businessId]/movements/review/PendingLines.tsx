@@ -231,6 +231,8 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     await load();
     // The row is gone: the focus goes to the one that took its place.
     if (!failure) requestAnimationFrame(() => {
+      // Whoever already went to a filed line, to undo it, stays there.
+      if (document.activeElement?.closest("[data-testid='review-filed']")) return;
       const rows = top.current?.querySelectorAll<HTMLElement>("[data-testid='review-line'] button");
       const next = top.current?.querySelectorAll("[data-testid='review-line']")[at]?.querySelector<HTMLElement>("button") ?? rows?.[rows.length - 1];
       (next ?? top.current)?.focus();

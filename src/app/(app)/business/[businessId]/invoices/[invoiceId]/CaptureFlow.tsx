@@ -589,7 +589,10 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const paperChoice = kind === "credit_note" ? "credit_note" : paper;
   const paperOptions = [{ value: "invoice", label: capture.papers.invoice }, { value: "receipt", label: capture.papers.receipt }, { value: "credit_note", label: copy.kindCreditNote }];
   const categoryControl = (labelledBy?: string, valueShown = false) => offered.length === 0 ? (
-    <Notice tone="info" action={<UseStandardCategories businessId={businessId} locale={locale} onDone={onHeadingsChanged} />}>{messages[locale].standardCategories.hint}</Notice>
+    <>
+      {codingError ? <Notice tone="error">{codingError}</Notice> : null}
+      <Notice tone="info" action={<UseStandardCategories businessId={businessId} locale={locale} onDone={onHeadingsChanged} />}>{messages[locale].standardCategories.hint}</Notice>
+    </>
   ) : (
     <CategoryPicker
       name="capture-category" legend={labelledBy ? undefined : words("category").question} labelledBy={labelledBy} headings={offered} groupLabels={groupLabels}
