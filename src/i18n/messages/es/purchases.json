@@ -16,6 +16,7 @@
     "mergeAccess": "No tienes permiso para unir proveedores.",
     "mergeNetwork": "Falló la conexión. Inténtalo de nuevo.",
     "emptyTitle": "Aún no hay proveedores",
+    "search": "Buscar proveedor",
     "emptyBody": "Aparecen aquí cuando apruebas una factura.",
     "upload": "Subir una factura",
     "tryAgain": "Reintentar",

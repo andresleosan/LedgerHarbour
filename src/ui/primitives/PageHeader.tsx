@@ -28,7 +28,7 @@ export function PageHeader({ title, description, back, actions }: PageHeaderProp
 
   return (
     <header className="lh-page-header">
-      {back ? <Link className="lh-back" href={back.href}>{`‹ ${back.label}`}</Link> : null}
+      {back ? <div className="lh-back-line"><Link className="lh-back" href={back.href}>{`‹ ${back.label}`}</Link></div> : null}
       <h1 className="lh-page-title">{title}</h1>
       {description ? <p className="lh-page-description">{description}</p> : null}
       {actions ? <div className="lh-actions">{actions}</div> : null}

@@ -64,6 +64,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const [forbidden, setForbidden] = useState(false);
   const [accounts, setAccounts] = useState<MoneyAccount[]>([]);
   const [hasOpenYear, setHasOpenYear] = useState(false);
+  const [hasAnyYear, setHasAnyYear] = useState(true);
   // null: the payment step is closed; "approve" asks it before approving, "change" after approval.
   const [paymentStep, setPaymentStep] = useState<"approve" | "change" | null>(null);
   const [choice, setChoice] = useState<PaymentChoice>("");
@@ -129,6 +130,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
       }
       setAccounts(loadedAccounts);
       setHasOpenYear(loadedYears.some((year) => year.status === "open"));
+      setHasAnyYear(!yearsResponse.ok || loadedYears.length > 0);
       setHeadings(loadedHeadings);
       setPayload(next);
       setKind(loadedKind);
@@ -395,7 +397,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     return (
       <CaptureFlow
         key={invoiceId}
-        businessId={businessId} invoiceId={invoiceId} payload={payload} headings={headings} accounts={accounts} hasOpenYear={hasOpenYear} locale={locale} hrefFor={hrefFor}
+        businessId={businessId} invoiceId={invoiceId} payload={payload} headings={headings} accounts={accounts} hasOpenYear={hasOpenYear} hasAnyYear={hasAnyYear} locale={locale} hrefFor={hrefFor}
         initialPaper={readAsReceipt ? "receipt" : isPaperParam(paperParam) ? paperParam : storedPaper ?? "invoice"} wide={wide} onHeadingsChanged={() => setReloadKey((key) => key + 1)}
         initialView={(modeParam === "manual" ? "manual" : "review") satisfies FlowView}
         onInvoice={(next) => { flowSaved.current = true; setPayload((previous) => previous && { ...previous, invoice: next }); }}

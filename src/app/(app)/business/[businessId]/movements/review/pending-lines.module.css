@@ -69,6 +69,15 @@
 .summary .main { gap: 0; }
 .summary .name { color: var(--lh-ink); }
 .failures { margin: var(--lh-space-1) 0 0; padding-left: var(--lh-space-5); }
+/* With big text what it is keeps its room and the amount goes under it. */
+@media (max-width: 899.98px) {
+  .line { display: flex; flex-wrap: wrap; }
+  .line > .name { flex: 1 1 8rem; min-width: 0; }
+  .line > .amount { margin-left: auto; }
+  .line > .meta { flex: 1 0 100%; }
+  .open { position: relative; padding-right: calc(var(--lh-space-4) + 1.25rem + var(--lh-space-3)); }
+  .open > .chevron { position: absolute; top: calc(50% - 0.625rem); right: var(--lh-space-4); }
+}
 @media (min-width: 900px) {
   .row:not(.bare) { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr) 15rem; }
   /* The amounts of both kinds of row stand in one column. */

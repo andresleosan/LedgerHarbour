@@ -81,7 +81,7 @@ for (const width of WIDTHS) {
       const id = world.ids.empty;
       await page.goto(`/business/${id}?locale=en`, { timeout: 90_000 });
       await ready(page);
-      await expect(page.locator("#main")).toContainText(/All up to date|to review|Set up your business/);
+      await expect(page.locator("#main")).toContainText(/All up to date|to review|Start here|Set up your business/);
       await expect(alertsIn(page)).toHaveCount(0);
 
       await page.route(/\/api\/businesses\/[^/]+\/inbox/, (route) => route.fulfill(ok({ ...NOTHING_WAITS, unavailableSources: 0 })));

@@ -484,7 +484,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
           {dates}
           {queue?.tooBig?.includes(id) && <> · <span className={styles.note} data-testid="review-too-big">{copy.tooBig}</span></>}
           {queue?.mayPay?.includes(id) && proposal?.choice.kind !== "invoice" && <> · <span className={styles.note} data-testid="review-may-pay">{copy.mayPay}</span></>}
-          {classifying && <> · <span data-testid="review-classifying">{queue?.readerOnline ? copy.classifying : copy.classifyingLater}</span></>}
+          {classifying && queue?.readerOnline && <> · <span data-testid="review-classifying">{copy.classifying}</span></>}
         </span>
       </>
     );
@@ -574,7 +574,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
           <Button variant="primary" busy={busy === "all"} busyLabel={copy.saving} disabled={busy !== null} onClick={() => void confirmAll()}>{fill(copy.confirmAll, { count })}</Button>
         </div>
       )}
-      {canEdit && groups.some((group) => !group.proposal) && <p className={styles.muted}>{copy.tapHint}</p>}
+      {canEdit && groups.some((group) => !group.proposal) && <p className={styles.muted}>{copy.tapHint}{!queue.readerOnline && waitingForReader ? <> <span data-testid="review-classifying-later">{copy.classifyingLater}</span></> : null}</p>}
       <section aria-label={fill(copy.region, { count: queue.total })}>
         {groups.length + filed.length > 0 ? (
           <ul className={styles.list}>

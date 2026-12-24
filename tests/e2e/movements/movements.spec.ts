@@ -89,7 +89,7 @@ test("owner records income, drawings, bank charges and transfers without an invo
   await page.locator('[data-nav-key="bank"]:visible').first().click();
   await expect(page).toHaveURL(`/business/${businessId}/movements?locale=en`, firstCompile);
   await expect(page.getByRole("heading", { level: 1, name: "Movements" })).toBeVisible();
-  await expect(page.getByText("open a financial year and add at least one bank or cash account")).toBeVisible(firstCompile);
+  await expect(page.getByText("Add the business's bank or cash account and you can start.")).toBeVisible(firstCompile);
   await expect(page.getByRole("link", { name: "Bank and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
   await expect(page.getByRole("button", { name: "Add movement" })).toHaveCount(0);
 

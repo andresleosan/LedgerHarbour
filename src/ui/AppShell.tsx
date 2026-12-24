@@ -6,6 +6,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 
 import { messages } from "@/i18n/config";
 import { resolveLocale } from "@/i18n/locale";
+import { can } from "@/modules/permissions/authorize";
 import type { AuthIdentity } from "@/modules/auth/auth-provider";
 import type { FirebaseClientConfig } from "@/modules/auth/firebase-client";
 import type { BusinessSummary } from "@/modules/tenancy/portfolio-service";
@@ -23,6 +24,7 @@ import { claimTab } from "@/ui/shell/tab-memory";
 import { buildNavSections, navHref, placeOf, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
 import { usePendingCount } from "@/ui/shell/pending-count";
 import type { ShellState } from "@/ui/shell/shell-context";
+import { ViewerProvider } from "@/ui/shell/viewer-context";
 
 interface AppShellProps {
   children: ReactNode;
@@ -51,6 +53,7 @@ export default function AppShell({ children, identity, businesses, locale, platf
   const sections = activeBusiness ? buildNavSections(SHELL_NAV_ITEMS, extraNav[activeBusiness.id] ?? []) : [];
   const businessPath = activeBusiness ? pathname.slice(`/business/${activeBusiness.id}`.length) : "";
   const pending = usePendingCount(activeBusiness?.id, pathname);
+  const canEdit = activeBusiness ? can(activeBusiness.role, "edit_finance") : true;
   const state: ShellState = {
     locale: activeLocale,
     pathname,
@@ -61,6 +64,7 @@ export default function AppShell({ children, identity, businesses, locale, platf
     sections,
     place: placeOf(sections, businessPath),
     pending,
+    canEdit,
     platformAdmin,
   };
 
@@ -92,7 +96,7 @@ export default function AppShell({ children, identity, businesses, locale, platf
             </aside>
             <div className="shell-content">
               <SectionNav state={state} />
-              <main id="main" className="shell-main">{children}</main>
+              <main id="main" className="shell-main"><ViewerProvider value={canEdit}>{children}</ViewerProvider></main>
             </div>
           </div>
           <TabBar state={state} moreOpen={sheet === "more"} onOpenMore={() => setSheet("more")} />

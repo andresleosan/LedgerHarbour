@@ -1,6 +1,6 @@
 /* Compact rows, folds and tables shared by the tax, report, payroll and sales screens. Layout only: colours and controls come from the tokens and primitives. */
 .page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-5); max-width: 60rem; min-width: 0; }
-.page > :global(.lh-page-header) { margin-bottom: 0; }
+.page > :global(.lh-page-header) { margin-bottom: var(--lh-space-1); }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); min-width: 0; }
 .tight { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-2); min-width: 0; }
 .stack p, .tight p { margin: 0; }
@@ -18,7 +18,7 @@
 /* A name whose row is one button; what else the row offers sits above it. */
 .row:has(> .main > .cover) { position: relative; }
 /* A real 44 px high button; the margin gives back what the padding takes, so the row keeps its height. */
-.cover { justify-self: start; min-height: var(--lh-target); margin-block: calc((1.5rem - var(--lh-target)) / 2); padding: calc((var(--lh-target) - 1.5rem) / 2) 0; border: 0; background: none; color: inherit; font-family: inherit; text-align: start; cursor: pointer; }
+.cover { justify-self: start; min-width: var(--lh-target); min-height: var(--lh-target); margin-block: calc((1.5rem - var(--lh-target)) / 2); padding: calc((var(--lh-target) - 1.5rem) / 2) 0; border: 0; background: none; color: inherit; font-family: inherit; text-align: start; cursor: pointer; }
 .cover::after { content: ""; position: absolute; inset: 0; }
 .cover:hover:not(:disabled) { color: var(--lh-brand-strong); }
 .side > button { position: relative; z-index: 1; }
@@ -104,3 +104,7 @@
   .pairs :global(.lh-table tbody td .lh-table-label) { display: none; }
 }
 .warningList { display: grid; gap: var(--lh-space-1); margin: var(--lh-space-2) 0 0; padding-left: var(--lh-space-5); }
+/* Text made bigger in the browser (150 % and up on a phone): one thing under another. */
+@media (max-width: 18em) {
+  .foldSide { flex: 0 1 auto; white-space: normal; }
+}

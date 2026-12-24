@@ -3,8 +3,9 @@
 import { use, useEffect, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
+import { useCanEdit } from "@/ui/shell/viewer-context";
 import { useUrlLocale } from "@/ui/useUrlLocale";
-import { Button, Field, PageHeader, Select, TextInput } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, Field, PageHeader, Select, TextInput } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
 import { useIsWide } from "../_money/useIsWide";
@@ -20,7 +21,8 @@ const ACCEPTED_FILES = ".pdf,.jpg,.jpeg,.jfif,.png,.heic,.heif,.tif,.tiff,applic
 
 export default function UploadPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = use(params);
-  const { locale } = useUrlLocale();
+  const { locale, hrefFor } = useUrlLocale();
+  const canEdit = useCanEdit();
   const wide = useIsWide();
   const cameraInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
@@ -49,18 +51,35 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
     return () => { active = false; };
   }, [businessId]);
 
-  const add = (files: readonly File[], other?: Paper["other"]) => queueFor(businessId).add(files, other);
+  // A business's first paper brings the standard categories, as its first account does: without them the reader has nothing
+  // to choose from and every invoice would wait for the owner. A business that has categories keeps its own. Best effort:
+  // the review offers the same.
+  const categoriesAsked = useRef(false);
+  const add = (files: readonly File[], other?: Paper["other"]) => {
+    if (!categoriesAsked.current && !other && files.length > 0) {
+      categoriesAsked.current = true;
+      void fetch(`/api/businesses/${businessId}/headings/standard`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locale }) }).catch(() => undefined);
+    }
+    queueFor(businessId).add(files, other);
+  };
   const take = (input: HTMLInputElement, other?: Paper["other"]) => {
     const files = Array.from(input.files ?? []);
     input.value = "";
     add(files, other);
   };
-  const dragging = usePageFiles(add, messages[locale].capture.queue.pasted);
+  const dragging = usePageFiles(add, messages[locale].capture.queue.pasted, canEdit);
 
   // Files picked before hydration never reached onChange; queue them once React is attached.
   useEffect(() => {
     for (const input of [cameraInput.current, filesInput.current]) if (input?.files?.length) take(input);
   }, []);
+
+  if (!canEdit) return (
+    <div className={`${styles.page} ${styles.narrow}`}>
+      <PageHeader title={copy.title} />
+      <EmptyState title={upload.readOnlyTitle} body={upload.readOnlyBody} action={<ButtonLink variant="secondary" href={`${hrefFor(`/business/${businessId}/documents`)}`}>{copy.seeDocuments}</ButtonLink>} />
+    </div>
+  );
 
   return (
     <div className={`${styles.page} ${styles.narrow}`}>

@@ -165,6 +165,7 @@ describe("reading a statement pdf through the local reader's queue", () => {
       ...inner,
       create: (reading) => inner.create(reading),
       find: (businessId, id) => inner.find(businessId, id),
+      listReady: (businessId) => inner.listReady(businessId),
       findLiveByHash: (businessId, sha) => inner.findLiveByHash(businessId, sha),
       findLatestByHash: (businessId, sha) => inner.findLatestByHash(businessId, sha),
       update: async (next, expected) => {

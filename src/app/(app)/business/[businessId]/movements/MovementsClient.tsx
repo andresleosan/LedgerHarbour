@@ -9,8 +9,9 @@ import { formatPence, parsePounds, sumPence } from "@/modules/accounting/money";
 import type { FinancialYear, Movement } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import { formatDate, formatMoney, formatMonth } from "@/ui/format";
-import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Notice, PageHeader, Sheet, useConfirm, useToast } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, matchesSearch, Notice, PageHeader, SEARCH_FROM, SearchBox, Sheet, useAddressSearch, useConfirm, useToast } from "@/ui/primitives";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
+import { AddAccountButton } from "@/ui/start-books/StartBooks";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../_money/money.module.css";
@@ -49,6 +50,8 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const [open, setOpen] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const [visible, setVisible] = useState(PAGE);
+  const [query, setQuery] = useAddressSearch();
+  const [firstYear, setFirstYear] = useState(false);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const pendingFocus = useRef<Focus | null>(null);
   const readOnly = !canEdit || forbidden;
@@ -57,7 +60,9 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     try {
       const yearsResponse = await fetch(`${api}/financial-years`);
       if (!yearsResponse.ok) throw new Error();
-      const open = (await yearsResponse.json() as FinancialYear[]).find((item) => item.status === "open") ?? null;
+      const years = await yearsResponse.json() as FinancialYear[];
+      const open = years.find((item) => item.status === "open") ?? null;
+      setFirstYear(years.length === 0);
       let suggested: string | null = null;
       if (open) {
         const yearId = encodeURIComponent(open.id);
@@ -242,8 +247,6 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
       return { account, opening, moneyIn, moneyOut: -moneyOut, now: sumPence([opening, moneyIn, moneyOut]) };
     });
 
-  const newestFirst = [...movements].reverse().filter((movement) => !filter || movement.moneyAccountId === filter);
-  const shown = newestFirst.slice(0, visible);
   const ready = year !== null && activeAccounts.length > 0;
   const manyAccounts = accounts.length > 1;
 
@@ -256,6 +259,11 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     if (movement.kind === "loan_repayment") return kinds.loan;
     return headingName(movement.headingId) || (isWaiting(movement) ? copy.noCategory : "");
   };
+
+  const searching = query.trim() !== "";
+  const newestFirst = [...movements].reverse().filter((movement) => (!filter || movement.moneyAccountId === filter)
+    && (!searching || matchesSearch([movement.narrative, placeOf(movement), formatMoney(parsePounds(movement.amount)), formatDate(movement.movementDate, locale)].join(" "), query)));
+  const shown = newestFirst.slice(0, visible);
 
   /** Opens a row, or closes it: what can be edited opens in its form. */
   const toggle = (movement: Movement, editable: boolean) => {
@@ -282,7 +290,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
           <span className={local.date}>{formatDate(movement.movementDate, locale)}</span>
           <span className={local.what}>{movement.narrative}</span>
           <span className={waiting ? `${local.place} ${local.missing}` : local.place}>{placeOf(movement)}</span>
-          <span className={local.from}>{[manyAccounts && !filter ? accountName(movement.moneyAccountId) : "", source].filter(Boolean).join(" · ")}</span>
+          <span className={local.from}>{manyAccounts && !filter ? <span className={local.accountName}>{accountName(movement.moneyAccountId)}</span> : null}{source ? <span>{manyAccounts && !filter ? "\u00a0· " : ""}{source}</span> : null}</span>
           <span className={local.amount}><SignedAmount pence={parsePounds(movement.amount)} copy={copy} /></span>
         </button>
         {isOpen && (
@@ -335,7 +343,12 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
       {loadError ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: retry }} />
         : !loaded ? <LoadingState label={ui.states.loadingDefault} />
         : !ready ? (
-          <EmptyState title={copy.notReadyTitle} body={copy.notReady} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>} />
+          <EmptyState title={copy.notReadyTitle} body={!readOnly && (firstYear || year) ? ui.startBooks.accountFirst : copy.notReady} action={(
+            <div className="lh-actions">
+              {!readOnly && (firstYear || year) ? <AddAccountButton businessId={businessId} hasYear={year !== null} variant="primary" label={messages[locale].moneySettings.addAccount} onDone={() => void load()} /> : null}
+              <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>
+            </div>
+          )} />
         ) : (
           <>
             {/* Above the page, so neither the buttons nor the list move. */}
@@ -389,6 +402,8 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
 
             <section aria-labelledby="list-title">
               <div className={styles.stack}>
+                {movements.length >= SEARCH_FROM ? <SearchBox label={copy.search} value={query} onChange={(next) => { setQuery(next); setVisible(PAGE); setOpen(null); setEdit(null); }} /> : null}
+                <p className="sr-only" role="status">{searching ? fill(newestFirst.length === 1 ? ui.search.foundOne : ui.search.found, { n: newestFirst.length }) : ""}</p>
                 <h2 className={`sr-only ${local.focusTarget}`} id="list-title" tabIndex={-1} ref={listHeading}>{copy.listTitle}</h2>
                 {months.length > 0 ? months.map(({ month, items }) => (
                   <div className={styles.stackTight} key={month}>
@@ -396,6 +411,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
                     <ul className={local.list}>{items.map(renderMovement)}</ul>
                   </div>
                 ))
+                  : searching ? <EmptyState title={fill(ui.search.none, { q: query.trim() })} body={ui.search.hint} action={<Button variant="secondary" onClick={() => setQuery("")}>{ui.search.clear}</Button>} />
                   : filter && movements.length > 0 ? <EmptyState title={copy.emptyFilteredTitle} body={copy.emptyFilteredBody} action={<Button variant="secondary" onClick={() => choose("")}>{copy.showAllAccounts}</Button>} />
                   : <EmptyState title={copy.emptyTitle} body={copy.empty} />}
                 {newestFirst.length > shown.length && (

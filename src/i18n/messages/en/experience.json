@@ -137,7 +137,16 @@
     "gapLink": "{count} headings still to link",
     "gapLinkOne": "1 heading still to link",
     "gapSort": "Some money has no category",
-    "gapBooks": "Some entries are missing from your figures: the books have to be updated."
+    "gapBooks": "Some entries are missing from your figures: the books have to be updated.",
+    "start": "Start here",
+    "startLeft": "One more thing to get started",
+    "startPaper": "Take a photo of your first invoice",
+    "startPaperWhy": "We read it and suggest where it goes",
+    "startAccount": "Bring a statement from your bank",
+    "startAccountWhy": "It creates your account and records its movements",
+    "see": "See what is left",
+    "waitingOne": "1 thing is left to review",
+    "waiting": "{count} things are left to review"
   },
   "monthly": {
     "title": "Monthly check",

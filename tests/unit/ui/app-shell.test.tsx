@@ -37,6 +37,14 @@ function render(locale: "en" | "es", options: { platformAdmin?: boolean; only?: 
 const navs = (html: string) => [...html.matchAll(/<nav class="(shell-tabbar|shell-sidebar-nav)" aria-label="([^"]+)"/g)].map((match) => [match[1], match[2]]);
 
 describe("AppShell markup", () => {
+  it("offers Upload only to who may change the books", () => {
+    path = "/business/business-1/movements";
+    expect(render("en")).toContain('href="/business/business-1/upload?locale=en"');
+    path = "/business/business-2/movements";
+    expect(render("en")).not.toContain("/business/business-2/upload");
+    path = "/business/business-1/movements";
+  });
+
   it("renders two navigation landmarks named Workspace, five tabs, one main and no style element", () => {
     const html = render("en");
     expect(navs(html)).toEqual([["shell-sidebar-nav", "Workspace"], ["shell-tabbar", "Workspace"]]);

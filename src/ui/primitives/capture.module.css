@@ -113,3 +113,9 @@
 .pickerOption:hover { background: var(--lh-surface-sunken); }
 .pickerOption[aria-pressed="true"] { border-color: var(--lh-brand); background: var(--lh-brand-soft); font-weight: 600; }
 .pickerEmpty { margin: 0; color: var(--lh-ink-muted); }
+/* Text made bigger in the browser (150 % and up on a phone): one thing under another. */
+@media (max-width: 18em) {
+  .choice { grid-template-columns: minmax(0, 1fr); }
+  .choiceBadge { max-width: 100%; }
+  .choiceBadge > * { white-space: normal; }
+}

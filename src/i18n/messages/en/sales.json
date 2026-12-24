@@ -5,7 +5,7 @@
   "loadError": "We could not load your sales.",
   "loadErrorBody": "Nothing was lost. Check your connection and try again.",
   "retry": "Try again",
-  "readOnly": "You can look at sales, but you cannot change them. Ask the business owner for edit access.",
+  "readOnly": "You can look at this, but not change it. Ask the owner for edit access.",
   "tabsLabel": "Sales sections",
   "tabs": { "invoices": "Invoices", "takings": "Takings", "payouts": "Payouts", "writtenOff": "Written off" },
   "common": {

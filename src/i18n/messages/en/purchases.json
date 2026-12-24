@@ -16,6 +16,7 @@
     "mergeAccess": "You do not have permission to merge suppliers.",
     "mergeNetwork": "The connection failed. Try again.",
     "emptyTitle": "No suppliers yet",
+    "search": "Search supplier",
     "emptyBody": "They appear here once you approve an invoice.",
     "upload": "Upload an invoice",
     "tryAgain": "Try again",

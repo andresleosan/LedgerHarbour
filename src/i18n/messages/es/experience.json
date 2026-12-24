@@ -137,7 +137,16 @@
     "gapLink": "Faltan {count} partidas por enlazar",
     "gapLinkOne": "Falta 1 partida por enlazar",
     "gapSort": "Hay dinero sin categoría",
-    "gapBooks": "Hay apuntes que faltan en tus cifras: hay que actualizar los libros."
+    "gapBooks": "Hay apuntes que faltan en tus cifras: hay que actualizar los libros.",
+    "start": "Empieza por aquí",
+    "startLeft": "Te falta una cosa para empezar",
+    "startPaper": "Haz una foto de tu primera factura",
+    "startPaperWhy": "La leemos y te proponemos dónde va",
+    "startAccount": "Trae un extracto de tu banco",
+    "startAccountWhy": "Crea tu cuenta y anota sus movimientos",
+    "see": "Ver qué falta",
+    "waitingOne": "Queda 1 cosa por revisar",
+    "waiting": "Quedan {count} cosas por revisar"
   },
   "monthly": {
     "title": "Repaso del mes",

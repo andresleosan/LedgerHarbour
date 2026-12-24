@@ -63,7 +63,8 @@ export default async function BusinessDashboardPage({ params, searchParams }: { 
 
   const base = `/business/${businessId}`;
   // The first visit starts with the setup: until then nobody knows which deadlines this business has.
-  const canSetUp = overview !== null && !overview.setup.done && await viewerCanEdit(businessId);
+  const canEdit = overview !== null && await viewerCanEdit(businessId);
+  const canSetUp = overview !== null && !overview.setup.done && canEdit;
   if (canSetUp && !(await cookies()).has(SETUP_LATER_COOKIE)) redirect(localeHref(`${base}/setup`, locale));
 
   return (
@@ -72,7 +73,7 @@ export default async function BusinessDashboardPage({ params, searchParams }: { 
         <PageHeader title={dashboard.business.name} />
       </div>
       {overviewFailed && <OverviewError locale={locale} />}
-      {overview && <DashboardSections dashboard={overview} businessId={businessId} locale={locale} canSetUp={canSetUp} />}
+      {overview && <DashboardSections dashboard={overview} businessId={businessId} locale={locale} canSetUp={canSetUp} canEdit={canEdit} missing={canEdit && overview.setup.done ? { paper: dashboard.documentCount === 0, account: !overview.hasAccounts } : undefined} />}
     </div>
   );
 }

@@ -34,6 +34,10 @@
 .rowButton:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
 .what { font-weight: 600; overflow-wrap: anywhere; }
 .date, .from { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+/* A long account name is cut on its line: opening the row says it whole. */
+.from { display: flex; min-width: 0; }
+.accountName { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.from > :last-child:not(.accountName) { flex: none; }
 .place { font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
 .missing { white-space: nowrap; color: var(--lh-warning-ink); font-weight: 600; }
 .amount { font-weight: 700; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
@@ -57,8 +61,15 @@
   .what { grid-area: what; }
   .date { grid-area: date; }
   .place { grid-area: place; }
-  .from { grid-area: from; text-align: end; }
+  .from { grid-area: from; justify-content: flex-end; justify-self: end; max-width: 8rem; }
   .amount { grid-area: amount; }
 }
 /* One of the two has a hint: their boxes stay level. */
 .pair { align-items: end; }
+/* Text made bigger in the browser (150 % and up on a phone): one thing under another. */
+@media (max-width: 18em) {
+  .rowButton { grid-template-areas: "what" "amount" "date" "place" "from"; grid-template-columns: minmax(0, 1fr); }
+  .amount { text-align: start; }
+  .headActions { grid-template-columns: minmax(0, 1fr); }
+  .from { justify-self: start; max-width: 100%; }
+}

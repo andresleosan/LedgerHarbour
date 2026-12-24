@@ -38,6 +38,7 @@ describe("the dashboard sections (REP-7)", () => {
   const dashboard: Dashboard = {
     today: "2026-12-07",
     bankBalancePence: 380_000,
+    hasAccounts: true,
     profit: { from: "2026-01-01", to: "2026-12-07", pence: 388_000, incomplete: null },
     setup: { done: true, dates: "known" },
     nextObligations: [{ kind: "gst_return", periodKey: "2026-Q4", dueDate: "2027-01-31", status: "not_started" }, { kind: "personal_return", periodKey: "2026", dueDate: "2027-07-31", status: "not_started" }, { kind: "class2_contribution", periodKey: "2027-01", dueDate: "2027-01-15", status: "not_started" }],
@@ -100,6 +101,29 @@ describe("the dashboard sections (REP-7)", () => {
     const render = (unread: number, reading: number, locale: "en" | "es") => text(renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, pending: { totals: { unread, invoices: 0, lines: 0, alerts: 0, total: unread }, unavailableSources: 0, reading } }, businessId: "b1", locale })));
     expect(render(1, 2, "es")).toContain("Tienes 1 cosa por revisar 1 papel sin leer Leyendo 2 papeles…");
     expect(render(0, 1, "en")).toContain("All up to date Reading 1 paper…");
+  });
+
+  it("tells a business that brought nothing how to start, instead of three zeros and all done", () => {
+    const render = (missing?: { paper: boolean; account: boolean }, invoices = 0) => {
+      const empty = { ...dashboard, pending: { totals: { unread: 0, invoices, lines: 0, alerts: 0, total: invoices }, unavailableSources: 0, reading: 0 } };
+      return renderToStaticMarkup(createElement(DashboardSections, { dashboard: empty, businessId: "b1", locale: "es", missing }));
+    };
+    const first = render({ paper: true, account: true });
+    expect(text(first)).toContain("Empieza por aquí");
+    expect(text(first)).not.toMatch(/Todo al día|En el banco/);
+    expect(first).toContain('href="/business/b1/upload?locale=es"');
+    expect(first).toContain('href="/business/b1/movements/import?locale=es"');
+    // With one thing left the figures come back, and what waits always goes first.
+    expect(text(render({ paper: false, account: true }))).toMatch(/Todo al día.*Te falta una cosa para empezar.*Trae un extracto.*En el banco/);
+    expect(text(render({ paper: true, account: true }, 1))).toContain("Tienes 1 cosa por revisar");
+    expect(text(render())).not.toContain("para empezar");
+  });
+
+  it("does not ask who only reads the books to review", () => {
+    const plain = text(renderToStaticMarkup(createElement(DashboardSections, { dashboard, businessId: "b1", locale: "en", canEdit: false })));
+    expect(plain).toContain("6 things are left to review");
+    expect(plain).toContain("See what is left");
+    expect(plain).not.toContain("You have 6");
   });
 
   it("links what waits to its page and names the deadlines in words", () => {

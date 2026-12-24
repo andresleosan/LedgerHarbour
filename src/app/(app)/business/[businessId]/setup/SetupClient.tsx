@@ -252,7 +252,7 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
       ] },
     ];
     return (
-      <div className={flow.flow}>
+      <div className={`${flow.flow} ${flow.task}`}>
         <div className="lh-page-header">
           <button type="button" className={`lh-back ${own.backButton}`} onClick={() => go("numbers", { replace: true })}>{`‹ ${common.back}`}</button>
           <h1 className="lh-page-title" ref={headingRef} tabIndex={-1}>{copy.check.title}</h1>
@@ -366,7 +366,7 @@ export function SetupClient({ businessId, today, answered, gstLimitPence }: Setu
   };
 
   return (
-    <div className={flow.flow}>
+    <div className={`${flow.flow} ${flow.task}`}>
       <GuidedStep
         step={editing ? 1 : index + 1}
         steps={editing ? 1 : steps.length}

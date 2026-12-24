@@ -449,7 +449,7 @@ test("a viewer sees the read-only notice on first paint, no write controls, and 
   const server = await bare.newPage();
   await server.goto(tabUrl(ids.A, null), { timeout: NAV_TIMEOUT });
   // The page streams in: without scripts the notice is in the HTML but is not moved into place, so it is counted, not seen.
-  await expect(server.getByText("You can look at sales, but you cannot change them.")).toHaveCount(1);
+  await expect(server.getByText("You can look at this, but not change it.")).toHaveCount(1);
   await expect(server.locator("summary", { hasText: "New invoice" })).toHaveCount(0);
   await bare.close();
 
@@ -458,7 +458,7 @@ test("a viewer sees the read-only notice on first paint, no write controls, and 
   const writes = captureWrites(page);
   await page.goto(tabUrl(ids.A, null), { timeout: NAV_TIMEOUT });
   await expect(page.getByText("INV-0001").first()).toBeVisible(firstCompile);
-  await expect(page.getByText("You can look at sales, but you cannot change them.")).toBeVisible();
+  await expect(page.getByText("You can look at this, but not change it.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Create invoice" })).toHaveCount(0);
   await expect(page.locator("summary", { hasText: "New invoice" })).toHaveCount(0);
   await page.getByRole("tab", { name: "Takings" }).click();
@@ -471,7 +471,7 @@ test("a viewer sees the read-only notice on first paint, no write controls, and 
 
   await page.goto(`/business/${ids.A}/sales/invoices/${ids.salesInvoiceId}?locale=en`, { timeout: NAV_TIMEOUT });
   await expect(page.getByRole("heading", { level: 1 })).toContainText("INV-0001", firstCompile);
-  await expect(page.getByText("You can look at sales, but you cannot change them.")).toBeVisible();
+  await expect(page.getByText("You can look at this, but not change it.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "What you can do" })).toHaveCount(0);
   expect(writes, "a viewer's page sends only GET requests").toEqual([]);
   await viewer.close();

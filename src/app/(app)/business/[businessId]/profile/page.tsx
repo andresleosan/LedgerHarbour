@@ -14,6 +14,7 @@ import type { ProfileView } from "@/modules/profile/service";
 import { formatDate } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
 import { AmountInput, Button, ButtonLink, EmptyState, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { useCanEdit } from "@/ui/shell/viewer-context";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import compact from "../calendar/compact.module.css";
@@ -388,12 +389,14 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
     flushSync(() => setChanging((current) => ({ ...current, [key]: true })));
     formRef.current?.querySelector<HTMLElement>(`[data-answer="${key}"] :is(input, select)`)?.focus();
   };
+  // Who only reads sees the answers; nothing that would be refused is offered.
+  const canEdit = useCanEdit();
   const answerRow = (key: string, label: string, value: string, field: ReactNode) => (
     <li key={key} data-answer={key}>
       {changing[key] ? <div className={styles.answerField}>{field}</div> : (
         <div className={compact.row}>
           <div className={compact.main}><p className={styles.muted}>{label}</p><p className={compact.name}>{value}</p></div>
-          <Button variant="quiet" onClick={() => change(key)}>{page.change}<span className="sr-only">: {label}</span></Button>
+          {canEdit ? <Button variant="quiet" onClick={() => change(key)}>{page.change}<span className="sr-only">: {label}</span></Button> : null}
         </div>
       )}
     </li>
@@ -407,7 +410,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
     </details>
   );
   const disclosure = (id: SectionId, children: ReactNode) => fold(id, (page.sections as Record<string, string>)[id], (
-    <fieldset className={styles.plainFieldset}>
+    <fieldset className={styles.plainFieldset} disabled={!canEdit}>
       <legend className="sr-only">{(page.sections as Record<string, string>)[id]}</legend>
       <div className={styles.fieldGrid}>{children}</div>
     </fieldset>
@@ -428,8 +431,9 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
               <Notice tone="error" title={profileName}><p className={styles.text}>{page.unsupportedTitle}</p>{reason && <p className={styles.text}>{reason}</p>}<p className={styles.text}>{page.unsupportedHelp}</p></Notice>
             ) : <p className={styles.text}><strong>{profileName}.</strong> {page.supported}</p>}
           </div>
+          {canEdit ? null : <Notice tone="info">{messages[locale].profile.errors.INSUFFICIENT_CAPABILITY}</Notice>}
           <form className={styles.form} ref={formRef} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-            {missing.length > 0 && (
+            {canEdit && missing.length > 0 && (
               <section className="lh-card" aria-labelledby="profile-missing">
                 <h2 className={compact.title} id="profile-missing">{page.missingTitle}</h2>
                 <div className={styles.fieldGrid}>{missing.map((key) => renderKey(key, why[key]))}</div>
@@ -454,7 +458,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
                 {identifierFields}
               </>)}
             </section>
-            <div className={styles.saveBlock}>
+            {canEdit ? <div className={styles.saveBlock}>
               {fold("effective", effectiveFrom === today ? page.effectiveToday : fill(page.effectiveOn, { date: effectiveFrom ? formatDate(effectiveFrom, locale) : "–" }), (
                 <div className={styles.dateField}>
                   <Field label={page.effectiveFrom} hint={page.effectiveFromHint} error={fieldErrors.effectiveFrom ?? null}>
@@ -469,7 +473,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
                   ? <Button variant="quiet" onClick={() => void leaveForCalendar()}>{copy.calendar.title}</Button>
                   : <ButtonLink href={calendar} variant="quiet">{copy.calendar.title}</ButtonLink>}
               </div>
-            </div>
+            </div> : null}
           </form>
         </>
       )}

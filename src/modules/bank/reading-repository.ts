@@ -59,6 +59,8 @@ export interface StatementReadingRepository {
   find(businessId: BusinessId, id: string): Promise<StatementReadingRecord | null>;
   /** The reading of this file that is being read, ready, being confirmed or confirmed, if any. */
   findLiveByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null>;
+  /** The readings that only wait for the owner to confirm them, newest first. */
+  listReady(businessId: BusinessId): Promise<StatementReadingRecord[]>;
   /** The latest reading of this file whatever its status, so what was already read is not paid for twice. */
   findLatestByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null>;
 }
@@ -89,6 +91,10 @@ class MemoryStatementReadingRepository implements StatementReadingRepository {
   async findLiveByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null> {
     const found = [...this.readings.values()].find((reading) => reading.businessId === businessId && reading.sha256 === sha256 && LIVE.includes(reading.status));
     return found ? copy(found) : null;
+  }
+
+  async listReady(businessId: BusinessId): Promise<StatementReadingRecord[]> {
+    return [...this.readings.values()].filter((reading) => reading.businessId === businessId && reading.status === "ready").sort((left, right) => right.createdAt.localeCompare(left.createdAt)).map(copy);
   }
 
   async findLatestByHash(businessId: BusinessId, sha256: string): Promise<StatementReadingRecord | null> {
@@ -165,6 +171,11 @@ export function createPostgresStatementReadingRepository(database: Database): St
         .where(and(eq(statementReadings.businessId, businessId), eq(statementReadings.sha256, sha256), inArray(statementReadings.status, [...LIVE])))
         .limit(1);
       return row ? fromRow(row) : null;
+    },
+    async listReady(businessId) {
+      const rows = await db().select().from(statementReadings)
+        .where(and(eq(statementReadings.businessId, businessId), eq(statementReadings.status, "ready"))).orderBy(desc(statementReadings.createdAt));
+      return rows.map(fromRow);
     },
     async findLatestByHash(businessId, sha256) {
       const [row] = await db().select().from(statementReadings)
