@@ -61,7 +61,8 @@ export default function InboxPage({ params }: { params: Promise<{ businessId: st
   }, [businessId, locale]);
   useEffect(() => {
     const ask = (path: string) => {
-      const answer = fetch(`/api/businesses/${businessId}/${path}`, { cache: "no-store" });
+      // Read whole on arrival: a list with nothing in it is never drawn, and an answer nobody reads keeps its connection taken.
+      const answer = fetch(`/api/businesses/${businessId}/${path}`, { cache: "no-store" }).then(async (response) => new Response(await response.arrayBuffer(), { status: response.status }));
       answer.catch(() => undefined);
       return answer;
     };

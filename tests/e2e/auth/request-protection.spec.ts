@@ -42,7 +42,7 @@ test("the pages keep to the policy that the server reports, scripts by nonce inc
   const pending = JSON.parse((await browserApiRequest(page, `/api/businesses/${businessId}/invoices/pending`)).body) as { invoices?: Array<{ id: string }> };
   const invoice = pending.invoices?.[0]?.id;
   expect(invoice, "the invoice of the paper, whose page shows the PDF").toBeTruthy();
-  for (const path of ["", "/invoices", `/invoices/${invoice}`, "/documents", "/movements", "/bank", "/sales", "/contacts", "/payroll", "/reports", "/gst", "/filings", "/year", "/ledger", "/settings", "/settings/members"]) {
+  for (const path of ["", "/inbox", "/invoices", `/invoices/${invoice}`, "/documents", "/movements", "/bank", "/sales", "/contacts", "/payroll", "/reports", "/gst", "/filings", "/year", "/ledger", "/settings", "/settings/members"]) {
     await page.goto(`/business/${businessId}${path}`);
     await page.waitForLoadState("networkidle");
   }
