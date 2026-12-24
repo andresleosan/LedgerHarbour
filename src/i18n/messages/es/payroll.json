@@ -68,7 +68,7 @@
     },
     "steps": [
       {
-        "title": "¿A quién añades?",
+        "title": "¿A quién añades y cuánto le pagas?",
         "hint": ""
       },
       {
@@ -76,20 +76,12 @@
         "hint": "Puedes guardar sin ellos y añadirlos después."
       },
       {
-        "title": "¿Cuánto le pagas?",
-        "hint": ""
-      },
-      {
         "title": "¿Qué dice su notificación de impuestos?",
         "hint": "Deja los dos vacíos si aún no la tienes."
       },
       {
         "title": "¿Cómo trabaja y cómo cobra?",
-        "hint": ""
-      },
-      {
-        "title": "¿Es dueño de parte de la empresa?",
-        "hint": "Si no lo es, deja la casilla vacía y guarda."
+        "hint": "Si además es dueño de parte de la empresa, márcalo aquí."
       }
     ],
     "numbersWhere": "El número de seguridad social está en su tarjeta de registro de Jersey. El TIN está en las cartas que le manda Revenue Jersey.",

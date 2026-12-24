@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { AmountInput, Badge, Button, DataTable, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, TextInput, useConfirm, useFormSteps, useToast, withFields } from "@/ui/primitives";
+import { AmountInput, Badge, Button, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, TextInput, useConfirm, useFormSteps, useKeepDraft, useSendKey, useToast, withFields } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { dateText, fill, poundsText, todayIso, typedPence, typedPounds } from "./money-format";
@@ -10,8 +10,11 @@ import { callApi, errorText, focusInvalidSoon, useMounted, writer, type Settleme
 import styles from "./sales.module.css";
 
 type Errors = Record<string, string>;
+type Draft = { date: string; provider: string; reference: string; gross: string; fees: string; refunds: string };
 type Rejected = { line: number; reason: string };
 type ImportResult = { recorded: unknown[] | number; rejected: Rejected[] };
+
+const newestFirst = (settlements: Settlement[]) => [...settlements].sort((a, b) => b.settlementDate.localeCompare(a.settlementDate) || b.createdAt.localeCompare(a.createdAt));
 
 export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden }: SectionProps) {
   const text = copy.payouts;
@@ -27,12 +30,17 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   const [startOpen, setStartOpen] = useState(false);
   const decided = useRef(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [date, setDate] = useState(todayIso());
-  const [provider, setProvider] = useState("");
-  const [reference, setReference] = useState("");
-  const [gross, setGross] = useState("");
-  const [fees, setFees] = useState("");
-  const [refunds, setRefunds] = useState("");
+  const draftKey = `sales-payout:${businessId}`;
+  const [draft] = useState(() => readDraft<Draft>(draftKey));
+  const [restored, setRestored] = useState(draft !== null);
+  const [date, setDate] = useState(draft?.date ?? todayIso());
+  const [provider, setProvider] = useState(draft?.provider ?? "");
+  const [reference, setReference] = useState(draft?.reference ?? "");
+  const [gross, setGross] = useState(draft?.gross ?? "");
+  const [fees, setFees] = useState(draft?.fees ?? "");
+  const [refunds, setRefunds] = useState(draft?.refunds ?? "");
+  // A double click, a retry or a retry after a reload sends the same key, so the server records the payout once.
+  const sendKey = useSendKey(draftKey);
   const [saved, setSaved] = useState(0);
   const [importProvider, setImportProvider] = useState("");
   const [errors, setErrors] = useState<Errors>({});
@@ -43,10 +51,17 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   const mounted = useMounted();
   const write = writer(onForbidden);
 
-  const load = async () => {
+  /** `quiet`: a look after a failed save, whose own message is already on screen. */
+  const load = async (quiet = false) => {
     const result = await callApi<Settlement[]>(`${api}/settlements`);
+    if (quiet && !result.ok) return;
     if (result.ok) setSettlements(result.data);
-    if (!decided.current) setStartOpen(!result.ok || result.data.length === 0);
+    if (!decided.current) {
+      setStartOpen(!result.ok || result.data.length === 0 || draft !== null);
+      // Nearly always the same card company as last time.
+      const last = result.ok ? newestFirst(result.data)[0]?.provider : undefined;
+      if (last) { setProvider((current) => current || last); setImportProvider((current) => current || last); }
+    }
     decided.current = true;
     setLoadFailed(!result.ok);
     setLoaded(true);
@@ -59,6 +74,14 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
   const refundsPence = refunds.trim() ? typedPounds(refunds) : 0;
   const payoutPence = grossPence !== null && feesPence !== null && refundsPence !== null ? grossPence - feesPence - refundsPence : null;
 
+  useKeepDraft(draftKey, reference.trim() || gross || fees || refunds ? { date, provider, reference, gross, fees, refunds } satisfies Draft : null);
+  const clear = () => {
+    setGross(""); setFees(""); setRefunds(""); setReference("");
+    setErrors({});
+    setRestored(false);
+    setSaved((count) => count + 1);
+  };
+
   const validate = (): Errors => {
     const found: Errors = {};
     if (!date) found.date = text.validation.date;
@@ -70,7 +93,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
     return found;
   };
   const flow = useFormSteps({
-    steps: withFields(text.steps, ["date", "provider"], ["gross"], ["fees", "refunds"], []),
+    steps: withFields(text.steps, ["date", "provider", "gross"], ["fees", "refunds"]),
     formRef: recordForm, errors, validate, onErrors: setErrors, resetKey: saved,
   });
 
@@ -79,21 +102,23 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
     setErrors(found);
     if (Object.keys(found).length > 0) { focusInvalidSoon(recordForm.current); return; }
     setBusy("save");
-    // No idempotency key: the server has none for payouts and the body is validated. The busy state is the only guard.
-    const result = await write<Settlement>(`${api}/settlements`, {
+    const body = {
       date,
       provider: provider.trim(),
       ...(reference.trim() ? { reference: reference.trim() } : {}),
       grossPence,
       feesPence,
       refundsPence,
-    });
+    };
+    const result = await write<Settlement>(`${api}/settlements`, { clientKey: sendKey.of(body), ...body });
     if (!result.ok) {
       setErrors({ form: errorText(result.code, copy) });
+      // Without an answer it may have been saved: the list below says so.
+      if (result.status === 0) void load(true);
     } else {
-      setGross(""); setFees(""); setRefunds(""); setReference("");
-      setSaved((count) => count + 1);
-      toast.show({ message: text.saved });
+      sendKey.done();
+      clear();
+      toast.show({ message: fill(text.savedDetail, { provider: result.data.provider, amount: poundsText(result.data.payoutPence) }) });
       setListError("");
       await load();
     }
@@ -144,7 +169,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
 
   const reasonText = (reason: string) => (reason === "date or amount could not be read" ? text.reasons.unreadable : reason === "amounts do not add up" ? text.reasons.mismatch : reason);
   const recordedCount = importResult ? (Array.isArray(importResult.recorded) ? importResult.recorded.length : importResult.recorded) : 0;
-  const sorted = [...settlements].sort((a, b) => b.settlementDate.localeCompare(a.settlementDate) || b.createdAt.localeCompare(a.createdAt));
+  const sorted = newestFirst(settlements);
   const idle = busy === null;
   const fieldError = (errorsOf: Errors, name: string) => ({ error: errorsOf[name] ?? null });
 
@@ -197,6 +222,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
       {canEdit && mounted && (
           <details className={styles.create} open={startOpen}>
             <summary>{text.formTitle}</summary>
+            {restored && <DraftNote onClear={clear} />}
             <form className={styles.form} ref={recordForm} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
               <FormSteps
                 flow={flow}
@@ -219,29 +245,29 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
                 </Field>
               </div>
               </FormStep>
-              <FormStep n={3}>
-              <Field label={text.reference}>
-                {(control) => <TextInput {...control} value={reference} maxLength={100} autoComplete="off" disabled={!idle} onChange={(event) => setReference(event.target.value)} />}
-              </Field>
-              </FormStep>
-              <FormStep n={[1, 2]}>
+              <FormStep n={[0, 1]}>
               <div className={styles.threeColumns}>
-                <FormStep n={1}>
+                <FormStep n={0}>
                 <Field label={text.gross} {...fieldError(errors, "gross")}>
                   {(control) => <AmountInput {...control} value={gross} disabled={!idle} onValueChange={setGross} />}
                 </Field>
                 </FormStep>
-                <FormStep n={2}>
-                <Field label={text.fees} hint={text.feeHint} {...fieldError(errors, "fees")}>
+                <FormStep n={1}>
+                <Field label={text.fees} optional {...fieldError(errors, "fees")}>
                   {(control) => <AmountInput {...control} value={fees} disabled={!idle} onValueChange={setFees} />}
                 </Field>
-                <Field label={text.refunds} hint={text.feeHint} {...fieldError(errors, "refunds")}>
+                <Field label={text.refunds} optional {...fieldError(errors, "refunds")}>
                   {(control) => <AmountInput {...control} value={refunds} disabled={!idle} onValueChange={setRefunds} />}
                 </Field>
                 </FormStep>
               </div>
               </FormStep>
-              <FormStep n={[2, 3]}>
+              <FormStep n={1}>
+              <Field label={text.reference}>
+                {(control) => <TextInput {...control} value={reference} maxLength={100} autoComplete="off" disabled={!idle} onChange={(event) => setReference(event.target.value)} />}
+              </Field>
+              </FormStep>
+              <FormStep n={1}>
                 {payoutPence !== null && payoutPence >= 0 && <p className={styles.previewLine}>{fill(text.payoutPreview, { amount: poundsText(payoutPence) })}</p>}
               </FormStep>
               </FormSteps>

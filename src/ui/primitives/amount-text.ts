@@ -16,24 +16,37 @@ export function joinAmount(negative: boolean, magnitude: string): string {
   return negative && !isZero(magnitude) ? `-${magnitude}` : magnitude;
 }
 
+/** Several groups of three digits after the first mark: "1,234", "1.234.567". Never decimals, because pounds have two at most. */
+const grouped = (text: string, mark: "," | ".") => text.split(mark).slice(1).every((group) => group.length === 3);
+
+/** Digits with a point for the decimals. The mark that is not the decimal one only separates thousands. */
+function withPoint(text: string, dotThousands: boolean): string {
+  const drop = (mark: "," | ".") => text.replaceAll(mark, "");
+  const comma = text.lastIndexOf(",");
+  const dot = text.lastIndexOf(".");
+  if (comma >= 0 && dot >= 0) return comma > dot ? drop(".").replace(",", ".") : drop(",");
+  if (comma >= 0) return text.indexOf(",") !== comma || /,\d{3,}$/.test(text) ? drop(",") : text.replace(",", ".");
+  if (dot >= 0 && (text.indexOf(".") !== dot ? grouped(text, ".") : dotThousands && /\.\d{3,}$/.test(text))) return drop(".");
+  return text;
+}
+
 /**
  * Turns what was typed or pasted into digits and at most one decimal point (two decimals at most).
- * A leading minus (hyphen or the true minus sign) is reported, not kept. Commas are thousands separators
- * when the text has a point or when three digits follow the last comma; one or two digits after a single
- * comma make it the decimal mark ("45,50" is 45.50).
+ * A leading minus (hyphen or the true minus sign) is reported, not kept. With both marks, the last one is the decimal
+ * mark: "1,234.56" and "1.234,56" are the same amount. With commas only, one or two digits after a single comma make it
+ * the decimal mark ("45,50" is 45.50) and three or more make it a thousands separator. A lone point is always the decimal
+ * mark, except with `dotThousands` (someone who writes in Spanish), where "1.234" is one thousand two hundred and thirty-four.
  */
-export function cleanMagnitude(raw: string): { magnitude: string; sawMinus: boolean } {
+export function cleanMagnitude(raw: string, { dotThousands = false }: { dotThousands?: boolean } = {}): { magnitude: string; sawMinus: boolean } {
   const sawMinus = MINUS.test(raw);
-  let text = raw.replace(/[\s £]/g, "").replace(/[-−–‒]/g, "");
-  if (text.includes(".")) {
-    text = text.replace(/,/g, "");
-  } else if (/,\d{3}$/.test(text) || (text.match(/,/g)?.length ?? 0) > 1) {
-    text = text.replace(/,/g, "");
-  } else {
-    text = text.replace(",", ".");
-  }
-  text = text.replace(/[^\d.]/g, "");
+  let text = withPoint(raw.replace(/[^\d.,]/g, ""), dotThousands);
   const point = text.indexOf(".");
   if (point >= 0) text = `${text.slice(0, point + 1)}${text.slice(point + 1).replace(/\./g, "").slice(0, 2)}`;
   return { magnitude: text, sawMinus };
 }
+
+/**
+ * What the box shows while someone types: their digits and their own marks, nothing cut, because the reading of "1.234,56"
+ * needs the whole amount. The box shows how it was read when they leave it.
+ */
+export const typedMagnitude = (raw: string): string => raw.replace(/[^\d.,]/g, "");

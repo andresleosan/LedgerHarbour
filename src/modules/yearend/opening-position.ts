@@ -116,6 +116,29 @@ export async function postOpeningPosition(deps: YearEndDeps, businessId: Busines
   return { date, capitalPence };
 }
 
+export interface SavedOpening { bank: Array<{ accountId: string; pence: number }>; stockPence: number; supplier: { reference: string; date: string; pence: number } | null }
+
+/**
+ * What the opening form saved, read back from the entry in the books, or null. A new save replaces the whole position, so
+ * the form has to start from it: left empty, correcting one balance would take the others away.
+ */
+export async function savedOpeningPosition(deps: YearEndDeps, businessId: BusinessId, yearId: string): Promise<SavedOpening | null> {
+  const year = await loadYear(deps, businessId, yearId);
+  const date = dayBefore(year.startDate);
+  const entry = (await deps.ledger.listEntries(businessId, { from: date, to: date, sourceKind: "opening_position", sourceId: "opening" })).at(-1);
+  if (!entry || entry.reversesEntryId !== null) return null;
+  const net = (account: string) => entry.lines.filter((line) => line.account === account).reduce((sum, line) => sum + line.debitPence - line.creditPence, 0);
+  const prefix = bankAccountKey("");
+  const accountIds = [...new Set(entry.lines.flatMap((line) => (line.account.startsWith(prefix) ? [line.account.slice(prefix.length)] : [])))];
+  const stored = (await deps.repository.getAnswer(businessId, yearId, ITEMS_KEY))?.answer as { items?: StoredOpeningItem[] } | null | undefined;
+  const supplier = stored?.items?.find((item) => item.kind === "supplier");
+  return {
+    bank: accountIds.map((accountId) => ({ accountId, pence: net(bankAccountKey(accountId)) })),
+    stockPence: net(CONTROL.stock),
+    supplier: supplier ? { reference: supplier.reference, date: supplier.date, pence: supplier.amountPence } : null,
+  };
+}
+
 /** The opening unpaid invoices as an open item source, so paying one from the bank clears it like any other. */
 export function createOpeningItemSource(getDeps: () => YearEndDeps): OpenItemSource {
   const locate = async (businessId: BusinessId) => {

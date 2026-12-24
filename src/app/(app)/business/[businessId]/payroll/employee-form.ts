@@ -44,6 +44,9 @@ export function formFromEmployee(employee: EmployeeView): EmployeeFormState {
   };
 }
 
+/** "37,5" and "37.5" are the same number of hours; so are the percentages. */
+export const decimalPoint = (text: string) => text.replace(",", ".");
+
 const AMOUNT = /^\d{1,9}(\.\d{1,2})?$/;
 const PERCENT = /^\d{1,3}(\.\d{1,2})?$/;
 const HOURS = /^\d{1,4}(\.\d{1,2})?$/;
@@ -71,16 +74,15 @@ export function validateEmployeeForm(form: EmployeeFormState, copy: EmployeeVali
 
 /**
  * The request body of the add and the edit form.
- * Add: `clientKey` and the typed fields, nothing else. Edit: no `clientKey`, and because the server replaces the whole record,
+ * Add: the typed fields, nothing else. Edit: because the server replaces the whole record,
  * the fields this form does not edit are sent back as they were stored. A number is sent only when it was typed:
  * an omitted key keeps the stored number, so there is never an empty string or a null here.
  */
-export function employeeBody(form: EmployeeFormState, existing: EmployeeView | null, clientKey: string | null): Record<string, unknown> {
+export function employeeBody(form: EmployeeFormState, existing: EmployeeView | null): Record<string, unknown> {
   const amount = cleanMagnitude(form.amount).magnitude;
   const tin = form.tin.trim();
   const socialSecurityNumber = form.socialSecurityNumber.trim();
   const body: Record<string, unknown> = {
-    ...(!existing && clientKey ? { clientKey } : {}),
     fullName: form.fullName.trim(),
     ...(tin ? { tin } : {}),
     ...(socialSecurityNumber ? { socialSecurityNumber } : {}),

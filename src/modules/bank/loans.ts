@@ -5,6 +5,7 @@ import type { BusinessId } from "../tenancy/types";
 import { MONEY_ERROR_CODES, MoneyError, type Movement } from "../accounting/money-repository";
 import { assertMovementDateOpen } from "../accounting/money-service";
 import { CONTROL, SYSTEM } from "../ledger/standard-chart";
+import { createOnce, idFromClientKey, isClientKey } from "../shared/client-key";
 import { emit, type OpenItem, type OpenItemSource } from "../registry/contract";
 import { liveAllocations } from "./allocations";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, isIsoDate, mapBankError, penceOf, type BankData, type BankDependencies } from "./context";
@@ -13,6 +14,8 @@ import type { Loan } from "./repository";
 export const LOAN_SOURCE = "loan";
 
 export interface LoanInput {
+  /** Makes the request safe to repeat: the loan's id is worked out from it. */
+  clientKey?: string;
   lender: string;
   principalPence: number;
   drawnOn: string;
@@ -31,11 +34,16 @@ export async function createLoan(businessId: BusinessId, input: LoanInput, actor
     const rate = input?.interestRate ?? null;
     if (lender.length < 1 || lender.length > 200 || !Number.isSafeInteger(input.principalPence) || input.principalPence <= 0 || !isIsoDate(input.drawnOn)) throw new BankError(BANK_ERROR_CODES.INVALID_LOAN);
     if (rate !== null && !(/^\d{1,3}(\.\d{1,4})?$/.test(rate))) throw new BankError(BANK_ERROR_CODES.INVALID_LOAN);
+    if (input.clientKey !== undefined && !isClientKey(input.clientKey)) throw new BankError(BANK_ERROR_CODES.INVALID_LOAN);
+    const id = input.clientKey ? idFromClientKey(context.businessId, input.clientKey) : randomUUID();
+    const findRepeated = () => context.bank.findLoan(context.businessId, id);
+    const repeated = input.clientKey ? await findRepeated() : null;
+    if (repeated) return repeated;
     const now = new Date().toISOString();
-    const loan = await context.bank.createLoan({
-      id: randomUUID(), businessId: context.businessId, lender, contactId: input.contactId ?? null, principalPence: input.principalPence, drawnOn: input.drawnOn,
+    const loan = await createOnce(findRepeated, () => context.bank.createLoan({
+      id, businessId: context.businessId, lender, contactId: input.contactId ?? null, principalPence: input.principalPence, drawnOn: input.drawnOn,
       interestRate: rate, documentId: input.documentId ?? null, isActive: true, closedOn: null, createdAt: now, updatedAt: now,
-    });
+    }));
     await appendAudit(context, { type: "loan_created", entityId: loan.id, metadata: { principalPence: loan.principalPence } });
     return loan;
   });

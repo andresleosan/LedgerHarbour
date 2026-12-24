@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 
 import { sumPence } from "@/modules/accounting/money";
-import { AmountInput, Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, TextInput, useFormSteps, useToast, withFields } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, TextInput, useFormSteps, useKeepDraft, useSendKey, useToast, withFields } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { dateText, fill, invoiceNumber, poundsText, todayIso, typedPence } from "./money-format";
@@ -14,6 +14,7 @@ import styles from "./sales.module.css";
 
 type Line = { key: number; description: string; amount: string };
 type Errors = Record<string, string>;
+type Draft = { customer: string; issueDate: string; dueDate: string; lines: Array<Omit<Line, "key">> };
 
 type Props = SectionProps & {
   invoices: InvoiceView[];
@@ -22,7 +23,7 @@ type Props = SectionProps & {
   loadFailed: boolean;
   onRetry: () => void;
   hrefFor: (path: string) => string;
-  onChanged: () => Promise<void>;
+  onChanged: (quiet?: boolean) => Promise<void>;
 };
 
 export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden, invoices, loaded, loadFailed, onRetry, hrefFor, onChanged }: Props) {
@@ -32,14 +33,19 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
   const nextKey = useRef(1);
   const formRef = useRef<HTMLFormElement>(null);
   const emptyLine = (): Line => ({ key: nextKey.current++, description: "", amount: "" });
-  const [customer, setCustomer] = useState("");
-  const [issueDate, setIssueDate] = useState(todayIso());
-  const [dueDate, setDueDate] = useState("");
-  const [lines, setLines] = useState<Line[]>(() => [{ key: 0, description: "", amount: "" }]);
+  const customersId = useId();
+  const draftKey = `sales-invoice:${businessId}`;
+  const [draft] = useState(() => readDraft<Draft>(draftKey));
+  const [restored, setRestored] = useState(draft !== null);
+  const [customer, setCustomer] = useState(draft?.customer ?? "");
+  const [issueDate, setIssueDate] = useState(draft?.issueDate ?? todayIso());
+  const [dueDate, setDueDate] = useState(draft?.dueDate ?? "");
+  const [lines, setLines] = useState<Line[]>(() => draft?.lines.map((line) => ({ ...line, key: nextKey.current++ })) ?? [{ key: 0, description: "", amount: "" }]);
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState(false);
-  // One key per invoice the person is making: a double click or a retry sends the same key, so the server makes the invoice once.
-  const [clientKey, setClientKey] = useState(() => crypto.randomUUID());
+  // A double click, a retry or a retry after a reload sends the same key, so the server makes the invoice once.
+  const sendKey = useSendKey(draftKey);
+  const [saved, setSaved] = useState(0);
   const mounted = useMounted();
   const write = writer(onForbidden);
   const today = todayIso();
@@ -49,6 +55,19 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
   const typedTotal = sumPence(lines.map((line) => typedPence(line.amount) ?? 0));
 
   const patchLine = (key: number, patch: Partial<Line>) => setLines((current) => current.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+
+  useKeepDraft(draftKey, customer.trim() || dueDate || lines.some((line) => line.description.trim() || line.amount) ? { customer, issueDate, dueDate, lines: lines.map(({ description, amount }) => ({ description, amount })) } satisfies Draft : null);
+  // Newest first, each name once: a customer billed before is picked, not typed.
+  const customers = [...new Set(sorted.map((invoice) => invoice.customerName))].slice(0, 50);
+  const clear = () => {
+    setCustomer("");
+    setIssueDate(todayIso());
+    setDueDate("");
+    setLines([emptyLine()]);
+    setErrors({});
+    setRestored(false);
+    setSaved((count) => count + 1);
+  };
 
   const validate = (): Errors => {
     const found: Errors = {};
@@ -67,30 +86,30 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
     setErrors(found);
     if (Object.keys(found).length > 0) { focusInvalidSoon(formRef.current); return; }
     setBusy(true);
-    const result = await write<InvoiceView>(`${api}/invoices`, {
-      clientKey,
+    const body = {
       customerName: customer.trim(),
       issueDate,
       ...(dueDate ? { dueDate } : {}),
       lines: lines.map((line) => ({ description: line.description.trim(), netPence: typedPence(line.amount)! })),
-    });
+    };
+    const result = await write<InvoiceView>(`${api}/invoices`, { clientKey: sendKey.of(body), ...body });
     if (!result.ok) {
       setErrors({ form: errorText(result.code, copy) });
+      // Without an answer it may have been saved: the list below says so.
+      if (result.status === 0) void onChanged(true);
     } else {
       const created = result.data;
       toast.show({ message: fill(text.created, { number: invoiceNumber(created), customer: created.customerName, net: poundsText(created.netPence), gst: poundsText(created.gstPence), total: poundsText(created.grossPence) }) });
-      setClientKey(crypto.randomUUID());
-      setCustomer("");
-      setDueDate("");
-      setLines([emptyLine()]);
+      sendKey.done();
+      clear();
       await onChanged();
     }
     setBusy(false);
   };
 
   const flow = useFormSteps({
-    steps: withFields(text.steps, ["customer"], ["issueDate", "dueDate"], ["description-", "amount-"], []),
-    formRef, errors, validate, onErrors: setErrors, resetKey: clientKey,
+    steps: withFields(text.steps, ["customer", "issueDate", "dueDate"], ["description-", "amount-"], []),
+    formRef, errors, validate, onErrors: setErrors, resetKey: saved,
   });
 
   const fieldProps = (name: string) => ({ error: errors[name] ?? null });
@@ -153,8 +172,9 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
       <h2 className="sr-only" id="invoices-title">{text.title}</h2>
       {invoices.length > 0 && <p className={styles.summary}>{fill(text.owedTotal, { amount: poundsText(owed) })}</p>}
       {canEdit && mounted && (
-        <details className={styles.create} id="new-invoice" open={loaded && invoices.length === 0}>
+        <details className={styles.create} id="new-invoice" open={(loaded && invoices.length === 0) || draft !== null}>
           <summary>{text.newTitle}</summary>
+          {restored && <DraftNote onClear={clear} />}
           <form className={styles.form} ref={formRef} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
             <FormSteps
               flow={flow}
@@ -169,20 +189,19 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
             >
             <FormStep n={0}>
             <Field label={text.customer} {...fieldProps("customer")}>
-              {(control) => <TextInput {...control} value={customer} maxLength={200} autoComplete="off" disabled={busy} onChange={(event) => setCustomer(event.target.value)} />}
+              {(control) => <TextInput {...control} value={customer} maxLength={200} autoComplete="off" list={customers.length > 0 ? customersId : undefined} disabled={busy} onChange={(event) => setCustomer(event.target.value)} />}
             </Field>
-            </FormStep>
-            <FormStep n={1}>
+            {customers.length > 0 && <datalist id={customersId}>{customers.map((name) => <option key={name} value={name} />)}</datalist>}
             <div className={styles.twoColumns}>
               <Field label={text.issueDate} {...fieldProps("issueDate")}>
                 {(control) => <TextInput {...control} type="date" value={issueDate} disabled={busy} onChange={(event) => setIssueDate(event.target.value)} />}
               </Field>
               <Field label={text.dueDate} {...fieldProps("dueDate")}>
-                {(control) => <TextInput {...control} type="date" value={dueDate} disabled={busy} onChange={(event) => setDueDate(event.target.value)} />}
+                {(control) => <TextInput {...control} type="date" value={dueDate} min={issueDate || undefined} disabled={busy} onChange={(event) => setDueDate(event.target.value)} />}
               </Field>
             </div>
             </FormStep>
-            <FormStep n={2}>
+            <FormStep n={1}>
             <fieldset className={styles.fieldset}>
               <legend>{text.linesLegend}</legend>
               {lines.map((line, index) => (
@@ -192,7 +211,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
                     <Field label={text.lineDescription} {...fieldProps(`description-${line.key}`)}>
                       {(control) => <TextInput {...control} value={line.description} maxLength={300} autoComplete="off" disabled={busy} onChange={(event) => patchLine(line.key, { description: event.target.value })} />}
                     </Field>
-                    <Field label={text.lineAmount} hint={text.lineAmountHint} {...fieldProps(`amount-${line.key}`)}>
+                    <Field label={text.lineAmount} {...fieldProps(`amount-${line.key}`)}>
                       {(control) => <AmountInput {...control} value={line.amount} disabled={busy} onValueChange={(value) => patchLine(line.key, { amount: value })} />}
                     </Field>
                   </div>
@@ -209,7 +228,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
             </fieldset>
             <p className={styles.previewLine}>{fill(text.beforeGst, { amount: poundsText(typedTotal) })}</p>
             </FormStep>
-            <FormStep n={3}>
+            <FormStep n={2}>
               <dl className={styles.check}>
                 <div><dt>{text.customer}</dt><dd>{customer}</dd></div>
                 <div><dt>{text.issueDate}</dt><dd>{issueDate ? dateText(issueDate, locale) : copy.common.none}</dd></div>
@@ -218,7 +237,7 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
                 <div><dt>{text.checkTotal}</dt><dd>{poundsText(typedTotal)}</dd></div>
               </dl>
             </FormStep>
-            <FormStep n={[2, 3]}>
+            <FormStep n={[1, 2]}>
               <p className="lh-field-hint">{text.gstNote}</p>
             </FormStep>
             </FormSteps>

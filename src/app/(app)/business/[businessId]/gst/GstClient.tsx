@@ -10,7 +10,7 @@ import { humanizeServerText } from "@/modules/experience/ui/server-text";
 import type { GstReturnView } from "@/modules/gst/gst-service";
 import type { GstAdjustment } from "@/modules/gst/repository";
 import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
-import { AmountInput, Badge, Button, ButtonLink, DataTable, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, DataTable, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Select, TextInput, useConfirm, useSendKey, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import compact from "../calendar/compact.module.css";
@@ -72,8 +72,8 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formVersion, setFormVersion] = useState(0);
   const [saving, setSaving] = useState(false);
-  // One key per correction the person is entering: a double click or a retry sends the same key, so the server records it once.
-  const [clientKey, setClientKey] = useState(() => crypto.randomUUID());
+  // A double click, a retry or a retry after a reload sends the same key, so the server records it once.
+  const sendKey = useSendKey(`gst-correction:${businessId}`);
   const [formError, setFormError] = useState("");
   const [markingId, setMarkingId] = useState("");
   const [markError, setMarkError] = useState("");
@@ -139,16 +139,17 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     }
     setSaving(true);
     try {
+      const body = { originalFrom, originalTo, description: description.trim(), gstEffectPence, box: Number(box), date: todayIso() };
       const response = await fetch(`${api}/corrections`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ clientKey, originalFrom, originalTo, description: description.trim(), gstEffectPence, box: Number(box), date: todayIso() }),
+        body: JSON.stringify({ clientKey: sendKey.of(body), ...body }),
       });
       if (response.status === 403) { setWriteForbidden(true); return; }
       if (!response.ok) { setFormError(copy.corrections.form.saveError); return; }
       const saved = await response.json() as GstAdjustment;
       toast.show({ message: saved.route === "current_return" ? copy.corrections.form.savedCarried : copy.corrections.form.savedWaiting });
-      setClientKey(crypto.randomUUID());
+      sendKey.done();
       setOriginalFrom("");
       setOriginalTo("");
       setDescription("");
@@ -156,7 +157,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       setFormVersion((version) => version + 1);
       await load(data?.period);
     } catch {
-      setFormError(copy.corrections.form.saveError);
+      setFormError(messages[locale].ui.common.offline);
     } finally {
       setSaving(false);
     }

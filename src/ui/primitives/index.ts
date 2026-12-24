@@ -54,3 +54,6 @@ export { CategoryPicker } from "./CategoryPicker";
 export type { CategoryPickerProps } from "./CategoryPicker";
 export { useCaptureText, fillText } from "./use-capture-text";
 export type { CaptureText } from "./use-capture-text";
+export { DraftNote } from "./DraftNote";
+export { readDraft, useKeepDraft, useSendKey, writeDraft } from "./form-memory";
+export type { SendKey } from "./form-memory";

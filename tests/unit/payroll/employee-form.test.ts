@@ -15,7 +15,6 @@ import {
 } from "../../../src/app/(app)/business/[businessId]/payroll/employee-form";
 import { employeeInputSchema, type EmployeeView } from "../../../src/modules/payroll/service";
 
-const KEY = "11111111-2222-4333-8444-555555555555";
 
 function typed(overrides: Partial<EmployeeFormState> = {}): EmployeeFormState {
   return { ...emptyEmployeeForm(), fullName: "Sam Sample", amount: "2400", ...overrides };
@@ -61,29 +60,28 @@ const errorCopy = {
 
 describe("employeeBody, add mode", () => {
   it("sends the client key, the numbers typed and exactly one of salary or hourly rate", () => {
-    const salary = employeeBody(typed({ tin: " JY123456C ", socialSecurityNumber: "SS7654321" }), null, KEY);
-    expect(salary).toMatchObject({ clientKey: KEY, fullName: "Sam Sample", tin: "JY123456C", socialSecurityNumber: "SS7654321", payBasis: "salary", monthlySalary: "2400" });
+    const salary = employeeBody(typed({ tin: " JY123456C ", socialSecurityNumber: "SS7654321" }), null);
+    expect(salary).toMatchObject({ fullName: "Sam Sample", tin: "JY123456C", socialSecurityNumber: "SS7654321", payBasis: "salary", monthlySalary: "2400" });
     expect("hourlyRate" in salary).toBe(false);
-    const hourly = employeeBody(typed({ payBasis: "hourly", amount: "14.50" }), null, KEY);
+    const hourly = employeeBody(typed({ payBasis: "hourly", amount: "14.50" }), null);
     expect(hourly).toMatchObject({ payBasis: "hourly", hourlyRate: "14.50" });
     expect("monthlySalary" in hourly).toBe(false);
   });
 
   it("leaves both number keys out when the fields are empty", () => {
-    const body = employeeBody(typed({ tin: "   ", socialSecurityNumber: "" }), null, KEY);
+    const body = employeeBody(typed({ tin: "   ", socialSecurityNumber: "" }), null);
     expect("tin" in body).toBe(false);
     expect("socialSecurityNumber" in body).toBe(false);
-    expect(body.clientKey).toBe(KEY);
   });
 
   it("sends the same fields as before and nothing more", () => {
-    const body = employeeBody(typed(), null, KEY);
-    expect(Object.keys(body).sort()).toEqual(["clientKey", "contractType", "fullName", "isDirector", "itisNoticeDate", "itisRatePercent", "monthlySalary", "paymentMethod", "payBasis", "shareholdingPercent"].sort());
+    const body = employeeBody(typed(), null);
+    expect(Object.keys(body).sort()).toEqual(["contractType", "fullName", "isDirector", "itisNoticeDate", "itisRatePercent", "monthlySalary", "paymentMethod", "payBasis", "shareholdingPercent"].sort());
     expect(body).toMatchObject({ itisRatePercent: null, itisNoticeDate: null, isDirector: false, shareholdingPercent: "0", paymentMethod: "bank_transfer", contractType: "full_time" });
   });
 
   it("never sends the fields the page does not edit", () => {
-    const body = employeeBody(typed({ tin: "JY1", socialSecurityNumber: "SS1" }), null, KEY);
+    const body = employeeBody(typed({ tin: "JY1", socialSecurityNumber: "SS1" }), null);
     for (const key of ["registrationCard", "housingStatus", "isActive", "employmentType", "weeklyHours", "startDate", "endDate", "usesLicensedPermission", "exemptIdNumber"]) expect(key in body, key).toBe(false);
   });
 });
@@ -91,7 +89,7 @@ describe("employeeBody, add mode", () => {
 describe("employeeBody, edit mode", () => {
   it("leaves the number keys and the client key out when nothing was typed, and carries the stored fields unchanged", () => {
     const existing = view();
-    const body = employeeBody(formFromEmployee(existing), existing, null);
+    const body = employeeBody(formFromEmployee(existing), existing);
     expect("tin" in body).toBe(false);
     expect("socialSecurityNumber" in body).toBe(false);
     expect("clientKey" in body).toBe(false);
@@ -116,19 +114,19 @@ describe("employeeBody, edit mode", () => {
 
   it("sends only the social security number when only that was typed", () => {
     const existing = view({ tin: null, identifiersComplete: false });
-    const body = employeeBody({ ...formFromEmployee(existing), socialSecurityNumber: "SS99" }, existing, null);
+    const body = employeeBody({ ...formFromEmployee(existing), socialSecurityNumber: "SS99" }, existing);
     expect(body.socialSecurityNumber).toBe("SS99");
     expect("tin" in body).toBe(false);
   });
 
   it("follows the Still paid checkbox", () => {
     const existing = view();
-    expect(employeeBody({ ...formFromEmployee(existing), isActive: false }, existing, null).isActive).toBe(false);
+    expect(employeeBody({ ...formFromEmployee(existing), isActive: false }, existing).isActive).toBe(false);
   });
 
   it("sends null for the stored fields that are empty", () => {
     const existing = view({ weeklyHours: null, startDate: null, endDate: null, registrationCard: null, housingStatus: null, itisRatePercent: null, itisNoticeDate: null, employmentType: "employed", usesLicensedPermission: false });
-    const body = employeeBody(formFromEmployee(existing), existing, null);
+    const body = employeeBody(formFromEmployee(existing), existing);
     expect(body).toMatchObject({ weeklyHours: null, startDate: null, endDate: null, registrationCard: null, housingStatus: null, itisRatePercent: null, itisNoticeDate: null });
   });
 });
@@ -137,10 +135,10 @@ describe("no body ever has an empty or null number", () => {
   it("never writes tin or social security number as an empty string or null", () => {
     const existing = view();
     const bodies = [
-      employeeBody(typed(), null, KEY),
-      employeeBody(typed({ tin: "", socialSecurityNumber: " " }), null, KEY),
-      employeeBody(formFromEmployee(existing), existing, null),
-      employeeBody({ ...formFromEmployee(existing), tin: "  " }, existing, null),
+      employeeBody(typed(), null),
+      employeeBody(typed({ tin: "", socialSecurityNumber: " " }), null),
+      employeeBody(formFromEmployee(existing), existing),
+      employeeBody({ ...formFromEmployee(existing), tin: "  " }, existing),
     ];
     for (const body of bodies) {
       for (const key of ["tin", "socialSecurityNumber"]) if (key in body) expect(typeof body[key] === "string" && (body[key] as string).length > 0, key).toBe(true);
@@ -152,11 +150,11 @@ describe("every body from a valid form passes the server schema", () => {
   const existing = view();
   const existingHourly = view({ payBasis: "hourly", monthlySalary: null, hourlyRate: "14.50", isDirector: true, shareholdingPercent: "25.50", itisRatePercent: null, itisNoticeDate: null, weeklyHours: null, startDate: null, endDate: null, registrationCard: null, housingStatus: null });
   const cases: Array<[string, Record<string, unknown>]> = [
-    ["add, salary, no numbers", employeeBody(typed(), null, KEY)],
-    ["add, hourly with numbers, rate and date", employeeBody(typed({ payBasis: "hourly", amount: "14.5", tin: "JY1", socialSecurityNumber: "SS1", itisRatePercent: "22", itisNoticeDate: "2026-01-15", isDirector: true, shareholdingPercent: "50" }), null, KEY)],
-    ["edit, as loaded", employeeBody(formFromEmployee(existing), existing, null)],
-    ["edit, hourly director", employeeBody(formFromEmployee(existingHourly), existingHourly, null)],
-    ["edit, left the business", employeeBody({ ...formFromEmployee(existing), isActive: false, tin: "JY999" }, existing, null)],
+    ["add, salary, no numbers", employeeBody(typed(), null)],
+    ["add, hourly with numbers, rate and date", employeeBody(typed({ payBasis: "hourly", amount: "14.5", tin: "JY1", socialSecurityNumber: "SS1", itisRatePercent: "22", itisNoticeDate: "2026-01-15", isDirector: true, shareholdingPercent: "50" }), null)],
+    ["edit, as loaded", employeeBody(formFromEmployee(existing), existing)],
+    ["edit, hourly director", employeeBody(formFromEmployee(existingHourly), existingHourly)],
+    ["edit, left the business", employeeBody({ ...formFromEmployee(existing), isActive: false, tin: "JY999" }, existing)],
   ];
   for (const [name, body] of cases) {
     it(name, () => {

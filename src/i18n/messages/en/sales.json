@@ -63,7 +63,6 @@
   "invoices": {
     "steps": [
       {"title": "Who is the invoice for?", "hint": ""},
-      {"title": "What dates does it carry?", "hint": "The second one tells your customer when to pay. You can leave it empty."},
       {"title": "What are you charging for?", "hint": ""},
       {"title": "Check it before you create it", "hint": "It gets its own number. To correct it later you would need a credit note."}
     ],
@@ -83,7 +82,6 @@
     "lineLabel": "Line {n}",
     "lineDescription": "Description",
     "lineAmount": "Amount before GST",
-    "lineAmountHint": "For example 120.50",
     "addLine": "Add another line",
     "removeLine": "Remove line {n}",
     "beforeGst": "Total before GST: {amount}",
@@ -100,7 +98,6 @@
   },
   "takings": {
     "steps": [
-      {"title": "Which day are you recording?", "hint": ""},
       {"title": "How much came in, and how?", "hint": "One row for each way of paying: card, cash, transfer."},
       {"title": "What was the money for?", "hint": "Most days it is just sales."},
       {"title": "Where does the cash go?", "hint": ""}
@@ -143,7 +140,7 @@
     "noIncomeHeading": "There is no income category you can use yet.",
     "noIncomeHeadingLink": "Check your workbook settings",
     "save": "Record takings",
-    "saved": "Takings recorded.",
+    "savedDetail": "Takings of {date} recorded: {amount}.",
     "cancel": "Cancel takings",
     "cancelFor": "Cancel the {method} {kind} takings of {date}, {amount}",
     "confirmCancelTitle": "Cancel the takings of {date}, {amount}?",
@@ -161,9 +158,7 @@
   "payouts": {
     "steps": [
       {"title": "Which payout is it?", "hint": "The money your card company sent to your bank."},
-      {"title": "How much did your customers pay by card?", "hint": ""},
-      {"title": "What did the card company take off?", "hint": ""},
-      {"title": "Check what you should receive", "hint": "It should match the line on your bank statement."}
+      {"title": "What did the card company take off?", "hint": "What is left should match the line on your bank statement."}
     ],
     "title": "Card payouts",
     "intro": "What your card provider pays into your bank, after fees and refunds.",
@@ -180,10 +175,9 @@
     "gross": "Card takings covered",
     "fees": "Fees taken",
     "refunds": "Refunds",
-    "feeHint": "Leave empty if there were none.",
     "payoutPreview": "You should receive: {amount}",
     "save": "Record payout",
-    "saved": "Payout recorded.",
+    "savedDetail": "{provider} payout recorded. You should receive {amount}.",
     "cancel": "Cancel payout",
     "cancelFor": "Cancel the {provider} payout of {date}, {amount}",
     "confirmCancelTitle": "Cancel the {provider} payout of {date}, {amount}?",
@@ -259,7 +253,7 @@
       "amount": "Amount to take off, GST included (optional)",
       "reason": "Reason (optional)",
       "submit": "Issue credit note",
-      "done": "Credit note {number} issued.",
+      "done": "Credit note {number} issued for {amount}.", "confirmTitle": "Issue a credit note for {amount}, all that is left on {number}?", "confirm": "You left the amount empty, so it takes off the whole invoice.",
       "invalidAmount": "Enter an amount above zero, such as 25.00, or leave it empty."
     },
     "void": {

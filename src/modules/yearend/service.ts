@@ -7,7 +7,7 @@ import { confirmUnpaidSuppliers } from "../purchases/open-items";
 import { approveYear, openingPositionFor, reopenYear, yearSnapshot } from "./close";
 import { confirmAssetsReviewed } from "./close-checks";
 import type { YearEndDeps } from "./deps";
-import { postOpeningPosition, type OpeningPositionInput } from "./opening-position";
+import { postOpeningPosition, savedOpeningPosition, type OpeningPositionInput } from "./opening-position";
 import { applyPrivateUse } from "./private-use";
 import { confirmApportionment, proposeYearApportionments, setCoverage } from "./prepayments";
 import { enterClosingStock, recordOwnUseOfGoods, stockPosition } from "./stock";
@@ -38,6 +38,7 @@ export function createYearEndService(deps: YearEndDeps) {
     assetRegister: read((businessId, at: string) => assetRegister(deps, businessId, at)),
     snapshot: read((businessId, yearId: string) => yearSnapshot(deps, businessId, yearId)),
     openingPosition: read((businessId, yearId: string) => openingPositionFor(deps, businessId, yearId)),
+    savedOpening: read((businessId, yearId: string) => savedOpeningPosition(deps, businessId, yearId)),
     apportionments: read((businessId, yearId: string) => proposeYearApportionments(deps, businessId, yearId)),
     checks: read(async (businessId, yearId: string) => {
       const year = await deps.money.findYear(yearId, businessId);

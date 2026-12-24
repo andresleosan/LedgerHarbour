@@ -12,6 +12,7 @@ import compact from "../calendar/compact.module.css";
 import { FigureLink } from "../gst/FigureLink";
 import { fill, todayIso } from "../sales/money-format";
 import {
+  decimalPoint,
   errorCopyOf,
   missingNumbers,
   monthToDo,
@@ -225,7 +226,7 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
                           ) : null}
                           {employee.payBasis === "hourly" && included ? (
                             <Field label={`${text.hours}: ${employee.fullName}`} error={errors.hours?.[employee.id]}>
-                              {(control) => <TextInput {...control} inputMode="decimal" autoComplete="off" value={form.hours[employee.id] ?? ""} onChange={(event) => change({ hours: { ...form.hours, [employee.id]: event.target.value } })} />}
+                              {(control) => <TextInput {...control} inputMode="decimal" autoComplete="off" value={form.hours[employee.id] ?? ""} onChange={(event) => change({ hours: { ...form.hours, [employee.id]: decimalPoint(event.target.value) } })} />}
                             </Field>
                           ) : null}
                         </div>

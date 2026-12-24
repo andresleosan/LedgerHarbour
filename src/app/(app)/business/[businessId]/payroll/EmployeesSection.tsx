@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { parsePounds } from "@/modules/accounting/money";
 import type { EmployeeView } from "@/modules/payroll/service";
 import { formatMoney } from "@/ui/format";
-import { Badge, Button, useToast } from "@/ui/primitives";
+import { Badge, Button, useSendKey, useToast } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { fill } from "../sales/money-format";
@@ -33,8 +33,9 @@ const money = (text: string | null) => (text === null ? "" : formatMoney(parsePo
 export function EmployeesSection({ copy, employees, canReadIdentifiers, send, reload, editing, setEditing, addRequest }: EmployeesSectionProps) {
   const text = copy.employees;
   const toast = useToast();
-  // One key per employee being added: kept across a retry and renewed after a save.
-  const [employeeKey, setEmployeeKey] = useState(() => crypto.randomUUID());
+  // A save sent again is the same employee. Kept in the page only: what is sent has official numbers in it.
+  const sendKey = useSendKey();
+  const [formNumber, setFormNumber] = useState(0);
   const [addOpen, setAddOpen] = useState(employees.length === 0);
   const [addBusy, setAddBusy] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -78,12 +79,15 @@ export function EmployeesSection({ copy, employees, canReadIdentifiers, send, re
   const saveNew = async (body: Record<string, unknown>) => {
     setAddBusy(true);
     setAddError(null);
-    const result = await send("POST", "/employees", body);
+    const result = await send("POST", "/employees", { clientKey: sendKey.of(body), ...body });
     setAddBusy(false);
     if (!result.ok) { setAddError(payrollErrorText(result.code, result, errorCopyOf(copy))); return; }
     await reload();
-    setEmployeeKey(crypto.randomUUID());
+    sendKey.done();
+    setFormNumber((number) => number + 1);
     setAddOpen(false);
+    // The form closes with the button that had the focus: its title takes it.
+    addRef.current?.querySelector<HTMLElement>("summary")?.focus();
     announce(result.json as EmployeeView);
   };
 
@@ -156,7 +160,7 @@ export function EmployeesSection({ copy, employees, canReadIdentifiers, send, re
           <details className="lh-disclosure" open={addOpen} onToggle={(event) => setAddOpen(event.currentTarget.open)}>
             <summary>{text.add}</summary>
             <div className={styles.disclosureBody}>
-              <EmployeeForm key={employeeKey} mode="add" copy={copy} canReadIdentifiers={false} clientKey={employeeKey} busy={addBusy} error={addError} onSubmit={(body) => void saveNew(body)} />
+              <EmployeeForm key={formNumber} mode="add" copy={copy} canReadIdentifiers={false} busy={addBusy} error={addError} onSubmit={(body) => void saveNew(body)} />
             </div>
           </details>
         </div>

@@ -63,7 +63,6 @@
   "invoices": {
     "steps": [
       {"title": "¿Para quién es la factura?", "hint": ""},
-      {"title": "¿Qué fechas lleva?", "hint": "La segunda le dice a tu cliente cuándo pagar. Puedes dejarla vacía."},
       {"title": "¿Qué estás cobrando?", "hint": ""},
       {"title": "Revísala antes de crearla", "hint": "Llevará su propio número. Para corregirla después haría falta una nota de crédito."}
     ],
@@ -83,7 +82,6 @@
     "lineLabel": "Línea {n}",
     "lineDescription": "Descripción",
     "lineAmount": "Importe sin GST",
-    "lineAmountHint": "Por ejemplo 120.50",
     "addLine": "Añadir otra línea",
     "removeLine": "Quitar la línea {n}",
     "beforeGst": "Total sin GST: {amount}",
@@ -100,7 +98,6 @@
   },
   "takings": {
     "steps": [
-      {"title": "¿Qué día anotas?", "hint": ""},
       {"title": "¿Cuánto entró y cómo?", "hint": "Una fila por cada forma de pago: tarjeta, efectivo, transferencia."},
       {"title": "¿Por qué concepto?", "hint": "Casi siempre son ventas."},
       {"title": "¿Dónde va el efectivo?", "hint": ""}
@@ -143,7 +140,7 @@
     "noIncomeHeading": "Todavía no hay una categoría de ingresos que puedas usar.",
     "noIncomeHeadingLink": "Revisa los ajustes del libro",
     "save": "Anotar cobros",
-    "saved": "Cobros anotados.",
+    "savedDetail": "Cobros del {date} anotados: {amount}.",
     "cancel": "Anular cobros",
     "cancelFor": "Anular los cobros de {kind} con {method} del {date}, {amount}",
     "confirmCancelTitle": "¿Anular los cobros del {date}, {amount}?",
@@ -161,9 +158,7 @@
   "payouts": {
     "steps": [
       {"title": "¿Qué pago es?", "hint": "El dinero que tu proveedor de tarjetas mandó a tu banco."},
-      {"title": "¿Cuánto pagaron tus clientes con tarjeta?", "hint": ""},
-      {"title": "¿Qué descontó el proveedor?", "hint": ""},
-      {"title": "Revisa lo que deberías recibir", "hint": "Tiene que coincidir con la línea de tu extracto bancario."}
+      {"title": "¿Qué descontó el proveedor?", "hint": "Lo que quede tiene que coincidir con la línea de tu extracto bancario."}
     ],
     "title": "Pagos de tarjeta",
     "intro": "Lo que tu proveedor de tarjetas ingresa en tu banco, ya sin comisiones ni reembolsos.",
@@ -180,10 +175,9 @@
     "gross": "Cobros con tarjeta incluidos",
     "fees": "Comisiones descontadas",
     "refunds": "Reembolsos",
-    "feeHint": "Déjalo vacío si no hubo.",
     "payoutPreview": "Deberías recibir: {amount}",
     "save": "Anotar pago",
-    "saved": "Pago anotado.",
+    "savedDetail": "Pago de {provider} anotado. Deberías recibir {amount}.",
     "cancel": "Anular pago",
     "cancelFor": "Anular el pago de {provider} del {date}, {amount}",
     "confirmCancelTitle": "¿Anular el pago de {provider} del {date}, {amount}?",
@@ -259,7 +253,7 @@
       "amount": "Importe a descontar, con GST incluido (opcional)",
       "reason": "Motivo (opcional)",
       "submit": "Emitir nota de crédito",
-      "done": "Nota de crédito {number} emitida.",
+      "done": "Nota de crédito {number} emitida por {amount}.", "confirmTitle": "¿Emitir una nota de crédito por {amount}, todo lo que queda de {number}?", "confirm": "Dejaste el importe vacío, así que descuenta la factura entera.",
       "invalidAmount": "Escribe un importe mayor que cero, como 25.00, o déjalo vacío."
     },
     "void": {

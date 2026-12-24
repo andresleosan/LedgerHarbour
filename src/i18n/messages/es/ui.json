@@ -4,6 +4,7 @@
     "description": "Revisa facturas, lleva tus libros y gestiona varios negocios desde un mismo espacio de trabajo."
   },
   "common": {
+    "offline": "No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",
     "close": "Cerrar",
     "cancel": "Cancelar",
     "optional": "opcional",
@@ -108,6 +109,10 @@
   },
   "field": {
     "optional": "(opcional)"
+  },
+  "draft": {
+    "kept": "Seguimos donde lo dejaste.",
+    "clear": "Empezar de nuevo"
   },
   "amount": {
     "sign": "Sentido del importe"

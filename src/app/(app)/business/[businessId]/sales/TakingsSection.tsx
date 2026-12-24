@@ -3,9 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import { withLocale } from "@/i18n/locale";
+import { sumPence } from "@/modules/accounting/money";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
-import { AmountInput, Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, SegmentedChoice, Select, TextInput, useConfirm, useFormSteps, useToast, withFields } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ButtonLink, DataTable, DraftNote, EmptyState, ErrorState, Field, FormStep, FormSteps, LoadingState, Notice, readDraft, SegmentedChoice, Select, TextInput, useConfirm, useFormSteps, useKeepDraft, useSendKey, useToast, withFields } from "@/ui/primitives";
 
 import compact from "../calendar/compact.module.css";
 import { dateText, fill, poundsText, todayIso, typedPence } from "./money-format";
@@ -16,6 +17,7 @@ const METHODS = ["cash", "card", "transfer", "other"] as const;
 const KINDS = ["sales", "service_charge", "tip", "deposit"] as const;
 type Row = { key: number; method: (typeof METHODS)[number]; kind: (typeof KINDS)[number]; amount: string; compulsory: "" | "yes" | "no"; passed: string; note: string };
 type Errors = Record<string, string>;
+type Draft = { date: string; rows: Array<Omit<Row, "key">> };
 
 const usable = (heading: AccountHeading) => heading.group === "income" && heading.isActive && heading.blockedReason === null;
 
@@ -35,14 +37,18 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
   const [startOpen, setStartOpen] = useState(false);
   const decided = useRef(false);
   const [loadFailed, setLoadFailed] = useState(false);
-  const [date, setDate] = useState(todayIso());
-  const [rows, setRows] = useState<Row[]>(() => [{ key: 0, method: "card", kind: "sales", amount: "", compulsory: "", passed: "", note: "" }]);
+  const draftKey = `sales-takings:${businessId}`;
+  const [draft] = useState(() => readDraft<Draft>(draftKey));
+  const [restored, setRestored] = useState(draft !== null);
+  const [date, setDate] = useState(draft?.date ?? todayIso());
+  const [rows, setRows] = useState<Row[]>(() => draft?.rows.map((row) => ({ ...row, key: nextKey.current++ })) ?? [{ key: 0, method: "card", kind: "sales", amount: "", compulsory: "", passed: "", note: "" }]);
   const [cashAccountId, setCashAccountId] = useState("");
   const [headingId, setHeadingId] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [busy, setBusy] = useState<string | null>(null);
-  // One key per set of takings the person is recording: a double click or a retry sends the same key, so the server records them once.
-  const [clientKey, setClientKey] = useState(() => crypto.randomUUID());
+  // A double click, a retry or a retry after a reload sends the same key, so the server records them once.
+  const sendKey = useSendKey(draftKey);
+  const [saved, setSaved] = useState(0);
   const [listError, setListError] = useState("");
   const mounted = useMounted();
   const write = writer(onForbidden);
@@ -52,12 +58,14 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
   const hasCash = rows.some((row) => row.method === "cash");
   const plainHref = (path: string) => withLocale(path, "", locale);
 
-  const load = async () => {
+  /** `quiet`: a look after a failed save, whose own message is already on screen. */
+  const load = async (quiet = false) => {
     const [list, accountList, headingList] = await Promise.all([
       callApi<Taking[]>(`${api}/sales/takings`),
       callApi<MoneyAccountWithOpening[]>(`${api}/money-accounts`),
       callApi<AccountHeading[]>(`${api}/headings`),
     ]);
+    if (quiet && !list.ok) return;
     // The accounts and categories do not depend on the list, so a failed list never hides the form's choices.
     const cash = accountList.ok ? accountList.data.filter((account) => account.kind === "cash" && account.isActive) : [];
     const income = headingList.ok ? headingList.data.filter(usable) : [];
@@ -66,7 +74,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
     setCashAccountId((current) => (cash.some((account) => account.id === current) ? current : cash.length === 1 ? cash[0].id : ""));
     setHeadingId((current) => (income.some((heading) => heading.id === current) ? current : income.length === 1 ? income[0].id : ""));
     if (list.ok) setTakings(list.data);
-    if (!decided.current) setStartOpen(!list.ok || list.data.length === 0);
+    if (!decided.current) setStartOpen(!list.ok || list.data.length === 0 || draft !== null);
     decided.current = true;
     setLoadFailed(!list.ok);
     setLoaded(true);
@@ -75,6 +83,14 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
   useEffect(() => { void load(); }, [businessId]);
 
   const patchRow = (key: number, patch: Partial<Row>) => setRows((current) => current.map((row) => (row.key === key ? { ...row, ...patch } : row)));
+
+  useKeepDraft(draftKey, rows.some((row) => row.amount || row.note.trim() || row.passed.trim()) ? { date, rows: rows.map(({ method, kind, amount, compulsory, passed, note }) => ({ method, kind, amount, compulsory, passed, note })) } satisfies Draft : null);
+  const clear = () => {
+    setRows([newRow()]);
+    setErrors({});
+    setRestored(false);
+    setSaved((count) => count + 1);
+  };
 
   const validate = (): Errors => {
     const found: Errors = {};
@@ -96,8 +112,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
     setErrors(found);
     if (Object.keys(found).length > 0) { focusInvalidSoon(formRef.current); return; }
     setBusy("save");
-    const result = await write<Taking[]>(`${api}/sales/takings`, {
-      clientKey,
+    const body = {
       date,
       ...(hasCash ? { cashAccountId, headingId } : {}),
       rows: rows.map((row) => ({
@@ -107,13 +122,16 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
         ...(row.kind === "service_charge" ? { serviceChargeCompulsory: row.compulsory === "yes", serviceChargePassedToStaff: row.passed.trim() } : {}),
         ...(row.note.trim() ? { notes: row.note.trim() } : {}),
       })),
-    });
+    };
+    const result = await write<Taking[]>(`${api}/sales/takings`, { clientKey: sendKey.of(body), ...body });
     if (!result.ok) {
       setErrors({ form: errorText(result.code, copy) });
+      // Without an answer it may have been saved: the list below says so.
+      if (result.status === 0) void load(true);
     } else {
-      setClientKey(crypto.randomUUID());
-      setRows([newRow()]);
-      toast.show({ message: text.saved });
+      sendKey.done();
+      clear();
+      toast.show({ message: fill(text.savedDetail, { date: dateText(date, locale), amount: poundsText(sumPence(body.rows.map((row) => row.grossPence))) }) });
       setListError("");
       await load();
     }
@@ -142,8 +160,8 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
   };
 
   const flow = useFormSteps({
-    steps: withFields(text.steps, ["date"], ["amount-"], ["compulsory-", "passed-"], ...(hasCash ? [["cashAccountId", "headingId"]] : [])),
-    formRef, errors, validate, onErrors: setErrors, resetKey: clientKey,
+    steps: withFields(text.steps, ["date", "amount-"], ["compulsory-", "passed-"], ...(hasCash ? [["cashAccountId", "headingId"]] : [])),
+    formRef, errors, validate, onErrors: setErrors, resetKey: saved,
   });
 
   const sorted = [...takings].sort((a, b) => b.takingDate.localeCompare(a.takingDate) || b.createdAt.localeCompare(a.createdAt));
@@ -205,6 +223,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
       {canEdit && mounted && (
         <details className={styles.create} open={startOpen}>
           <summary>{text.formTitle}</summary>
+          {restored && <DraftNote onClear={clear} />}
           <form className={styles.form} ref={formRef} noValidate onSubmit={flow.onSubmit((event) => { event.preventDefault(); void submit(); })}>
             <FormSteps
               flow={flow}
@@ -222,14 +241,14 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
               {(control) => <TextInput {...control} type="date" value={date} disabled={busy !== null} onChange={(event) => setDate(event.target.value)} />}
             </Field>
             </FormStep>
-            <FormStep n={[1, 2]}>
+            <FormStep n={[0, 1]}>
             <fieldset className={styles.fieldset}>
               <legend>{text.rowsLegend}</legend>
               {rows.map((row, index) => (
                 <div className={styles.line} key={row.key}>
                   <p className={styles.rowTitle}>{fill(text.rowLabel, { n: index + 1 })}</p>
                   <div className={styles.lineGridTakings}>
-                    <FormStep n={1}><Field label={text.method}>
+                    <FormStep n={0}><Field label={text.method}>
                       {(control) => (
                         <Select {...control} value={row.method} disabled={busy !== null} onChange={(event) => patchRow(row.key, { method: event.target.value as Row["method"] })}>
                           {METHODS.map((method) => <option key={method} value={method}>{text.methods[method]}</option>)}
@@ -237,7 +256,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
                       )}
                     </Field>
                     </FormStep>
-                    <FormStep n={2}><Field label={text.kind}>
+                    <FormStep n={1}><Field label={text.kind}>
                       {(control) => (
                         <Select {...control} value={row.kind} disabled={busy !== null} onChange={(event) => patchRow(row.key, { kind: event.target.value as Row["kind"] })}>
                           {KINDS.map((kind) => <option key={kind} value={kind}>{text.kinds[kind]}</option>)}
@@ -245,12 +264,12 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
                       )}
                     </Field>
                     </FormStep>
-                    <FormStep n={1}><Field label={text.amount} {...fieldError(`amount-${row.key}`)}>
+                    <FormStep n={0}><Field label={text.amount} {...fieldError(`amount-${row.key}`)}>
                       {(control) => <AmountInput {...control} value={row.amount} disabled={busy !== null} onValueChange={(value) => patchRow(row.key, { amount: value })} />}
                     </Field>
                     </FormStep>
                   </div>
-                  <FormStep n={2}>
+                  <FormStep n={1}>
                   {row.kind === "tip" && <p className="lh-field-hint">{text.tipHint}</p>}
                   {row.kind === "service_charge" && (
                     <>
@@ -275,7 +294,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
                   </Field>
                   </FormStep>
                   {rows.length > 1 && (
-                    <FormStep n={1}>
+                    <FormStep n={0}>
                     <div className="lh-actions">
                       <Button variant="quiet" disabled={busy !== null} onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))}>{fill(text.removeRow, { n: index + 1 })}</Button>
                     </div>
@@ -283,7 +302,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
                   )}
                 </div>
               ))}
-              <FormStep n={1}>
+              <FormStep n={0}>
               <div className="lh-actions">
                 <Button variant="secondary" disabled={busy !== null} onClick={() => setRows((current) => [...current, newRow()])}>{text.addRow}</Button>
               </div>
@@ -291,7 +310,7 @@ export function TakingsSection({ copy, locale, businessId, canEdit, onForbidden 
             </fieldset>
             </FormStep>
             {hasCash && (
-              <FormStep n={3}>
+              <FormStep n={2}>
               <div className={styles.lineGridTakings}>
                 {cashAccounts.length === 0 ? (
                   <div className={styles.stack}>

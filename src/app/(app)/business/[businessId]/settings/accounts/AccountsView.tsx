@@ -10,7 +10,7 @@ import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service
 import type { AccountSheet } from "@/modules/workbook/template-profile";
 import { formatDateRange, formatMoney } from "@/ui/format";
 import { humanLabel } from "@/ui/labels/human-label";
-import { AmountInput, Badge, Button, ErrorState, Field, LoadingState, Notice, PageHeader, SegmentedChoice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
+import { AmountInput, Badge, Button, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, SegmentedChoice, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { InlineRename } from "../_lib/InlineRename";
@@ -21,13 +21,15 @@ import s from "../_lib/settings.module.css";
 type Copy = typeof messages.en.moneySettings;
 type Dates = { startDate: string; endDate: string };
 type ErrorPayload = { error?: { code?: string } };
-type Result<T> = { ok: true; data: T } | { ok: false; message: string };
+/** `lost`: no answer came back, so it may have been saved. */
+type Result<T> = { ok: true; data: T } | { ok: false; message: string; lost?: true };
 type RowErrorPlace = "rename" | "opening" | "action";
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);
 const errorFor = (code: string | undefined, copy: Copy) => code && code in copy.errors ? copy.errors[code as keyof Copy["errors"]] : copy.saveError;
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 const calendarYear = (): Dates => ({ startDate: `${new Date().getFullYear()}-01-01`, endDate: `${new Date().getFullYear()}-12-31` });
+const focusInvalid = (formId: string) => requestAnimationFrame(() => { const form = document.getElementById(formId); if (form) focusFirstInvalid(form as HTMLFormElement); });
 const focusLater = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
 
 // The day after the last year ends, one year long.
@@ -103,7 +105,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
       }
       return { ok: true, data: payload };
     } catch {
-      return { ok: false, message: copy.saveError };
+      return { ok: false, message: messages[locale].ui.common.offline, lost: true };
     }
   };
 
@@ -131,7 +133,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
   };
 
   const submitDates = (key: string, dates: Dates, yearId?: string) => {
-    if (!dates.startDate || !dates.endDate || dates.endDate <= dates.startDate) { setYearError({ key, message: copy.errors.INVALID_FINANCIAL_YEAR }); return; }
+    if (!dates.startDate || !dates.endDate || dates.endDate <= dates.startDate) { setYearError({ key, message: copy.errors.INVALID_FINANCIAL_YEAR }); focusInvalid(`year-${key}-dates`); return; }
     const body = { startDate: dates.startDate, endDate: dates.endDate };
     void changeYear(key, "dates", yearId ? send<FinancialYear>(`${api}/financial-years/${yearId}`, "PATCH", body) : send<FinancialYear>(`${api}/financial-years`, "POST", body), yearId ? copy.datesSaved : copy.yearCreated);
   };
@@ -148,7 +150,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
       if (event.key === "Escape" && onCancel) { event.preventDefault(); onCancel(); }
     };
     return (
-      <form className={s.rowForm} noValidate onKeyDown={onKeyDown} onSubmit={(event) => { event.preventDefault(); submitDates(key, dates, onCancel ? key : undefined); }}>
+      <form className={s.rowForm} id={`year-${key}-dates`} noValidate onKeyDown={onKeyDown} onSubmit={(event) => { event.preventDefault(); submitDates(key, dates, onCancel ? key : undefined); }}>
         <div className={s.grid2}>
           <Field label={copy.startDate}>
             {(control) => <TextInput {...control} type="date" required autoFocus={onCancel !== undefined} value={dates.startDate} disabled={submitting} onChange={(event) => onChange({ ...dates, startDate: event.target.value })} />}
@@ -222,7 +224,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
   const saveOpening = async (account: MoneyAccountWithOpening, amount: string) => {
     if (!openYear) return;
     let pence: number;
-    try { pence = parsePounds(amount.trim()); } catch { setRowError(account.id, "opening", copy.errors.INVALID_AMOUNT); return; }
+    try { pence = parsePounds(amount.trim()); } catch { setRowError(account.id, "opening", copy.errors.INVALID_AMOUNT); focusInvalid(`account-${account.id}-opening`); return; }
     if (await saveAccount(account, { openingBalance: { yearId: openYear.id, amount: formatPence(pence) } }, "opening", "opening", copy.openingSaved)) {
       setOpening(null);
       focusLater(`account-${account.id}-more`);
@@ -243,7 +245,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
 
   const addAccount = async () => {
     const name = newAccount.name.trim();
-    if (!name || name.length > 100) { setAddError({ place: "name", message: copy.errors.INVALID_MONEY_ACCOUNT }); return; }
+    if (!name || name.length > 100) { setAddError({ place: "name", message: copy.errors.INVALID_MONEY_ACCOUNT }); focusInvalid("account-new"); return; }
     setBusy("new-account:add"); setAddError(null);
     const result = await send<MoneyAccount>(`${api}/money-accounts`, "POST", { name, kind: newAccount.kind, sheetName: chosenSheet || null, locale });
     if (result.ok) {
@@ -254,6 +256,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
       toast.show({ message: copy.accountAdded });
     } else {
       setAddError({ place: "action", message: result.message });
+      if (result.lost) void load();
     }
     setBusy(null);
   };
@@ -403,7 +406,7 @@ export default function AccountsView({ businessId, access }: { businessId: strin
               {accounts.length > 0 ? <ul className={s.rows}>{accounts.map(renderAccount)}</ul> : <p className={s.line}>{copy.accountsEmpty}</p>}
               {!readOnly && !addOpen ? <div><Button id="account-add" onClick={() => setAdding(true)}>{copy.addAccount}</Button></div> : null}
               {!readOnly && addOpen ? (
-                <form className={s.stack} noValidate onSubmit={(event) => { event.preventDefault(); void addAccount(); }}>
+                <form className={s.stack} id="account-new" noValidate onSubmit={(event) => { event.preventDefault(); void addAccount(); }}>
                   <h3 className={s.sectionTitle}>{copy.addTitle}</h3>
                   {sheets !== null && freeSheets.length === 0 ? <Notice tone="info">{copy.noFreeSheet}</Notice> : null}
                   <div className={s.stack}>

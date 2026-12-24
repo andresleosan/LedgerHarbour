@@ -130,6 +130,8 @@ export async function issueSalesInvoice(businessId: BusinessId, input: IssueInvo
 }
 
 export interface CreditNoteInput {
+  /** Makes the request safe to repeat: the same key returns the credit note it made the first time. */
+  clientKey?: string;
   date: string;
   /** Gross pence credited; the rest of the invoice when absent. */
   creditPence?: number;
@@ -138,6 +140,12 @@ export interface CreditNoteInput {
 
 export async function issueCreditNote(businessId: BusinessId, invoiceId: string, input: CreditNoteInput, actor: OnboardingActor, deps: SalesDependencies): Promise<SalesInvoice> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
+  const clientKey = optionalClientKey(input?.clientKey);
+  const findByKey = () => deps.sales.findInvoiceByClientKey(businessId, clientKey!);
+  if (clientKey) {
+    const repeated = await findByKey();
+    if (repeated) return repeated;
+  }
   const date = isoDate(input?.date);
   const original = typeof invoiceId === "string" ? await deps.sales.findInvoice(businessId, invoiceId) : null;
   if (!original || original.kind !== "invoice") throw new SalesError("INVOICE_NOT_FOUND");
@@ -158,15 +166,16 @@ export async function issueCreditNote(businessId: BusinessId, invoiceId: string,
   const gstPence = lines.reduce((sum, line) => sum + line.gstPence, 0);
   const now = new Date().toISOString();
   const draft: Omit<SalesInvoice, "serialNumber"> = {
-    id: randomUUID(), businessId, kind: "credit_note", creditForId: original.id, contactId: original.contactId, customerName: original.customerName, issueDate: date,
+    id: randomUUID(), businessId, clientKey, kind: "credit_note", creditForId: original.id, contactId: original.contactId, customerName: original.customerName, issueDate: date,
     taxPointDate: null, dueDate: null, reference: null, notes: boundedText(input.reason, "reason", 1000, { optional: true }),
     netPence: creditPence - gstPence, gstPence, grossPence: creditPence, paidPence: 0, paidOn: null, status: "issued", issuedAt: now, voidedAt: null,
     writtenOffOn: null, badDebtNetPence: 0, badDebtGstPence: 0, reliefAcceptedOn: null, createdBy: context.actorId, createdAt: now, updatedAt: now, lines,
   };
-  return save(deps, draft, async (stored) => {
+  const make = () => save(deps, draft, async (stored) => {
     await deps.ledger.post({ businessId, sourceKind: "sales_credit_note", sourceId: stored.id, date, narrative: `${formatSerial(stored)} credit for ${formatSerial(original)}`, lines: creditNoteLines(stored) });
     await audit(deps, context, { type: "sales_credit_note_issued", entityId: stored.id, metadata: { creditForId: original.id, grossPence: creditPence } });
   });
+  return clientKey ? createOnce(findByKey, make) : make();
 }
 
 /** Voids an invoice or credit note; the reversal is dated `date` when the original date's period is locked. */

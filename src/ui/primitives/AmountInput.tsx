@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 
-import { cleanMagnitude, joinAmount, splitAmount } from "./amount-text";
+import { cleanMagnitude, joinAmount, splitAmount, typedMagnitude } from "./amount-text";
 import { SegmentedChoice } from "./SegmentedChoice";
 import { useUiText } from "./use-ui-text";
 
@@ -17,14 +17,18 @@ export interface AmountInputProps {
 /**
  * A money amount that never needs a minus key: the box holds the magnitude, and a two-option choice above it
  * (when `signed`) says which way the amount goes. The emitted text is sign plus magnitude, as `parsePounds` reads it.
+ * "1.234,56", "£1,234.56" and "12,5" can all be typed; on leaving the box it shows how the amount was read.
  */
 export function AmountInput({ value, onValueChange, signed = false, signLabels, id, disabled, "aria-describedby": describedBy, "aria-invalid": invalid }: AmountInputProps) {
   const generated = useId();
-  const { ui } = useUiText();
+  const { locale, ui } = useUiText();
+  const reading = { dotThousands: locale === "es" };
   const inputId = id ?? generated;
   const { negative: valueNegative, magnitude } = splitAmount(value);
   // The choice is kept apart from the text so that "negative" survives an empty or zero box.
   const [negative, setNegative] = useState(valueNegative);
+  // What is being typed, with its own marks, while it still stands for the value of the form.
+  const [draft, setDraft] = useState<{ text: string; magnitude: string } | null>(null);
   useEffect(() => {
     if (valueNegative) setNegative(true);
     else if (/[1-9]/.test(magnitude)) setNegative(false);
@@ -54,16 +58,18 @@ export function AmountInput({ value, onValueChange, signed = false, signLabels, 
           type="text"
           inputMode="decimal"
           autoComplete="off"
-          value={magnitude}
+          value={draft !== null && draft.magnitude === magnitude ? draft.text : magnitude}
           disabled={disabled}
           aria-describedby={describedBy}
           aria-invalid={invalid}
           onChange={(event) => {
-            const cleaned = cleanMagnitude(event.target.value);
+            const cleaned = cleanMagnitude(event.target.value, reading);
+            setDraft({ text: typedMagnitude(event.target.value), magnitude: cleaned.magnitude });
             const nextNegative = signed && (cleaned.sawMinus || negative);
             if (cleaned.sawMinus && signed) setNegative(true);
             emit(nextNegative, cleaned.magnitude);
           }}
+          onBlur={() => setDraft(null)}
         />
       </div>
     </div>

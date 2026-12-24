@@ -25,7 +25,7 @@ import {
 } from "@/modules/auth/firebase-client";
 import { messages } from "@/i18n/config";
 import EntryShell from "@/ui/entry/EntryShell";
-import { Button, ButtonLink, Field, Notice, PageHeader, TextInput, focusFirstInvalid } from "@/ui/primitives";
+import { Button, ButtonLink, Field, Notice, PageHeader, TextInput, focusFirstInvalid, readDraft, writeDraft } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 import { authErrorKey, authErrorTarget, type AuthErrorKey } from "./auth-error-key";
 import { navigateAfterSuccessfulLogin } from "./post-login-navigation";
@@ -44,6 +44,8 @@ interface AuthFormProps {
 }
 
 const interpolate = (message: string, email: string) => message.replace("{email}", email);
+/** The address just registered, for the sign-in page of this tab: it is not typed twice. */
+const REGISTERED_EMAIL = "registered-email";
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function AuthForm({ mode, providerActions, authMode = "firebase", firebaseConfig }: AuthFormProps) {
@@ -119,6 +121,13 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
     return () => { cancelled = true; };
   }, [apiKey, appId, authDomain, authMode, copy, isDeterministicFirebaseTest, mode, projectId, provider]);
 
+  useEffect(() => {
+    if (!isLogin) return;
+    const address = readDraft<string>(REGISTERED_EMAIL);
+    // What was typed before the page was listening wins.
+    if (address && formRef.current?.querySelector<HTMLInputElement>('input[name="email"]')?.value === "") setEmail(address);
+  }, [isLogin]);
+
   const clearFeedback = () => {
     setNotice(null);
     setEmailError(null);
@@ -187,6 +196,7 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
           }
         }
         setRegistered({ email: identity.email, mail });
+        writeDraft(REGISTERED_EMAIL, identity.email);
         setNotice(
           mail === "failed" ? { tone: "warning", text: registerCopy.sendFailed }
             : mail === "skipped" ? { tone: "success", text: interpolate(registerCopy.created, identity.email) }
@@ -195,6 +205,7 @@ export default function AuthForm({ mode, providerActions, authMode = "firebase",
         return;
       }
 
+      writeDraft(REGISTERED_EMAIL, null);
       setNotice({ tone: "success", text: interpolate(loginCopy.signedIn, identity.email) });
       keepBusy = navigateAfterSuccessfulLogin({
         flow: "email",

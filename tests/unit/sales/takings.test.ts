@@ -47,6 +47,17 @@ describe.each(MODES)("takings (%s)", (mode) => {
     expect((await kit.ledger.balances(kit.businessId, { to: "2026-12-31" })).get(SYSTEM.paymentFees)).toBe(100);
   });
 
+  it("records a payout once when the same request arrives twice, and again when it is another one", async () => {
+    const kit = await salesKit("S1", { mode });
+    const input = { clientKey: "payout-key-1", date: "2026-08-12", provider: "Invented Pay", grossPence: 10000, feesPence: 100 };
+    const first = await recordSettlement(kit.businessId, input, kit.ownerId, kit.deps);
+    expect((await recordSettlement(kit.businessId, input, kit.ownerId, kit.deps)).id).toBe(first.id);
+    expect((await kit.ledger.balances(kit.businessId, { to: "2026-12-31" })).get(SYSTEM.paymentFees)).toBe(100);
+    await recordSettlement(kit.businessId, { ...input, clientKey: "payout-key-2" }, kit.ownerId, kit.deps);
+    expect(await kit.sales.listSettlements(kit.businessId)).toHaveLength(2);
+    await expect(recordSettlement(kit.businessId, { ...input, clientKey: "not/a key" }, kit.ownerId, kit.deps)).rejects.toMatchObject({ code: "INVALID_SALES_REQUEST" });
+  });
+
   it("refuses a service charge without both answers and accepts it with them", async () => {
     const kit = await salesKit("S1", { mode });
     const row = { method: "card" as const, kind: "service_charge" as const, grossPence: 10000 };

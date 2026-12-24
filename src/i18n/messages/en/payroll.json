@@ -68,7 +68,7 @@
     },
     "steps": [
       {
-        "title": "Who are you adding?",
+        "title": "Who are you adding, and what do you pay them?",
         "hint": ""
       },
       {
@@ -76,20 +76,12 @@
         "hint": "You can save without them and add them later."
       },
       {
-        "title": "How much do you pay them?",
-        "hint": ""
-      },
-      {
         "title": "What does their tax notice say?",
         "hint": "Leave both empty if you do not have it yet."
       },
       {
         "title": "How do they work and get paid?",
-        "hint": ""
-      },
-      {
-        "title": "Do they own part of the company?",
-        "hint": "If not, leave the box empty and save."
+        "hint": "If they also own part of the company, tick it here."
       }
     ],
     "numbersWhere": "The social security number is on their Jersey registration card. The TIN is on the letters Revenue Jersey sends them.",

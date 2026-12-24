@@ -65,7 +65,7 @@ export default function CreateBusinessPage() {
       setResult(payload);
       setName("");
     } catch {
-      setNoticeError(copy.genericError);
+      setNoticeError(copy.networkError);
     } finally {
       setBusy(false);
     }

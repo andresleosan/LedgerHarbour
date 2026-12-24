@@ -26,13 +26,14 @@ export async function GET(_request: Request, context: RouteContext) {
     const checks = await service.checks(id, actor, yearId);
     const year = await persistence.moneyRepository.findYear(yearId, id);
     if (!year) throw new YearEndError("YEAR_NOT_FOUND");
-    const [unpaid, stock, bridge, register, apportionments, snapshot] = await Promise.all([
+    const [unpaid, stock, bridge, register, apportionments, snapshot, opening] = await Promise.all([
       service.unpaid(id, actor, yearId), service.stock(id, actor, yearId), service.taxBridge(id, actor, yearId),
       service.assetRegister(id, actor, year.endDate), service.apportionments(id, actor, yearId), service.snapshot(id, actor, yearId),
+      service.savedOpening(id, actor, yearId),
     ]);
     return yearEndJson({
       year: { id: year.id, startDate: year.startDate, endDate: year.endDate },
-      checks, unpaid, stock, taxBridge: bridge, assets: register, apportionments,
+      checks, unpaid, stock, taxBridge: bridge, assets: register, apportionments, opening,
       snapshot: snapshot && { sha256: snapshot.sha256, valid: snapshot.valid, invalidatedAt: snapshot.invalidatedAt, approvedAt: snapshot.snapshot.approvedAt },
     });
   } catch (error) { return yearEndErrorResponse(error); }

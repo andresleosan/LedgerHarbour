@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 
 import type { SupportedLocale } from "@/i18n/config";
-import { AmountInput, Button, Field, Notice, TextInput, useConfirm } from "@/ui/primitives";
+import { AmountInput, Button, Field, Notice, TextInput, useConfirm, useSendKey } from "@/ui/primitives";
 
 import { fill, invoiceNumber, poundsText, todayIso, typedPence } from "../../money-format";
 import { errorText, focusInvalidSoon, useMounted, writer, type InvoiceView, type SalesCopy } from "../../sales-api";
@@ -20,6 +20,8 @@ export function InvoiceActions({ copy, businessId, invoice, onForbidden, onDone 
   const write = writer(onForbidden);
   const confirm = useConfirm();
   const mounted = useMounted();
+  // A credit note sent again after a lost answer is the same credit note.
+  const sendKey = useSendKey(`credit-note:${invoice.id}`);
   const forms = useRef<Partial<Record<ActionName, HTMLFormElement | null>>>({});
   const [busy, setBusy] = useState<ActionName | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -54,11 +56,17 @@ export function InvoiceActions({ copy, businessId, invoice, onForbidden, onDone 
     return false;
   };
 
-  const issueCredit = () => {
+  const issueCredit = async () => {
     if (!requireDate("credit", creditDate)) return;
     const amount = creditAmount.trim() ? typedPence(creditAmount) : undefined;
     if (amount === null) { setErrors({ creditAmount: text.credit.invalidAmount }); focusInvalidSoon(forms.current.credit ?? null); return; }
-    void run("credit", "/credit-notes", { date: creditDate, ...(amount ? { creditPence: amount } : {}), ...(creditReason.trim() ? { reason: creditReason.trim() } : {}) }, (note) => fill(text.credit.done, { number: invoiceNumber(note) }));
+    // Left empty, it takes off the whole invoice: said with its figure before it is done.
+    if (!amount) {
+      const agreed = await confirm({ title: fill(text.credit.confirmTitle, { amount: poundsText(invoice.grossPence - invoice.creditedPence), number }), body: text.credit.confirm, confirmLabel: text.credit.submit, cancelLabel: copy.common.keep, tone: "default" });
+      if (!agreed) return;
+    }
+    const body = { date: creditDate, ...(amount ? { creditPence: amount } : {}), ...(creditReason.trim() ? { reason: creditReason.trim() } : {}) };
+    void run("credit", "/credit-notes", { clientKey: sendKey.of(body), ...body }, (note) => { sendKey.done(); return fill(text.credit.done, { number: invoiceNumber(note), amount: poundsText(note.grossPence) }); });
   };
 
   const cancelInvoice = async () => {
@@ -94,7 +102,7 @@ export function InvoiceActions({ copy, businessId, invoice, onForbidden, onDone 
       {canCredit && (
         <details className="lh-disclosure" name="invoice-action">
           <summary>{text.credit.question}</summary>
-          <form className={styles.form} ref={(element) => { forms.current.credit = element; }} noValidate onSubmit={(event) => { event.preventDefault(); issueCredit(); }}>
+          <form className={styles.form} ref={(element) => { forms.current.credit = element; }} noValidate onSubmit={(event) => { event.preventDefault(); void issueCredit(); }}>
             <p className="lh-field-hint">{text.credit.hint}</p>
             <div className={styles.twoColumns}>
               <Field label={text.credit.date} {...mark("creditDate")}>

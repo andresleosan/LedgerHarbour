@@ -115,6 +115,14 @@ describe.each<BankMode>(["memory", "postgres"])("bank features (%s)", (mode) => 
       expect((await listOwnerMoney(w.businessId, { from: "2026-01-01", to: "2026-12-31" }, w.identity, company))[0].account).toBe("director_loan");
     });
 
+    it("makes one loan of the same request sent twice", async () => {
+      const w = await world();
+      const keyed = { clientKey: "loan-key-1", lender: "Second Lender", principalPence: 5000, drawnOn: "2026-01-06" };
+      const once = await createLoan(w.businessId, keyed, w.identity, w.dependencies);
+      expect((await createLoan(w.businessId, keyed, w.identity, w.dependencies)).id, "the same request twice is one loan").toBe(once.id);
+      expect((await listLoans(w.businessId, w.identity, w.dependencies)).filter((row) => row.lender === "Second Lender")).toHaveLength(1);
+    });
+
     it("stores a repayment of 50000 split 42000 capital and 8000 interest, and the loan owes the rest", async () => {
       const w = await world();
       const loan = await createLoan(w.businessId, { lender: "Island Credit Ltd", principalPence: 1000000, drawnOn: "2026-01-05", interestRate: "6.5" }, w.identity, w.dependencies);

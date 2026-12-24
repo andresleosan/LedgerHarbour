@@ -26,7 +26,9 @@
 .lh-row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); }
 
 /* Fields */
-.lh-field { display: grid; gap: var(--lh-space-2); min-width: 0; }
+/* start: beside a taller field (a hint, an error) the box keeps its own height and place. */
+.lh-field { display: grid; align-content: start; gap: var(--lh-space-2); min-width: 0; }
+.lh-draft-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--lh-space-3); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .lh-field-label { font-size: var(--lh-text-md); font-weight: 600; }
 .lh-field-hint { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .lh-field-error { display: flex; align-items: flex-start; gap: var(--lh-space-2); margin: 0; color: var(--lh-danger); font-size: var(--lh-text-sm); font-weight: 600; }
