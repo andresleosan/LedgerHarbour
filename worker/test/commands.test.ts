@@ -240,7 +240,8 @@ it("diagnose loads only the configured model, checks it on an invented invoice a
   await checks.checkLoad("AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF");
   await checks.checkInference("AtomicChat/Qwen4-35B-A3B-Uncensored-GGUF");
   await checks.release();
-  expect(events).toEqual(["load", "ask lh-test", "unload"]);
+  // Its reading, and how many papers the picture shows.
+  expect(events).toEqual(["load", "ask lh-test", "ask lh-test", "unload"]);
 }, 30000);
 
 it("--help lists every command in Spanish; unknown arguments exit 2", async () => {
