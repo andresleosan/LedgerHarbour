@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
 import { Badge, Button, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, TextInput, focusFirstInvalid, useConfirm, useToast } from "@/ui/primitives";
-import { humanLabel } from "@/ui/labels/human-label";
+import { humanLabel, labelFrom } from "@/ui/labels/human-label";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { InlineRename } from "../_lib/InlineRename";
@@ -61,7 +61,7 @@ export default function CategoriesView({ businessId, access }: { businessId: str
       const response = await fetch(api);
       const payload = await response.json() as Category[] & ErrorPayload;
       if (!response.ok) throw new ApiError(payload.error?.code);
-      setCategories(payload as Category[]);
+      setCategories((payload as Category[]).map((category) => ({ ...category, name: labelFrom(copy.standard, category.name, category.name) })));
       setLoadError(null);
     } catch (cause) {
       setLoadError(messageForError(cause instanceof ApiError ? cause.code : undefined, copy));

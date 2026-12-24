@@ -9,6 +9,10 @@ import { mapBoundaryError, toSafeDocument, type DocumentRepository, type SafeDoc
 
 export interface DocumentListItem extends SafeDocumentDto {
   invoiceId: string | null;
+  /** What was read on it, so the list can name it: the supplier, and the total with its currency. */
+  supplier: string | null;
+  total: string | null;
+  currencyReference: string | null;
   /** It can be sent to be read: its reading failed with tries left, or it was stored and never sent. */
   canRetry: boolean;
   /** Read, and then thrown away by the owner. */
@@ -48,6 +52,9 @@ export async function listDocuments(businessId: BusinessId, actor: OnboardingAct
     return {
       ...toSafeDocument(document),
       invoiceId: invoice?.id ?? null,
+      supplier: invoice?.supplier ?? null,
+      total: invoice?.total ?? null,
+      currencyReference: invoice?.currencyReference ?? null,
       canRetry: (document.status === "failed" || document.status === "uploaded") && !invoice && (jobOf.get(document.id)?.retryCount ?? 0) < MAX_RETRY_COUNT,
       discarded: Boolean(invoice?.voidedAt) && invoice?.reviewState !== "approved",
     };

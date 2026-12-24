@@ -51,7 +51,10 @@
       "gst_periods_filed": "A GST return for this year is not recorded as filed.",
       "payroll_tied": "A pay run is not posted, or it does not match your books.",
       "stock_entered": "Count your stock at cost on the last day, or enter 0 if you have none.",
-      "assets_reviewed": "Check the list of things the business owns and confirm it."
+      "assets_reviewed": "Check the list of things the business owns and confirm it.",
+      "bank": "Bank statements are missing, or something does not match them.",
+      "link_headings": "Some headings from your accountant's workbook are not linked to a category.",
+      "books_behind": "Some entries are missing from your figures: the books have to be updated."
     },
     "fix": {
       "suspense_nil": "Sort those payments",
@@ -66,7 +69,8 @@
       "gst_periods_filed": "Go to GST",
       "payroll_tied": "Go to Staff pay",
       "stock_entered": "Enter the stock count",
-      "assets_reviewed": "Review the assets"
+      "assets_reviewed": "Review the assets",
+      "link_headings": "Link the headings"
     },
     "more": "More",
     "moreNoted": "More (with a note)",

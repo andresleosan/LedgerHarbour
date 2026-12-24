@@ -179,7 +179,7 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
       {waiting ? (
         <div className={`lh-card ${compact.stack}`}>
           <div className={styles.runHead}>
-            <h3 className={compact.title}>{monthOf(waiting)}</h3>
+            <h2 className={compact.title}>{monthOf(waiting)}</h2>
             <Badge tone={tone(waiting)}>{statusText(waiting)}</Badge>
           </div>
           {runBody(waiting)}

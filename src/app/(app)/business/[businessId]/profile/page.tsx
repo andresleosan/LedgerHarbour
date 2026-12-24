@@ -16,6 +16,7 @@ import { labelFrom } from "@/ui/labels/human-label";
 import { AmountInput, Button, ButtonLink, EmptyState, ErrorState, Field, focusFirstInvalid, LoadingState, Notice, PageHeader, Select, TextInput, useConfirm, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import compact from "../calendar/compact.module.css";
 import styles from "./profile.module.css";
 
 const SELECTS = { legal_form: ["sole_trader", "company", "partnership"], gst_scheme: ["invoice", "cash", "retail", "annual"], gst_frequency: ["quarterly", "monthly"], company_activity: [...COMPANY_ACTIVITIES] } as const;
@@ -33,8 +34,8 @@ const SECTIONS: Array<{ id: Exclude<SectionId, "identifiers" | "effective">; key
 ];
 const SECTION_OF: Record<string, SectionId> = Object.fromEntries(SECTIONS.flatMap((section) => section.keys.map((key) => [key, section.id])));
 const COMPANY_KEYS = SECTIONS.find((section) => section.id === "company")!.keys;
-const CARD_SECTIONS = SECTIONS.filter((section) => section.id === "business" || section.id === "gst");
-const DISCLOSURE_SECTIONS = SECTIONS.filter((section) => section.id !== "business" && section.id !== "gst");
+/** The answers the app works with first: they stand at the top, as a question while they are missing and as a line once answered. */
+const MAIN_KEYS = ["legal_form", "trading_name", "gst_registered", "gst_scheme", "gst_frequency", "employer", "company_activity", "business_licence_renewal_date"];
 /** Asked only of a business that is registered. */
 const GST_DETAILS = new Set(["gst_scheme", "gst_frequency", "gst_customs_approved"]);
 const LEAD_DAYS = /^\d{1,3}(,\d{1,3}){0,5}$/;
@@ -88,6 +89,8 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
   const [yearEnd, setYearEnd] = useState({ month: "12", day: "31" });
   const [identifiers, setIdentifiers] = useState<Partial<Record<IdentifierKind, string>>>({});
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  /** Answered things the owner has asked to change: a field again until they are saved. */
+  const [changing, setChanging] = useState<Record<string, boolean>>({});
   const [opened, setOpened] = useState<Record<string, boolean>>({});
   const [notice, setNotice] = useState<SaveNotice | null>(null);
   const [saving, setSaving] = useState(false);
@@ -100,6 +103,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
     setYearEnd({ month: String(loaded.profile.yearEnd.month), day: String(loaded.profile.yearEnd.day) });
     setIdentifiers({});
     setFieldErrors({});
+    setChanging({});
     setState("ready");
   };
 
@@ -149,9 +153,11 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
     const open: Record<string, boolean> = {};
     for (const key of Object.keys(errors)) { const section = SECTION_OF[key]; if (section) open[section] = true; }
     if (errors.effectiveFrom) open.effective = true;
+    const again = Object.fromEntries(Object.keys(errors).map((key) => [key === "yearEndDay" ? "yearEnd" : key, true]));
     flushSync(() => {
       setFieldErrors({ ...errors, ...extra });
       setOpened((current) => ({ ...current, ...open }));
+      setChanging((current) => ({ ...current, ...again }));
     });
     if (formRef.current) focusFirstInvalid(formRef.current);
   };
@@ -226,14 +232,14 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
     if (await confirm({ title: page.leaveWarning, confirmLabel: page.leave, cancelLabel: page.stay, tone: "default" })) router.push(calendar);
   };
 
-  const renderKey = (key: string) => {
+  const renderKey = (key: string, hint?: string) => {
     const label = fieldLabels[key];
     const error = fieldErrors[key] ?? null;
     const value = valueOf(key);
     if (key in SELECTS) {
       const options = SELECTS[key as keyof typeof SELECTS] as readonly string[];
       return (
-        <Field key={key} label={label} error={error}>
+        <Field key={key} label={label} hint={hint} error={error}>
           {(control) => (
             <Select {...control} value={value} onChange={(event) => set(key, event.target.value)}>
               {!storedOf(key) && <option value="">{page.options.bool.unset}</option>}
@@ -245,7 +251,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
     }
     if ((BOOLEAN_ANSWERS as readonly string[]).includes(key)) {
       return (
-        <Field key={key} label={label} error={error}>
+        <Field key={key} label={label} hint={hint} error={error}>
           {(control) => (
             <Select {...control} value={value} onChange={(event) => set(key, event.target.value)}>
               {!storedOf(key) && <option value="">{page.options.bool.unset}</option>}
@@ -257,7 +263,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
       );
     }
     if ((DATES as readonly string[]).includes(key)) {
-      return <Field key={key} label={label} error={error}>{(control) => <TextInput {...control} type="date" value={value} onChange={(event) => set(key, event.target.value)} />}</Field>;
+      return <Field key={key} label={label} hint={hint} error={error}>{(control) => <TextInput {...control} type="date" value={value} onChange={(event) => set(key, event.target.value)} />}</Field>;
     }
     if (key === "takings_methods") {
       const chosen = new Set(value.split(",").filter(Boolean));
@@ -287,10 +293,10 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
       );
     }
     if (key === "trading_name") {
-      return <Field key={key} label={label} error={error}>{(control) => <TextInput {...control} maxLength={200} value={value} onChange={(event) => set(key, event.target.value)} />}</Field>;
+      return <Field key={key} label={label} hint={hint} error={error}>{(control) => <TextInput {...control} maxLength={200} value={value} onChange={(event) => set(key, event.target.value)} />}</Field>;
     }
     if (key === "retail_turnover_pence") {
-      return <Field key={key} label={label} error={error}>{(control) => <AmountInput {...control} value={value} onValueChange={(text) => set(key, text)} />}</Field>;
+      return <Field key={key} label={label} hint={hint} error={error}>{(control) => <AmountInput {...control} value={value} onValueChange={(text) => set(key, text)} />}</Field>;
     }
     if (key === "reminder_lead_days") {
       return (
@@ -358,6 +364,40 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
   const showCompany = view !== null && (valueOf("legal_form") === "company" || COMPANY_KEYS.some((key) => storedOf(key) !== ""));
   const identifiersAnswered = IDENTIFIER_KINDS.filter((kind) => (view?.identifiers[kind] ?? "") !== "" || (identifiers[kind] ?? "") !== "").length;
 
+  /** Whether a question makes sense for this business as it stands on the page. */
+  const applies = (key: string) => {
+    if (GST_DETAILS.has(key)) return valueOf("gst_registered") === "true" || Boolean(fieldErrors[key]);
+    if (key === "company_activity") return showCompany;
+    if (key === "business_licence_renewal_date") return valueOf("business_licence") === "true" || storedOf(key) !== "";
+    return true;
+  };
+  const why = page.why as Record<string, string>;
+  // A trading name is only used on a self-employment return: for a company it is one more detail.
+  const main = MAIN_KEYS.filter((key) => applies(key) && !(key === "trading_name" && valueOf("legal_form") === "company"));
+  const missing = main.filter((key) => storedOf(key) === "");
+  const answered = main.filter((key) => storedOf(key) !== "");
+  /** An answer in words, as its own field shows it. */
+  const said = (key: string): string => {
+    const value = valueOf(key);
+    if (key in SELECTS) return labelFrom(optionLabels[key], value, value);
+    if ((BOOLEAN_ANSWERS as readonly string[]).includes(key)) return value === "true" ? page.options.bool.true : page.options.bool.false;
+    return (DATES as readonly string[]).includes(key) ? formatDate(value, locale) : value;
+  };
+  const change = (key: string) => {
+    flushSync(() => setChanging((current) => ({ ...current, [key]: true })));
+    formRef.current?.querySelector<HTMLElement>(`[data-answer="${key}"] :is(input, select)`)?.focus();
+  };
+  const answerRow = (key: string, label: string, value: string, field: ReactNode) => (
+    <li key={key} data-answer={key}>
+      {changing[key] ? <div className={styles.answerField}>{field}</div> : (
+        <div className={compact.row}>
+          <div className={compact.main}><p className={styles.muted}>{label}</p><p className={compact.name}>{value}</p></div>
+          <Button variant="quiet" onClick={() => change(key)}>{page.change}<span className="sr-only">: {label}</span></Button>
+        </div>
+      )}
+    </li>
+  );
+
   const today = new Date().toISOString().slice(0, 10);
   const fold = (id: SectionId, summary: string, children: ReactNode) => (
     <details className="lh-disclosure" key={id} open={opened[id] ?? false} onToggle={(event) => { const open = event.currentTarget.open; setOpened((current) => (current[id] === open ? current : { ...current, [id]: open })); }}>
@@ -388,29 +428,32 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
             ) : <p className={styles.text}><strong>{profileName}.</strong> {page.supported}</p>}
           </div>
           <form className={styles.form} ref={formRef} noValidate onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-            {CARD_SECTIONS.map((section) => (
-              <div className="lh-card" key={section.id}>
-                <h2 className={styles.legend} id={`profile-${section.id}`}>{(page.sections as Record<string, string>)[section.id]}</h2>
-                <fieldset className={styles.plainFieldset} aria-labelledby={`profile-${section.id}`}>
-                  <div className={styles.fieldGrid}>
-                    {section.keys.filter((key) => !GST_DETAILS.has(key) || valueOf("gst_registered") === "true" || fieldErrors[key]).map(renderKey)}
-                    {section.id === "business" && yearEndFields}
-                  </div>
-                </fieldset>
-              </div>
-            ))}
-            <div className="lh-card">
-              {DISCLOSURE_SECTIONS.filter((section) => section.id !== "company" || showCompany).map((section) => disclosure(
+            {missing.length > 0 && (
+              <section className="lh-card" aria-labelledby="profile-missing">
+                <h2 className={compact.title} id="profile-missing">{page.missingTitle}</h2>
+                <div className={styles.fieldGrid}>{missing.map((key) => renderKey(key, why[key]))}</div>
+              </section>
+            )}
+            <section className="lh-card" aria-labelledby="profile-answered">
+              <h2 className={compact.title} id="profile-answered">{page.answeredTitle}</h2>
+              <ul className={compact.rows}>
+                {answered.map((key) => answerRow(key, fieldLabels[key], said(key), renderKey(key)))}
+                {answerRow("yearEnd", page.fields.yearEnd, fill(page.dayOfMonth, { day: yearEnd.day, month: monthNames[Number(yearEnd.month) - 1] }), yearEndFields)}
+              </ul>
+            </section>
+            <section className="lh-card" aria-labelledby="profile-more">
+              <h2 className={compact.title} id="profile-more">{page.moreTitle}</h2>
+              {SECTIONS.filter((section) => section.id !== "company" || showCompany).map((section) => ({ ...section, keys: section.keys.filter((key) => applies(key) && !main.includes(key)) })).filter((section) => section.keys.length > 0).map((section) => disclosure(
                 section.id,
                 section.keys.filter((key) => valueOf(key) !== "").length,
                 section.keys.length,
-                section.keys.map(renderKey),
+                section.keys.map((key) => renderKey(key)),
               ))}
               {disclosure("identifiers", identifiersAnswered, IDENTIFIER_KINDS.length, <>
                 <p className={`${styles.muted} ${styles.spanBoth}`}>{page.identifierHelp}</p>
                 {identifierFields}
               </>)}
-            </div>
+            </section>
             <div className={styles.saveBlock}>
               {fold("effective", effectiveFrom === today ? page.effectiveToday : fill(page.effectiveOn, { date: effectiveFrom ? formatDate(effectiveFrom, locale) : "–" }), (
                 <div className={styles.dateField}>

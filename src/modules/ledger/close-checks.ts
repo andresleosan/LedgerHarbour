@@ -4,6 +4,7 @@ import type { CloseCheck } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
 import type { LedgerDeps } from "./ledger-deps";
 import { ledgerGaps } from "./ledger-posting";
+import { liveEntries } from "./live-entries";
 import { CONTROL, bankAccountKey } from "./standard-chart";
 
 const pounds = (pence: number) => `£${formatPence(Math.abs(pence))}`;
@@ -22,6 +23,28 @@ export async function moneyAccountBalances(deps: LedgerDeps, businessId: Busines
   return balances;
 }
 
+/**
+ * Why money sits outside every category. A payment nobody has sorted is one reason; the other is a business with its accountant's
+ * workbook: what it files goes to a line of the workbook, and that line counts nowhere until it is linked to a category.
+ * What was filed before the link stays where it was, because linking does not rewrite the books.
+ */
+async function outsideCategories(deps: LedgerDeps, businessId: BusinessId, to: string): Promise<{ lines: number; filed: number; behind: number }> {
+  const mapped = await deps.repository.listHeadingMap(businessId);
+  const unlinked = new Set((await deps.headings.listByBusinessId(businessId)).filter((heading) => heading.isActive && heading.blockedReason === null && !mapped.has(heading.id)).map((heading) => heading.id));
+  const entries = liveEntries(await deps.ledger.listEntries(businessId, { to, account: CONTROL.suspense }));
+  const headingOf = new Map<string, string | null>();
+  for (const year of await deps.money.listYears(businessId)) for (const movement of await deps.money.listMovements(businessId, year.id)) headingOf.set(movement.id, movement.headingId);
+  let filed = 0;
+  let behind = 0;
+  for (const entry of entries) {
+    // An approved invoice always has a line of the workbook, so with none left to link it was filed before the link.
+    const heading = entry.sourceKind === "movement" ? headingOf.get(entry.sourceId) ?? null : null;
+    if (entry.sourceKind === "purchase_invoice" ? unlinked.size > 0 : heading !== null && unlinked.has(heading)) filed += 1;
+    else if (entry.sourceKind === "purchase_invoice" || (heading !== null && mapped.has(heading))) behind += 1;
+  }
+  return { lines: unlinked.size, filed, behind };
+}
+
 /** The two checks the ledger adds to a year or GST period close. */
 export function createLedgerCloseChecks(resolve: () => Promise<LedgerDeps>): CloseCheck[] {
   return [
@@ -30,9 +53,23 @@ export function createLedgerCloseChecks(resolve: () => Promise<LedgerDeps>): Clo
       async run(businessId, range) {
         const deps = await resolve();
         const left = (await deps.ledger.balances(businessId, { to: range.to })).get(CONTROL.suspense) ?? 0;
-        return left === 0
-          ? { status: "done", detail: "Everything has a category.", es: "Todo tiene categoría." }
-          : { status: "open", detail: `${pounds(left)} still has no category. Give each of those payments a category.`, es: `${pounds(left)} sin categoría. Pon una a cada uno de esos pagos.` };
+        if (left === 0) return { status: "done", detail: "Everything has a category.", es: "Todo tiene categoría." };
+        const { lines, filed, behind } = await outsideCategories(deps, businessId, range.to);
+        if (filed > 0) {
+          return {
+            status: "open", fix: "link_headings",
+            detail: `${lines === 1 ? "1 heading from your accountant's workbook is" : `${lines} headings from your accountant's workbook are`} not linked to a category, so some of what you filed is missing from your figures.`,
+            es: `${lines === 1 ? "1 partida del libro de tu contable no está enlazada" : `${lines} partidas del libro de tu contable no están enlazadas`} a una categoría: parte de lo que has anotado falta en tus cifras.`,
+          };
+        }
+        if (behind > 0) {
+          return {
+            status: "open", fix: "books_behind",
+            detail: "Some entries were filed before the workbook headings were linked, and are missing from your figures. Whoever runs the app has to update the books.",
+            es: "Hay apuntes anotados antes de enlazar las partidas del libro, y faltan en tus cifras. Quien lleva la aplicación tiene que actualizar los libros.",
+          };
+        }
+        return { status: "open", detail: `${pounds(left)} still has no category. Give each of those payments a category.`, es: `${pounds(left)} sin categoría. Pon una a cada uno de esos pagos.` };
       },
     },
     {

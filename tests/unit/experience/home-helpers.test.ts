@@ -67,8 +67,8 @@ describe("rule display", () => {
     expect(ruleValue("15", "en")).toBe("15 days");
     expect(ruleValue("1", "en")).toBe("1 day");
     expect(ruleValue("15", "es")).toBe("15 días");
-    expect(ruleValue("11-30 in the year; 05-31 after; balance 11-30 after", "en")).toBe("30 Nov in the year; 31 May after; balance 30 Nov after");
-    expect(ruleValue("11-30 in the year; 05-31 after; balance 11-30 after", "es")).toBe("30 nov in the year; 31 may after; balance 30 nov after");
+    expect(ruleValue("11-30 in the year; 05-31 after; balance 11-30 after", "en")).toBe("30 November in the year, 31 May of the next one, and the balance on 30 November of the next one.");
+    expect(ruleValue("11-30 in the year; 05-31 after; balance 11-30 after", "es")).toBe("30 de noviembre del mismo año, 31 de mayo del siguiente y el resto el 30 de noviembre del siguiente.");
   });
 
   it("names every rule behind a figure in both languages and falls back for an unknown one", () => {

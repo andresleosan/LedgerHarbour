@@ -1,4 +1,4 @@
-import type { CloseCheck } from "../registry/contract";
+import type { CheckFix, CloseCheck } from "../registry/contract";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { requireAccess } from "./access";
@@ -13,6 +13,7 @@ export interface MonthlyStep {
   /** The check's own sentence about this month. */
   detail: string;
   es: string;
+  fix?: CheckFix;
 }
 
 export interface MonthlyView {

@@ -129,7 +129,10 @@
     "figuresTitle": "Tus cifras",
     "figuresHow": "De dónde salen estas cifras",
     "pendingUnreadOne": "1 papel sin leer",
-    "pendingUnread": "{count} papeles sin leer"
+    "pendingUnread": "{count} papeles sin leer",
+    "incomplete": "Incompleto",
+    "incompleteSort": "Clasificar",
+    "incompleteLink": "Enlazar"
   },
   "monthly": {
     "title": "Repaso del mes",
@@ -164,7 +167,9 @@
     "actions": {
       "bank_covered": "Importar",
       "tray_empty": "Revisar",
-      "other": "Abrir"
+      "other": "Abrir",
+      "link_headings": "Enlazar",
+      "suspense_nil": "Revisar"
     }
   },
   "activity": {
@@ -549,6 +554,10 @@
       "payroll_contributions": "Nóminas, seguridad social del empleado",
       "payroll_employer": "Nóminas, tu seguridad social",
       "payroll_net": "Nóminas, paga al personal"
+    },
+    "phrases": {
+      "returnDue": "El último día del mes siguiente al periodo. Si el periodo no acaba a final de mes, 30 días después de que acabe.",
+      "paymentDates": "30 de noviembre del mismo año, 31 de mayo del siguiente y el resto el 30 de noviembre del siguiente."
     }
   },
   "auto": {

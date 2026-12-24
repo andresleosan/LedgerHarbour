@@ -1,4 +1,5 @@
 import { messages, type SupportedLocale } from "../../i18n/config";
+import { accountName } from "../../ui/labels/account-name";
 import type { AgedBalances } from "./aged-balances";
 import type { BalanceSheet, BalanceSheetFigures } from "./balance-sheet";
 import type { CashByMonth } from "./cash-by-month";
@@ -78,7 +79,7 @@ export function buildReportView(data: ReportData, locale: SupportedLocale): Repo
         rows.push({ kind: "heading", label: copy.sections[section.key], cells: empty(columns.length) });
         for (const line of section.lines) {
           rows.push({ kind: "line", label: lineLabel(line.key, copy), cells: cells(line) });
-          if (line.accounts.length > 1) for (const account of line.accounts) rows.push({ kind: "account", label: account.name, cells: cells(account) });
+          if (line.accounts.length > 1) for (const account of line.accounts) rows.push({ kind: "account", label: accountName(account, locale), cells: cells(account) });
         }
         rows.push({ kind: "total", label: copy.totals[section.key], cells: cells(section) });
         if (section.key === "cost_of_sales") rows.push({ kind: "total", label: copy.totals.grossProfit, cells: cells(report.grossProfit) });
@@ -99,7 +100,7 @@ export function buildReportView(data: ReportData, locale: SupportedLocale): Repo
         rows.push({ kind: "heading", label: copy.sections[section.key], cells: empty(columns.length) });
         for (const line of section.lines) {
           rows.push({ kind: "line", label: lineLabel(line.key, copy), cells: cells(line) });
-          if (line.accounts.length > 1) for (const account of line.accounts) rows.push({ kind: "account", label: account.name, cells: cells(account) });
+          if (line.accounts.length > 1) for (const account of line.accounts) rows.push({ kind: "account", label: accountName(account, locale), cells: cells(account) });
         }
         rows.push({ kind: "total", label: copy.totals[section.key], cells: cells(section) });
         if (section.key === "liabilities") rows.push({ kind: "total", label: copy.totals.netAssets, cells: cells(report.netAssets) });
@@ -119,7 +120,7 @@ export function buildReportView(data: ReportData, locale: SupportedLocale): Repo
       const { report } = data;
       const rows: ViewRow[] = [];
       for (const account of report.accounts) {
-        rows.push({ kind: "heading", label: account.name, cells: empty(3) });
+        rows.push({ kind: "heading", label: accountName(account, locale), cells: empty(3) });
         rows.push({ kind: "line", label: copy.cash.opening, cells: [{ text: "" }, { text: "" }, money(account.opening)] });
         for (const month of account.months) rows.push({ kind: "line", label: formatMonth(month.month, locale), cells: [money(month.moneyIn), money(month.moneyOut), money(month.closing)] });
       }

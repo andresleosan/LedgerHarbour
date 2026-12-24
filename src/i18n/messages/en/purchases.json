@@ -1,10 +1,6 @@
 {
   "contacts": {
-    "nav": "Contacts",
-    "back": "Suppliers",
-    "eyebrow": "Who you buy from",
     "title": "Suppliers",
-    "empty": "No suppliers yet. They appear here once you approve an invoice.",
     "loadError": "The suppliers could not be loaded. Try again in a moment.",
     "gstNumber": "GST number: {value}",
     "mergeTitle": "Same supplier, two names?",
@@ -14,7 +10,6 @@
     "mergeChoose": "Choose a supplier",
     "mergeButton": "Merge suppliers",
     "merging": "Merging...",
-    "merged": "Suppliers merged.",
     "mergeNeedTwo": "Choose two different suppliers.",
     "mergeFailed": "Those suppliers could not be merged.",
     "mergeNotFound": "One of those suppliers no longer exists. Refresh the page and try again.",
@@ -28,7 +23,15 @@
     "mergeConfirmBody": "Invoices from {from} move to {into}, and {from} leaves this list. This cannot be undone.",
     "mergeConfirm": "Merge",
     "mergeCancel": "Cancel",
-    "mergedToast": "{from} was merged into {into}."
+    "mergedToast": "{from} was merged into {into}.",
+    "oneInvoice": "1 invoice",
+    "manyInvoices": "{count} invoices",
+    "noInvoices": "No invoices",
+    "unpaid": "{amount} unpaid",
+    "credit": "{amount} in your favour",
+    "invoicesOf": "Invoices from {name}",
+    "noDate": "No date",
+    "nav": "Suppliers"
   },
   "gst": {
     "treatmentLabel": "GST treatment",

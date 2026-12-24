@@ -6,7 +6,7 @@
 .resultNotice { scroll-margin-top: calc(var(--lh-header-h) + var(--lh-space-4)); }
 .resultNotice:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: 2px; }
 .form { display: grid; gap: var(--lh-space-4); }
-.legend { margin: 0; font-size: var(--lh-text-xl); font-weight: 700; line-height: 1.25; }
+.answerField { padding-block: var(--lh-space-3); }
 .plainFieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .fieldGrid { display: grid; gap: var(--lh-space-4); align-items: start; padding: var(--lh-space-3) 0; }
 .spanBoth { min-width: 0; }

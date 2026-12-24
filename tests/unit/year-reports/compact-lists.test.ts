@@ -28,6 +28,9 @@ describe("the short lists of the tax and report screens", () => {
     expect(pendingSteps([blocker("uncoded_lines"), blocker("bank_not_reconciled"), blocker("tray_not_empty")]).map((step) => [step.key, step.blockers.length])).toEqual([["uncoded_lines", 2], ["bank_not_reconciled", 1]]);
     const check = (key: string, status = "open") => ({ key, status });
     expect(openSteps([check("unpaid_suppliers_confirmed"), check("stock_entered"), check("tray_empty", "done"), check("unpaid_lists_confirmed")]).map((step) => step.checks.map((item) => item.key))).toEqual([["unpaid_suppliers_confirmed", "unpaid_lists_confirmed"], ["stock_entered"]]);
+    // The three bank checks are one errand; lines of the workbook to link are not payments to sort.
+    expect(openSteps([check("bank_covered"), check("bank_reconciled"), check("loans_split")])).toHaveLength(1);
+    expect(openSteps([{ ...check("suspense_nil"), fix: "link_headings" }, check("tray_empty")]).map((step) => step.key)).toEqual(["link_headings", "tray_empty"]);
   });
 
   it("offers the month after the newest pay run that counts", () => {

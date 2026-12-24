@@ -9,6 +9,7 @@ import { approveInvoice, getInvoice, type Invoice } from "../../../src/modules/i
 import { createMovement } from "../../../src/modules/accounting/money-service";
 import { createPurchaseOpenItemSource, createUnpaidSuppliersCheck, confirmUnpaidSuppliers } from "../../../src/modules/purchases/open-items";
 import { getPurchaseDetail, listContactInvoices, listContacts, listOtherDocuments, mergeContacts, saveInvoiceLines, updateContact } from "../../../src/modules/purchases/purchases-service";
+import { listSupplierInvoices } from "../../../src/modules/purchases/supplier-invoices";
 import { normalizeContactName } from "../../../src/modules/purchases/repository";
 import { penceRuleAt } from "../../../src/modules/rules/rules";
 import { purchasesFixture, type PersistenceModeName, type PurchasesFixture } from "../../helpers/synthetic/purchases";
@@ -102,6 +103,26 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     await updateInvoiceDraft({ invoiceId: second.id, fields: { supplier: "Memory Motors", invoiceNumber: "MM-2" }, coding: [{ headingId: f.headings.phone, amount: "80.00", gstTreatment: "standard" }] }, f.ownerId, f.deps);
     await approveInvoice(second.id, f.ownerId, f.deps, { status: "unpaid" });
     expect((await listContacts(f.businessId, f.ownerId, f.deps))[0]).toMatchObject({ defaultHeadingId: f.headings.fuel });
+  });
+
+  it("lists each supplier once with its invoices and what is still owed, after a merge too", async () => {
+    const f = await open();
+    const bill = async (supplier: string, total: string, number: string, paid = false) => {
+      const invoice = await f.read({ fields: { supplier, total, subtotal: total, taxAmount: "0.00" } });
+      await updateInvoiceDraft({ invoiceId: invoice.id, fields: { supplier, invoiceNumber: number }, coding: [{ headingId: f.headings.fuel, amount: total }] }, f.ownerId, f.deps);
+      await approveInvoice(invoice.id, f.ownerId, f.deps, paid ? { status: "paid", accountId: f.bankAccountId, paidOn: "2026-08-12", amountDebited: total } : { status: "unpaid" });
+      return invoice.id;
+    };
+    const rows = async () => (await listSupplierInvoices(f.businessId, f.ownerId, { tenancyRepository: f.context.tenancyRepository, purchases: f.context.purchasesRepository, invoices: f.context.invoiceRepository, bank: f.context.bankRepository, money: f.context.moneyRepository }))
+      .map((row) => [row.contact.name, row.invoices.length, row.unpaidPence]);
+    await bill("Quay Paper", "30.00", "Q-1", true);
+    await bill("Quay Paper", "40.00", "Q-2");
+    await bill("Quay Papers Ltd", "26.00", "Q-3");
+    expect(await rows()).toEqual([["Quay Paper", 2, 4000], ["Quay Papers Ltd", 1, 2600]]);
+    const contacts = await listContacts(f.businessId, f.ownerId, f.deps);
+    const idOf = (name: string) => contacts.find((contact) => contact.name === name)!.id;
+    await mergeContacts(f.businessId, idOf("Quay Papers Ltd"), idOf("Quay Paper"), f.ownerId, f.deps);
+    expect(await rows()).toEqual([["Quay Paper", 3, 6600]]);
   });
 
   it("asks for the supplier GST number when input GST is claimed above the simplified invoice limit, and not at or below it (GST-2)", async () => {

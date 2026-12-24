@@ -353,7 +353,14 @@
     "stopped": "{name} is no longer in use.",
     "resumed": "{name} is in use again.",
     "loadError": "We could not load the categories.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "standard": {
+      "Office expenses": "Office expenses",
+      "Travel": "Travel",
+      "Utilities": "Utilities",
+      "Professional services": "Professional services",
+      "Other expenses": "Other expenses"
+    }
   },
   "readerSettings": {
     "title": "Reader",

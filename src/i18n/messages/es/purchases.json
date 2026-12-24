@@ -1,10 +1,6 @@
 {
   "contacts": {
-    "nav": "Contactos",
-    "back": "Proveedores",
-    "eyebrow": "A quién le compras",
     "title": "Proveedores",
-    "empty": "Todavía no hay proveedores. Aparecen aquí cuando apruebas una factura.",
     "loadError": "No se pudieron cargar los proveedores. Inténtalo de nuevo en un momento.",
     "gstNumber": "Número de GST: {value}",
     "mergeTitle": "¿Mismo proveedor con dos nombres?",
@@ -14,7 +10,6 @@
     "mergeChoose": "Elige un proveedor",
     "mergeButton": "Fusionar proveedores",
     "merging": "Fusionando...",
-    "merged": "Proveedores unidos.",
     "mergeNeedTwo": "Elige dos proveedores distintos.",
     "mergeFailed": "No se pudieron unir esos proveedores.",
     "mergeNotFound": "Uno de esos proveedores ya no existe. Actualiza la página e inténtalo de nuevo.",
@@ -28,7 +23,15 @@
     "mergeConfirmBody": "Las facturas de {from} pasan a {into} y {from} desaparece de esta lista. No se puede deshacer.",
     "mergeConfirm": "Fusionar",
     "mergeCancel": "Cancelar",
-    "mergedToast": "{from} se fusionó con {into}."
+    "mergedToast": "{from} se fusionó con {into}.",
+    "oneInvoice": "1 factura",
+    "manyInvoices": "{count} facturas",
+    "noInvoices": "Sin facturas",
+    "unpaid": "{amount} sin pagar",
+    "credit": "{amount} a tu favor",
+    "invoicesOf": "Facturas de {name}",
+    "noDate": "Sin fecha",
+    "nav": "Proveedores"
   },
   "gst": {
     "treatmentLabel": "Tratamiento de GST",

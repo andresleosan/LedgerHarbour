@@ -3,8 +3,7 @@
 .narrow { max-width: 44rem; }
 .stack { display: grid; gap: var(--lh-space-4); }
 .stackTight { display: grid; gap: var(--lh-space-2); }
-.sectionTitle { margin: 0; font-size: var(--lh-text-xl); }
-.subTitle { margin: 0; font-size: var(--lh-text-lg); }
+.sectionTitle, .subTitle { margin: 0; font-size: var(--lh-text-lg); font-weight: 700; }
 .muted { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .line { margin: 0; }
 

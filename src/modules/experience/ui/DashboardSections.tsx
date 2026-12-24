@@ -14,6 +14,7 @@ import { automaticSentence } from "./automatic-text";
 import { localeHref, longDate } from "./format";
 import styles from "./home.module.css";
 import { obligationTitle } from "./period-label";
+import { humanizeServerText } from "./server-text";
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (whole, key: string) => (key in values ? String(values[key]) : whole));
 
@@ -48,6 +49,7 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
       </li>
     )];
   });
+  const { incomplete } = dashboard.profit;
   const loss = dashboard.profit.pence < 0;
   const setup = messages[locale].setup.home;
   const noDates = !dashboard.setup.done ? (canSetUp ? setup.first : setup.waiting) : dashboard.setup.dates === "known" ? t(locale, "dashboard.noDeadlines") : messages[locale].setup.unknownDates[dashboard.setup.dates].body;
@@ -95,7 +97,7 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
             <strong className={styles.figure}>{formatMoney(dashboard.bankBalancePence)}</strong>
           </Link>
           <Link className={`lh-card ${styles.figureCard}`} data-testid="profit" href={localeHref(`${base}/reports`, locale)}>
-            <span className={styles.figureLabel}>{t(locale, loss ? "dashboard.loss" : "dashboard.profit")}</span>{" "}
+            <span className={styles.figureLabel}>{t(locale, loss ? "dashboard.loss" : "dashboard.profit")}{incomplete ? <> <Badge tone="warning">{t(locale, "dashboard.incomplete")}</Badge></> : null}</span>{" "}
             <strong className={styles.figure}>{formatMoney(Math.abs(dashboard.profit.pence))}</strong>
           </Link>
           {/* What to set aside depends on the kind of business: no figure before the owner has said it. */}
@@ -106,6 +108,12 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
             </Link>
           ) : null}
         </div>
+        {incomplete ? (
+          <p className={styles.automaticLine} data-testid="profit-incomplete">
+            <span>{humanizeServerText(locale === "es" ? incomplete.es : incomplete.detail, locale)}</span>
+            {incomplete.fix === "books_behind" ? null : <> <Link className={styles.inlineLink} href={localeHref(`${base}${incomplete.fix === "link_headings" ? "/settings/chart" : "/movements/review"}`, locale)}>{t(locale, incomplete.fix === "link_headings" ? "dashboard.incompleteLink" : "dashboard.incompleteSort")}</Link></>}
+          </p>
+        ) : null}
         <details className={styles.explain} data-testid="figures-explained">
           <summary>{t(locale, "dashboard.figuresHow")}</summary>
           <div className={`lh-card ${styles.stack}`}>

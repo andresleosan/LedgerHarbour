@@ -40,8 +40,8 @@ test("owner connects, disconnects, renames and adds book categories; only the sa
   await expect(page.getByRole("link", { name: /back/i })).toHaveCount(0);
 
   // The headings card: the summary counts what is left, and the add form and the groups start closed.
-  const headingsCard = page.getByRole("region", { name: "Connect your workbook headings" });
-  await expect(headingsCard).toContainText(/\d+ of \d+ headings are not connected yet\./, firstCompile);
+  const headingsCard = page.getByRole("region", { name: "Link your workbook headings" });
+  await expect(headingsCard).toContainText(/\d+ of \d+ headings are not linked yet\./, firstCompile);
   await expect(page.locator("details.lh-disclosure[open]")).toHaveCount(0);
   const costsGroup = page.locator("details.lh-disclosure").filter({ has: page.locator("summary", { hasText: /^Costs \(\d+\)$/ }) });
   await expect(costsGroup).toHaveCount(1);
@@ -52,20 +52,20 @@ test("owner connects, disconnects, renames and adds book categories; only the sa
   await expect(premises).toHaveValue("");
   await expect(phone).toHaveValue("");
   const labelsBefore = await headingsCard.locator("label.lh-field-label").allTextContents();
-  const unconnectedBefore = await headingsCard.locator(".lh-badge").count();
+  const unconnectedBefore = Number(/(\d+) of \d+ headings are not linked/.exec(await headingsCard.innerText())![1]);
 
-  // Connect a heading: the toast names both, the badge leaves that row, the order does not change.
+  // Connect a heading: the toast names both, the count goes down, the order does not change.
   await premises.selectOption(first.key);
   await expectToast(page, `Premises now adds up into ${first.name}.`);
   await expect(premises).toHaveValue(first.key);
-  await expect(headingsCard.locator(".lh-badge")).toHaveCount(unconnectedBefore - 1);
+  await expect(headingsCard).toContainText(unconnectedBefore > 1 ? `${unconnectedBefore - 1} of ` : "Every heading is linked.");
   await expect(headingsCard.locator("label.lh-field-label")).toHaveText(labelsBefore);
   expect(Object.values((await readChart(page, businessId)).headingMap)).toContain(first.key);
 
-  // Disconnect it again: another toast, the badge returns, still no reordering.
+  // Disconnect it again: another toast, the count is back, still no reordering.
   await premises.selectOption("");
-  await expectToast(page, "Premises is no longer connected.");
-  await expect(headingsCard.locator(".lh-badge")).toHaveCount(unconnectedBefore);
+  await expectToast(page, "Premises is no longer linked.");
+  await expect(headingsCard).toContainText(`${unconnectedBefore} of `);
   await expect(headingsCard.locator("label.lh-field-label")).toHaveText(labelsBefore);
   await expect(premises).toHaveValue("");
 
@@ -121,7 +121,7 @@ test("a business without a workbook shows the empty state with a link to the wor
   await signIn(page, `chart-empty-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Chart Empty ${suffix}`);
   await page.goto(`/business/${businessId}/settings/chart?locale=en`);
-  await expect(page.getByRole("heading", { name: "No headings to connect yet" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { name: "No headings to link yet" })).toBeVisible(firstCompile);
   await page.getByRole("link", { name: "Your accountant's workbook" }).click();
   await expect(page).toHaveURL(`/business/${businessId}/settings/workbook?locale=en`, firstCompile);
 });

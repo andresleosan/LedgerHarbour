@@ -4,8 +4,9 @@ import { createMovement, createTransfer, deleteMovement, deleteTransfer, setOpen
 import { changeInvoicePayment, voidInvoice } from "../../../src/modules/invoices/invoice-payment-service";
 import { approveInvoice } from "../../../src/modules/invoices/invoice-service";
 import { createLedgerCloseChecks } from "../../../src/modules/ledger/close-checks";
+import { mapHeading } from "../../../src/modules/ledger/chart-service";
 import { liveEntries } from "../../../src/modules/ledger/live-entries";
-import { handleLedgerEvent } from "../../../src/modules/ledger/ledger-posting";
+import { backfillLedger, handleLedgerEvent } from "../../../src/modules/ledger/ledger-posting";
 import { trialBalance } from "../../../src/modules/ledger/ledger-service";
 import { bankAccountKey } from "../../../src/modules/ledger/standard-chart";
 import { closeSharedTestDatabase, ledgerHarness, registeredProfile, sharedTestDatabase, type LedgerHarness, type LedgerMode } from "../../helpers/synthetic/ledger";
@@ -216,7 +217,13 @@ describe.each<LedgerMode>(["memory", "postgres"])("ledger postings from today's 
       expect((await inStep.run(h.businessId, range)).status).toBe("open");
 
       await createMovement(h.businessId, { accountId: h.bankAccountId, date: "2026-06-01", narrative: "Mop", headingId: h.headings.cleaning.id, amount: "-5.00" }, h.ownerId, h.moneyDeps);
-      expect((await suspenseNil.run(h.businessId, range)).status).toBe("open");
+      // The payment has a line of the workbook, but nobody linked that line: that is what the check says, not "give it a category".
+      expect(await suspenseNil.run(h.businessId, range)).toMatchObject({ status: "open", fix: "link_headings", detail: expect.stringContaining("not linked") });
+      // Linking does not rewrite the books: the check says so until they are brought up to date.
+      await mapHeading(h.businessId, h.headings.cleaning.id, "expense.premises", h.ownerId, h.deps);
+      expect(await suspenseNil.run(h.businessId, range)).toMatchObject({ status: "open", fix: "books_behind" });
+      await backfillLedger(h.businessId, h.deps);
+      expect((await suspenseNil.run(h.businessId, range)).status).toBe("done");
     } finally {
       await h.close();
     }

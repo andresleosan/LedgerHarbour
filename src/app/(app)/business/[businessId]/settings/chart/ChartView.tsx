@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useState, type FormEvent } from "react";
 
 import { messages } from "@/i18n/config";
+import { accountName } from "@/ui/labels/account-name";
 import { humanLabel } from "@/ui/labels/human-label";
 import { Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, TextInput, focusFirstInvalid, useToast } from "@/ui/primitives";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
@@ -75,8 +76,8 @@ export default function ChartView({ businessId, access }: { businessId: string; 
     const response = await fetch(`${api}/ledger/accounts`);
     const payload = await response.json() as { accounts?: Category[]; headingMap?: Record<string, string>; error?: { code?: string } };
     if (!response.ok || !payload.accounts) throw new Error(errorText(response.status, payload.error?.code, copy));
-    return { accounts: [...payload.accounts].sort((a, b) => a.sortOrder - b.sortOrder), map: payload.headingMap ?? {} };
-  }, [api, copy]);
+    return { accounts: [...payload.accounts].sort((a, b) => a.sortOrder - b.sortOrder).map((account) => ({ ...account, name: accountName(account, locale) })), map: payload.headingMap ?? {} };
+  }, [api, copy, locale]);
 
   const refreshAccounts = async () => {
     const loaded = await fetchAccounts();
@@ -149,6 +150,8 @@ export default function ChartView({ businessId, access }: { businessId: string; 
   const saveRename = async (account: Category, rawName: string) => {
     const name = rawName.trim();
     if (!name) { setRenaming({ key: account.key, error: chart.add.nameRequired }); return; }
+    // Saved untouched, a standard category stays standard: its name in this language is never stored.
+    if (name === account.name) { setRenaming(null); return; }
     setRenaming({ key: account.key, error: null });
     setListError(null);
     const result = await send("rename", `accounts/${encodeURIComponent(account.key)}`, "PATCH", { name });
@@ -266,7 +269,6 @@ export default function ChartView({ businessId, access }: { businessId: string; 
                       return (
                         <li className={s.row} key={heading.id}>
                           <div className={s.stack}>
-                            {connectedKey ? null : <div><Badge tone="warning">{chart.headings.notLinked}</Badge></div>}
                             <Field label={heading.displayName} error={headingErrors[heading.id]}>
                               {(control) => (
                                 <Select {...control} value={pending[heading.id] ?? connectedKey ?? ""} disabled={busy[`heading:${heading.id}`] === true} aria-busy={busy[`heading:${heading.id}`] === true ? true : undefined} onChange={(event) => void linkHeading(heading, event.target.value)}>
