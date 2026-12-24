@@ -8,6 +8,7 @@ import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service
 import { STATEMENT_MAX_BYTES, type DateFormat } from "@/modules/accounting/statement-csv";
 import type { StatementImportResult, StatementLineError, StatementPreview } from "@/modules/accounting/statement-import-service";
 import { ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select } from "@/ui/primitives";
+import { AddAccountButton, OpenYearButton } from "@/ui/start-books/StartBooks";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../../_money/money.module.css";
@@ -38,6 +39,8 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const [loadError, setLoadError] = useState(false);
   const [forbidden, setForbidden] = useState(false);
   const [year, setYear] = useState<FinancialYear | null>(null);
+  /** The business never had a year: the first one opens with one tap. */
+  const [firstYear, setFirstYear] = useState(false);
   const [accounts, setAccounts] = useState<ListedAccount[]>([]);
   const [accountId, setAccountId] = useState("");
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
@@ -69,7 +72,9 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
     try {
       const yearsResponse = await fetch(`${api}/financial-years`);
       if (!yearsResponse.ok) throw new Error();
-      const open = (await yearsResponse.json() as FinancialYear[]).find((item) => item.status === "open") ?? null;
+      const years = await yearsResponse.json() as FinancialYear[];
+      const open = years.find((item) => item.status === "open") ?? null;
+      setFirstYear(years.length === 0);
       if (open) {
         const response = await fetch(`${api}/money-accounts?yearId=${encodeURIComponent(open.id)}`);
         if (!response.ok) throw new Error();
@@ -203,7 +208,15 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
       {readOnly && <Notice tone="info">{copy.readOnly}</Notice>}
       {loadError ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: retry }} />
         : !loaded ? <LoadingState label={ui.states.loadingDefault} />
-        : !ready && !pdfReady ? <EmptyState title={copy.notReadyTitle} body={copy.notReady} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>} />
+        : !ready && !pdfReady ? (
+          <EmptyState title={copy.notReadyTitle} body={readOnly ? copy.notReady : firstYear && readerOn ? ui.startBooks.yearFirst : firstYear || year ? ui.startBooks.accountFirst : copy.notReady} action={(
+            <div className="lh-actions">
+              {readOnly ? null : firstYear && readerOn ? <OpenYearButton businessId={businessId} onDone={() => void load()} />
+                : firstYear || year ? <AddAccountButton businessId={businessId} hasYear={year !== null} variant="primary" label={messages[locale].moneySettings.addAccount} onDone={() => void load()} /> : null}
+              <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>
+            </div>
+          )} />
+        )
         : (
           <>
             {!readOnly && !pdfActive && (

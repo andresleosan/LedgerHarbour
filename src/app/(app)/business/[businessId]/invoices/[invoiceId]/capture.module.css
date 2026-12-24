@@ -64,11 +64,12 @@
 .facts { overflow: hidden; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
 .facts > * + * { border-top: 1px solid var(--lh-border); }
 .facts > .question { padding: var(--lh-space-3) var(--lh-space-4); border-bottom: 0; }
-.factRow { display: grid; grid-template-columns: 7rem minmax(0, 1fr) auto; gap: var(--lh-space-3); align-items: center; width: 100%; min-height: 3rem; padding: var(--lh-space-2) var(--lh-space-4); border: 0; background: none; color: inherit; cursor: pointer; font: inherit; text-align: start; }
+.factRow { position: relative; display: flex; flex-wrap: wrap; gap: 0 var(--lh-space-3); align-items: center; padding-right: 3.25rem !important; width: 100%; min-height: 3rem; padding: var(--lh-space-2) var(--lh-space-4); border: 0; background: none; color: inherit; cursor: pointer; font: inherit; text-align: start; }
 .factRow:hover { background: var(--lh-surface-sunken); }
 .factRow:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
-.factRow .checkValue { grid-column: auto; }
-.factChange { display: inline-flex; color: var(--lh-brand-strong); }
+.factRow .checkKey { flex: 0 0 7rem; }
+.factRow .checkValue { flex: 1 1 8rem; min-width: 0; }
+.factChange { position: absolute; top: calc(50% - 0.75rem); right: var(--lh-space-4); display: inline-flex; color: var(--lh-brand-strong); }
 .factOpen { display: grid; gap: var(--lh-space-3); min-width: 0; margin: 0; padding: var(--lh-space-4); }
 .agreed { display: flex; align-items: center; gap: var(--lh-space-2); margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .agreed svg { flex: none; width: 1.25rem; height: 1.25rem; color: var(--lh-brand); }

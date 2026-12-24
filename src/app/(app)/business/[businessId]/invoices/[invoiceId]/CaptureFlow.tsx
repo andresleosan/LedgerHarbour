@@ -12,6 +12,7 @@ import {
   StickyActions, TextInput, WhereToFind, fillText, useCaptureText, useConfirm, useToast,
 } from "@/ui/primitives";
 import { pendingChanged } from "@/ui/shell/pending-count";
+import { AddAccountButton } from "@/ui/start-books/StartBooks";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
 import { approvePaper, sendReview, singleCoding } from "../_components/approve-paper";
@@ -39,6 +40,8 @@ export interface CaptureFlowProps {
   headings: AccountHeading[];
   accounts: MoneyAccount[];
   hasOpenYear: boolean;
+  /** False for a business that never had a year: its first account opens it too. */
+  hasAnyYear: boolean;
   locale: SupportedLocale;
   hrefFor(path: string): string;
   initialPaper: InvoicePaper;
@@ -48,7 +51,7 @@ export interface CaptureFlowProps {
   onOpenForm(): void;
   onApproved(invoice: Invoice): void;
   onDiscarded(): void;
-  /** The business had no categories and now has the standard ones: the page reads them again. */
+  /** The business now has categories, or an account, that it did not have: the page reads them again. */
   onHeadingsChanged(): void;
   /** A wide window shows the paper open beside the details. */
   wide: boolean;
@@ -74,7 +77,7 @@ const paidAlreadyBy = (paper: InvoicePaper, warnings: readonly ReaderWarning[]) 
  * Filling one in by hand asks one question per screen. Nothing is approved without the owner's tap.
  */
 export function CaptureFlow(props: CaptureFlowProps) {
-  const { businessId, invoiceId, payload, headings, accounts, hasOpenYear, locale, hrefFor, onInvoice, onOpenForm, onApproved, onDiscarded, onHeadingsChanged, wide } = props;
+  const { businessId, invoiceId, payload, headings, accounts, hasOpenYear, hasAnyYear, locale, hrefFor, onInvoice, onOpenForm, onApproved, onDiscarded, onHeadingsChanged, wide } = props;
   const { capture } = useCaptureText();
   const copy = messages[locale].invoices;
   const gstCopy = messages[locale].purchases.gst;
@@ -125,6 +128,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const [gstNote, setGstNote] = useState(false);
   /** False when the ones left could not be asked for: then it does not say that none is. */
   const [allClear, setAllClear] = useState(true);
+  /** What still waits in "To review" besides invoices: an unread photo, a bank line, a date. */
+  const [elsewhere, setElsewhere] = useState(0);
   /** Its place among the ones reviewed one after another: "2 of 5". */
   const [run, setRun] = useState<{ at: string; done: number; total: number } | null>(null);
   /** Only a business registered for GST is asked for it when an invoice is filled in by hand. */
@@ -554,6 +559,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     setEnding(how);
     setGstNote(gstNotClaimed);
     setAllClear(waiting !== null);
+    setElsewhere(await fetch(`/api/businesses/${businessId}/pending-count`, { cache: "no-store" }).then(async (response) => (response.ok ? (await response.json() as { total?: number }).total ?? 0 : 0)).catch(() => 0));
     focusAfter.current = "heading";
     setView("done");
     return false;
@@ -591,7 +597,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
 
   const paymentOptions = paper === "receipt"
     ? [
-      { value: "account", label: capture.paid.receiptCard, disabled: !canPayFromAccount || accountsFor("account", paper, accounts).length === 0 },
+      { value: "account", label: capture.paid.receiptCard, disabled: !canPayFromAccount || accountsFor("account", paper, accounts).length === 0, description: accountsFor("account", paper, accounts).length === 0 ? capture.paid.noAccounts : undefined },
       { value: "cash", label: capture.paid.receiptCash, disabled: !hasOpenYear || accountsFor("cash", paper, accounts).length === 0, description: accountsFor("cash", paper, accounts).length === 0 ? capture.paid.noCash : undefined },
       { value: "own", label: capture.paid.receiptOwn },
     ]
@@ -628,7 +634,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
         name="capture-payment" legend={labelledBy ? undefined : words("payment").question} labelledBy={labelledBy} value={answer} options={paymentOptions}
         onChange={chooseAnswer} error={paymentError} after={{ account: paidDetails, cash: paidDetails }}
       />
-      {!canPayFromAccount ? <div><ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{capture.paid.addAccount}</ButtonLink></div> : null}
+      {canPayFromAccount ? null : hasOpenYear || !hasAnyYear
+        ? <div><AddAccountButton businessId={businessId} hasYear={hasAnyYear} variant="secondary" label={capture.paid.addAccount} onDone={onHeadingsChanged} /></div>
+        : <div><ButtonLink variant="quiet" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{capture.paid.addAccount}</ButtonLink></div>}
     </div>
   );
 
@@ -662,10 +670,11 @@ export function CaptureFlow(props: CaptureFlowProps) {
         <div className={styles.done} data-testid="capture-done">
           <svg className={styles.doneIcon} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM8 12.5l3 3 5-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
           <h1 className={styles.doneTitle} ref={viewHeading} tabIndex={-1}>{ending === "approved" ? capture.check.approvedTitle : capture.pending.discardedTitle}</h1>
-          <p className={styles.line}>{allClear ? `${capture.pending.allClear}. ${capture.pending.allClearBody}.` : ending === "approved" ? capture.check.approvedBody : capture.pending.discardedBody}</p>
+          <p className={styles.line}>{elsewhere > 0 ? `${capture.pending.allClearBody}. ${fillText(elsewhere === 1 ? capture.pending.elsewhereOne : capture.pending.elsewhere, { n: elsewhere })}.` : allClear ? `${capture.pending.allClear}. ${capture.pending.allClearBody}.` : ending === "approved" ? capture.check.approvedBody : capture.pending.discardedBody}</p>
           {gstNote ? <p className={styles.line}>{capture.simple.gstNotClaimed}.</p> : null}
           <div className={styles.doneActions}>
-            <ButtonLink variant="primary" href={hrefFor(`/business/${businessId}/upload`)}>{capture.check.uploadAnother}</ButtonLink>
+            {elsewhere > 0 ? <ButtonLink variant="primary" href={hrefFor(`/business/${businessId}/inbox`)}>{capture.pending.seeElsewhere}</ButtonLink> : null}
+            <ButtonLink variant={elsewhere > 0 ? "secondary" : "primary"} href={hrefFor(`/business/${businessId}/upload`)}>{capture.check.uploadAnother}</ButtonLink>
             <ButtonLink variant="quiet" href={listHref}>{capture.check.seeList}</ButtonLink>
             {ending === "approved" ? <Button variant="quiet" onClick={onOpenForm}>{capture.check.seeDetails}</Button> : null}
           </div>
