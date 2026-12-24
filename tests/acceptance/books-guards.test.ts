@@ -203,6 +203,15 @@ it("saying late that the business is registered points at what has no GST", asyn
   expect((await alerts(l, "gst_entries_without"))[0].es.title).toBe("1 venta y 1 compra o gasto no llevan GST");
 });
 
+it("changing a no to registered, from the same day, points at everything entered in between", async () => {
+  l = await plainLab([{ key: "gst_registered", value: "false", effectiveFrom: "2026-01-01" }], "2026-03-10T10:00:00Z");
+  pinDate("2026-12-20T10:00:00Z");
+  for (const [key, date] of [["FEB", "2026-02-20"], ["AUG", "2026-08-21"]]) await issueSale(l.w, { key, customer: "Cafe", date, lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
+  pinDate("2026-12-21T10:00:00Z");
+  await l.w.ok("PUT", `${l.w.base}/profile`, { answers: GST_ALL_YEAR, identifiers: { gstNumber: "G-GST-4", tin: "G-TIN-4" } });
+  expect((await alerts(l, "gst_entries_without"))[0]?.es.title).toBe("2 ventas no llevan GST");
+});
+
 it("takings and pay already matched to the bank are not cancelled under the match", async () => {
   l = await lab("E");
   const [taking] = await l.w.ok<Array<{ id: string }>>("POST", `${l.w.base}/sales/takings`, { date: "2026-03-10", rows: [{ method: "transfer", grossPence: 12_000 }] });

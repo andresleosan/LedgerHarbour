@@ -50,6 +50,17 @@ describe.each(["memory", "postgres"] as const)("business profile, obligations an
     });
   }, 30_000);
 
+  it("dates an answer again when its value changes, and only then", async () => {
+    const books = await syntheticBusiness("S1", persistence);
+    const answer = async (value: string) => {
+      await new Promise((resolve) => { setTimeout(resolve, 10); });
+      return (await persistence.profileRepository.saveFact({ businessId: books.businessId, key: "gst_registered", value, effectiveFrom: "2026-01-01", answeredBy: books.ownerId })).createdAt;
+    };
+    const first = await answer("false");
+    expect(await answer("false")).toBe(first);
+    expect(Date.parse(await answer("true"))).toBeGreaterThan(Date.parse(first));
+  }, 30_000);
+
   it("marks a company as unsupported for each unsupported answer, with a reason", async () => {
     const books = await syntheticBusiness("C1", persistence);
     const deps = profileDepsFor(persistence);
