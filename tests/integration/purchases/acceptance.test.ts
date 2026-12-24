@@ -246,6 +246,16 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     expect(audit.filter((event) => event.type === "contact_merged")).toEqual([expect.objectContaining({ entityId: b.contactId })]);
   });
 
+  it("a change to a contact leaves a trace that says which details, not what they say; saving the same does not", async () => {
+    const f = await open();
+    const { contactId } = await f.read({ fields: { supplier: "Harbour Fuels" } });
+    await updateContact(f.businessId, contactId!, { email: "new-address@example.test", name: "Harbour Fuels" }, f.ownerId, f.deps);
+    await updateContact(f.businessId, contactId!, { email: "new-address@example.test" }, f.ownerId, f.deps);
+    const changes = (await f.context.tenancyRepository.listAuditEvents(f.businessId)).filter((event) => event.type === "contact_changed");
+    expect(changes).toEqual([expect.objectContaining({ entityId: contactId, metadata: { fields: ["email"] } })]);
+    expect(JSON.stringify(changes)).not.toContain("new-address");
+  });
+
   it("moves an invoice to the supplier its name is corrected to, and approval teaches that supplier, not the misread one", async () => {
     const f = await open();
     const misread = await f.read({ fields: { supplier: "Harbour Fue1s", total: "120.00", subtotal: "100.00", taxAmount: "20.00" } });

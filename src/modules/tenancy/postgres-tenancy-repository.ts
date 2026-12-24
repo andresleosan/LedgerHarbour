@@ -142,7 +142,7 @@ function mapBusiness(row: typeof businesses.$inferSelect, createdBy: UserId): Bu
 /** Each audit action, by family, and the entity it is about. Exact actions come before prefixes. */
 const AUDIT_ENTITY_TYPES: readonly (readonly [action: string, entityType: string])[] = [
   ["ownership_transferred", "membership"],
-  ["project_created", "project"],
+  ["project_", "project"],
   ["document_uploaded", "document"],
   ["statement_imported", "statement_import"],
   // LH-080: a statement PDF was read; the entity is the reading, and only its line count is noted.

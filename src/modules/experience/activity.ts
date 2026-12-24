@@ -18,7 +18,7 @@ const CATEGORY_PATTERNS: ReadonlyArray<[ActivityCategory, RegExp]> = [
   ["export", /exported|downloaded/],
   ["rule", /^rule_|rules?_register/],
   ["profile", /^profile_|^identifier_|^obligation_/],
-  ["posting", /^(invoice_|sales_|takings_|settlement_|statement_|movement_|transfer_|ledger_|loan_|gst_correction|pay_run|payroll_|cash_counted|money_account|contact_merged)/],
+  ["posting", /^(invoice_|sales_|takings_|settlement_|statement_|movement_|transfer_|ledger_|loan_|gst_correction|pay_run|payroll_|cash_counted|money_account|contact_)/],
 ];
 
 /** CTL-2: which kind of event an audit type is. A type nobody listed is "other", never dropped. */

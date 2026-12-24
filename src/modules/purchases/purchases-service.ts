@@ -66,8 +66,10 @@ export interface ContactPatch {
 const GST_NUMBER_MAX = 40;
 
 /** The owner's own edits to a contact: its name, GST number and defaults (CON-1). */
+const CONTACT_DETAILS = ["name", "kind", "email", "gstNumber", "defaultHeadingId", "defaultGstTreatment", "defaultMoneyAccountId"] as const;
+
 export async function updateContact(businessId: BusinessId, contactId: string, patch: ContactPatch, actor: OnboardingActor, input: PurchasesDependencies = {}): Promise<Contact> {
-  await authorise(businessId, actor, "edit_finance", input);
+  const actorId = await authorise(businessId, actor, "edit_finance", input);
   const purchases = await purchasesOf(input);
   const current = await purchases.findContactById(businessId, contactId);
   if (!current || current.mergedIntoId) throw new PurchasesError("CONTACT_NOT_FOUND");
@@ -87,7 +89,11 @@ export async function updateContact(businessId: BusinessId, contactId: string, p
     defaultMoneyAccountId: patch.defaultMoneyAccountId === undefined ? current.defaultMoneyAccountId : patch.defaultMoneyAccountId,
     updatedAt: new Date().toISOString(),
   };
-  return purchases.updateContact(next);
+  const saved = await purchases.updateContact(next);
+  // Which details, never what they say: the record of activity is read by more people than the contact's own page.
+  const fields = CONTACT_DETAILS.filter((field) => current[field] !== next[field]);
+  if (fields.length > 0) await (input.tenancyRepository ?? defaultOnboardingRepository).appendAuditEvent({ businessId, actorId, type: "contact_changed", entityId: contactId, metadata: { fields } });
+  return saved;
 }
 
 /**
