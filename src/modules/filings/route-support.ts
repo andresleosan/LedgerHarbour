@@ -20,7 +20,8 @@ export function filingErrorResponse(error: unknown): NextResponse {
   }
   if (error instanceof PayrollError) return NextResponse.json({ error: { code: error.code, message: "The payroll figures this pack needs are not ready." } }, { status: 409 });
   if (error instanceof ProfileError) return NextResponse.json({ error: { code: error.code, message: "The request could not be completed." } }, { status: error.code === "BUSINESS_ACCESS_DENIED" ? 404 : error.code === "INSUFFICIENT_CAPABILITY" ? 403 : 400 });
-  if (error instanceof YearEndError || error instanceof RuleMissingError) return NextResponse.json({ error: { code: "INVALID_REQUEST", message: "The request could not be completed." } }, { status: 400 });
+  if (error instanceof RuleMissingError) return NextResponse.json({ error: { code: "RULE_MISSING", message: "The rates for those dates are not in the app." } }, { status: 422 });
+  if (error instanceof YearEndError) return NextResponse.json({ error: { code: "INVALID_REQUEST", message: "The request could not be completed." } }, { status: 400 });
   return NextResponse.json({ error: { code: "FILING_REQUEST_FAILED", message: "The filing request could not be completed." } }, { status: 500 });
 }
 

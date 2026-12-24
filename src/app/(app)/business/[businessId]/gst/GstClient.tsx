@@ -61,6 +61,8 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   const [forbidden, setForbidden] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  /** The app has no rates for the dates of the address: nothing to try again, only another period to look at. */
+  const [noRates, setNoRates] = useState(false);
   const [loading, setLoading] = useState(true);
   // A 403 on a write: the person may still read the page, but the writing controls go away.
   const [writeForbidden, setWriteForbidden] = useState(false);
@@ -85,12 +87,14 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     const mine = ++latest.current;
     setLoading(true);
     setLoadError(false);
+    setNoRates(false);
     try {
       const query = period ? `?from=${encodeURIComponent(period.from)}&to=${encodeURIComponent(period.to)}` : "";
       const response = await fetch(`${api}/returns${query}`);
       if (mine !== latest.current) return;
       if (response.status === 403) { setForbidden(true); return; }
       if (response.status === 404) { setNotFound(true); return; }
+      if (response.status === 422) { setNoRates(true); return; }
       if (!response.ok) throw new Error();
       const view = await response.json() as GstReturnView;
       if (mine !== latest.current) return;
@@ -215,6 +219,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
         {annualDates
           ? <p className={compact.muted}>{fill(copy.scheme.returnDue, { date: date(annualDates.returnDue) })} {fill(copy.scheme.interimDue, { date: date(annualDates.interimPaymentDue) })}</p>
           : current.registered ? <p className={compact.muted}>{dueDate === null ? copy.period.noDue : fill(copy.period.due, { date: date(dueDate) })}{dueDate !== null && dueDate < todayIso() ? ` ${copy.period.late}` : ""}</p> : null}
+        {current.return.unpaidReversalPence > 0 ? <p className={compact.muted}>{fill(copy.settlement.unpaidReversal, { amount: formatMoney(current.return.unpaidReversalPence) })}</p> : null}
       </div>
     );
   };
@@ -448,8 +453,9 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       {forbidden && <Notice tone="info">{copy.forbidden}</Notice>}
       {notFound && <Notice tone="info">{copy.notFound}</Notice>}
       {loadError && <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: () => void load(data?.period ?? urlPeriod) }} />}
+      {noRates && urlPeriod && <Notice tone="info" title={formatDateRange(urlPeriod.from, urlPeriod.to, locale)} action={<Button onClick={() => goTo(shiftPeriod(urlPeriod, 1))}>{copy.period.next}</Button>}>{copy.noRates}</Notice>}
       {loading && !data && !forbidden && !notFound && !loadError && <LoadingState label={copy.loading} />}
-      {!forbidden && !notFound && !loadError && data && renderContent(data)}
+      {!forbidden && !notFound && !loadError && !noRates && data && renderContent(data)}
     </div>
   );
 }

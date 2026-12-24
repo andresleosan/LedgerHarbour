@@ -7,6 +7,7 @@
   "forbidden": "You do not have access to the GST figures of this business.",
   "notFound": "We could not find this business.",
   "loadError": "We could not load the GST return. Try again in a moment.",
+  "noRates": "The app does not have the GST rates for these dates, so it cannot work out this return. Prepare it with your accountant.",
   "loading": "Loading the return...",
   "period": {
     "previous": "Previous period",
@@ -17,6 +18,7 @@
     "late": "Filing it late can cost a penalty."
   },
   "settlement": {
+    "unpaidReversal": "It includes {amount} of GST on purchases left unpaid for more than six months. You claim it back when you pay them.",
     "payable": "You owe {amount}",
     "refundable": "Revenue Jersey owes you {amount}",
     "nil": "Nothing to pay and nothing to get back: {amount}"

@@ -1,6 +1,6 @@
 import { CONTROL } from "../ledger/standard-chart";
 import type { CloseCheck } from "../registry/contract";
-import { rateRuleAt } from "../rules/rules";
+import { rateRuleAt, RuleMissingError } from "../rules/rules";
 import type { BusinessId } from "../tenancy/types";
 import { resolveGstDependencies, type GstDependencies } from "./deps";
 import { addDays, gstPeriodContaining, previousGstPeriod, type GstPeriod } from "./periods";
@@ -16,7 +16,7 @@ export interface GstChecks {
   canApprove: boolean;
   blockers: GstBlocker[];
   warnings: string[];
-  /** The previous period's boxes, so the screen can set the two side by side (GST-5). */
+  /** The previous period's boxes, so the screen can set the two side by side (GST-5); null when there is nothing to compare with. */
   previousBoxes: GstBoxes | null;
 }
 
@@ -64,9 +64,19 @@ export async function gstChecks(
 
   const previous = previousGstPeriod(period, profile.gst.frequency);
   const previousBoxes = profile.gst.registered && (await profiles.profileAt(businessId, previous.to)).gst.registered
-    ? (await scanGst(businessId, previous, deps)).boxes
+    ? await boxesWithRules(businessId, previous, deps)
     : null;
   return { canApprove: blockers.length === 0, blockers, warnings: scan.warnings, previousBoxes };
+}
+
+/** The boxes of a period, or null when the app has no rates for its dates: without them there is nothing to compare with. */
+async function boxesWithRules(businessId: BusinessId, period: GstPeriod, deps: Parameters<typeof scanGst>[2]): Promise<GstBoxes | null> {
+  try {
+    return (await scanGst(businessId, period, deps)).boxes;
+  } catch (error) {
+    if (error instanceof RuleMissingError) return null;
+    throw error;
+  }
 }
 
 /**

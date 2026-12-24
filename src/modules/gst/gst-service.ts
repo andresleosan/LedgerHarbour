@@ -11,7 +11,7 @@ import { GstCorrectionError, markCorrectionReported, recordCorrection, type Corr
 import { resolveGstDependencies, type GstDependencies } from "./deps";
 import { annualAccountingDates, gstPeriodContaining, gstReturnDueDate, type GstPeriod } from "./periods";
 import type { GstAdjustment } from "./repository";
-import { scanGst, settlementOf, type GstReturn } from "./return";
+import { scanGst, settlementOf, type GstReturn, type ScanResult } from "./return";
 import { checkSchemeEligibility, type SchemeEligibility } from "./schemes";
 import { RuleMissingError } from "../rules";
 import { isIsoDate } from "../shared/iso-date";
@@ -76,7 +76,7 @@ export interface GstReturnView {
   registered: boolean;
   dueDate: string | null;
   annualDates: { returnDue: string; interimPaymentDue: string } | null;
-  return: GstReturn;
+  return: GstReturn & Pick<ScanResult, "unpaidReversalPence">;
   settlement: { kind: "payable" | "refundable" | "nil"; amountPence: number };
   checks: GstChecks;
   partialExemption: PartialExemptionResult;
@@ -106,7 +106,7 @@ export async function getGstReturnView(
     registered: closing.gst.registered,
     dueDate: closing.gst.registered && closing.gst.scheme !== "annual" ? await gstReturnDueDate(period.to) : null,
     annualDates: closing.gst.registered && closing.gst.scheme === "annual" ? await annualAccountingDates(period) : null,
-    return: { boxes: scan.boxes, lines: scan.lines, warnings: scan.warnings },
+    return: { boxes: scan.boxes, lines: scan.lines, warnings: scan.warnings, unpaidReversalPence: scan.unpaidReversalPence },
     settlement: settlementOf(scan.boxes),
     checks,
     partialExemption: await partialExemptionTest(context.businessId, period, { ...deps, scan }),
