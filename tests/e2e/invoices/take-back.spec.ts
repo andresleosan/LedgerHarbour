@@ -87,24 +87,28 @@ test("what was approved or uploaded by mistake can be taken back, on a phone", a
     const [line] = await api<{ id: string }[]>(page, `/api/businesses/${businessId}/statement-imports/tray?yearId=${year.id}`);
     const [category] = await api<{ id: string }[]>(page, `/api/businesses/${businessId}/headings`);
     await api(page, `/api/businesses/${businessId}/statement-imports/tray/${line.id}`, "PATCH", { headingId: category.id });
-    diagnostics.allowConsoleError(/409/, 1);
     await page.goto(`/business/${businessId}/inbox?locale=en`);
-    await page.getByRole("button", { name: "Approve the 3 ready" }).click(firstCompile);
-    await page.getByRole("dialog").getByRole("button", { name: "Approve the 3 ready" }).click();
+    const rows = page.getByTestId("invoice-row");
+    const alpha = rows.filter({ hasText: "Alpha Example" });
+    await expect(alpha).toContainText("It may already be in your books", firstCompile);
+    await expect(alpha.getByRole("button", { name: /^Approve/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Approve the 2 ready" }).click(firstCompile);
+    await page.getByRole("dialog").getByRole("button", { name: "Approve the 2 ready" }).click();
     await expectToast(page, "2 invoices approved");
-    await expect(page.getByTestId("pending-invoices")).toContainText("Alpha Example");
-    await expect(page.getByTestId("pending-invoices")).toContainText("The bank already has a payment like this one");
+    await expect(rows).toHaveCount(1);
+    await expect(alpha).toContainText("It may already be in your books");
     await expectNoOverflow(page, "one left apart");
     await shot(page, "take-back-one-apart");
     await undo(page).last().click();
     await expectToast(page, "2 invoices are back in To review");
-    await expect(page.getByTestId("invoice-row")).toHaveCount(3);
+    await expect(rows).toHaveCount(3);
+    expect((await stateOf("Alpha Example")).reviewState).toBe("needs_review");
   });
 
   await test.step("an approved credit note says the same in the list and in its summary", async () => {
-    await api(page, `/api/invoices/${idOf("Gamma Example")}/review`, "PATCH", { kind: "credit_note" });
+    await api(page, `/api/invoices/${idOf("Gamma Example")}/review`, "PATCH", { kind: "credit_note", supplier: "Gamma Example", invoiceDate: "2026-08-01", total: "120.00", currencyReference: "GBP" });
     await api(page, `/api/invoices/${idOf("Gamma Example")}/review`, "PATCH", { action: "approve", payment: { status: "unpaid" } });
-    await page.goto(`/business/${businessId}/invoices?locale=en`);
+    await page.goto(`/business/${businessId}/invoices?locale=en&status=all`);
     const row = page.getByRole("listitem").filter({ hasText: "Gamma Example" });
     await expect(row).toContainText("-£120.00", firstCompile);
     await expect(row).toContainText("In your favour");
