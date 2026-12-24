@@ -10,8 +10,6 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import { yearHolding } from "./start-books";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
-/** Whether it runs from January to December: then the year alone names it. */
-const natural = (year: { startDate: string; endDate: string }) => year.startDate.endsWith("-01-01") && year.endDate.endsWith("-12-31");
 type Answer = { ok: true; id?: string } | { ok: false; code?: string };
 
 async function post(url: string, body: unknown): Promise<Answer> {

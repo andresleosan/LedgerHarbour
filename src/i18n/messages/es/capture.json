@@ -96,6 +96,10 @@
     "uploading": "Subiendo…",
     "approved": "Ya está en tus cuentas",
     "kept": "Guardado en Documentos",
+    "gone": {
+      "discarded": "Descartada",
+      "voided": "Anulada"
+    },
     "duplicate": "Ya la tenías",
     "seeIt": "Verla",
     "discarded": "La habías descartado",
@@ -118,6 +122,8 @@
     "toReview": "{n} por revisar",
     "saved": "{n} guardadas",
     "savedOne": "1 guardada",
+    "out": "{n} fuera de tus cuentas",
+    "outOne": "1 fuera de tus cuentas",
     "stuck": "{n} con problemas",
     "stuckOne": "1 con problemas",
     "had": "{n} ya las tenías",

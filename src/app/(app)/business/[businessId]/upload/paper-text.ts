@@ -59,6 +59,7 @@ export function stateOf(paper: Paper, texts: Texts, locale: string): { text: str
   // Not the paper's fault, and nothing is lost.
   if (view.state === "failed" && view.failure === "basic_reader_missing") return { text: reader.failures.basic_reader_missing, tone: "doubt" };
   if (view.state === "failed") return { text: reader.failures[view.failure as keyof typeof reader.failures] ?? reader.failures.unavailable, tone: "bad" };
+  if (paper.invoice?.gone) return { text: queue.gone[paper.invoice.gone] };
   if (view.autoApproved) return { text: reader.registered };
   if (paper.invoice && !paper.invoice.pending) return { text: queue.approved };
   const pendingInvoice = paper.invoice?.pending;
@@ -86,9 +87,10 @@ export function summaryOf(papers: readonly Paper[], hold: Hold | null, queue: Te
     return { text: off ? queue.readerOff : say(queue.reading, queue.readingOne, moving), progress, review };
   }
   const had = papers.filter((paper, index) => paper.step === "duplicate" && groups[index] === "done").length;
+  const gone = papers.filter((paper, index) => paper.invoice?.gone && groups[index] === "done").length;
   const part = (n: number, some: string, one = some) => (n > 0 ? [fill(n === 1 ? one : some, { n })] : []);
   return {
-    text: [...part(count("help"), queue.stuck, queue.stuckOne), ...part(review.length, queue.toReview), ...part(count("done") - had, queue.saved, queue.savedOne), ...part(had, queue.had, queue.hadOne)].join(" · "),
+    text: [...part(count("help"), queue.stuck, queue.stuckOne), ...part(review.length, queue.toReview), ...part(count("done") - had - gone, queue.saved, queue.savedOne), ...part(gone, queue.out, queue.outOne), ...part(had, queue.had, queue.hadOne)].join(" · "),
     progress, review,
   };
 }

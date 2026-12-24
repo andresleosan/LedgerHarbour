@@ -96,6 +96,10 @@
     "uploading": "Uploading…",
     "approved": "Already in your books",
     "kept": "Kept in Documents",
+    "gone": {
+      "discarded": "Discarded",
+      "voided": "Voided"
+    },
     "duplicate": "You already had it",
     "seeIt": "See it",
     "discarded": "You had discarded it",
@@ -118,6 +122,8 @@
     "toReview": "{n} to review",
     "saved": "{n} saved",
     "savedOne": "1 saved",
+    "out": "{n} not in your accounts",
+    "outOne": "1 not in your accounts",
     "stuck": "{n} with problems",
     "stuckOne": "1 with a problem",
     "had": "{n} you already had",

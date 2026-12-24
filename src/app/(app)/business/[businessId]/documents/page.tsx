@@ -58,6 +58,8 @@ async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ b
     approved: copy.statusApproved,
     failed: copy.statusFailed,
   };
+  /** Thrown away or cancelled is said before anything else: neither is in the books. */
+  const standing = (document: DocumentListItem) => (document.discarded ? messages[locale].invoices.badgeDiscarded : document.voided ? messages[locale].invoices.stateVoided : statusLabel[document.status]);
   const empty = documents.length === 0 && others.length === 0;
 
   return (
@@ -73,15 +75,17 @@ async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ b
       ) : (
         <>
           {documents.length > 0 && (
-            <SearchableRows className={rowStyles.list} label={copy.title} searchLabel={copy.search} rows={documents.map((document) => ({ id: document.id, text: [document.supplier, document.originalFileName, totalText(document), document.discarded ? messages[locale].invoices.badgeDiscarded : statusLabel[document.status], formatDate(document.createdAt, locale)].join(" "), row: (
+            <SearchableRows className={rowStyles.list} label={copy.title} searchLabel={copy.search} rows={documents.map((document) => ({ id: document.id, text: [document.supplier, document.originalFileName, totalText(document), standing(document), formatDate(document.paperDate ?? document.createdAt, locale)].join(" "), row: (
                 <li className={rowStyles.row} key={document.id} data-testid="document-row">
                   <div className={rowStyles.main}>
                     {document.invoiceId
                       ? <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${document.invoiceId}?${query}`}>{document.supplier ?? document.originalFileName}<span className="sr-only"> {document.supplier ? `${document.originalFileName}. ` : null}{copy.openReview}</span></Link>
                       : <p className={styles.rowTitle}>{document.originalFileName}</p>}
                     <p className={rowStyles.meta}>
-                      <span className={document.discarded ? undefined : document.status === "failed" ? compact.late : document.status === "needs_review" ? rowStyles.reason : undefined}>{document.discarded ? messages[locale].invoices.badgeDiscarded : statusLabel[document.status]}</span>{" · "}
-                      <time dateTime={document.createdAt}><span className="sr-only">{copy.uploadedOn.replace("{date}", "")}</span>{formatDate(document.createdAt, locale)}</time>
+                      <span className={document.discarded ? undefined : document.status === "failed" ? compact.late : document.status === "needs_review" ? rowStyles.reason : undefined}>{standing(document)}</span>{" · "}
+                      {document.paperDate
+                        ? <time dateTime={document.paperDate}>{formatDate(document.paperDate, locale)}</time>
+                        : <time dateTime={document.createdAt}>{copy.uploadedOn.replace("{date}", formatDate(document.createdAt, locale))}</time>}
                       {document.status === "failed" && !document.canRetry && !document.invoiceId ? ` · ${copy.noAttemptsLeft}` : null}
                     </p>
                   </div>

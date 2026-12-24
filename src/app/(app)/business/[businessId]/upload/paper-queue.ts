@@ -22,7 +22,7 @@ const SIGNING_OUT = "lh:signing-out";
 export interface ExistingPaper { documentId: string; invoiceId: string | null; statementReadingId: string | null; checksum?: string; uploadedAt?: string; replaceable?: boolean; /** The owner threw its invoice away: it can be brought back. */ discarded?: boolean }
 export interface PaperError { code: string; pages?: number; maxPages?: number }
 /** What an invoice just read says: `pending` while it waits for the owner. */
-export interface PaperInvoice { id: string; supplier: string | null; total: string | null; currencyReference: string | null; pending: PendingInvoice | null }
+export interface PaperInvoice { id: string; supplier: string | null; total: string | null; currencyReference: string | null; pending: PendingInvoice | null; /** Thrown away before approving it, or cancelled afterwards: it is not in the books. */ gone?: "discarded" | "voided" }
 export interface PaperStatement { id: string; status: string }
 
 export interface Paper {
@@ -183,7 +183,7 @@ export class PaperQueue {
   async tidy(): Promise<void> {
     this.resume();
     this.drop(isSettled);
-    await this.ask(this.state.papers.filter((paper) => paper.reading && !isReadingOn(paper)).map((paper) => paper.key));
+    await this.ask(this.state.papers.filter((paper) => (paper.reading && !isReadingOn(paper)) || paper.step === "statement").map((paper) => paper.key));
     // Approved, discarded or filled in elsewhere. One the reader filed by itself meanwhile is still told once.
     this.drop((paper) => isSettled(paper) && !paper.reading?.autoApproved);
   }
@@ -448,12 +448,14 @@ export class PaperQueue {
     const invoices = read.length > 0 ? await this.describe(read) : new Map<string, PaperInvoice>();
     const statements = new Map<string, PaperStatement>();
     for (const paper of papers) {
-      if (!isStatementOn(paper)) continue;
+      if (paper.step !== "statement" || !paper.statement) continue;
       const view = await this.json<PaperStatement>(`/api/businesses/${this.businessId}/statement-readings/${paper.statement!.id}`);
       if (view) statements.set(paper.key, { id: view.id, status: view.status });
-      after = Math.min(after, POLL_MS);
+      if (isStatementOn(paper)) after = Math.min(after, POLL_MS);
     }
     const next = this.state.papers.flatMap((paper) => {
+      // A statement the owner threw away has nothing left to say here.
+      if (statements.get(paper.key)?.status === "discarded") { dropPreview(paper); return []; }
       if (paper.step === "statement" && statements.has(paper.key)) return [{ ...paper, statement: statements.get(paper.key)! }];
       if (paper.step !== "reading" || !paper.documentId) return [paper];
       if (missing.has(paper.documentId)) { dropPreview(paper); return []; }
@@ -475,7 +477,7 @@ export class PaperQueue {
       // One that still waits but did not fit in the list is left without its details.
       if (review && (review.invoice.reviewState === "approved" || review.invoice.voidedAt)) {
         const { id, supplier, total, currencyReference } = review.invoice;
-        found.set(key, { id, supplier, total, currencyReference, pending: null });
+        found.set(key, { id, supplier, total, currencyReference, pending: null, ...(review.invoice.voidedAt ? { gone: review.invoice.reviewState === "approved" ? "voided" as const : "discarded" as const } : {}) });
       }
     }
     return found;
