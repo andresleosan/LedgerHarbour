@@ -4,10 +4,15 @@ import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } 
 import { availableParallelism, freemem } from "node:os";
 import { join } from "node:path";
 
+import { webkit } from "@playwright/test";
+
 import { answers, appEnv, buildEnv, filesThatLostASocket, fingerprint, finished, next, portIsFree, root, snapshot, workspace } from "./app";
+import { plainCookies } from "./plain-cookies";
 
 /**
  * pnpm test:e2e:fast [--servers=N] [--rebuild] [any argument of `playwright test`]
+ *
+ * With --engine=webkit (pnpm test:e2e:webkit) the main tasks run on an iPhone with Safari's engine: playwright.webkit.config.ts.
  *
  * One compiled copy of the app, N servers with their own memory (ports 3200 and up; LH_E2E_FAST_PORT moves them) and N
  * workers, each worker talking to its own server. `pnpm test:e2e` and CI are not affected.
@@ -18,10 +23,11 @@ const report = join(workspace, "results.json");
 const stamp = join(app, ".next", "lh-fingerprint");
 const args = process.argv.slice(2);
 const own = (name: string) => args.find((argument) => argument.startsWith(`--${name}=`))?.split("=")[1];
-const passed = args.filter((argument) => !/^--(servers=|rebuild$)/.test(argument));
+const passed = args.filter((argument) => !/^--(servers=|engine=|rebuild$)/.test(argument));
 const firstPort = Number(process.env.LH_E2E_FAST_PORT) || 3200;
 // About four threads and 2 GB for each server with its browser.
 const fits = Math.max(1, Math.min(8, Math.floor(availableParallelism() / 4), Math.floor(freemem() / 2 ** 31)));
+const onIphone = own("engine") === "webkit";
 const servers = Number(own("servers")) || fits;
 const seconds = (from: number) => `${((Date.now() - from) / 1000).toFixed(0)} s`;
 
@@ -54,6 +60,9 @@ async function compile(): Promise<void> {
 }
 
 async function main(): Promise<number> {
+  if (onIphone && process.env.LH_E2E_STAND_IN !== "chromium" && !existsSync(webkit.executablePath())) {
+    throw new Error("Safari's engine is not installed. Once, if you want it: corepack pnpm exec playwright install webkit");
+  }
   mkdirSync(logs, { recursive: true });
   const ports = Array.from({ length: servers }, (_, index) => firstPort + index);
   for (const port of ports) {
@@ -67,11 +76,13 @@ async function main(): Promise<number> {
   });
   running.push(...started);
   await Promise.all(started.map((child, index) => answers(ports[index], child)));
+  // Fifty ports up: playwright.webkit.config.ts looks for them there.
+  if (onIphone) await Promise.all(ports.map((port) => plainCookies(port + 50, port)));
   console.log(`${servers} servers ready on ports ${ports[0]} to ${ports.at(-1)}.`);
   const start = Date.now();
   const playwright = (what: string[]) => {
     rmSync(report, { force: true });
-    const tests = spawn(process.execPath, [join(root, "node_modules/@playwright/test/cli.js"), "test", "--config", "playwright.fast.config.ts", ...what], {
+    const tests = spawn(process.execPath, [join(root, "node_modules/@playwright/test/cli.js"), "test", "--config", onIphone ? "playwright.webkit.config.ts" : "playwright.fast.config.ts", ...what], {
       cwd: root, stdio: "inherit", env: { ...process.env, LH_E2E_FAST_SERVERS: String(servers), LH_E2E_FAST_PORT: String(firstPort) },
     });
     running.push(tests);

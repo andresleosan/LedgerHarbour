@@ -1,6 +1,7 @@
 /* Layout only. Colours, type and controls come from the foundation tokens and primitives. */
 .page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--lh-space-4);
   max-width: 48rem;
 }
@@ -10,7 +11,7 @@
 
 .page > :global(.lh-page-header) { margin-bottom: 0; }
 
-.section { display: grid; gap: var(--lh-space-4); align-content: start; }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); align-content: start; }
 .section > h2, .sectionTitle { margin: 0; font-size: var(--lh-text-lg); font-weight: 700; line-height: 1.25; }
 .hint { margin: 0; font-size: var(--lh-text-sm); color: var(--lh-ink-muted); }
 .line { margin: 0; font-size: var(--lh-text-md); }

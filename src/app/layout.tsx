@@ -17,6 +17,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  // The keyboard makes the page shorter instead of covering the button at its foot. Safari does not know it and ignores it.
+  interactiveWidget: "resizes-content",
   themeColor: "#f7f8f5",
   colorScheme: "light",
 };

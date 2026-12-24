@@ -1,7 +1,7 @@
 .top { display: flex; flex-wrap: wrap; align-items: end; gap: var(--lh-space-3) var(--lh-space-5); }
 .picker { flex: 0 1 20rem; min-width: 0; }
 .state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); min-height: var(--lh-target); }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--lh-space-4); align-items: start; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--lh-space-4); align-items: start; }
 .plainFieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
 .proposals { display: grid; gap: var(--lh-space-4); margin: 0; padding: 0; list-style: none; }
 .proposals > li { display: grid; gap: var(--lh-space-3); }

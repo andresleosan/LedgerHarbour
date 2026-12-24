@@ -1276,6 +1276,7 @@
     "allCategories": "Ver todas las categorías",
     "noMatch": "Ninguna categoría se llama así.",
     "matches": "{count} categorías",
+    "matchesOne": "1 categoría",
     "tapHint": "Toca una línea para decir qué es.",
     "categories": "Categorías",
     "filedAs": "{line}: colocada en {place}",

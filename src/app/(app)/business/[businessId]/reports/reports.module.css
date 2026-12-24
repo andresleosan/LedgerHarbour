@@ -10,7 +10,8 @@
 .figure { display: inline-flex; margin-inline: calc(-1 * var(--lh-space-1)); }
 .figure button { font-variant-numeric: tabular-nums; }
 /* With one column the whole row opens the entries behind its amount. */
-.single :global(.lh-table tbody tr:has(button)) { position: relative; }
+/* The transform is for Safari, where a table row does not hold what is placed inside it: every row would open the last one. */
+.single :global(.lh-table tbody tr:has(button)) { position: relative; transform: translate(0); }
 .single :global(.lh-table tbody tr:has(button):hover) { background: var(--lh-surface-sunken); }
 .single .figure button { gap: 0; }
 .single .figure button::after { content: ""; position: absolute; inset: 0; }

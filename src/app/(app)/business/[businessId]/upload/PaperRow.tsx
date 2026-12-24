@@ -114,7 +114,7 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
       {more.length > 0 || showsPaper ? (
         <button type="button" className={`lh-button lh-button-quiet lh-button-icon-only ${styles.more}`} disabled={!queue} aria-haspopup="dialog" onClick={() => setMenu(true)}>
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>
-          <span className="sr-only">{words.more} {name}</span>
+          <span className="sr-only">{words.more} {title === name ? name : `${title}, ${name}`}</span>
         </button>
       ) : <span className="sr-only">{name}</span>}
       {actions.length > 0 ? <div className={styles.actions}>{actions}</div> : null}

@@ -9,6 +9,7 @@ import { ChoiceCards } from "./ChoiceCards";
 import styles from "./capture.module.css";
 import { Sheet } from "./Sheet";
 import { fillText, useCaptureText } from "./use-capture-text";
+import { useUiText } from "./use-ui-text";
 
 /** For a purchase: what it is almost always comes first. */
 const GROUPS: HeadingGroup[] = ["expenses", "cost_of_sales", "assets", "liabilities", "equity", "income"];
@@ -43,6 +44,7 @@ const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, 
  */
 export function CategoryPicker({ headings, groupLabels, value, onChange, suggestedId, valueShown, recentIds, name, legend, labelledBy, error, disabled, footer }: CategoryPickerProps) {
   const { capture } = useCaptureText();
+  const { ui } = useUiText();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const searchId = useId();
@@ -78,7 +80,9 @@ export function CategoryPicker({ headings, groupLabels, value, onChange, suggest
           <label className="lh-field-label" htmlFor={searchId}>{capture.bought.search}</label>
           <input id={searchId} className="lh-input" type="search" autoComplete="off" enterKeyHint="search" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
-        {matches.length === 0 ? <p className={styles.pickerEmpty} role="status">{fillText(capture.bought.noMatch, { q: query.trim() })}</p> : null}
+        <p className={folded !== "" && matches.length === 0 ? styles.pickerEmpty : "sr-only"} role="status">
+          {folded === "" ? "" : matches.length === 0 ? fillText(capture.bought.noMatch, { q: query.trim() }) : fillText(matches.length === 1 ? ui.search.foundOne : ui.search.found, { n: matches.length })}
+        </p>
         {GROUPS.map((group) => {
           const items = matches.filter((heading) => heading.group === group);
           if (items.length === 0) return null;

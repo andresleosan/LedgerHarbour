@@ -19,6 +19,8 @@ function waitForHydration(page: Page): void {
       );
       // React marks the elements while it renders and commits a moment later: the page is ready when it has gone idle.
       await page.evaluate(() => new Promise<void>((done) => {
+        // Safari has no requestIdleCallback.
+        if (!window.requestIdleCallback) { setTimeout(done, 100); return; }
         requestIdleCallback(() => requestIdleCallback(() => done(), { timeout: 500 }), { timeout: 1_000 });
       }));
     } catch { /* the test judges the page */ }

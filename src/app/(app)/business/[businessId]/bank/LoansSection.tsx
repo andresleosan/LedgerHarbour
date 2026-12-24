@@ -187,7 +187,7 @@ function RepaymentForm({ ctx, loans, lines, multipleAccounts, onRecorded }: { ct
         {lines.data === null ? (
           lines.failed
             ? <Notice tone="error" action={<Button variant="secondary" onClick={lines.reload}>{copy.page.retry}</Button>}>{copy.page.loadError}</Notice>
-            : <LoadingState label={copy.page.loading} rows={1} />
+            : <LoadingState label={copy.page.loading} rows={1} quiet />
         ) : all.length === 0 ? (
           <Notice tone="info" action={<ButtonLink variant="secondary" href={ctx.hrefFor(`/business/${ctx.businessId}/movements/import`)}>{text.noPaymentsAction}</ButtonLink>}>{text.noPayments}</Notice>
         ) : (

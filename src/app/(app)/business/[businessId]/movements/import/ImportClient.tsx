@@ -241,7 +241,13 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
             {!readOnly && pdfReady && (
               <PdfStep api={api} locale={locale} copy={messages[locale].statementPdf} chosen={pdf} disabled={busy !== null} reviewHref={hrefFor(`/business/${businessId}/movements/review`)}
                 accounts={accounts.filter((account) => account.kind === "bank").map((account) => ({ id: account.id, name: account.name, number: account.accountNumberMasked ?? "" }))}
-                onTaken={() => setPdf(null)} onActive={setPdfActive} onChanged={async (went) => { await load(); if (went) setTurn((current) => current + 1); }} />
+                onTaken={() => setPdf(null)} onActive={setPdfActive} onChanged={async (went) => {
+                  await load();
+                  if (!went) return;
+                  // The button went with the proposal. Who is on something else stays there.
+                  focusTray.current = document.activeElement === null || document.activeElement === document.body;
+                  setTurn((current) => current + 1);
+                }} />
             )}
 
             {!readOnly && preview && file && (

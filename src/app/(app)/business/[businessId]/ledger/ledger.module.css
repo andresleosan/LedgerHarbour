@@ -1,4 +1,4 @@
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--lh-space-4); align-items: start; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--lh-space-4); align-items: start; }
 .headings { display: grid; gap: var(--lh-space-1); margin: 0; padding: var(--lh-space-2) 0 var(--lh-space-2) var(--lh-space-5); overflow-wrap: anywhere; }
 .hint { margin: 0; }
 .form { display: grid; gap: var(--lh-space-4); max-width: 34rem; padding-block: var(--lh-space-3) var(--lh-space-4); }

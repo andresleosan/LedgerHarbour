@@ -15,6 +15,8 @@
 .shell-business-button:hover { background: var(--lh-surface-sunken); }
 .shell-business-only { flex: 1 1 auto; margin: 0; font-weight: 600; }
 .shell-business-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* One line cut short says less than two whole ones when the text is big. */
+@media (max-width: 18em) { .shell-business-only { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; } }
 .shell-header-account { display: none; }
 
 /* Drop-downs: the account (desktop header) and the business switcher (sidebar) */
@@ -85,6 +87,10 @@
 .shell-more { display: grid; gap: var(--lh-space-2); }
 .shell-more .shell-group-title { margin-top: var(--lh-space-1); }
 .shell-more-grid, .shell-more .shell-account .shell-nav-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+@media (max-width: 18em) { .shell-more-grid, .shell-more .shell-account .shell-nav-list { grid-template-columns: minmax(0, 1fr); } }
+/* The keyboard is open, or the text is huge: what is left of the screen is for the page. */
+@media (max-height: 30rem) and (orientation: portrait) { .shell-tabbar { position: static; } }
 
 /* Section tabs */
 .section-nav { display: flex; gap: var(--lh-space-1); margin: 0 0 var(--lh-space-5); overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; box-shadow: inset 0 -1px var(--lh-border); }

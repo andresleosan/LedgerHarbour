@@ -122,7 +122,7 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
           </div>
         )}
         <p className={typed && !state.proposal && !loading && found.length === 0 ? styles.muted : "sr-only"} role="status">
-          {!typed || state.proposal || loading ? "" : found.length === 0 ? copy.noMatch : fill(copy.matches, { count: found.length })}
+          {!typed || state.proposal || loading ? "" : found.length === 0 ? copy.noMatch : fill(found.length === 1 ? copy.matchesOne : copy.matches, { count: found.length })}
         </p>
         {!state.proposal && (typed ? aiEnabled && <div><Button type="submit" busy={busy} busyLabel={copy.proposing} disabled={disabled}>{copy.propose}{hidden}</Button></div>
           : !all && <div><Button variant="quiet" disabled={disabled || loading} onClick={() => setAll(true)}>{copy.allCategories}{hidden}</Button></div>)}

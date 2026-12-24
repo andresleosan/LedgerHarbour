@@ -5,6 +5,7 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 
 import { Button, ButtonLink } from "./Button";
 import styles from "./capture.module.css";
+import { openDialog } from "./dialog-focus";
 import { fillText, useCaptureText } from "./use-capture-text";
 
 export interface ViewerHighlight {
@@ -49,13 +50,14 @@ export function DocumentViewer({ src, mimeType, label, pages = 1, srcForPage, hi
   const [expanded, setExpanded] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const giveBack = useRef<() => void>(undefined);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const pinch = useRef<{ distance: number; scale: number } | null>(null);
 
   useEffect(() => {
     const dialog = dialogRef.current;
     if (!dialog) return;
-    if (expanded && !dialog.open) dialog.showModal();
+    if (expanded && !dialog.open) giveBack.current = openDialog(dialog);
     if (!expanded && dialog.open) dialog.close();
   }, [expanded]);
 
@@ -141,7 +143,7 @@ export function DocumentViewer({ src, mimeType, label, pages = 1, srcForPage, hi
         {expandable && !full ? <Button variant="secondary" onClick={() => setExpanded(true)}>{capture.viewer.expand}</Button> : null}
       </div>
       {expandable && !full ? (
-        <dialog ref={dialogRef} className={styles.viewerDialog} aria-label={label} onClose={() => setExpanded(false)}>
+        <dialog ref={dialogRef} className={styles.viewerDialog} aria-label={label} onClose={() => { giveBack.current?.(); setExpanded(false); }}>
           {expanded ? (
             <div className={styles.viewerDialogPanel}>
               <div className={styles.viewerDialogHead}>

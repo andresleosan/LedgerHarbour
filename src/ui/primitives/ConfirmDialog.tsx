@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useId, useRef, useSt
 import type { ReactNode } from "react";
 
 import { Button } from "./Button";
+import { openDialog } from "./dialog-focus";
 import { Field } from "./Field";
 import { Notice } from "./Notice";
 import { TextInput } from "./TextInput";
@@ -27,7 +28,9 @@ export interface ConfirmDialogProps {
 
 export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, tone = "danger", focus, busy, error, confirmPhrase, children, onConfirm, onCancel }: ConfirmDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  const giveBack = useRef<() => void>(undefined);
   const titleId = useId();
+  const bodyId = useId();
   const { ui } = useUiText();
   const [typed, setTyped] = useState("");
   const phraseOk = confirmPhrase === undefined || typed.trim() === confirmPhrase;
@@ -37,17 +40,17 @@ export function ConfirmDialog({ open, title, body, confirmLabel, cancelLabel, to
     if (!dialog) return;
     if (open && !dialog.open) {
       setTyped("");
-      dialog.showModal();
+      giveBack.current = openDialog(dialog);
       dialog.querySelector<HTMLElement>(tone === "danger" || focus === "cancel" ? "[data-confirm-cancel]" : "[data-confirm-ok]")?.focus();
     }
     if (!open && dialog.open) dialog.close();
   }, [open, tone, focus]);
 
   return (
-    <dialog ref={ref} className="lh-dialog" aria-labelledby={titleId} onCancel={(event) => { event.preventDefault(); onCancel(); }} onClick={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
+    <dialog ref={ref} className="lh-dialog" aria-labelledby={titleId} aria-describedby={body ? bodyId : undefined} onClose={() => giveBack.current?.()} onCancel={(event) => { event.preventDefault(); onCancel(); }} onClick={(event) => { if (event.target === event.currentTarget) onCancel(); }}>
       <form className="lh-dialog-panel" method="dialog" onSubmit={(event) => { event.preventDefault(); if (phraseOk && !busy) onConfirm(); }}>
         <h2 className="lh-dialog-title" id={titleId}>{title}</h2>
-        {body ? <div className="lh-dialog-body">{body}</div> : null}
+        {body ? <div className="lh-dialog-body" id={bodyId}>{body}</div> : null}
         {children}
         {confirmPhrase !== undefined ? (
           <Field label={ui.confirm.typePhrase.replace("{phrase}", confirmPhrase)}>

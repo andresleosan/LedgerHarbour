@@ -2,7 +2,7 @@
 .packHead { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--lh-space-3); }
 .packHead > h2 { flex: 1 1 14rem; }
 .form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); max-width: 40rem; min-width: 0; }
-.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr)); gap: var(--lh-space-4); align-items: start; }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: var(--lh-space-4); align-items: start; }
 .plainFieldset { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); min-width: 0; margin: 0; padding: 0; border: 0; }
 .subrow { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-3); padding-block: var(--lh-space-3); border-bottom: 1px solid var(--lh-border); }
 .list { display: grid; gap: var(--lh-space-2); margin: 0; padding: 0 0 var(--lh-space-3); list-style: none; }

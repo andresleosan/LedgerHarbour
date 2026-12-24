@@ -29,6 +29,11 @@ export function PaperList({ businessId, papers, hold, signedOut, queue, onTakeAn
   const list = useRef<HTMLDivElement>(null);
   const text = useRef<HTMLParagraphElement>(null);
   const summary = summaryOf(papers, hold, words);
+  // Read out when a stage starts and when all of it ends. In between the numbers go up in silence: thirty photos are not
+  // thirty sentences. They can be read at any moment.
+  const [heard, setHeard] = useState({ stage: "", text: "" });
+  if (heard.stage !== summary.stage) setHeard({ stage: summary.stage, text: summary.text });
+  const loud = summary.stage === "ended" || heard.stage !== summary.stage || heard.text === summary.text;
   const finished = papers.length > 0 && summary.progress === null;
   const wanted = finished ? byNeed(papers).join() : "";
 
@@ -64,7 +69,7 @@ export function PaperList({ businessId, papers, hold, signedOut, queue, onTakeAn
       {signedOut ? <SessionEnded papers={papers} /> : null}
       <div className={styles.summary} data-testid="paper-summary">
         <p className={styles.summaryText} ref={text} tabIndex={-1}>
-          <span role="status" aria-live="polite">{summary.text}</span>
+          <span role="status" aria-live={loud ? "polite" : "off"}>{summary.text}</span>
           {hold?.reason === "limit" ? <Countdown until={hold.until} /> : null}
         </p>
         {reviewHref ? <ButtonLink variant={finished ? "primary" : "secondary"} href={reviewHref}>{words.review}</ButtonLink> : null}

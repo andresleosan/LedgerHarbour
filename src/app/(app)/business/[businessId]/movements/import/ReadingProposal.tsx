@@ -197,7 +197,7 @@ export function ReadingProposal({ view, proposal, locale, copy, accounts, busy, 
   return (
     <div className={styles.stack} ref={card}>
       <div className={styles.stackTight}>
-        <h2 className={styles.sectionTitle}>{copy.proposalTitle}</h2>
+        <h2 className={`${styles.sectionTitle} ${local.focusTarget}`} tabIndex={-1}>{copy.proposalTitle}</h2>
         <p className={local.what}>{[`${proposal.bankName || copy.notRead} ${shortNumber(proposal.accountNumberMasked)}`.trim(), range, count].filter(Boolean).join(" · ")}</p>
         <p className={styles.muted}>{fill(copy.balances, { opening: money(proposal.openingPence, copy), closing: money(proposal.closingPence, copy) })}</p>
         {!asking && chosen && (

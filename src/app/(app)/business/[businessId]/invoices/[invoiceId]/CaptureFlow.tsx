@@ -66,6 +66,13 @@ const storage = {
     try { const store = kind === "local" ? window.localStorage : window.sessionStorage; if (value === null) store.removeItem(key); else store.setItem(key, value); } catch { /* private mode: nothing kept */ }
   },
 };
+/** The next paper came up by itself: whoever goes by ear or by keyboard starts at its title, not at the top of the page. */
+const focusTitle = () => requestAnimationFrame(() => {
+  const title = document.querySelector<HTMLElement>("#main h1");
+  if (!title || (document.activeElement !== null && document.activeElement !== document.body)) return;
+  title.tabIndex = -1;
+  title.focus({ preventScroll: true });
+});
 /** How long the next paper is on screen before it can be approved: a second tap meant for the last one lands on the same button. */
 const SEEN_MS = 800;
 const valuesOf = (invoice: Invoice) => Object.fromEntries(FIELD_KEYS.map((field) => [field, invoice[field] ?? ""])) as Record<FieldKey, string>;
@@ -158,6 +165,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   });
   const focusAfter = useRef<string | null>(null);
   const viewHeading = useRef<HTMLHeadingElement>(null);
+  const pressing = useRef(false);
 
   const draftKey = `lh-capture-draft:${invoiceId}`;
   const stepsKey = `lh-capture-steps:${invoiceId}`;
@@ -199,7 +207,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
       const proposal = proposedPayment(values, only);
       if (only.length === 1 && proposal.paidOn && proposal.amount) { setAnswer(only[0].kind === "cash" ? "cash" : "account"); setAccountId(only[0].id); setPaidOn(proposal.paidOn); setAmount(proposal.amount); }
     }
-    try { const stored = JSON.parse(storage.get("session", runKey) ?? "null") as typeof run; if (stored?.at === invoiceId) setRun(stored); } catch { /* ignore */ }
+    try { const stored = JSON.parse(storage.get("session", runKey) ?? "null") as typeof run; if (stored?.at === invoiceId) { setRun(stored); if (props.initialView === "review") focusTitle(); } } catch { /* ignore */ }
     let active = true;
     if (props.initialView === "manual") void fetch(`/api/businesses/${businessId}/profile`).then(async (response) => {
       const profile = response.ok ? await response.json() as { profile?: { gst?: { registered?: boolean } } } : null;
@@ -386,6 +394,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
     chosenByOwner.current = true;
     setHeadingId(id);
     setOpen(null);
+    // The question closes into its line, and whoever answered it goes on from there.
+    if (view === "review") focusAfter.current = "[data-detail='category'] button";
     const next = rememberRecent(recentIds, id);
     setRecentIds(next);
     storage.set("local", recentKey, JSON.stringify(next));
@@ -800,7 +810,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const paymentOpen = open === "payment" || paidAlready;
   const kindDoubt = warnings.some((warning) => ["paper_credit_note", "paper_other", "paper_kind_unsure"].includes(warning.code));
   const kindChoice = <SegmentedChoice legend={capture.review.paperQuestion} name="capture-paper" value={paperChoice} options={paperOptions} onChange={(value) => void setPaperChoice(value)} />;
-  const closeDetail = (field: FieldKey) => { setOpen(null); setStepError(null); setDrafts((all) => { const next = { ...all }; delete next[field]; return next; }); };
+  const closeDetail = (field: FieldKey) => { focusAfter.current = `[data-detail="${field}"] button`; setOpen(null); setStepError(null); setDrafts((all) => { const next = { ...all }; delete next[field]; return next; }); };
   const saveDetail = async (field: FieldKey) => {
     setBusy("field"); setStepError(null);
     const problem = await saveFields({ [field]: drafts[field] ?? values[field] });
@@ -863,13 +873,16 @@ export function CaptureFlow(props: CaptureFlowProps) {
     }
     // Leaving the box says at once what is wrong with it; nothing typed is lost.
     const onLeave = (event: FocusEvent<HTMLFormElement>) => {
+      // Safari does not say which button took the focus, and an error drawn now would move «Cancelar» away from the pointer.
+      if (pressing.current) return;
       if (event.currentTarget.contains(event.relatedTarget) || !(drafts[field] ?? "").trim()) return;
       const problem = problemText(field, drafts[field]!);
       if (problem) { setOpen(field); setStepError(problem); }
     };
     const title = field === "currencyReference" && asked ? capture.currency.paidIn : asked && isEssential(field) && values[field].trim() === "" ? words(field).question : label(field);
     return (
-      <form className={`${styles.controlStack} ${styles.question}`} key={field} data-detail={field} noValidate onSubmit={(event) => { event.preventDefault(); if (busy === null) void saveDetail(field); }} onBlur={onLeave}>
+      <form className={`${styles.controlStack} ${styles.question}`} key={field} data-detail={field} noValidate onSubmit={(event) => { event.preventDefault(); if (busy === null) void saveDetail(field); }} onBlur={onLeave}
+        onPointerDown={() => { pressing.current = true; }} onPointerUp={() => { pressing.current = false; }} onPointerCancel={() => { pressing.current = false; }}>
         <Field label={title}
           hint={field === "total" && foreignTotal && asked ? fillText(capture.currency.paperSays, { amount: foreignTotal }) : asked ? warningText(field) : undefined} error={editing ? stepError : undefined}>
           {(control) => (
