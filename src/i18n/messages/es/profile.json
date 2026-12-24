@@ -236,7 +236,7 @@
     "month": "Mes",
     "day": "Día",
     "effectiveFromHint": "La fecha en que el cambio empezó a ser cierto. Usa hoy si no lo sabes.",
-    "answeredCount": "{section} · {answered} de {total} respondidas",
+    "answeredCount": "{section} · {answered} de {total}",
     "reminderHint": "Un número, o varios separados por comas, por ejemplo 30, 7.",
     "reminderError": "Usa números enteros hasta 999 separados por comas, por ejemplo 30, 7.",
     "turnoverError": "Escribe un importe en libras, por ejemplo 250000 o 250000.00.",
@@ -259,7 +259,22 @@
     "saveErrorTitle": "No se guardaron las respuestas",
     "leaveWarning": "Tienes cambios sin guardar.",
     "leave": "Salir",
-    "stay": "Quedarme"
+    "stay": "Quedarme",
+    "missingTitle": "Falta por contestar",
+    "answeredTitle": "Tus respuestas",
+    "moreTitle": "Otros datos",
+    "change": "Cambiar",
+    "dayOfMonth": "{day} de {month}",
+    "why": {
+      "legal_form": "Decide qué presentaciones tienes y cuándo vencen.",
+      "trading_name": "Sale en tu declaración de autónomo.",
+      "gst_registered": "Decide si la app prepara tu GST.",
+      "gst_scheme": "Decide cómo se calcula tu GST.",
+      "gst_frequency": "Decide cuándo vence cada declaración de GST.",
+      "employer": "Decide si hay una declaración de nóminas cada mes.",
+      "company_activity": "Decide si la app puede preparar tu impuesto.",
+      "business_licence_renewal_date": "Para avisarte antes de que caduque."
+    }
   },
   "periodLabels": {
     "manpowerFirst": "primera declaración de {year}",

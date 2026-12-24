@@ -136,7 +136,7 @@ test("when the workbook arrives later, the download names what is missing and th
   await uploadTemplate(page, base, await buildSyntheticTemplate());
   await page.goto(`/business/${businessId}/year?locale=es`);
   const workbook = page.getByRole("region", { name: "Tu libro de cuentas" });
-  await expect(workbook).toContainText("Elige en Ajustes › Cuentas la hoja del libro de Banco principal.", firstCompile);
+  await expect(workbook).toContainText("Elige en Ajustes › Banco y año la hoja del libro de Banco principal.", firstCompile);
   await expect(workbook).toContainText("1 movimiento está ordenado con una categoría estándar de la app, que el libro de tu contable no tiene. Ponle una categoría del libro.");
   await expect(workbook).not.toContainText("ya no acepta");
   await expect(workbook).not.toContainText("null");

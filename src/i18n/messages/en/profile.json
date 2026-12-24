@@ -236,7 +236,7 @@
     "month": "Month",
     "day": "Day",
     "effectiveFromHint": "The date the change became true. Use today if you are not sure.",
-    "answeredCount": "{section} · {answered} of {total} answered",
+    "answeredCount": "{section} · {answered} of {total}",
     "reminderHint": "One number, or several with commas between them, for example 30, 7.",
     "reminderError": "Use whole numbers up to 999 with commas between them, for example 30, 7.",
     "turnoverError": "Type an amount in pounds, for example 250000 or 250000.00.",
@@ -259,7 +259,22 @@
     "saveErrorTitle": "The answers were not saved",
     "leaveWarning": "You have changes that are not saved.",
     "leave": "Leave",
-    "stay": "Stay"
+    "stay": "Stay",
+    "missingTitle": "Still to answer",
+    "answeredTitle": "Your answers",
+    "moreTitle": "Other details",
+    "change": "Change",
+    "dayOfMonth": "{day} {month}",
+    "why": {
+      "legal_form": "Decides which filings you have and when they are due.",
+      "trading_name": "Goes on your self-employment return.",
+      "gst_registered": "Decides whether the app prepares your GST.",
+      "gst_scheme": "Decides how your GST is worked out.",
+      "gst_frequency": "Decides when each GST return is due.",
+      "employer": "Decides whether there is a pay return every month.",
+      "company_activity": "Decides whether the app can prepare your tax.",
+      "business_licence_renewal_date": "So you are told before it runs out."
+    }
   },
   "periodLabels": {
     "manpowerFirst": "first return of {year}",

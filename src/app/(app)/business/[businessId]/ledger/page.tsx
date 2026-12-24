@@ -5,6 +5,7 @@ import { use, useCallback, useEffect, useRef, useState, type FormEvent, type Rea
 import { messages } from "@/i18n/config";
 import { parsePounds } from "@/modules/accounting/money";
 import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
+import { accountName } from "@/ui/labels/account-name";
 import { humanLabel } from "@/ui/labels/human-label";
 import {
   AmountInput, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader,
@@ -153,12 +154,12 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
       const response = await fetch(`${api}/accounts`);
       const payload = await response.json() as { accounts?: Category[]; error?: { code?: string } };
       if (!response.ok || !payload.accounts) { setCategoriesError(errorText(response.status, payload.error?.code, copy.errors)); return; }
-      setCategories(payload.accounts.filter((account) => account.isActive && !account.key.startsWith("bank:")).sort((a, b) => a.sortOrder - b.sortOrder));
+      setCategories(payload.accounts.filter((account) => account.isActive && !account.key.startsWith("bank:")).sort((a, b) => a.sortOrder - b.sortOrder).map((account) => ({ ...account, name: accountName(account, locale) })));
       setCategoriesError(null);
     } catch {
       setCategoriesError(copy.errors.generic);
     }
-  }, [api]);
+  }, [api, locale]);
 
   useEffect(() => {
     void loadCategories();
@@ -180,9 +181,9 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
   }, [businessId, loadBalances, loadCategories]);
 
   const shownAmount = (pence: number, type: AccountType) => formatMoney(NEGATED.has(type) && pence !== 0 ? -pence : pence);
-  const categoryName = (row: BalanceRow) => row.account.key.startsWith("bank:") || row.account.name === row.account.key
+  const categoryName = (row: BalanceRow) => row.account.key.startsWith("bank:")
     ? humanLabel("accountKey", row.account.key, locale, { accounts: moneyAccounts })
-    : row.account.name;
+    : accountName(row.account, locale);
   const yearDates = () => {
     const year = years.find((candidate) => candidate.id === yearId) ?? years[0];
     return year ? { from: year.startDate, to: year.endDate } : thisYear();
@@ -357,6 +358,9 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
   const unlinked = unmapped.length;
   const fixOpen = (errors: Errors) => Object.values(errors).some(Boolean);
 
+  // The first load draws nothing else: the year, the notice and the figures arrive together and nothing jumps.
+  if (balancesState === "loading" && !balances) return <div className={compact.page}><PageHeader title={books.title} /><LoadingState label={books.balances.loading} rows={6} /></div>;
+
   return (
     <div className={compact.page}>
       <PageHeader title={books.title} />
@@ -405,7 +409,6 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
           {yearId === "" && shown && balancesState === "ready" && <p className={compact.muted}>{fill(books.balances.range, { from: formatDate(shown.from, locale), to: formatDate(shown.to, locale) })}</p>}
           {balancesState === "ready" && <p className="sr-only" role="status">{books.balances.loaded}</p>}
 
-          {balancesState === "loading" && !balances && <LoadingState label={books.balances.loading} />}
           {balancesState === "error" && (
             <ErrorState title={books.balances.loadErrorTitle} body={balancesError} retry={{ label: books.fix.retry, onClick: () => void loadBalances(range.from, range.to) }} />
           )}

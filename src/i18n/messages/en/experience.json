@@ -129,7 +129,10 @@
     "figuresTitle": "Your figures",
     "figuresHow": "Where these figures come from",
     "pendingUnreadOne": "1 paper not read",
-    "pendingUnread": "{count} papers not read"
+    "pendingUnread": "{count} papers not read",
+    "incomplete": "Incomplete",
+    "incompleteSort": "Sort them",
+    "incompleteLink": "Link them"
   },
   "monthly": {
     "title": "Monthly check",
@@ -164,7 +167,9 @@
     "actions": {
       "bank_covered": "Import",
       "tray_empty": "Review",
-      "other": "Open"
+      "other": "Open",
+      "link_headings": "Link them",
+      "suspense_nil": "Review"
     }
   },
   "activity": {
@@ -549,6 +554,10 @@
       "payroll_contributions": "Staff pay, employee's social security",
       "payroll_employer": "Staff pay, your social security",
       "payroll_net": "Staff pay, pay to staff"
+    },
+    "phrases": {
+      "returnDue": "The last day of the month after the period. If the period does not end at a month end, 30 days after it ends.",
+      "paymentDates": "30 November in the year, 31 May of the next one, and the balance on 30 November of the next one."
     }
   },
   "auto": {
