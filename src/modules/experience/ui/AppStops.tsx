@@ -14,13 +14,15 @@ import styles from "./home.module.css";
 export function AppStops({ businessId, locale }: { businessId: string; locale: SupportedLocale }) {
   const [stops, setStops] = useState<Stop[] | null>(null);
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
   const load = async () => {
     setFailed(false);
+    setLoading(true);
     try {
       const response = await fetch(`/api/businesses/${businessId}/inbox?view=stops&locale=${locale}`);
       if (!response.ok) throw new Error();
       setStops((await response.json() as { stops: Stop[] }).stops);
-    } catch { setFailed(true); }
+    } catch { setFailed(true); } finally { setLoading(false); }
   };
   return (
     <details className="lh-disclosure" data-testid="app-stops" onToggle={(event) => { if (event.currentTarget.open && stops === null) void load(); }}>
@@ -28,7 +30,7 @@ export function AppStops({ businessId, locale }: { businessId: string; locale: S
       <div className={styles.stack}>
         <p className={styles.muted}>{t(locale, "stops.intro")}</p>
         {failed ? <p className={styles.muted} role="alert">{t(locale, "common.loadError")} <Button variant="quiet" onClick={() => void load()}>{t(locale, "common.retry")}</Button></p> : null}
-        {!failed && stops === null ? <LoadingState label={t(locale, "common.loading")} rows={2} /> : null}
+        {loading ? <LoadingState label={t(locale, "common.loading")} rows={2} /> : null}
         {stops ? (
           <ul className={styles.stopGrid}>
             {stops.map((stop) => (

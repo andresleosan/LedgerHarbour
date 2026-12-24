@@ -465,7 +465,7 @@ for (const name of ["390", "1280"] as const) {
     await runForm(page).getByRole("button", { name: "Calculate" }).click();
     await expectToast(page, "Pay run worked out. Check it, then add it to your books.");
     const runsCard = card(page, "runs-title");
-    await expect(runsCard.getByRole("heading", { level: 3, name: "December 2026" }).first()).toBeVisible();
+    await expect(runsCard.getByRole("heading", { level: 2, name: "December 2026" }).first()).toBeVisible();
     await runsCard.getByRole("button", { name: "Add to my books" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Add to my books" }).click();
     await expectToast(page, "The December 2026 pay run was added to your books.");

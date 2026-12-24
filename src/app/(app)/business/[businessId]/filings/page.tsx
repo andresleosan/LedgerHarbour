@@ -602,7 +602,7 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
         <h2 className="sr-only" id="filings-rows-title" tabIndex={-1} ref={rowsHeadingRef}>{copy.rows.title}</h2>
         {shownBuckets.map((bucket) => (
           <section className={`lh-card ${compact.tight}`} key={bucket} aria-labelledby={`filings-${bucket}-title`}>
-            <h3 className={compact.title} id={`filings-${bucket}-title`}>{caption(bucket)}</h3>
+            <h2 className={compact.title} id={`filings-${bucket}-title`}>{caption(bucket)}</h2>
             {renderList(bucket, byBucket.get(bucket) as FilingRow[])}
           </section>
         ))}
