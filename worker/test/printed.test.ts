@@ -110,6 +110,7 @@ it("a file without all its pages, and a list that lacks lines, are said", async 
   // Its subtotal is the total: nothing to say of it while the lines add up to it, and nothing ties the tax.
   expect(await read(roll, { subtotal: "105.00", total: "105.00" }, "105.00")).toMatchObject({ warnings: [], checks: { sums: false } });
   expect((await read(roll, { subtotal: "105.00", total: "105.00" }, "100.00")).warnings.length).toBeGreaterThan(1);
+  expect(await read(await pdf(sheet("QF-101", ["Oak posts   105.00", ...PLAIN.slice(1)])), {}, "105.00")).toMatchObject({ warnings: [], checks: { sums: false } });
   expect((await read(roll, over, "90.00")).warnings.map(({ field, code }) => [field, code])).toEqual(expect.arrayContaining([["lines", "sum_mismatch"]]));
 });
 

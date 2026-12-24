@@ -594,17 +594,19 @@ export function invoiceSumsChecked(
 }
 
 /**
- * A till's roll: the lines add up to a subtotal that is the total, and the tax printed after it is already inside. Nothing
- * is wrong in it, but nothing ties that tax either.
+ * Lines with their tax inside, as a till or a small trader prints them: they add up to the total, and the subtotal is the
+ * total less the tax or, on a till's roll, the total again. Nothing is wrong in it, but nothing ties each line's tax: it is
+ * neither doubted nor counted as tied.
  */
-export function taxInsideTotal(
+export function taxInsideLines(
   fields: Pick<InvoiceReading["fields"], "subtotal" | "taxAmount" | "total">,
   lines: { net: string | null }[],
   mark: DecimalMark = ".",
   discounts: bigint[] = [],
 ) {
   const [subtotal, tax, total] = TOTAL_FIELDS.map((key) => (fields[key]?.trim() ? parseAmount(fields[key], mark) : null));
-  if (total === null || total <= 0n || subtotal !== total || tax === null || tax <= 0n || tax * 2n >= total) return false;
+  if (total === null || total <= 0n || tax === null || tax <= 0n || tax * 2n >= total) return false;
+  if (subtotal !== total && subtotal !== total - tax) return false;
   return lines.some(({ net }) => net?.trim()) && !invoiceSumWarnings({ subtotal: null, taxAmount: null, total: fields.total }, lines, mark, discounts).length;
 }
 
@@ -1009,7 +1011,7 @@ export async function checkInvoice(
   if (unnamed || fields.currencyReference === "$") warnings.push({ field: "currencyReference", code: "not_in_document" });
   const rows = [...text.split("\n"), ...copied, ...copiedRows];
   const discounts = discountsPrinted(rows, mark);
-  const taxInside = taxInsideTotal(fields, read, mark, discounts);
+  const taxInside = taxInsideLines(fields, read, mark, discounts);
   if (!taxInside) warnings.push(...invoiceSumWarnings(fields, read, mark, discounts));
   // Two invoices in one file: the reading holds one of them, and the other must not be lost. A credit note or a statement
   // of account names other invoices by right.

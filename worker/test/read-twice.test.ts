@@ -286,14 +286,14 @@ it("a value one of them read never goes in silence because the other saw none, a
         const out = await setup({ first: reads("100.00", net), second: reads("", net) }, { hybrid, codex }).read(file);
         if (file.mimeType === "image/jpeg") expect(out.crossCheck!.choices.map(({ field }) => field)).toContain("subtotal");
         else {
-          // The text of the PDF prints both, and they add up: nobody has to be asked, and a line with its tax inside is said.
+          // The text of the PDF prints both, and they add up: nobody has to be asked. A line with its tax inside is no doubt either, but it does not tie.
           expect(out).toMatchObject({ fields: { subtotal: "100.00", taxAmount: "£5.00" }, crossCheck: { choices: [] } });
-          expect(out.warnings.map(({ field }) => field)).toEqual(net ? ["subtotal", "lines"] : []);
+          expect([out.warnings, out.checks!.sums]).toEqual([[], false]);
         }
       }
   // Nobody read either of them: the total ties with the line by itself, and it would have gone in without its tax.
   const none = await setup({ first: reads("", "105.00"), second: reads("", "105.00") }).read(await pdf(rows("   105.00")));
-  expect(none).toMatchObject({ fields: { subtotal: "£100.00", taxAmount: "£5.00" }, warnings: [{ code: "sum_mismatch" }, { code: "sum_mismatch" }] });
+  expect(none).toMatchObject({ fields: { subtotal: "£100.00", taxAmount: "£5.00" }, warnings: [], checks: { sums: false } });
   const korun = [...ROWS.slice(0, 5), "Subtotal   CZK 100.00", "GST   CZK 20.00", "Total   CZK 120.00"];
   const says = (currencyReference: string) => ({ reads: invoice({ currencyReference }) });
   const read = async (first: string, second: string, printed: string[]) => {
