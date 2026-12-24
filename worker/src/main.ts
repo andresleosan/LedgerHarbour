@@ -61,6 +61,7 @@ import { acquireLock, AlreadyRunningError, HISTORY_DIR, isPausedSync, isStopRequ
 import {
   LlmError,
   UnreadableDocumentError,
+  type LlmClient,
   type Logger,
   type ManagedRuntimeConfig,
   type ReaderConfig,
@@ -215,6 +216,7 @@ export function makeEngines(
     },
     { probe: false },
   );
+  const copyText = createOcrReader(() => ocr.ensureReady(), () => ocr.endpoint());
   return {
     runtimeFor(settings) {
       const runtime = make(settings, log, {
@@ -229,7 +231,7 @@ export function makeEngines(
         },
       };
     },
-    independent: createOcrReader(() => ocr.ensureReady(), () => ocr.endpoint()),
+    independent: { readText: (image, signal) => doubting(ocr, () => copyText.readText(image, signal)) },
   };
 }
 
@@ -345,8 +347,21 @@ const STOP_FAILED_ES = (runtime: ManagedRuntimeConfig) =>
     : "Comprueba la memoria en LM Studio: el modelo se descargará tras su límite de inactividad.";
 
 /** The reader's model client, talking to wherever (and with whatever key) the runtime runs now. */
-export function readerLlm(role: RoleConfig, runtime: Pick<LocalRuntime, "identifier" | "endpoint">) {
-  return createLlmClient({ ...role, model: runtime.identifier }, fetch, () => runtime.endpoint());
+export function readerLlm(role: RoleConfig, runtime: Pick<LocalRuntime, "identifier" | "endpoint" | "doubt">, fetchImpl: typeof fetch = fetch): LlmClient {
+  const llm = createLlmClient({ ...role, model: runtime.identifier }, fetchImpl, () => runtime.endpoint());
+  return { supportsImages: llm.supportsImages, completeJson: (request) => doubting(runtime, () => llm.completeJson(request)) };
+}
+/** An engine that does not answer a request is started again before the next job, even if it says it is well. */
+async function doubting<T>(runtime: Pick<LocalRuntime, "doubt">, ask: () => Promise<T>): Promise<T> {
+  try {
+    const answer = await ask();
+    runtime.doubt?.(null);
+    return answer;
+  } catch (error) {
+    // Any other failure is an answer all the same: refused, cut off, not what was asked for.
+    if (error instanceof LlmError) runtime.doubt?.(error.reason === "model_unavailable" ? "restart" : null);
+    throw error;
+  }
 }
 
 /** Aborts on Ctrl+C (or the task closing); a second Ctrl+C ends at once. */
@@ -425,7 +440,7 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
     dir: join(config.dataDir, HISTORY_DIR),
     logFile: join(config.dataDir, LOG_FILE),
   });
-  const client = createServerClient(config, token);
+  const client = createServerClient(config, token, fetch, { random: Math.random });
   const audit = createAuditTrail({
     dir: auditDir(config),
     egress: config.egress,

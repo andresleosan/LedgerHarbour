@@ -143,6 +143,7 @@ function singleRuntime({ config, makeRuntime, makeLlm }: ModelSwitchOptions): Mo
     state: () => runtime.state(),
     reason: () => runtime.reason(),
     device: () => runtime.device(),
+    doubt: (how) => runtime.doubt?.(how),
     tokensPerSecond: () => runtime.tokensPerSecond(),
     endpoint: () => runtime.endpoint(),
     ensureReady: () => runtime.ensureReady(),
@@ -512,6 +513,7 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
     state: () => (moving ? "starting" : (engine?.runtime.state() ?? "stopped")),
     reason: () => failure,
     device: () => (moving ? null : (engine?.runtime.device() ?? null)),
+    doubt: (how) => engine?.runtime.doubt?.(how),
     tokensPerSecond: () => engine?.runtime.tokensPerSecond() ?? null,
     endpoint: () => (engine?.runtime ?? mainRuntime).endpoint(),
 
