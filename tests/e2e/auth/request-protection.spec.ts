@@ -28,6 +28,8 @@ test("the pages keep to the policy that the server reports, scripts by nonce inc
   const login = (await page.goto("/login"))!;
   const nonce = /'nonce-([^']+)'/.exec(login.headers()["content-security-policy-report-only"] ?? "")?.[1];
   expect(nonce).toBeTruthy();
+  // What the middleware hands to the page, the cookies among it, stays on the server.
+  expect(Object.keys(login.headers()).filter((name) => name.startsWith("x-middleware-") || name === "x-powered-by")).toEqual([]);
   const scripts = [...(await login.text()).matchAll(/<script\b[^>]*>/g)].map(([tag]) => tag);
   expect(scripts.length).toBeGreaterThan(0);
   expect(scripts.filter((tag) => !tag.includes(`nonce="${nonce}"`))).toEqual([]);
@@ -39,7 +41,8 @@ test("the pages keep to the policy that the server reports, scripts by nonce inc
   await expect(page.getByRole("listitem").filter({ hasText: pdf.name })).toHaveAttribute("data-group", "review", { timeout: 60_000 });
   const pending = JSON.parse((await browserApiRequest(page, `/api/businesses/${businessId}/invoices/pending`)).body) as { invoices?: Array<{ id: string }> };
   const invoice = pending.invoices?.[0]?.id;
-  for (const path of ["", "/invoices", ...(invoice ? [`/invoices/${invoice}`] : []), "/documents", "/movements", "/bank", "/sales", "/contacts", "/payroll", "/reports", "/gst", "/filings", "/year", "/ledger", "/settings", "/settings/members"]) {
+  expect(invoice, "the invoice of the paper, whose page shows the PDF").toBeTruthy();
+  for (const path of ["", "/invoices", `/invoices/${invoice}`, "/documents", "/movements", "/bank", "/sales", "/contacts", "/payroll", "/reports", "/gst", "/filings", "/year", "/ledger", "/settings", "/settings/members"]) {
     await page.goto(`/business/${businessId}${path}`);
     await page.waitForLoadState("networkidle");
   }

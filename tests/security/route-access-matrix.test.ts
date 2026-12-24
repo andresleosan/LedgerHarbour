@@ -355,6 +355,26 @@ describe("the people of a business", () => {
   });
 });
 
+describe("what the answers carry", () => {
+  it("no internal field for anyone, and no address of the others for who only reads", { timeout: 180_000 }, async () => {
+    const opened = await open("matrix-content");
+    const INTERNAL = /"(privateObjectKey|objectKey|tokenHash|providerUserId|providerId|normalizedEmail|password\w*|stack)"|private\//;
+    const lines: string[] = [];
+    for (const role of ["owner_admin", "administrator", "accountant", "viewer"] as const) {
+      const person = role === "owner_admin" ? opened.w.owner : (await opened.w.addPerson(role, `reads-${role}`)).identity;
+      for (const c of cases.filter((candidate) => !candidate.isWrite)) {
+        const { status, text } = await run(c, opened.seeded, opened.w.businessId, person);
+        if (status >= 300) continue;
+        const internal = INTERNAL.exec(text);
+        if (internal) lines.push(`${role}: ${keyOf(c)} carries ${internal[0]}`);
+        if (role !== "owner_admin") for (const [address] of text.matchAll(/[\w.-]+@example\.test/g)) if (address !== person.email) lines.push(`${role}: ${keyOf(c)} carries the address of somebody else`);
+      }
+    }
+    await opened.w.close();
+    expect(lines).toEqual([]);
+  });
+});
+
 describe("everyone else", () => {
   let opened: Opened;
   beforeAll(async () => { opened = await open("matrix-others"); }, 120_000);
