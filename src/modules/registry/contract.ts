@@ -8,6 +8,8 @@ export type DomainEvent =
   | { kind: "movement_saved" | "movement_deleted"; businessId: BusinessId; movementId: string }
   | { kind: "movement_allocated"; businessId: BusinessId; movementId: string }
   | { kind: "statement_imported"; businessId: BusinessId; accountId: string; statementPeriodId: string }
+  /** What a money account began with was said or changed. */
+  | { kind: "opening_balance_set"; businessId: BusinessId; accountId: string }
   // LH-081: a transfer was undone and none of its legs may still carry its group, so the ledger is told the group itself.
   | { kind: "transfer_unlinked"; businessId: BusinessId; transferGroupId: string; financialYearId: string };
 
@@ -166,6 +168,8 @@ function entityOf(event: DomainEvent): string {
       return event.movementId;
     case "statement_imported":
       return event.statementPeriodId || event.accountId;
+    case "opening_balance_set":
+      return event.accountId;
     case "transfer_unlinked":
       return event.transferGroupId;
   }

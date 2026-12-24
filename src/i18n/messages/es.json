@@ -622,6 +622,7 @@
       "FINANCIAL_YEAR_ALREADY_OPEN": "Ya hay otro año abierto. Ciérralo antes de abrir este.",
       "FINANCIAL_YEAR_HAS_MOVEMENTS": "Este año ya tiene movimientos, así que sus fechas ya no pueden cambiar.",
       "FINANCIAL_YEAR_CLOSED": "Este año está cerrado, así que sus saldos iniciales no pueden cambiar. Reábrelo primero.",
+      "OPENING_CARRIED": "Esta cuenta empieza el año con lo que tenía al cerrar el anterior. Para cambiarlo, corrige el año anterior.",
       "INVALID_FINANCIAL_YEAR": "Indica una fecha de inicio y una fecha de fin posterior.",
       "MONEY_ACCOUNT_NAME_TAKEN": "Otra cuenta activa ya tiene este nombre.",
       "SHEET_ALREADY_USED": "Otra cuenta activa ya escribe en esta hoja. Elige otra hoja o deja de usar antes esa cuenta.",

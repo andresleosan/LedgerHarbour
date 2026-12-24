@@ -77,6 +77,7 @@ function describeYearEnd(mode: string, create: Create) {
       const nineMonths = { ...h.deps, money: {
         findYear: async (id: string, businessId: typeof h.businessId) => { const year = await h.persistence.moneyRepository.findYear(id, businessId); return year ? { ...year, startDate: "2026-04-01" } : null; },
         listYears: async () => [],
+        setOpening: async () => {},
       } };
       await createAsset(nineMonths, h.businessId, { description: "Fit-out", acquiredOn: "2026-04-10", costPence: 1_200_000 });
       await h.post("2026-05-01", "sales", [dr(h.bank, 9_000_000), cr(SYSTEM.sales, 9_000_000)]);

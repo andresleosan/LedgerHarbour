@@ -36,7 +36,7 @@ function ownerAccount(profile: ProfileAt, kind: "in" | "out"): string {
 }
 
 /** The equity account a bank balance carried into the first year is set against. */
-function openingEquity(profile: ProfileAt): string {
+export function openingEquity(profile: ProfileAt): string {
   return profile.legalForm === "company" ? CONTROL.reserves : CONTROL.ownerCapital;
 }
 
