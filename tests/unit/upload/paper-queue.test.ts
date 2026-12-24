@@ -28,6 +28,12 @@ beforeEach(() => {
   uploads = (name) => answer({ id: `doc-${name}`, reading: view("queued") }, 201);
   readings = (ids) => ({ readings: ids.map((documentId) => ({ documentId, ...view("queued") })), missing: [], pollAfterMs: 10_000 });
   duplicates = () => [];
+  hashing = 0;
+  const { subtle } = globalThis.crypto;
+  const bytes = Blob.prototype.arrayBuffer;
+  const counted = async <T>(work: Promise<T>) => { hashing += 1; try { return await work; } finally { hashing -= 1; } };
+  vi.spyOn(Blob.prototype, "arrayBuffer").mockImplementation(function (this: Blob) { return counted(bytes.call(this)); });
+  vi.spyOn(subtle, "digest").mockImplementation(((algorithm: string, data: ArrayBuffer) => counted(SubtleCrypto.prototype.digest.call(subtle, algorithm, data))) as typeof subtle.digest);
   vi.stubGlobal("window", Object.assign(events, { sessionStorage: { getItem: (key: string) => stored.get(key) ?? null, setItem: (key: string, value: string) => void stored.set(key, value), removeItem: (key: string) => void stored.delete(key) } }));
   vi.stubGlobal("document", page);
   vi.stubGlobal("navigator", { get onLine() { return isOnline; } });
@@ -47,9 +53,10 @@ beforeEach(() => {
     return answer({}, 404);
   });
 });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
-/** Lets the real SHA-256 finish as well as the pretended clock. */
-const pass = async (ms: number) => { for (let left = ms; left > 0; left -= 50) { await vi.advanceTimersByTimeAsync(50); await new Promise((resolve) => setImmediate(resolve)); } };
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+/** Lets the real SHA-256 finish as well as the pretended clock, however busy the machine is: no turn passes while one is under way. */
+let hashing = 0;
+const pass = async (ms: number) => { for (let left = ms; left > 0; left -= 50) { await vi.advanceTimersByTimeAsync(50); do await new Promise((resolve) => setImmediate(resolve)); while (hashing > 0); } };
 /** Until something is so: how long the real SHA-256 takes is not the test's business. */
 const until = async (so: () => boolean) => { for (let turn = 0; turn < 400 && !so(); turn += 1) await pass(50); expect(so()).toBe(true); };
 const all = (queue: PaperQueue, step: string) => () => steps(queue).every((value) => value === step);
