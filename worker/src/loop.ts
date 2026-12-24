@@ -17,7 +17,7 @@ import {
 } from "./api-client.ts";
 import { withDocuments, type DocumentSession } from "./documents/sandbox.ts";
 import { fieldsForPerson, type AuditTrail, type ReaderPair, type ReaderRole } from "./double/types.ts";
-import { LeaseLostError, withLease } from "./lease.ts";
+import { LeaseLostError, LOOK_MS, sleepWatch, withLease } from "./lease.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
 import type { HistoryDetail } from "./panel/types.ts";
 import {
@@ -39,7 +39,7 @@ export interface LoopDeps {
     ModelSwitch,
     "ensureReady" | "stop" | "readyKinds" | "sameModel" | "borrow" | "prepare" | "llmFor" | "modelNameFor"
   > &
-    Partial<Pick<ModelSwitch, "readersFor" | "secondCanStart">>;
+    Partial<Pick<ModelSwitch, "readersFor" | "secondCanStart" | "doubt">>;
   /** Writes down what is done with each job. Null: nobody does. */
   audit?: AuditTrail | null;
   log: Logger;
@@ -49,16 +49,38 @@ export interface LoopDeps {
   onFinished?(job: FinishedJob): void;
   sleep(ms: number): Promise<void>;
   now(): number;
+  /** 0 to 1: spreads the waits between deliveries. None by default. */
+  random?(): number;
 }
 export const INTERACTIVE_KINDS = ["line_proposal", "invoice_read"] as const;
 export const PAUSE_MS = 5_000;
 export const NOT_READY_MS = 30_000;
 export const MAX_BACKOFF_MS = 60_000;
+/** Longest wait between two tries to deliver: a network that is back is noticed soon. */
+const MAX_DELIVERY_WAIT_MS = 15_000;
+/** Longest rest when job after job finds the engine without an answer. */
+const MAX_REST_MS = 5 * 60_000;
+/** How long, and how many, results that could not be delivered are kept, in memory only. */
+const KEEP_RESULT_MS = 30 * 60_000;
+const MAX_KEPT_RESULTS = 20;
+
+/** A reading that is done and that the app does not have. */
+interface KeptResult {
+  kind: WorkerJobKind;
+  body: ResultRequest & { ok: true };
+  /** Of what was read: the same job with another file is read again. */
+  sha256: string;
+  at: number;
+  /** Tells the history how it ended; null once told (the app gave the job back, and may hand it over again). */
+  finish: ((delivered: boolean) => void) | null;
+}
 
 function failureOf(error: unknown): WorkerFailure {
   if (error instanceof LlmError) return error.reason;
   if (
     error instanceof UnreadableDocumentError ||
+    // Larger than any document may be, whatever the app said when it was uploaded.
+    (error instanceof ServerError && error.status === 413) ||
     (error instanceof Error && error.name === "UnreadableDocumentError")
   )
     return "unreadable";
@@ -93,6 +115,7 @@ function withoutNames(input: LineProposalInput): LineProposalInput {
   delete kept.scope;
   return kept;
 }
+const sha256Of = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 const isNetwork = (error: unknown) =>
   !(error instanceof ContractMismatchError);
 
@@ -115,6 +138,17 @@ export async function runLoop(
   let fatal = false;
   let backoff = 0;
   let paused = false;
+  /** Jobs in a row that found the engine without an answer. */
+  let unanswered = 0;
+  const kept = new Map<string, KeptResult>();
+  const slept = sleepWatch(deps.now);
+  /** After a sleep the engine is asked for a token before it is trusted with a document. */
+  const look = () => {
+    const ms = slept();
+    if (!ms) return;
+    log.info("woke_up", { ms });
+    models.doubt?.("check");
+  };
 
   const wait = (ms: number) =>
     new Promise<void>((done) => {
@@ -135,8 +169,38 @@ export async function runLoop(
   const nextBackoff = () =>
     (backoff = Math.min(MAX_BACKOFF_MS, backoff ? backoff * 2 : 1000));
 
-  /** What was sent in the end, and whether the app took it. */
-  async function deliver(job: ClaimedJob, result: ResultRequest, started: number) {
+  /** A wait that a pause cuts short. */
+  async function rest(ms: number) {
+    for (let left = ms; left > 0 && !signal.aborted && !deps.isPaused(); left -= PAUSE_MS) await wait(Math.min(left, PAUSE_MS));
+  }
+  function forget(id: string, delivered = false) {
+    kept.get(id)?.finish?.(delivered);
+    kept.delete(id);
+  }
+  /** Offers again what the app could not take while the network was down. The app says no if the job is no longer ours. */
+  async function deliverKept() {
+    for (const [id, result] of kept) {
+      if (deps.now() - result.at > KEEP_RESULT_MS) forget(id);
+      else if (result.finish && !signal.aborted)
+        try {
+          const answer = await client.result(id, result.body);
+          if (answer === "lease_lost") {
+            // It may be back in the queue: if it comes again with the same file, it is not read again.
+            result.finish(false);
+            result.finish = null;
+          } else {
+            log.info("late_delivery", { jobId: id, kind: result.kind, status: answer });
+            forget(id, answer === "ok");
+          }
+        } catch (error) {
+          if (error instanceof ContractMismatchError) throw error;
+          return;
+        }
+    }
+  }
+
+  /** What was sent in the end, and whether the app took it: null when it could not be told. */
+  async function deliver(job: ClaimedJob, result: ResultRequest, started: number): Promise<{ body: ResultRequest; delivered: boolean | null }> {
     // What the app would refuse (shape, or larger than the contract allows) is sent as a
     // failure straight away, never posted and posted again.
     const body: ResultRequest =
@@ -164,15 +228,16 @@ export async function runLoop(
           log.warn("contract_mismatch");
           return { body, delivered: false };
         }
-        delay = Math.min(MAX_BACKOFF_MS, delay ? delay * 2 : 1000);
+        delay = Math.min(MAX_DELIVERY_WAIT_MS, delay ? delay * 2 : 1000);
+        const next = Math.round(delay * (1 + 0.5 * (deps.random?.() ?? 0)));
         log.warn("delivery_failed", {
           jobId: job.id,
           status: error instanceof ServerError ? error.status : "network",
-          ms: delay,
+          ms: next,
         });
-        // Past the lease the app has already given the job back.
-        if (signal.aborted || deps.now() + delay > deadline) return { body, delivered: false };
-        await wait(delay);
+        // Past the lease the app may have given the job back: other work goes on and the result waits here.
+        if (signal.aborted || deps.now() + next > deadline) return { body, delivered: null };
+        await wait(next);
       }
     }
   }
@@ -242,6 +307,11 @@ export async function runLoop(
       }
     };
     let body: ResultRequest;
+    /** Fingerprint of what this job reads. */
+    let sha256 = job.kind === "line_proposal" ? sha256Of(JSON.stringify(job.input)) : "";
+    /** Read before, and never delivered. */
+    const before = kept.get(job.id);
+    forget(job.id);
     try {
       const output = await withLease(
         client,
@@ -249,6 +319,17 @@ export async function runLoop(
         { betweenSteps },
         async (ctx) => {
           documents.follow(ctx.signal);
+          const download = async () => {
+            const file = await client.input(job.id, ctx.signal);
+            sha256 = sha256Of(file.bytes);
+            audit?.document({ sha256, bytes: file.bytes.byteLength, mimeType: file.mimeType });
+            return file;
+          };
+          const early = before && job.kind !== "line_proposal" ? await download() : null;
+          if (before?.kind === job.kind && before.sha256 === sha256) {
+            log.info("result_reused", { jobId: job.id, kind: job.kind });
+            return before.body.output;
+          }
           // Under the lease, so the app hears from us while a model loads.
           const pair = within ? null : (models.readersFor?.(job.kind) ?? null);
           const used = new Set<ReaderRole>();
@@ -269,17 +350,12 @@ export async function runLoop(
           const pipelineDeps: PipelineDeps = { llm: models.llmFor(job.kind), ctx, readers, audit };
           if (job.kind === "line_proposal")
             return deps.pipelines.line_proposal(job.input, pipelineDeps);
-          const file = await client.input(job.id, ctx.signal);
-          audit?.document({
-            sha256: createHash("sha256").update(file.bytes).digest("hex"),
-            bytes: file.bytes.byteLength,
-            mimeType: file.mimeType,
-          });
+          const file = early ?? (await download());
           return job.kind === "invoice_read"
             ? deps.pipelines.invoice_read(file, pipelineDeps, job.input)
             : deps.pipelines.statement_read(file, pipelineDeps, job.input);
         },
-        { signal },
+        { signal, now: deps.now },
       );
       // A document that went over the limits is unreadable, whatever could be made of the rest of it.
       if (documents.failed) throw new UnreadableDocumentError();
@@ -299,70 +375,102 @@ export async function runLoop(
         finish(null, false);
         return;
       }
+      // The app has already ended the job: it cannot hand its file over.
+      if (error instanceof ServerError && (error.status === 404 || error.status === 422)) {
+        log.warn("job_failed", { jobId: job.id, kind: job.kind, failure: "unreadable", status: error.status });
+        finish({ ok: false, failure: "unreadable" }, true);
+        return;
+      }
       const failure = signal.aborted ? "internal" : documents.failed ? "unreadable" : failureOf(error);
       log.warn("job_failed", { jobId: job.id, kind: job.kind, failure });
       body = { ok: false, failure };
     }
+    unanswered = body.ok ? 0 : body.failure === "model_unavailable" ? unanswered + 1 : unanswered;
     const sent = await deliver(job, body, started);
-    finish(sent.body, sent.delivered);
+    if (sent.delivered !== null || !sent.body.ok || !sha256 || signal.aborted) return finish(sent.body, sent.delivered === true);
+    kept.set(job.id, { kind: job.kind, body: sent.body, sha256, at: deps.now(), finish: (delivered) => finish(sent.body, delivered) });
+    log.warn("result_kept", { jobId: job.id, kind: job.kind });
+    if (kept.size > MAX_KEPT_RESULTS) forget(kept.keys().next().value!);
   }
 
-  while (!signal.aborted && !fatal) {
-    if (deps.isPaused()) {
-      if (!paused) log.info("paused");
-      paused = true;
-      try {
-        await models.stop();
-      } catch (error) {
-        log.warn("model_stop_failed", { failure: codeOf(error) });
-      }
-      await wait(PAUSE_MS);
-      continue;
-    }
-    if (paused) log.info("resumed");
-    paused = false;
-    // Another invoice that is already waiting starts with the model the last one ended with.
-    const startable = models.secondCanStart?.() ?? [];
-    if (startable.length) {
-      const next = await client.claim(startable, 0, signal).catch(() => null);
-      if (next) {
-        await runJob(next);
+  const watch = setInterval(look, LOOK_MS);
+  watch.unref();
+  try {
+    while (!signal.aborted && !fatal) {
+      if (deps.isPaused()) {
+        if (!paused) log.info("paused");
+        paused = true;
+        try {
+          await models.stop();
+        } catch (error) {
+          log.warn("model_stop_failed", { failure: codeOf(error) });
+        }
+        await wait(PAUSE_MS);
         continue;
       }
-      if (signal.aborted) break;
-    }
-    // Never claim without the model ready: a busy card spends no attempts.
-    try {
-      await models.ensureReady(signal);
-    } catch (error) {
-      if (signal.aborted) break;
-      log.warn("model_not_ready", { failure: codeOf(error) });
-      await wait(NOT_READY_MS);
-      continue;
-    }
-    if (signal.aborted) break;
-    const kinds = models.readyKinds(deps.config.kinds);
-    if (!kinds.length) {
-      await wait(NOT_READY_MS);
-      continue;
-    }
-    let job: ClaimedJob | null;
-    try {
-      job = await client.claim(kinds, CLAIM_WAIT_MAX_MS, signal);
-      backoff = 0;
-    } catch (error) {
-      if (!isNetwork(error)) {
+      if (paused) log.info("resumed");
+      paused = false;
+      look();
+      try {
+        await deliverKept();
+      } catch {
         log.warn("contract_mismatch");
         return;
       }
+      // Job after job without an answer, although the engine was started again: the queue is not spent on it.
+      if (unanswered > 1) {
+        const ms = Math.min(MAX_REST_MS, NOT_READY_MS * 2 ** (unanswered - 2));
+        log.warn("engine_resting", { ms });
+        await rest(ms);
+        if (signal.aborted) break;
+        if (deps.isPaused()) continue;
+      }
+      // Another invoice that is already waiting starts with the model the last one ended with.
+      const startable = models.secondCanStart?.() ?? [];
+      if (startable.length) {
+        const next = await client.claim(startable, 0, signal).catch(() => null);
+        if (next) {
+          await runJob(next);
+          continue;
+        }
+        if (signal.aborted) break;
+      }
+      // Never claim without the model ready: a busy card spends no attempts.
+      try {
+        await models.ensureReady(signal);
+      } catch (error) {
+        if (signal.aborted) break;
+        log.warn("model_not_ready", { failure: codeOf(error) });
+        await wait(NOT_READY_MS);
+        continue;
+      }
       if (signal.aborted) break;
-      log.warn("server_unreachable", {
-        status: error instanceof ServerError ? error.status : "network",
-        ms: nextBackoff(),
-      });
-      await wait(backoff);
-      continue;
+      const kinds = models.readyKinds(deps.config.kinds);
+      if (!kinds.length) {
+        await wait(NOT_READY_MS);
+        continue;
+      }
+      let job: ClaimedJob | null;
+      try {
+        job = await client.claim(kinds, CLAIM_WAIT_MAX_MS, signal);
+        backoff = 0;
+      } catch (error) {
+        if (!isNetwork(error)) {
+          log.warn("contract_mismatch");
+          return;
+        }
+        if (signal.aborted) break;
+        log.warn("server_unreachable", {
+          status: error instanceof ServerError ? error.status : "network",
+          ms: nextBackoff(),
+        });
+        await wait(backoff);
+        continue;
+      }
+      if (job) await runJob(job);
     }
-    if (job) await runJob(job);
+  } finally {
+    clearInterval(watch);
+    for (const id of [...kept.keys()]) forget(id);
   }
 }

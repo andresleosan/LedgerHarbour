@@ -1,4 +1,4 @@
-import { HEARTBEAT_MS, WORKER_MAX_PAGES } from "./contract.ts";
+import { HEARTBEAT_MS, LEASE_MS, WORKER_MAX_PAGES } from "./contract.ts";
 import type { ServerClient } from "./api-client.ts";
 import type { JobContext } from "./types.ts";
 
@@ -13,6 +13,19 @@ export interface LeaseOptions {
   heartbeatMs?: number;
   /** Aborts the work too, e.g. when the reader shuts down. */
   signal?: AbortSignal;
+  now?(): number;
+}
+/** How often the clock is looked at, and the jump that means the PC slept meanwhile. */
+export const LOOK_MS = 5_000;
+export const SLEPT_MS = 30_000;
+/** Tells, at each look, how long the PC slept since the last one; 0 when it did not. */
+export function sleepWatch(now: () => number) {
+  let last = now();
+  return () => {
+    const gap = now() - last;
+    last += gap;
+    return gap > SLEPT_MS ? gap : 0;
+  };
 }
 
 export async function withLease<T>(
@@ -29,14 +42,17 @@ export async function withLease<T>(
   else outer?.addEventListener("abort", forward, { once: true });
   let progress: { page: number; pages: number } | undefined;
   let lost = false;
-  let busy = false;
-  const timer = setInterval(() => {
-    if (busy || lost) return;
-    busy = true;
-    client
+  let busy: Promise<void> | null = null;
+  const now = options.now ?? Date.now;
+  /** Last time the app said the job is still ours (or gave it to us). */
+  let confirmed = now();
+  const beat = () => {
+    if (lost) return;
+    busy ??= client
       .heartbeat(jobId, progress)
       .then((alive) => {
-        if (!alive && !lost) {
+        if (alive) confirmed = now();
+        else if (!lost) {
           lost = true;
           controller.abort(new LeaseLostError());
         }
@@ -44,9 +60,14 @@ export async function withLease<T>(
       // A network blip is not a lost lease: the next beat tries again.
       .catch(() => undefined)
       .finally(() => {
-        busy = false;
+        busy = null;
       });
-  }, options.heartbeatMs ?? HEARTBEAT_MS);
+    return busy;
+  };
+  const timer = setInterval(() => void beat(), options.heartbeatMs ?? HEARTBEAT_MS);
+  // After a sleep the job may be someone else's: asked at once, not at the next beat.
+  const slept = sleepWatch(now);
+  const watch = setInterval(() => void (slept() && beat()), LOOK_MS);
   const ctx: JobContext = {
     signal: controller.signal,
     progress(page, pages) {
@@ -63,6 +84,9 @@ export async function withLease<T>(
   };
   try {
     const value = await work(ctx);
+    // Nobody has confirmed it for longer than it lasts: asked before it is taken for good. Without an answer, the app
+    // decides when the result arrives.
+    if (now() - confirmed > LEASE_MS) await beat();
     if (lost) throw new LeaseLostError();
     return value;
   } catch (error) {
@@ -70,6 +94,7 @@ export async function withLease<T>(
     throw error;
   } finally {
     clearInterval(timer);
+    clearInterval(watch);
     outer?.removeEventListener("abort", forward);
   }
 }

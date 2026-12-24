@@ -716,6 +716,7 @@ export async function runReader(d: RunDeps): Promise<number> {
         isPaused: () => isPausedSync(config.dataDir),
         sleep: d.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms))),
         now,
+        random: Math.random,
       },
       signal,
     );

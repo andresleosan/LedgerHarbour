@@ -6,6 +6,7 @@ import {
 } from "../src/api-client.ts";
 import type { ClaimedJob, ResultRequest, WorkerJobKind } from "../src/contract.ts";
 import type { AuditDocument, AuditJob, AuditOutcome, AuditTrail, ReaderPair } from "../src/double/types.ts";
+import { fitImage } from "../src/documents/image.ts";
 import { runLoop, type FinishedJob, type LoopDeps } from "../src/loop.ts";
 import {
   LlmError,
@@ -56,6 +57,8 @@ function harness(
     models?: Partial<LoopDeps["models"]>;
     audit?: AuditTrail;
     result?: () => Promise<"ok" | "lease_lost" | "invalid_output">;
+    now?: () => number;
+    onSleep?: (ms: number) => void;
   } = {},
 ) {
   const controller = new AbortController();
@@ -125,9 +128,10 @@ function harness(
     isPaused: () => options.paused ?? false,
     sleep: async (ms) => {
       sleeps.push(ms);
+      options.onSleep?.(ms);
       if (sleeps.length >= (options.maxSleeps ?? 20)) controller.abort();
     },
-    now: () => 0,
+    now: options.now ?? (() => 0),
   };
   return {
     run: () => runLoop(deps, controller.signal),
@@ -421,4 +425,90 @@ it("closes the audit of each job once, and names both models when two read it", 
   expect(bad.seen.closed).toEqual([{ result: "failed", failure: "cut_off", forPerson: [] }]);
   const lost = await run({ input: () => Promise.reject(new ServerError(409)) });
   expect(lost.seen.closed).toEqual([{ result: "not_delivered", failure: null, forPerson: [] }]);
+});
+
+/** A clock that moves only with the waits, and a network that is down for the first `down` ms. */
+function outage(down: number) {
+  let clock = 1_000_000;
+  const until = clock + down;
+  return {
+    now: () => clock,
+    onSleep: (ms: number) => void (clock += ms),
+    maxSleeps: 200,
+    up: () => clock >= until,
+    result: async () => {
+      if (clock < until) throw new TypeError("fetch failed");
+      return "ok" as const;
+    },
+  };
+}
+
+it("a result outlives a network cut of three minutes, and is delivered once", async () => {
+  const net = outage(180_000);
+  const read = vi.fn(async () => proposalOutput);
+  const down = Array.from({ length: 6 }, () => new TypeError("fetch failed"));
+  const h = harness({ jobs: [proposal("p1"), ...down, proposal("p2")], ...net, pipelines: { line_proposal: read } });
+  const accepted: string[] = [];
+  h.client.result.mockImplementation(async (id) => (await net.result(), accepted.push(id), "ok"));
+  await h.run();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(accepted).toEqual(["p1", "p2"]);
+  expect(h.finished.map(({ jobId, result }) => [jobId, result])).toEqual([["p1", "ok"], ["p2", "ok"]]);
+  expect(h.events.map(([event]) => event)).toEqual(expect.arrayContaining(["result_kept", "late_delivery"]));
+});
+it("a job the app gives back is answered with what was read, unless its file is another one", async () => {
+  const invoice = {
+    fields: { supplier: "Synthetic", invoiceNumber: "1", invoiceDate: null, dueDate: null, subtotal: null, taxAmount: null, total: "2.00", currencyReference: "GBP" },
+    supplierGstNumber: null, lines: [], textLayer: false, warnings: [],
+  };
+  for (const [second, reads] of [[[37, 80], 1], [[37, 81], 2]] as const) {
+    const net = outage(130_000);
+    const read = vi.fn(async () => invoice as never);
+    const files = [[37, 80], second];
+    const h = harness({ jobs: [file("i1", "invoice_read"), file("i1", "invoice_read")], ...net, pipelines: { invoice_read: read } });
+    h.client.result.mockImplementation(async () => net.result());
+    h.client.input.mockImplementation(async () => ({ bytes: new Uint8Array(files.shift()!), mimeType: "application/pdf" as const }));
+    await h.run();
+    expect(read).toHaveBeenCalledTimes(reads);
+    expect(h.finished.map(({ result }) => result)).toEqual(["not_delivered", "ok"]);
+  }
+});
+it("a file the app cannot hand over ends there: the app has already closed the job", async () => {
+  for (const status of [404, 422]) {
+    const h = harness({ jobs: [file("i1", "invoice_read")], input: async () => Promise.reject(new ServerError(status)) });
+    await h.run();
+    expect(h.delivered).toEqual([]);
+    expect(h.finished).toMatchObject([{ result: "failed", failure: "unreadable" }]);
+  }
+});
+it("when job after job finds no engine, the queue is not spent on it", async () => {
+  const h = harness({
+    jobs: Array.from({ length: 5 }, (_, i) => proposal("p" + i)),
+    pipelines: { line_proposal: async () => Promise.reject(new LlmError("model_unavailable")) },
+    maxSleeps: 1000,
+  });
+  await h.run();
+  const rests = h.events.filter(([event]) => event === "engine_resting").map(([, fields]) => fields?.ms);
+  expect(rests).toEqual([30_000, 60_000, 120_000, 240_000]);
+});
+it("after the PC has slept, the engine is checked before the next job", async () => {
+  let clock = 0;
+  const doubt = vi.fn();
+  const ensureReady = async () => {
+    if (clock) expect(doubt).toHaveBeenCalledWith("check");
+  };
+  const h = harness({ jobs: [proposal("p1"), null], now: () => clock, models: { doubt }, ensureReady });
+  h.client.claim.mockImplementationOnce(async () => {
+    clock += 8 * 3600_000;
+    return null;
+  });
+  await h.run();
+  expect(doubt).toHaveBeenCalledTimes(1);
+  expect(h.events).toContainEqual(["woke_up", { ms: 8 * 3600_000 }]);
+});
+it("a document that brings its process down is unreadable, whatever the pipeline makes of it", async () => {
+  const huge = new Uint8Array([255, 216, 255, 217]);
+  const h = harness({ jobs: [file("i1", "invoice_read")], pipelines: { invoice_read: async () => fitImage(huge) as never } });
+  await h.run();
+  expect(h.delivered).toEqual([["i1", { ok: false, failure: "unreadable" }]]);
 });
