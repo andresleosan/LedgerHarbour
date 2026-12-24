@@ -92,7 +92,10 @@ export default function ActivityPage({ params }: { params: Promise<{ businessId:
               <ul className={`lh-card ${styles.entries}`}>
                 {group.entries.map((entry) => (
                   <li className={styles.entry} key={entry.id} data-testid="activity-entry" data-category={entry.category} data-automatic={entry.automatic ? "true" : undefined}>
-                    <p className={styles.entryTitle}>{entry.count > 1 ? t(locale, "activity.times", { label: entry.label.replace(/\.$/, ""), count: entry.count }) : entry.label}{entry.subject ? <> <Link className={styles.inlineLink} href={localeHref(`/business/${businessId}${entry.subject.path}`, locale)}>{[entry.subject.name, totalText(entry.subject)].filter(Boolean).join(", ")}</Link></> : null}{entry.automatic ? <> <Badge tone="neutral">{t(locale, "activity.automatic")}</Badge></> : null}</p>
+                    <div>
+                      <p className={styles.entryTitle}>{entry.count > 1 ? t(locale, "activity.times", { label: entry.label.replace(/\.$/, ""), count: entry.count }) : entry.label}{entry.automatic ? <> <Badge tone="neutral">{t(locale, "activity.automatic")}</Badge></> : null}</p>
+                      {entry.subject ? <Link className={styles.inlineLink} href={localeHref(`/business/${businessId}${entry.subject.path}`, locale)}>{[entry.subject.name, totalText(entry.subject)].filter(Boolean).join(", ")}</Link> : null}
+                    </div>
                     <p className={styles.entryMeta}>{entry.actor} · <time dateTime={entry.at}>{timeOf(entry.at)}</time></p>
                   </li>
                 ))}
