@@ -34,6 +34,8 @@ it("two invoices in one file are said, and one that repeats its number or names 
   expect((await read(await pdf(sheet("QF-101", PLAIN), sheet("QF-102", PLAIN)))).warnings).toEqual([{ field: "document", code: "several_invoices" }]);
   expect((await read(await pdf(sheet("QF-101", PLAIN), [...sheet("QF 101", ["Your order 5512", "Replaces invoice QF-99", "Invoice date   05/09/2026", "Invoice total   105.00"])]))).warnings).toEqual([]);
   expect(invoiceNumbersPrinted(["Factura n.º 2026/14   Fecha 3/9/2026", "Tax Invoice #: 77", "Invoice 12/11/2026", "Invoice to   44 Pretend Slip"])).toEqual(["2026/14", "77"]);
+  expect(invoiceNumbersPrinted(["INVOICE   44B", "Invoice No. QF-101"])).toEqual(["QF101"]);
+  expect(invoiceNumbersPrinted(["Invoice QF-101", "Invoice QF-102"])).toEqual(["QF101", "QF102"]);
 });
 
 it("a printed discount explains the lines, to the penny and only when it is taken off", async () => {

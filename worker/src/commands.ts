@@ -2,7 +2,6 @@
 // reads the arguments, builds the real pieces and calls these.
 // Nothing here prints document content to a log, nor the token anywhere.
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
-import { execFile } from "node:child_process";
 import { homedir, userInfo } from "node:os";
 import * as fsp from "node:fs/promises";
 import { dirname, isAbsolute, join, relative } from "node:path";
@@ -17,6 +16,7 @@ import {
   type DraftOptions,
 } from "./drafts.ts";
 import type { AuditLog } from "./audit/trail.ts";
+import { documentsReason, type DocumentsReason } from "./documents/check.ts";
 import { createAuditView } from "./audit/view.ts";
 import { readTwice } from "./double/read-twice.ts";
 import { LOCAL_MODEL, PROGRAM, recorded } from "./double/steps.ts";
@@ -30,6 +30,7 @@ import { runLoop } from "./loop.ts";
 import type { ModelNotice, ModelWatch } from "./model/fingerprints.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
 import { RuntimeError, type LocalRuntime, type RuntimeFailure } from "./model/runtime.ts";
+import { runProgram } from "./programs.ts";
 import { startPanel, type Panel } from "./panel/server.ts";
 import type { HistoryStore } from "./panel/types.ts";
 import { createProposalPipeline } from "./pipelines/proposal.ts";
@@ -91,7 +92,7 @@ function icaclsRestrict(path: string): Promise<boolean> {
   const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe");
   const user = userInfo().username;
   return new Promise((resolve) =>
-    execFile(
+    runProgram(
       system,
       [path, "/inheritance:r", "/grant:r", `${user}:F`],
       { windowsHide: true, timeout: 20_000 },
@@ -106,7 +107,7 @@ export const closeDataFolderDeps = {
   home: homedir(),
   grants: (path: string) =>
     new Promise<string>((done) =>
-      execFile(
+      runProgram(
         join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
         ["-NoProfile", "-NonInteractive", "-Command", "(Get-Acl -LiteralPath $env:LH_FOLDER).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }"],
         { windowsHide: true, timeout: 20_000, env: { ...process.env, LH_FOLDER: path } },
@@ -115,7 +116,7 @@ export const closeDataFolderDeps = {
     ),
   close: (path: string) =>
     new Promise<boolean>((done) =>
-      execFile(
+      runProgram(
         join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"),
         [path, "/inheritance:r", "/grant:r", `${userInfo().username}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"],
         { windowsHide: true, timeout: 20_000 },
@@ -247,8 +248,13 @@ export const REASON_ES: Record<RuntimeFailure, string> = {
   unload: "no se pudo descargar el modelo",
   engine: "no se pudo arrancar el motor local (falta el programa o el modelo, o Windows lo bloqueó)",
 };
+export const DOCUMENTS_ES: Record<DocumentsReason, string> = {
+  documents_denied: "Windows no deja abrir documentos: el antivirus o una norma del equipo impide arrancar el proceso que los abre. Permite el programa del lector; se prueba solo cada 2 minutos",
+  documents_missing: "Windows no deja abrir documentos: falta un archivo del lector o el antivirus lo ha retirado. Vuelve a instalar el lector; se prueba solo cada 2 minutos",
+  documents_ended: "Windows no deja abrir documentos: el proceso que los abre se cierra antes de tiempo (el antivirus, o un archivo dañado del lector). Se prueba solo cada 2 minutos",
+};
 const reasonEs = (reason: string | null) =>
-  reason ? (REASON_ES[reason as RuntimeFailure] ?? reason) : null;
+  reason ? (REASON_ES[reason as RuntimeFailure] ?? DOCUMENTS_ES[reason as DocumentsReason] ?? reason) : null;
 const KIND_ES: Record<WorkerJobKind, string> = {
   line_proposal: "propuesta de línea",
   invoice_read: "factura",
@@ -527,6 +533,8 @@ export interface RunDeps {
   /** Told how many jobs are in hand each time it changes. */
   onWorking?(jobs: number): void;
   client: ServerClient;
+  /** Whether this PC lets documents be opened: null, or the code of what went wrong. */
+  documents?: (signal: AbortSignal) => Promise<string | null>;
   egress: EgressBoundary;
   log: Logger;
   io: Io;
@@ -580,6 +588,8 @@ export async function runReader(d: RunDeps): Promise<number> {
   else d.signal.addEventListener("abort", () => stopping.abort(), { once: true });
   await requestStop(config.dataDir, false).catch(() => undefined);
   const iso = () => new Date(now()).toISOString();
+  let documentsBlocked: DocumentsReason | null = null;
+  const engine = () => ({ state: runtime.state(), reason: documentsBlocked ?? runtime.reason(), device: runtime.device() });
   const status: ReaderStatus = {
     schema: "lh-reader-status/1",
     pid,
@@ -587,7 +597,7 @@ export async function runReader(d: RunDeps): Promise<number> {
     updatedAt: iso(),
     stoppedAt: null,
     paused: isPausedSync(config.dataDir),
-    engine: { state: runtime.state(), reason: runtime.reason(), device: runtime.device() },
+    engine: engine(),
     app: { lastContactAt: null, ok: null, failure: null },
     jobs: [],
     privacy: { mode: config.egress.mode, approval: config.egress.approval },
@@ -605,7 +615,7 @@ export async function runReader(d: RunDeps): Promise<number> {
     try {
       status.updatedAt = iso();
       status.paused = isPausedSync(config.dataDir);
-      status.engine = { state: runtime.state(), reason: runtime.reason(), device: runtime.device() };
+      status.engine = engine();
       status.external = await egress.counts().catch(() => status.external);
       status.responder = { kind: config.egress.responder.kind, problem: responder?.problem() ?? null };
       status.audit = d.audit?.problem() ?? undefined;
@@ -664,7 +674,7 @@ export async function runReader(d: RunDeps): Promise<number> {
         backend: {
           status: () => ({
             paused: isPausedSync(config.dataDir),
-            engine: { state: runtime.state(), reason: runtime.reason() },
+            engine: { state: runtime.state(), reason: documentsBlocked ?? runtime.reason() },
             app: status.app,
             jobs: status.jobs.map((job) => ({ ...job, since: since.get(job) })),
             models: notices(),
@@ -787,6 +797,13 @@ export async function runReader(d: RunDeps): Promise<number> {
             .catch(historyFailed("history_write_failed"))
             .finally(() => saving.delete(saved));
           saving.add(saved);
+        },
+        documents: d.documents && {
+          check: d.documents,
+          told(code) {
+            documentsBlocked = code === null ? null : documentsReason(code);
+            void refresh();
+          },
         },
         isPaused: () => isPausedSync(config.dataDir),
         sleep: d.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms))),

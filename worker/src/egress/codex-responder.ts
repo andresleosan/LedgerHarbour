@@ -1,8 +1,9 @@
-import { execFile, spawn as nodeSpawn } from "node:child_process";
+import { spawn as nodeSpawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { runProgram } from "../programs.ts";
 import type { Logger } from "../types.ts";
 import type { ResponderConfig } from "./config.ts";
 import { nodeEgressFs, writeAtomic, type EgressFs } from "./fs.ts";
@@ -89,7 +90,7 @@ const FEATURES_TIMEOUT_MS = 20_000;
 function killTree(pid: number | undefined, child: { kill(signal?: NodeJS.Signals): boolean }) {
   if (process.platform === "win32" && pid) {
     const taskkill = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "taskkill.exe");
-    execFile(taskkill, ["/pid", String(pid), "/T", "/F"], { windowsHide: true, timeout: 10_000 }, () => {
+    runProgram(taskkill, ["/pid", String(pid), "/T", "/F"], { windowsHide: true, timeout: 10_000 }, () => {
       child.kill("SIGKILL");
     });
   } else child.kill("SIGKILL");
@@ -121,13 +122,19 @@ export const spawnHidden: SpawnFn = (command, args, { cwd, input, timeoutMs, sig
       signal.removeEventListener("abort", onAbort);
       resolve(result);
     };
-    const child = nodeSpawn(command, args, {
-      cwd,
-      env: codexEnvironment(),
-      shell: false,
-      windowsHide: true,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    let child;
+    try {
+      child = nodeSpawn(command, args, {
+        cwd,
+        env: codexEnvironment(),
+        shell: false,
+        windowsHide: true,
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+    } catch (error) {
+      // Windows puede negarse en el acto (EPERM), sin pasar por el evento «error».
+      return resolve({ code: null, timedOut, aborted, error: (error as NodeJS.ErrnoException).code ?? "spawn", stderr });
+    }
     const kill = () => killTree(child.pid, child);
     const timer = setTimeout(() => {
       timedOut = true;

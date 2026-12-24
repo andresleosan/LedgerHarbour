@@ -270,15 +270,21 @@ export function settleByMajority(m: Merged, blurred = false) {
 
 /** More combinations than these prove nothing: one could tie by chance. */
 const MAX_COMBINATIONS = 256;
-/** Tries every combination of what is open; a field is settled when every combination that holds has the same value in it. */
-function settleByTrying(cells: Cell[], holds: () => boolean) {
+/**
+ * Tries every combination of what is open; a field is settled when every combination that holds has the same value in it.
+ * "Not printed" also needs every value read to be impossible (`possible`): one that cannot be checked is not refuted
+ * (measured: the tax of a till receipt lost against a reader that took the total for the subtotal).
+ */
+function settleByTrying(cells: Cell[], holds: () => boolean, possible = holds) {
   const open = cells.filter((cell) => !cell.settled);
   if (!open.length || open.reduce((n, cell) => n * cell.options.length, 1) > MAX_COMBINATIONS) return;
   const before = open.map((cell) => cell.chosen);
   const good = open.map(() => new Set<number>());
+  const left = open.map(() => new Set<number>());
   const go = (at: number) => {
     if (at === open.length) {
       if (holds()) open.forEach((cell, i) => good[i].add(cell.chosen));
+      if (possible()) open.forEach((cell, i) => left[i].add(cell.chosen));
       return;
     }
     for (let i = 0; i < open[at].options.length; i++) {
@@ -289,7 +295,8 @@ function settleByTrying(cells: Cell[], holds: () => boolean) {
   go(0);
   open.forEach((cell, i) => {
     cell.chosen = before[i];
-    if (good[i].size === 1) settle(cell, [...good[i]][0]);
+    const [only] = good[i];
+    if (good[i].size === 1 && (cell.options[only].value !== null || left[i].size === 1)) settle(cell, only);
   });
 }
 const totalsOf = (m: Merged) => ({ subtotal: textOf(m.header.subtotal), taxAmount: textOf(m.header.taxAmount), total: textOf(m.header.total) });
@@ -298,10 +305,8 @@ const totalsOf = (m: Merged) => ({ subtotal: textOf(m.header.subtotal), taxAmoun
 export function settleBySums(m: Merged) {
   const totals = TOTAL_FIELDS.map((key) => m.header[key]);
   const nets = () => m.rows.map((row) => ({ net: textOf(row.cells.net) }));
-  settleByTrying([...totals, ...m.rows.map((row) => row.cells.net)], () => {
-    const fields = totalsOf(m);
-    return invoiceSumsChecked(fields, nets(), m.mark) && !invoiceSumWarnings(fields, nets(), m.mark).length;
-  });
+  const ties = () => !invoiceSumWarnings(totalsOf(m), nets(), m.mark).length;
+  settleByTrying([...totals, ...m.rows.map((row) => row.cells.net)], () => invoiceSumsChecked(totalsOf(m), nets(), m.mark) && ties(), ties);
   // "Not printed" stands until a sum contradicts it: a total copied as the subtotal always ties with itself.
   settleByTrying(totals, () => {
     const fields = totalsOf(m);
