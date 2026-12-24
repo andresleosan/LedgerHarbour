@@ -64,7 +64,7 @@ export interface LedgerStore {
   voidSource(businessId: BusinessId, sourceKind: SourceKind, sourceId: string, date: string): Promise<JournalEntry[]>;
   listEntries(
     businessId: BusinessId,
-    filter: { from?: string; to?: string; account?: AccountKey; sourceKind?: SourceKind; sourceId?: string },
+    filter: { from?: string; to?: string; account?: AccountKey; sourceKind?: SourceKind; sourceId?: string; documentId?: string },
   ): Promise<JournalEntry[]>;
   /** Debit positive. */
   balances(businessId: BusinessId, range: { from?: string; to: string }): Promise<Map<AccountKey, number>>;

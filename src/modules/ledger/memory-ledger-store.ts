@@ -124,6 +124,7 @@ export function createMemoryLedgerStore(options: MemoryLedgerOptions = {}): Ledg
         .filter((entry) => (!filter.from || entry.date >= filter.from) && (!filter.to || entry.date <= filter.to))
         .filter((entry) => !filter.sourceKind || entry.sourceKind === filter.sourceKind)
         .filter((entry) => !filter.sourceId || entry.sourceId === filter.sourceId)
+        .filter((entry) => !filter.documentId || entry.documentId === filter.documentId)
         .filter((entry) => !filter.account || entry.lines.some((line) => line.account === filter.account))
         .map((entry) => ({ ...entry, lines: entry.lines.map((line) => ({ ...line })) }));
     },

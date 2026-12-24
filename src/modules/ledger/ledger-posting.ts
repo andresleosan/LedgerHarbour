@@ -177,7 +177,8 @@ export async function reconcileInvoice(deps: LedgerDeps, businessId: BusinessId,
     for (const movement of await deps.money.listInvoiceMovements(businessId, invoice.id)) plus(result, await reconcileMovement(deps, businessId, movement.id, chart));
   }
   const liveIds = new Set((approved ? await deps.money.listInvoiceMovements(businessId, invoice.id) : []).map((movement) => movement.id));
-  const stale = liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "movement", from: invoice.invoiceDate ?? undefined }))
+  // Whatever its date: an invoice may be paid before the day it carries.
+  const stale = liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "movement", documentId: invoice.documentId }))
     .filter((entry) => entry.documentId === invoice.documentId && !liveIds.has(entry.sourceId));
   for (const entry of stale) await voidSource(deps, businessId, "movement", entry.sourceId);
   return result;

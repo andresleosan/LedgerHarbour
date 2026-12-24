@@ -163,6 +163,7 @@ export function createPostgresLedgerStore(database: Database): LedgerStore {
           filter.to ? lte(journalEntries.entryDate, filter.to) : undefined,
           filter.sourceKind ? eq(journalEntries.sourceKind, filter.sourceKind) : undefined,
           filter.sourceId ? eq(journalEntries.sourceId, filter.sourceId) : undefined,
+          filter.documentId ? eq(journalEntries.documentId, filter.documentId) : undefined,
           filter.account
             ? sql`EXISTS (SELECT 1 FROM journal_lines l WHERE l.business_id = ${journalEntries.businessId} AND l.entry_id = ${journalEntries.id} AND l.account_key = ${filter.account})`
             : undefined,

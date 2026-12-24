@@ -61,8 +61,6 @@ interface Line { id: string; narrative: string; pence: number; date: string; acc
 export const KNOWN = {
   /** An invoice approved with a date inside a locked month never reaches the books. */
   approveInLocked: true,
-  /** A payment dated before its invoice survives in the books when the payment is taken back. */
-  paidBeforeInvoice: true,
 };
 export type Known = typeof KNOWN;
 
@@ -112,7 +110,7 @@ export class Machine {
       const { invoiceId } = await enterPurchase(this.l.w, this.l.books, { key: `${key}-${Date.now()}`, supplier: this.r.pick(["Pier Supplies", "Quay Foods", "Reef Print"]), invoiceNumber: key, date, codings: [{ heading: this.r.pick(["Stock bought", "Phone", "Premises"]), grossPence: gross, treatment: "standard" }] }, gst);
       if (credit) await this.l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { kind: "credit_note" });
       const how = this.r.pick(["unpaid", "unpaid", "paid", "private"] as const);
-      const paidOn = this.r.chance(0.7) || this.known.paidBeforeInvoice ? this.laterThan(date) : this.day();
+      const paidOn = this.r.chance(0.7) ? this.laterThan(date) : this.day();
       const payment = how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (gross / 100).toFixed(2) };
       const answer = how === "unpaid" ? await approvePurchase(this.l.w, invoiceId) : await this.call("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment });
       if (answer.status >= 300) return `refused ${answer.status}`;
@@ -124,7 +122,7 @@ export class Machine {
       if (live.length === 0) return null;
       const p = this.r.pick(live); const how = this.r.pick(["unpaid", "paid", "private"] as const);
       if (this.known.approveInLocked && this.isLocked(p.date)) return null;
-      const paidOn = this.known.paidBeforeInvoice ? this.laterThan(p.date) : this.day();
+      const paidOn = this.r.chance(0.7) ? this.laterThan(p.date) : this.day();
       const answer = await this.call("PATCH", `/api/invoices/${p.id}/payment`, how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (p.gross / 100).toFixed(2) });
       if (answer.status >= 300) return `refused ${answer.status}`;
       if (how === "unpaid") this.setFree(p.id);

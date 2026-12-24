@@ -156,3 +156,17 @@ describe("saying how an invoice was paid when a bank line paid it", () => {
     expect((await pay(bill.invoiceId, { status: "paid_privately" })).status).toBe(200);
   });
 });
+
+describe("an invoice paid before its own date", () => {
+  it("takes the payment out of the books when it is taken back or the invoice is voided", async () => {
+    l = await openLab("S1");
+    const change = (invoiceId: string) => l.w.ok("PATCH", `/api/invoices/${invoiceId}/payment`, { status: "unpaid" });
+    const early = fromBank(l, "2026-03-10", "100.00");
+    const back = await buy(l, paper("BACK", "2026-03-20", 10_000), early, 0);
+    const gone = await buy(l, paper("GONE", "2026-03-21", 10_000), early, 0);
+    expect(await books(l)).toEqual({ bank: -20_000, "cos.purchases": 20_000 });
+    await change(back.invoiceId);
+    await l.w.ok("POST", `/api/invoices/${gone.invoiceId}/void`, {});
+    expect(await books(l)).toEqual({ trade_creditors: -10_000, "cos.purchases": 10_000 });
+  });
+});
