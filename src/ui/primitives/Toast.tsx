@@ -5,11 +5,13 @@ import type { ReactNode } from "react";
 
 import { useUiText } from "./use-ui-text";
 
-interface ToastInput { message: string; tone?: "success" | "info" }
+interface ToastInput { message: string; tone?: "success" | "info"; /** A way back («Undo»), only for what can also be undone somewhere else: a toast goes away. */ action?: { label: string; run(): void } }
 interface ToastItem extends ToastInput { id: number }
 interface ToastApi { show(input: ToastInput): void }
 
 const TOAST_MS = 6000;
+/** One with something to press waits longer. */
+const ACTION_MS = 12_000;
 const MAX_TOASTS = 3;
 const ToastContext = createContext<ToastApi | null>(null);
 
@@ -25,14 +27,15 @@ function ToastView({ item, onDismiss }: { item: ToastItem; onDismiss(id: number)
   const [paused, setPaused] = useState(false);
   useEffect(() => {
     if (paused) return undefined;
-    const timer = setTimeout(() => onDismiss(item.id), TOAST_MS);
+    const timer = setTimeout(() => onDismiss(item.id), item.action ? ACTION_MS : TOAST_MS);
     return () => clearTimeout(timer);
-  }, [paused, item.id, onDismiss]);
+  }, [paused, item.id, item.action, onDismiss]);
   const path = (item.tone ?? "success") === "success" ? "M12 21a9 9 0 100-18 9 9 0 000 18zM8 12.5l3 3 5-6" : "M12 21a9 9 0 100-18 9 9 0 000 18zM12 11v6M12 7.5v.01";
   return (
     <div className="lh-toast" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
       <svg className="lh-toast-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d={path} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       <span className="lh-toast-message">{item.message}</span>
+      {item.action ? <button type="button" className="lh-toast-action" onClick={() => { onDismiss(item.id); item.action!.run(); }}>{item.action.label}</button> : null}
       <button type="button" className="lh-toast-dismiss" aria-label={ui.common.dismiss} onClick={() => onDismiss(item.id)}>
         <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" /></svg>
       </button>

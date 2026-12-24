@@ -79,6 +79,8 @@ select.lh-input { appearance: none; padding-right: 2.5rem; background-image: url
 .lh-toast { display: flex; align-items: center; gap: var(--lh-space-3); padding: var(--lh-space-1) var(--lh-space-1) var(--lh-space-1) var(--lh-space-4); border-radius: var(--lh-radius-md); background: var(--lh-ink); box-shadow: var(--lh-shadow-overlay); color: var(--lh-ink-inverse); pointer-events: auto; }
 .lh-toast-icon { flex: none; width: 20px; height: 20px; color: var(--lh-brand-soft); }
 .lh-toast-message { flex: 1 1 auto; min-width: 0; padding: var(--lh-space-2) 0; overflow-wrap: anywhere; }
+.lh-toast-action { flex: none; min-height: var(--lh-target); padding: 0 var(--lh-space-3); border: 0; border-radius: var(--lh-radius-md); background: transparent; color: var(--lh-ink-inverse); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.lh-toast-action:hover { background: rgb(255 255 255 / 0.14); }
 .lh-toast-dismiss { display: inline-grid; flex: none; place-items: center; width: var(--lh-target); height: var(--lh-target); border: 0; border-radius: var(--lh-radius-md); background: transparent; color: var(--lh-ink-inverse); cursor: pointer; }
 .lh-toast-dismiss:hover { background: rgb(255 255 255 / 0.14); }
 .lh-toast :focus-visible { outline-color: var(--lh-focus-inverse); }

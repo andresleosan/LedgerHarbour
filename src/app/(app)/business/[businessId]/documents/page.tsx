@@ -63,12 +63,12 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
     <div className={styles.page}>
       <PageHeader
         title={copy.title}
-        actions={!loadError && !empty ? <ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink> : undefined}
+        actions={canEdit && !loadError && !empty ? <ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink> : undefined}
       />
       {loadError ? (
         <Notice tone="error" action={<ButtonLink variant="secondary" href={`/business/${businessId}/documents?${query}`}>{copy.tryAgain}</ButtonLink>}>{copy.loadError}</Notice>
       ) : empty ? (
-        <EmptyState title={copy.empty} body={copy.emptyBody} action={<ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink>} />
+        <EmptyState title={copy.empty} body={copy.emptyBody} action={canEdit ? <ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink> : undefined} />
       ) : (
         <>
           {documents.length > 0 && (
@@ -106,6 +106,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                   <p className={styles.muted}>{copy.otherPapersHelp}</p>
                 </div>
                 <OtherPapersTable
+                  canEdit={canEdit}
                   rows={others.map((document) => ({
                     id: document.id,
                     fileName: document.originalFileName,
@@ -113,7 +114,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                     year: document.documentYear === undefined ? "" : String(document.documentYear),
                     uploaded: formatDateTime(document.createdAt, locale),
                   }))}
-                  copy={{ caption: copy.otherPapersTitle, colFile: copy.colFile, colType: copy.colType, colYear: copy.colYear, colUploaded: copy.colUploaded, download: copy.download }}
+                  copy={{ caption: copy.otherPapersTitle, colFile: copy.colFile, colType: copy.colType, colYear: copy.colYear, colUploaded: copy.colUploaded, download: copy.download, isInvoice: messages[locale].capture.upload.isInvoice, nowInvoice: copy.nowInvoice, failed: messages[locale].capture.upload.refileFailed }}
                 />
               </div>
             </section>

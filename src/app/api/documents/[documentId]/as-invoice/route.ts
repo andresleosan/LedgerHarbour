@@ -18,7 +18,9 @@ export async function POST(request: Request, context: RouteContext) {
   try {
     const dependencies = refileDependencies();
     const { documentId } = await context.params;
-    const document = await refileAsInvoice(documentId, identity, dependencies);
+    // "undo": it was set aside a moment ago, so it goes back to how it stood instead of being read again.
+    const { undo = false } = await request.json().catch(() => null) as { undo?: unknown } | null ?? {};
+    const document = await refileAsInvoice(documentId, identity, dependencies, undo === true);
     const reading = await startUploadedReading(document, identity, dependencies);
     return NextResponse.json({ ...toSafeDocument((await dependencies.documentRepository.findById(documentId)) ?? document), reading }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {

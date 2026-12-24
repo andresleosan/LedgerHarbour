@@ -26,6 +26,13 @@ export function UnreadPaperRow({ paper, businessId, locale, canEdit, onChanged }
   const title = paper.isPhoto ? t(locale, "inbox.photoOf", { date }) : paper.fileName;
   const hint = <span className="sr-only">: {title}</span>;
 
+  /** Back in the list as it was: not on its way to be read again. */
+  const undoAside = async () => {
+    const response = await fetch(`/api/documents/${paper.documentId}/as-invoice`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ undo: true }) }).catch(() => null);
+    toast.show(response?.ok ? { message: t(locale, "inbox.asideUndone") } : { message: t(locale, "inbox.asideNotUndone"), tone: "info" });
+    onChanged();
+  };
+
   const send = async (kind: "read" | "hand" | "aside", path: string, body: object) => {
     setBusy(kind);
     setError(null);
@@ -37,7 +44,7 @@ export function UnreadPaperRow({ paper, businessId, locale, canEdit, onChanged }
         return;
       }
       if (response.ok) {
-        if (kind === "aside") toast.show({ message: t(locale, "inbox.setAside") });
+        if (kind === "aside") toast.show({ message: t(locale, "inbox.setAside"), action: { label: t(locale, "inbox.undo"), run: () => void undoAside() } });
         onChanged();
       } else setError(t(locale, kind === "read" && (response.status === 502 || response.status === 409 || response.status === 422) ? "inbox.stillUnread" : "inbox.actionFailed"));
     } catch { setError(t(locale, "inbox.actionFailed")); }
