@@ -33,6 +33,7 @@ import {
   canonicalAmount,
   currencyCode,
   currencyDenied,
+  dateForTheApp,
   inEvidence,
   isoDate,
   normaliseIdentifier,
@@ -60,6 +61,7 @@ import {
   UNSURE,
 } from "./paper.ts";
 import { invoiceNotFound, lookIndependently, nameInWords, namePrinted, rowsOf, statementNotFound, type IndependentReader } from "./independent.ts";
+import { differentInvoices, discountsPrinted, invoiceNumbersPrinted } from "./printed.ts";
 import { readStatementLayout, type StatementLayout } from "./statement-layouts.ts";
 import {
   INVOICE_CHECK_LONG_SIDE,
@@ -515,12 +517,14 @@ export function capInvoiceWarnings(warnings: InvoiceWarning[]) {
 
 /**
  * Exact sums in pence: subtotal + tax = total (subtotal = total when no tax is printed), and lines = subtotal (or
- * total when there is neither subtotal nor tax).
+ * total when there is neither subtotal nor tax). With `discounts` (what the paper prints as taken off, without sign)
+ * the lines may also be the subtotal plus one of them, or plus all of them, to the penny.
  */
 export function invoiceSumWarnings(
   fields: Pick<InvoiceReading["fields"], "subtotal" | "taxAmount" | "total">,
   lines: { net: string | null }[],
   mark: DecimalMark = ".",
+  discounts: bigint[] = [],
 ): InvoiceWarning[] {
   const amount = (v: string | null) => (v && v.trim() ? parseAmount(v, mark) : null);
   const subtotal = amount(fields.subtotal);
@@ -540,12 +544,8 @@ export function invoiceSumWarnings(
       : tax === null && !fields.taxAmount?.trim() && total !== null
         ? (["total", total] as const)
         : null;
-  if (
-    target &&
-    values.length &&
-    values.every((v) => v !== null) &&
-    values.reduce((a, b) => a! + b!, 0n) !== target[1]
-  )
+  const over = target && values.length && values.every((v) => v !== null) ? values.reduce((a, b) => a! + b!, 0n)! - target[1] : 0n;
+  if (target && over !== 0n && ![...discounts, discounts.reduce((a, b) => a + b, 0n)].includes(over))
     out.push(
       { field: "lines", code: "sum_mismatch" },
       { field: target[0], code: "sum_mismatch" },
@@ -778,6 +778,9 @@ export async function checkInvoice(
 ): Promise<InvoiceReading> {
   const { fields, supplierGstNumber, source, lines, blocks, parts, transcripts, mark } = copy;
   const warnings: InvoiceWarning[] = [];
+  const read = lines.map((l) => l.line);
+  /** Whether exact sums tie every line, the subtotal, the tax and the total. */
+  const tied = invoiceSumsChecked(fields, read, mark) && !invoiceSumWarnings(fields, read, mark).length;
   // Which checks covered every block (the app may skip the owner's review only on what really ran).
   let confirmed = 0;
   let proven = 0;
@@ -854,7 +857,8 @@ export async function checkInvoice(
     // Checks that need no model. A due date before the invoice date cannot be
     // right. On a blurred photo both readings may share the same mistake, so
     // their agreement proves nothing: every value that no sum checks (dates,
-    // numbers, names, descriptions, quantities) is flagged.
+    // numbers, names, descriptions, quantities, and the amounts too when the
+    // invoice does not add up) is flagged.
     const issued = fields.invoiceDate ? parseDate(fields.invoiceDate) : null;
     const due = fields.dueDate ? parseDate(fields.dueDate) : null;
     if (issued !== null && due !== null && due < issued)
@@ -863,10 +867,12 @@ export async function checkInvoice(
     if (await blurred(image)) {
       for (const key of mine) {
         const value = key === "supplierGstNumber" ? supplierGstNumber : fields[key];
-        if (FIELD_KIND[key] !== "amount" && value?.trim())
+        if ((FIELD_KIND[key] !== "amount" || !tied) && value?.trim())
           warnings.push({ field: key, code: "readers_disagree" });
       }
       for (const { line, global } of myLines) {
+        for (const key of ["net", "gst"] as const)
+          if ((key === "gst" || !tied) && line[key]?.trim()) warnings.push({ field: lineField(global, key), code: "readers_disagree" });
         if (line.description?.trim()) warnings.push({ field: lineField(global, "description"), code: "readers_disagree" });
         if (line.quantity !== null) warnings.push({ field: lineField(global, "quantity"), code: "readers_disagree" });
       }
@@ -923,19 +929,35 @@ export async function checkInvoice(
   if (deniedInText) warnings.push({ field: "currencyReference", code: "not_in_document" });
   if (deniedInImage) warnings.push({ field: "currencyReference", code: "readers_disagree" });
   const denied = deniedInText || deniedInImage;
-  const read = lines.map((l) => l.line);
-  warnings.push(...invoiceSumWarnings(fields, read, mark));
+  const rows = [...text.split("\n"), ...copied, ...(both?.copied ?? [])];
+  warnings.push(...invoiceSumWarnings(fields, read, mark, discountsPrinted(rows, mark)));
+  // Two invoices in one file: the reading holds one of them, and the other must not be lost. A credit note or a statement
+  // of account names other invoices by right.
+  const heads = [...parts.values()].map((part) => part.fields);
+  if ((paper.kind === "invoice" || paper.kind === "unsure") && (invoiceNumbersPrinted(rows).length > 1 || differentInvoices(heads, mark)))
+    warnings.push({ field: "document", code: "several_invoices" });
   // More lines than the contract keeps, or a list that stopped at the limit
   // short of the subtotal: either way the owner must know lines are missing.
   const cut = read.length > MAX_INVOICE_LINES || linesCutAtLimit(fields, read, mark);
   if (cut) warnings.push({ field: "lines", code: "too_many_lines" });
 
+  // A quote or a delivery note is not due on any day: "valid until" is not a date to pay by.
+  const day = (key: "invoiceDate" | "dueDate") => {
+    const value = fields[key];
+    // "On receipt" is not a date.
+    if (!value?.trim() || (key === "dueDate" && (paper.kind === "other" || !/\d/.test(value)))) return null;
+    const known = dateForTheApp(value);
+    if (known === null) warnings.push({ field: key, code: "not_in_document" });
+    return known ?? value;
+  };
+  const dates = { invoiceDate: day("invoiceDate"), dueDate: day("dueDate") };
+
   return invoiceReadingSchema.parse({
-    fields,
+    fields: { ...fields, ...dates },
     supplierGstNumber,
     lines: lines.slice(0, MAX_INVOICE_LINES).map((l) => l.line),
     textLayer: pages.every((p) => p.text !== null),
-    warnings: capInvoiceWarnings(warnings),
+    warnings: capInvoiceWarnings(dates.dueDate === null ? warnings.filter(({ field, code }) => field !== "dueDate" || (code === "readers_disagree" && paper.kind !== "other")) : warnings),
     checks: {
       evidence: !denied && !supplierDenied && blocks.every((block) => block.text !== null),
       secondReader: blocks.every((block) => block.text === null) && confirmed === blocks.length,

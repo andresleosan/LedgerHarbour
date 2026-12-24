@@ -2,6 +2,7 @@ import { z } from "zod";
 import {
   CLAIM_WAIT_MAX_MS,
   OPTIONAL_OUTPUT_FIELDS,
+  OPTIONAL_WARNING_CODES,
   READER_ACCEPTS_HEADER,
   READER_FEATURES,
   READER_SUPPORTS_HEADER,
@@ -12,6 +13,7 @@ import {
   resultRequestSchema,
   type ClaimedJob,
   type OptionalOutputField,
+  type OptionalWarningCode,
   type ResultRequest,
   type WorkerJobKind,
 } from "./contract.ts";
@@ -57,17 +59,23 @@ const RESULT_RETRY_MS = [1000, 2000, 4000];
 /** Claims whose accepted fields are remembered; far more than are ever in hand at once. */
 const MAX_REMEMBERED_CLAIMS = 50;
 
-/** The optional output fields a claim answer announces; none from an app that sends no header. Unknown names are ignored. */
-export function acceptedFields(headers: Headers): ReadonlySet<OptionalOutputField> {
+type Optional = OptionalOutputField | OptionalWarningCode;
+/** The optional output fields and warning codes a claim answer announces; none from an app that sends no header. Unknown names are ignored. */
+export function acceptedFields(headers: Headers): ReadonlySet<Optional> {
   const announced = (headers.get(READER_ACCEPTS_HEADER) ?? "").split(",").map((name) => name.trim().toLowerCase());
-  return new Set(OPTIONAL_OUTPUT_FIELDS.filter((field) => announced.includes(field.toLowerCase())));
+  return new Set([...OPTIONAL_OUTPUT_FIELDS, ...OPTIONAL_WARNING_CODES].filter((field) => announced.includes(field.toLowerCase())));
 }
 
-/** The body as this app accepts it: without the optional output fields it did not announce. */
-export function withoutUnaccepted(body: ResultRequest, accepted: ReadonlySet<OptionalOutputField>): ResultRequest {
+/** The body as this app accepts it: without the optional output fields it did not announce, nor the warning codes it would refuse. */
+export function withoutUnaccepted(body: ResultRequest, accepted: ReadonlySet<Optional>): ResultRequest {
   if (!body.ok || !body.output || typeof body.output !== "object" || Array.isArray(body.output)) return body;
   const output = { ...(body.output as Record<string, unknown>) };
   for (const field of OPTIONAL_OUTPUT_FIELDS) if (!accepted.has(field)) delete output[field];
+  const unknown = OPTIONAL_WARNING_CODES.filter((code) => !accepted.has(code));
+  if (Array.isArray(output.warnings) && unknown.length)
+    output.warnings = output.warnings.map((warning: { code?: unknown }) =>
+      unknown.some((code) => code === warning?.code) ? { field: "document", code: "readers_disagree" } : warning,
+    );
   return { ok: true, output };
 }
 
@@ -89,7 +97,7 @@ export function createServerClient(
   const timeoutMs = options.requestTimeoutMs ?? 30_000;
   // What the app accepted when it handed each job over. Kept until the result is settled, because
   // the loop may call result() again for the same job.
-  const accepts = new Map<string, ReadonlySet<OptionalOutputField>>();
+  const accepts = new Map<string, ReadonlySet<Optional>>();
   const job = (id: string, action: string) =>
     `jobs/${encodeURIComponent(id)}/${action}`;
 

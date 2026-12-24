@@ -17,6 +17,9 @@
 // - Dates compare as YYYY-MM-DD. Accepted forms: 2025-12-12, 2025/12/12,
 //   12/12/25, 12-12-2025, 12.12.2025 (always day first), 12 Dec 2025,
 //   12th December 2025, 12-Dec-25, Dec 12, 2025. Two-digit years are 20YY.
+//   Also with the month in French, Spanish or Portuguese ("3 de septiembre de
+//   2026"), always with its year. A value may carry the day of the week before
+//   it or the time after it ("Friday 4 September 2026", "14/09/2026 17:42").
 //   A page date printed without a year (12 Dec, 12/12) matches any value with
 //   that day and month; a full printed date never matches another year.
 // - Identifiers (invoice, GST and account numbers) compare in upper case
@@ -30,6 +33,13 @@ const MONTHS: Record<string, number> = {
 };
 const MONTH =
   "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])";
+/** The months of the other languages of the island's suppliers. Only with a year: "3 out" is not a date in English. */
+const OTHER_MONTHS: [RegExp, number][] = [
+  [/^(?:jan|ene)/, 1], [/^f[eé][vb]/, 2], [/^mar/, 3], [/^a[vb]r/, 4], [/^ma[iy]/, 5], [/^ju(?:in|n)/, 6],
+  [/^ju(?:il|l)/, 7], [/^a(?:go|o[uû])/, 8], [/^set|^sep/, 9], [/^o(?:ct|ut)/, 10], [/^nov/, 11], [/^d[eéi][cz]/, 12],
+];
+const OTHER_MONTH =
+  "(janvier|janv|janeiro|enero|ene|f[eé]vrier|f[eé]vr|febrero|fevereiro|fev|mars|marzo|mar[cç]o|avril|avr|abril|abr|mai|mayo|maio|juin|junio|junho|juillet|juil|julio|julho|ao[uû]t|agosto|ago|septembre|septiembre|setiembre|setembro|set|octobre|octubre|outubro|out|novembre|noviembre|novembro|d[eé]cembre|diciembre|dezembro|d[eé]c|dic|dez)(?![a-zà-ÿ])";
 const ORD = "(?:st|nd|rd|th)?";
 const YEAR_END = "(?!\\d|[.,]\\d)";
 const DASHES = /[-\u2010-\u2015\u2212]/g;
@@ -49,8 +59,13 @@ const DATE_PATTERNS: { source: string; build(m: RegExpExecArray): DateParts }[] 
     },
     {
       source:
-        "(?<![\\da-z])(\\d{1,2})" + ORD + "[\\s\\-/.]*" + MONTH + "\\.?,?[\\s\\-/.]*(\\d{4}|\\d{2})" + YEAR_END,
+        "(?<![\\da-z])(\\d{1,2})" + ORD + "[\\s\\-/.]*" + MONTH + "\\.?,?[\\s\\-/.]*['’]?(\\d{4}|\\d{2})" + YEAR_END,
       build: (m) => ({ y: year(m[3]), m: month(m[2]), d: +m[1] }),
+    },
+    {
+      source:
+        "(?<![\\da-z])(\\d{1,2})(?:er|º|°)?[\\s\\-/.]*(?:de\\s+)?" + OTHER_MONTH + "\\.?,?[\\s\\-/.]*(?:del?\\s+)?(\\d{4})" + YEAR_END,
+      build: (m) => ({ y: +m[3], m: OTHER_MONTHS.find(([name]) => name.test(m[2].toLowerCase()))![1], d: +m[1] }),
     },
     {
       source: "(?<![a-z])" + MONTH + "\\.?\\s*(\\d{1,2})" + ORD + ",?\\s*(\\d{4})(?!\\d)",
@@ -97,9 +112,12 @@ function scan(
     }
 }
 
+const WEEKDAY =
+  /^(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|lun(?:di|es)?|mar(?:di|tes)|mercredi|mi[eé]rcoles|jeudi|jueves|vendredi|viernes|samedi|s[aá]bado|dimanche|domingo|(?:segunda|ter[cç]a|quarta|quinta|sexta)(?:-feira)?)\.?,?\s+(?=\d)/i;
+const TIME = /(?:,?\s+(?:at\s+|a las\s+|à\s+)?|T)\d{1,2}[:h.]\d{2}(?:[:.]\d{2}(?:\.\d+)?)?\s*(?:[ap]\.?m\.?|hrs?|h|Z)?$/i;
 /** A date written in any accepted form as YYYY-MM-DD, or null. */
 export function parseDate(value: string): string | null {
-  const text = value.trim();
+  const text = value.trim().replace(WEEKDAY, "").replace(TIME, "");
   for (const p of DATE_PATTERNS) {
     const m = new RegExp("^(?:" + p.source + ")\\.?$", "i").exec(text);
     if (m) return iso(p.build(m));
@@ -385,6 +403,14 @@ export function currencyCode(value: string | null | undefined): string | null {
   if (/€|\beuros?\b/i.test(text)) return "EUR";
   return text.includes("$") ? "$" : null;
 }
+/** How the app understands a printed date: day first with figures, or YYYY-MM-DD. */
+const APP_DATE = /^(?:\d{4}-\d{2}-\d{2}|(\d{1,2})([/.-])\d{1,2}\2(?:\d{2}|\d{4}))$/;
+/** A date as the app takes it: as printed when it understands that, else as YYYY-MM-DD ("5 Sep 2026" reached it as no date at all). Null when nobody can tell. */
+export function dateForTheApp(value: string): string | null {
+  const day = parseDate(value);
+  return day && (APP_DATE.test(value.trim()) ? value.trim() : day);
+}
+
 /** Whether two answers name the same currency; a "$" is any of the dollars. */
 export function sameCurrency(a: string, b: string): boolean {
   const [x, y] = [currencyCode(a), currencyCode(b)];

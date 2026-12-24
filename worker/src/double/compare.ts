@@ -1,5 +1,5 @@
 import type { InvoiceReading, InvoiceWarning } from "../contract.ts";
-import { currencyCode, currencyDenied, inEvidence, normaliseIdentifier, pageEvidence, parseAmount, parseDate, sameCurrency, sameValue, type DecimalMark, type ValueKind } from "../pipelines/evidence.ts";
+import { currencyCode, currencyDenied, dateForTheApp, inEvidence, normaliseIdentifier, pageEvidence, parseAmount, parseDate, sameCurrency, sameValue, type DecimalMark, type ValueKind } from "../pipelines/evidence.ts";
 import { nameInWords } from "../pipelines/independent.ts";
 import {
   FIELD_KIND,
@@ -423,7 +423,10 @@ export function doubts(m: Merged): { warnings: InvoiceWarning[]; choices: NonNul
     ],
     choices: open.map(({ field, cell }) => ({
       field,
-      values: cell.options.map((o) => ({ value: String(o.value ?? "").slice(0, 300), readers: o.readers })),
+      values: cell.options.map((o) => {
+        const value = String(o.value ?? "");
+        return { value: ((cell.kind === "date" && dateForTheApp(value)) || value).slice(0, 300), readers: o.readers };
+      }),
     })),
   };
 }

@@ -14,6 +14,8 @@ import {
   FIELD_KIND,
   INVOICE_TASK,
   invoiceBlocks,
+  invoiceSumsChecked,
+  invoiceSumWarnings,
   joinInvoice,
   LINE_KIND,
   openPages,
@@ -23,6 +25,7 @@ import {
   type InvoiceCopy,
   type InvoiceTranscript,
 } from "../pipelines/read.ts";
+import { differentInvoices } from "../pipelines/printed.ts";
 import { modelSecondReader, READING_SYSTEM } from "../pipelines/second-reader.ts";
 import { LlmError, UnreadableDocumentError, type JobFile, type LlmClient, type Logger, type PdfPage } from "../types.ts";
 import {
@@ -209,6 +212,15 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
   const both = { paper: agreedPaper(papers(a), papers(b)), copied: copied.flatMap((text) => text.split("\n")) };
   const checked = await onCard(loaded, (llm) => checkInvoice(pages, mergedCopy(merged, a), llm, modelSecondReader(llm), reading, both));
   const left = doubts(merged);
+  // A paper that is not to pay has no date to pay by (see checkInvoice), nor a doubt about it.
+  if (checked.paper?.kind === "other") left.warnings = left.warnings.filter(({ field }) => field !== "dueDate");
+  // Each one took a different invoice of the file, whole and adding up; or one found several among the pages.
+  const whole = [a, b].filter((copy) => {
+    const lines = copy.lines.map(({ line }) => line);
+    return invoiceSumsChecked(copy.fields, lines, mark) && !invoiceSumWarnings(copy.fields, lines, mark).length;
+  });
+  const several = [whole.map((copy) => copy.fields), ...[a, b].map((copy) => [...copy.parts.values()].map((part) => part.fields))].some((heads) => differentInvoices(heads, mark));
+  if (several && checked.paper?.kind !== "other" && checked.paper?.kind !== "credit_note") left.warnings.push({ field: "document", code: "several_invoices" });
   const warnings = capInvoiceWarnings([...checked.warnings, ...left.warnings]);
   const doubtful = left.warnings.length > 0;
   return {

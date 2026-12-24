@@ -337,8 +337,8 @@ it("on a blurred photo flags what no sum checks even when both readings agree, a
     supplierGstNumber: "",
     lines: [{ description: "Widget", quantity: 1, net: "100.00", gst: "" }],
   };
-  const read = async (blur: boolean) => {
-    const llm: LlmClient = { supportsImages: true, completeJson: async (r) => r.parse.parse(reply) };
+  const read = async (blur: boolean, over = {}) => {
+    const llm: LlmClient = { supportsImages: true, completeJson: async (r) => r.parse.parse({ ...reply, fields: { ...reply.fields, ...over } }) };
     const second = {
       readInvoice: async () => ({ invoiceDate: "01/08/2026", dueDate: "30/08/2026", total: "100.00" }),
       readStatementPage: async () => ({}),
@@ -357,6 +357,9 @@ it("on a blurred photo flags what no sum checks even when both readings agree, a
     { field: "lines[0].description", code: "readers_disagree" },
     { field: "lines[0].quantity", code: "readers_disagree" },
   ]);
+  // Amounts that do not add up are not checked by any sum either: the tax was copied wrong by both, without a word (measured).
+  const loose = await read(true, { subtotal: "", taxAmount: "14.76" });
+  for (const field of ["taxAmount", "total", "lines[0].net"]) expect(loose).toContainEqual({ field, code: "readers_disagree" });
 });
 
 // ---------------------------------------------------------------- shapes seen on a real statement (invented values)

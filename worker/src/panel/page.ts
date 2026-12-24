@@ -187,6 +187,7 @@ const JS = String.raw`
     sum_mismatch: "No cuadra con los otros importes",
     readers_disagree: "Las dos lecturas no coinciden",
     too_many_lines: "Hay más líneas de las que se pueden leer",
+    several_invoices: "Hay más de una factura en el archivo",
     balance_mismatch: "El saldo no cuadra aquí"
   };
   var PAPERS = { invoice: "Factura", receipt: "Recibo", credit_note: "Nota de abono", other: "Otro documento (albarán, presupuesto…)", unsure: "No está claro" };

@@ -83,6 +83,16 @@ describe("optional output fields", () => {
     // The caller's object is never changed.
     expect(Object.keys(output)).toEqual(expect.arrayContaining([...OPTIONAL_OUTPUT_FIELDS]));
   });
+  it("a warning code the app does not announce is sent as one it knows, that also leaves the paper for the person", async () => {
+    const warnings = [{ field: "total", code: "sum_mismatch" }, { field: "document", code: "several_invoices" }];
+    for (const [announced, sentAs] of [[undefined, "readers_disagree"], ["checks", "readers_disagree"], ["checks,several_invoices", "several_invoices"]]) {
+      const f = fake(claimed(announced), json(200, {}));
+      const client = createServerClient(config, TOKEN, f.impl);
+      await client.claim(["invoice_read"], 0);
+      await client.result("job-1", { ok: true, output: { ...invoice, warnings } });
+      expect(sent(f.calls[1])).toMatchObject({ warnings: [warnings[0], { field: "document", code: sentAs }] });
+    }
+  });
   it("only what was announced for that job travels, also on every retry", async () => {
     const sleep = async () => undefined;
     const f = fake(
