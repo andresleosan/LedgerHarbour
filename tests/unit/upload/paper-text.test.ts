@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { byNeed, errorText, groupOf, stateOf, summaryOf, titleOf } from "@/app/(app)/business/[businessId]/upload/paper-text";
+import { amountOf, byNeed, errorText, groupOf, stateOf, summaryOf, titleOf } from "@/app/(app)/business/[businessId]/upload/paper-text";
 import type { Paper } from "@/app/(app)/business/[businessId]/upload/paper-queue";
 import { messages } from "@/i18n/config";
 import type { PendingInvoice } from "@/modules/invoices/pending-invoices";
@@ -21,7 +21,7 @@ const say = (value: Paper) => stateOf(value, es, "es").text;
 describe("a paper on one line", () => {
   it("is its file while it is read and its supplier and total after", () => {
     expect(titleOf(paper("a"), es)).toBe("a.jpg");
-    expect(titleOf(read("a"), es)).toBe("Papelería Ejemplo · £84.00");
+    expect([titleOf(read("a"), es), amountOf(read("a"))]).toEqual(["Papelería Ejemplo", "£84.00"]);
   });
 
   it("says the same reason as the list of invoices to review", () => {

@@ -113,18 +113,18 @@ describe("LH-082 step-by-step entry", () => {
   const nothing = { supplier: "", invoiceNumber: "", invoiceDate: "", dueDate: "", subtotal: "", taxAmount: "", total: "", currencyReference: "", notes: "" };
   const unanswered = { category: false, payment: false };
 
-  it("asks only what is missing or warned, then the category and payment, never the GST", () => {
-    expect(manualSteps("receipt", nothing, [], unanswered)).toEqual(["supplier", "invoiceDate", "total", "taxAmount", "invoiceNumber", "category", "payment"]);
-    expect(manualSteps("invoice", read, [{ field: "total", code: "sum_mismatch" }], { category: true, payment: false })).toEqual(["dueDate", "total", "payment"]);
+  it("asks at most five questions: the essential ones missing or warned, the category and the payment", () => {
+    expect(manualSteps("receipt", nothing, [], unanswered)).toEqual(["supplier", "invoiceDate", "total", "category", "payment"]);
+    expect(manualSteps("invoice", nothing, [], unanswered)).toEqual(["supplier", "invoiceDate", "total", "category", "payment"]);
+    expect(manualSteps("invoice", read, [{ field: "total", code: "sum_mismatch" }], { category: true, payment: false })).toEqual(["total", "payment"]);
   });
 
   it("resumes at the first question still unanswered after a reload", () => {
     const steps = manualSteps("receipt", nothing, [], unanswered);
     expect(resumeIndex(steps, nothing, unanswered)).toBe(0);
     expect(resumeIndex(steps, { ...nothing, supplier: "Example Café", invoiceDate: "2026-03-14" }, unanswered)).toBe(2);
-    // An optional question answered "not on the paper" is not asked again.
-    expect(resumeIndex(steps, { ...nothing, supplier: "Example Café", invoiceDate: "2026-03-14", total: "8.40" }, unanswered, new Set(["taxAmount"]))).toBe(4);
-    const all = { ...nothing, supplier: "A", invoiceDate: "2026-03-14", total: "8.40", taxAmount: "0.00", invoiceNumber: "T-1" };
+    const all = { ...nothing, supplier: "A", invoiceDate: "2026-03-14", total: "8.40" };
+    expect(resumeIndex(steps, all, unanswered)).toBe(3);
     expect(resumeIndex(steps, all, { category: true, payment: true })).toBe(steps.length);
   });
 

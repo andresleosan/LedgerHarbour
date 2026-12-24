@@ -36,11 +36,10 @@ export function groupOf(paper: Paper): PaperGroup {
   return paper.step === "statement" && paper.statement?.status === "ready" ? "review" : "help";
 }
 
-/** The file's name while it is read; then who it is from and how much, which is how the owner knows it. */
-export function titleOf(paper: Paper, texts: Texts): string {
-  const supplier = paper.invoice?.supplier?.trim();
-  return supplier ? [supplier, totalText(paper.invoice!)].filter(Boolean).join(" · ") : paper.name || texts.capture.queue.paper;
-}
+/** The file's name while it is read; then who it is from, which is how the owner knows it. */
+export const titleOf = (paper: Paper, texts: Texts): string => paper.invoice?.supplier?.trim() || paper.name || texts.capture.queue.paper;
+/** What it adds up to, once read: beside its state, where a long supplier's name never hides it. */
+export const amountOf = (paper: Paper): string => (paper.invoice ? totalText(paper.invoice) : "");
 
 /** `doubt`: it says what the owner has to look at. */
 export function stateOf(paper: Paper, texts: Texts, locale: string): { text: string; tone?: "bad" | "doubt" } {
@@ -65,12 +64,15 @@ export function stateOf(paper: Paper, texts: Texts, locale: string): { text: str
   if (!view || view.state === "reading" || view.state === "basic") return { text: reader.reading };
   if (view.state === "queued") return { text: !view.readerOnline ? reader.queuedOff : view.ahead ? fill(reader.queued, { n: view.ahead }) : reader.queuedNone };
   if (view.state === "idle") return { text: reader.idle, tone: "doubt" };
+  // Not the paper's fault, and nothing is lost.
+  if (view.state === "failed" && view.failure === "basic_reader_missing") return { text: reader.failures.basic_reader_missing, tone: "doubt" };
   if (view.state === "failed") return { text: reader.failures[view.failure as keyof typeof reader.failures] ?? reader.failures.unavailable, tone: "bad" };
   if (view.autoApproved) return { text: reader.registered };
   if (paper.invoice && !paper.invoice.pending) return { text: queue.approved };
-  const state = paper.invoice?.pending ? pendingState(paper.invoice.pending) : null;
+  const pendingInvoice = paper.invoice?.pending;
   // A category is chosen for the owner when the invoice is opened: until then it is no doubt.
-  if (state?.state !== "blocked" || state.reason.kind === "category") return { text: reader.ready };
+  const state = pendingInvoice ? pendingState(pendingInvoice, pendingInvoice.headingId ?? "to be chosen") : null;
+  if (state?.state !== "blocked") return { text: reader.ready };
   return { text: reasonText(state.reason, pending), tone: "doubt" };
 }
 

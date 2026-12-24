@@ -38,7 +38,7 @@ test("LH-082 capture components in the UI kit: sizes, keyboard and no sideways s
   await expect(enlarge).toBeFocused();
 
   // The category sheet searches and chooses.
-  await kit.getByRole("button", { name: "See all categories" }).click();
+  await kit.getByRole("button", { name: "Another…" }).click();
   await page.getByLabel("Search categories").fill("trav");
   await page.getByRole("button", { name: "Travel" }).click();
   await expect(kit.getByRole("radio", { name: /Travel/ })).toBeChecked();

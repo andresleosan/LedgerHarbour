@@ -60,7 +60,7 @@ export function PaperList({ businessId, papers, hold, queue, onTakeAnother, onCh
           <span role="status" aria-live="polite">{summary.text}</span>
           {hold?.reason === "limit" ? <Countdown until={hold.until} /> : null}
         </p>
-        {reviewHref ? <ButtonLink variant={finished ? "primary" : "secondary"} href={reviewHref}>{invoices.length > 1 ? fillText(words.reviewMany, { n: invoices.length }) : words.review}</ButtonLink> : null}
+        {reviewHref ? <ButtonLink variant={finished ? "primary" : "secondary"} href={reviewHref}>{words.review}</ButtonLink> : null}
         {summary.progress && summary.progress.total > 1 ? <progress className={styles.progress} max={summary.progress.total} value={summary.progress.done} aria-hidden="true" /> : null}
       </div>
       <div ref={list}>

@@ -105,7 +105,7 @@ export function FieldInput({ paper, field, value, onChange, id, values, invoiceI
         type="text"
         inputMode="text"
         enterKeyHint={enterKeyHint}
-        autoComplete={field === "supplier" ? "organization" : "off"}
+        autoComplete="off"
         autoCapitalize={field === "invoiceNumber" ? "characters" : "words"}
         spellCheck={field === "invoiceNumber" ? false : undefined}
         onChange={(event) => onChange(event.target.value)}

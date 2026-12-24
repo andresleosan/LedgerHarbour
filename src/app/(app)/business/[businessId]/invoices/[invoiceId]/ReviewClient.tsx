@@ -14,6 +14,7 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import moneyStyles from "../../_money/money.module.css";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
+import { lacksPayment } from "../_components/invoice-text";
 import { CaptureFlow, type FlowView } from "./CaptureFlow";
 import { isPaperParam, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
 import { CodingBlock } from "./CodingBlock";
@@ -356,9 +357,10 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const paymentStatus = invoice?.paymentStatus ?? null;
   const paidAccount = accounts.find((account) => account.id === invoice?.paidAccountId);
   const paidPence = penceOf(invoice?.amountDebited);
+  const paymentMissing = invoice ? lacksPayment(invoice as unknown as Parameters<typeof lacksPayment>[0]) : false;
   const paymentSummary = paymentStatus === "paid"
     ? fill(copy.paymentPaidSummary, { account: paidAccount?.name ?? "-", date: invoice?.paidOn ? formatDate(invoice.paidOn, locale) : "-", amount: paidPence === null ? "-" : formatMoney(paidPence) })
-    : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
+    : paymentMissing ? copy.statePaymentMissing : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
   const notInPounds = (values.currencyReference ?? "").trim().toUpperCase() !== "GBP";
 
   const paymentStepView = paymentStep === null ? null : (
@@ -441,7 +443,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                     <>
                       <div className="lh-actions">
                         <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => openPayment("change", paymentStatus === "paid_privately" ? "paid_privately" : paymentStatus === null ? "" : "paid")}>
-                          {paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
+                          {paymentMissing ? copy.sayPayment : paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
                         </Button>
                       </div>
                       <div className={styles.dividerBlock}>

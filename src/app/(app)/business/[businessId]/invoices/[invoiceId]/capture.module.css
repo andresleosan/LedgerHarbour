@@ -11,6 +11,9 @@
 .paper { border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); }
 .paperSummary { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-height: var(--lh-target); padding: var(--lh-space-2) var(--lh-space-4); cursor: pointer; font-weight: 600; list-style: none; }
 .paperSummary::-webkit-details-marker { display: none; }
+.paperThumb { flex: none; width: 3rem; height: 3rem; object-fit: cover; object-position: top; border-radius: var(--lh-radius-sm); background: var(--lh-surface-sunken); }
+.paperName { flex: 1; }
+.compare { color: var(--lh-warning-ink); font-weight: 600; }
 .paperSummary::after { content: ""; flex: none; width: 0.55rem; height: 0.55rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform var(--lh-dur) ease-out; }
 .paper[open] > .paperSummary::after { transform: rotate(-135deg); }
 .paperBody { padding: 0 var(--lh-space-4) var(--lh-space-4); }
@@ -45,6 +48,12 @@
 @media (min-width: 900px) {
   .flow { max-width: 44rem; }
 }
+/* On a phone the only bar at the bottom is the paper's own: the app's comes back when it is done or left. */
+@media (max-width: 899.98px) {
+  body:has(.task) { --lh-tabbar-h: 0rem; }
+  body:has(.task) :global(.shell-tabbar) { display: none; }
+  body:has(.task) :global(.lh-toast-region) { bottom: calc(env(safe-area-inset-bottom) + 5.5rem); }
+}
 
 /* The simple review: the details in one column; on a wide window the paper stays open beside them. */
 .question { padding: var(--lh-space-3) 0; border-bottom: 1px solid var(--lh-border); }
@@ -59,7 +68,7 @@
 .factRow:hover { background: var(--lh-surface-sunken); }
 .factRow:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
 .factRow .checkValue { grid-column: auto; }
-.factChange { color: var(--lh-brand-strong); font-size: var(--lh-text-sm); font-weight: 600; }
+.factChange { display: inline-flex; color: var(--lh-brand-strong); }
 .factOpen { display: grid; gap: var(--lh-space-3); min-width: 0; margin: 0; padding: var(--lh-space-4); }
 .agreed { display: flex; align-items: center; gap: var(--lh-space-2); margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .agreed svg { flex: none; width: 1.25rem; height: 1.25rem; color: var(--lh-brand); }

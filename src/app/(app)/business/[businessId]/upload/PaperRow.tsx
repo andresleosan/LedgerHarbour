@@ -11,7 +11,7 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import { isPhoto } from "./upload-file";
 import { NotAnInvoice, statementHref } from "./NotAnInvoice";
 import { isReadingOn, type Paper, type PaperQueue } from "./paper-queue";
-import { groupOf, needsAnotherFile, stateOf, titleOf } from "./paper-text";
+import { amountOf, groupOf, needsAnotherFile, stateOf, titleOf } from "./paper-text";
 import styles from "./papers.module.css";
 
 export interface PaperRowProps {
@@ -37,6 +37,7 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
   const { reader, queue: words, upload } = texts.capture;
   const group = groupOf(paper);
   const title = titleOf(paper, texts);
+  const amount = amountOf(paper);
   const state = stateOf(paper, texts, locale);
   const view = paper.reading;
   const name = paper.name || title;
@@ -68,7 +69,7 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
   const more: ReactNode[] = [];
   if (failed) {
     if (again && unclear) actions.push(press(upload.takeAnother, again));
-    if (view?.canRetry) (again && unclear ? more : actions).push(again && unclear ? item(reader.retry, () => take(() => void queue?.retry(paper.key))) : press(reader.retry, () => void queue?.retry(paper.key)));
+    if (view?.canRetry) (again && unclear ? more : actions).push(again && unclear ? item(texts.documents.tryAgain, () => take(() => void queue?.retry(paper.key))) : press(texts.documents.tryAgain, () => void queue?.retry(paper.key)));
     actions.push(press(upload.fillByHand, () => void fillByHand()));
     if (view?.canRetry && view.basicReader && view.failure !== "basic_reader_missing") more.push(item(reader.basicReader, () => take(() => void queue?.retry(paper.key, "basic"))));
     if (again && !unclear) more.push(item(upload.takeAnother, () => take(again)));
@@ -98,7 +99,7 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
         : <span className={styles.thumb} aria-hidden="true">{extension ?? <svg width="20" height="20" viewBox="0 0 24 24" focusable="false"><path d="M6 3h8l4 4v14H6zM14 3v4h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>}</span>}
       <div className={styles.main}>
         {open ? <Link className={styles.name} href={open.href} title={name}>{title}<span className="sr-only"> {open.says ?? open.cue}</span></Link> : <p className={styles.name} title={name}>{title}</p>}
-        <p className={`${styles.state} ${state.tone ? styles[state.tone] : ""}`}>{state.text}</p>
+        <p className={styles.state}>{amount ? <><strong className={styles.amount}>{amount}</strong> · </> : null}<span className={state.tone ? styles[state.tone] : undefined}>{state.text}</span></p>
       </div>
       {open ? <span className={styles.cue} aria-hidden="true">{open.cue}</span> : null}
       {more.length > 0 || showsPaper ? (

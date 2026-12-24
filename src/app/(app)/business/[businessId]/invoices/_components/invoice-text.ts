@@ -13,4 +13,8 @@ export function totalText(invoice: { total: string | null; currencyReference: st
   return currency ? `${total} ${currency}` : total;
 }
 
+/** A receipt was paid when it was given: approved with no answer it is no debt, it only lacks how it was paid. */
+export const lacksPayment = (invoice: { reviewState: string; paymentStatus?: string | null; voidedAt?: string | null; readerPaper?: { kind?: string } | null }): boolean =>
+  invoice.reviewState === "approved" && !invoice.voidedAt && invoice.paymentStatus === "unpaid" && invoice.readerPaper?.kind === "receipt";
+
 export const dateText = (date: string | null, locale: SupportedLocale) => (date ? (ISO_DAY.test(date) ? formatDate(date, locale) : date) : "");

@@ -106,7 +106,6 @@
 
 /* CategoryPicker */
 .picker { display: grid; gap: var(--lh-space-3); }
-.pickerChosen { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .pickerSearch { position: sticky; top: 0; z-index: 1; padding-bottom: var(--lh-space-3); background: var(--lh-surface); }
 .pickerGroup { display: grid; gap: var(--lh-space-1); margin: 0 0 var(--lh-space-4); padding: 0; list-style: none; }
 .pickerGroupTitle { margin: 0 0 var(--lh-space-1); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 700; }

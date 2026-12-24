@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 
@@ -10,8 +10,9 @@ import styles from "./capture.module.css";
 import { Sheet } from "./Sheet";
 import { fillText, useCaptureText } from "./use-capture-text";
 
-const GROUPS: HeadingGroup[] = ["income", "cost_of_sales", "expenses", "assets", "liabilities", "equity"];
-const SHORTCUTS = 5;
+/** For a purchase: what it is almost always comes first. */
+const GROUPS: HeadingGroup[] = ["expenses", "cost_of_sales", "assets", "liabilities", "equity", "income"];
+const SHORTCUTS = 3;
 
 export interface CategoryPickerProps {
   /** The categories that may be chosen (already filtered by the caller, as for CategorySelect). */
@@ -27,16 +28,18 @@ export interface CategoryPickerProps {
   labelledBy?: string;
   error?: string | null;
   disabled?: boolean;
+  /** Drawn at the end of the sheet, for the one that is not there ("+ Add category"). `close` shuts the sheet. */
+  footer?(close: () => void): ReactNode;
 }
 
 /** Folds case and accents, so "cafe" finds "Café". */
 const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 /**
- * A category in one tap: the suggested one first, then the ones used lately, as big cards; "See all categories" opens a
- * sheet with a search box and the six groups in the accountant's order. On a desktop the plain CategorySelect stays.
+ * A category in one tap: the suggested one first, then the ones used lately, one line each; "Another…" opens a sheet with
+ * a search box and every category. With nothing to go by it offers only the search: a guess from the catalogue is noise.
  */
-export function CategoryPicker({ headings, groupLabels, value, onChange, suggestedId, recentIds, name, legend, labelledBy, error, disabled }: CategoryPickerProps) {
+export function CategoryPicker({ headings, groupLabels, value, onChange, suggestedId, recentIds, name, legend, labelledBy, error, disabled, footer }: CategoryPickerProps) {
   const { capture } = useCaptureText();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -48,28 +51,27 @@ export function CategoryPicker({ headings, groupLabels, value, onChange, suggest
   add(suggestedId);
   add(value);
   recentIds.forEach(add);
-  // A business that has never chosen one still sees a few to start with.
-  if (shortcutIds.length < 3) headings.filter((heading) => heading.group === "expenses" || heading.group === "cost_of_sales").forEach((heading) => add(heading.id));
 
   const options = shortcutIds.map((id) => ({
     value: id,
     label: byId.get(id)!.displayName,
-    description: groupLabels[byId.get(id)!.group],
-    badge: id === suggestedId ? capture.bought.suggested : recentIds.includes(id) && id !== value ? capture.bought.recent : undefined,
+    badge: id === suggestedId ? capture.bought.suggested : undefined,
   }));
 
   const folded = fold(query.trim());
   const matches = headings.filter((heading) => folded === "" || fold(heading.displayName).includes(folded) || fold(groupLabels[heading.group]).includes(folded));
-  const choose = (id: string) => { onChange(id); setOpen(false); setQuery(""); };
+  const close = () => { setOpen(false); setQuery(""); };
+  const choose = (id: string) => { onChange(id); close(); };
 
   return (
     <div className={styles.picker}>
-      <ChoiceCards legend={legend} labelledBy={labelledBy} name={name} options={options} value={shortcutIds.includes(value) ? value : ""} onChange={onChange} error={error} disabled={disabled} />
-      {value && !shortcutIds.includes(value) && byId.has(value) ? <p className={styles.pickerChosen}>{fillText(capture.bought.chosen, { name: byId.get(value)!.displayName })}</p> : null}
+      {options.length > 0 || legend || error
+        ? <ChoiceCards legend={legend} labelledBy={labelledBy} name={name} options={options} value={value} onChange={onChange} error={error} disabled={disabled} />
+        : null}
       <div>
-        <Button variant="secondary" disabled={disabled} onClick={() => setOpen(true)}>{capture.bought.seeAll}</Button>
+        <Button variant="secondary" disabled={disabled} onClick={() => setOpen(true)}>{options.length > 0 ? capture.bought.another : capture.bought.sheetTitle}</Button>
       </div>
-      <Sheet open={open} onClose={() => { setOpen(false); setQuery(""); }} title={capture.bought.sheetTitle}>
+      <Sheet open={open} onClose={close} title={capture.bought.sheetTitle}>
         <div className={styles.pickerSearch}>
           <label className="lh-field-label" htmlFor={searchId}>{capture.bought.search}</label>
           <input id={searchId} className="lh-input" type="search" autoComplete="off" enterKeyHint="search" value={query} onChange={(event) => setQuery(event.target.value)} />
@@ -94,6 +96,7 @@ export function CategoryPicker({ headings, groupLabels, value, onChange, suggest
             </div>
           );
         })}
+        {footer?.(close)}
       </Sheet>
     </div>
   );

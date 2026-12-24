@@ -76,7 +76,7 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
 
   // The category and the payment: taps only. Nobody asks about the GST: it is what the paper shows.
   await expect(page.getByRole("heading", { level: 1, name: "What did you buy?" })).toBeFocused();
-  await page.getByRole("button", { name: "See all categories" }).click();
+  await page.getByRole("button", { name: "Another…" }).click();
   await page.getByLabel("Search categories").fill("prem");
   await page.getByRole("button", { name: "Premises" }).click();
   await shot(page, "13-manual-step-category-390");
