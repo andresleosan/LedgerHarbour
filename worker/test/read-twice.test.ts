@@ -227,6 +227,10 @@ it("a total copied as the subtotal does not stand against a reader that saw none
     const out = await setup({ first: reads(first), second: reads(second) }).read(photo());
     expect(out.warnings).toEqual([{ field: "subtotal", code: "readers_disagree" }]);
   }
+  // Nor does it take away the tax the other one read (a till receipt: the tax is inside the total, and no subtotal).
+  const till = await setup({ first: { reads: invoice({ subtotal: "", taxAmount: "4.76", total: "100.00" }) }, second: { reads: invoice({ subtotal: "100.00", taxAmount: "", total: "100.00" }) } }).read(photo());
+  expect(till.fields.taxAmount).toBe("4.76");
+  expect(till.crossCheck!.choices.map(({ field }) => field)).toEqual(["subtotal", "taxAmount"]);
   // A tax that is missing does not add up, so the one that was read is the one printed.
   const taxed = await setup({ first: { reads: invoice({ taxAmount: "" }) }, second: { reads: invoice() } }).read(photo());
   expect(taxed).toMatchObject({ fields: { taxAmount: "20.00" }, warnings: [] });
