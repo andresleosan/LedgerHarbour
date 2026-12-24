@@ -12,7 +12,7 @@
     "settingsLink": "Ir a tus cuentas",
     "loadErrorTitle": "Esto no se cargó",
     "noBankAccountsTitle": "Aún no hay cuenta de banco",
-    "readOnly": "Puedes ver esta página, pero no puedes cambiar nada en ella."
+    "readOnly": "Puedes ver esto, pero no cambiarlo. Pide al propietario permiso para editar."
   },
   "errors": {
     "network": "No pudimos conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.",

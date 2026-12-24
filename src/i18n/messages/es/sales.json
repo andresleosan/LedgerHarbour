@@ -5,7 +5,7 @@
   "loadError": "No pudimos cargar tus ventas.",
   "loadErrorBody": "No se ha perdido nada. Revisa tu conexión e inténtalo de nuevo.",
   "retry": "Reintentar",
-  "readOnly": "Puedes ver las ventas, pero no cambiarlas. Pide al propietario del negocio permiso para editar.",
+  "readOnly": "Puedes ver esto, pero no cambiarlo. Pide al propietario permiso para editar.",
   "tabsLabel": "Secciones de ventas",
   "tabs": { "invoices": "Facturas", "takings": "Cobros en caja", "payouts": "Pagos de tarjeta", "writtenOff": "Dadas de baja" },
   "common": {

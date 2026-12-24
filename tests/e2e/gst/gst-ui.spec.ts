@@ -378,7 +378,7 @@ test("a refused write does not hide the page", async ({ browserWithDiagnostics: 
   await page.getByLabel("What was wrong").fill("Refused for a role change");
   await page.getByLabel("GST difference").fill("5");
   await page.getByRole("button", { name: "Add correction" }).click();
-  await expect(page.getByText("You can look at the GST figures, but you cannot add corrections.")).toBeVisible();
+  await expect(page.getByText("You can look at this, but not change it.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "The eight boxes" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Add a correction" })).toHaveCount(0);
   await context.close();
@@ -389,7 +389,7 @@ test("a viewer sees the figures, the read-only notice and no way to write", asyn
   const writes: string[] = [];
   page.on("request", (request) => { if (request.method() !== "GET") writes.push(`${request.method()} ${request.url()}`); });
   await openGst(page, ids.A);
-  await expect(page.getByText("You can look at the GST figures, but you cannot add corrections.")).toBeVisible();
+  await expect(page.getByText("You can look at this, but not change it.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "The eight boxes" })).toBeVisible(firstCompile);
   await expect(page.getByRole("heading", { name: "Corrections to earlier returns" })).toBeVisible();
   await openCorrections(page);

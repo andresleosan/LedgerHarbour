@@ -144,7 +144,7 @@
   "common": {
     "working": "Trabajando…"
   },
-  "readOnly": "Puedes ver las cifras de GST, pero no añadir correcciones. Pide al propietario del negocio permiso para editar.",
+  "readOnly": "Puedes ver esto, pero no cambiarlo. Pide al propietario permiso para editar.",
   "notRegisteredTitle": "No registrado en el GST en este periodo",
   "notRegisteredBody": "No hay nada que presentar.",
   "showFigures": "Ver lo que recogen los libros en este periodo"

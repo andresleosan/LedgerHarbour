@@ -144,7 +144,7 @@
   "common": {
     "working": "Working…"
   },
-  "readOnly": "You can look at the GST figures, but you cannot add corrections. Ask the business owner for edit access.",
+  "readOnly": "You can look at this, but not change it. Ask the owner for edit access.",
   "notRegisteredTitle": "Not registered for GST in this period",
   "notRegisteredBody": "There is nothing to file for it.",
   "showFigures": "Show what the books hold for this period"

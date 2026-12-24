@@ -12,7 +12,7 @@
     "settingsLink": "Go to your accounts",
     "loadErrorTitle": "This did not load",
     "noBankAccountsTitle": "No bank account yet",
-    "readOnly": "You can look at this page, but you cannot change anything on it."
+    "readOnly": "You can look at this, but not change it. Ask the owner for edit access."
   },
   "errors": {
     "network": "We could not reach the server. Check your connection and try again.",
