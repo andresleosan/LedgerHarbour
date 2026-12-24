@@ -7,12 +7,13 @@
 // Here the reader measures the free memory, decides how much of the model goes
 // to the card, leaves a margin, checks the margin after loading, and owns the
 // process: nothing else can stop, reuse or reach it.
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import * as fsp from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { runProgram } from "../programs.ts";
 import type {
   LlamaServerConfig,
   Logger,
@@ -165,11 +166,13 @@ function stepDown(fit: number, layers: number) {
 export function realLlamaDeps(pidDir: string, exec: Exec, powershell: string): LlamaDeps {
   return {
     start(file, args, env, onLine) {
-      const child = spawn(file, args, {
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-        env,
-      });
+      let child;
+      try {
+        child = spawn(file, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env });
+      } catch {
+        // Windows refused on the spot (EPERM): the same as one that ends at once.
+        return { pid: undefined, exited: Promise.resolve(-1), kill: () => undefined };
+      }
       for (const stream of [child.stdout, child.stderr]) {
         let rest = "";
         stream.setEncoding("utf8");
@@ -781,10 +784,10 @@ export function llamaServerVersion(server: LlamaServerConfig): Promise<string | 
   const executable = expandHome(server.executable);
   const path = [...server.libraryDirs.map((d) => expandHome(d)), dirname(executable), process.env.PATH ?? ""].join(";");
   return new Promise((done) =>
-    execFile(
+    runProgram(
       executable,
       ["--version"],
-      { windowsHide: true, timeout: 20_000, encoding: "utf8", env: { ...process.env, PATH: path } },
+      { windowsHide: true, timeout: 20_000, env: { ...process.env, PATH: path } },
       (error, stdout, stderr) => {
         const text = `${stdout}\n${stderr}`;
         const match = /version:\s*([\w.+-]+)(?:\s*\(build \d+, commit (\w+)\))?/i.exec(text);
