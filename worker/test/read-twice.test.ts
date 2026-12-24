@@ -226,6 +226,22 @@ it("the result is the same whichever model the card had, also in hybrid mode", a
   }
 });
 
+it("a line of a pdf is settled by its own row: the description copied whole, and the quantity with a cell to itself", async () => {
+  const doc = new PDFDocument({ autoFirstPage: false });
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<void>((resolve) => doc.on("end", resolve));
+  doc.addPage().fontSize(9);
+  [...ROWS.slice(0, 4), "Oak decking 145   2   100.00", ...ROWS.slice(5)].forEach((row, i) => row.split("   ").forEach((cell, x) => doc.text(cell, 40 + x * 200, 50 + i * 16, { lineBreak: false })));
+  doc.end();
+  await done;
+  const file: JobFile = { mimeType: "application/pdf", bytes: new Uint8Array(Buffer.concat(chunks)) };
+  const reads = (description: string, quantity: number) => ({ reads: invoice({}, [{ ...LINE, description, quantity }]) });
+  const s = setup({ first: reads("Oak decking", 145), second: reads("Oak decking 145", 2) });
+  expect(await s.read(file)).toMatchObject({ lines: [{ description: "Oak decking 145", quantity: 2 }], warnings: [], crossCheck: { choices: [] } });
+  expect(s.calls.filter((call) => call.endsWith("again"))).toEqual([]);
+});
+
 it("a total copied as the subtotal does not stand against a reader that saw none, whoever repeats it", async () => {
   const reads = (subtotal: string) => ({ reads: invoice({ subtotal, taxAmount: "", total: "100.00" }), again: () => "100.00" });
   for (const [first, second] of [["100.00", ""], ["", "100.00"]]) {

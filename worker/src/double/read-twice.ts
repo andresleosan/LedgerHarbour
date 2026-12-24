@@ -48,6 +48,7 @@ import {
   settleByMajority,
   settleByPrintedTax,
   settleBySums,
+  settleByRows,
   settleByText,
   settleLinesBySums,
   settleLineTax,
@@ -327,6 +328,8 @@ async function compareAndTest(r: Readings, o: TwiceOptions & { signal: AbortSign
   const { audit, readers, signal } = o;
   const text = pages.every((page) => page.text !== null) ? pages.map((page) => page.text).join("\n") : null;
 
+  const sheets = sheetsOf(pages);
+
   const merged = await pairReadings(r, text, o);
   const blurredPhoto = openCells(merged).length > 0 && (await anyBlurred(pages));
   const names = new Map(cellsOf(merged).map(({ field, cell }) => [cell, field]));
@@ -335,7 +338,8 @@ async function compareAndTest(r: Readings, o: TwiceOptions & { signal: AbortSign
   const byCode = () => {
     if (text !== null) {
       settleByText(merged, text);
-      settleByPrintedTax(merged, sheetsOf(pages), voices[0].copy.blocks);
+      settleByRows(merged, sheets);
+      settleByPrintedTax(merged, sheets, voices[0].copy.blocks);
     }
     settleBySums(merged);
     settleByDates(merged);

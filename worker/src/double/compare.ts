@@ -244,6 +244,31 @@ export function settleByText(m: Merged, text: string) {
   }
 }
 /**
+ * A line of a PDF by its own row, the only one with its description and its amount as whole cells: whoever copied the cell
+ * whole is right, and the quantity is the one with a cell to itself (measured: "Notebook ruled 100 | 4 | 115.36" read as a
+ * hundred of "Notebook ruled").
+ */
+export function settleByRows(m: Merged, sheets: PrintedRow[][]) {
+  const printedRows = sheets.flat().map((row) => row.map(({ text }) => text.trim()));
+  const isWhole = (cell: string, { value }: Option) => value !== null && !!letters(String(value)) && letters(cell) === letters(String(value));
+  const isAmount = (cell: string, { value }: Option) => value !== null && /\d/.test(cell) && same("net", cell, value, m.mark);
+  const isNumber = (cell: string, { value }: Option) => value !== null && /^\d+(?:\.\d+)?$/.test(cell) && Number(cell) === Number(value);
+  for (const { cells } of m.rows) {
+    const { description, quantity, net } = cells;
+    if (description.settled && quantity.settled) continue;
+    const found = printedRows.flatMap((row) => {
+      const at = row.findIndex((cell) => description.options.some((o) => isWhole(cell, o)));
+      const others = row.filter((_, i) => i !== at);
+      return at >= 0 && others.some((cell) => net.options.some((o) => isAmount(cell, o))) ? [{ name: row[at], others }] : [];
+    });
+    if (found.length !== 1) continue;
+    const [{ name, others }] = found;
+    if (!description.settled) settle(description, description.options.findIndex((o) => isWhole(name, o)));
+    const right = quantity.options.flatMap((o, i) => (others.some((cell) => isNumber(cell, o)) ? [i] : []));
+    if (!quantity.settled && right.length === 1) settle(quantity, right[0]);
+  }
+}
+/**
  * The tax a PDF prints, and the net amount beside it, when the figures prove them (see taxPrinted): they settle what only
  * one of them saw, and stand where neither saw anything. Without this, the sums would be tried as if there were no tax.
  */
