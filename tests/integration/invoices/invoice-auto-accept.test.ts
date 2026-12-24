@@ -497,7 +497,9 @@ describe("an invoice read by the local reader, with the business's auto-accept",
 
   it("shows a possible duplicate with the setting off too, whoever read the paper, and not once the other one is voided", async () => {
     const { f, settle } = await world({ autoAccept: "off" });
-    const first = await settle(reading());
+    // Both may be stored within one millisecond: this one came before.
+    const first = { ...await settle(reading()), createdAt: "2026-11-05T00:00:00.000Z" };
+    await f.context.invoiceRepository.update(first);
     const older = reading();
     delete older.paper;
     const second = await settle(older);
