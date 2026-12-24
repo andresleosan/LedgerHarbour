@@ -40,8 +40,8 @@
 .thumbFallback { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: var(--lh-radius-sm); background: var(--lh-surface-sunken); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 600; }
 
 .disclosureBody { display: grid; gap: var(--lh-space-4); padding: var(--lh-space-3) 0 var(--lh-space-2); }
-.summaryCount { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 400; margin-left: var(--lh-space-2); }
-.summaryHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--lh-space-1); }
+.summaryCount { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 400; }
+.summaryHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--lh-space-3); padding-block: var(--lh-space-2); }
 
 @media (min-width: 640px) {
   .grid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
