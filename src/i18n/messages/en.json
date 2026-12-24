@@ -247,6 +247,7 @@
     "confirmApprove": "Approve",
     "cancel": "Cancel",
     "paymentRequired": "Choose how the invoice was paid.",
+    "paymentLineChoice": "The bank already has a payment like this one. Open the invoice and say whether it is its payment.",
     "paymentInvalid": "Choose an account and a date, and type the amount in pounds, like 12.50.",
     "dateOutsideYear": "That date is outside the open financial year. Choose a date inside it.",
     "accountNotFound": "That account was not found. Choose another one.",

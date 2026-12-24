@@ -15,8 +15,9 @@ import { pendingChanged } from "@/ui/shell/pending-count";
 import { AddAccountButton } from "@/ui/start-books/StartBooks";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
-import { approvePaper, sendReview, singleCoding } from "../_components/approve-paper";
+import { approvePaper, NOT_SAID, sendReview, singleCoding } from "../_components/approve-paper";
 import { noteReasons } from "../_components/pending-shared";
+import { useBankLine } from "../_components/useBankLine";
 import { FieldInput } from "./FieldInput";
 import { PaperPdf } from "./PaperPdf";
 import styles from "./capture.module.css";
@@ -88,6 +89,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const groupLabels = messages[locale].workbookSettings.groups;
   const toast = useToast();
   const confirm = useConfirm();
+  const [askBankLine, bankLineDialog] = useBankLine(locale);
   const router = useRouter();
 
   const [invoice, setInvoice] = useState<Invoice>(payload.invoice);
@@ -561,10 +563,10 @@ export function CaptureFlow(props: CaptureFlowProps) {
     let left = false;
     try {
       const result = await approvePaper(
-        { invoiceId, fields, currencyChosen: foreignTotal !== null || Boolean(drafts.currencyReference?.trim()), taxAmount: current("taxAmount"), kind, headingId: split ? null : headingId, storedLine: payload.coding[0], payment },
+        { invoiceId, fields, currencyChosen: foreignTotal !== null || Boolean(drafts.currencyReference?.trim()), taxAmount: current("taxAmount"), kind, headingId: split ? null : headingId, storedLine: payload.coding[0], payment, askBankLine },
         (saved) => applySaved(saved, Object.keys(fields) as FieldKey[]),
       );
-      if ("code" in result) { failApproval(result.code); return; }
+      if ("code" in result) { if (result.code !== NOT_SAID) failApproval(result.code); return; }
       setInvoice(result.invoice);
       onApproved(result.invoice);
       left = await finish("approved", result.gstNotClaimed);
@@ -925,6 +927,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
         {wide ? <section className={styles.paperOpen} aria-label={capture.review.documentTitle}>{viewer}</section> : seePaper(compare)}
       </div>
       <div className={styles.reviewBody} data-testid="simple-review">
+        {bankLineDialog}
         {offlineNotice}
         {flowError ? <Notice tone="error">{flowError}</Notice> : null}
         {notes.length > 0 ? (

@@ -3,6 +3,7 @@ import { normalizeContactName, type Contact } from "../purchases/repository";
 import { AUTO_CLASSIFY_MAX_PENCE } from "../worker/auto-proposal";
 import type { MoneyRepository } from "../accounting/money-repository";
 import { paymentAlreadyFiled } from "../bank/open-item-doubt";
+import type { BankRepository } from "../bank/repository";
 import type { Invoice, InvoiceRepository } from "./invoice-service";
 
 // LH-082 (AUT-4): the doubts about an invoice that keep the reader from entering it by itself (invoice-reading.ts), and that
@@ -49,8 +50,8 @@ export async function possibleDuplicate(invoice: Invoice, invoices: Pick<Invoice
 }
 
 /** Whether a bank movement already filed under a category may be this invoice's payment: entered too, its cost counts twice. */
-export function paymentMayBeFiled(invoice: Invoice, money: MoneyRepository): Promise<boolean> {
-  return paymentAlreadyFiled(invoice.businessId, { date: invoice.invoiceDate, total: invoice.total, kind: invoice.kind }, money);
+export function paymentMayBeFiled(invoice: Invoice, money: MoneyRepository, bank: BankRepository): Promise<boolean> {
+  return paymentAlreadyFiled(invoice.businessId, { date: invoice.invoiceDate, total: invoice.total, kind: invoice.kind }, { money, bank });
 }
 
 /** Whether the business already knows how to file this supplier: both answers a first approval teaches. */

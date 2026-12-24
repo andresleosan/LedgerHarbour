@@ -13,10 +13,11 @@ import { pendingChanged } from "@/ui/shell/pending-count";
 
 import { paymentFrom } from "../[invoiceId]/capture-shared";
 import { codingMessageFor, gstMessageFor, messageForError, paymentMessageFor, type Payment } from "../[invoiceId]/review-shared";
-import { approvePaper, sendReview, singleCoding } from "./approve-paper";
+import { approvePaper, NOT_SAID, sendReview, singleCoding } from "./approve-paper";
 import styles from "./invoice-rows.module.css";
 import { dateText, totalText } from "./invoice-text";
 import { RowArrow } from "./RowArrow";
+import { useBankLine } from "./useBankLine";
 import { MAX_ROW_ANSWERS, pendingState, pendingSum, reasonText, receiptAnswers, type ReceiptAnswer } from "./pending-shared";
 
 export interface PendingInvoicesProps {
@@ -45,6 +46,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   const text = messages[locale].capture.pending;
   const toast = useToast();
   const confirm = useConfirm();
+  const [askBankLine, bankLineDialog] = useBankLine(locale);
   const router = useRouter();
   const [data, setData] = useState<Pending | null>(initial ?? null);
   const [failed, setFailed] = useState(false);
@@ -110,14 +112,14 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   };
   const hrefOf = (invoice: PendingInvoice) => `/business/${businessId}/invoices/${invoice.id}?locale=${locale}${invoice.unread ? "&mode=manual" : ""}`;
 
-  const approveOne = async (invoice: PendingInvoice, payment: Payment): Promise<string | null> => {
+  const approveOne = async (invoice: PendingInvoice, payment: Payment, alone = false): Promise<string | null> => {
     const outcome = await approvePaper({
-      invoiceId: invoice.id, seen: invoice.updatedAt, kind: invoice.kind, taxAmount: invoice.taxAmount, payment, storedLine: invoice.coding[0],
+      invoiceId: invoice.id, seen: invoice.updatedAt, kind: invoice.kind, taxAmount: invoice.taxAmount, payment, storedLine: invoice.coding[0], ...(alone ? { askBankLine } : {}),
       headingId: invoice.coding.length > 1 ? null : invoice.headingId,
       fields: { supplier: invoice.supplier ?? "", invoiceDate: invoice.invoiceDate ?? "", total: invoice.total ?? "", currencyReference: invoice.currencyReference || "GBP" },
     // Saved and then not approved: trying again is about this version, which is the owner's own.
     }, ({ updatedAt }) => setData((current) => current && { ...current, invoices: current.invoices.map((row) => (row.id === invoice.id && updatedAt ? { ...row, updatedAt } : row)) }));
-    return "code" in outcome ? failureText(outcome.code) : null;
+    return "code" in outcome ? outcome.code === NOT_SAID ? "" : failureText(outcome.code) : null;
   };
   const takeOut = (ids: readonly string[]) => {
     setData((current) => current && { ...current, total: current.total - ids.length, invoices: current.invoices.filter((invoice) => !ids.includes(invoice.id)) });
@@ -131,9 +133,10 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
     setBusy(invoice.id); setResult(null);
     setErrors((current) => { const next = { ...current }; delete next[invoice.id]; return next; });
     const at = invoices.indexOf(invoice);
-    const problem = await approveOne(invoice, payment);
+    const problem = await approveOne(invoice, payment, true);
     if (!alive.current) return;
     setBusy(null);
+    if (problem === "") return;
     if (problem) {
       setErrors((current) => ({ ...current, [invoice.id]: problem }));
       if (problem === text.changed) await load(true);
@@ -235,6 +238,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   const left = data.total - invoices.length;
   return (
     <div className={styles.stack} ref={top} tabIndex={-1} data-testid="pending-invoices">
+      {bankLineDialog}
       {result ? (
         <Notice tone={result.failures.length === 0 ? "success" : "warning"}>
           {result.failures.length === 0 ? fillText(text.allDone, { n: result.done }) : fillText(text.someDone, { n: result.done, total: result.total })}

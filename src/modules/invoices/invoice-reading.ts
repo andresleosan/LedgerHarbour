@@ -31,6 +31,7 @@ import { AUTO_CLASSIFY_MAX_PENCE, AUTO_PROPOSAL_TTL_MS, autoInvoicePayload, auto
 import { IMAGE_FORMATS } from "./local-ocr-provider";
 import type { DocumentId } from "./ocr-provider";
 import { basicReaderAvailable } from "./tool-probe";
+import { bankFor } from "../bank/payment-lines";
 import { paymentMayBeFiled, possibleDuplicate, supplierKnown, unusualTotal } from "./reader-doubts";
 import { isInPounds, isUnpaidInvoice, twoReadersAgree, valuesProven } from "./reader-paper";
 import { readersLeftDoubt } from "./reader-choices";
@@ -192,7 +193,7 @@ export async function startInvoiceReading(
  */
 /** What settling an invoice reading uses: the reading's stores, and for an automatic entry the approval's own (runtime ones when absent). */
 export type InvoiceSettleDependencies = Omit<InvoiceReadingDependencies, "storage" | "workerQueue"> & Partial<Pick<InvoiceReadingDependencies, "storage">>
-  & Pick<InvoiceDependencies, "transaction" | "codings" | "headings" | "money" | "ledger" | "purchases" | "profileReader">
+  & Pick<InvoiceDependencies, "transaction" | "codings" | "headings" | "money" | "ledger" | "bank" | "purchases" | "profileReader">
   & {
     /** LH-082: the profile facts that hold the business's auto-accept choice; without them every invoice waits for a person. */
     readerSettings?: Pick<ProfileRepository, "listFacts"> | null;
@@ -271,8 +272,8 @@ export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOut
 }
 
 function invoiceDependenciesOf(dependencies: InvoiceSettleDependencies): InvoiceDependencies {
-  const { tenancyRepository, documentRepository, invoices, transaction, codings, headings, money, ledger, purchases, profileReader } = dependencies;
-  const given = { transaction, codings, headings, money, ledger, purchases, profileReader };
+  const { tenancyRepository, documentRepository, invoices, transaction, codings, headings, money, ledger, bank, purchases, profileReader } = dependencies;
+  const given = { transaction, codings, headings, money, ledger, bank, purchases, profileReader };
   return { tenancyRepository, documentRepository, invoices, ...Object.fromEntries(Object.entries(given).filter(([, value]) => value !== undefined)) };
 }
 
@@ -306,7 +307,7 @@ async function autoApprovalBlock(invoice: Invoice, reading: InvoiceReading, depe
   if (await (input.ledger ?? resolveDefaultLedgerStore()).isLocked(invoice.businessId, invoice.invoiceDate!)) return "period_locked";
   if (await possibleDuplicate(invoice, dependencies.invoices)) return "possible_duplicate";
   if (supplier === "known" && await unusualTotal(invoice, dependencies.invoices)) return "unusual_total";
-  if (await paymentMayBeFiled(invoice, money)) return "payment_may_be_filed";
+  if (await paymentMayBeFiled(invoice, money, await bankFor(money, input.bank))) return "payment_may_be_filed";
   return null;
 }
 

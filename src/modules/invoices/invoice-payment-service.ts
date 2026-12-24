@@ -4,6 +4,7 @@ import { requireCapability } from "../permissions/authorize";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
 import { resolveDefaultHeadingRepository } from "../accounting/heading-service";
+import { bankFor } from "../bank/payment-lines";
 import {
   getInvoice,
   INVOICE_ERROR_CODES,
@@ -13,6 +14,7 @@ import {
   paymentFields,
   resolveDefaultDocumentRepository,
   resolveDefaultInvoiceRepository,
+  payInvoice,
   writeInvoiceMovements,
   type Invoice,
   type InvoiceDependencies,
@@ -49,6 +51,7 @@ function resolve(input: InvoiceDependencies): InvoiceTransactionDependencies {
     headings: input.headings ?? resolveDefaultHeadingRepository(),
     money: input.money ?? resolveDefaultMoneyRepository(),
     ledger: input.ledger ?? resolveDefaultLedgerStore(),
+    bank: input.bank,
   };
 }
 
@@ -73,7 +76,7 @@ async function changeApproved(
   actor: OnboardingActor,
   input: InvoiceDependencies,
   change: (current: Invoice, resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId) => Promise<Invoice>,
-  options: { allowVoided?: boolean; emits?: "invoice_payment_changed" | "invoice_voided" } = {},
+  options: { allowVoided?: boolean; emits?: "invoice_payment_changed" | "invoice_voided"; /** The bank's movement that `change` matched with it. */ matched?: () => string | null } = {},
 ): Promise<Invoice> {
   const resolved = resolve(input);
   const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
@@ -96,31 +99,40 @@ async function changeApproved(
   // Money first, then invoice and tenancy: the lock order of the money service.
   let saved: Invoice;
   try {
-    saved = await resolved.money.transaction(() => {
-      if (resolved.transaction) return resolved.transaction(inTransaction);
-      return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(inTransaction));
+    const bank = await bankFor(resolved.money, resolved.bank);
+    saved = await resolved.money.transaction(async () => {
+      // One at a time with the approvals: no movement pays two invoices.
+      await resolved.money.lockYears(current.businessId);
+      return bank.transaction(() => {
+        if (resolved.transaction) return resolved.transaction(inTransaction);
+        return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(inTransaction));
+      });
     });
   } catch (error) {
     throw refusal ?? error;
   }
   // After the save, outside every transaction: handlers may read the repositories again.
   if (options.emits) await emit({ kind: options.emits, businessId: saved.businessId, invoiceId: saved.id }, actorId, { tenancy: resolved.tenancyRepository });
+  const matched = options.matched?.();
+  if (matched) await emit({ kind: "movement_allocated", businessId: saved.businessId, movementId: matched }, actorId, { tenancy: resolved.tenancyRepository });
   return saved;
 }
 
 /**
  * Changes how an approved invoice was paid: its movements are replaced (paid) or removed (not paid,
- * paid privately) atomically. Movements of a closed year are never touched.
+ * paid privately) atomically, or matched with the payment already in the books. Movements of a closed year are never touched.
  */
 export async function changeInvoicePayment(invoiceId: InvoiceId, actor: OnboardingActor, payment: unknown, input: InvoiceDependencies = {}): Promise<Invoice> {
   const answer = normalizePayment(payment);
+  let matched: string | null = null;
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
     // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
-    await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, answer);
-    const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(answer), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
-    await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(answer) });
+    const written = await payInvoice(resolved, transactionTenancy, actorId, current, answer, { ask: true });
+    matched = written.matched;
+    const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(written.payment), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
+    await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(written.payment) });
     return saved;
-  }, { emits: "invoice_payment_changed" });
+  }, { emits: "invoice_payment_changed", matched: () => matched });
 }
 
 /** Voids an approved invoice for good and removes its movements. Voiding twice changes nothing. */

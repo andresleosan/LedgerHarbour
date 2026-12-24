@@ -247,6 +247,7 @@
     "confirmApprove": "Aprobar",
     "cancel": "Cancelar",
     "paymentRequired": "Elige cómo se pagó la factura.",
+    "paymentLineChoice": "El banco ya tiene un pago como este. Abre la factura y di si es el suyo.",
     "paymentInvalid": "Elige una cuenta y una fecha, y escribe el importe en libras, por ejemplo 12.50.",
     "dateOutsideYear": "Esa fecha está fuera del año abierto. Elige una fecha dentro de él.",
     "accountNotFound": "No se encontró esa cuenta. Elige otra.",
