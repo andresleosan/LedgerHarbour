@@ -7,6 +7,7 @@ import PDFDocument from "pdfkit";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createPipelines } from "../src/commands.ts";
 import { invoiceReadingSchema, type DocumentInput } from "../src/contract.ts";
+import { createBatch } from "../src/double/batch.ts";
 import type { AuditStep, Matcher, ReaderPair, ReaderRole } from "../src/double/types.ts";
 import { createEgressBoundary } from "../src/egress/boundary.ts";
 import type { CodexQuestion, CodexResponder } from "../src/egress/codex-responder.ts";
@@ -134,15 +135,15 @@ function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, orde
   );
   const pipelines = createPipelines({ egress, log, matcher, responder: { ask } as unknown as CodexResponder });
   const input: DocumentInput = { mimeType: "application/pdf", ...(hybrid ? { privacy: "hybrid", scope: "a1b2c3d4e5f60718293a4b5c" } : {}) };
-  const read = async (file: JobFile, signal = new AbortController().signal) => {
+  const read = async (file: JobFile, signal = new AbortController().signal, via = readers) => {
     const out = await pipelines.invoice_read(
       file,
-      { llm: {} as LlmClient, ctx: { signal, progress() {}, betweenSteps: async () => {} }, readers, audit: { step: (step) => void steps.push(step), close() {} } },
+      { llm: {} as LlmClient, ctx: { signal, progress() {}, betweenSteps: async () => {} }, readers: via, audit: { step: (step) => void steps.push(step), close() {} } },
       input,
     );
     return invoiceReadingSchema.parse(out);
   };
-  return { read, calls, steps, questions, egress, log, lose, swaps: () => swaps };
+  return { read, readers, calls, steps, questions, egress, log, lose, swaps: () => swaps };
 }
 const NOTHING_PRIVATE = /brindlewick|inv-t|oak|100\.00|120\.00|quorrin|thripp/i;
 
@@ -281,6 +282,31 @@ it("hybrid: what only one of them finds is hidden too, and the answer from outsi
   ]);
   expect(s.steps.find((step) => step.step === "send")).toMatchObject({ where: "external", ok: true, packets: [{ id: entry.id, sha256: sha256(entry.packet) }] });
   expect(JSON.stringify(s.steps)).not.toMatch(NOTHING_PRIVATE);
+});
+
+it("three read together change the model once and say the same as one alone, also in hybrid mode", async () => {
+  const models = (): Record<ReaderRole, Model> => ({
+    first: { reads: invoice({ invoiceNumber: "INV-T-0071" }), finds: [{ kind: "PERSONA", value: "Quorrin Vellacott" }] },
+    second: { reads: invoice(), finds: [{ kind: "PERSONA", value: "Osmeric Thripp" }] },
+  });
+  for (const hybrid of [false, true]) {
+    const files = [photo(), await pdf(), photo()];
+    const alone: unknown[] = [];
+    for (const file of files) alone.push(await setup(models(), { hybrid }).read(file));
+    const s = setup(models(), { hybrid });
+    const batch = createBatch(s.readers);
+    const together = await Promise.all(
+      files.map(async (file) => {
+        const { readers, leave } = batch.join();
+        return s.read(file, undefined, readers).finally(leave);
+      }),
+    );
+    expect(together).toEqual(alone);
+    // In local mode the photos are asked again to both; in hybrid mode the answer from outside settles it.
+    expect(s.swaps()).toBe(hybrid ? 1 : 2);
+    expect(s.questions).toHaveLength(hybrid ? 3 : 0);
+    for (const { prompt } of s.questions) expect(prompt).not.toMatch(/quorrin|vellacott|osmeric|thripp/i);
+  }
 });
 
 it("hybrid: nothing leaves unless both looked for what is private", async () => {
