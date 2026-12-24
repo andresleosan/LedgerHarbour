@@ -6,11 +6,12 @@ import { signIn } from "../helpers/session";
 import { DESKTOP, api, firstCompile, setUpBooks } from "./capture-helpers";
 
 /** The test reader does not say what a paper is, and one account is all this business has: both are said for it here. */
-async function readAs(page: Page, code: "paper_paid" | "paper_payment_unsure") {
+async function readAs(page: Page, codeOf: (invoiceId: string) => "paper_paid" | "paper_payment_unsure") {
   await page.route((url) => /\/api\/invoices\/[^/]+\/review$/.test(url.pathname), async (route) => {
     if (route.request().method() !== "GET") { await route.fallback(); return; }
     const response = await route.fetch();
     const review = await response.json() as { warnings?: unknown[] };
+    const code = codeOf(new URL(route.request().url()).pathname.split("/")[3]);
     await route.fulfill({ response, json: { ...review, warnings: [...(review.warnings ?? []), { field: "document", code }] } });
   });
   await page.route((url) => /\/money-accounts$/.test(url.pathname), async (route) => {
@@ -37,7 +38,7 @@ test("a payment proposed from the paper follows the corrected total and date, an
   const paid = await upload("paid.pdf");
   const unsure = await upload("unsure.pdf");
 
-  await readAs(page, "paper_paid");
+  await readAs(page, (invoiceId) => (invoiceId === paid.id ? "paper_paid" : "paper_payment_unsure"));
   await page.goto(paid.href);
   const review = page.getByTestId("simple-review");
   await expect(review.getByText("Paid on 1 Aug 2026, £120.00")).toBeVisible(firstCompile);
@@ -57,10 +58,8 @@ test("a payment proposed from the paper follows the corrected total and date, an
   const { invoice } = await api<{ invoice: Record<string, unknown> }>(page, `/api/invoices/${paid.id}/review`);
   expect(invoice).toMatchObject({ total: "210.00", paymentStatus: "paid", paidAccountId: bankId, paidOn: "2026-08-03", amountDebited: "210.00" });
 
-  // Not known whether it was paid: nothing is marked, so one tap never takes money out of the bank.
-  await page.unrouteAll({ behavior: "wait" });
-  await readAs(page, "paper_payment_unsure");
-  await page.goto(unsure.href);
+  // The next one comes up by itself. Not known whether it was paid: nothing is marked, so one tap never takes money out of the bank.
+  await expect(page).toHaveURL(new RegExp(unsure.id), firstCompile);
   await expect(page.getByTestId("chosen-category")).toBeVisible(firstCompile);
   await expect(review.locator('[data-block="payment"]')).toBeVisible();
   await expect(review.locator('[data-block="payment"] input[type="radio"]:checked')).toHaveCount(0);
