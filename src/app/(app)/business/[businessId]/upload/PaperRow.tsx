@@ -8,6 +8,7 @@ import { messages } from "@/i18n/config";
 import { Button, ButtonLink, Sheet } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import RemovePaper from "../documents/RemovePaper";
 import { RowArrow } from "../invoices/_components/RowArrow";
 import { isPhoto } from "./upload-file";
 import { NotAnInvoice, statementHref } from "./NotAnInvoice";
@@ -129,6 +130,7 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
                 onKept={() => take(() => queue?.refiled(paper.key, "kept"))} onStatement={(statementId) => take(() => queue?.refiled(paper.key, { statementId }))}
               />
             ) : null}
+            {showsPaper && canEdit && group !== "done" ? <RemovePaper businessId={businessId} documentId={paper.documentId!} fileName={name} className={styles.menuItem} onRemoved={() => { queue?.remove(paper.key); leave(); }} /> : null}
           </div>
         </Sheet>
       ) : null}

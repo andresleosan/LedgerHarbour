@@ -23,6 +23,7 @@ import DocumentActions from "./DocumentActions";
 import DocumentMore from "./DocumentMore";
 import OtherPapersTable from "./OtherPapersTable";
 import RefileDocument from "./RefileDocument";
+import RemovePaper from "./RemovePaper";
 
 async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
   const { businessId } = await params;
@@ -93,6 +94,7 @@ async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ b
                     {document.supplier ? <p className={rowStyles.meta}>{document.originalFileName}</p> : null}
                     <div><ButtonLink href={`/api/documents/${document.id}/download`}>{copy.download}<span className="sr-only"> {document.originalFileName}</span></ButtonLink></div>
                     {canEdit && !document.discarded && document.status !== "approved" && document.status !== "processing" ? <RefileDocument businessId={businessId} documentId={document.id} fileName={document.originalFileName} /> : null}
+                    {canEdit ? <RemovePaper businessId={businessId} documentId={document.id} fileName={document.originalFileName} approvedInvoiceId={document.status === "approved" ? document.invoiceId : null} /> : null}
                   </DocumentMore>
                 </li>
               ) }))} />
@@ -105,6 +107,7 @@ async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ b
                   <p className={styles.muted}>{copy.otherPapersHelp}</p>
                 </div>
                 <OtherPapersTable
+                  businessId={businessId}
                   canEdit={canEdit}
                   rows={others.map((document) => ({
                     id: document.id,

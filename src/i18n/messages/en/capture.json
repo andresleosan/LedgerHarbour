@@ -91,6 +91,25 @@
       "unavailable": "It could not be read"
     }
   },
+  "removePaper": {
+    "button": "Delete this paper",
+    "title": "Delete “{name}”?",
+    "body": "It leaves your papers and To review, and you will not be able to open it or bring it back. If you upload it again, it comes in as new. We keep the file for ten years, out of reach, as the terms say.",
+    "confirm": "Delete",
+    "cancel": "Cancel",
+    "done": "Paper deleted",
+    "failed": "It could not be deleted. Try again.",
+    "seeInvoice": "See the invoice",
+    "uses": {
+      "invoice": "It cannot be deleted: it is the paper of an approved invoice.",
+      "statement": "It cannot be deleted: its lines are already in your bank movements.",
+      "loan": "It cannot be deleted: it is the paper of a loan.",
+      "distribution": "It cannot be deleted: it is the voucher of a distribution.",
+      "filing": "It cannot be deleted: it is part of a return.",
+      "year_end": "It cannot be deleted: a year end uses it.",
+      "ledger": "It cannot be deleted: entries in your books rest on it."
+    }
+  },
   "queue": {
     "waiting": "Waiting",
     "uploading": "Uploading…",
