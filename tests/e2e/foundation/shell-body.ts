@@ -174,7 +174,7 @@ export function registerShellGate(viewport: GateViewport) {
             const dialog = page.getByRole("dialog");
             await expect(dialog).toBeVisible();
             await expect(dialog.locator(".business-switcher")).toHaveCount(trigger === more ? 0 : 1);
-            await expect(dialog.locator(".shell-nav-list")).toHaveCount(trigger === more ? 2 : 0);
+            await expect(dialog.locator(".shell-nav-list")).toHaveCount(trigger === more ? 4 : 0);
             expect(await page.evaluate(() => Boolean(document.activeElement?.closest("dialog")))).toBe(true);
             await page.keyboard.press("Escape");
             await expect(dialog).toBeHidden();
