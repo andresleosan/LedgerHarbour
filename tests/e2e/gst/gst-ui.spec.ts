@@ -210,7 +210,7 @@ test("Spanish at 390: no overflow, html lang and the h1", async ({ browserWithDi
   await context.close();
 });
 
-test("figures: nine amounts that explain themselves, one state, derived boxes, one blocker sentence, the period in the address", async ({ browserWithDiagnostics: browser }) => {
+test("figures: nine amounts that explain themselves, one state, derived boxes, one blocker sentence, the period in the address", async ({ browserWithDiagnostics: browser, diagnostics }) => {
   const { context, page } = await open(browser, states.owner, VIEWPORTS["390"]);
   const requests: string[] = [];
   page.on("request", (request) => { if (isReturnsGet(request)) requests.push(request.url()); });
@@ -264,9 +264,20 @@ test("figures: nine amounts that explain themselves, one state, derived boxes, o
   await page.getByRole("button", { name: "Previous period" }).click();
   await expect(page).toHaveURL(new RegExp(`from=${before.from}&to=${before.to}|to=${before.to}&from=${before.from}`));
   await expect(page.getByText(formatDateRange(before.from, before.to, "en"))).toBeVisible();
+  // The arrows are off while it loads: the keyboard is back on the one that was pressed.
+  await expect(page.getByRole("button", { name: "Previous period" })).toBeFocused();
   await page.reload();
   await expect(page.getByText(formatDateRange(before.from, before.to, "en"))).toBeVisible(firstCompile);
   expect(new URL(page.url()).searchParams.get("locale")).toBe("en");
+
+  // Into a period with no rates in the app the arrows go away, and out of it they come back: the keyboard is never left nowhere.
+  diagnostics.allowConsoleError(/422/, 1);
+  await page.goto(gstUrl(ids.A, "&from=2026-01-01&to=2026-03-31"), { timeout: 90_000 });
+  await page.getByRole("button", { name: "Previous period" }).click(firstCompile);
+  await expect(page.getByText("The app does not have the GST rates for these dates")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Next period" })).toBeFocused();
+  await page.getByRole("button", { name: "Next period" }).click();
+  await expect(page.getByRole("button", { name: "Previous period" })).toBeFocused();
 
   // The links to other pages leave the period behind: checked on the current period opened by its dates, where the seed leaves lines to fix.
   await page.goto(gstUrl(ids.A, `&from=${current.period.from}&to=${current.period.to}`), { timeout: 90_000 });

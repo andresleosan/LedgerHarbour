@@ -109,12 +109,12 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   useEffect(() => { void load(urlPeriod); }, [businessId, urlPeriod?.from, urlPeriod?.to]);
 
   const date = (iso: string) => formatDate(iso, locale);
-  // The arrows are off while a period loads, which takes the keyboard off them: it goes back to the one that was pressed.
+  // The arrows are off while a period loads, which takes the keyboard off them: it goes back to the one that was pressed, or to the first button there is: a period with no rates has no arrows.
   const arrow = useRef<HTMLElement | null>(null);
-  const periodNav = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (loading || !arrow.current) return;
-    if (document.activeElement === null || document.activeElement === document.body) (arrow.current.isConnected && !arrow.current.matches(":disabled") ? arrow.current : periodNav.current?.querySelector<HTMLElement>("button:enabled"))?.focus({ preventScroll: true });
+    if (document.activeElement === null || document.activeElement === document.body) (arrow.current.isConnected && !arrow.current.matches(":disabled") ? arrow.current : page.current?.querySelector<HTMLElement>("button:enabled"))?.focus({ preventScroll: true });
     arrow.current = null;
   }, [loading, data]);
   const goTo = (target: Period, pressed: HTMLElement) => {
@@ -210,7 +210,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   const renderNav = (current: GstReturnView) => {
     const ended = current.period.to < todayIso();
     return (
-      <div className={styles.periodNav} ref={periodNav}>
+      <div className={styles.periodNav}>
         <Button iconOnly aria-label={copy.period.previous} disabled={loading} icon={chevron("M15 6l-6 6 6 6")} onClick={(event) => goTo(shiftPeriod(current.period, -1), event.currentTarget)} />
         <h2 className={styles.range} id="gst-period-title" aria-live="polite">{formatDateRange(current.period.from, current.period.to, locale)}</h2>
         <Button iconOnly aria-label={copy.period.next} aria-describedby={ended ? undefined : "gst-next-hint"} disabled={loading || !ended} icon={chevron("M9 6l6 6-6 6")} onClick={(event) => goTo(shiftPeriod(current.period, 1), event.currentTarget)} />
@@ -457,7 +457,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   );
 
   return (
-    <div className={compact.page}>
+    <div className={compact.page} ref={page}>
       <PageHeader title={copy.title} description={copy.description} />
       {!access.canEdit && !forbidden && <Notice tone="info">{copy.readOnly}</Notice>}
       {forbidden && <Notice tone="info">{copy.forbidden}</Notice>}
