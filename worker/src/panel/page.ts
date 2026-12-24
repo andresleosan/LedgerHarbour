@@ -180,7 +180,10 @@ const JS = String.raw`
     probe: ["el modelo no respondió bien a la prueba", "Elige otro modelo."],
     slow: ["el modelo va demasiado lento con la memoria libre que hay", "Cierra otros programas que usen la tarjeta gráfica, o elige un modelo más pequeño."],
     unload: ["no se pudo descargar el modelo anterior de la tarjeta", "Sal del lector desde el icono junto al reloj y vuelve a abrirlo."],
-    engine: ["no se pudo arrancar el motor local", "Puede faltar un archivo o haberlo bloqueado Windows. Busca los modelos otra vez."]
+    engine: ["no se pudo arrancar el motor local", "Puede faltar un archivo o haberlo bloqueado Windows. Busca los modelos otra vez."],
+    documents_denied: ["Windows no deja abrir documentos: el antivirus o una norma del equipo lo impide", "Permite el programa del lector en el antivirus."],
+    documents_missing: ["Windows no deja abrir documentos: falta un archivo del lector", "Vuelve a instalar el lector."],
+    documents_ended: ["Windows no deja abrir documentos: el proceso que los abre se cierra antes de tiempo", "Revisa el antivirus o vuelve a instalar el lector."]
   };
   var NOTICES = {
     missing: "falta un archivo en este PC. El lector sigue con lo que pueda cargar. Descárgalo otra vez.",

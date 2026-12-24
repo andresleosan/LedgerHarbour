@@ -1,6 +1,6 @@
 // Documents come from outside, so they are opened, read and drawn in a process of their own (child.ts): no document can
 // stop, slow down or bring down the reader. A job has one such process, started with it and gone with it. What takes
-// too long or too much memory is unreadable, for good: the same file would do the same again.
+// too long, or brings two processes down, is unreadable for good: the same file would do the same again.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { spawn, type ChildProcess } from "node:child_process";
 import { realpathSync } from "node:fs";
@@ -15,8 +15,12 @@ import { CHILD_ARGUMENT, decoder, encode, type Reply, type Request } from "./wir
 /** The process could not be started: about this PC, not about the document. */
 export class SandboxError extends Error {
   readonly name = "SandboxError";
-  constructor() {
+  /** What Windows or Node said (EPERM, ENOENT, MODULE_NOT_FOUND), or how it failed to start: "ended", "timeout". */
+  readonly code: string;
+  constructor(cause: unknown) {
     super("documents process not available");
+    const code = typeof cause === "string" ? cause : (cause as { code?: unknown } | null)?.code;
+    this.code = typeof code === "string" && /^\w{1,40}$/.test(code) ? code : "ended";
   }
 }
 /** The process ended, or was ended, with a document in hand. */
@@ -92,6 +96,8 @@ class DocumentProcess {
       stdio: ["pipe", "pipe", "ignore"],
       windowsHide: true,
     });
+    // Before anything else can fail: without a listener this event would end the reader.
+    child.on("error", () => undefined);
     this.#child = child;
     const kill = () => void child.kill("SIGKILL");
     process.on("exit", kill);
@@ -101,17 +107,17 @@ class DocumentProcess {
     child.stdout!.on("error", () => undefined);
     this.#ready = new Promise((done, fail) => {
       const timer = setTimeout(() => {
-        fail(new SandboxError());
+        fail(new SandboxError("timeout"));
         this.kill();
       }, START_MS);
       timer.unref();
-      const ended = () => {
+      const ended = (why: unknown) => {
         clearTimeout(timer);
-        fail(new SandboxError());
+        fail(new SandboxError(why));
         this.kill();
       };
       child.once("error", ended);
-      child.once("close", ended);
+      child.once("close", () => ended("ended"));
       const read = decoder((head, body) => {
         const reply = head as Reply;
         if ("ready" in reply) {
@@ -190,6 +196,15 @@ class DocumentProcess {
   }
 }
 
+/** Windows may refuse on the spot (EPERM), and the program's own files may be missing. */
+function startProcess() {
+  try {
+    return new DocumentProcess();
+  } catch (error) {
+    throw new SandboxError(error);
+  }
+}
+
 interface Pool {
   take(): DocumentProcess;
   /** Told after each step. */
@@ -211,6 +226,9 @@ export class DocumentSession {
   readonly #stop = () => this.#process?.kill(this.#signal?.reason instanceof Error ? this.#signal.reason : undefined);
   /** Set once a document went over the limits, or brought its process down: nothing more is read of it. */
   failed: "time" | "ended" | null = null;
+  /** Set when the process could not be started: whatever was made of the document without it does not count. */
+  blocked: SandboxError | null = null;
+  #fell = false;
 
   constructor(options: { log?: Logger; pool?: Pool } = {}) {
     this.#log = options.log;
@@ -226,11 +244,15 @@ export class DocumentSession {
 
   /** Starts the process ahead, so it is ready by the time the file has arrived. */
   warm() {
-    this.#take();
+    try {
+      this.#take();
+    } catch {
+      // Whoever asks for the document finds out, and starts it again.
+    }
   }
   #take(): DocumentProcess {
     if (this.#pool) return this.#pool.take();
-    if (!this.#process || this.#process.dead) this.#process = new DocumentProcess();
+    if (!this.#process || this.#process.dead) this.#process = startProcess();
     return this.#process;
   }
 
@@ -240,27 +262,36 @@ export class DocumentSession {
       for (let attempt = 1; ; attempt++) {
         this.#signal?.throwIfAborted();
         if (this.#closed || this.failed) throw new UnreadableDocumentError();
-        const process = this.#take();
         const limit = () => Math.max(1, Math.min(STEP_MS, this.#budget - this.#spent));
-        const step = async (asked: Request, bytes?: Uint8Array) => {
+        const step = async (process: DocumentProcess, asked: Request, bytes?: Uint8Array) => {
           const { answer, ms } = await process.ask(asked, bytes, limit());
           this.#spent += ms;
           if (!answer.reply.ok) throw new UnreadableDocumentError();
           return answer;
         };
         try {
+          const process = this.#take();
           if (request.op === "open") process.holds = null;
           if (file && process.holds !== file.bytes) {
-            await step({ op: "open", pages: file.pages }, file.bytes);
+            await step(process, { op: "open", pages: file.pages }, file.bytes);
             process.holds = file.bytes;
           }
-          const answer = await step(request, body);
+          const answer = await step(process, request, body);
           if (request.op === "open") process.holds = body!;
           return answer;
         } catch (error) {
           this.#signal?.throwIfAborted();
-          if (error instanceof SandboxError && attempt < 2) continue;
+          if (error instanceof SandboxError) {
+            if (attempt < 2) continue;
+            this.blocked = error;
+          }
           if (!(error instanceof StoppedError)) throw error;
+          // Something else may have ended it (an antivirus, Windows short of memory): once per document, it is tried again.
+          if (error.why === "ended" && !this.#fell && !this.#closed) {
+            this.#fell = true;
+            this.#log?.info("document_retried");
+            continue;
+          }
           this.failed = error.why;
           this.#log?.warn("document_stopped", { failure: error.why, ms: Math.round(this.#spent) });
           throw new UnreadableDocumentError();
@@ -312,8 +343,8 @@ const jobs = new AsyncLocalStorage<DocumentSession>();
 /** Runs a job whose documents are opened in a process of its own, which is gone when this settles. */
 export async function withDocuments<T>(options: { log?: Logger; warm: boolean }, work: (session: DocumentSession) => Promise<T>): Promise<T> {
   const session = new DocumentSession(options);
-  if (options.warm) session.warm();
   try {
+    if (options.warm) session.warm();
     return await jobs.run(session, () => work(session));
   } finally {
     session.close();
@@ -326,7 +357,7 @@ const sharedPool: Pool = {
   tail: Promise.resolve(),
   take() {
     clearTimeout(idle);
-    if (!shared || shared.dead) shared = new DocumentProcess();
+    if (!shared || shared.dead) shared = startProcess();
     return shared;
   },
   rest() {

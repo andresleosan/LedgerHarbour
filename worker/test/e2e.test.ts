@@ -8,7 +8,7 @@ import { join } from "node:path";
 import PDFDocument from "pdfkit";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { createServerClient } from "../src/api-client.ts";
-import { runReader, type Io } from "../src/commands.ts";
+import { formatStatus, runReader, type Io } from "../src/commands.ts";
 import { loadConfig } from "../src/config.ts";
 import type { InvoiceReading, LineProposalInput, StatementReadingOutput } from "../src/contract.ts";
 import { createEgressBoundary } from "../src/egress/boundary.ts";
@@ -149,7 +149,7 @@ afterEach(async () => {
   await rm(root, { recursive: true, force: true });
 });
 
-async function start(egress: Record<string, unknown>, options: { history?: (dataDir: string) => HistoryStore; models?: ModelSwitch } = {}) {
+async function start(egress: Record<string, unknown>, options: { history?: (dataDir: string) => HistoryStore; models?: ModelSwitch; documents?: () => Promise<string | null> } = {}) {
   const example = JSON.parse(await readFile("config.example.json", "utf8"));
   const file = join(root, "config.json");
   await writeFile(
@@ -176,6 +176,7 @@ async function start(egress: Record<string, unknown>, options: { history?: (data
     models: options.models ?? singleModel({ llm: model.llm, config }),
     history: options.history?.(config.dataDir) ?? null,
     client: createServerClient(config, app.token),
+    documents: options.documents,
     egress: createEgressBoundary(config.egress, { logger: log }),
     log,
     io,
@@ -251,6 +252,17 @@ it("local mode: an invoice PDF, a statement and a proposal come back, and nothin
     for (const word of invented) expect(text).not.toContain(word);
   // The lock was released: another run could start.
   expect(existsSync(join(reader.config.dataDir, "lector.lock"))).toBe(false);
+});
+
+it("while Windows does not let documents be opened, the status says so and nothing is taken", async () => {
+  const reader = await start({ mode: "local" }, { documents: async () => "EPERM" });
+  const id = app.enqueue({ kind: "invoice_read", file: await textPdf(invoicePage) });
+  await new Promise((done) => setTimeout(done, 400));
+  const status = (await readStatus(reader.config.dataDir))!;
+  expect(status.engine.reason).toBe("documents_denied");
+  expect(formatStatus(status, true, Date.now())).toContain("Esperando: Windows no deja abrir documentos: el antivirus");
+  expect(await reader.stop()).toBe(0);
+  expect(reader.lines.join()).not.toContain(id);
 });
 
 it("an app deployed before the optional fields accepts every answer of this reader", async () => {

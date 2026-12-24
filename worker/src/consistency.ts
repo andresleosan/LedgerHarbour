@@ -2,7 +2,6 @@
 // uses (two readers, matcher, independent reader, model switch), and every value is followed from one reading to the
 // next: what changes, what is wrong without a warning, what the app would have entered by itself, and where the time
 // goes. Unlike `bench`, which scores one model once, the result is meant to be compared before and after a change.
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -14,6 +13,7 @@ import { LABELLED_LINES, LINE_OPTIONS } from "./fixtures/lines.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
 import { dateForTheApp, sameValue, type ValueKind } from "./pipelines/evidence.ts";
 import { FIELD_KIND, LINE_KIND, type FieldKey } from "./pipelines/read.ts";
+import { runProgram } from "./programs.ts";
 import { LlmError, UnreadableDocumentError, type LlmClient, type LlmRequest, type LogFields, type Logger, type PipelineDeps, type Pipelines } from "./types.ts";
 
 // ------------------------------------------------------------------ values
@@ -380,7 +380,7 @@ export function formatConsistency(report: ConsistencyReport, entries: FixtureEnt
 /** Process ids of every llama-server on this PC, whoever started it. */
 export function llamaServers(tasklist = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tasklist.exe")): Promise<number[]> {
   return new Promise((done) =>
-    execFile(tasklist, ["/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"], { windowsHide: true, timeout: 20_000 }, (error, out) =>
+    runProgram(tasklist, ["/FI", "IMAGENAME eq llama-server.exe", "/FO", "CSV", "/NH"], { windowsHide: true, timeout: 20_000 }, (error, out) =>
       done(error ? [] : [...out.matchAll(/"llama-server\.exe","(\d+)"/gi)].map((m) => +m[1])),
     ),
   );

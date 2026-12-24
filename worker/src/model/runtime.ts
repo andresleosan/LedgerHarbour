@@ -122,10 +122,13 @@ export const execHidden: Exec = (file, args, timeoutMs) =>
  * leaves nothing behind (the model itself lives in LM Studio's service).
  */
 export const launchHidden: Launch = (file, args) => {
-  const child = spawn(file, args, {
-    windowsHide: true,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  let child;
+  try {
+    child = spawn(file, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
+  } catch {
+    // Windows refused on the spot (EPERM): the same as one that ends at once.
+    return { exited: Promise.resolve(-1), kill: () => undefined };
+  }
   child.stdout.resume();
   child.stderr.resume();
   const exited = new Promise<number | null>((resolve) => {

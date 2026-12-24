@@ -21,7 +21,17 @@ Un PDF o una foto son bytes que vienen de fuera. El lector no los abre: los abre
 | Contenido descomprimido que no es imagen | 24 MB por bloque, 96 MB en total | Evita esperar 20 s a lo evidente |
 | Texto de una página | 20 000 trozos, 200 000 letras | Una página de extracto llena tiene unos 600 |
 
-Al pasarse, el documento es `unreadable`: final, sin reintentos, con `document_stopped` en el registro (`time`, o `ended` si se quedó sin memoria o se cayó). El tiempo se cuenta en pasos cortos, así que las horas de suspensión del PC no cuentan. Muere también si se pierde la reserva, al detener el lector y si el lector muere de golpe: un segundo hilo mira cada segundo si el lector sigue vivo.
+Al pasarse, el documento es `unreadable`: final, sin reintentos, con `document_stopped` en el registro (`time`, o `ended` si se quedó sin memoria o se cayó). Un proceso que se cierra a medias puede no ser culpa del documento, así que se repite una vez en otro nuevo antes de darlo por ilegible. El tiempo se cuenta en pasos cortos, así que las horas de suspensión del PC no cuentan. Muere también si se pierde la reserva, al detener el lector y si el lector muere de golpe: un segundo hilo mira cada segundo si el lector sigue vivo.
+
+## Si el proceso no puede arrancar
+
+Un antivirus, una norma de Windows o un archivo que falta pueden impedirlo. El lector no abre el documento de otra forma: abre y dibuja una página suya (`src/documents/check.ts`) al arrancar y tras cada fallo de este tipo. Mientras falle, no toma trabajos y repite la prueba cada 2 minutos. El trabajo que lo descubrió vuelve a la cola (`internal`). En el registro sale `documents_blocked` con el código; en `status`, la página local y el icono, el motivo:
+
+| Motivo | Código | Qué hacer |
+| --- | --- | --- |
+| `documents_denied` | `EPERM`, `EACCES` | Permitir el programa del lector en el antivirus |
+| `documents_missing` | `ENOENT`, `MODULE_NOT_FOUND` | Volver a instalar el lector |
+| `documents_ended` | `ended`, `time`, `timeout` | Mirar el antivirus o volver a instalar el lector |
 
 ## Medidas (24-12-2026, este PC, archivos inventados)
 

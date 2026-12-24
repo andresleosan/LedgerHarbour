@@ -52,6 +52,7 @@ Copia `config.example.json` (o usa `scripts\windows\instalar.ps1`, que lo copia 
 ## Si algo va mal
 
 - **Un documento hostil o roto**: cada documento se abre en un proceso aparte, sin red, sin credenciales y con tope de tiempo y memoria. Si se pasa sale como ilegible y el lector sigue atendiendo. Límites y medidas: [docs/aislamiento-documentos.md](docs/aislamiento-documentos.md).
+- **Windows no deja abrir documentos** (el antivirus, una norma del equipo o un archivo que falta): el lector lo prueba con una página suya al arrancar y tras el primer tropiezo. Mientras no se pueda, no toma ningún trabajo, lo dice en `status`, en la página local y en el icono, y lo prueba otra vez cada 2 minutos. Nunca abre un documento sin aislar.
 - **Un corte de red**: la descarga se repite dentro del mismo intento (1, 2 y 4 s). Un resultado que no se pudo entregar se guarda en memoria hasta 30 minutos, se ofrece otra vez en cuanto hay red y, si la app devuelve el mismo trabajo con el mismo archivo, se entrega sin volver a leerlo. No se escribe en disco: si el lector se cierra, se lee de nuevo.
 - **Un archivo cambiado por el camino**: si la app manda la huella (`X-Content-SHA256`), se comprueba y se pide otra vez si no coincide; con el resultado va la de lo que se leyó (`X-Input-SHA256`). Con una app que no las usa, todo sigue igual.
 - **El PC se suspende**: al despertar se pregunta a la app si el trabajo sigue siendo nuestro antes de darlo por bueno.
