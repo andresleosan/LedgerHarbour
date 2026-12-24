@@ -15,7 +15,7 @@ export function createFilingInboxSource(resolve: () => Promise<FilingDeps> | Fil
       const { obligationKindFor } = await import("./obligations");
       const items: InboxItem[] = [];
       const latest = new Map<string, Awaited<ReturnType<FilingDeps["repository"]["listPacks"]>>[number]>();
-      for (const pack of await deps.repository.listPacks(businessId)) {
+      for (const pack of await deps.repository.listPackOutlines(businessId)) {
         const key = `${pack.kind}:${pack.periodKey}`;
         if (!latest.has(key) || latest.get(key)!.version < pack.version) latest.set(key, pack);
       }

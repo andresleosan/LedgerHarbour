@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, ne } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, ne, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { distributions, filingPacks } from "../../db/schema";
@@ -62,6 +62,8 @@ export interface FilingRepository {
   latestVersion(businessId: BusinessId, kind: PackKind, periodKey: string): Promise<StoredPack | null>;
   /** Every pack of the business, newest first; a kind narrows it. */
   listPacks(businessId: BusinessId, filter?: { kind?: PackKind; financialYearId?: string }): Promise<StoredPack[]>;
+  /** The same packs for a list, without bringing their files: `pdf` and `csv` are null when there is none, and empty otherwise. */
+  listPackOutlines(businessId: BusinessId, filter?: { kind?: PackKind }): Promise<StoredPack[]>;
   addDistribution(distribution: NewDistribution): Promise<Distribution>;
   listDistributions(businessId: BusinessId, range?: { from: string; to: string }): Promise<Distribution[]>;
 }
@@ -126,6 +128,9 @@ export function createMemoryFilingRepository(): FilingRepository {
         .filter((pack) => pack.businessId === businessId && (!filter.kind || pack.kind === filter.kind) && (!filter.financialYearId || pack.financialYearId === filter.financialYearId))
         .sort(newestFirst)
         .map(copyPack);
+    },
+    async listPackOutlines(businessId, filter = {}) {
+      return (await this.listPacks(businessId, filter)).map((pack) => ({ ...pack, pdf: pack.pdf && new Uint8Array(), csv: pack.csv === null ? null : "" }));
     },
     async addDistribution(distribution) {
       const row: Distribution = { ...distribution, id: randomUUID(), createdAt: stamp() };
@@ -231,6 +236,13 @@ export function createPostgresFilingRepository(database: Database): FilingReposi
       if (filter.kind) conditions.push(eq(filingPacks.packKind, filter.kind));
       if (filter.financialYearId) conditions.push(eq(filingPacks.financialYearId, filter.financialYearId));
       return (await database.select().from(filingPacks).where(and(...conditions)).orderBy(desc(filingPacks.createdAt), desc(filingPacks.version))).map(mapPack);
+    },
+    async listPackOutlines(businessId, filter = {}) {
+      const { pdf, csv, ...columns } = getTableColumns(filingPacks);
+      const rows = await database.select({ ...columns, hasPdf: sql<boolean>`${pdf} IS NOT NULL`, hasCsv: sql<boolean>`${csv} IS NOT NULL` }).from(filingPacks)
+        .where(and(eq(filingPacks.businessId, businessId), filter.kind ? eq(filingPacks.packKind, filter.kind) : undefined))
+        .orderBy(desc(filingPacks.createdAt), desc(filingPacks.version));
+      return rows.map(({ hasPdf, hasCsv, ...row }) => mapPack({ ...row, pdf: hasPdf ? Buffer.alloc(0) : null, csv: hasCsv ? "" : null }));
     },
     async addDistribution(distribution) {
       const [row] = await database.insert(distributions).values({

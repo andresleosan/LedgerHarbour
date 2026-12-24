@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { askAhead } from "../../db/transaction-scope";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
 import { renderPdf } from "../pdf/render";
@@ -34,8 +35,9 @@ export async function authorizeFiling(businessId: unknown, actor: OnboardingActo
   const actorId = await resolveOnboardingActor(deps.tenancy, actor);
   if (typeof businessId !== "string" || !businessId.trim()) throw new FilingError(FILING_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   try {
+    const asked = askAhead(() => createTenantContext(deps.tenancy).getMembership(actorId, businessId as BusinessId));
     await requireBusinessOperational(deps.tenancy, businessId as BusinessId);
-    const membership = await createTenantContext(deps.tenancy).getMembership(actorId, businessId as BusinessId);
+    const membership = await asked();
     if (!membership) throw new FilingError(FILING_ERROR_CODES.BUSINESS_ACCESS_DENIED);
     requireCapability(membership, capability);
     return { businessId: businessId as BusinessId, actorId, deps, membership };
@@ -302,7 +304,7 @@ export async function getPack(businessId: BusinessId, packId: string, actor: Onb
   const previous = pack.previousPackId ? await deps.repository.findPack(businessId, pack.previousPackId) : null;
   const obligationKind = obligationKindFor(pack.kind);
   const period = obligationKind ? await deps.profile.repository.findPeriod(businessId, obligationKind, pack.periodKey) : null;
-  const all = (await deps.repository.listPacks(businessId, { kind: pack.kind })).filter((candidate) => candidate.periodKey === pack.periodKey);
+  const all = (await deps.repository.listPackOutlines(businessId, { kind: pack.kind })).filter((candidate) => candidate.periodKey === pack.periodKey);
   return {
     pack: summarise(pack),
     changes: previous ? changesBetween(previous, pack) : [],
@@ -319,7 +321,7 @@ export async function listPacks(businessId: BusinessId, actor: OnboardingActor, 
   const { deps } = await authorizeFiling(businessId, actor, "read_finance", overrides);
   const kind = filter.kind === undefined ? undefined : normalisePackKind(filter.kind) ?? undefined;
   if (filter.kind !== undefined && !kind) throw new FilingError(FILING_ERROR_CODES.INVALID_REQUEST);
-  const stored = await deps.repository.listPacks(businessId, kind ? { kind } : {});
+  const stored = await deps.repository.listPackOutlines(businessId, kind ? { kind } : {});
   return (await Promise.all(stored.map((pack) => withEffectiveStatus(deps, pack)))).map(summarise);
 }
 
