@@ -87,6 +87,11 @@
       "categories": "Las que eliges al revisar una factura.",
       "reader": "Cómo se leen tus papeles.",
       "advanced": "Libro del contable, monedas, copia de seguridad."
+    },
+    "groups": {
+      "money": "Dinero",
+      "tax": "Impuestos e informes",
+      "business": "Negocio"
     }
   },
   "platform": {

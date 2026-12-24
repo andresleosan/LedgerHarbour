@@ -7,11 +7,13 @@ import { messages } from "@/i18n/config";
 import { withLocale } from "@/i18n/locale";
 import type { FinancialYear } from "@/modules/accounting/money-repository";
 import type { DrillEntry } from "@/modules/reports/ledger-read";
+import { IncompleteRow } from "@/modules/experience/ui/IncompleteRow";
 import type { Drill } from "@/modules/reports/types";
 import type { ReportData, ViewCell, ViewRow } from "@/modules/reports/view";
 import { formatDate, formatDateRange, formatMoney } from "@/ui/format";
-import { Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, Sheet, TextInput } from "@/ui/primitives";
+import { Badge, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, Sheet, TextInput } from "@/ui/primitives";
 import type { Column } from "@/ui/primitives";
+import { RowChevron } from "@/ui/RowChevron";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import compact from "../calendar/compact.module.css";
@@ -173,7 +175,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
     const label = single ? fill(copy.figure.one, { row: row.label, amount: cell.text }) : fill(copy.figure.many, { row: row.label, column, amount: cell.text });
     return (
       <span className={styles.figure}>
-        <Button variant="quiet" aria-label={label} onClick={() => void open(row.label, figure.drill)}>{cell.text}</Button>
+        <Button variant="quiet" aria-label={label} onClick={() => void open(row.label, figure.drill)}>{cell.text}{single ? <RowChevron /> : null}</Button>
       </span>
     );
   };
@@ -240,7 +242,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
           {busy ? <p className="sr-only" role="status">{copy.loading}</p> : null}
           <div className={styles.head}>
             <div>
-              <h2 className={compact.title} id="report-title">{view.title}</h2>
+              <h2 className={compact.title} id="report-title">{view.title}{shown.data.kind === "profitAndLoss" && shown.data.incomplete ? <> <Badge tone="warning">{messages[locale].experience.dashboard.incomplete}</Badge></> : null}</h2>
               <p className={compact.muted}>{view.subtitle}</p>
             </div>
             {view.rows.length === 0 ? null : (
@@ -250,6 +252,7 @@ export default function ReportsPage({ params }: { params: Promise<{ businessId: 
               </div>
             )}
           </div>
+          {shown.data.kind === "profitAndLoss" && shown.data.incomplete ? <IncompleteRow gap={shown.data.incomplete} businessId={businessId} locale={locale} /> : null}
           {view.rows.length === 0 ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : reportBody(view, shown.data)}
         </div>
       );

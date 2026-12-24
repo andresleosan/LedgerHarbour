@@ -65,7 +65,7 @@ export interface CloseCheck {
   run(
     businessId: BusinessId,
     range: { from: string; to: string },
-  ): Promise<{ status: "done" | "open" | "not_applicable"; detail: string; /** The same sentence in Spanish. */ es: string; /** What solves it, when it is not what the key says. */ fix?: CheckFix }>;
+  ): Promise<{ status: "done" | "open" | "not_applicable"; detail: string; /** The same sentence in Spanish. */ es: string; /** What solves it, when it is not what the key says. */ fix?: CheckFix; /** How many things there are to solve that way. */ count?: number }>;
 }
 export interface InboxItem {
   id: string;

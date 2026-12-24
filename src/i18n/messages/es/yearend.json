@@ -20,7 +20,7 @@
     "done": "Hecho",
     "open": "Pendiente",
     "not_applicable": "No hace falta",
-    "note": "Se guarda con la aprobación.",
+    "note": "Di por qué se queda así. Se guarda con la aprobación.",
     "names": {
       "suspense_nil": "Nada aparcado como desconocido",
       "ledger_in_step": "Los libros cuadran con tu banco y tu efectivo",
@@ -36,7 +36,7 @@
       "stock_entered": "Existencias contadas",
       "assets_reviewed": "Activos revisados"
     },
-    "noteToggle": "Dejar una nota: por qué se queda así",
+    "noteToggle": "Dejar una nota",
     "allDone": "Todas las comprobaciones están bien",
     "todo": {
       "suspense_nil": "Hay dinero en tus libros que todavía no tiene categoría.",
@@ -72,8 +72,6 @@
       "assets_reviewed": "Revisar los activos",
       "link_headings": "Enlazar las partidas"
     },
-    "more": "Más",
-    "moreNoted": "Más (con nota)",
     "pendingOne": "Falta 1 cosa",
     "pending": "Faltan {count} cosas",
     "fineOne": "1 comprobación está bien",
@@ -217,8 +215,8 @@
     "cancel": "Todavía no",
     "reopenConfirmTitle": "¿Reabrir {range}?",
     "keepLocked": "Dejarlo bloqueado",
-    "notYetOne": "Todavía no: falta 1 cosa. Resuélvela o deja una nota en «Más».",
-    "notYet": "Todavía no: faltan {count} cosas. Resuélvelas o deja una nota en cada una, en «Más»."
+    "notYetOne": "Todavía no: falta 1 cosa. Resuélvela o deja una nota.",
+    "notYet": "Todavía no: faltan {count} cosas. Resuélvelas o deja una nota en cada una."
   },
   "noYearTitle": "Todavía no hay año",
   "noYearBody": "Crea el año y añade primero tus cuentas de banco y efectivo.",

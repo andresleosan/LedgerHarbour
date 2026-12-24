@@ -11,9 +11,10 @@ import { PurchasesError } from "@/modules/purchases/repository";
 import type { BusinessId } from "@/modules/tenancy/types";
 import { formatDate, formatDateTime } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
-import { Badge, ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
+import { ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
+import compact from "../calendar/compact.module.css";
 import { viewerCanEdit } from "../_money/viewer-access";
 import rowStyles from "../invoices/_components/invoice-rows.module.css";
 import { totalText } from "../invoices/_components/invoice-text";
@@ -21,10 +22,6 @@ import DocumentActions from "./DocumentActions";
 import DocumentMore from "./DocumentMore";
 import OtherPapersTable from "./OtherPapersTable";
 import RefileDocument from "./RefileDocument";
-
-const STATUS_TONE: Record<DocumentListItem["status"], "positive" | "negative" | "warning" | "neutral"> = {
-  uploaded: "neutral", processing: "neutral", needs_review: "warning", approved: "positive", failed: "negative",
-};
 
 export default async function DocumentsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
   const { businessId } = await params;
@@ -60,8 +57,6 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
     approved: copy.statusApproved,
     failed: copy.statusFailed,
   };
-  /** The supplier and the amount once they are known: the name of the file says nothing to its owner. */
-  const titleOf = (document: DocumentListItem) => (document.supplier ? [document.supplier, totalText(document)].filter(Boolean).join(" · ") : document.originalFileName);
   const empty = documents.length === 0 && others.length === 0;
 
   return (
@@ -82,19 +77,20 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                 <li className={rowStyles.row} key={document.id} data-testid="document-row">
                   <div className={rowStyles.main}>
                     {document.invoiceId
-                      ? <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${document.invoiceId}?${query}`}>{titleOf(document)}<span className="sr-only"> {copy.openReview}</span></Link>
+                      ? <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${document.invoiceId}?${query}`}>{document.supplier ?? document.originalFileName}<span className="sr-only"> {document.supplier ? `${document.originalFileName}. ` : null}{copy.openReview}</span></Link>
                       : <p className={styles.rowTitle}>{document.originalFileName}</p>}
                     <p className={rowStyles.meta}>
-                      {document.supplier ? `${document.originalFileName} · ` : null}
+                      <span className={document.discarded ? undefined : document.status === "failed" ? compact.late : document.status === "needs_review" ? rowStyles.reason : undefined}>{document.discarded ? messages[locale].invoices.badgeDiscarded : statusLabel[document.status]}</span>{" · "}
                       <time dateTime={document.createdAt}>{copy.uploadedOn.replace("{date}", formatDate(document.createdAt, locale))}</time>
                       {document.status === "failed" && !document.canRetry && !document.invoiceId ? ` · ${copy.noAttemptsLeft}` : null}
                     </p>
                   </div>
                   <DocumentMore
                     label={copy.more} fileName={document.originalFileName}
-                    status={document.discarded ? <Badge tone="neutral">{messages[locale].invoices.badgeDiscarded}</Badge> : <Badge tone={STATUS_TONE[document.status]}>{statusLabel[document.status]}</Badge>}
+                    amount={totalText(document)} leads={document.invoiceId !== null}
                     actions={canEdit ? <DocumentActions businessId={businessId} documentId={document.id} fileName={document.originalFileName} invoiceId={document.invoiceId} failed={document.status === "failed"} canRetry={document.canRetry} locale={locale} copy={copy} /> : null}
                   >
+                    {document.supplier ? <p className={rowStyles.meta}>{document.originalFileName}</p> : null}
                     <div><ButtonLink href={`/api/documents/${document.id}/download`}>{copy.download}<span className="sr-only"> {document.originalFileName}</span></ButtonLink></div>
                     {canEdit && !document.discarded && document.status !== "approved" && document.status !== "processing" ? <RefileDocument businessId={businessId} documentId={document.id} fileName={document.originalFileName} /> : null}
                   </DocumentMore>

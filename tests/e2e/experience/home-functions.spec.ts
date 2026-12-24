@@ -160,7 +160,9 @@ test.describe("inbox", () => {
     const late = await items.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-overdue") === "true"));
     expect(late).toEqual([...late].sort((left, right) => Number(right) - Number(left)));
     if (late[0]) await expect(items.first()).toContainText("Overdue");
-    await expect(items.first().getByRole("link", { name: /^Open/ })).toHaveAttribute("href", /locale=en/);
+    // The whole row is the link.
+    await expect(items.first().getByRole("link")).toHaveCount(1);
+    await expect(items.first().getByRole("link")).toHaveAttribute("href", /locale=en/);
     await expect(items.first().getByRole("button")).toHaveCount(0);
     await page.goto(`/business/${id}/settings/advanced?locale=en`, { timeout: 90_000 });
     await ready(page);

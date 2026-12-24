@@ -218,7 +218,7 @@ describe.each<LedgerMode>(["memory", "postgres"])("ledger postings from today's 
 
       await createMovement(h.businessId, { accountId: h.bankAccountId, date: "2026-06-01", narrative: "Mop", headingId: h.headings.cleaning.id, amount: "-5.00" }, h.ownerId, h.moneyDeps);
       // The payment has a line of the workbook, but nobody linked that line: that is what the check says, not "give it a category".
-      expect(await suspenseNil.run(h.businessId, range)).toMatchObject({ status: "open", fix: "link_headings", detail: expect.stringContaining("not linked") });
+      expect(await suspenseNil.run(h.businessId, range)).toMatchObject({ status: "open", fix: "link_headings", count: 1, detail: expect.stringContaining("not linked") });
       // Linking does not rewrite the books: the check says so until they are brought up to date.
       await mapHeading(h.businessId, h.headings.cleaning.id, "expense.premises", h.ownerId, h.deps);
       expect(await suspenseNil.run(h.businessId, range)).toMatchObject({ status: "open", fix: "books_behind" });

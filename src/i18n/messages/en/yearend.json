@@ -20,7 +20,7 @@
     "done": "Done",
     "open": "Pending",
     "not_applicable": "Not needed",
-    "note": "It is kept with the approval.",
+    "note": "Say why it stays open. It is kept with the approval.",
     "names": {
       "suspense_nil": "Nothing parked as unknown",
       "ledger_in_step": "Books match your bank and cash",
@@ -36,7 +36,7 @@
       "stock_entered": "Stock counted",
       "assets_reviewed": "Assets reviewed"
     },
-    "noteToggle": "Leave a note: why it stays open",
+    "noteToggle": "Leave a note",
     "allDone": "Every check is done",
     "todo": {
       "suspense_nil": "Some money in your books has no category yet.",
@@ -72,8 +72,6 @@
       "assets_reviewed": "Review the assets",
       "link_headings": "Link the headings"
     },
-    "more": "More",
-    "moreNoted": "More (with a note)",
     "pendingOne": "1 thing left",
     "pending": "{count} things left",
     "fineOne": "1 check is fine",
@@ -217,8 +215,8 @@
     "cancel": "Not yet",
     "reopenConfirmTitle": "Reopen {range}?",
     "keepLocked": "Keep it locked",
-    "notYetOne": "Not yet: 1 thing is left. Settle it, or leave a note on it under «More».",
-    "notYet": "Not yet: {count} things are left. Settle them, or leave a note on each under «More»."
+    "notYetOne": "Not yet: 1 thing is left. Solve it or leave a note.",
+    "notYet": "Not yet: {count} things are left. Solve them or leave a note on each one."
   },
   "noYearTitle": "There is no financial year yet",
   "noYearBody": "Create the year and add your bank and cash accounts first.",

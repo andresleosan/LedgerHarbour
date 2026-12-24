@@ -87,6 +87,11 @@
       "categories": "The ones you choose when you review an invoice.",
       "reader": "How your papers are read.",
       "advanced": "Workbook for your accountant, currencies, backup."
+    },
+    "groups": {
+      "money": "Money",
+      "tax": "Tax and reports",
+      "business": "Business"
     }
   },
   "platform": {

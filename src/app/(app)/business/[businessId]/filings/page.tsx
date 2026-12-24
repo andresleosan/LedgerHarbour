@@ -15,6 +15,7 @@ import {
   AmountInput, Badge, Button, ButtonLink, ConfirmDialog, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader,
   Select, Textarea, TextInput, focusFirstInvalid, useToast,
 } from "@/ui/primitives";
+import { RowChevron } from "@/ui/RowChevron";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import compact from "../calendar/compact.module.css";
@@ -528,22 +529,27 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
   // Only a company pays its shareholders.
   const hasShareholders = legalForms.length === 0 || legalForms.includes("company");
 
+  /** The name of a return. With its sheet already made, the whole row opens it. */
+  const rowName = (row: FilingRow, words: ReactNode) => (row.pack
+    ? <button type="button" className={`${compact.name} ${compact.cover}`} disabled={busy !== ""} onClick={() => void openRow(row)}>{words}<span className="sr-only"> {copy.rows.open}: {kindLabel(row.kind)}, {periodText(periodParts(row))}</span></button>
+    : <p className={compact.name}>{words}</p>);
+
   const rowActions = (row: FilingRow) => {
     const key = `${row.kind}:${row.periodKey}`;
     const name = `${kindLabel(row.kind)}, ${periodText(periodParts(row))}`;
     return (
       <div className={compact.side}>
-        {row.pack ? <Button variant="secondary" disabled={busy !== ""} aria-label={`${copy.rows.open}: ${name}`} onClick={() => void openRow(row)}>{copy.rows.open}</Button> : null}
         {!row.pack || row.pack.status === "invalid" ? (
           <Button variant="secondary" busy={busy === key} busyLabel={copy.pack.building} disabled={busy !== "" && busy !== key} aria-label={busy === key ? undefined : `${copy.rows.prepare}: ${name}`} onClick={() => void prepare(row.kind, row.periodKey, key)}>{copy.rows.prepare}</Button>
         ) : null}
+        {row.pack ? <RowChevron /> : null}
       </div>
     );
   };
 
   const dueText = (row: FilingRow, bucket: Bucket) => (bucket === "done"
     ? formatDate(row.dueDate, locale)
-    : <>{fill(row.dueDate < today ? copy.rows.wasDue : copy.rows.due, { date: formatDate(row.dueDate, locale) })}, <span className={row.dueDate < today ? compact.late : undefined}>{relativeDay(row.dueDate, today, locale)}</span></>);
+    : <>{formatDate(row.dueDate, locale)} · <span className={row.dueDate < today ? compact.late : undefined}>{relativeDay(row.dueDate, today, locale)}</span></>);
 
   /** One return in one row. `inGroup` leaves out the name, which the line above already says. */
   const renderRow = (row: FilingRow, bucket: Bucket, inGroup = false) => {
@@ -554,7 +560,7 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
       <li key={key} data-testid={`filing-row-${row.kind}-${row.periodKey}`}>
         <div className={compact.row}>
           <div className={compact.main}>
-            <p className={compact.name}>{inGroup ? period : kindLabel(row.kind)}</p>
+            {rowName(row, inGroup ? period : kindLabel(row.kind))}
             <p className={compact.muted}>{inGroup ? null : <><span data-period="">{period}</span> · </>}{dueText(row, bucket)}</p>
           </div>
           {status.key === "rows.notPrepared" ? null : <Badge tone={status.tone}>{statusText(status.key)}</Badge>}
@@ -576,7 +582,7 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
           <li key={kind} data-testid={`filing-group-${kind}`}>
             <div className={compact.row} data-testid={`filing-row-${oldest.kind}-${oldest.periodKey}`}>
               <div className={compact.main}>
-                <p className={compact.name}>{kindLabel(kind)} · {fill(months ? copy.rows.months : copy.rows.periods, { count: same.length })}</p>
+                {rowName(oldest, <>{kindLabel(kind)} · {fill(months ? copy.rows.months : copy.rows.periods, { count: same.length })}</>)}
                 <p className={compact.muted}>{copy.rows.first} <span data-period="">{periodText(periodParts(oldest))}</span> · {dueText(oldest, bucket)}</p>
               </div>
               {rowActions(oldest)}

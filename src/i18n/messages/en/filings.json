@@ -29,9 +29,7 @@
     "periods": "{count} periods",
     "first": "Start with",
     "other": "See the other one",
-    "others": "See the other {count}",
-    "due": "due {date}",
-    "wasDue": "was due {date}"
+    "others": "See the other {count}"
   },
   "kinds": {
     "gst_return": "GST return",

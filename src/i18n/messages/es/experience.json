@@ -131,8 +131,10 @@
     "pendingUnreadOne": "1 papel sin leer",
     "pendingUnread": "{count} papeles sin leer",
     "incomplete": "Incompleto",
-    "incompleteSort": "Clasificar",
-    "incompleteLink": "Enlazar"
+    "gapLink": "Faltan {count} partidas por enlazar",
+    "gapLinkOne": "Falta 1 partida por enlazar",
+    "gapSort": "Hay dinero sin categoría",
+    "gapBooks": "Hay apuntes que faltan en tus cifras: hay que actualizar los libros."
   },
   "monthly": {
     "title": "Repaso del mes",
@@ -163,14 +165,7 @@
     "doneCount": "{count} comprobaciones bien",
     "doneOne": "1 comprobación bien",
     "openTitle": "Faltan {count} cosas",
-    "openTitleOne": "Falta 1 cosa",
-    "actions": {
-      "bank_covered": "Importar",
-      "tray_empty": "Revisar",
-      "other": "Abrir",
-      "link_headings": "Enlazar",
-      "suspense_nil": "Revisar"
-    }
+    "openTitleOne": "Falta 1 cosa"
   },
   "activity": {
     "title": "Actividad",

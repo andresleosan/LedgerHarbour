@@ -236,7 +236,6 @@
     "month": "Mes",
     "day": "Día",
     "effectiveFromHint": "La fecha en que el cambio empezó a ser cierto. Usa hoy si no lo sabes.",
-    "answeredCount": "{section} · {answered} de {total}",
     "reminderHint": "Un número, o varios separados por comas, por ejemplo 30, 7.",
     "reminderError": "Usa números enteros hasta 999 separados por comas, por ejemplo 30, 7.",
     "turnoverError": "Escribe un importe en libras, por ejemplo 250000 o 250000.00.",
@@ -273,8 +272,10 @@
       "gst_frequency": "Decide cuándo vence cada declaración de GST.",
       "employer": "Decide si hay una declaración de nóminas cada mes.",
       "company_activity": "Decide si la app puede preparar tu impuesto.",
-      "business_licence_renewal_date": "Para avisarte antes de que caduque."
-    }
+      "business_licence_renewal_date": "Para avisarte antes de que caduque.",
+      "retail_turnover_pence": "Decide si la app puede preparar tu impuesto."
+    },
+    "moreHint": "Opcional."
   },
   "periodLabels": {
     "manpowerFirst": "primera declaración de {year}",

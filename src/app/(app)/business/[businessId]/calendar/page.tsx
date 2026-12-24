@@ -34,7 +34,7 @@ async function failureText(response: Response | null, errors: Record<string, str
   return response.status === 403 ? errors.INSUFFICIENT_CAPABILITY : errors._unknown;
 }
 
-const statusTone = (status: string) => (status === "filed" || status === "paid" ? "positive" : status === "approved" || status === "ready_to_review" ? "warning" : "neutral");
+const statusTone = (status: string) => (status === "approved" || status === "ready_to_review" ? "warning" : "neutral");
 
 type RowProps = {
   period: ObligationPeriodView;
@@ -67,7 +67,8 @@ function PeriodRow({ period, today, locale, copy, draft, opened, saving, error, 
           <span className={styles.when}>
             {formatDate(period.dueDate, locale)}{finished ? null : <> · <span className={overdue ? styles.late : undefined}>{relativeDay(period.dueDate, today, locale)}</span></>}
           </span>
-          <span className={styles.status}><Badge tone={statusTone(period.status)}>{labelFrom(statusLabels, period.status, copy.calendar.statusUnknown)}</Badge></span>
+          {/* Nothing started is how every date begins: only what has moved says so. */}
+          {period.status === "not_started" ? null : <span className={styles.status}><Badge tone={statusTone(period.status)}>{labelFrom(statusLabels, period.status, copy.calendar.statusUnknown)}</Badge></span>}
         </summary>
         {opened ? (
           <div className={styles.entryBody}>

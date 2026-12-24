@@ -6,7 +6,8 @@ export interface ReportSection { title: string | null; rows: ViewRow[] }
 
 /** The report as the screen shows it: the shared view with its amounts written as in the rest of the app. The PDF and the CSV keep their own. */
 export function screenView(data: ReportData, locale: SupportedLocale): ReportView {
-  const view = buildReportView(data, locale);
+  // Why a profit is short is a row with a link here, not a note.
+  const view = buildReportView(data.kind === "profitAndLoss" ? { ...data, incomplete: null } : data, locale);
   const rows = view.rows.map((row) => ({ ...row, cells: row.cells.map((cell) => (cell.figure ? { ...cell, text: formatMoney(cell.figure.pence) } : cell)) }));
   if (data.kind !== "balanceSheet") return { ...view, rows };
   const { check } = data.report;

@@ -28,6 +28,9 @@
 .figureCard:hover { border-color: var(--lh-brand); }
 .figure { color: var(--lh-ink); font-size: var(--lh-text-xl); font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; }
 .figureLabel { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-1) var(--lh-space-2); font-weight: 600; }
+.gapRow { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-height: var(--lh-target); margin: 0; padding-block: var(--lh-space-2); color: var(--lh-ink); text-decoration: none; }
+a.gapRow:hover { border-color: var(--lh-brand); }
+.explain { margin-top: calc(-1 * var(--lh-space-1)); }
 .explain summary { display: inline-flex; align-items: center; min-height: var(--lh-target); color: var(--lh-brand-strong); cursor: pointer; font-size: var(--lh-text-sm); font-weight: 600; list-style: none; }
 .explain summary::-webkit-details-marker { display: none; }
 .explain summary:hover { text-decoration: underline; }
@@ -49,9 +52,15 @@
 .taskList { margin: 0; list-style: none; }
 .taskList:global(.lh-card) { padding-block: 0; }
 .taskList > .taskRow:first-child { border-top: 0; }
+/* A row that leads somewhere is all of it the link. */
+.taskLink { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--lh-space-3); min-height: 3.5rem; padding: var(--lh-space-2) 0; color: inherit; text-decoration: none; }
+.taskLink:hover .taskTitle { color: var(--lh-brand-strong); }
+.taskRowLink { border-top: 1px solid var(--lh-border); }
+.taskList > .taskRowLink:first-child { border-top: 0; }
 .taskText { display: grid; gap: var(--lh-space-1); min-width: 0; }
 .taskTitle { margin: 0; font-size: var(--lh-text-md); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .taskMeta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-1) var(--lh-space-2); margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.late { color: var(--lh-danger-strong); font-weight: 600; }
 .taskActions { display: flex; align-items: center; justify-content: flex-end; }
 /* A paper nobody could read: its ways out go under it on the phone and beside it when there is room. */
 .paperRow { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-3) 0; border-top: 1px solid var(--lh-border); }
@@ -88,6 +97,13 @@
 .ruleFacts dt { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 600; }
 .ruleFacts dd { margin: 0; overflow-wrap: anywhere; }
 .explainLink { display: inline-flex; align-items: center; min-width: var(--lh-target); min-height: var(--lh-target); color: var(--lh-brand); font-size: var(--lh-text-sm); }
+
+/* On the phone the bar above already names the business, and the summary has to fit in one look. */
+@media (max-width: 899.98px) {
+  .home { gap: var(--lh-space-4); }
+  .home .homeHead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .home .dateRow { padding: var(--lh-space-2) 0; }
+}
 
 @media (min-width: 640px) {
   .answers { display: flex; flex-wrap: wrap; }

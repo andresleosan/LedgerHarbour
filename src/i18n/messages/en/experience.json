@@ -131,8 +131,10 @@
     "pendingUnreadOne": "1 paper not read",
     "pendingUnread": "{count} papers not read",
     "incomplete": "Incomplete",
-    "incompleteSort": "Sort them",
-    "incompleteLink": "Link them"
+    "gapLink": "{count} headings still to link",
+    "gapLinkOne": "1 heading still to link",
+    "gapSort": "Some money has no category",
+    "gapBooks": "Some entries are missing from your figures: the books have to be updated."
   },
   "monthly": {
     "title": "Monthly check",
@@ -163,14 +165,7 @@
     "doneCount": "{count} checks are fine",
     "doneOne": "1 check is fine",
     "openTitle": "{count} things left",
-    "openTitleOne": "1 thing left",
-    "actions": {
-      "bank_covered": "Import",
-      "tray_empty": "Review",
-      "other": "Open",
-      "link_headings": "Link them",
-      "suspense_nil": "Review"
-    }
+    "openTitleOne": "1 thing left"
   },
   "activity": {
     "title": "Activity",

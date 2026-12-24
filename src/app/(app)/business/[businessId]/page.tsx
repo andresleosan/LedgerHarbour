@@ -67,7 +67,7 @@ export default async function BusinessDashboardPage({ params, searchParams }: { 
   if (canSetUp && !(await cookies()).has(SETUP_LATER_COOKIE)) redirect(localeHref(`${base}/setup`, locale));
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ${styles.home}`}>
       <div className={styles.homeHead}>
         <PageHeader title={dashboard.business.name} />
       </div>

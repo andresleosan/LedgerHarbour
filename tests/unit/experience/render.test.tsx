@@ -67,9 +67,10 @@ describe("the dashboard sections (REP-7)", () => {
   });
 
   it("says beside the profit that it is incomplete, why, and where that is put right", () => {
-    const render = (fix?: "link_headings" | "books_behind") => renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, profit: { ...dashboard.profit, incomplete: { detail: "The cause.", es: "La causa.", ...(fix ? { fix } : {}) } } }, businessId: "b1", locale: "es" }));
+    const render = (fix?: "link_headings" | "books_behind") => renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, profit: { ...dashboard.profit, incomplete: { detail: "The cause.", es: "La causa.", ...(fix ? { fix, count: 12 } : {}) } } }, businessId: "b1", locale: "es" }));
     expect(text(render("link_headings"))).toContain("Beneficio de este año Incompleto");
-    expect(render("link_headings")).toContain('La causa.</span> <a');
+    expect(text(render("link_headings"))).toContain("Faltan 12 partidas por enlazar");
+    expect(text(render("link_headings"))).toContain("La causa.");
     expect(render("link_headings")).toContain('href="/business/b1/settings/chart?locale=es"');
     expect(render()).toContain('href="/business/b1/movements/review?locale=es"');
     expect(render("books_behind")).not.toContain("/movements/review");

@@ -14,6 +14,7 @@ export interface MonthlyStep {
   detail: string;
   es: string;
   fix?: CheckFix;
+  count?: number;
 }
 
 export interface MonthlyView {

@@ -67,11 +67,10 @@ test("the owner answers the stock question, sees the checklist and cannot approv
   await expect(approve).toBeDisabled();
   await expect(approve).toHaveAccessibleDescription(/^Not yet: /);
   // A note on each thing left opens the way.
-  const steps = left.locator("li[data-checks]");
-  for (let index = 0; index < await steps.count(); index += 1) {
-    await steps.nth(index).getByRole("button", { name: /^More/ }).click();
-    await steps.nth(index).getByLabel("Leave a note: why it stays open").fill("Left open on purpose in a test.");
-  }
+  await page.locator("#notes > summary").click();
+  const written = page.locator("#notes textarea");
+  await expect(written).toHaveCount(await left.locator("li[data-checks]").count());
+  for (const note of await written.all()) await note.fill("Left open on purpose in a test.");
   await expect(approve).toBeEnabled();
 
   // Without the notes the server refuses, and the year stays unlocked. The real refusal is read through the API;

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { messages, type SupportedLocale } from "@/i18n/config";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
+import { RowChevron } from "@/ui/RowChevron";
 
 import styles from "../_money/money.module.css";
 import { viewerCanEdit } from "../_money/viewer-access";
@@ -37,7 +38,7 @@ export default async function ContactsPage({ params, searchParams }: { params: P
                   <Link className={rowStyles.name} href={`/business/${businessId}/contacts/${encodeURIComponent(supplier.contact.id)}?${query}`}>{supplier.contact.name}</Link>
                   <p className={rowStyles.meta}>{supplierLine(supplier, locale)}</p>
                 </div>
-                <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <RowChevron />
               </li>
             ))}
           </ul>

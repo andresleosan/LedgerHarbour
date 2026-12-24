@@ -236,7 +236,6 @@
     "month": "Month",
     "day": "Day",
     "effectiveFromHint": "The date the change became true. Use today if you are not sure.",
-    "answeredCount": "{section} · {answered} of {total}",
     "reminderHint": "One number, or several with commas between them, for example 30, 7.",
     "reminderError": "Use whole numbers up to 999 with commas between them, for example 30, 7.",
     "turnoverError": "Type an amount in pounds, for example 250000 or 250000.00.",
@@ -273,8 +272,10 @@
       "gst_frequency": "Decides when each GST return is due.",
       "employer": "Decides whether there is a pay return every month.",
       "company_activity": "Decides whether the app can prepare your tax.",
-      "business_licence_renewal_date": "So you are told before it runs out."
-    }
+      "business_licence_renewal_date": "So you are told before it runs out.",
+      "retail_turnover_pence": "Decides whether the app can prepare your tax."
+    },
+    "moreHint": "Optional."
   },
   "periodLabels": {
     "manpowerFirst": "first return of {year}",

@@ -10,6 +10,7 @@
 .lh-button-danger:hover { border-color: var(--lh-danger-strong); background: var(--lh-danger-strong); }
 /* With no border to show, the label starts almost where the text above it starts. */
 .lh-button-quiet { padding: 0 var(--lh-space-1); background: transparent; color: var(--lh-brand-strong); }
+.lh-row-chevron { flex: none; color: var(--lh-ink-muted); }
 .lh-button-quiet:hover { color: var(--lh-brand); }
 @media (prefers-reduced-motion: no-preference) {
   .lh-button { transition: background-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), border-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), transform 140ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }

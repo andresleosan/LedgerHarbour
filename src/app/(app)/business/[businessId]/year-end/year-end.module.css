@@ -6,13 +6,10 @@
 .proposals { display: grid; gap: var(--lh-space-4); margin: 0; padding: 0; list-style: none; }
 .proposals > li { display: grid; gap: var(--lh-space-3); }
 .question { display: grid; gap: var(--lh-space-2); }
-/* A thing left: the whole row goes to where it is solved; the note is behind. */
-.step { flex-wrap: nowrap; }
-.step > button { flex: none; }
-.stepLink { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-width: 0; min-height: var(--lh-target); color: var(--lh-ink); text-decoration: none; }
+/* A thing left: the whole row goes to where it is solved. */
+.step { flex-wrap: nowrap; padding: 0; }
+.stepLink { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-width: 0; min-height: 3.5rem; padding-block: var(--lh-space-2); color: var(--lh-ink); text-decoration: none; }
 .stepLink:hover { color: var(--lh-brand-strong); }
-.stepLink svg { flex: none; color: var(--lh-ink-muted); }
 /* What is known about a check and the note that can stand in for it. */
 .moreBody { display: grid; gap: var(--lh-space-3); padding-bottom: var(--lh-space-4); }
-.moreBody[hidden] { display: none; }
 @media (max-width: 639.98px) { .picker { flex-basis: 100%; } }

@@ -35,7 +35,7 @@ const SECTIONS: Array<{ id: Exclude<SectionId, "identifiers" | "effective">; key
 const SECTION_OF: Record<string, SectionId> = Object.fromEntries(SECTIONS.flatMap((section) => section.keys.map((key) => [key, section.id])));
 const COMPANY_KEYS = SECTIONS.find((section) => section.id === "company")!.keys;
 /** The answers the app works with first: they stand at the top, as a question while they are missing and as a line once answered. */
-const MAIN_KEYS = ["legal_form", "trading_name", "gst_registered", "gst_scheme", "gst_frequency", "employer", "company_activity", "business_licence_renewal_date"];
+const MAIN_KEYS = ["legal_form", "trading_name", "gst_registered", "gst_scheme", "gst_frequency", "employer", "company_activity", "retail_turnover_pence", "business_licence_renewal_date"];
 /** Asked only of a business that is registered. */
 const GST_DETAILS = new Set(["gst_scheme", "gst_frequency", "gst_customs_approved"]);
 const LEAD_DAYS = /^\d{1,3}(,\d{1,3}){0,5}$/;
@@ -362,18 +362,18 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
   const profileName = view ? `${page.profileCode}: ${labelFrom(page.codes as Record<string, string>, view.profile.code, page.codes.unsupported)}` : "";
   const reason = view?.unsupportedReasonCode ? labelFrom(copy.unsupported as Record<string, string>, view.unsupportedReasonCode, "") : "";
   const showCompany = view !== null && (valueOf("legal_form") === "company" || COMPANY_KEYS.some((key) => storedOf(key) !== ""));
-  const identifiersAnswered = IDENTIFIER_KINDS.filter((kind) => (view?.identifiers[kind] ?? "") !== "" || (identifiers[kind] ?? "") !== "").length;
 
   /** Whether a question makes sense for this business as it stands on the page. */
   const applies = (key: string) => {
     if (GST_DETAILS.has(key)) return valueOf("gst_registered") === "true" || Boolean(fieldErrors[key]);
-    if (key === "company_activity") return showCompany;
+    if (key === "company_activity" || key === "retail_turnover_pence") return showCompany;
     if (key === "business_licence_renewal_date") return valueOf("business_licence") === "true" || storedOf(key) !== "";
     return true;
   };
   const why = page.why as Record<string, string>;
   // A trading name is only used on a self-employment return: for a company it is one more detail.
-  const main = MAIN_KEYS.filter((key) => applies(key) && !(key === "trading_name" && valueOf("legal_form") === "company"));
+  const main = MAIN_KEYS.filter((key) => applies(key) && !(key === "trading_name" && valueOf("legal_form") === "company")
+    && !(key === "retail_turnover_pence" && valueOf("retail_business") !== "true"));
   const missing = main.filter((key) => storedOf(key) === "");
   const answered = main.filter((key) => storedOf(key) !== "");
   /** An answer in words, as its own field shows it. */
@@ -381,6 +381,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
     const value = valueOf(key);
     if (key in SELECTS) return labelFrom(optionLabels[key], value, value);
     if ((BOOLEAN_ANSWERS as readonly string[]).includes(key)) return value === "true" ? page.options.bool.true : page.options.bool.false;
+    if (key === "retail_turnover_pence") return `£${value}`;
     return (DATES as readonly string[]).includes(key) ? formatDate(value, locale) : value;
   };
   const change = (key: string) => {
@@ -405,7 +406,7 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
       {children}
     </details>
   );
-  const disclosure = (id: SectionId, answered: number, total: number, children: ReactNode) => fold(id, fill(page.answeredCount, { section: (page.sections as Record<string, string>)[id], answered, total }), (
+  const disclosure = (id: SectionId, children: ReactNode) => fold(id, (page.sections as Record<string, string>)[id], (
     <fieldset className={styles.plainFieldset}>
       <legend className="sr-only">{(page.sections as Record<string, string>)[id]}</legend>
       <div className={styles.fieldGrid}>{children}</div>
@@ -443,13 +444,12 @@ export default function ProfilePage({ params }: { params: Promise<{ businessId: 
             </section>
             <section className="lh-card" aria-labelledby="profile-more">
               <h2 className={compact.title} id="profile-more">{page.moreTitle}</h2>
+              <p className={styles.muted}>{page.moreHint}</p>
               {SECTIONS.filter((section) => section.id !== "company" || showCompany).map((section) => ({ ...section, keys: section.keys.filter((key) => applies(key) && !main.includes(key)) })).filter((section) => section.keys.length > 0).map((section) => disclosure(
                 section.id,
-                section.keys.filter((key) => valueOf(key) !== "").length,
-                section.keys.length,
                 section.keys.map((key) => renderKey(key)),
               ))}
-              {disclosure("identifiers", identifiersAnswered, IDENTIFIER_KINDS.length, <>
+              {disclosure("identifiers", <>
                 <p className={`${styles.muted} ${styles.spanBoth}`}>{page.identifierHelp}</p>
                 {identifierFields}
               </>)}

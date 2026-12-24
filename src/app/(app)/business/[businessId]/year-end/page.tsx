@@ -18,6 +18,7 @@ import {
   FormStep, FormSteps, Select, Textarea, TextInput, focusFirstInvalid, useConfirm, useFormSteps, useToast, withFields,
 } from "@/ui/primitives";
 import { labelFrom } from "@/ui/labels/human-label";
+import { RowChevron } from "@/ui/RowChevron";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import compact from "../calendar/compact.module.css";
@@ -66,10 +67,6 @@ function JumpLink({ id, className, children }: { id: string; className: string; 
   return <a className={className} href={`#${id}`} onClick={(event) => { event.preventDefault(); goToSection(id); }}>{children}</a>;
 }
 
-function Chevron() {
-  return <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
-}
-
 export default function YearEndPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = use(params);
   const { locale, hrefFor } = useUrlLocale();
@@ -90,8 +87,6 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
   const [problem, setProblem] = useState<Problem | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<Record<string, string>>({});
-  // The one thing left whose detail and note are open.
-  const [moreKey, setMoreKey] = useState<string | null>(null);
   const [reason, setReason] = useState("");
   const [asset, setAsset] = useState(EMPTY_ASSET);
   const [sale, setSale] = useState(EMPTY_SALE);
@@ -435,10 +430,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                 const fix = CHECK_FIX[step.key];
                 const fixLabel = checkFixLabel(step.key, locale);
                 const todo = stepTodo(step, locale) ?? checkName(step.checks[0].key, locale);
-                const note = notes[step.checks[0].key] ?? "";
-                const names = step.checks.map((check) => checkName(check.key, locale)).join(", ");
-                const more = moreKey === step.key;
-                const words = <><span className={compact.main}>{todo}</span><span className="sr-only">. {fixLabel}</span><Chevron /></>;
+                const words = <><span className={compact.main}>{todo}</span><span className="sr-only">. {fixLabel}</span><RowChevron /></>;
                 return (
                   <li key={step.key} id={`check-${step.key}`} data-checks={step.checks.map((check) => check.key).join(" ")}>
                     <div className={`${compact.row} ${styles.step}`}>
@@ -447,13 +439,6 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
                           ? <JumpLink id={fix.href.slice(1)} className={styles.stepLink}>{words}</JumpLink>
                           : <Link className={styles.stepLink} href={hrefFor(`/business/${businessId}${fix.href}`)}>{words}</Link>
                         : <p className={compact.main}>{todo}</p>}
-                      <Button variant="quiet" aria-expanded={more} aria-controls={`more-${step.key}`} onClick={() => setMoreKey(more ? null : step.key)}>{note.trim() ? copy.checks.moreNoted : copy.checks.more}<span className="sr-only">: {names}</span></Button>
-                    </div>
-                    <div className={styles.moreBody} id={`more-${step.key}`} hidden={!more}>
-                      {step.checks.map((check) => <p className={compact.muted} key={check.key}><strong>{checkName(check.key, locale)}.</strong> {humanizeServerText(locale === "es" ? check.es : check.detail, locale)}</p>)}
-                      <Field label={copy.checks.noteToggle} hint={copy.checks.note}>
-                        {(control) => <Textarea {...control} rows={2} value={note} onChange={(event) => { const text = event.target.value; setNotes((current) => ({ ...current, ...Object.fromEntries(step.checks.map((check) => [check.key, text])) })); }} />}
-                      </Field>
                     </div>
                   </li>
                 );
@@ -733,6 +718,19 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
           ) : (
             <>
               <p className={unexplained > 0 ? undefined : compact.muted} id="approve-why">{unexplained > 0 ? fill(steps.length === 1 ? copy.approve.notYetOne : copy.approve.notYet, { count: steps.length }) : copy.approve.why}</p>
+              {steps.length > 0 ? (
+                <details className="lh-disclosure" id="notes">
+                  <summary>{copy.checks.noteToggle}</summary>
+                  <div className={styles.moreBody}>
+                    <p className={compact.muted}>{copy.checks.note}</p>
+                    {steps.map((step) => (
+                      <Field key={step.key} label={stepTodo(step, locale) ?? checkName(step.checks[0].key, locale)} hint={step.checks.map((check) => humanizeServerText(locale === "es" ? check.es : check.detail, locale)).join(" ")}>
+                        {(control) => <Textarea {...control} rows={2} value={notes[step.checks[0].key] ?? ""} onChange={(event) => { const text = event.target.value; setNotes((current) => ({ ...current, ...Object.fromEntries(step.checks.map((check) => [check.key, text])) })); }} />}
+                      </Field>
+                    ))}
+                  </div>
+                </details>
+              ) : null}
               {problemFor("approve")}
               <div className="lh-actions">
                 <Button variant="primary" disabled={unexplained > 0} aria-describedby="approve-why" onClick={() => { setApproveError(null); setApproveOpen(true); }}>{copy.approve.button}</Button>

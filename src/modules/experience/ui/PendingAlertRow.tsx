@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
+
 import type { SupportedLocale } from "../../../i18n/config";
-import { Badge } from "../../../ui/primitives/Badge";
-import { ButtonLink } from "../../../ui/primitives/Button";
+import { RowChevron } from "../../../ui/RowChevron";
 import type { PendingAlert } from "../pending";
 import { t } from "../text";
 import { localeHref, longDate } from "./format";
@@ -26,19 +27,19 @@ export function PendingAlertRow({ alert, locale }: { alert: PendingAlert; locale
   const title = titleOf(alert, locale);
   const due = alert.item.dueDate;
   return (
-    <li className={styles.taskRow} data-testid="inbox-item" data-item={alert.id} data-overdue={alert.overdue || undefined}>
+    <li className={styles.taskRowLink} data-testid="inbox-item" data-item={alert.id} data-overdue={alert.overdue || undefined}>
+      <Link className={styles.taskLink} href={localeHref(alert.href, locale)}>
       <div className={styles.taskText}>
         <h3 className={styles.taskTitle}>{title}</h3>
         {due ? (
           <p className={styles.taskMeta}>
-            {alert.overdue ? <Badge tone="negative">{t(locale, "inbox.late")}</Badge> : null}
+            {alert.overdue ? <strong className={styles.late}>{t(locale, "inbox.late")}</strong> : null}
             <span>{t(locale, alert.count > 1 ? "inbox.oldestDue" : alert.overdue ? "inbox.wasDue" : "inbox.due", { date: longDate(due, locale) })}</span>
           </p>
         ) : <p className={styles.taskMeta}>{inboxItemText(alert.item, locale).why}</p>}
       </div>
-      <div className={styles.taskActions}>
-        <ButtonLink href={localeHref(alert.href, locale)}>{t(locale, "inbox.open")}<span className="sr-only">: {title}</span></ButtonLink>
-      </div>
+      <RowChevron />
+      </Link>
     </li>
   );
 }

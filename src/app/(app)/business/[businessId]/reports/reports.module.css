@@ -7,7 +7,14 @@
 .rowTotal, .rowTotal button { font-weight: 700; }
 .rowAccount { display: block; padding-inline-start: var(--lh-space-4); color: var(--lh-ink-muted); }
 /* A figure is a button: its own padding would push it past the column's edge. */
-.figure { display: inline-flex; margin-inline: calc(-1 * var(--lh-space-4)); }
+.figure { display: inline-flex; margin-inline: calc(-1 * var(--lh-space-1)); }
+.figure button { font-variant-numeric: tabular-nums; }
+/* With one column the whole row opens the entries behind its amount. */
+.single :global(.lh-table tbody tr:has(button)) { position: relative; }
+.single :global(.lh-table tbody tr:has(button):hover) { background: var(--lh-surface-sunken); }
+.single .figure button { gap: 0; }
+.single .figure button::after { content: ""; position: absolute; inset: 0; }
+.single .figure svg { margin-inline-end: -6px; }
 .section :global(.lh-table caption) { padding-block: var(--lh-space-2) var(--lh-space-1); }
 /* With one column its heading only repeats the title and the dates above. */
 .single :global(.lh-table thead) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

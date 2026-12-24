@@ -29,9 +29,7 @@
     "periods": "{count} periodos",
     "first": "Empieza por",
     "other": "Ver la otra",
-    "others": "Ver las otras {count}",
-    "due": "vence el {date}",
-    "wasDue": "vencía el {date}"
+    "others": "Ver las otras {count}"
   },
   "kinds": {
     "gst_return": "Declaración de GST",

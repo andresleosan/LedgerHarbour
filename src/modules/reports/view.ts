@@ -1,5 +1,6 @@
 import { messages, type SupportedLocale } from "../../i18n/config";
 import { accountName } from "../../ui/labels/account-name";
+import type { ProfitGap } from "../ledger/profit-gap";
 import type { AgedBalances } from "./aged-balances";
 import type { BalanceSheet, BalanceSheetFigures } from "./balance-sheet";
 import type { CashByMonth } from "./cash-by-month";
@@ -32,7 +33,7 @@ export interface ReportView {
 }
 
 export type ReportData =
-  | { kind: "profitAndLoss"; report: ProfitAndLoss }
+  | { kind: "profitAndLoss"; report: ProfitAndLoss; /** Why the profit is known to be short, when it is. */ incomplete?: ProfitGap | null }
   | { kind: "balanceSheet"; report: BalanceSheet }
   | { kind: "cash"; report: CashByMonth }
   | { kind: "owed"; report: AgedBalances }
@@ -88,7 +89,7 @@ export function buildReportView(data: ReportData, locale: SupportedLocale): Repo
       const signs = [report.netProfit.current, ...(report.netProfit.comparative ? [report.netProfit.comparative] : [])].map((figure) => Math.sign(figure.pence)).filter((sign) => sign !== 0);
       const net = signs.every((sign) => sign > 0) ? copy.totals.netProfit : signs.every((sign) => sign < 0) ? copy.totals.netLoss : copy.totals.netResult;
       rows.push({ kind: "total", label: net, cells: cells(report.netProfit) });
-      return { title: copy.titles.profitAndLoss, subtitle: range(report.range.from, report.range.to), columns, rows, notes: [] };
+      return { title: copy.titles.profitAndLoss, subtitle: range(report.range.from, report.range.to), columns, rows, notes: data.incomplete ? [locale === "es" ? data.incomplete.es : data.incomplete.detail] : [] };
     }
 
     case "balanceSheet": {

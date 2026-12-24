@@ -13,6 +13,7 @@ import { t } from "../text";
 import { automaticSentence } from "./automatic-text";
 import { localeHref, longDate } from "./format";
 import styles from "./home.module.css";
+import { IncompleteRow } from "./IncompleteRow";
 import { obligationTitle } from "./period-label";
 import { humanizeServerText } from "./server-text";
 
@@ -108,17 +109,12 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
             </Link>
           ) : null}
         </div>
-        {incomplete ? (
-          <p className={styles.automaticLine} data-testid="profit-incomplete">
-            <span>{humanizeServerText(locale === "es" ? incomplete.es : incomplete.detail, locale)}</span>
-            {incomplete.fix === "books_behind" ? null : <> <Link className={styles.inlineLink} href={localeHref(`${base}${incomplete.fix === "link_headings" ? "/settings/chart" : "/movements/review"}`, locale)}>{t(locale, incomplete.fix === "link_headings" ? "dashboard.incompleteLink" : "dashboard.incompleteSort")}</Link></>}
-          </p>
-        ) : null}
+        {incomplete ? <IncompleteRow gap={incomplete} businessId={businessId} locale={locale} /> : null}
         <details className={styles.explain} data-testid="figures-explained">
           <summary>{t(locale, "dashboard.figuresHow")}</summary>
           <div className={`lh-card ${styles.stack}`}>
             <p className={styles.text}><strong>{t(locale, "dashboard.bank")}.</strong> {t(locale, "dashboard.bankHint")}</p>
-            <p className={styles.text}><strong>{t(locale, loss ? "dashboard.loss" : "dashboard.profit")}.</strong> {t(locale, "dashboard.profitRange", { from: longDate(dashboard.profit.from, locale), to: longDate(dashboard.profit.to, locale) })}.</p>
+            <p className={styles.text}><strong>{t(locale, loss ? "dashboard.loss" : "dashboard.profit")}.</strong> {t(locale, "dashboard.profitRange", { from: longDate(dashboard.profit.from, locale), to: longDate(dashboard.profit.to, locale) })}.{incomplete ? ` ${humanizeServerText(locale === "es" ? incomplete.es : incomplete.detail, locale)}` : null}</p>
             {dashboard.setup.done ? (
               <>
                 <h3 className={styles.stepTitle}>{t(locale, "dashboard.setAside")}</h3>

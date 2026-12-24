@@ -57,7 +57,7 @@ export function createLedgerCloseChecks(resolve: () => Promise<LedgerDeps>): Clo
         const { lines, filed, behind } = await outsideCategories(deps, businessId, range.to);
         if (filed > 0) {
           return {
-            status: "open", fix: "link_headings",
+            status: "open", fix: "link_headings", count: lines,
             detail: `${lines === 1 ? "1 heading from your accountant's workbook is" : `${lines} headings from your accountant's workbook are`} not linked to a category, so some of what you filed is missing from your figures.`,
             es: `${lines === 1 ? "1 partida del libro de tu contable no está enlazada" : `${lines} partidas del libro de tu contable no están enlazadas`} a una categoría: parte de lo que has anotado falta en tus cifras.`,
           };

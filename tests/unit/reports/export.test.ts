@@ -54,6 +54,13 @@ describe("report downloads", () => {
     }
   });
 
+  it("a profit known to be short says so in the files", async () => {
+    const { profitAndLoss: data } = await reports();
+    const view = buildReportView({ ...data, incomplete: { detail: "Something is missing.", es: "Falta algo." } } as ReportData, "es");
+    expect(reportToCsv(view)).toContain("Falta algo.");
+    expect(extractPdfText(await reportToPdf(view, "Prepared"))).toContain("Falta algo.");
+  });
+
   it("shows the profit and loss figures from the worked example on screen and in the files", async () => {
     const data = await reports();
     const view = buildReportView(data.profitAndLoss, "en");

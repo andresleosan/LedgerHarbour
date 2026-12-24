@@ -4,6 +4,7 @@ import { requireHeadingCapability, HeadingError } from "../accounting/heading-se
 import { MONEY_ERROR_CODES, MoneyError } from "../accounting/money-repository";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
+import type { ProfitGap } from "../ledger/profit-gap";
 import { agedBalances } from "./aged-balances";
 import { balanceSheet } from "./balance-sheet";
 import { cashByMonth } from "./cash-by-month";
@@ -23,6 +24,8 @@ export interface ReportServiceDependencies {
   tenancyRepository?: OnboardingRepository;
   reports?: ReportDeps;
   now?: () => Date;
+  /** Says why the profit of a period is known to be short, or null. */
+  profitGap?: (businessId: BusinessId, range: { from: string; to: string }) => Promise<ProfitGap | null>;
 }
 
 /** Everyone who may read the business's finances may read its reports; the actor is checked before any figure is read. */
@@ -60,8 +63,11 @@ async function computeReport(businessId: BusinessId, name: string, params: URLSe
   const deps = dependencies.reports ?? defaultReportDeps();
   const today = (dependencies.now ?? (() => new Date()))().toISOString().slice(0, 10);
   switch (name as ReportName) {
-    case "profit-and-loss":
-      return { kind: "profitAndLoss", report: await profitAndLoss(businessId, await period(businessId, params, deps), { comparative: flag(params, "comparative"), monthly: flag(params, "monthly") }, deps) };
+    case "profit-and-loss": {
+      const range = await period(businessId, params, deps);
+      const report = await profitAndLoss(businessId, range, { comparative: flag(params, "comparative"), monthly: flag(params, "monthly") }, deps);
+      return { kind: "profitAndLoss", report, incomplete: await dependencies.profitGap?.(businessId, range) ?? null };
+    }
     case "balance-sheet":
       return { kind: "balanceSheet", report: await balanceSheet(businessId, params.get("at") ? assertIsoDate(params.get("at"), "at") : today, { comparative: flag(params, "comparative") }, deps) };
     case "cash": {

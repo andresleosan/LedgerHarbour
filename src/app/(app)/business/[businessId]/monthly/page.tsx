@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { use, useCallback, useEffect, useRef, useState } from "react";
 
@@ -11,6 +12,7 @@ import styles from "@/modules/experience/ui/home.module.css";
 import { humanizeServerText } from "@/modules/experience/ui/server-text";
 import { labelFrom } from "@/ui/labels/human-label";
 import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, TextInput } from "@/ui/primitives";
+import { RowChevron } from "@/ui/RowChevron";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -70,8 +72,7 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
   const fine = view?.steps.filter((step) => step.status !== "open") ?? [];
   const steps = messages[locale].experience.monthly.steps as Record<string, string>;
   const statuses = messages[locale].experience.monthly.statuses as Record<string, string>;
-  const actions = messages[locale].experience.monthly.actions as Record<string, string>;
-  const said = (step: MonthlyStep) => humanizeServerText(locale === "es" ? step.es : step.detail, locale);
+  const said = (step: MonthlyStep) => step.fix === "link_headings" && step.count ? t(locale, step.count === 1 ? "dashboard.gapLinkOne" : "dashboard.gapLink", { count: step.count }) : humanizeServerText(locale === "es" ? step.es : step.detail, locale);
 
   return (
     <div className={`${styles.page} ${styles.narrow}`}>
@@ -98,9 +99,10 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
                       {open.map((step) => {
                         const fix = step.fix ?? step.key;
                         return (
-                        <li className={styles.taskRow} key={step.key} data-testid="monthly-step" data-status={step.status} data-step={step.key}>
-                          <h3 className={`${styles.taskTitle} ${styles.taskText}`}>{said(step)}</h3>
-                          {STEP_PAGE[fix] ? <div className={styles.taskActions}><ButtonLink href={localeHref(`/business/${businessId}${STEP_PAGE[fix]}`, locale)}>{labelFrom(actions, fix, actions.other)}<span className="sr-only">: {said(step)}</span></ButtonLink></div> : null}
+                        <li className={styles.taskRowLink} key={step.key} data-testid="monthly-step" data-status={step.status} data-step={step.key}>
+                          {STEP_PAGE[fix]
+                            ? <Link className={styles.taskLink} href={localeHref(`/business/${businessId}${STEP_PAGE[fix]}`, locale)}><h3 className={styles.taskTitle}>{said(step)}</h3><RowChevron /></Link>
+                            : <h3 className={`${styles.taskLink} ${styles.taskTitle}`}>{said(step)}</h3>}
                         </li>
                         );
                       })}
