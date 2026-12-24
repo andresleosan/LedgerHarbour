@@ -1,3 +1,4 @@
+import { askAhead } from "../../db/transaction-scope";
 import { LedgerError } from "../ledger/contract";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
@@ -40,8 +41,9 @@ async function authorize(businessId: unknown, actor: OnboardingActor, capability
   const actorId = await resolveOnboardingActor(tenancy, actor);
   if (typeof businessId !== "string" || !businessId.trim()) throw new GstError(GST_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   try {
+    const asked = askAhead(() => createTenantContext(tenancy).getMembership(actorId, businessId as BusinessId));
     await requireBusinessOperational(tenancy, businessId as BusinessId);
-    const membership = await createTenantContext(tenancy).getMembership(actorId, businessId as BusinessId);
+    const membership = await asked();
     if (!membership) throw new GstError(GST_ERROR_CODES.BUSINESS_ACCESS_DENIED);
     requireCapability(membership, capability);
   } catch (error) {
@@ -101,7 +103,7 @@ export async function getGstReturnView(
     : gstPeriodContaining(today, profile.gst.frequency);
   const closing = await deps.profiles.profileAt(context.businessId, period.to);
   const scan = await scanGst(context.businessId, period, deps);
-  const checks = await gstChecks(context.businessId, period, deps);
+  const checks = await gstChecks(context.businessId, period, { ...deps, scan });
   return {
     period,
     scheme: closing.gst.scheme,
@@ -111,7 +113,7 @@ export async function getGstReturnView(
     return: { boxes: scan.boxes, lines: scan.lines, warnings: scan.warnings },
     settlement: settlementOf(scan.boxes),
     checks,
-    partialExemption: await partialExemptionTest(context.businessId, period, deps),
+    partialExemption: await partialExemptionTest(context.businessId, period, { ...deps, scan }),
     corrections: await deps.repository.list(context.businessId),
   };
 }
