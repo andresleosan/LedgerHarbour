@@ -196,7 +196,7 @@ body:has(dialog[open]) { overflow: hidden; }
 .lh-page-header > .lh-actions > .lh-button { width: auto; }
 .lh-back { display: inline-flex; align-items: center; min-height: var(--lh-target); min-width: var(--lh-target); color: var(--lh-brand-strong); font-weight: 600; text-decoration: none; transition: color 160ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
 .lh-back:hover { color: var(--lh-brand); }
-.lh-page-title { margin: 0; color: var(--lh-ink); font-size: var(--lh-text-2xl); font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.lh-page-title { margin: 0; color: var(--lh-ink); font-size: min(var(--lh-text-2xl), max(28px, 9.5vw)); font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
 .lh-page-description { margin: 0; max-width: 42rem; color: var(--lh-ink-muted); }
 @media (min-width: 640px) { .lh-page-title { font-size: var(--lh-text-3xl); } }
 
@@ -238,6 +238,8 @@ body:has(dialog[open]) { overflow: hidden; }
 .lh-inset { padding: var(--lh-space-4); border-radius: var(--lh-radius-md); background: var(--lh-surface-sunken); }
 @media (min-width: 640px) { .lh-card { padding: var(--lh-space-6); } }
 .lh-disclosure { border-top: 1px solid var(--lh-border); }
+/* The first thing in a card has the card's own edge above it. */
+.lh-card > .lh-disclosure:first-child { border-top: 0; }
 .lh-disclosure summary { display: flex; align-items: center; justify-content: space-between; gap: var(--lh-space-3); min-height: var(--lh-target); padding: 0; cursor: pointer; font-size: var(--lh-text-md); font-weight: 600; list-style: none; }
 .lh-disclosure summary::-webkit-details-marker { display: none; }
 .lh-disclosure summary::after { content: ""; flex: none; width: 0.6rem; height: 0.6rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); transition: transform var(--lh-dur) ease-out; }

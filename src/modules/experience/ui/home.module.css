@@ -18,7 +18,7 @@
 .homeHead :global(.lh-page-header) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; margin-bottom: 0; }
 .homeHead :global(.lh-actions) { flex-direction: row; }
 .hero { display: grid; gap: var(--lh-space-4); border-color: var(--lh-brand); }
-.part { white-space: nowrap; }
+.part { display: inline-block; }
 .heroTitle { margin: 0; font-size: var(--lh-text-xl); font-weight: 700; line-height: 1.25; }
 .automaticLine { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--lh-space-3); margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .inlineLink { display: inline-flex; align-items: center; min-width: var(--lh-target); min-height: var(--lh-target); color: var(--lh-brand-strong); font-size: var(--lh-text-sm); font-weight: 600; text-decoration: none; }
@@ -120,4 +120,10 @@ a.gapRow:hover { border-color: var(--lh-brand); }
   .figure { font-size: var(--lh-text-2xl); }
   .stopGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .monthRow { grid-template-columns: auto 16rem auto; justify-content: start; }
+}
+/* Text made bigger in the browser (150 % and up on a phone): one thing under another. */
+@media (max-width: 18em) {
+  .monthRow { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .monthRow > :nth-child(2) { grid-column: 1 / -1; grid-row: 1; }
+  .figure, .when { white-space: normal; overflow-wrap: anywhere; }
 }

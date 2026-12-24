@@ -66,3 +66,10 @@
 }
 /* One of the two has a hint: their boxes stay level. */
 .pair { align-items: end; }
+/* Text made bigger in the browser (150 % and up on a phone): one thing under another. */
+@media (max-width: 18em) {
+  .rowButton { grid-template-areas: "what" "amount" "date" "place" "from"; grid-template-columns: minmax(0, 1fr); }
+  .amount { text-align: start; }
+  .headActions { grid-template-columns: minmax(0, 1fr); }
+  .from { justify-self: start; max-width: 100%; }
+}

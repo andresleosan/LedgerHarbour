@@ -37,3 +37,10 @@
   .main > .meta { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .askText { width: 100%; }
 }
+/* Text made bigger in the browser (150 % and up on a phone): one thing under another. */
+@media (max-width: 18em) {
+  .row { grid-template-columns: minmax(0, 1fr) auto; }
+  .main { grid-column: 1 / -1; }
+  .side { grid-column: 1; justify-self: start; justify-items: start; max-width: 100%; text-align: start; }
+  .main > .meta { display: block; }
+}

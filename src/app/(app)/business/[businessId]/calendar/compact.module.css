@@ -103,3 +103,7 @@
   .pairs :global(.lh-table tbody td .lh-table-label) { display: none; }
 }
 .warningList { display: grid; gap: var(--lh-space-1); margin: var(--lh-space-2) 0 0; padding-left: var(--lh-space-5); }
+/* Text made bigger in the browser (150 % and up on a phone): one thing under another. */
+@media (max-width: 18em) {
+  .foldSide { flex: 0 1 auto; white-space: normal; }
+}
