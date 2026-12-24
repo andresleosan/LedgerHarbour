@@ -19,10 +19,11 @@ import { approvePaper, sendReview, singleCoding } from "../_components/approve-p
 import { noteReasons } from "../_components/pending-shared";
 import { FieldInput } from "./FieldInput";
 import { statementHref } from "../../upload/NotAnInvoice";
+import { queueFor } from "../../upload/paper-queue";
 import { PaperPdf } from "./PaperPdf";
 import styles from "./capture.module.css";
 import {
-  accountsFor, answerFromStored, DATE_FIELDS, ESSENTIAL_FIELDS, importantNotes, isEssential, isRequired, manualSteps, mustChooseCurrency, optionsFor, paymentFrom, problemWith, proposedPayment, questionsFor,
+  accountsFor, answerFromStored, DATE_FIELDS, ESSENTIAL_FIELDS, importantNotes, isEssential, isRequired, likelySuppliers, manualSteps, mustChooseCurrency, optionsFor, paymentFrom, problemWith, proposedPayment, questionsFor,
   rememberRecent, resumeIndex, paperWarningTexts, warningText as warningTextFor, type InvoicePaper, type PaymentAnswer, type ReaderWarning, type StepId,
 } from "./capture-shared";
 import type { PendingInvoices } from "@/modules/invoices/pending-invoices";
@@ -159,6 +160,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
     if (foreignTotal !== null) fields.unshift("currencyReference");
     return { fields, category: payload.coding.length === 0 && !payload.suggestedHeadingId };
   });
+  /** Two of the details the books need could not be read from the photo: another one is quicker than writing them. */
+  const [blurred] = useState(() => /^image\//.test(payload.document.originalMimeType) && foreignTotal === null && askedFirst.fields.filter((field) => !optionsFor(field, payload.choices ?? [])).length >= 2);
+  const camera = useRef<HTMLInputElement>(null);
   const focusAfter = useRef<string | null>(null);
   const viewHeading = useRef<HTMLHeadingElement>(null);
 
@@ -210,8 +214,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
     }).catch(() => undefined);
     void fetch(`/api/businesses/${businessId}/contacts`).then(async (response) => {
       if (!response.ok) return;
-      const result = await response.json() as { contacts?: { name: string; kind?: string }[] };
-      if (active) setSuppliers((result.contacts ?? []).filter((contact) => contact.kind !== "customer").map((contact) => contact.name));
+      const result = await response.json() as { contacts?: { name: string; kind?: string; defaultHeadingId?: string | null }[] };
+      if (active) setSuppliers(likelySuppliers((result.contacts ?? []).filter((contact) => contact.kind !== "customer").map((contact) => ({ name: contact.name, filed: Boolean(contact.defaultHeadingId) })), payload.invoice.supplier));
     }).catch(() => undefined);
     return () => { active = false; };
     // (once per invoice)
@@ -618,6 +622,16 @@ export function CaptureFlow(props: CaptureFlowProps) {
     } catch { setFlowError(copy.networkError); setBusy(null); }
   };
 
+  /** The new photo takes this one's place, and is followed where the papers are uploaded. */
+  const takeAnother = async (file: File | undefined) => {
+    if (!file) return;
+    setBusy("discard");
+    queueFor(businessId).add([file]);
+    await fetch(`/api/invoices/${invoiceId}/discard`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }).catch(() => undefined);
+    pendingChanged();
+    router.push(hrefFor(`/business/${businessId}/upload`));
+  };
+
   /** It is the bank's: filed as a statement, and its import opens. */
   const refileAsStatement = async () => {
     setBusy("statement"); setFlowError(null);
@@ -925,6 +939,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const toChoose = EXTRA_FIELDS.filter((field) => optionsFor(field, choices)).length;
   const reasons = noteReasons(importantNotes(warnings)).filter((reason) => reason !== "other");
   const repeats = notes.length > 0 ? payload.repeats : null;
+  const askPhoto = blurred && questions.length >= 2 && !repeats;
   const agreed = readersAgreed(invoice as unknown as Parameters<typeof readersAgreed>[0]) && questions.length === 0 && choices.length === 0;
   // Not known when the page opened: it is asked at once, and the reader's own choice, if it comes, is only marked in it.
   const categoryAsked = askedFirst.category && !chosenByOwner.current;
@@ -950,7 +965,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
       {paymentControl("capture-paid-title")}
     </section>
   ) : row("payment", label("payment"), paymentOptions.find((option) => option.value === answer)?.label ?? copy.notPaidYet, () => { setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; });
-  const approveButton = <Button key="approve" variant={repeats ? "secondary" : "primary"} fullWidth busy={busy === "approve"} busyLabel={capture.common.saving} disabled={!seen || (busy !== null && busy !== "approve")} onClick={() => void approve()}>{repeats ? capture.pending.isAnother : capture.check.approve}</Button>;
+  const approveButton = <Button key="approve" variant={repeats || askPhoto ? "secondary" : "primary"} fullWidth busy={busy === "approve"} busyLabel={capture.common.saving} disabled={!seen || (busy !== null && busy !== "approve")} onClick={() => void approve()}>{repeats ? capture.pending.isAnother : capture.check.approve}</Button>;
   const discardButton = <Button key="discard" variant={repeats ? "primary" : "secondary"} fullWidth busy={busy === "discard"} busyLabel={capture.common.saving} disabled={(!seen && Boolean(repeats)) || (busy !== null && busy !== "discard")} onClick={() => void discard()}>{capture.simple.discard}</Button>;
   return (
     <div className={`${styles.flow} ${styles.review} ${styles.task}`}>
@@ -962,6 +977,12 @@ export function CaptureFlow(props: CaptureFlowProps) {
       <div className={styles.reviewBody} data-testid="simple-review">
         {offlineNotice}
         {flowError ? <Notice tone="error">{flowError}</Notice> : null}
+        {askPhoto ? (
+          <Notice tone="warning" title={capture.pending.blurred} action={<Button variant="primary" busy={busy === "discard"} disabled={busy !== null} onClick={() => camera.current?.click()}>{capture.upload.takeAnother}</Button>}>
+            <p className={styles.line}>{capture.pending.blurredHint}</p>
+            <input ref={camera} hidden type="file" accept="image/*" capture="environment" aria-label={capture.upload.takeAnother} onChange={(event) => void takeAnother(event.currentTarget.files?.[0])} />
+          </Notice>
+        ) : null}
         {notes.length > 0 ? (
           <Notice tone="warning" title={reasons[0] ? capture.pending.reasons[reasons[0]] : undefined} action={repeats ? <ButtonLink href={hrefFor(`/business/${businessId}/invoices/${repeats}`)}>{capture.pending.seeOther}</ButtonLink> : undefined}>
             <details className={styles.why}>

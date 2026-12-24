@@ -501,6 +501,8 @@
     "seeOther": "Ver la otra",
     "isAnother": "Es otra: aprobar",
     "yesInvoice": "Sí es una factura",
+    "blurred": "La foto no se lee bien",
+    "blurredHint": "Otra foto suele ahorrarte escribir. Si no puedes, complétalo aquí.",
     "reasons": {
       "unread": "No se pudo leer",
       "other": "Parece que no es una factura",

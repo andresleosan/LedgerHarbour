@@ -501,6 +501,8 @@
     "seeOther": "See the other one",
     "isAnother": "Not the same: approve",
     "yesInvoice": "It is an invoice",
+    "blurred": "The photo is hard to read",
+    "blurredHint": "Another photo usually saves you typing. If you cannot, fill it in here.",
     "reasons": {
       "unread": "Could not be read",
       "other": "It may not be an invoice",
