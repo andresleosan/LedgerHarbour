@@ -14,9 +14,8 @@ import { statementPdfDependencies } from "../../../businesses/[businessId]/state
 type RouteContext = { params: Promise<{ documentId: string }> };
 const body = z.object({ type: z.enum(OTHER_DOCUMENT_TYPES), year: z.number().int().min(1900).max(2200).optional() }).strict();
 
-/** Starts reading the stored PDF as a statement; null when no reader is on or it cannot take it (the owner imports it by hand). */
+/** Starts reading the stored paper as a statement; null when no reader is on or it cannot take it (the owner imports it by hand). */
 async function readStatement(document: Document, identity: AuthIdentity): Promise<string | null> {
-  if (document.originalMimeType !== "application/pdf") return null;
   try {
     const data = new Uint8Array(await new Response(await getPersistenceContext().storage.get(document.privateObjectKey)).arrayBuffer());
     const upload = validateUpload({ name: document.originalFileName, mimeType: document.originalMimeType, sizeBytes: data.byteLength, data });

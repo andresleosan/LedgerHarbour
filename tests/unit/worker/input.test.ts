@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 
 import { imageMagickCommand, isPassThroughJpeg, PASS_THROUGH_MAX_PIXELS, WorkerInputError, workerCanPrepare, workerInput, workerInputType, type WorkerInputSources } from "../../../src/modules/worker/input";
+import { countPdfPages } from "../../../src/modules/documents/pdf-pages";
 import { jpegInfo } from "../../../src/modules/worker/jpeg";
 import type { WorkerJob } from "../../../src/modules/worker/queue";
 import { inventedJpeg } from "./jpeg-fixture";
@@ -50,6 +51,19 @@ describe("workerInput", () => {
     expect(await workerInputType(job("invoice_read", "doc-1"), sources({ mimeType: "image/heic" }))).toBe("image/jpeg");
   });
 
+  it("the photo of a statement goes inside a PDF of one page, which is all the reader takes of one (LH-082)", async () => {
+    const photo = inventedJpeg({ width: 1200, height: 1600, orientation: 6 });
+    const given = sources({ mimeType: "image/jpeg", photo });
+    const file = await workerInput(job("statement_read", "reading-1"), given, fakeJpeg, converter(false));
+    expect(file.mimeType).toBe("application/pdf");
+    expect(countPdfPages(file.bytes)).toBe(1);
+    expect(text(file.bytes)).toContain("/DCTDecode");
+    // The page lies the way the photo was taken, turned.
+    expect(text(file.bytes)).toContain("/MediaBox [0 0 842 631.5]");
+    expect(await workerInputType(job("statement_read", "reading-1"), given)).toBe("application/pdf");
+    expect((await workerInput(job("statement_read", "reading-1"), given, fakeJpeg, converter(false))).bytes).toEqual(file.bytes);
+  });
+
   it("never hands over something other than what was uploaded (LH-082)", async () => {
     await expect(workerInput(job("invoice_read", "doc-1"), sources({ checksum: "0".repeat(64) }))).rejects.toMatchObject({ code: "altered" });
     // A download cut short is asked for again.
@@ -68,11 +82,10 @@ describe("workerInput", () => {
     await expect(workerInput(job("statement_read", "reading-1", "biz-b"), sources())).rejects.toMatchObject({ code: "missing" });
   });
 
-  it("a photo that cannot be converted is unreadable, and so is a statement that is not a pdf", async () => {
+  it("a photo that cannot be converted is unreadable, and so is a paper of another type", async () => {
     const broken = async () => { throw new Error("convert failed"); };
     await expect(workerInput(job("invoice_read", "doc-1"), sources({ mimeType: "image/png" }), broken, converter(true))).rejects.toBeInstanceOf(WorkerInputError);
     await expect(workerInput(job("invoice_read", "doc-1"), sources({ mimeType: "image/png" }), async () => png, converter(true))).rejects.toMatchObject({ code: "unreadable" });
-    await expect(workerInput(job("statement_read", "reading-1"), sources({ mimeType: "image/png" }))).rejects.toMatchObject({ code: "unreadable" });
     await expect(workerInput(job("invoice_read", "doc-1"), sources({ mimeType: "text/plain" }))).rejects.toMatchObject({ code: "unreadable" });
   });
 
