@@ -20,17 +20,17 @@ import {
 } from "./generate.ts";
 import { PHOTO_EFFECTS, photoOf, type PhotoEffect } from "./photo.ts";
 
-type Doc = PDFKit.PDFDocument;
-const A4: [number, number] = [595, 842];
-const right = (doc: Doc, text: string, edge: number, y: number) => put(doc, text, edge - doc.widthOfString(text), y);
+export type Doc = PDFKit.PDFDocument;
+export const A4: [number, number] = [595, 842];
+export const right = (doc: Doc, text: string, edge: number, y: number) => put(doc, text, edge - doc.widthOfString(text), y);
 
-interface Item {
+export interface Item {
   text: string;
   quantity: number | null;
   net: number;
   gst?: number | null;
 }
-interface Paper {
+export interface Paper {
   id: string;
   size?: [number, number];
   draws: ((doc: Doc) => void)[];
@@ -40,6 +40,10 @@ interface Paper {
   paper: InvoicePaper;
   mustWait?: string;
   warnings?: string[];
+  /** How it is photographed, besides PHOTOGRAPHED. */
+  photos?: readonly PhotoEffect[];
+  /** False when it only exists as a photo (two papers on a table, handwriting). */
+  pdf?: false;
 }
 interface Sheet {
   id: string;
@@ -59,7 +63,7 @@ interface Sheet {
   extra?: (doc: Doc) => void;
 }
 /** One A4 page of an ordinary invoice, with whatever makes it hard. */
-function sheet(s: Sheet) {
+export function sheet(s: Sheet) {
   const money = s.money ?? formatPence;
   const labels = s.labels ?? { description: "Description", quantity: "Qty", net: "Net", gst: "GST" };
   const withGst = s.items.some((i) => i.gst !== undefined);
@@ -106,13 +110,13 @@ function sheet(s: Sheet) {
     s.extra?.(doc);
   };
 }
-const linesOf = (items: Item[], money: (pence: number) => string = formatPence): InvoiceReading["lines"] =>
+export const linesOf = (items: Item[], money: (pence: number) => string = formatPence): InvoiceReading["lines"] =>
   items.map((i) => ({ description: i.text, quantity: i.quantity, net: money(i.net), gst: i.gst === undefined || i.gst === null ? null : money(i.gst) }));
-const sum = (items: Item[], key: "net" | "gst" = "net") => items.reduce((s, i) => s + (i[key] ?? 0), 0);
-const five = (net: number) => Math.round(net * 0.05);
-const gbp = (pence: number) => "£" + formatPence(pence);
-const BANK_FOOT = ["Please pay by bank transfer within 30 days.", "Sort code 99-10-20   Account 00012345 (invented)"];
-const UNPAID: InvoicePaper = { kind: "invoice", payment: "unpaid" };
+export const sum = (items: Item[], key: "net" | "gst" = "net") => items.reduce((s, i) => s + (i[key] ?? 0), 0);
+export const five = (net: number) => Math.round(net * 0.05);
+export const gbp = (pence: number) => "£" + formatPence(pence);
+export const BANK_FOOT = ["Please pay by bank transfer within 30 days.", "Sort code 99-10-20   Account 00012345 (invented)"];
+export const UNPAID: InvoicePaper = { kind: "invoice", payment: "unpaid" };
 
 /** "PAID" as strokes, the way a stamp is a picture: no text layer has it. */
 function paidStamp(doc: Doc) {
@@ -590,8 +594,8 @@ export const PHOTOGRAPHED = ["invoice-mixed-gst", "invoice-ambiguous-date", "rec
 /** Photos of a statement cost most time and are only taken these ways. */
 const STATEMENT_EFFECTS: readonly PhotoEffect[] = ["clean", "blurred", "turned", "shadow"];
 
-/** The hard papers and, with `images`, the photos; written like generateFixtures does, for loadFixtures to read. */
-export async function generateHardFixtures(options: { outDir: string; images?: boolean }) {
+/** The hard papers, `more` (see varied.ts) and, with `images`, the photos; written like generateFixtures does, for loadFixtures to read. */
+export async function generateHardFixtures(options: { outDir: string; images?: boolean; more?: Paper[] }) {
   const { outDir } = options;
   await mkdir(outDir, { recursive: true });
   // The first corpus is part of this one, so one run measures everything.
@@ -607,14 +611,24 @@ export async function generateHardFixtures(options: { outDir: string; images?: b
     await write(entry.id + ".truth.json", JSON.stringify(entry, null, 2) + "\n");
     entries.push(entry);
   };
-  for (const p of papers()) {
-    const entry: InvoiceFixture = {
-      id: p.id, kind: "invoice_read", docType: p.id, layout: p.id, variant: "pdf", mimeType: "application/pdf", file: p.id + ".pdf",
-      pages: p.draws.length, expectedWarnings: p.warnings ?? [], ...(p.mustWait ? { mustWait: p.mustWait } : {}),
-      expected: { fields: p.fields, supplierGstNumber: p.gstNumber, lines: p.lines, textLayer: true, warnings: [], paper: p.paper },
-    };
-    await add(entry, await makePdf(p.size ?? A4, p.draws));
-  }
+  const photograph = async (source: FixtureEntry, pdf: Uint8Array, effects: readonly PhotoEffect[]) => {
+    for (const effect of effects) {
+      const photo = `${source.id}.photo-${effect}`;
+      await add(
+        {
+          ...source, id: photo, variant: `photo-${effect}`, mimeType: "image/jpeg", file: photo + ".jpg",
+          ...(source.kind === "statement_read" ? { parserLayout: false } : { pages: 1, expected: { ...source.expected, textLayer: false } }),
+        } as FixtureEntry,
+        await photoOf(pdf, effect),
+      );
+    }
+  };
+  const entryOf = (p: Paper): InvoiceFixture => ({
+    id: p.id, kind: "invoice_read", docType: p.id, layout: p.id, variant: "pdf", mimeType: "application/pdf", file: p.id + ".pdf",
+    pages: p.draws.length, expectedWarnings: p.warnings ?? [], ...(p.mustWait ? { mustWait: p.mustWait } : {}),
+    expected: { fields: p.fields, supplierGstNumber: p.gstNumber, lines: p.lines, textLayer: true, warnings: [], paper: p.paper },
+  });
+  for (const p of papers()) await add(entryOf(p), await makePdf(p.size ?? A4, p.draws));
   {
     const made = await statementF();
     const entry: StatementFixture = {
@@ -626,18 +640,13 @@ export async function generateHardFixtures(options: { outDir: string; images?: b
   if (options.images !== false)
     for (const id of PHOTOGRAPHED) {
       const source = entries.find((e) => e.id === id)!;
-      const pdf = await readFile(join(outDir, source.file));
-      for (const effect of source.kind === "statement_read" ? STATEMENT_EFFECTS : PHOTO_EFFECTS) {
-        const photo = `${id}.photo-${effect}`;
-        await add(
-          {
-            ...source, id: photo, variant: `photo-${effect}`, mimeType: "image/jpeg", file: photo + ".jpg",
-            ...(source.kind === "statement_read" ? { parserLayout: false } : { expected: { ...source.expected, textLayer: false } }),
-          } as FixtureEntry,
-          await photoOf(pdf, effect),
-        );
-      }
+      await photograph(source, await readFile(join(outDir, source.file)), source.kind === "statement_read" ? STATEMENT_EFFECTS : PHOTO_EFFECTS);
     }
+  for (const p of options.more ?? []) {
+    const pdf = await makePdf(p.size ?? A4, p.draws);
+    if (p.pdf !== false) await add(entryOf(p), pdf);
+    if (options.images !== false) await photograph(entryOf(p), pdf, p.photos ?? []);
+  }
   await write("corpus.json", JSON.stringify({ seed: base.seed, version: FIXTURE_VERSION, entries: entries.map((e) => e.id) }, null, 2) + "\n");
   return { outDir, seed: base.seed, entries, hashes };
 }

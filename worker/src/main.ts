@@ -50,6 +50,7 @@ import { createCodexResponder, RESPONDER_PROBLEM_ES, resolveCodexCommand, type C
 import { respondOnce } from "./egress/simulated-responder.ts";
 import { defaultFixturesDir, generateFixtures, loadFixtures } from "./fixtures/generate.ts";
 import { generateHardFixtures } from "./fixtures/hard.ts";
+import { variedPapers } from "./fixtures/varied.ts";
 import { createLogger } from "./log.ts";
 import { createLlmClient } from "./model/llm-client.ts";
 import { createOcrReader } from "./model/ocr-client.ts";
@@ -636,7 +637,7 @@ export async function consistencyCommand(
     io.err("«constancia» solo mide en local: pon egress.mode «local» en una copia de la configuración.");
     return 2;
   }
-  const corpus = await loadFixtures(dir).catch(() => (io.err("Generando los documentos inventados…"), generateHardFixtures({ outDir: dir })));
+  const corpus = await loadFixtures(dir).catch(() => (io.err("Generando los documentos inventados…"), generateHardFixtures({ outDir: dir, more: variedPapers() })));
   const entries = corpus.entries.filter((e) => !flags.only || flags.only.some((id) => e.id === id || e.id.startsWith(id + ".") || (id.endsWith("*") && e.id.startsWith(id.slice(0, -1)))));
   const clock = loadClock(readerLogger(config.dataDir, () => undefined));
   const { runtimeFor, independent } = makeEngines(config, clock.log);
