@@ -62,6 +62,7 @@
     "readyHint": "Nothing in your books is stopping it. Look over the figures and prepare the sheet to file it.",
     "blockers": {
       "uncoded_lines": "Some money in this period has no category yet.",
+      "bank_not_reviewed": "Your statements add up. They still have to be marked as checked.",
       "bank_not_reconciled": "A bank account does not match its statement yet.",
       "tray_not_empty": "Some bank statement lines have no category yet.",
       "not_supported": "This business is outside what the app can prepare for GST."

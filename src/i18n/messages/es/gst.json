@@ -62,6 +62,7 @@
     "readyHint": "Nada en tus libros lo impide. Repasa las cifras y prepara la hoja para presentarla.",
     "blockers": {
       "uncoded_lines": "Hay dinero de este periodo que todavía no tiene categoría.",
+      "bank_not_reviewed": "Tus extractos cuadran. Falta marcarlos como revisados.",
       "bank_not_reconciled": "Una cuenta del banco no cuadra todavía con su extracto.",
       "tray_not_empty": "Hay líneas del extracto sin categoría.",
       "not_supported": "Este negocio queda fuera de lo que la app puede preparar para el GST."

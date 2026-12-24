@@ -60,7 +60,7 @@ export interface AllocationWriter {
 
 /** A year or a GST period. */
 /** The lines of the accountant's workbook have to be linked to a category, or the books brought up to date after linking them. */
-export type CheckFix = "link_headings" | "books_behind";
+export type CheckFix = "link_headings" | "books_behind" | "mark_reviewed";
 
 export interface CloseCheck {
   key: string;

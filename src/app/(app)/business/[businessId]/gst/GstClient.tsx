@@ -233,6 +233,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       uncoded_lines: { href: pageHref("/movements/review"), label: copy.review.fixTray },
       tray_not_empty: { href: pageHref("/movements/review"), label: copy.review.fixTray },
       bank_not_reconciled: { href: pageHref("/bank"), label: copy.review.fixBank },
+      bank_not_reviewed: { href: pageHref("/bank"), label: copy.review.fixBank },
     };
     return (
       <div className={compact.tight}>

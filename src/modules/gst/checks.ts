@@ -7,7 +7,7 @@ import { addDays, gstPeriodContaining, previousGstPeriod, type GstPeriod } from 
 import { scanGst, type GstBoxes, type ScanResult } from "./return";
 
 export interface GstBlocker {
-  key: "uncoded_lines" | "bank_not_reconciled" | "tray_not_empty" | "not_supported";
+  key: "uncoded_lines" | "bank_not_reconciled" | "bank_not_reviewed" | "tray_not_empty" | "not_supported";
   detail: string;
   es: string;
 }
@@ -56,7 +56,7 @@ export async function gstChecks(
     const check = closeChecks.find((candidate) => candidate.key === key);
     if (!check) continue;
     const result = await check.run(businessId, period);
-    if (result.status === "open") blockers.push({ key: blocker, detail: result.detail, es: result.es });
+    if (result.status === "open") blockers.push({ key: result.fix === "mark_reviewed" ? "bank_not_reviewed" : blocker, detail: result.detail, es: result.es });
   }
 
   const profile = await profiles.profileAt(businessId, period.to);

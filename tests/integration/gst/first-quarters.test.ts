@@ -10,7 +10,7 @@ vi.mock("../../../src/modules/persistence/repository-factory", async (original) 
 import type { GstReturnView } from "../../../src/modules/gst/gst-service";
 import { openBooks, type OpenBooks } from "../../acceptance/books";
 import { createWorld, pinDate, type AcceptanceMode, type World } from "../../acceptance/harness";
-import { approve, paper } from "../../helpers/whole-books";
+import { approve, importLines, paper } from "../../helpers/whole-books";
 
 describe.each(["memory", "postgres"] as AcceptanceMode[])("the first quarters of GST (%s)", (mode) => {
   let w: World;
@@ -54,5 +54,15 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("the first quarters of
     expect(third.settlement).toEqual({ kind: "payable", amountPence: 800 });
     expect(third.return.unpaidReversalPence).toBe(800);
     expect((await quarter("2026-04-01", "2026-06-30")).body.return.unpaidReversalPence).toBe(0);
+  }, 120_000);
+
+  it("says what a bank that adds up still needs, and what one that does not", async () => {
+    const lines = await importLines(w, books, [["2026-11-05", "TAKINGS", "105.00"]], { start: "2026-11-01", end: "2026-11-30", openingPence: 0, closingPence: 10500 });
+    await w.ok("PATCH", `${w.base}/statement-imports/tray/${lines.TAKINGS.id}`, { headingId: books.headings.Sales });
+    const blockers = async () => (await quarter("2026-10-01", "2026-12-31")).body.checks.blockers.map((blocker) => blocker.key);
+    expect(await blockers()).toEqual(["bank_not_reviewed"]);
+    const late = await importLines(w, books, [["2026-12-05", "TAKINGS LATE", "10.00"]], { start: "2026-12-01", end: "2026-12-31", openingPence: 10500, closingPence: 99900 });
+    await w.ok("PATCH", `${w.base}/statement-imports/tray/${late["TAKINGS LATE"].id}`, { headingId: books.headings.Sales });
+    expect(await blockers()).toEqual(["bank_not_reconciled"]);
   }, 120_000);
 });
