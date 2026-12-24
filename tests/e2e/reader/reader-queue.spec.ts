@@ -115,14 +115,16 @@ test("LH-082: with the reader off, a statement waits; the reader takes it, reads
   // It delivers a reading that adds up, with one line it was not sure of: the row is marked and can still be confirmed.
   expect((await pc.result(job!.id, reading)).status()).toBe(200);
   await expect(card.getByRole("heading", { name: "Esto dice el extracto" })).toBeVisible(firstCompile);
-  await expect(card).toContainText("El lector no estaba seguro de algunas líneas.");
-  await expect(card).toContainText("Los saldos cuadran al penique en todas las páginas.");
+  await expect(card).toContainText("Los saldos cuadran. Mira 1 línea.");
   const doubtful = card.getByRole("row").filter({ hasText: "HARBOUR CAFE CARD TAKINGS" });
   await expect(doubtful).toContainText("Aquí el saldo no cuadra: compruébalo");
+  // The lines with nothing to look at are folded.
+  await expect(card.getByRole("row").filter({ hasText: "MONTHLY ACCOUNT FEE" })).toHaveCount(0);
+  await card.getByText("Ver las otras 2 líneas").click();
   await expect(card.getByRole("row").filter({ hasText: "MONTHLY ACCOUNT FEE" })).not.toContainText("compruébalo");
   await expectNoHorizontalOverflow(page);
-  await expect(card.getByLabel("¿De qué cuenta es?")).toHaveValue("new");
-  await card.getByRole("button", { name: "Confirmar e importar" }).click();
+  await expect(card.getByLabel("Nombre de la cuenta nueva")).toHaveValue("Banco Ejemplo");
+  await card.getByRole("button", { name: "Importar 3 movimientos" }).click();
   await expect(card).toContainText("Se importaron 3 movimientos en Banco Ejemplo.", firstCompile);
 
   // Settings now see the reader on.

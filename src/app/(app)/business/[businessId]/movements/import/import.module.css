@@ -7,8 +7,13 @@
 .moreRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-3); }
 
 /* LH-080: what a statement PDF says, and the form that corrects one of its lines. */
-.facts { margin: 0; display: grid; gap: var(--lh-space-3); grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); }
-.facts dt { color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
-.facts dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.correction { display: grid; gap: var(--lh-space-3); padding-top: var(--lh-space-4); border-top: 1px solid var(--lh-border); }
+.what { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.goes { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--lh-space-2); }
+.goes > p { margin: 0; }
+.goes > :global(.lh-button) { padding-inline: var(--lh-space-2); }
+.flag { display: block; color: var(--lh-warning-ink); font-size: var(--lh-text-sm); font-weight: 600; }
+.correction { display: grid; gap: var(--lh-space-3); max-width: 32rem; }
+.lines { padding: var(--lh-space-2) 0 var(--lh-space-3); }
+.discard { justify-self: start; }
+.discard > :global(.lh-button) { padding-inline: 0; }
 .columns:global(.lh-disclosure) { border-top: 0; }

@@ -49,7 +49,7 @@ describe("readingMessage", () => {
   it("both languages have the new keys, with the same placeholders", () => {
     for (const messages of [en, es]) {
       const pdf = messages.statementPdf;
-      for (const key of ["queued", "readingPage", "readerOffline", "readerOffNow", "canLeave", "warningsTitle", "warningPage"] as const) expect(pdf[key], key).toEqual(expect.any(String));
+      for (const key of ["queued", "readingPage", "readerOffline", "readerOffNow", "canLeave", "warningPage"] as const) expect(pdf[key], key).toEqual(expect.any(String));
       expect(pdf.readingPage).toContain("{page}");
       expect(pdf.readingPage).toContain("{pages}");
       for (const code of ["not_in_document", "balance_mismatch", "readers_disagree"] as const) expect(pdf.warnings[code], code).toEqual(expect.any(String));
