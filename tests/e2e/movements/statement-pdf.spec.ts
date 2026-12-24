@@ -52,7 +52,7 @@ test("LH-080: a statement PDF is read, corrected where it does not add up, and c
   await expect(card).toContainText("Banco Ejemplo");
   await expect(card).toContainText("···821");
   await expect(card).toContainText("£1,250.00");
-  await expect(card).toContainText("Página 2: al pie pone £1,278.30 y las líneas dan £1,269.30; hay £9.00 de diferencia.");
+  await expect(card).toContainText("Página 2, línea 1: el saldo impreso es");
   // The button is never dead: while the balances are wrong it takes the owner to why.
   await card.getByRole("button", { name: "Importar 3 movimientos" }).click();
   await expect(card.locator(":focus")).toContainText("Los saldos no cuadran.");

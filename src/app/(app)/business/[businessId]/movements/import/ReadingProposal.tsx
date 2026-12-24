@@ -11,7 +11,7 @@ import { AmountInput, Badge, Button, ChoiceCards, DataTable, Field, Notice, Stic
 import styles from "../../_money/money.module.css";
 import { SignedAmount } from "../SignedAmount";
 import local from "./import.module.css";
-import { fill, linesToCheck, rowKey, shortNumber, statementDates } from "./import-shared";
+import { fill, linesToCheck, problemTone, rootProblems, rowKey, shortNumber, statementDates } from "./import-shared";
 
 type Copy = (typeof messages)["en"]["statementPdf"];
 type Locale = "en" | "es";
@@ -99,12 +99,17 @@ export function ReadingProposal({ view, proposal, locale, copy, accounts, busy, 
   const { rows } = proposal;
   const manyPages = new Set(rows.map((row) => row.page)).size > 1;
   const corrected = new Set(view.corrections.map(rowKey));
-  // A code this screen has no words for (a newer reader) gets the general text, never the code itself.
-  const warningWords = (code: string): string => (copy.warnings as Record<string, string | undefined>)[code] ?? copy.warnings.other;
+  // A code this screen has no words for (a newer reader) gets the general text, never the code itself. A page whose balances
+  // the app found right is never said not to match: its amounts are what the reader asks to look at.
+  const pageWords = (page: number, code: string) => (code === "balance_mismatch" ? fill(copy.checkPage, { page })
+    : fill(copy.warningPage, { page, text: (copy.warnings as Record<string, string | undefined>)[code] ?? copy.warnings.other }));
   const toCheck = linesToCheck(proposal, corrected);
   const first = rows.filter((row) => toCheck.has(rowKey(row)) || corrected.has(rowKey(row)));
   const rest = rows.filter((row) => !first.includes(row));
-  const pageWarnings = proposal.warnings.filter((warning) => warning.line === null);
+  const problems = rootProblems(proposal.problems);
+  const problemTitle = { balances: copy.problemsTitle, unread: copy.unreadTitle, dates: copy.datesTitle }[problemTone(problems)];
+  // With the balances wrong, the list of problems already says where.
+  const pageWarnings = proposal.warnings.filter((warning) => warning.line === null && (proposal.ok || warning.code !== "balance_mismatch"));
   const waits = view.failure !== null && Object.hasOwn(copy.waits, view.failure) ? copy.waits[view.failure as keyof Copy["waits"]] : null;
   const checkText = toCheck.size === 0 ? "" : toCheck.size === 1 ? copy.checkOne : fill(copy.checkMany, { count: toCheck.size });
   // With the balances wrong and no line to blame, the owner needs all of them.
@@ -154,7 +159,7 @@ export function ReadingProposal({ view, proposal, locale, copy, accounts, busy, 
               <>
                 {row.description || copy.notRead}
                 {corrected.has(key) ? <> <Badge tone="neutral">{copy.corrected}</Badge></> : null}
-                {(toCheck.get(key) ?? []).map((code) => <span className={local.flag} key={code}>{warningWords(code)}</span>)}
+                {(toCheck.get(key) ?? []).map((code) => <span className={local.flag} key={code}>{copy.warnings[code]}</span>)}
               </>
             );
           },
@@ -219,12 +224,15 @@ export function ReadingProposal({ view, proposal, locale, copy, accounts, busy, 
         {proposal.ok ? (
           <Notice tone={waits || toCheck.size > 0 || pageWarnings.length > 0 ? "info" : "success"}>
             <p className={styles.line}>{[copy.ties, checkText].filter(Boolean).join(" ")}</p>
-            {pageWarnings.map((warning, index) => <p className={styles.line} key={index}>{fill(copy.warningPage, { page: warning.page, text: warningWords(warning.code) })}</p>)}
+            {pageWarnings.map((warning, index) => <p className={styles.line} key={index}>{pageWords(warning.page, warning.code)}</p>)}
             {waits && <p className={styles.line}>{waits}</p>}
           </Notice>
         ) : (
-          <Notice tone="warning" title={copy.problemsTitle}>
-            <ul className={local.summary}>{proposal.problems.map((problem, index) => <li key={index}>{problemText(problem, copy)}</li>)}</ul>
+          <Notice tone="warning" title={problemTitle}>
+            <ul className={local.summary}>
+              {problems.map((problem, index) => <li key={index}>{problemText(problem, copy)}</li>)}
+              {pageWarnings.map((warning, index) => <li key={`page-${index}`}>{pageWords(warning.page, warning.code)}</li>)}
+            </ul>
           </Notice>
         )}
       </div>

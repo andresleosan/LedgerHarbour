@@ -1286,8 +1286,12 @@
     "canLeave": "You can leave this page: the reading carries on and you will find it here.",
     "warningPage": "Page {page}: {text}",
     "warnings": {
+      "outside_period": "The date is outside the statement",
+      "bad_date": "The date is not readable",
+      "bad_amount": "The amount is not readable",
+      "check_amount": "Check this amount",
       "not_in_document": "Not found as printed on the page: check it",
-      "balance_mismatch": "The balance does not match here: check it",
+      "balance_mismatch": "The balance does not match on this line",
       "readers_disagree": "Two readings differ: check it",
       "other": "The reader was not sure here: check it"
     },
@@ -1391,6 +1395,9 @@
     "readAs": "The reader put “{value}”.",
     "dateMissing": "Pick the date the statement shows.",
     "amountMissing": "Type the amount in pounds, for example 12.40.",
-    "descriptionMissing": "Type the description the statement shows."
+    "descriptionMissing": "Type the description the statement shows.",
+    "checkPage": "Page {page}: check its amounts.",
+    "unreadTitle": "The balances cannot be checked yet: some details were not read.",
+    "datesTitle": "The balances match, but some dates need correcting."
   }
 }

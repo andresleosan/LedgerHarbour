@@ -1286,8 +1286,12 @@
     "canLeave": "Puedes salir de esta página: la lectura sigue y aquí la encontrarás.",
     "warningPage": "Página {page}: {text}",
     "warnings": {
+      "outside_period": "La fecha queda fuera del extracto",
+      "bad_date": "No se lee bien la fecha",
+      "bad_amount": "No se lee bien el importe",
+      "check_amount": "Comprueba este importe",
       "not_in_document": "No aparece así en la página: compruébalo",
-      "balance_mismatch": "Aquí el saldo no cuadra: compruébalo",
+      "balance_mismatch": "El saldo no cuadra en esta línea",
       "readers_disagree": "Dos lecturas no coinciden: compruébalo",
       "other": "El lector no estaba seguro aquí: compruébalo"
     },
@@ -1391,6 +1395,9 @@
     "readAs": "El lector puso «{value}».",
     "dateMissing": "Elige la fecha que pone el extracto.",
     "amountMissing": "Escribe el importe en libras, por ejemplo 12.40.",
-    "descriptionMissing": "Escribe el concepto que pone el extracto."
+    "descriptionMissing": "Escribe el concepto que pone el extracto.",
+    "checkPage": "Página {page}: comprueba sus importes.",
+    "unreadTitle": "Aún no se pueden comprobar los saldos: hay datos sin leer.",
+    "datesTitle": "Los saldos cuadran, pero hay fechas que corregir."
   }
 }

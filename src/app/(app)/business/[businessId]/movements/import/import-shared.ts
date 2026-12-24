@@ -36,20 +36,52 @@ export const shortNumber = (masked: string) => masked.replace(/\*+/, "···");
 export const statementDates = (from: string, to: string, locale: SupportedLocale) =>
   from.slice(0, 7) === to.slice(0, 7) && from !== to ? `${Number(from.slice(8, 10))}–${formatDate(to, locale)}` : formatDateRange(from, to, locale);
 
+/** What a row says about itself, by the key of its words. */
+export type LineDoubt = "check_amount" | "balance_mismatch" | "bad_amount" | "bad_date" | "outside_period" | "not_in_document" | "readers_disagree" | "other";
+
 /**
- * The lines the owner has to look at, with the reader's doubts about each: those it was not sure of and those a check
- * points at. One the owner already corrected is no longer a doubt, unless a check still points at it.
+ * The problems worth telling: a wrong amount makes every balance after it differ by the same, and those say nothing new.
+ * Only where the difference changes is there something to look at.
  */
-export function linesToCheck(proposal: { warnings: ReadonlyArray<{ page: number; line: number | null; code: string }>; problems: readonly ReadingProblem[] }, corrected: ReadonlySet<string>): Map<string, string[]> {
-  const found = new Map<string, string[]>();
+export function rootProblems(problems: readonly ReadingProblem[]): ReadingProblem[] {
+  const gaps = new Map<number, number>();
+  return problems.filter((problem) => {
+    if (problem.kind !== "line_balance" && problem.kind !== "page_does_not_add_up") return true;
+    const gap = problem.printedPence - problem.computedPence;
+    const repeated = gaps.get(problem.page) === gap;
+    gaps.set(problem.page, gap);
+    return !repeated;
+  });
+}
+
+/** What the notice may say of the balances: they are wrong, they could not be checked, or only dates are. */
+export function problemTone(problems: readonly ReadingProblem[]): "balances" | "unread" | "dates" {
+  if (problems.some(({ kind }) => kind === "line_balance" || kind === "page_does_not_add_up" || kind === "pages_do_not_join" || kind === "statement_opening" || kind === "statement_closing")) return "balances";
+  return problems.every(({ kind }) => kind === "bad_date" || kind === "outside_period") ? "dates" : "unread";
+}
+
+/**
+ * The lines the owner has to look at, with what to look at in each: those the reader was not sure of and those a check
+ * points at. One already corrected is no longer the reader's doubt. A row speaks of the balance only where the app's own
+ * check finds it wrong; the reader's mark on a statement that adds up asks for the amount, so row and notice never disagree.
+ */
+export function linesToCheck(proposal: { warnings: ReadonlyArray<{ page: number; line: number | null; code: string }>; problems: readonly ReadingProblem[]; rows: ReadonlyArray<{ page: number; line: number; amountPence: number }> }, corrected: ReadonlySet<string>): Map<string, LineDoubt[]> {
+  const found = new Map<string, LineDoubt[]>();
+  const add = (row: { page: number; line: number }, doubt: LineDoubt) => {
+    const doubts = found.get(rowKey(row)) ?? [];
+    if (!doubts.includes(doubt)) found.set(rowKey(row), [...doubts, doubt]);
+  };
+  const problems = rootProblems(proposal.problems);
+  for (const row of proposal.rows) if (!Number.isSafeInteger(row.amountPence)) add(row, "bad_amount");
+  for (const problem of problems) {
+    if (problem.kind === "line_balance") add(problem, "balance_mismatch");
+    else if (problem.kind === "bad_date" || problem.kind === "outside_period") add(problem, problem.kind);
+  }
   for (const { page, line, code } of proposal.warnings) {
     if (line === null || corrected.has(rowKey({ page, line }))) continue;
-    const codes = found.get(rowKey({ page, line })) ?? [];
-    if (!codes.includes(code)) codes.push(code);
-    found.set(rowKey({ page, line }), codes);
-  }
-  for (const problem of proposal.problems) {
-    if ("line" in problem && !found.has(rowKey(problem))) found.set(rowKey(problem), []);
+    if (code !== "balance_mismatch") add({ page, line }, code === "not_in_document" || code === "readers_disagree" ? code : "other");
+    else if (found.get(rowKey({ page, line }))?.some((doubt) => doubt === "balance_mismatch" || doubt === "bad_amount")) continue;
+    else add({ page, line }, problems.some((problem) => problem.kind === "page_does_not_add_up" && problem.page === page) ? "balance_mismatch" : "check_amount");
   }
   return found;
 }
