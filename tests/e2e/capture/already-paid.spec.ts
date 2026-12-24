@@ -54,10 +54,13 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   expect(await movements()).toEqual(["-120.00", "-120.00"]);
   // Its total put right later: the bank still took what it took, so the app asks whether that is still its payment instead of writing a second one.
   await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=es&paper=receipt`);
+  // An answer left in the tab from before it was approved another way: correcting starts from how it was paid in the end.
+  await page.evaluate((id) => sessionStorage.setItem(`lh-capture-payment:${id}`, JSON.stringify({ answer: "own", accountId: "", paidOn: "", amount: "" })), invoiceId);
   await page.getByRole("button", { name: "Corregir", exact: true }).click(firstCompile);
   await page.getByRole("dialog").getByRole("button", { name: "Corregir", exact: true }).click();
   const total = page.locator('[data-detail="total"]');
   await total.getByRole("button").click(firstCompile);
+  await expect(page.getByRole("radio", { name: "Con la tarjeta del negocio" })).toBeChecked();
   await total.locator("input").fill("114.00");
   await approve.click();
   const same = page.getByRole("dialog", { name: "¿Es este su pago?" });
