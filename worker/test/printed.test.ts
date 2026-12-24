@@ -2,7 +2,7 @@
 import PDFDocument from "pdfkit";
 import { expect, it } from "vitest";
 import type { InvoiceReading } from "../src/contract.ts";
-import { discountsPrinted, invoiceNumbersPrinted, pagesMissing, printedRows, taxPrinted } from "../src/pipelines/printed.ts";
+import { discountsPrinted, gstNumberDenied, invoiceNumbersPrinted, linesDenied, pagesMissing, printedRows, taxPrinted } from "../src/pipelines/printed.ts";
 import { readDocument } from "../src/pipelines/read.ts";
 import type { JobFile, LlmClient } from "../src/types.ts";
 
@@ -57,13 +57,20 @@ it("two invoices in one file are said, and one that repeats its number or names 
 it("a date or a supplier that the paper labels as something else is doubted", async () => {
   const rows = ["INVOICE", "Quarrel Fencing (invented)   Invoice No.   QF-101", "Bill to: Osmeric Thripp Trading", "Invoice date   05/09/2026", "Due date   05/10/2026", ...PLAIN];
   const file = await pdf(rows);
-  expect((await read(file)).warnings).toEqual([]);
-  expect((await read(file, { invoiceDate: "05/10/2026" })).warnings).toEqual([{ field: "invoiceDate", code: "readers_disagree" }]);
-  expect((await read(file, { supplier: "Osmeric Thripp Trading" })).warnings).toEqual([{ field: "supplier", code: "readers_disagree" }]);
+  const due = { dueDate: "05/10/2026" };
+  const doubt = (field: string) => [{ field, code: "readers_disagree" }];
+  expect((await read(file, due)).warnings).toEqual([]);
+  expect((await read(file, { ...due, invoiceDate: "05/10/2026" })).warnings).toEqual(doubt("invoiceDate"));
+  for (const dueDate of ["05/09/2026", ""]) expect((await read(file, { dueDate })).warnings, dueDate).toEqual(doubt("dueDate"));
+  expect((await read(file, { ...due, supplier: "Osmeric Thripp Trading" })).warnings).toEqual(doubt("supplier"));
+  // "Date" alone says it when what was read is the day to pay.
+  const plain = await pdf(["INVOICE   QF-101", "Quarrel Fencing", "Date   05/09/2026", "Pay by   05/10/2026", ...PLAIN]);
+  expect((await read(plain, due)).warnings).toEqual([]);
+  expect((await read(plain, { ...due, invoiceDate: "05/10/2026" })).warnings).toEqual(doubt("invoiceDate"));
   // Under its heading, and a customer with the supplier's own name on it too.
   const table = await pdf(["INVOICE   Quarrel Fencing", "Invoice No   Invoice date   Due", "QF-101   05/09/2026   05/10/2026", "Customer", "Quarrel Fencing Tenants", ...PLAIN]);
-  expect((await read(table)).warnings).toEqual([]);
-  expect((await read(table, { invoiceDate: "05/10/2026" })).warnings).toEqual([{ field: "invoiceDate", code: "readers_disagree" }]);
+  expect((await read(table, due)).warnings).toEqual([]);
+  expect((await read(table, { ...due, invoiceDate: "05/10/2026" })).warnings).toEqual(doubt("invoiceDate"));
   // The column of dates of the lines says nothing of the invoice's.
   const dated = await pdf([...sheet("QF-101", []).slice(0, 4), "Date   Work   Amount", "01/09/2026   Oak posts   100.00", ...PLAIN.slice(1)]);
   expect((await read(dated)).warnings).toEqual([]);
@@ -75,6 +82,31 @@ it("the number with its own label contradicts another one read alike", async () 
   for (const invoiceNumber of ["PO-771", ""]) expect((await read(file, { invoiceNumber })).warnings, invoiceNumber).toEqual([{ field: "invoiceNumber", code: "readers_disagree" }]);
   // Beside the title there may be anything: that alone denies nothing.
   expect((await read(await pdf(["INVOICE   44B", "Quarrel Fencing (invented)", "Our ref   QF-101", "Date   05/09/2026", ...PLAIN]))).warnings).toEqual([]);
+  // With no label of its own, one that is only the account's or the tax's number is not the invoice's.
+  const untold = await pdf(["Quarrel Fencing", "Tax invoice QF-101", "Date   05/09/2026", ...PLAIN, "Account number   00012345"]);
+  expect((await read(untold)).warnings).toEqual([]);
+  expect((await read(untold, { invoiceNumber: "00012345" })).warnings).toEqual([{ field: "invoiceNumber", code: "readers_disagree" }]);
+});
+
+it("the tax number is the supplier's, not the account's nor the customer's", () => {
+  const denied = (read: string | null, ...rows: string[]) => gstNumberDenied([printedRows(rows)], read);
+  for (const row of ["GST No. 0036611", "GST No   003 6611", "VAT Reg No: GB 003 66 11", "GST registration number: 0036611", "Pretend Ltd, 9 Pretend Wharf. GST No: 0036611"])
+    expect([denied("0036611", row, "Account 00012345"), denied("00012345", row, "Account 00012345"), denied("", row)], row).toEqual([false, true, true]);
+  expect(denied("0077443", "Your GST No: 0011999", "GST No: 0077443")).toBe(false);
+  // Two that nothing tells apart, a rate and an amount deny nothing.
+  expect(denied("0011999", "GST No: 0011999", "GST No: 0077443")).toBe(false);
+  expect(denied("", "GST 5%   1234567.00", "GST   5.00")).toBe(false);
+});
+
+it("a line that took the amount of another, or a quantity its row does not print, is doubted", () => {
+  const pages = [printedRows(["Description   Qty   Net", "Oak posts   4   80.00", "Hinges   2   20.00", "Hot lunch x 14   1.50   21.00", "Delivery   £5.00"])];
+  const line = (description: string, quantity: number | null, net: string) => ({ description, quantity, net });
+  const right = [line("Oak posts", 4, "80.00"), line("Hinges", 2, "20.00"), line("Hot lunch x 14", 14, "21.00"), line("Delivery", 1, "5.00")];
+  expect(linesDenied(pages, right, ".")).toEqual([]);
+  expect(linesDenied(pages, [line("Oak posts", 4, "20.00"), line("Hinges", 2, "80.00"), ...right.slice(2)], ".")).toEqual(["lines[0].net", "lines[1].net"]);
+  expect(linesDenied(pages, [line("Oak posts", 6, "80.00"), ...right.slice(1)], ".")).toEqual(["lines[0].quantity"]);
+  // A row printed twice, or a description that is no whole cell, says nothing.
+  expect(linesDenied([printedRows(["Hinges   2   20.00", "Hinges   1   10.00"])], [line("Hinges", 2, "10.00"), line("Hinge", 9, "20.00")], ".")).toEqual([]);
 });
 
 it("a printed discount explains the lines, to the penny and only when it is taken off", async () => {

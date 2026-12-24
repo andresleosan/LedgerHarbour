@@ -56,7 +56,23 @@ export function invoiceNumbersPrinted(pages: PrintedRow[][]): string[] {
 /** Whether the only number printed with its own label ("Invoice No") is another one: both readers may copy the order's alike. */
 export function numberDenied(pages: PrintedRow[][], read: string | null): boolean {
   const labelled = new Set(pages.flatMap((rows) => numbersOfPage(rows, true)));
-  return labelled.size === 1 && !labelled.has(normaliseIdentifier(read ?? "").replace(/^0+(?=\d)/, ""));
+  if (labelled.size === 1) return !labelled.has(normaliseIdentifier(read ?? "").replace(/^0+(?=\d)/, ""));
+  return !!read?.trim() && onlySomethingElse(pages, normaliseIdentifier(read));
+}
+const OTHER_NUMBER = /\b(?:gst|vat|tva|account|acct|a\/c|sort code|iban|order|p\.?o|customer|client|meter|tel|phone)\b[^\d]*$/i;
+/** Whether a number is printed, and always as the number of something else: the account, the order, the tax. */
+function onlySomethingElse(pages: PrintedRow[][], number: string): boolean {
+  let found = false;
+  for (const row of pages.flat())
+    for (const [c, cell] of row.entries()) {
+      const words = cell.text.trim().split(/\s+/);
+      const at = words.findIndex((word) => normaliseIdentifier(word) === number);
+      if (at < 0) continue;
+      const before = (words.slice(0, at).join(" ") || (row[c - 1]?.text ?? "")).slice(-60);
+      if (!OTHER_NUMBER.test(before) || /\b(?:invoice|inv|bill|factura|facture|fatura)\b/i.test(before)) return false;
+      found = true;
+    }
+  return found;
 }
 function numbersOfPage(rows: PrintedRow[], onlySure = false): string[] {
   const sure = new Set<string>();
@@ -88,24 +104,40 @@ function numbersOfPage(rows: PrintedRow[], onlySure = false): string[] {
 /** A date said to be the invoice's own. "Date" alone may head the column of the lines. */
 const DATE_LABEL =
   /^(?:(?:(?:tax|vat|gst|sales) )*(?:invoice|bill|document) date|date (?:of (?:issue|invoice|the invoice)|issued|d['’][ée]mission|de (?:la )?facture)|tax point(?: date)?|issue date|fecha (?:de (?:la )?)?(?:factura|emisi[oó]n)|data (?:da fatura|de emiss[aã]o))(?![a-z])[ .:]*/i;
-/** Whether the only date printed as the invoice's own is another one: both readers may copy the due date alike. */
-export function dateDenied(pages: PrintedRow[][], read: string | null): boolean {
-  const labelled = new Set(
+const DUE_LABEL =
+  /^(?:(?:payment |invoice )?due(?: date| on| by)?|date due|(?:please )?pay(?:ment)?(?: due)? by|(?:fecha de )?vencimiento|(?:date d['’])?[ée]ch[ée]ance|(?:data de )?vencimento)(?![a-z])[ .:]*/i;
+/** The dates printed beside a label or, in a table, under it. */
+function datesLabelled(pages: PrintedRow[][], label: RegExp): Set<string> {
+  return new Set(
     pages.flatMap((rows) =>
       rows.flatMap((row, r) =>
         row.flatMap((cell, c) => {
           const text = cell.text.trim().replace(/\s+/g, " ");
-          const label = DATE_LABEL.exec(text)?.[0];
-          if (label === undefined) return [];
-          const own = text.slice(label.length);
+          const said = label.exec(text)?.[0];
+          if (said === undefined) return [];
+          const own = text.slice(said.length);
           const date = own ? parseDate(own) : (parseDate(row[c + 1]?.text.trim() ?? "") ?? parseDate(under(rows, r, c) ?? ""));
           return date ? [date] : [];
         }),
       ),
     ),
   );
-  const day = read?.trim() ? parseDate(read) : null;
-  return labelled.size === 1 && (day === null || !labelled.has(day));
+}
+/** Whether the only date printed as the invoice's own, or as the day to pay, is another one: both readers may copy the wrong one alike. */
+export function datesDenied(pages: PrintedRow[][], read: { invoiceDate: string | null; dueDate: string | null }): ("invoiceDate" | "dueDate")[] {
+  const day = (value: string | null) => (value?.trim() && parseDate(value)) || "";
+  const other = (labelled: Set<string>, value: string | null) => labelled.size === 1 && !labelled.has(day(value));
+  const due = datesLabelled(pages, DUE_LABEL);
+  const issued = other(datesLabelled(pages, DATE_LABEL), read.invoiceDate) || (due.has(day(read.invoiceDate)) && other(datesLabelled(pages, /^date(?![a-z])[ .:]*/i), read.invoiceDate));
+  return [...(issued ? (["invoiceDate"] as const) : []), ...(other(due, read.dueDate) ? (["dueDate"] as const) : [])];
+}
+
+const digitsOf = (text: string) => text.replace(/\D/g, "");
+const GST_NUMBER = /(?<!\b(?:your|customer|client)(?:['’]s)? )\b(?:gst|vat|tva)\b[ .:]*(?:reg(?:istration|istered)?\b[ .:]*)?(?:(?:number|num|no|nr)\b|n[º°])?[ .:#]*((?:[a-z]{2} ?)?\d(?:[ -]?\d){5,11})(?![.,]?\d)/gi;
+/** Whether the only tax number printed as such, and not as the customer's, is another one. */
+export function gstNumberDenied(pages: PrintedRow[][], read: string | null): boolean {
+  const printed = new Set(pages.flat().flatMap((row) => [...row.map(({ text }) => text).join(" ").matchAll(GST_NUMBER)].map((m) => digitsOf(m[1]))));
+  return printed.size === 1 && !printed.has(digitsOf(read ?? ""));
 }
 
 const CUSTOMER_LABEL = /^(?:(?:bill(?:ed)?|invoiced?|sold|deliver(?:ed)?|ship(?:ped)?|charge) to|customer(?: name)?|client|cliente|facturar a|factur[ée]e? [àa]|livr[ée] [àa]|entregar a)(?![a-z])[ .:]*/i;
@@ -134,6 +166,30 @@ export function supplierIsCustomer(pages: PrintedRow[][], supplier: string | nul
       }
   }
   return customer && !elsewhere;
+}
+
+/**
+ * The lines whose printed row says something else: another line's amount, or no number like the quantity read (one may be
+ * said of what prints none). Amounts that changed places still add up. Only a description printed once, as a whole cell, has a row.
+ */
+export function linesDenied(pages: PrintedRow[][], lines: { description: string | null; quantity: number | null; net: string | null }[], mark: DecimalMark): string[] {
+  const rows = pages.flat();
+  const amounts = (row: PrintedRow) => new Set(row.map(({ text }) => parseAmount(text.trim(), mark)).filter((v) => v !== null));
+  const own = lines.map(({ description }) => {
+    const name = lettersOf(description ?? "");
+    const found = name ? rows.filter((row) => row.some(({ text }) => lettersOf(text) === name)) : [];
+    return found.length === 1 ? found[0] : null;
+  });
+  return lines.flatMap(({ quantity, net }, i) => {
+    const row = own[i];
+    if (!row || own.filter((other) => other === row).length > 1) return [];
+    const printed = amounts(row);
+    const value = net === null ? null : parseAmount(net, mark);
+    const moved = value !== null && printed.size > 0 && !printed.has(value) && own.some((other) => other && other !== row && amounts(other).has(value));
+    const numbers = row.flatMap(({ text }) => text.match(/\d+(?:[.,]\d+)*/g) ?? []).map((n) => Number(n.replace(",", ".")));
+    const invented = quantity !== null && quantity !== 1 && numbers.length > 0 && !numbers.includes(quantity);
+    return [...(moved ? [`lines[${i}].net`] : []), ...(invented ? [`lines[${i}].quantity`] : [])];
+  });
 }
 
 const TOTAL_LABEL = /^(?:(?:invoice|grand|bill) )?total(?: (?:due|to pay|payable|amount|gbp|a pagar|factura|ttc|(?:inc|incl|including)\.?(?: (?:gst|vat|tax))?))?(?: ?\(?(?:£|gbp)\)?)?[ .:]*$|^(?:amount|balance) (?:due|payable)[ .:]*$/i;

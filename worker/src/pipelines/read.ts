@@ -65,10 +65,12 @@ import {
 } from "./paper.ts";
 import { invoiceNotFound, lookIndependently, nameInWords, namePrinted, rowsOf, statementNotFound, type IndependentReader } from "./independent.ts";
 import {
-  dateDenied,
+  datesDenied,
   differentInvoices,
   discountsPrinted,
+  gstNumberDenied,
   invoiceNumbersPrinted,
+  linesDenied,
   numberDenied,
   pagesMissing,
   placedRows,
@@ -1046,7 +1048,9 @@ export async function checkInvoice(
   // What the paper labels, against two readers that may take the wrong one alike.
   if (paper.kind === "invoice" || paper.kind === "unsure") {
     if (numberDenied(sheets, fields.invoiceNumber)) warnings.push({ field: "invoiceNumber", code: "readers_disagree" });
-    if (dateDenied(sheets, fields.invoiceDate)) warnings.push({ field: "invoiceDate", code: "readers_disagree" });
+    if (gstNumberDenied(sheets, supplierGstNumber)) warnings.push({ field: "supplierGstNumber", code: "readers_disagree" });
+    for (const field of [...datesDenied(sheets, fields), ...linesDenied(sheets, lines.slice(0, MAX_INVOICE_LINES).map(({ line }) => line), mark)])
+      warnings.push({ field, code: "readers_disagree" });
     if (supplierIsCustomer(sheets, fields.supplier)) warnings.push({ field: "supplier", code: "readers_disagree" });
     // A photo has no text to look for the tax in. Who prints a tax number charges tax, or says it is nothing: with neither
     // read, the foot of the paper may be out of the picture, and the lines would tie with what is seen.
