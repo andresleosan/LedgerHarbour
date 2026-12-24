@@ -8,7 +8,8 @@
 .lh-button-secondary:hover { background: var(--lh-surface-sunken); }
 .lh-button-danger { border-color: var(--lh-danger); background: var(--lh-danger); color: var(--lh-ink-inverse); }
 .lh-button-danger:hover { border-color: var(--lh-danger-strong); background: var(--lh-danger-strong); }
-.lh-button-quiet { background: transparent; color: var(--lh-brand-strong); }
+/* With no border to show, the label starts almost where the text above it starts. */
+.lh-button-quiet { padding: 0 var(--lh-space-1); background: transparent; color: var(--lh-brand-strong); }
 .lh-button-quiet:hover { color: var(--lh-brand); }
 @media (prefers-reduced-motion: no-preference) {
   .lh-button { transition: background-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), border-color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), color var(--lh-dur) var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)), transform 140ms var(--lh-ease-out, cubic-bezier(0.16, 1, 0.3, 1)); }
@@ -60,8 +61,8 @@ select.lh-input { appearance: none; padding-right: 2.5rem; background-image: url
 /* Notice */
 .lh-notice { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--lh-space-3); padding: var(--lh-space-3) var(--lh-space-4); border: 1px solid; border-radius: var(--lh-radius-md); }
 .lh-notice-icon { flex: none; width: 20px; height: 20px; margin-top: 0.1em; }
-/* The text keeps a readable width: on a phone a long action goes to the next line instead of squeezing it. */
-.lh-notice-body { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+/* The text always stays beside its icon and keeps a readable width: what goes to the next line is the action. */
+.lh-notice-body { flex: 1 1 0; min-width: min(12rem, 100% - 20px - var(--lh-space-3)); overflow-wrap: anywhere; }
 .lh-notice-title { display: block; font-weight: 700; }
 /* Several actions in a narrow column (the review form's 28rem side at 1280 px) go one under the other instead of past its edge. */
 .lh-notice-action { flex: none; display: flex; flex-wrap: wrap; gap: var(--lh-space-2); max-width: 100%; }
@@ -198,7 +199,8 @@ body:has(dialog[open]) { overflow: hidden; }
   .lh-actions { flex-direction: column; align-items: stretch; }
   .lh-actions > .lh-button-primary { order: -1; }
   .lh-actions > .lh-button { width: 100%; }
-  .lh-row-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .lh-row-actions > :only-child { grid-column: 1 / -1; }
+  /* Side by side while the labels fit on one line, one under the other when they do not. A button with no border takes only its label. */
+  .lh-row-actions > * { flex: 1 1 auto; min-width: min(9rem, 100%); }
+  .lh-row-actions > .lh-button-quiet { flex: 0 1 auto; min-width: var(--lh-target); }
   .lh-dialog .lh-actions > [data-confirm-ok] { order: -1; }
 }
