@@ -1,5 +1,5 @@
 import type { InvoiceReading, InvoiceWarning } from "../contract.ts";
-import { currencyDenied, inEvidence, normaliseIdentifier, pageEvidence, parseAmount, parseDate, sameValue, type DecimalMark, type ValueKind } from "../pipelines/evidence.ts";
+import { currencyCode, currencyDenied, inEvidence, normaliseIdentifier, pageEvidence, parseAmount, parseDate, sameCurrency, sameValue, type DecimalMark, type ValueKind } from "../pipelines/evidence.ts";
 import { nameInWords } from "../pipelines/independent.ts";
 import {
   FIELD_KIND,
@@ -60,13 +60,12 @@ export interface Merged {
 
 const LINE_KEYS = Object.keys(LINE_KIND) as LineKey[];
 const HEADER_KEYS = Object.keys(FIELD_KIND) as FieldKey[];
-/** Without these the invoice cannot be entered: only they are worth another change of model. */
+/** Without these the invoice cannot be entered: they are asked again before the rest. */
 export const ESSENTIAL: readonly Key[] = ["supplier", "invoiceDate", "total"];
 
 const blank = (value: Value | undefined) => value === null || value === undefined || !String(value).trim();
 const letters = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").toUpperCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const digits = (value: string) => value.replace(/\D+/g, "");
-const sterling = (value: string) => (/^(?:£|GBP|gbp|£ ?GBP|GBP ?£|pounds?(?: sterling)?|sterling)$/i.test(value.trim()) ? "GBP" : value);
 
 /** Whether two readings of one field say the same. What means the same in the books is the same: no tax and a tax of nothing, no quantity and one. */
 export function same(key: Key, a: Value, b: Value, mark: DecimalMark): boolean {
@@ -78,7 +77,7 @@ export function same(key: Key, a: Value, b: Value, mark: DecimalMark): boolean {
   if (key === "quantity") return Number(a ?? 1) === Number(b ?? 1);
   if (blank(a) || blank(b)) return blank(a) && blank(b);
   const [x, y] = [String(a), String(b)];
-  if (key === "currencyReference") return sameValue(kind, sterling(x), sterling(y), mark);
+  if (key === "currencyReference") return sameCurrency(x, y);
   if (key === "supplierGstNumber") {
     const bare = (v: string) => normaliseIdentifier(v).replace(/^[A-Z]{2}(?=\d)/, "");
     return bare(x) === bare(y);
@@ -86,7 +85,7 @@ export function same(key: Key, a: Value, b: Value, mark: DecimalMark): boolean {
   return sameValue(kind, x, y, mark) || (kind === "text" && !!letters(x) && letters(x) === letters(y));
 }
 
-/** The option most eyes saw, then one that is printed at all, then the first reader's. */
+/** The option most eyes saw, then one that is printed at all, then the main reader's (see readBoth: always the same one). */
 function likeliest(options: Option[]) {
   const rank = (o: Option) => o.eyes.size * 2 + (blank(o.value) ? 0 : 1);
   return options.reduce((best, option, i) => (rank(option) > rank(options[best]) ? i : best), 0);
@@ -98,6 +97,8 @@ function cellOf(key: Key, votes: { value: Value; block: Block | undefined; voice
     const seen = options.find((o) => same(key, o.value, own, mark));
     const eyes = voice.eyes(block);
     if (seen) {
+      // "$" says less than the code another one read.
+      if (key === "currencyReference" && seen.value === "$") seen.value = own;
       seen.readers.push(voice.reader);
       seen.eyes.add(eyes);
     } else options.push({ value: own, block, readers: [voice.reader], eyes: new Set([eyes]) });
@@ -215,7 +216,7 @@ function printed(cell: Cell, value: Value, text: string, mark: DecimalMark): boo
 function onlyPrinted(cell: Cell, text: string, mark: DecimalMark): number | null {
   // Pounds printed, and no other currency: whoever read pounds is right.
   if (cell.key === "currencyReference" && /£|\bGBP\b/.test(text) && !currencyDenied("GBP", text)) {
-    const pounds = cell.options.findIndex((o) => o.value !== null && sterling(String(o.value)) === "GBP");
+    const pounds = cell.options.findIndex((o) => o.value !== null && currencyCode(String(o.value)) === "GBP");
     return pounds < 0 ? null : pounds;
   }
   const seen = cell.options.map((o) => printed(cell, o.value, text, mark));
@@ -244,6 +245,9 @@ export function backByCopy(m: Merged, text: string, eyes: string) {
 /** A narrow answer about a field backs the value it repeats. A new value, or "not printed", backs none. */
 export function backByAnswer(m: Merged, cell: Cell, answer: string, eyes: string) {
   if (!answer.trim()) return;
+  // Asked for a subtotal that only one of them saw, a model answers with the total: that proves no subtotal is printed.
+  const repeatsTotal = cell.key === "subtotal" && cell.options.some((o) => o.value === null) && blank(textOf(m.header.taxAmount));
+  if (repeatsTotal && same("total", answer, textOf(m.header.total), m.mark)) return;
   const value = cell.kind === "number" ? Number(answer) : answer;
   if (typeof value === "number" && !Number.isFinite(value)) return;
   cell.options.find((o) => o.value !== null && same(cell.key, o.value, value, m.mark))?.eyes.add(eyes);
@@ -298,10 +302,10 @@ export function settleBySums(m: Merged) {
     const fields = totalsOf(m);
     return invoiceSumsChecked(fields, nets(), m.mark) && !invoiceSumWarnings(fields, nets(), m.mark).length;
   });
+  // "Not printed" stands until a sum contradicts it: a total copied as the subtotal always ties with itself.
   settleByTrying(totals, () => {
     const fields = totalsOf(m);
-    const amounts = [fields.subtotal, fields.total, ...(blank(fields.taxAmount) ? [] : [fields.taxAmount])];
-    return amounts.every((v) => !blank(v) && parseAmount(v!, m.mark) !== null) && !invoiceSumWarnings(fields, [], m.mark).length;
+    return Object.values(fields).every((v) => blank(v) || parseAmount(v!, m.mark) !== null) && !invoiceSumWarnings(fields, [], m.mark).length;
   });
 }
 /**

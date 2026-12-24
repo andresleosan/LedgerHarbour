@@ -99,6 +99,9 @@ export function createLlmClient(
         ...(request.thinking === "low" ? role.thinkingLowBody : role.extraBody),
         model: role.model,
         temperature: 0,
+        // The engine reuses what it holds of an earlier request by default, and the answer then depends on which paper
+        // came before (measured: 2 papers of 5 read otherwise).
+        cache_prompt: false,
         max_tokens: request.maxTokens,
         stream: true,
         response_format: {

@@ -155,6 +155,7 @@ it("uses strict JSON, local images and the requested thinking mode", async () =>
   const body = JSON.parse(String(send.mock.calls[0][1]?.body));
   expect(body).toMatchObject({
     temperature: 0,
+    cache_prompt: false,
     low: true,
     response_format: {
       type: "json_schema",

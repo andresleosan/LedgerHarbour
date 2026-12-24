@@ -241,7 +241,7 @@ it("a failed header question leaves the bank name empty and keeps the movements"
   expect(output.warnings).toEqual([]);
 });
 
-// ---------------------------------------------------------------- time budget for model pages
+// ---------------------------------------------------------------- pages the model reads twice
 
 const unknownPage = [
   "NORTHWIND BANK   Account 12345678",
@@ -265,40 +265,33 @@ async function textOnlyPdf(rows: string[]) {
   return cellPdf([rows.map((r) => [[50, r]] as Cells)]);
 }
 
-it("a rereading that runs out of the page's time is stopped and the first reading kept", async () => {
+/** A model that answers each reading of the page in turn; a failure is thrown. */
+function inTurn(...answers: unknown[]) {
   const calls: LlmRequest<unknown>[] = [];
   const llm: LlmClient = {
     supportsImages: true,
     async completeJson<T>(r: LlmRequest<T>) {
-      calls.push(r as LlmRequest<unknown>);
-      if (calls.length === 1) return r.parse.parse(wrongReply);
-      // The rereading never answers on its own.
-      return new Promise<T>((_, reject) => r.signal!.addEventListener("abort", () => reject(r.signal!.reason)));
+      const answer = answers[calls.push(r as LlmRequest<unknown>) - 1];
+      if (answer instanceof Error) throw answer;
+      return r.parse.parse(answer);
     },
   };
-  const started = Date.now();
-  const { output } = (await readDocument("statement_read", await textOnlyPdf(unknownPage), llm, { pageBudgetMs: 300 })) as {
-    output: StatementReadingOutput;
-  };
-  expect(Date.now() - started).toBeLessThan(3000);
-  expect(calls.map((c) => c.thinking)).toEqual(["off", "low"]);
-  expect(output.pages[0].lines[0].balance).toBe("290.00");
-  expect(output.warnings.some((w) => w.code === "not_in_document")).toBe(true);
-});
+  return { llm, calls };
+}
 
-it("a rereading that cannot fit in the page's time is not started", async () => {
-  const calls: LlmRequest<unknown>[] = [];
-  const llm: LlmClient = {
-    supportsImages: true,
-    async completeJson<T>(r: LlmRequest<T>) {
-      calls.push(r as LlmRequest<unknown>);
-      await new Promise((resolve) => setTimeout(resolve, 60));
-      return r.parse.parse(wrongReply);
-    },
-  };
-  // 60 ms for the first reading leaves 40 ms: less than another reading needs.
-  await readDocument("statement_read", await textOnlyPdf(unknownPage), llm, { pageBudgetMs: 100 });
-  expect(calls).toHaveLength(1);
+it("a page that does not tie is always read once more, with a limit, and the reading with fewer findings is kept", async () => {
+  const line = wrongReply.pages[0].lines[0];
+  const page = (over: object) => ({ ...wrongReply, pages: [{ ...wrongReply.pages[0], lines: [{ ...line, ...over }] }] });
+  // Amount and balance swapped, neither where it is printed, besides a date from nowhere.
+  const worse = { ...page({ amount: "-21.00", balance: "290.00" }), openingBalance: "301.00" };
+  for (const [again, balance] of [[page({ balance: "280.00" }), "280.00"], [worse, "290.00"], [new LlmError("cut_off"), "290.00"]] as const) {
+    const { llm, calls } = inTurn(wrongReply, again);
+    const { output } = (await readDocument("statement_read", await textOnlyPdf(unknownPage), llm)) as { output: StatementReadingOutput };
+    expect(calls.map((c) => c.thinking)).toEqual(["off", "low"]);
+    expect(calls[1].maxTokens).toBeLessThan(calls[0].maxTokens);
+    expect(output.pages[0].lines[0]).toMatchObject({ amount: "-20.00", balance });
+    expect(output.warnings.length > 0).toBe(balance === "290.00");
+  }
 });
 
 // ---------------------------------------------------------------- checks of photos that need no model

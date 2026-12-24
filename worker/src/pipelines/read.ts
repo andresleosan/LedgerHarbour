@@ -31,6 +31,7 @@ import {
 import {
   amountInEvidence,
   canonicalAmount,
+  currencyCode,
   currencyDenied,
   inEvidence,
   isoDate,
@@ -105,13 +106,6 @@ export interface ReadOptions {
    * lets waiting interactive jobs run.
    */
   onStep?(step: number, steps: number): Promise<void> | void;
-  /**
-   * Longest a statement page read by the model may take, rereading included
-   * (default PAGE_BUDGET_MS). A rereading that cannot finish in what is left
-   * is not started, and one still running when it runs out is stopped: the
-   * first reading and its warnings are kept.
-   */
-  pageBudgetMs?: number;
 }
 
 /** Contract caps. Warnings beyond them are dropped in a fixed order. */
@@ -163,8 +157,11 @@ export function incoherentDates(dates: string[], periodStart = "", periodEnd = "
   return out;
 }
 
-/** See ReadOptions.pageBudgetMs. */
-export const PAGE_BUDGET_MS = 45_000;
+/**
+ * Longest answer of the rereading of a statement page, its thinking included: some 90 seconds. A limit in seconds made the
+ * reading depend on how fast the card was at that moment (measured: the same page reread one time and not the next).
+ */
+export const REREAD_MAX_TOKENS = 4096;
 /**
  * Page text per invoice call: at most about 4000 tokens (figures take a token
  * for every 1.6 characters, measured), against a context of 32768.
@@ -240,7 +237,7 @@ function invoiceFromModel(
 ): InvoiceTranscript {
   return { paper: paperOf(answer), ...invoiceTranscriptSchema.parse({
     fields: Object.fromEntries(
-      Object.entries(answer.fields).map(([k, v]) => [k, blank(v)]),
+      Object.entries(answer.fields).map(([k, v]) => [k, k === "currencyReference" ? currencyCode(v) : blank(v)]),
     ),
     supplierGstNumber: blank(answer.supplierGstNumber),
     lines: answer.lines.map((l) => ({
@@ -1123,9 +1120,9 @@ export function summaryMismatches(
  * takes one model call; the balances still have to run on from page to page. A model page
  * that only fails because of signs is fixed from its printed balances
  * (repairSignsFromBalances). A model page whose values are not on it or whose
- * balance still does not tie is read once more with low thinking, within the
- * page's time budget, and the second reading is kept; if that second reading
- * fails or runs out of time, the first is kept.
+ * balance still does not tie is read once more with low thinking, up to
+ * REREAD_MAX_TOKENS, and whichever of the two has fewer findings is kept: the
+ * first when they have as many, or when the second fails.
  * What still does not match becomes a warning; the document is only rejected
  * when it cannot be read at all.
  */
@@ -1146,7 +1143,6 @@ async function readStatement(
     : null;
   const layout = readStatementLayout(pages);
   const header = layout ? await readStatementHeader(llm, layout, options) : null;
-  const budgetMs = options.pageBudgetMs ?? PAGE_BUDGET_MS;
   /** A page as its layout says it; null when it was not understood. */
   const fromTable = (index: number) => {
     const table = layout?.pages[index];
@@ -1225,16 +1221,16 @@ async function readStatement(
       page.text === null
         ? { text: null, image: page }
         : { text: "Page " + page.page + "\n" + page.text, image: null };
-    const readPart = async (piece: typeof block, again: boolean, half: string, signal?: AbortSignal) => {
+    const readPart = async (piece: typeof block, again: boolean, half: string) => {
       const part = await extract(
         llm,
         piece,
         statementTranscriptSchema,
         PAGE_INSTRUCTION + half + (again ? REREAD_INSTRUCTION : ""),
-        signal
-          ? { ...options, signal: options.signal ? AbortSignal.any([options.signal, signal]) : signal }
-          : options,
+        options,
         again ? "low" : "off",
+        undefined,
+        again ? REREAD_MAX_TOKENS : undefined,
       );
       // An empty or malformed answer is not a reading of the page.
       if (part.pages.length !== 1) throw new UnreadableDocumentError();
@@ -1254,8 +1250,7 @@ async function readStatement(
         return joinHalves(first, last);
       }
     };
-    const read = (again: boolean, signal?: AbortSignal) =>
-      again ? readPart(block, true, "", signal) : readPiece(block, "");
+    const read = (again: boolean) => (again ? readPart(block, true, "") : readPiece(block, ""));
     const table = fromTable(index);
     let fromLayout = table !== null;
     let part: StatementPart;
@@ -1298,26 +1293,20 @@ async function readStatement(
       mark ??= ".";
       ({ part, checked } = table);
     } else {
-      const started = Date.now();
       part = await read(false);
       checked = check(part);
-      const firstMs = Date.now() - started;
-      const left = budgetMs - firstMs;
-      // A rereading with thinking takes longer than the first reading: one
-      // that cannot finish within the page's budget is not started.
-      if (checked.issues.length && !checked.fromText && left >= firstMs * 1.5) {
-        // A second reading that fails (cut off, malformed, out of time) leaves
+      if (checked.issues.length && !checked.fromText) {
+        // Whoever waits for an answer goes in between.
+        await options.onStep?.(page.page, pages.length);
+        // A second reading that fails (cut off, malformed) or is no better leaves
         // the first one and its warnings: the owner still gets the page, flagged.
-        const deadline = AbortSignal.timeout(left);
-        const again = await read(true, deadline).catch((error) => {
+        const again = await read(true).catch((error) => {
           options.signal?.throwIfAborted();
-          if (error instanceof LlmError || deadline.aborted) return null;
+          if (error instanceof LlmError || error instanceof UnreadableDocumentError) return null;
           throw error;
         });
-        if (again) {
-          part = again;
-          checked = check(part);
-        }
+        const other = again && check(again);
+        if (other && other.issues.length < checked.issues.length) [part, checked] = [again, other];
       }
     }
     mark ??= ".";

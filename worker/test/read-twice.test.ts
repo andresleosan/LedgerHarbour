@@ -12,6 +12,7 @@ import { createEgressBoundary } from "../src/egress/boundary.ts";
 import type { CodexQuestion, CodexResponder } from "../src/egress/codex-responder.ts";
 import { parseEgressConfig } from "../src/egress/config.ts";
 import { sha256 } from "../src/egress/ledger.ts";
+import { currencyCode } from "../src/pipelines/evidence.ts";
 import { LlmError, type JobFile, type LlmClient, type LlmRequest } from "../src/types.ts";
 import { isFinder, type Sensitive } from "./support/local-model.ts";
 
@@ -78,9 +79,9 @@ interface Model {
   /** What it copies about a payment when that is looked for. */
   paymentNote?: string;
 }
-function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, matcher = null as Matcher | null, codex = (text: string): unknown => text && invoice() } = {}) {
+function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, order = ["first", "second"] as [ReaderRole, ReaderRole], matcher = null as Matcher | null, codex = (text: string): unknown => text && invoice() } = {}) {
   const calls: string[] = [];
-  let loaded: ReaderRole = "first";
+  let loaded: ReaderRole = order[0];
   let swaps = 0;
   const llm = (role: ReaderRole, model: Model): LlmClient => ({
     supportsImages: true,
@@ -103,7 +104,7 @@ function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, matc
   });
   const readers: ReaderPair = {
     nameOf: (role) => (role === "first" ? "Model A" : "Model B"),
-    order: () => ["first", "second"],
+    order: () => order,
     async use(role, work) {
       const model = models[role];
       if (model instanceof Error) throw model;
@@ -111,6 +112,14 @@ function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, matc
       loaded = role;
       return work(llm(role, model));
     },
+  };
+  const lose = (role: ReaderRole) => {
+    const { use } = readers;
+    let left = 1;
+    readers.use = async (asked, work, signal) => {
+      if (asked === role && left-- <= 0) throw new LlmError("model_unavailable");
+      return use(asked, work, signal);
+    };
   };
   const steps: AuditStep[] = [];
   const questions: CodexQuestion[] = [];
@@ -133,7 +142,7 @@ function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, matc
     );
     return invoiceReadingSchema.parse(out);
   };
-  return { read, calls, steps, questions, egress, log, swaps: () => swaps };
+  return { read, calls, steps, questions, egress, log, lose, swaps: () => swaps };
 }
 const NOTHING_PRIVATE = /brindlewick|inv-t|oak|100\.00|120\.00|quorrin|thripp/i;
 
@@ -183,14 +192,49 @@ it("a photo nothing proves: asked again closer, then the other model, and at las
   expect(s.swaps()).toBe(2);
   expect(out.warnings).toEqual([{ field: "invoiceDate", code: "readers_disagree" }]);
   expect(out.crossCheck!.choices).toEqual([{ field: "invoiceDate", values: [{ value: "12/11/2026", readers: [0] }, { value: "13/11/2026", readers: [1] }] }]);
-  // One that sees it differently up close agrees with the other: two models, settled, no second change.
+  // One that sees it differently up close agrees with the other: two models, settled.
   const t = setup({ ...stubborn, second: { ...stubborn.second, again: () => "12 Nov 2026" } });
   expect(await t.read(photo())).toMatchObject({ fields: { invoiceDate: "12/11/2026" }, warnings: [], crossCheck: { choices: [] } });
-  expect(t.swaps()).toBe(1);
-  // Something that is not essential is not worth another change of model.
-  const u = setup({ first: { reads: invoice({ invoiceNumber: "INV-T-0071" }) }, second: { reads: invoice() } });
+  // Each one changing to what the other read proves nothing.
+  const u = setup({ first: { ...stubborn.first, again: () => "13/11/2026" }, second: { ...stubborn.second, again: () => "12/11/2026" } });
   expect((await u.read(photo())).crossCheck!.choices).toHaveLength(1);
-  expect(u.swaps()).toBe(1);
+  // One that cannot be loaded again leaves the other's word.
+  const v = setup({ ...stubborn, second: { ...stubborn.second, again: () => "12/11/2026" } });
+  v.lose("first");
+  expect(await v.read(photo())).toMatchObject({ fields: { invoiceDate: "12/11/2026" }, warnings: [] });
+});
+
+it("the result is the same whichever model the card had, also in hybrid mode", async () => {
+  const models = (): Record<ReaderRole, Model> => ({
+    first: { reads: invoice({ invoiceNumber: "INV-T-0071", supplier: "Quorrim Care", currencyReference: "$" }), again: (question) => (/invoice number/.test(question) ? "INV-T-0077" : "") },
+    second: { reads: invoice({ supplier: "Quorrin Care", currencyReference: "USD", invoiceDate: "13/11/2026" }), again: (question) => (/invoice number/.test(question) ? "INV-T-0071" : "") },
+  });
+  // Not said of a photo in hybrid mode: there the answer from outside saw it through whichever model copied its text.
+  for (const [hybrid, file, open] of [[false, photo(), ["supplier", "invoiceNumber", "invoiceDate"]], [false, await pdf(), ["supplier"]], [true, await pdf(), ["supplier"]]] as const) {
+    const [one, other] = await Promise.all(
+      ([["first", "second"], ["second", "first"]] as [ReaderRole, ReaderRole][]).map((order) => setup(models(), { hybrid, order }).read(file)),
+    );
+    expect(other).toEqual(one);
+    expect(one.crossCheck!.readers.slice(0, 2)).toEqual(["Model A", "Model B"]);
+    if (!hybrid) expect(one.crossCheck!.choices.map(({ field }) => field)).toEqual(open);
+  }
+});
+
+it("a total copied as the subtotal does not stand against a reader that saw none, whoever repeats it", async () => {
+  const reads = (subtotal: string) => ({ reads: invoice({ subtotal, taxAmount: "", total: "100.00" }), again: () => "100.00" });
+  for (const [first, second] of [["100.00", ""], ["", "100.00"]]) {
+    const out = await setup({ first: reads(first), second: reads(second) }).read(photo());
+    expect(out.warnings).toEqual([{ field: "subtotal", code: "readers_disagree" }]);
+  }
+  // A tax that is missing does not add up, so the one that was read is the one printed.
+  const taxed = await setup({ first: { reads: invoice({ taxAmount: "" }) }, second: { reads: invoice() } }).read(photo());
+  expect(taxed).toMatchObject({ fields: { taxAmount: "20.00" }, warnings: [] });
+});
+
+it("the currency is compared and delivered as a code, whatever was copied with it", async () => {
+  const s = setup({ first: { reads: invoice({ currencyReference: "£120.00" }) }, second: { reads: invoice({ currencyReference: "Pounds" }) } });
+  expect(await s.read(photo())).toMatchObject({ fields: { currencyReference: "GBP" }, warnings: [] });
+  expect(["€ 5", "EUR", "$", "CAD 7", "120.00", "GST No 0015563", "GBP / EUR"].map(currencyCode)).toEqual(["EUR", "EUR", "$", "CAD", null, null, null]);
 });
 
 it("both call a photo unpaid: what it says about a payment is copied once more before that stands", async () => {

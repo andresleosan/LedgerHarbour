@@ -370,6 +370,29 @@ const FOREIGN_CODE =
 const FOREIGN_SIGN = /[€¥$]|(?<![A-Za-z0-9])S\d[\d,]*\.\d{2}(?!\d)|\b(?:us |american |australian |canadian )?dollars?\b|\beuros\b|\d ?euro\b/i;
 const STERLING = /£|\bGBP\b|\bJEP\b|\bGGP\b|sterling|\bpounds?\b/i;
 
+const CODES = ["GBP", "EUR", "USD", "AUD", "NZD", "CAD", "CHF", "JPY", "CNY", "SEK", "NOK", "DKK", "PLN", "AED", "ZAR", "SGD", "HKD", "INR", "JEP", "GGP"];
+/**
+ * What a reader answered as the currency, as its code: "£", "£138.80" and "Pounds" are GBP. A "$" alone stays "$" (it may
+ * be of several countries). Null when it names none: a bare amount, or another field copied in its place.
+ */
+export function currencyCode(value: string | null | undefined): string | null {
+  const text = value?.trim() ?? "";
+  const code = /(?<![A-Za-z])[A-Za-z]{3}(?![A-Za-z])/g;
+  const named = new Set([...text.matchAll(code)].map(([word]) => word.toUpperCase()).filter((word) => CODES.includes(word)));
+  if (named.size === 1) return [...named][0];
+  if (named.size > 1) return null;
+  if (/£|\bpounds?\b|\bsterling\b/i.test(text)) return "GBP";
+  if (/€|\beuros?\b/i.test(text)) return "EUR";
+  return text.includes("$") ? "$" : null;
+}
+/** Whether two answers name the same currency; a "$" is any of the dollars. */
+export function sameCurrency(a: string, b: string): boolean {
+  const [x, y] = [currencyCode(a), currencyCode(b)];
+  if (x === null || y === null) return normaliseIdentifier(a) === normaliseIdentifier(b);
+  const dollars = (code: string) => code === "$" || /^(?:USD|AUD|NZD|CAD|SGD|HKD)$/.test(code);
+  return x === y || ((x === "$" || y === "$") && dollars(x) && dollars(y));
+}
+
 /**
  * Whether the paper was read as sterling although its own printed text shows another currency. The second model says
  * nothing of the currency and a "$" read as "£" passes every sum, so this alone keeps the invoice from counting as proven.
