@@ -7,6 +7,7 @@ import type { StatementReadingOutput } from "../src/contract.ts";
 import { loadPdf } from "../src/documents/pdf.ts";
 import type { DocumentInterpreter } from "../src/egress/documents.ts";
 import { generateFixtures } from "../src/fixtures/generate.ts";
+import { balanceBreaks } from "../src/pipelines/balances.ts";
 import { forTheApp, readDocument } from "../src/pipelines/read.ts";
 import {
   findPeriod,
@@ -429,6 +430,49 @@ it("one column of signed amounts is read when the balances prove every sign, and
   expect(read.lines.map(({ date, amount }) => [date, amount])).toEqual([["06 Sep 2026", "-20.00"], ["06 Sep 2026", "1,250.00"], ["06 Sep 2026", "-30.00"]]);
   // No signs printed: what went out is only told by the balance.
   expect(readLayoutPage(page(table(["06 Sep 2026", "FICT CAFE", "20.00", "80.00"])))).toBeNull();
+});
+
+it("a sign that no printed balance or total checks is said, and never counts as proven", async () => {
+  const head = { bankName: "Pretend Bank", accountNumber: "", periodStart: "", periodEnd: "" };
+  const row = (day: string, text: string, amount: string, balance = ""): Cells => [[40, day], [118, text], R(amount, 400), ...(balance ? [R(balance, 530)] : [])];
+  const top: Cells[] = [[[40, "Pretend Bank"]], [[40, "Statement period 01/09/2026 to 30/09/2026"]]];
+  const read = async (...rows: Cells[]) => {
+    const { output } = (await readDocument("statement_read", await cellPdf([[...top, ...rows]]), inTurn(head).llm)) as { output: StatementReadingOutput };
+    return { flagged: output.warnings.map(({ line, code }) => [line, code]), proven: output.textEvidence, amounts: output.pages[0].lines.map((l) => l.amount) };
+  };
+  const opening: Cells = [[40, "Balance brought forward"], R("100.00", 530)];
+  // Nothing says what there was before the first one: a fee printed without its sign.
+  expect(await read(SIGNED, row("02/09/2026", "MONTHLY FEE", "5.00", "995.00"), row("03/09/2026", "INTEREST", "1.20", "996.20"))).toEqual({ flagged: [[0, "balance_mismatch"]], proven: false, amounts: ["5.00", "1.20"] });
+  // Two before the first balance, and one after the last.
+  expect((await read(SIGNED, row("02/09/2026", "FICT RENT", "300.00"), row("02/09/2026", "FICT CAFE", "20.00", "680.00"), row("03/09/2026", "INVENTED CLIENT", "50.00", "730.00"))).flagged).toEqual([[0, "balance_mismatch"], [1, "balance_mismatch"]]);
+  expect((await read(opening, SIGNED, row("02/09/2026", "INVENTED CLIENT", "50.00", "150.00"), row("03/09/2026", "FICT RENT", "30.00"))).flagged).toEqual([[1, "balance_mismatch"]]);
+  expect(await read(opening, SIGNED, row("02/09/2026", "INVENTED CLIENT", "50.00", "150.00"), row("03/09/2026", "FICT RENT", "-30.00", "120.00"))).toMatchObject({ flagged: [], proven: true });
+  // On a card what is owed goes up with a purchase.
+  expect(await read([[40, "Credit limit"], R("£5,000.00", 530)], opening, SIGNED, row("02/09/2026", "FICT CAFE", "25.00", "125.00"))).toMatchObject({ flagged: [[null, "balance_mismatch"]], proven: false });
+  // Two equal payments out also tie backwards, as money in: not when the days go up, nor when nothing else says so.
+  const twice = (second: string) => ({ page: 1, openingBalance: "", closingBalance: "", lines: [["02/09/2026", "950.00"], [second, "900.00"]].map(([date, balance]) => ({ date, description: "FICT RENT", amount: "50.00", balance })) });
+  expect(balanceBreaks(twice("03/09/2026"))).toEqual([1]);
+  expect(balanceBreaks(twice("02/09/2026"))).toEqual([1]);
+  expect(balanceBreaks(twice("01/09/2026"))).toEqual([]);
+});
+
+it("a day printed on the row above the amount is not covered with the day before, and one nobody can check is proposed with a warning", async () => {
+  const line = (date: string, description: string, amount: string, balance: string) => ({ date, description, amount, balance });
+  const read = async (heading: string, ...rows: string[]) => {
+    const reply = {
+      bankName: "Pretend Bank", accountNumber: "", periodStart: "01/09/2026", periodEnd: "30/09/2026", openingBalance: "100.00", closingBalance: "89.00",
+      pages: [{ page: 1, openingBalance: "100.00", closingBalance: "89.00", lines: [line("06/09/2026", "FICT CAFE", "-5.00", "95.00"), line("", "FICT RAIL", "-6.00", "89.00")] }],
+    };
+    const text = ["Pretend Bank", "Statement 01/09/2026 to 30/09/2026", heading, "Balance brought forward   100.00", ...rows, "Balance carried forward   89.00"];
+    const { output } = (await readDocument("statement_read", await cellPdf([text.map((r) => [[50, r]] as Cells)]), inTurn(reply).llm)) as { output: StatementReadingOutput };
+    return { dates: output.pages[0].lines.map((l) => l.date), flagged: output.warnings.map((w) => w.line), proven: output.textEvidence };
+  };
+  const heading = "Date   Details   Sum   Balance";
+  const first = ["06/09/2026   FICT CAFE", "card payment   -5.00   95.00"];
+  expect(await read(heading, ...first, "19/09/2026   FICT RAIL", "card payment   -6.00   89.00")).toEqual({ dates: ["2026-09-06", ""], flagged: [1], proven: false });
+  expect(await read(heading, ...first, "FICT RAIL", "card payment   -6.00   89.00")).toEqual({ dates: ["2026-09-06", "2026-09-06"], flagged: [], proven: true });
+  // Another day among its words may be its own.
+  expect(await read(heading, ...first, "FICT RAIL ON 04 SEP", "card payment   -6.00   89.00")).toEqual({ dates: ["2026-09-06", "2026-09-06"], flagged: [1], proven: false });
 });
 
 it("a movement the model copies without its day takes the one above it, also from the page before; one it left out is said", async () => {

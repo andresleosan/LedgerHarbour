@@ -25,6 +25,7 @@ import {
 import {
   checkStatementPage,
   repairSignsFromBalances,
+  uncheckedSigns,
   withoutBalanceRows,
   type StatementPart,
 } from "./balances.ts";
@@ -44,6 +45,7 @@ import {
   dateInEvidence,
   detectDecimalMark,
   parseDate,
+  parseMonthDay,
   type DecimalMark,
   type ValueKind,
 } from "./evidence.ts";
@@ -1148,6 +1150,9 @@ export function summaryMismatches(
  * What still does not match becomes a warning; the document is only rejected
  * when it cannot be read at all.
  */
+/** What only the statement of a credit card prints. */
+const CARD = /\bcredit card (?:statement|account|number)\b|\bcard statement\b|\bcredit limit\b|\bminimum payment\b|\bextracto de (?:la )?tarjeta\b/i;
+
 async function readStatement(
   pages: PdfPage[],
   llm: LlmClient,
@@ -1207,8 +1212,12 @@ async function readStatement(
     () => options.onStep?.(pages[0].page, pages.length),
   );
   const heldPages = new Set<number>();
+  /** The pages (index) whose movements were kept as their layout says. */
+  const fromTables = new Set<number>();
   // Whether every value so far was found in its page's text layer or, on an image, in what another model copied.
   let proven = true;
+  /** The text of each page: the PDF's own or, of an image, what another model copied. */
+  const printed = new Map(pages.map(({ page: number, text }) => [number, text]));
   let splits = 0;
   for (const [index, page] of pages.entries()) {
     await options.onStep?.(page.page, pages.length);
@@ -1332,6 +1341,7 @@ async function readStatement(
       }
     }
     mark ??= ".";
+    if (fromLayout) fromTables.add(index);
     // Not one of the model's movement amounts is printed on the page: what
     // it returned is not a reading of this page. Its rows and balances are
     // dropped and the page keeps one warning for the owner.
@@ -1369,6 +1379,7 @@ async function readStatement(
       const look = await independentLook(image, options, "statement", (text) => statementNotFound(text, current, header, at));
       for (const line of look?.missing ?? []) add(page.page, line, "readers_disagree");
       if (look?.missing.length !== 0) proven = false;
+      if (look) printed.set(page.page, look.text);
       // Without the model: line dates that do not fit the others; and a
       // blurred photo, where both readings may share the same mistake, is
       // flagged as a whole (its balances are still checked).
@@ -1378,6 +1389,9 @@ async function readStatement(
       if (await blurred(image)) add(page.page, null, "readers_disagree");
     }
 
+    // A sign that no printed balance checks is not proven. In a single column it is all there is to tell money in from money
+    // out, and some banks print none: the owner looks at those (below, unless the printed totals check them all).
+    if (!table && uncheckedSigns(current, previousClosing ?? "", mark).length) proven = false;
     // Continuity: a page opens where the previous one closed.
     if (
       previousClosing !== null &&
@@ -1409,6 +1423,7 @@ async function readStatement(
   if (!merged || !merged.pages.some((page) => page.lines.length))
     throw new UnreadableDocumentError();
   if (layout) {
+    let totalled = false;
     mark ??= ".";
     // Values found in the layout come from the text itself; those the model
     // gave for the header are checked against page 1 like any other.
@@ -1444,9 +1459,21 @@ async function readStatement(
       if (wrong.opening || wrong.paidIn || wrong.paidOut)
         add(summary.page, null, "balance_mismatch");
       if (wrong.closing) add((counted.at(-1) ?? merged.pages.at(-1)!).page, null, "balance_mismatch");
+      totalled = !!summary.paidIn && !!summary.paidOut && !Object.values(wrong).some(Boolean);
     }
+    if (!totalled)
+      for (const [index, lines] of layout.unchecked.entries())
+        for (const line of fromTables.has(index) ? lines : []) {
+          add(pages[index].page, line, "balance_mismatch");
+          proven = false;
+        }
   }
-  for (const { page, line } of inheritDates(merged.pages, new Map(pages.map(({ page: number, text }) => [number, text])), heldPages, mark ?? "."))
+  // On a card the balance is what is owed: a purchase adds to it and ties as money in.
+  if ([...printed.values()].some((text) => text && CARD.test(text))) {
+    add(merged.pages[0].page, null, "balance_mismatch");
+    proven = false;
+  }
+  for (const { page, line } of inheritDates(merged.pages, printed, heldPages, mark ?? "."))
     add(page, line, "not_in_document");
   // A value that is not on its page is never proven, whatever else was.
   if (warnings.some((w) => w.code === "not_in_document")) proven = false;
@@ -1459,10 +1486,21 @@ async function readStatement(
   });
 }
 
+/** The date a printed cell opens with, or null. */
+function dateAtStart(cell: string, whole: boolean): string | null {
+  const words = cell.trim().split(/\s+/);
+  for (let n = Math.min(words.length, 5); n > 0; n--) {
+    const text = words.slice(0, n).join(" ");
+    if (parseDate(text) ?? parseMonthDay(text)) return whole && n < words.length ? null : text;
+  }
+  return null;
+}
+
 /**
  * Many banks print the day only beside its first movement, and a model copies nothing for the rest (measured: 23 empty dates
- * in a statement, without a word). They take the day above, also from the page before. Returns the movements left without
- * one: nothing above, or a row that prints a date of its own that was not copied.
+ * in a statement, without a word). They take the day above, also from the page before: in silence only when the text of the
+ * page shows that nothing is printed there, from the row of the movement before it to its own. Where that cannot be shown
+ * the day above is a proposal, and where another day opens one of those rows there is none. Returns the movements to flag.
  */
 export function inheritDates(
   read: StatementPart["pages"],
@@ -1470,27 +1508,50 @@ export function inheritDates(
   held: ReadonlySet<number>,
   mark: DecimalMark,
 ): { page: number; line: number }[] {
-  const left: { page: number; line: number }[] = [];
+  const flagged: { page: number; line: number }[] = [];
   let above = "";
   for (const page of read) {
     // Nobody knows which days a page that was not read holds.
     if (held.has(page.page)) above = "";
-    const rows = texts.get(page.page)?.split("\n") ?? [];
+    if (page.lines.every((line) => line.date.trim())) {
+      above = page.lines.at(-1)?.date ?? above;
+      continue;
+    }
+    const rows = rowsOf(texts.get(page.page) ?? "");
+    const amounts = rows.map((row) => pageEvidence(row, mark).amounts);
+    const prints = (row: number, value: string) => {
+      const pence = parseAmount(value, mark);
+      return pence !== null && amounts[row].has(pence < 0n ? -pence : pence);
+    };
+    /** The last row known to be of what comes before; at first, the heading of the table. */
+    let last = rows.findIndex((row) => /\b(?:date|fecha)\b/i.test(row) && !/\d/.test(row));
+    let sure = last >= 0;
     page.lines.forEach((line, i) => {
+      const at = rows.findIndex((_, r) => r > last && prints(r, line.amount) && (!line.balance.trim() || prints(r, line.balance)));
+      const between = sure && at >= 0 ? rows.slice(last + 1, at + 1) : null;
+      sure = at >= 0;
+      if (at >= 0) last = at;
       if (line.date.trim()) return void (above = line.date);
-      const own = rows.filter((row) => {
-        const { amounts, dates, monthDays } = pageEvidence(row, mark);
-        const printed = (value: string) => {
-          const pence = parseAmount(value, mark);
-          return pence !== null && amounts.has(pence < 0n ? -pence : pence);
-        };
-        return dates.size + monthDays.size > 0 && printed(line.amount) && (!line.balance.trim() || printed(line.balance));
-      });
-      if (above && own.every((row) => dateInEvidence(pageEvidence(row, mark), above))) line.date = above;
-      else left.push({ page: page.page, line: i });
+      const isOther = (text: string) => {
+        const { dates, monthDays } = pageEvidence(text, mark);
+        return !above || !onlyDate(dates, monthDays, above);
+      };
+      const opens = between?.some((row) => row.split(/ {3,}/).some((cell, c) => {
+        const date = dateAtStart(cell, c > 0);
+        return date !== null && isOther(date);
+      }));
+      if (above && !opens) line.date = above;
+      const { dates, monthDays } = pageEvidence(between?.join("\n") ?? "", mark);
+      if (!line.date || !between || !onlyDate(dates, monthDays, above)) flagged.push({ page: page.page, line: i });
     });
   }
-  return left;
+  return flagged;
+}
+/** Whether every date found is this one. */
+function onlyDate(dates: Set<string>, monthDays: Set<string>, date: string) {
+  const full = parseDate(date);
+  const day = full?.slice(5) ?? parseMonthDay(date);
+  return [...dates].every((d) => (full ? d === full : d.slice(5) === day)) && [...monthDays].every((d) => d === day);
 }
 
 /** What was read outside of an image page and is not in the text it was read from: the line, or null for the page itself. */

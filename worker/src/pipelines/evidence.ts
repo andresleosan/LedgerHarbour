@@ -124,7 +124,8 @@ export function parseDate(value: string): string | null {
   }
   return null;
 }
-function parseMonthDay(value: string): string | null {
+/** The same for one without its year, as MM-DD. */
+export function parseMonthDay(value: string): string | null {
   const text = value.trim();
   for (const p of YEARLESS_PATTERNS) {
     const m = new RegExp("^(?:" + p.source + ")\\.?$", "i").exec(text);

@@ -29,7 +29,7 @@
 // afterwards from what was read.
 
 import type { TextCell, TextRow } from "../types.ts";
-import { balanceBreaks } from "./balances.ts";
+import { balanceBreaks, uncheckedSigns } from "./balances.ts";
 
 export interface LayoutLine {
   date: string;
@@ -67,6 +67,11 @@ export interface StatementLayout {
    * as a statement page (it is not a table); null for every other page.
    */
   held: ("break" | "unknown" | null)[];
+  /**
+   * One entry per page given; the movements of a single column of amounts
+   * whose sign no printed balance checks: the owner has to look at them.
+   */
+  unchecked: number[][];
   /**
    * One entry per page given; for a page read here whose first movements
    * took the date of a day printed on an earlier page: which page (index in
@@ -127,7 +132,7 @@ function findHeader(rows: TextRow[]): Header | null {
       delete at.amount;
       return { row, at };
     }
-    // One column with signs: only beside a balance, which has to prove them (see signsProven).
+    // One column with signs: only beside a balance, which has to prove them (see signsTie).
     if (!at.out && !at.in && at.amount && at.balance && at.date.x < at.amount.x && at.amount.x < at.balance.x) return { row, at };
   }
   return null;
@@ -209,6 +214,8 @@ interface PageRead {
   inherited: number;
   /** Whether the page prints a date of its own. */
   printed: boolean;
+  /** Its amounts are in one column, where only their sign tells money in from money out. */
+  signs: boolean;
 }
 
 function readPage(rows: TextRow[], carriedDate: string): PageRead | null {
@@ -225,7 +232,7 @@ function readPage(rows: TextRow[], carriedDate: string): PageRead | null {
   let pending: string[] = [];
   const done = (): PageRead | null => {
     withOpening(page, rows.slice(0, header.row));
-    return at.amount && !signsProven(page) ? null : { page, lastDate: date, inherited, printed };
+    return at.amount && !signsTie(page) ? null : { page, lastDate: date, inherited, printed, signs: !!at.amount };
   };
   const columnOf = (cell: TextCell) => {
     // An amount belongs to the money column it overlaps most, or else the nearest.
@@ -344,9 +351,9 @@ function lastDatePrinted(rows: TextRow[]): string {
 
 /**
  * In a single column of amounts the sign is all there is to tell money in from money out, and some banks print none: the
- * page is only understood when its balances run through every movement.
+ * page is only understood when its balances tie (see `unchecked` for the movements that no balance reaches).
  */
-function signsProven(page: LayoutPage) {
+function signsTie(page: LayoutPage) {
   return page.lines.length > (page.openingBalance ? 0 : 1) && page.lines.some((line) => line.balance) && !balanceBreaks({ page: 1, ...page }).length;
 }
 
@@ -509,6 +516,8 @@ export function readStatementLayout(
   // Where the carried day was printed: the page whose evidence holds its date.
   let carried = "";
   let printedOn = -1;
+  let closed = "";
+  const unchecked: StatementLayout["unchecked"] = [];
   const carriedFrom: StatementLayout["carried"] = [];
   const read = pages.map((p, i) => {
     const found = p.rows ? readPage(p.rows, carried) : null;
@@ -518,6 +527,8 @@ export function readStatementLayout(
     if (found ? found.printed : lastDate) printedOn = i;
     else if (!found) printedOn = -1;
     carried = lastDate;
+    unchecked.push(found?.signs ? uncheckedSigns({ page: 1, ...found.page }, closed) : []);
+    closed = found ? found.page.closingBalance || found.page.lines.at(-1)?.balance || "" : "";
     return found?.page ?? null;
   });
   if (!read.some(Boolean)) return null;
@@ -539,6 +550,7 @@ export function readStatementLayout(
   return {
     pages: read,
     ...pagesWithoutTable(pages, read, summary),
+    unchecked,
     carried: carriedFrom,
     periodStart: period?.start ?? "",
     periodEnd: period?.end ?? "",
