@@ -548,8 +548,8 @@ async function viewOf(document: Document, dependencies: InvoiceReadingDependenci
 /** The most papers one question may follow. */
 export const MAX_READINGS_ASKED = 100;
 /** When to ask again: soon while a paper is being read, later while they only wait their turn. */
-const POLL_READING_MS = 3_000;
-const POLL_QUEUED_MS = 10_000;
+const POLL_READING_MS = 3 * 1000;
+const POLL_QUEUED_MS = 10 * 1000;
 
 export interface InvoiceReadings {
   readings: (InvoiceReadingView & { documentId: string })[];
