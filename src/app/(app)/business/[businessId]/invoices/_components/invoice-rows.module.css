@@ -27,6 +27,7 @@
 .failures { margin: var(--lh-space-1) 0 0; padding-left: var(--lh-space-5); }
 @media (max-width: 639.98px) {
   .bar > :global(.lh-button) { width: 100%; }
-  .side { display: grid; justify-items: end; gap: 0; }
+  .side { display: grid; justify-items: end; gap: 0; max-width: 9rem; text-align: end; }
+  .main > .meta { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .askText { width: 100%; }
 }

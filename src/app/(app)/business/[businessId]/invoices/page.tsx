@@ -156,9 +156,10 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
                   <div className={rowStyles.main}>
                     <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${invoice.id}?${preservedQuery.toString()}${unread(invoice) ? "&mode=manual" : ""}`}>{rowTitle(invoice)}<span className="sr-only"> {unread(invoice) ? captureCopy.list.fillByHand : copy.openReview}</span></Link>
                     <p className={rowStyles.meta}>
-                      {[dateText(invoice.invoiceDate, locale), categories.get(invoice.id)].filter(Boolean).join(" · ")}
+                      {dateText(invoice.invoiceDate, locale)}
                       {/* LH-082 (AUT-4): entered by the reader by itself, with no person's review. */}
                       {invoice.reviewState === "approved" && invoice.approvedBy === "reader" ? <> · <span data-testid="invoice-auto-approved">{captureCopy.list.autoApproved}</span></> : null}
+                      {categories.has(invoice.id) ? `${dateText(invoice.invoiceDate, locale) ? " · " : ""}${categories.get(invoice.id)}` : null}
                     </p>
                   </div>
                   <div className={rowStyles.side}>
