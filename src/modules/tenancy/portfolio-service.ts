@@ -83,8 +83,10 @@ export async function getBusinessDashboard(
   requireCapability(membership, "read_finance");
   const business = await requireBusinessOperational(tenancy, businessId);
   const summary = businessSummary(business, membership.role);
-  const tenantDocuments = await (documents ?? resolveDefaultDocumentRepository()).listByBusinessId(businessId);
-  const tenantInvoices = await (invoices ?? resolveDefaultInvoiceRepository()).listByBusinessId(businessId);
+  const [tenantDocuments, tenantInvoices] = await Promise.all([
+    (documents ?? resolveDefaultDocumentRepository()).listByBusinessId(businessId),
+    (invoices ?? resolveDefaultInvoiceRepository()).listByBusinessId(businessId),
+  ]);
 
   return {
     business: summary,

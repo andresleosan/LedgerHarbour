@@ -53,15 +53,14 @@ export async function loadMonthly(businessId: BusinessId, actorId: UserId, month
   const chosen = month ?? previousMonth(deps.today());
   const range = monthRange(chosen);
   const registered = new Map((await deps.closeChecks()).map((check) => [check.key, check]));
-  const steps: MonthlyStep[] = [];
-  for (const key of MONTHLY_CHECK_KEYS) {
+  const steps = (await Promise.all(MONTHLY_CHECK_KEYS.map(async (key): Promise<MonthlyStep[]> => {
     const check = registered.get(key);
-    if (!check) continue;
+    if (!check) return [];
     try {
-      steps.push({ key, ...(await check.run(businessId, range)) });
+      return [{ key, ...(await check.run(businessId, range)) }];
     } catch {
-      steps.push({ key, status: "open", detail: "This check could not run. Try again in a moment.", es: "Esta comprobación no se pudo hacer. Prueba otra vez en un momento." });
+      return [{ key, status: "open", detail: "This check could not run. Try again in a moment.", es: "Esta comprobación no se pudo hacer. Prueba otra vez en un momento." }];
     }
-  }
+  }))).flat();
   return { month: chosen, range, steps, allDone: steps.every((step) => step.status !== "open") };
 }

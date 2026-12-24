@@ -38,23 +38,21 @@ const BANK_LINES_KIND = "bank_lines_to_code";
 export async function loadInbox(businessId: BusinessId, actorId: UserId, deps: InboxDependencies): Promise<InboxView> {
   const collected = new Map<string, InboxItem>();
   let unavailableSources = 0;
-  for (const source of await deps.sources()) {
-    try {
-      for (const item of await source.list(businessId, actorId)) if (!collected.has(item.id)) collected.set(item.id, item);
-    } catch {
-      unavailableSources += 1;
-    }
+  // Asked for together, and taken in the order the sources are registered: the first to name an item keeps it.
+  const [answers, asked] = await Promise.all([
+    Promise.allSettled((await deps.sources()).map(async (source) => source.list(businessId, actorId))),
+    Promise.allSettled(deps.questions ? [(async () => deps.questions!(businessId))()] : []),
+  ]);
+  for (const answer of answers) {
+    if (answer.status === "rejected") { unavailableSources += 1; continue; }
+    for (const item of answer.value) if (!collected.has(item.id)) collected.set(item.id, item);
   }
   let questions: StatementQuestion[] = [];
   let moreQuestions = 0;
-  if (deps.questions) {
-    try {
-      const found = await deps.questions(businessId);
-      questions = found.questions;
-      moreQuestions = Math.max(0, found.total - found.questions.length);
-    } catch {
-      unavailableSources += 1;
-    }
+  for (const found of asked) {
+    if (found.status === "rejected") { unavailableSources += 1; continue; }
+    questions = found.value.questions;
+    moreQuestions = Math.max(0, found.value.total - found.value.questions.length);
   }
   const items = [...collected.values()].filter((item) => !(questions.length > 0 && item.kind === BANK_LINES_KIND)).sort(compareInboxItems);
   return { items, questions, moreQuestions, unavailableSources };

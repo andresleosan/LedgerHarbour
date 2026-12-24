@@ -46,9 +46,7 @@ export function mayPayOpenItem(line: Pick<Movement, "movementDate" | "amount" | 
 
 /** Everything still open, of every source: invoices and bills, loans, takings and pay. */
 export async function openItemsOf(businessId: BusinessId, sources: readonly OpenItemSource[]): Promise<OpenItem[]> {
-  const items: OpenItem[] = [];
-  for (const source of sources) items.push(...(await source.list(businessId)));
-  return items;
+  return (await Promise.all(sources.map((source) => source.list(businessId)))).flat();
 }
 
 /**

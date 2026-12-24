@@ -35,9 +35,7 @@ export async function shellNavForBusinesses(
 ): Promise<Record<string, ShellNavItem[]>> {
   const result: Record<string, ShellNavItem[]> = {};
   if (source.navItems.length === 0) return result;
-  for (const businessId of businessIds) {
-    const profile = await profiles.profileAt(businessId, date);
-    result[businessId] = source.navItems.filter((item) => item.visible(profile)).map(toShellItem);
-  }
+  const read = await Promise.all(businessIds.map((businessId) => profiles.profileAt(businessId, date)));
+  for (const [index, businessId] of businessIds.entries()) result[businessId] = source.navItems.filter((item) => item.visible(read[index])).map(toShellItem);
   return result;
 }

@@ -129,7 +129,9 @@ export async function pendingTotals(businessId: BusinessId, actorId: UserId, dep
 }
 
 const PAPER_EVENTS: ReadonlySet<string> = new Set(["invoice_approved", "statement_reading_confirmed"]);
-const jerseyMonth = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit" }).format(new Date(iso)).slice(0, 7);
+// One for them all: making it costs more than using it, and it is used once for each line.
+const jerseyMonths = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit" });
+const jerseyMonth = (iso: string) => jerseyMonths.format(new Date(iso)).slice(0, 7);
 
 /** Papers the reader entered and bank lines the reader or a saved rule filed this month. A line sent back does not count. */
 export async function automaticThisMonth(businessId: BusinessId, deps: PendingDependencies): Promise<AutomaticWork> {
