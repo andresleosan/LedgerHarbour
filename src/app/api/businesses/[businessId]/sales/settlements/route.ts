@@ -4,6 +4,7 @@ import { handle, type RouteContext } from "../../../../../../modules/sales/route
 import { listSettlements, recordSettlement } from "../../../../../../modules/sales/settlements";
 
 const schema = z.object({
+  clientKey: z.string().optional(),
   date: z.string(),
   provider: z.string(),
   reference: z.string().nullable().optional(),

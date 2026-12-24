@@ -4,11 +4,14 @@ import type { OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
 import { parsePounds } from "../accounting/money";
 import { assertPeriodOpen } from "../ledger/contract";
-import { audit, authorize, boundedText, isoDate, positivePence, todayOf, type SalesDependencies } from "./context";
+import { audit, authorize, boundedText, isoDate, optionalClientKey, positivePence, todayOf, type SalesDependencies } from "./context";
+import { createOnce, idFromClientKey } from "../shared/client-key";
 import { settlementLines } from "./posting";
 import { SalesError, type Settlement } from "./types";
 
 export interface RecordSettlementInput {
+  /** Makes the request safe to repeat: the payout's id is worked out from it. */
+  clientKey?: string;
   date: string;
   provider: string;
   reference?: string | null;
@@ -20,10 +23,18 @@ export interface RecordSettlementInput {
 /**
  * A processor payout: the gross it covers, less fees, less refunds. The gross was cleared into the card account when the
  * takings were recorded; this clears the fees and refunds out of it, leaving the payout for the bank line to match.
+ * A repeated request (same `clientKey`) returns the payout it made the first time.
  * A settlement with the same provider and reference is returned as it is, so a re-imported report adds nothing.
  */
 export async function recordSettlement(businessId: BusinessId, input: RecordSettlementInput, actor: OnboardingActor, deps: SalesDependencies): Promise<Settlement> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
+  const clientKey = optionalClientKey(input?.clientKey);
+  const id = clientKey ? idFromClientKey(businessId, clientKey) : randomUUID();
+  const findRepeated = () => deps.sales.findSettlement(businessId, id);
+  if (clientKey) {
+    const repeated = await findRepeated();
+    if (repeated) return repeated;
+  }
   const date = isoDate(input?.date);
   const provider = boundedText(input.provider, "provider", 100)!;
   const reference = boundedText(input.reference, "reference", 100, { optional: true });
@@ -37,14 +48,14 @@ export async function recordSettlement(businessId: BusinessId, input: RecordSett
     if (existing) return existing;
   }
   await assertPeriodOpen(deps.ledger, businessId, date);
-  return deps.sales.transaction(async () => {
-    const saved = await deps.sales.createSettlement({ id: randomUUID(), businessId, settlementDate: date, provider, reference, grossPence, feesPence, refundsPence, payoutPence, voidedAt: null, createdBy: context.actorId, createdAt: new Date().toISOString() });
+  return createOnce(findRepeated, () => deps.sales.transaction(async () => {
+    const saved = await deps.sales.createSettlement({ id, businessId, settlementDate: date, provider, reference, grossPence, feesPence, refundsPence, payoutPence, voidedAt: null, createdBy: context.actorId, createdAt: new Date().toISOString() });
     if (feesPence + refundsPence > 0) {
       await deps.ledger.post({ businessId, sourceKind: "settlement", sourceId: saved.id, date, narrative: `${provider} payout${reference ? ` ${reference}` : ""}`, lines: settlementLines(saved) });
     }
     await audit(deps, context, { type: "settlement_recorded", entityId: saved.id, metadata: { provider, payoutPence } });
     return saved;
-  });
+  }));
 }
 
 export async function voidSettlement(businessId: BusinessId, settlementId: string, input: { date?: string }, actor: OnboardingActor, deps: SalesDependencies): Promise<Settlement> {

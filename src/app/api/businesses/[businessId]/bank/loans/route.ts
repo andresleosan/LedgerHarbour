@@ -11,6 +11,7 @@ import { refuseReadOnlyMember } from "../../../../../../modules/permissions/read
 type RouteContext = { params: Promise<{ businessId: string }> };
 
 const bodySchema = z.object({
+  clientKey: z.string().optional(),
   lender: z.string(),
   principalPence: z.number().int(),
   drawnOn: z.string(),
