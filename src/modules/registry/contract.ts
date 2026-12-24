@@ -28,6 +28,8 @@ export interface OpenItem {
 export interface OpenItemSource {
   source: string;
   list(businessId: BusinessId): Promise<OpenItem[]>;
+  /** What was open at the end of a past day, with what has been settled since. Without it, the caller adds later payments to what is open now. */
+  listAt?(businessId: BusinessId, date: string): Promise<OpenItem[]>;
   /** Called by the bank after an allocation changes. */
   settled(businessId: BusinessId, itemId: string, allocatedPence: number, date: string): Promise<void>;
 }

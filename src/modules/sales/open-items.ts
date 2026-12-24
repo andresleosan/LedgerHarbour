@@ -27,6 +27,10 @@ export function createSalesOpenItemSources(resolve: () => SalesDependencies): Op
         return [{ source: SALES_SOURCES.invoice, id: invoice.id, account: CONTROL.tradeDebtors, contactName: invoice.customerName, date: invoice.issueDate, reference: formatSerial(invoice), outstandingPence: view.outstandingPence, contactId: invoice.contactId }];
       });
     },
+    async listAt(businessId, date) {
+      const { unpaidInvoicesAt } = await import("./checks");
+      return (await unpaidInvoicesAt(resolve(), businessId, date)).map(({ invoice, outstandingPence }) => ({ source: SALES_SOURCES.invoice, id: invoice.id, account: CONTROL.tradeDebtors, contactName: invoice.customerName, date: invoice.issueDate, reference: formatSerial(invoice), outstandingPence, contactId: invoice.contactId }));
+    },
     /** `allocatedPence` is the total now allocated to the invoice, not the latest part. */
     async settled(businessId, itemId, allocatedPence, date) {
       const deps = resolve();

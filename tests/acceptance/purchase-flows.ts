@@ -79,9 +79,9 @@ export async function books(l: Lab, from = "2026-01-01", to = "2027-12-31"): Pro
 }
 
 /** Imports the lines as a statement of the bank account and gives their movement ids, by narrative. */
-export async function statement(l: Lab, lines: StatementLine[]): Promise<Record<string, string>> {
+export async function statement(l: Lab, lines: StatementLine[], yearId = l.books.yearId): Promise<Record<string, string>> {
   await l.w.ok("POST", `${l.w.base}/statement-imports`, { accountId: l.books.bankAccountId, csv: csvOf(lines) });
-  const saved = await l.w.ok<Array<{ id: string; narrative: string }>>("GET", `${l.w.base}/movements?yearId=${l.books.yearId}`);
+  const saved = await l.w.ok<Array<{ id: string; narrative: string }>>("GET", `${l.w.base}/movements?yearId=${yearId}`);
   return Object.fromEntries(saved.map((movement) => [movement.narrative, movement.id]));
 }
 

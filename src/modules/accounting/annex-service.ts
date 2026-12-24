@@ -1,11 +1,13 @@
-import { listPrivatelyPaidInvoices, listUnpaidInvoices, type InvoiceCreditorItem } from "../invoices/invoice-payment-service";
-import type { InvoiceDependencies } from "../invoices/invoice-service";
+import { createAllocationReader } from "../bank/allocations";
+import { bankOf, listPaidInvoices, listPrivatelyPaidInvoices, listUnpaidInvoices, type InvoiceCreditorItem } from "../invoices/invoice-payment-service";
+import { resolveDefaultInvoiceRepository, type InvoiceDependencies } from "../invoices/invoice-service";
+import { createPurchaseOpenItemSource } from "../purchases/open-items";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
 import { annexCsv } from "./annex-csv";
 import { listHeadings } from "./heading-service";
 import { formatPence, parsePounds, sumPence } from "./money";
-import { MONEY_ERROR_CODES, MoneyError } from "./money-repository";
+import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository } from "./money-repository";
 import { listFinancialYears, listMoneyAccounts, listMovements, type MoneyDependencies } from "./money-service";
 
 // The year-end items the workbook does not carry: creditors, capital introduced through
@@ -15,7 +17,7 @@ import { listFinancialYears, listMoneyAccounts, listMovements, type MoneyDepende
 export type AnnexDependencies = MoneyDependencies & InvoiceDependencies;
 
 export interface AnnexInvoice extends InvoiceCreditorItem {
-  /** Negative for a credit note: the supplier owes the business. */
+  /** Negative for a credit note: the supplier owes the business. Of an unpaid one, what was still owed at the year end. */
   total: string | null;
   undated: boolean;
 }
@@ -55,7 +57,13 @@ export async function buildYearAnnex(businessId: BusinessId, yearId: string, act
     .filter((item) => item.invoiceDate === null || keep(item.invoiceDate))
     .map((item) => ({ ...item, total: item.total === null ? null : formatPence((item.kind === "credit_note" ? -1 : 1) * parsePounds(item.total)), undated: item.invoiceDate === null }))
     .sort((left, right) => Number(left.undated) - Number(right.undated) || (left.invoiceDate ?? "").localeCompare(right.invoiceDate ?? "") || (left.supplier ?? "").localeCompare(right.supplier ?? "") || left.id.localeCompare(right.id));
-  const unpaidInvoices = invoices(await listUnpaidInvoices(businessId, actor, dependencies), (date) => date <= year.endDate);
+  const money = dependencies.money ?? resolveDefaultMoneyRepository();
+  const source = createPurchaseOpenItemSource(async () => ({ invoices: dependencies.invoices ?? resolveDefaultInvoiceRepository(), allocations: createAllocationReader(await bankOf(dependencies), money), money }));
+  const owed = new Map((await source.list(businessId, year.endDate)).map((item) => [item.id, formatPence(Math.abs(item.outstandingPence))]));
+  // One paid since was owed on the last day, and one paid in part only for the rest. Without a date or a total there is nothing to work it out from.
+  const unpaid = (await listUnpaidInvoices(businessId, actor, dependencies)).filter((item) => owed.has(item.id) || item.invoiceDate === null || item.total === null);
+  const paidSince = (await listPaidInvoices(businessId, actor, dependencies)).filter((item) => owed.has(item.id));
+  const unpaidInvoices = invoices([...unpaid, ...paidSince].map((item) => ({ ...item, total: owed.get(item.id) ?? item.total })), (date) => date <= year.endDate);
   const privatelyPaidInvoices = invoices(await listPrivatelyPaidInvoices(businessId, actor, dependencies), (date) => year.startDate <= date && date <= year.endDate);
 
   const headings = new Map((await listHeadings(businessId, actor, dependencies)).filter((h) => h.group === "assets").map((h) => [h.id, h.displayName]));

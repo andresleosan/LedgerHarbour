@@ -68,6 +68,10 @@ export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpen
       return items.sort((left, right) => left.date.localeCompare(right.date) || left.id.localeCompare(right.id));
     },
 
+    listAt(businessId, date) {
+      return this.list(businessId, date);
+    },
+
     /**
      * `allocatedPence` is the cumulative total allocated to the invoice after the change, so a repeat
      * of the same call changes nothing. The bank line already exists: this never writes a movement.

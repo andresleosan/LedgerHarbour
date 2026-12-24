@@ -21,7 +21,7 @@ export interface UnpaidSide {
   totalPence: number;
   /** What the books hold on the control account on the date. */
   ledgerPence: number;
-  /** False when the books and the list differ, for example an invoice settled after the year end that the source no longer lists. */
+  /** False when the books and the list differ. */
   ties: boolean;
 }
 
@@ -43,17 +43,17 @@ async function allocationsFor(deps: YearEndDeps, businessId: BusinessId, source:
 }
 
 /**
- * YE-1. What was unpaid on `asOf`, from the open item sources. An item shows what was left on that day: payments allocated
- * after it are added back, so an invoice paid in two parts, one after the year end, still shows its unpaid part.
+ * YE-1. What was unpaid on `asOf`, from the open item sources. An item shows what was left on that day, with whatever has
+ * been paid since: an invoice paid in January was owed on 31 December, all of it or the part paid then.
  * Each side is tied to the control account of the books.
  */
 export async function unpaidAt(deps: YearEndDeps, businessId: BusinessId, asOf: string): Promise<YearEndUnpaid> {
   const creditors: UnpaidItem[] = [];
   const debtors: UnpaidItem[] = [];
   for (const source of await deps.openItemSources()) {
-    for (const item of await source.list(businessId)) {
+    for (const item of await (source.listAt?.(businessId, asOf) ?? source.list(businessId))) {
       if (item.date > asOf) continue;
-      const later = (await allocationsFor(deps, businessId, item.source, item.id)).filter((allocation) => allocation.date > asOf).reduce((sum, allocation) => sum + Math.abs(allocation.amountPence), 0);
+      const later = source.listAt ? 0 : (await allocationsFor(deps, businessId, item.source, item.id)).filter((allocation) => allocation.date > asOf).reduce((sum, allocation) => sum + Math.abs(allocation.amountPence), 0);
       const outstanding = Math.abs(item.outstandingPence) + later;
       if (outstanding === 0) continue;
       const entry: UnpaidItem = { source: item.source, id: item.id, account: item.account, contactName: item.contactName, reference: item.reference, date: item.date, owedPence: outstanding };

@@ -56,7 +56,7 @@ function resolve(input: InvoiceDependencies): InvoiceTransactionDependencies {
 }
 
 /** Where the bank lines matched to these invoices are: the store given, else the runtime's when the invoices are the runtime's. */
-async function bankOf(input: InvoiceDependencies): Promise<BankRepository> {
+export async function bankOf(input: InvoiceDependencies): Promise<BankRepository> {
   if (input.bank) return input.bank;
   const context = (await import("../persistence/repository-factory")).getPersistenceContext();
   return !input.invoices || input.invoices === context.invoiceRepository ? context.bankRepository : resolveDefaultBankRepository();
@@ -203,6 +203,11 @@ async function listByPaymentStatus(businessId: BusinessId, status: PaymentStatus
 /** Approved invoices not paid yet: the year-end creditors. */
 export async function listUnpaidInvoices(businessId: BusinessId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<InvoiceCreditorItem[]> {
   return listByPaymentStatus(businessId, "unpaid", actor, input);
+}
+
+/** Approved invoices paid from a business account, by a bank line or when they were approved. */
+export async function listPaidInvoices(businessId: BusinessId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<InvoiceCreditorItem[]> {
+  return listByPaymentStatus(businessId, "paid", actor, input);
 }
 
 /** Approved invoices the owner paid with private money or cash outside the app: capital introduced. */

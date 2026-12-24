@@ -9,7 +9,7 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
   return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
 });
 import { approve, books, buy, claimed, closeLab, fromBank, match, openLab, paper, readerDelivers, statement, waiting, type Lab } from "./purchase-flows";
-import { enterPurchase, openItems } from "./s2-flows";
+import { enterPurchase, issueSale, openItems } from "./s2-flows";
 
 let l: Lab;
 vi.setConfig({ testTimeout: 60_000 });
@@ -168,5 +168,30 @@ describe("an invoice paid before its own date", () => {
     await change(back.invoiceId);
     await l.w.ok("POST", `/api/invoices/${gone.invoiceId}/void`, {});
     expect(await books(l)).toEqual({ trade_creditors: -10_000, "cos.purchases": 10_000 });
+  });
+});
+
+describe("what was unpaid at the end of a year that is closed later", () => {
+  it("still lists what was paid or received since, for what was owed that day, in the close and in the notes for the accountant", async () => {
+    l = await openLab("S1", "2027-01-20T10:00:00Z");
+    const matched = await buy(l, paper("MATCHED", "2026-12-10", 10_000), { status: "unpaid" }, 0);
+    const parts = await buy(l, paper("PARTS", "2026-12-11", 9_000), { status: "unpaid" }, 0);
+    const said = await buy(l, paper("SAID", "2026-12-12", 7_000), { status: "unpaid" }, 0);
+    const sale = await issueSale(l.w, { key: "SALE", customer: "Blue Cafe", date: "2026-12-13", lines: [{ description: "Work", netPence: 5_000, treatment: "standard" }] });
+    await match(l, (await statement(l, [{ date: "2026-12-20", narrative: "PART ONE", amountPence: -4_000 }]))["PART ONE"], parts.invoiceId, 4_000);
+    await l.w.ok("PATCH", `${l.w.base}/financial-years/${l.books.yearId}`, { status: "closed" });
+    const next = await l.w.ok<{ id: string }>("POST", `${l.w.base}/financial-years`, { startDate: "2027-01-01", endDate: "2027-12-31" });
+    const since = await statement(l, [{ date: "2027-01-05", narrative: "PAYS", amountPence: -10_000 }, { date: "2027-01-06", narrative: "PART TWO", amountPence: -5_000 }, { date: "2027-01-07", narrative: "BLUE CAFE", amountPence: 5_000 }], next.id);
+    await match(l, since.PAYS, matched.invoiceId, 10_000);
+    await match(l, since["PART TWO"], parts.invoiceId, 5_000);
+    await match(l, since["BLUE CAFE"], sale.id, 5_000, "sales_invoice");
+    await l.w.ok("PATCH", `/api/invoices/${said.invoiceId}/payment`, fromBank(l, "2027-01-08", "70.00"));
+    expect(await owed()).toEqual([]);
+
+    const { unpaid } = await l.w.ok<{ unpaid: Record<"creditors" | "debtors", { items: Array<{ owedPence: number }>; ties: boolean }> }>("GET", `${l.w.base}/year-end/${l.books.yearId}`);
+    expect(unpaid.creditors).toMatchObject({ items: [{ owedPence: 10_000 }, { owedPence: 5_000 }, { owedPence: 7_000 }], ties: true });
+    expect(unpaid.debtors).toMatchObject({ items: [{ owedPence: 5_000 }], ties: true });
+    const notes = await l.w.ok<{ unpaidInvoices: Array<{ total: string }> }>("GET", `${l.w.base}/financial-years/${l.books.yearId}/annex?format=json`);
+    expect(notes.unpaidInvoices.map((invoice) => invoice.total)).toEqual(["100.00", "50.00", "70.00"]);
   });
 });
