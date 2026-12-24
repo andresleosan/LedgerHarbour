@@ -101,7 +101,9 @@ test("owner categorises invoices from the chart of accounts, gets the supplier's
   await approve.click();
   await expectToast(page, "Invoice approved.");
   await expect(page.locator("#main").getByRole("alert")).toHaveCount(0);
-  await expect(category).toBeDisabled();
+  // Once approved it is told in a few lines, with nothing greyed out.
+  await expect(category).toHaveCount(0);
+  await expect(page.getByTestId("invoice-summary")).toContainText("Premises");
 
   await uploadInvoice(page, businessId, "coding-second.pdf");
   const secondId = await openPendingReview(page, businessId);

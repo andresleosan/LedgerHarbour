@@ -247,7 +247,7 @@ function registerInvoiceReview(viewport: GateViewport) {
       await expectToast(page, "Invoice approved.");
       await expect(page.getByTestId("payment-summary")).toHaveText("Paid from Main bank on 1 Aug 2026: £120.00");
       await expect(page.getByRole("heading", { name: "Payment" })).toBeFocused();
-      await expect(page.getByRole("button", { name: "Approve invoice" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Approve invoice" })).toHaveCount(0);
 
       await page.getByRole("button", { name: "Change payment" }).click();
       await page.getByLabel("Not paid yet").check();
@@ -269,7 +269,8 @@ function registerInvoiceReview(viewport: GateViewport) {
       await expectToast(page, "Invoice voided.");
       await expect(page.getByText("This invoice was voided.")).toBeVisible();
       await expect(page.getByTestId("review-state")).toHaveText("Voided");
-      await expect(page.getByLabel("Supplier", { exact: true })).toBeDisabled();
+      await expect(page.getByLabel("Supplier", { exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Review again" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Save correction" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /Change payment|Mark as paid|^Void invoice$/ })).toHaveCount(0);
       await runUiGates(page, width, { wholePage: true });

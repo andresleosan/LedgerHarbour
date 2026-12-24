@@ -118,6 +118,8 @@
     "duplicate": "You already had it",
     "seeIt": "See it",
     "discarded": "You had discarded it",
+    "voided": "You had voided it",
+    "reviewAgain": "Review it again",
     "recover": "Bring it back",
     "twice": "It is in this list twice",
     "statementReading": "Bank statement. Reading…",

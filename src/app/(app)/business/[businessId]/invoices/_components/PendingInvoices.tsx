@@ -101,6 +101,17 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
     })();
   }, [uncoded, choosing, businessId, locale]);
 
+  /** Taken back from the toast, on their way into the list again. */
+  const returning = useRef<string[] | null>(null);
+  // Once they are drawn, which is later than the answer.
+  useEffect(() => {
+    const ids = returning.current;
+    if (!ids || !data) return;
+    returning.current = null;
+    const rows = [...list.current?.querySelectorAll<HTMLElement>("[data-testid='invoice-row'] a") ?? []];
+    (rows.find((link) => ids.some((id) => link.getAttribute("href")?.includes(id))) ?? top.current)?.focus();
+  }, [data]);
+
   if (failed) return <Notice tone="error" action={<Button onClick={() => void load()}>{text.retry}</Button>}>{text.loadError}</Notice>;
   if (!data) return <LoadingState label={text.loading} />;
 
@@ -132,14 +143,11 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   /** Undone: they are in the list again, and the focus goes to the first of them. */
   const comeBack = async (ids: string[]) => {
     if (!alive.current) return;
+    returning.current = ids;
     const next = await load(true);
     if (!next || !alive.current) return;
     onChanged?.(next.total);
     setResult(null);
-    requestAnimationFrame(() => {
-      const rows = [...list.current?.querySelectorAll<HTMLElement>("[data-testid='invoice-row'] a") ?? []];
-      (rows.find((link) => ids.some((id) => link.getAttribute("href")?.includes(id))) ?? top.current)?.focus();
-    });
   };
 
   const approve = async (invoice: PendingInvoice, payment: Payment) => {

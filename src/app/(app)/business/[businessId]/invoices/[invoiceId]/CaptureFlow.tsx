@@ -182,7 +182,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
     const recent = storage.get("local", recentKey);
     if (recent) try { setRecentIds((JSON.parse(recent) as string[]).filter((id) => typeof id === "string")); } catch { /* ignore */ }
     const stored = storage.get("session", paymentKey);
-    const paidAccount = accounts.find((account) => account.id === invoice.paidAccountId);
+    // Taken back to correct: how it had been paid is proposed again.
+    const paidBefore = invoice.paymentStatus ? invoice : (invoice as unknown as { correctedFrom?: Record<string, string | null> }).correctedFrom;
+    const paidAccount = accounts.find((account) => account.id === paidBefore?.paidAccountId);
     const keepTyped = (saved: { paidOn: string; amount: string }) => {
       const own = proposedPayment(values, []);
       paymentTyped.current = { paidOn: saved.paidOn !== "" && saved.paidOn !== own.paidOn, amount: saved.amount !== "" && saved.amount !== own.amount };
@@ -193,10 +195,10 @@ export function CaptureFlow(props: CaptureFlowProps) {
         setAnswer(saved.answer); setAccountId(saved.accountId); setPaidOn(saved.paidOn); setAmount(saved.amount);
         keepTyped(saved);
       } catch { /* ignore */ }
-    } else if (invoice.paymentStatus) {
-      setAnswer(answerFromStored(invoice.paymentStatus, paidAccount));
-      setAccountId(invoice.paidAccountId ?? ""); setPaidOn(invoice.paidOn ?? ""); setAmount(invoice.amountDebited ?? "");
-      keepTyped({ paidOn: invoice.paidOn ?? "", amount: invoice.amountDebited ?? "" });
+    } else if (paidBefore?.paymentStatus) {
+      setAnswer(answerFromStored(paidBefore.paymentStatus, paidAccount));
+      setAccountId(paidBefore.paidAccountId ?? ""); setPaidOn(paidBefore.paidOn ?? ""); setAmount(paidBefore.amountDebited ?? "");
+      keepTyped({ paidOn: paidBefore.paidOn ?? "", amount: paidBefore.amountDebited ?? "" });
     } else if (saysPaid(props.initialPaper, payload.warnings ?? []) && canPayFromAccount) {
       // Paid already, and there is only one place it can have been paid from: that is the answer proposed.
       const only = accounts.filter((account) => account.isActive);
