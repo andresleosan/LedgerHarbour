@@ -364,3 +364,25 @@ it("a customer who pays too much: the line waits for the rest, and only for it",
   expect(await balances(l)).toEqual({ [l.bankKey]: 7_500, trade_debtors: 2_500, "income.sales": -10_000 });
   expect((await review(l)).total).toBe(0);
 });
+
+it("a movement, a transfer or an adjustment sent again after a lost answer is not entered twice", async () => {
+  l = await lab("S1");
+  const { base } = l.w;
+  const bodies: Array<[string, Record<string, unknown>]> = [
+    [`${base}/movements`, { accountId: l.books.cashAccountId, date: "2026-03-30", narrative: "Stamps", headingId: l.books.headings["Phone"], amount: "-10.00" }],
+    [`${base}/transfers`, { fromAccountId: l.books.bankAccountId, toAccountId: l.books.cashAccountId, date: "2026-03-30", amount: "50.00", headingId: l.books.headings["Owner drawings"] }],
+    [`${base}/ledger/adjustments`, { kind: "off_bank", account: "expense.office", direction: "cost", date: "2026-03-30", amountPence: 700, explanation: "home phone" }],
+  ];
+  for (const [path, body] of bodies) {
+    const first = await l.w.ok<Record<string, unknown>>("POST", path, { clientKey: "guard-send-1", ...body });
+    expect(await l.w.ok("POST", path, { clientKey: "guard-send-1", ...body })).toEqual(first);
+    // Changed after the lost answer: it says that the first one was saved.
+    const changed = await l.w.call<{ error: { code: string } }>("POST", path, { clientKey: "guard-send-2", previousKeys: ["guard-send-1"], ...body });
+    expect([changed.status, changed.body.error.code]).toEqual([409, "ALREADY_SAVED"]);
+  }
+  const once = await balances(l);
+  expect(once).toMatchObject({ [l.bankKey]: -5_000, [l.cashKey]: 4_000, owner_capital: -700 });
+  // Another one, with its own key, is another one.
+  for (const [path, body] of bodies) await l.w.ok("POST", path, { clientKey: "guard-send-3", ...body });
+  expect(await balances(l)).toEqual(Object.fromEntries(Object.entries(once).map(([account, pence]) => [account, pence * 2])));
+});

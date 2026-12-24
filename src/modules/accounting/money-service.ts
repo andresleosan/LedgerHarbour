@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
+import { idFromClientKey, isClientKey, refuseSavedBefore } from "../shared/client-key";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository, type HeadingRepository } from "./heading-service";
 import { LedgerError, assertPeriodOpen, type LedgerStore } from "../ledger/contract";
@@ -48,10 +49,20 @@ export interface ManualMovementInput {
   origin?: MovementOrigin;
 }
 
+/** What makes a create safe to send again when its answer was lost (see `shared/client-key`). */
+export interface RepeatableRequest {
+  /** The record's id is worked out from it: the same key again gives back the same record. */
+  clientKey?: string;
+  /** Tries whose answer was lost: one that did get through is told (`ALREADY_SAVED`) instead of making another. */
+  previousKeys?: string[];
+}
+
 export type MovementChanges = Partial<Omit<ManualMovementInput, "origin">>;
 
 /** A row written by a later task (invoice approval, statement import, transfers). */
 export interface InternalMovementInput {
+  /** Given only to a record that may be sent again; otherwise a new one. */
+  id?: string;
   accountId: string;
   date: string;
   narrative: string;
@@ -408,7 +419,7 @@ export async function createMovementsInTransaction(context: MovementWriteContext
   const created: Movement[] = [];
   for (const row of rows) {
     const now = new Date().toISOString();
-    const movement = await context.money.createMovement({ ...(await resolveRow(context, row)), id: randomUUID(), businessId: context.businessId, deletedAt: null, createdBy: context.actorId, createdAt: now, updatedAt: now });
+    const movement = await context.money.createMovement({ ...(await resolveRow(context, row)), id: row.id ?? randomUUID(), businessId: context.businessId, deletedAt: null, createdBy: context.actorId, createdAt: now, updatedAt: now });
     const audit = movementAudit("movement_created", movement);
     await appendAudit(context, context.byReader ? { ...audit, metadata: { ...audit.metadata, ...AUTO_ACCEPT_AUDIT } } : audit);
     created.push(movement);
@@ -456,18 +467,42 @@ async function findManualMovement(context: MovementWriteContext, movementId: str
   return movement;
 }
 
-export async function createMovement(businessId: BusinessId, input: ManualMovementInput, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Movement> {
+/**
+ * Makes a record once per key. `stored` finds what a key made, gone or not; a request that lost a race to another with the same
+ * key finds the record on its second look.
+ */
+async function onceByKey<T>(input: RepeatableRequest | undefined, stored: (key: string) => Promise<{ record: T; live: boolean } | null>, create: () => Promise<T>): Promise<T> {
+  const key = input?.clientKey;
+  if (key !== undefined && !isClientKey(key)) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
+  const repeated = key ? await stored(key) : null;
+  if (repeated) return repeated.record;
+  await refuseSavedBefore(input?.previousKeys, async (previous) => { const found = await stored(previous); return found?.live ? found.record : null; });
+  try {
+    return await create();
+  } catch (error) {
+    const other = key && error instanceof MoneyError && error.code === MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT ? await stored(key) : null;
+    if (other) return other.record;
+    throw error;
+  }
+}
+
+export async function createMovement(businessId: BusinessId, input: ManualMovementInput & RepeatableRequest, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Movement> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   if ((input?.origin ?? "manual") !== "manual") throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
   // Only the documented fields: a transfer group, statement reference or invoice link is never taken from a caller.
   const { accountId, date, narrative, headingId, amount: value } = input ?? ({} as ManualMovementInput);
-  let saved: Movement;
-  try {
-    saved = await context.money.transaction(async () => (await createMovementsInTransaction(context, [{ accountId, date, narrative, headingId, amount: value, origin: "manual" }]))[0]);
-  } catch (error) {
-    throw mapBoundaryError(error);
-  }
-  await announce(context, [{ kind: "movement_saved", businessId: context.businessId, movementId: saved.id }]);
+  const idOf = (key: string) => idFromClientKey(context.businessId, `movement:${key}`);
+  const stored = async (key: string) => { const record = await context.money.findMovement(idOf(key), context.businessId); return record && { record, live: record.deletedAt === null }; };
+  const saved = await onceByKey(input, stored, async () => {
+    try {
+      const id = input.clientKey === undefined ? {} : { id: idOf(input.clientKey) };
+      return await context.money.transaction(async () => (await createMovementsInTransaction(context, [{ ...id, accountId, date, narrative, headingId, amount: value, origin: "manual" }]))[0]);
+    } catch (error) {
+      throw mapBoundaryError(error);
+    }
+  });
+  // Said again for a repeated one too: the first try may have been cut before the books heard of it.
+  if (saved.deletedAt === null) await announce(context, [{ kind: "movement_saved", businessId: context.businessId, movementId: saved.id }]);
   return saved;
 }
 
@@ -591,12 +626,25 @@ async function transferWrite(businessId: BusinessId, actor: OnboardingActor, dep
   return outcome.transfer;
 }
 
-export async function createTransfer(businessId: BusinessId, input: TransferInput, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Transfer> {
-  return transferWrite(businessId, actor, dependencies, async (context) => {
-    const transferGroupId = randomUUID();
-    const [from, to] = await createMovementsInTransaction(context, transferRows(input ?? ({} as TransferInput), transferGroupId));
+export async function createTransfer(businessId: BusinessId, input: TransferInput & RepeatableRequest, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Transfer> {
+  const context = await authorize(businessId, actor, dependencies, "edit_finance");
+  const idOf = (key: string, part: "group" | "from" | "to") => idFromClientKey(context.businessId, `transfer:${part}:${key}`);
+  const stored = async (key: string) => {
+    const [from, to] = [await context.money.findMovement(idOf(key, "from"), context.businessId), await context.money.findMovement(idOf(key, "to"), context.businessId)];
+    return from && to && { record: { transferGroupId: idOf(key, "group"), from, to }, live: from.deletedAt === null };
+  };
+  const key = input?.clientKey;
+  let made = false;
+  const saved = await onceByKey(input, stored, () => transferWrite(businessId, actor, dependencies, async (context) => {
+    const transferGroupId = key === undefined ? randomUUID() : idOf(key, "group");
+    const rows = transferRows(input ?? ({} as TransferInput), transferGroupId);
+    const [from, to] = await createMovementsInTransaction(context, key === undefined ? rows : [{ ...rows[0], id: idOf(key, "from") }, { ...rows[1], id: idOf(key, "to") }]);
+    made = true;
     return { transfer: { transferGroupId, from, to }, auditType: "transfer_created" };
-  });
+  }));
+  // As for a movement: a repeated one may not have reached the books the first time.
+  if (!made && saved.from.deletedAt === null) await announce(context, [{ kind: "movement_saved", businessId: context.businessId, movementId: saved.from.id }]);
+  return saved;
 }
 
 export async function updateTransfer(businessId: BusinessId, transferGroupId: string, changes: TransferChanges, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Transfer> {

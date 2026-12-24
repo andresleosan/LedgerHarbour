@@ -6,7 +6,9 @@ import { SOURCE_KINDS, type Account, type AccountKey, type JournalEntry, type Jo
 import { computeTrialBalance, type TrialBalance } from "./trial-balance";
 import { LedgerServiceError, requireLedgerCapability } from "./ledger-access";
 import { runtimeLedgerDeps, type LedgerDeps } from "./ledger-deps";
+import { liveEntries } from "./live-entries";
 import { CONTROL } from "./standard-chart";
+import { idFromClientKey, isClientKey, refuseSavedBefore } from "../shared/client-key";
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -52,13 +54,20 @@ async function categoryOf(d: LedgerDeps, businessId: BusinessId, key: unknown): 
 
 /**
  * A balanced entry from a plain-language form: move an amount between two categories, or record a cost or
- * income that never touched the bank. The explanation is kept on the entry. Refuses a locked period.
+ * income that never touched the bank. The explanation is kept on the entry. Refuses a locked period. The same `clientKey` again
+ * returns the entry it made; one of `previousKeys` that was saved after all is told instead of making another.
  */
-export async function recordAdjustment(businessId: BusinessId, input: AdjustmentInput, actor: OnboardingActor, deps?: LedgerDeps): Promise<JournalEntry> {
+export async function recordAdjustment(businessId: BusinessId, input: AdjustmentInput & { clientKey?: string; previousKeys?: string[] }, actor: OnboardingActor, deps?: LedgerDeps): Promise<JournalEntry> {
   const d = deps ?? (await runtimeLedgerDeps());
   const actorId = await requireLedgerCapability(businessId, actor, d.tenancy, "edit_finance");
   if (typeof input !== "object" || input === null || !isCalendarDate(input.date) || !Number.isSafeInteger(input.amountPence) || input.amountPence <= 0) throw new LedgerServiceError("INVALID_REQUEST");
   const explanation = requireText(input.explanation, 500);
+  if (input.clientKey !== undefined && !isClientKey(input.clientKey)) throw new LedgerServiceError("INVALID_REQUEST");
+  const idOf = (key: string) => idFromClientKey(businessId, `adjustment:${key}`);
+  const madeBy = async (key: string) => liveEntries(await d.ledger.listEntries(businessId, { sourceKind: "adjustment", sourceId: idOf(key) }))[0] ?? null;
+  const repeated = input.clientKey ? await madeBy(input.clientKey) : null;
+  if (repeated) return repeated;
+  await refuseSavedBefore(input.previousKeys, madeBy);
   const profile = await d.profiles.profileAt(businessId, input.date);
   await d.repository.ensureChart(businessId, profile.legalForm);
   const pence = input.amountPence;
@@ -79,7 +88,7 @@ export async function recordAdjustment(businessId: BusinessId, input: Adjustment
   } else {
     throw new LedgerServiceError("INVALID_REQUEST");
   }
-  const sourceId = randomUUID();
+  const sourceId = input.clientKey ? idOf(input.clientKey) : randomUUID();
   const entries = await d.ledger.post({ businessId, sourceKind: "adjustment", sourceId, date: input.date, narrative: explanation, ...(input.documentId ? { documentId: input.documentId } : {}), lines });
   const entry = entries[entries.length - 1];
   await d.tenancy.appendAuditEvent({ businessId, actorId, type: "ledger_adjustment_recorded", entityId: entry.id, metadata: { kind: input.kind, amountPence: pence } });

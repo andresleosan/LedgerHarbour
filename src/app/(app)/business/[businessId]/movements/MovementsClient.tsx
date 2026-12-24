@@ -9,7 +9,7 @@ import { formatPence, parsePounds, sumPence } from "@/modules/accounting/money";
 import type { FinancialYear, Movement as StoredMovement } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import { formatDate, formatMoney, formatMonth } from "@/ui/format";
-import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, matchesSearch, Notice, PageHeader, SEARCH_FROM, SearchBox, Sheet, useAddressSearch, useConfirm, useToast } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, matchesSearch, Notice, PageHeader, SEARCH_FROM, SearchBox, Sheet, useAddressSearch, useConfirm, useKeyedSave, useSendKey, useToast } from "@/ui/primitives";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 import { AddAccountButton } from "@/ui/start-books/StartBooks";
 import { useUrlLocale } from "@/ui/useUrlLocale";
@@ -119,15 +119,17 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     (found ?? listHeading.current)?.focus();
   }, [busy, edit, movements]);
 
-  const send = async (url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<{ ok: true } | { ok: false; code?: string }> => {
+  const sendKey = useSendKey(`movement:${businessId}`);
+  const keyedSave = useKeyedSave(sendKey);
+  const send = async (url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<{ ok: true } | { ok: false; status: number; code?: string; saved?: unknown }> => {
     try {
       const response = await fetch(url, body === undefined ? { method } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (response.ok) return { ok: true };
       if (response.status === 403) setForbidden(true);
-      const payload = await response.json().catch(() => ({})) as { error?: { code?: string } };
-      return { ok: false, code: payload.error?.code };
+      const payload = await response.json().catch(() => ({})) as { error?: { code?: string; saved?: unknown } };
+      return { ok: false, status: response.status, code: payload.error?.code, saved: payload.error?.saved };
     } catch {
-      return { ok: false };
+      return { ok: false, status: 0 };
     }
   };
 
@@ -164,7 +166,13 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const id = prefix === "edit" ? (transfer ? edit?.transferGroupId : edit?.movementId) : undefined;
     const url = `${api}/${transfer ? "transfers" : "movements"}${id ? `/${id}` : ""}`;
     setBusy(prefix); setErrors(null);
-    const result = await send(url, id ? "PATCH" : "POST", body);
+    // A new one carries its key: sent again after a lost answer, it is not entered twice.
+    const sent = id ? { result: await send(url, "PATCH", body) } : await keyedSave(body, (keyed) => send(url, "POST", keyed), (saved) => {
+      const movement = (saved as { to?: Movement }).to ?? saved as Movement;
+      return `${movement.narrative}, ${formatDate(movement.movementDate, locale)}, ${signed(movement.amount)}`;
+    });
+    const result = "kept" in sent ? { ok: true as const } : sent.result;
+    if (!id && result.ok) sendKey.done();
     if (!result.ok) {
       setErrors({ prefix, fields: { [FIELD_FOR[result.code ?? ""] ?? "form"]: errorFor(result.code, copy) } });
       setBusy(null);

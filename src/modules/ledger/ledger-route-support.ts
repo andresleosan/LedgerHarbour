@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { identityRequired, readJson } from "../accounting/money-route-support";
 import { getCurrentIdentity } from "../auth/session";
 import type { AuthIdentity } from "../auth/auth-provider";
+import { AlreadySavedError } from "../shared/client-key";
 import { LedgerError } from "./contract";
 import { LedgerServiceError, type LedgerServiceErrorCode } from "./ledger-access";
 
@@ -19,6 +20,7 @@ const POSTING_STATUS: Record<LedgerError["code"], number> = { PERIOD_LOCKED: 409
 /** The one error shape of the ledger routes. Anything unexpected is a 500 with no detail. */
 export function ledgerErrorResponse(error: unknown): NextResponse {
   if (error instanceof LedgerServiceError) return NextResponse.json({ error: { code: error.code, message: "The request could not be completed." } }, { status: SERVICE_STATUS[error.code] });
+  if (error instanceof AlreadySavedError) return NextResponse.json({ error: { code: "ALREADY_SAVED", message: "An earlier try was saved.", saved: error.saved } }, { status: 409 });
   if (error instanceof LedgerError) return NextResponse.json({ error: { code: error.code, message: error.code === "PERIOD_LOCKED" ? "That period is locked." : "The entry is not valid." } }, { status: POSTING_STATUS[error.code] });
   return NextResponse.json({ error: { code: "LEDGER_REQUEST_FAILED", message: "The ledger request could not be completed." } }, { status: 500 });
 }

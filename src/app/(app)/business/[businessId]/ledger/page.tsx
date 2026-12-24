@@ -9,7 +9,8 @@ import { accountName } from "@/ui/labels/account-name";
 import { humanLabel } from "@/ui/labels/human-label";
 import {
   AmountInput, Button, ButtonLink, DataTable, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader,
-  SegmentedChoice, Select, Textarea, TextInput, focusFirstInvalid, useConfirm, useToast,
+  SegmentedChoice, Select, Textarea, TextInput, focusFirstInvalid, useConfirm, useKeyedSave, useSendKey, useToast,
+  type KeyedResult,
 } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
@@ -189,14 +190,26 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
     return year ? { from: year.startDate, to: year.endDate } : thisYear();
   };
 
-  const send = async (name: string, path: string, body: unknown, setErrors: (errors: Errors) => void, success: string, forbidden?: string): Promise<boolean> => {
+  const adjustmentKey = useSendKey(`adjustment:${businessId}`);
+  const saveAdjustment = useKeyedSave(adjustmentKey);
+  const send = async (name: string, path: string, body: unknown, setErrors: (errors: Errors) => void, success: string, forbidden?: string, save?: ReturnType<typeof useKeyedSave>): Promise<boolean> => {
     setBusy(name);
     setErrors({});
     try {
-      const response = await fetch(`${api}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({})) as { error?: { code?: string } };
-        setErrors({ server: forbidden && response.status === 403 && payload.error?.code === "INSUFFICIENT_CAPABILITY" ? forbidden : errorText(response.status, payload.error?.code, copy.errors) });
+      const post = async (sent: unknown): Promise<KeyedResult> => {
+        const response = await fetch(`${api}/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(sent) });
+        if (response.ok) return { ok: true };
+        const payload = await response.json().catch(() => ({})) as { error?: { code?: string; saved?: unknown } };
+        return { ok: false, status: response.status, code: payload.error?.code, saved: payload.error?.saved };
+      };
+      const sent = save ? await save(body as Record<string, unknown>, post, (saved) => {
+        const entry = saved as { narrative: string; date: string };
+        return `${entry.narrative}, ${formatDate(entry.date, locale)}`;
+      }) : { result: await post(body) };
+      if ("kept" in sent) return true;
+      const { result } = sent;
+      if (!result.ok) {
+        setErrors({ server: forbidden && result.status === 403 && result.code === "INSUFFICIENT_CAPABILITY" ? forbidden : errorText(result.status, result.code, copy.errors) });
         return false;
       }
       toast.show({ message: success });
@@ -253,7 +266,8 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
     else if (move.from === move.to) errors.to = books.move.sameCategory;
     const amountPence = checkCommon(move, errors);
     if (Object.values(errors).some(Boolean) || amountPence === null) { setMoveErrors(errors); focusAfterRender(form); return; }
-    if (await send("move", "adjustments", { kind: "move", date: move.date, fromAccount: move.from, toAccount: move.to, amountPence, explanation: move.explanation.trim() }, setMoveErrors, books.move.success)) {
+    if (await send("move", "adjustments", { kind: "move", date: move.date, fromAccount: move.from, toAccount: move.to, amountPence, explanation: move.explanation.trim() }, setMoveErrors, books.move.success, undefined, saveAdjustment)) {
+      adjustmentKey.done();
       setMove({ ...move, amount: "", explanation: "" });
       void loadBalances(range.from, range.to);
     }
@@ -267,7 +281,8 @@ export default function LedgerPage({ params }: { params: Promise<{ businessId: s
     if (!offBank.account) errors.account = books.common.choose;
     const amountPence = checkCommon(offBank, errors);
     if (Object.values(errors).some(Boolean) || amountPence === null) { setOffBankErrors(errors); focusAfterRender(form); return; }
-    if (await send("offBank", "adjustments", { kind: "off_bank", date: offBank.date, account: offBank.account, direction: offBank.direction, amountPence, explanation: offBank.explanation.trim() }, setOffBankErrors, books.offBank.success)) {
+    if (await send("offBank", "adjustments", { kind: "off_bank", date: offBank.date, account: offBank.account, direction: offBank.direction, amountPence, explanation: offBank.explanation.trim() }, setOffBankErrors, books.offBank.success, undefined, saveAdjustment)) {
+      adjustmentKey.done();
       setOffBank({ ...offBank, amount: "", explanation: "" });
       void loadBalances(range.from, range.to);
     }

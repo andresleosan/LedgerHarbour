@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 
 import { getPersistenceContext } from "../persistence/repository-factory";
 import { LedgerError } from "../ledger/contract";
+import { AlreadySavedError, CLIENT_KEY_PATTERN, MAX_PREVIOUS_KEYS } from "../shared/client-key";
+import { z } from "zod";
 import { ExportError } from "./export-service";
 import { MONEY_ERROR_CODES, MoneyError, type MoneyErrorCode } from "./money-repository";
 import type { BankRepository } from "../bank/repository";
@@ -24,12 +26,16 @@ const BAD_REQUEST = new Set<MoneyErrorCode>([
   MONEY_ERROR_CODES.UNKNOWN_TEMPLATE_SHEET,
 ]);
 
+/** The keys a create carries so it can be sent again (see `shared/client-key`). */
+export const repeatableFields = { clientKey: z.string().regex(CLIENT_KEY_PATTERN).optional(), previousKeys: z.array(z.string()).max(MAX_PREVIOUS_KEYS).optional() };
+
 /** Shared by the financial-years, money-accounts and movements routes; everything else is a state conflict (409). */
 export function moneyErrorResponse(error: unknown): NextResponse {
   if (error instanceof MoneyError) {
     const status = NOT_FOUND.has(error.code) ? 404 : FORBIDDEN.has(error.code) ? 403 : BAD_REQUEST.has(error.code) ? 400 : 409;
     return NextResponse.json({ error: { code: error.code, message: error.message } }, { status });
   }
+  if (error instanceof AlreadySavedError) return NextResponse.json({ error: { code: "ALREADY_SAVED", message: "An earlier try was saved.", saved: error.saved } }, { status: 409 });
   if (error instanceof LedgerError) return NextResponse.json({ error: { code: error.code, message: "That period is locked." } }, { status: 409 });
   return NextResponse.json({ error: { code: "MONEY_REQUEST_FAILED", message: "The accounts request could not be completed." } }, { status: 500 });
 }

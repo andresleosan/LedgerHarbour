@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { createMovement, listMovements } from "../../../../../modules/accounting/money-service";
 import { MOVEMENT_ORIGINS } from "../../../../../modules/accounting/money-repository";
-import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson } from "../../../../../modules/accounting/money-route-support";
+import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson, repeatableFields } from "../../../../../modules/accounting/money-route-support";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
@@ -17,6 +17,7 @@ const createSchema = z.object({
   headingId: z.string(),
   amount: z.string(),
   origin: z.enum(MOVEMENT_ORIGINS).optional(),
+  ...repeatableFields,
 }).strict();
 
 export async function GET(request: Request, context: RouteContext) {
