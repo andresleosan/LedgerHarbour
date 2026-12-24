@@ -59,7 +59,7 @@ export const QWEN_ROLE: RoleConfig = {
   images: true,
   extraBody: { reasoning_effort: "none" },
   thinkingLowBody: { reasoning_effort: "low" },
-  requestTimeoutSeconds: 600,
+  requestTimeoutSeconds: 180,
 };
 
 /** What the menu and `diagnose` use without a configuration file: local only. */

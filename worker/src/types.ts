@@ -87,7 +87,7 @@ export interface RoleConfig {
   extraBody: Record<string, unknown>;
   /** Merged instead of extraBody when a call asks for thinking "low". */
   thinkingLowBody: Record<string, unknown>;
-  /** Longest one request may take before the engine counts as not answering. Default 600. */
+  /** Longest one request may take before the engine counts as not answering. 180 unless the file says. */
   requestTimeoutSeconds?: number;
   /** Set by the program, never by the file: only the managed llama-server takes these prompts. */
   promptFormat?: PromptFormat;
