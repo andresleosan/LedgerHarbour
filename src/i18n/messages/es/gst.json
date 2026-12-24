@@ -13,7 +13,8 @@
     "next": "Periodo siguiente",
     "due": "Vence el {date}.",
     "noDue": "Este periodo no tiene fecha de vencimiento.",
-    "nextNotEnded": "El periodo siguiente todavía no ha terminado."
+    "nextNotEnded": "El periodo siguiente todavía no ha terminado.",
+    "late": "Presentarla tarde puede costar una multa."
   },
   "settlement": {
     "payable": "Debes {amount}",
@@ -65,7 +66,7 @@
     },
     "fixTray": "Abrir Por revisar",
     "warningsTitle": "Conviene mirar ({count})",
-    "fixBank": "Abrir Banco y efectivo",
+    "fixBank": "Abrir Cuentas y extractos",
     "prepare": "Preparar la declaración",
     "pending": {
       "one": "Falta {count} cosa",
@@ -139,7 +140,7 @@
     "none": "Ninguna"
   },
   "loadErrorBody": "No se ha perdido nada. Revisa tu conexión e inténtalo de nuevo.",
-  "retry": "Intentar de nuevo",
+  "retry": "Reintentar",
   "common": {
     "working": "Trabajando…"
   },

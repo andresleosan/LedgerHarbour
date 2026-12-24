@@ -6,14 +6,14 @@
   "loadError": "No se pudo cargar el informe. Inténtalo de nuevo.",
   "loading": "Cargando el informe…",
   "loadErrorTitle": "No se pudo cargar el informe",
-  "yearsError": "No se pudieron cargar tus ejercicios.",
+  "yearsError": "No se pudieron cargar tus años.",
   "emptyTitle": "Todavía no hay nada en estas fechas",
   "empty": "Las cifras aparecen aquí cuando haya movimientos, facturas o nóminas dentro de las fechas.",
   "forbiddenTitle": "No puedes ver estos informes",
-  "noYearTitle": "Todavía no hay ejercicio",
-  "noYearBody": "Crea el ejercicio y añade primero tus cuentas de banco y de caja.",
-  "noYearLink": "Cuentas y ejercicio",
-  "backHome": "Volver al inicio",
+  "noYearTitle": "Todavía no hay año",
+  "noYearBody": "Crea el año y añade primero tus cuentas de banco y efectivo.",
+  "noYearLink": "Banco y año",
+  "backHome": "Ir a Inicio",
   "retry": "Reintentar",
   "chooser": {
     "label": "Informe"
@@ -42,7 +42,7 @@
     "from": "Desde",
     "to": "Hasta",
     "at": "A fecha de",
-    "year": "Ejercicio",
+    "year": "Año",
     "rangeInvalid": "La fecha final es anterior a la inicial.",
     "comparative": "Mostrar el año pasado al lado",
     "monthly": "Mostrar cada mes",
@@ -75,7 +75,9 @@
     "assets": "Total que se posee",
     "liabilities": "Total que se debe",
     "equity": "Total de la participación del propietario",
-    "netAssets": "Lo que se posee menos lo que se debe"
+    "netAssets": "Lo que se posee menos lo que se debe",
+    "netLoss": "Pérdida",
+    "netResult": "Beneficio o pérdida"
   },
   "lines": {
     "income.turnover": "Ventas",

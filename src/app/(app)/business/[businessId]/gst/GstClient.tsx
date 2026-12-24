@@ -213,7 +213,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
         <p className={styles.owe}>{before}<FigureLink businessId={businessId} figureKey="gst.settlement" pence={settlement.amountPence} locale={locale} context={copy.boxes.short["8"]} />{after}</p>
         {annualDates
           ? <p className={compact.muted}>{fill(copy.scheme.returnDue, { date: date(annualDates.returnDue) })} {fill(copy.scheme.interimDue, { date: date(annualDates.interimPaymentDue) })}</p>
-          : current.registered ? <p className={compact.muted}>{dueDate === null ? copy.period.noDue : fill(copy.period.due, { date: date(dueDate) })}</p> : null}
+          : current.registered ? <p className={compact.muted}>{dueDate === null ? copy.period.noDue : fill(copy.period.due, { date: date(dueDate) })}{dueDate !== null && dueDate < todayIso() ? ` ${copy.period.late}` : ""}</p> : null}
       </div>
     );
   };

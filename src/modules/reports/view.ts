@@ -83,7 +83,10 @@ export function buildReportView(data: ReportData, locale: SupportedLocale): Repo
         rows.push({ kind: "total", label: copy.totals[section.key], cells: cells(section) });
         if (section.key === "cost_of_sales") rows.push({ kind: "total", label: copy.totals.grossProfit, cells: cells(report.grossProfit) });
       }
-      rows.push({ kind: "total", label: copy.totals.netProfit, cells: cells(report.netProfit) });
+      // Home says "loss" when it is one: so does the report, unless this year and the last one disagree. A month keeps its own sign.
+      const signs = [report.netProfit.current, ...(report.netProfit.comparative ? [report.netProfit.comparative] : [])].map((figure) => Math.sign(figure.pence)).filter((sign) => sign !== 0);
+      const net = signs.every((sign) => sign > 0) ? copy.totals.netProfit : signs.every((sign) => sign < 0) ? copy.totals.netLoss : copy.totals.netResult;
+      rows.push({ kind: "total", label: net, cells: cells(report.netProfit) });
       return { title: copy.titles.profitAndLoss, subtitle: range(report.range.from, report.range.to), columns, rows, notes: [] };
     }
 

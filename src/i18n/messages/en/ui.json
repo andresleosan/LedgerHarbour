@@ -35,9 +35,9 @@
       "documents": "Documents",
       "movements": "Movements",
       "year": "For your accountant",
-      "accounts": "Accounts",
+      "accounts": "Bank and year",
       "members": "People",
-      "categories": "Categories",
+      "categories": "Invoice categories",
       "reader": "Reader",
       "advanced": "Advanced",
       "portfolio": "My businesses",
@@ -74,12 +74,20 @@
       "currenciesHint": "The currencies of your invoices.",
       "projects": "Projects",
       "projectsHint": "Ask for a project and see the ones you have.",
-      "dangerZone": "Danger zone",
-      "dangerZoneHint": "How to pause the business, and a copy of everything to download."
+      "dangerZone": "Backup and closing",
+      "dangerZoneHint": "Download everything in one file, or close the business."
     },
     "account": "Account",
     "pending": "{count} waiting",
-    "pendingOne": "1 waiting"
+    "pendingOne": "1 waiting",
+    "settingsHints": {
+      "profile": "Your details and what decides your taxes.",
+      "accounts": "Your bank and cash accounts, and the dates of your year.",
+      "members": "Who has access and what they can do.",
+      "categories": "The ones you choose when you review an invoice.",
+      "reader": "How your papers are read.",
+      "advanced": "Workbook for your accountant, currencies, backup."
+    }
   },
   "platform": {
     "tabs": "Platform workspace"
@@ -87,8 +95,11 @@
   "states": {
     "loadingDefault": "Loading…",
     "errorTitle": "This page could not load",
-    "errorBody": "Nothing you already saved is lost. Try again; if it keeps failing, reload the page.",
-    "retry": "Try again"
+    "errorBody": "Nothing you already saved has been lost.",
+    "retry": "Try again",
+    "toHome": "Go to Home",
+    "notFoundTitle": "We could not find this page",
+    "notFoundBody": "The address may be wrong, or the page may no longer exist."
   },
   "field": {
     "optional": "(optional)"
@@ -185,7 +196,7 @@
     "tabPanel": "Panel of",
     "chipsLabel": "Filter",
     "chipAll": "All",
-    "chipReview": "Needs review",
+    "chipReview": "To review",
     "chipPaid": "Paid",
     "disclosure": "A disclosure for long pages",
     "disclosureBody": "Hidden detail that opens on demand.",
@@ -200,7 +211,7 @@
       "_unknown": "Unknown status",
       "uploaded": "Uploaded",
       "processing": "Reading the document",
-      "needs_review": "Needs review",
+      "needs_review": "To review",
       "approved": "Approved",
       "failed": "Could not be read"
     },
@@ -268,7 +279,7 @@
       "_unknown": "Locked period",
       "month": "Month",
       "gst_period": "GST period",
-      "year": "Financial year"
+      "year": "Year"
     },
     "accountKey": {
       "_unknown": "An account",

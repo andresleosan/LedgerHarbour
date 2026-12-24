@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 export interface EmptyStateProps { title: string; body: string; action?: ReactNode }
 export interface LoadingStateProps { label: string; rows?: number }              // default 3 skeleton rows
-export interface ErrorStateProps { title: string; body: string; retry?: { label: string; onClick: () => void }; /** Route-level errors replace the page, so they carry its h1. */ headingLevel?: 1 | 2 }
+export interface ErrorStateProps { title: string; body: string; retry?: { label: string; onClick: () => void }; /** A way out when trying again does not help: a plain link, so the page is loaded afresh. */ exit?: { label: string; href: string }; /** Route-level errors replace the page, so they carry its h1. */ headingLevel?: 1 | 2 }
 
 export function EmptyState({ title, body, action }: EmptyStateProps) {
   return (
@@ -24,13 +24,18 @@ export function LoadingState({ label, rows = 3 }: LoadingStateProps) {
   );
 }
 
-export function ErrorState({ title, body, retry, headingLevel = 2 }: ErrorStateProps) {
+export function ErrorState({ title, body, retry, exit, headingLevel = 2 }: ErrorStateProps) {
   const Heading = headingLevel === 1 ? "h1" : "h2";
   return (
     <div className="lh-error" role="alert">
       <Heading className={`lh-error-title${headingLevel === 1 ? " lh-error-heading-1" : ""}`}>{title}</Heading>
       <p className="lh-error-body">{body}</p>
-      {retry ? <button type="button" className="lh-button lh-button-primary" onClick={retry.onClick}>{retry.label}</button> : null}
+      {retry || exit ? (
+        <div className="lh-actions">
+          {retry ? <button type="button" className="lh-button lh-button-primary" onClick={retry.onClick}>{retry.label}</button> : null}
+          {exit ? <a className="lh-button lh-button-secondary" href={exit.href}>{exit.label}</a> : null}
+        </div>
+      ) : null}
     </div>
   );
 }

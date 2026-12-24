@@ -24,7 +24,7 @@ test("an owner opens the reports, switches report and language, and the page doe
   await page.goto(`/business/${businessId}/reports?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Reports" })).toBeVisible(firstCompile);
   await expect(page.getByText("There is no financial year yet")).toBeVisible(firstCompile);
-  await expect(page.getByRole("link", { name: "Accounts and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
+  await expect(page.getByRole("link", { name: "Bank and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
   await page.waitForTimeout(2000);
   await expect(page.getByText("Loading the report…")).toHaveCount(0);
 
@@ -65,7 +65,7 @@ test("an owner opens the reports, switches report and language, and the page doe
   await page.goto(`/business/${businessId}/reports?locale=es`);
   await expect(page.getByRole("heading", { level: 1, name: "Informes" })).toBeVisible(firstCompile);
   await page.getByRole("combobox", { name: "Informe", exact: true }).selectOption({ label: "Entradas y salidas de dinero" });
-  await expect(page.getByText("Todavía no hay ejercicio")).toBeVisible();
+  await expect(page.getByText("Todavía no hay año")).toBeVisible();
 
   for (const viewport of [{ width: 390, height: 844 }, { width: 1280, height: 800 }]) {
     await page.setViewportSize(viewport);

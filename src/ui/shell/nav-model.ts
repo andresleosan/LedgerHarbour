@@ -11,7 +11,7 @@ export const NAV_SECTIONS: readonly SectionDefinition[] = [
   { id: "home", pages: ["home"] },
   { id: "review", pages: ["inbox", "review-lines", "monthly"] },
   { id: "purchases", pages: ["invoices", "contacts", "documents"] },
-  { id: "sales", pages: ["sales"] },
+  { id: "sales", pages: ["sales"], icon: "sales" },
   { id: "bank", pages: ["movements", "bank"], icon: "bank" },
   { id: "payroll", pages: ["payroll"] },
   { id: "tax", pages: ["calendar", "gst", "filings", "year-end"] },
@@ -26,8 +26,11 @@ const PAGES_UNDER_TAB: Record<string, readonly string[]> = {
   advanced: ["/settings/workbook", "/settings/chart", "/settings/currencies", "/settings/danger-zone", "/projects"],
 };
 
+/** The settings as a list of rows: what Settings opens on the phone. */
+export const SETTINGS_LIST = "/settings";
+
 /** Pages that only mark their section in the menu, without its tabs. */
-const PAGES_UNDER_SECTION: Record<string, readonly string[]> = { reports: ["/explain"], profile: ["/setup"] };
+const PAGES_UNDER_SECTION: Record<string, readonly string[]> = { reports: ["/explain"], profile: ["/setup", SETTINGS_LIST] };
 
 function labelOf(key: keyof typeof messages.en.ui.shell.nav): Label {
   return { en: messages.en.ui.shell.nav[key], es: messages.es.ui.shell.nav[key] };
@@ -47,6 +50,12 @@ export const SHELL_NAV_ITEMS: readonly ShellNavItem[] = [
   { key: "reader", href: "/settings/reader", label: labelOf("reader"), icon: "settings", order: 94 },
   { key: "advanced", href: "/settings/advanced", label: labelOf("advanced"), icon: "settings", order: 95 },
 ];
+
+/** The rows of the settings list, in the order of the tabs. */
+export const SETTINGS_PAGES = [
+  { key: "profile", href: "/profile" }, { key: "accounts", href: "/settings/accounts" }, { key: "members", href: "/settings/members" },
+  { key: "categories", href: "/settings/categories" }, { key: "reader", href: "/settings/reader" }, { key: "advanced", href: "/settings/advanced" },
+] as const;
 
 /** The main action, not a page of the menu. */
 export const UPLOAD_ITEM: ShellNavItem = { key: "upload", href: "/upload", label: labelOf("upload"), icon: "upload", order: 0 };

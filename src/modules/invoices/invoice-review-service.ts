@@ -1,8 +1,8 @@
-import { createInvoiceRepository, getInvoice, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
+import { createInvoiceRepository, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
-import { paymentMayBeFiled, possibleDuplicate, supplierKnown } from "./reader-doubts";
+import { paymentMayBeFiled, possibleDuplicate, supplierKnown, unusualTotal } from "./reader-doubts";
 import { isInvoiceField, readerChoices, type ReaderChoice } from "./reader-choices";
 import { isInPounds, paperNotes, type PaperNoteCode } from "./reader-paper";
 import type { Document } from "../documents/document-service";
@@ -63,13 +63,17 @@ async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDepende
   for (const code of paperNotes(invoice.readerPaper)) if (!(code === "paper_credit_note" && invoice.kind === "credit_note")) note(code);
   // Approved as it stands, its figures would count as pounds.
   if (invoice.readerPaper && invoice.currencyReference && !isInPounds(invoice.currencyReference)) note("paper_not_pounds");
-  if (invoice.readerPaper && !invoice.currencyReference) open.push({ field: "currencyReference", code: "paper_no_currency" });
+  const currency = (code: PaperNoteCode) => open.push({ field: "currencyReference", code });
+  if (invoice.readerCurrency === "jersey" && invoice.confidenceData.currencyReference < 1) currency("paper_jersey_pounds");
+  if (!invoice.currencyReference && invoice.readerCurrency === "other") currency("paper_other_currency");
+  else if (invoice.readerPaper && !invoice.currencyReference) currency("paper_no_currency");
   if (invoice.readerUnproven) note("paper_not_proven");
   if (invoice.reviewState === "approved" || invoice.voidedAt) return open;
   // Only a business whose readings go in by themselves wonders why this one did not.
   if (invoice.readerPaper && await businessAutoAccepts(invoice.businessId, dependencies.readerSettings)) {
     const { purchases } = await resolvePurchases(dependencies);
     if (!supplierKnown(purchases && invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null)) note("paper_new_supplier");
+    else if (await unusualTotal(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_unusual_total");
   }
   if (await possibleDuplicate(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_possible_duplicate");
   if (await paymentMayBeFiled(invoice, dependencies.money ?? resolveDefaultMoneyRepository())) note("paper_payment_filed");
@@ -132,18 +136,16 @@ export async function listInvoices(businessId: BusinessId, actor: OnboardingActo
     await requireBusinessOperational(tenancy, businessId);
     const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
     requireCapability(membership!, "read_finance");
-    const values = await invoices.listByBusinessId(businessId);
-    const result: InvoiceListItem[] = [];
-    for (const invoice of values) {
-      try {
-        const visibleInvoice = await getInvoice(invoice.id, actorId, dependencies);
-        const document = await (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).findById(visibleInvoice.documentId);
-        if (document) result.push({ ...visibleInvoice, documentStatus: document.status });
-      } catch {
-        // A broken document link is not returned as an invoice review row.
-      }
-    }
-    return result;
+    const [values, documents] = await Promise.all([
+      invoices.listByBusinessId(businessId),
+      (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).listByBusinessId(businessId),
+    ]);
+    const statusOf = new Map(documents.map((document) => [document.id, document.status]));
+    // A broken document link is not returned as an invoice review row.
+    return values.flatMap((invoice) => {
+      const documentStatus = statusOf.get(invoice.documentId);
+      return documentStatus ? [{ ...invoice, documentStatus }] : [];
+    });
   } catch (error) {
     if (error instanceof BusinessLifecycleError || error instanceof AuthorizationError) throw error;
     throw error;

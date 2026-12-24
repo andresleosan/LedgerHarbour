@@ -138,6 +138,9 @@ export type InvoicePayment =
   | { status: "unpaid" }
   | { status: "paid_privately" };
 
+export const READER_CURRENCIES = ["jersey", "other"] as const;
+export type ReaderCurrency = (typeof READER_CURRENCIES)[number];
+
 export interface Invoice extends InvoiceDraft {
   id: InvoiceId;
   businessId: BusinessId;
@@ -159,6 +162,8 @@ export interface Invoice extends InvoiceDraft {
   readerCrossCheck?: CrossCheck;
   /** LH-082: it waits because its values could not be proven against the paper's own text (a photo or a scan), with auto-accept on. */
   readerUnproven?: true;
+  /** The paper's own currency, when the app does not keep it: "jersey" was taken as pounds (they are worth the same), "other" was left empty. */
+  readerCurrency?: ReaderCurrency;
   /** The supplier as a contact (CON-1); read through `survivingContact` because contacts can be merged. */
   contactId?: string | null;
   /** The supplier's own GST number as printed on the document (AUT-1); once approved, the number the approval relied on. */
@@ -172,7 +177,11 @@ export interface InvoiceRepository {
   create(invoice: Invoice): Promise<Invoice>;
   findById(invoiceId: InvoiceId): Promise<Invoice | null>;
   findByDocumentId(documentId: DocumentId): Promise<Invoice | null>;
+  /** The invoices of these papers of one business. */
+  listByDocumentIds(businessId: BusinessId, documentIds: readonly string[]): Promise<Invoice[]>;
   hasCurrencyReference(businessId: BusinessId, reference: string): Promise<boolean>;
+  /** Whether an invoice of the business may carry this currency; a store without this keeps any. */
+  keepsCurrency?(businessId: BusinessId, reference: string): Promise<boolean>;
   update(invoice: Invoice): Promise<Invoice>;
   updateIfUnchanged(invoice: Invoice, expectedReviewState: InvoiceDraft["reviewState"], expectedUpdatedAt: string): Promise<Invoice>;
   listByBusinessId(businessId: BusinessId): Promise<Invoice[]>;
@@ -245,6 +254,10 @@ class MemoryInvoiceRepository implements InMemoryInvoiceRepository {
     return [...this.invoices!.values()]
       .filter((invoice) => invoice.businessId === businessId)
       .map((invoice) => ({ ...invoice, confidenceData: { ...invoice.confidenceData } }));
+  }
+
+  async listByDocumentIds(businessId: BusinessId, documentIds: readonly string[]): Promise<Invoice[]> {
+    return (await this.listByBusinessId(businessId)).filter((invoice) => documentIds.includes(invoice.documentId));
   }
 }
 
@@ -497,9 +510,9 @@ export async function createInvoiceFromOcr(
   options: { inLock?: boolean } = {},
 ): Promise<Invoice> {
   const resolved = dependencies(input);
-  let draft: InvoiceDraft;
+  let parsed: InvoiceDraft;
   try {
-    draft = parseInvoice(result, "ocr");
+    parsed = parseInvoice(result, "ocr");
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === INVOICE_PARSER_ERROR_CODES.MALFORMED_OCR_OUTPUT) {
       throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_INVOICE);
@@ -509,6 +522,7 @@ export async function createInvoiceFromOcr(
   const create = async (): Promise<Invoice> => {
     const existing = await resolved.invoices.findByDocumentId(documentId);
     if (existing) return existing;
+    const { draft, readerCurrency } = await withKnownCurrency(parsed, businessId, resolved.invoices);
     const now = new Date().toISOString();
     const { purchases, profileReader, codings: runtimeCodings, headings: runtimeHeadings } = await resolvePurchases(input);
     const codings = input.codings ?? runtimeCodings ?? resolved.codings;
@@ -519,6 +533,7 @@ export async function createInvoiceFromOcr(
       ...(result.paper ? { readerPaper: { ...result.paper } } : {}),
       ...(result.crossCheck ? { readerCrossCheck: result.crossCheck } : {}),
       ...(result.unproven ? { readerUnproven: true as const } : {}),
+      ...(readerCurrency ? { readerCurrency } : {}),
     };
     if (!purchases) return resolved.invoices.create(base);
 
@@ -565,6 +580,20 @@ export async function createInvoiceFromOcr(
     }
     throw error;
   }
+}
+
+/**
+ * An invoice read in a currency the business does not keep is not lost: Jersey pounds are proposed as pounds, any other is
+ * left empty, and both wait for the owner, who is told.
+ */
+async function withKnownCurrency(draft: InvoiceDraft, businessId: BusinessId, invoices: InvoiceRepository): Promise<{ draft: InvoiceDraft; readerCurrency?: ReaderCurrency }> {
+  const currency = draft.currencyReference;
+  if (currency === null || currency === "GBP" || (await invoices.keepsCurrency?.(businessId, currency) ?? currency !== "JEP")) return { draft };
+  const jersey = currency === "JEP";
+  return {
+    draft: { ...draft, currencyReference: jersey ? "GBP" : null, confidenceData: { ...draft.confidenceData, currencyReference: 0 }, reviewState: "needs_review" },
+    readerCurrency: jersey ? "jersey" : "other",
+  };
 }
 
 /** The number that proves input GST on an invoice (GST-2): the one printed on its document, else its supplier's own, read through merges. */

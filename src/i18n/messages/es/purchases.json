@@ -58,7 +58,7 @@
   "upload": {
     "typeLabel": "¿Qué es este documento?",
     "types": {
-      "invoice": "Una factura de compra o un recibo",
+      "invoice": "Una factura de compra o un ticket",
       "loan": "Un contrato de préstamo",
       "asset_purchase": "Documentos de compra de un activo",
       "licence": "Una licencia del negocio",
@@ -67,7 +67,7 @@
       "other": "Otra cosa",
       "bank_statement": "Un extracto bancario"
     },
-    "typeHint": "Todo lo que no sea una factura o un recibo se archiva de forma segura y se guarda para tus registros. No se lee ni se convierte en factura.",
+    "typeHint": "Todo lo que no sea una factura o un ticket se archiva de forma segura y se guarda para tus registros. No se lee ni se convierte en factura.",
     "yearLabel": "¿De qué año es?",
     "stored": "Archivado. Se guarda con tus registros y no se ha leído."
   }

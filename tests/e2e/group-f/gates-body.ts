@@ -9,7 +9,7 @@ export { VIEWPORTS };
 const firstCompile = { timeout: 90_000 };
 
 const ROUTES: Array<[string, string, string]> = [
-  ["accounts", "/settings/accounts", "Money accounts and year"],
+  ["accounts", "/settings/accounts", "Bank and year"],
   ["workbook", "/settings/workbook", "Your accountant's workbook"],
   ["categories", "/settings/categories", "Invoice categories"],
   ["chart", "/settings/chart", "Book categories"],
@@ -17,7 +17,7 @@ const ROUTES: Array<[string, string, string]> = [
   ["members", "/settings/members", "People"],
   ["advanced", "/settings/advanced", "Advanced"],
   ["reader", "/settings/reader", "Reader"],
-  ["danger zone", "/settings/danger-zone", "Danger zone"],
+  ["danger zone", "/settings/danger-zone", "Backup and closing"],
   ["join requests", "/members", "Join requests"],
   ["projects", "/projects", "Projects"],
 ];

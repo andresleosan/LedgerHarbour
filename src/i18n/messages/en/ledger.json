@@ -23,7 +23,7 @@
   "books": {
     "title": "Your books",
     "dates": {
-      "year": "Financial year",
+      "year": "Year",
       "other": "Other dates",
       "from": "From",
       "to": "To",

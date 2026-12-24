@@ -169,12 +169,13 @@ const WORKER_HOST_PATTERN = /^[a-z0-9.-]+(:\d{2,5})?$/;
 /**
  * LH-082: the local reader's token, kept only as its SHA-256 (lowercase hex), and the tailnet host its requests must come to
  * (lowercase, with its port when it is not the default). The one check of these two values: the production gate and the
- * reader's routes (worker/auth.ts) both use it. Null when either is missing or malformed.
+ * reader's routes (worker/auth.ts) both use it. Null when either is missing or malformed. Two hashes separated by a comma
+ * let the token be changed without stopping the reader: the new one is added, the reader changes, the old one is removed.
  */
-export function workerConfiguration(environment: Readonly<Record<string, string | undefined>> = process.env): { hash: string; host: string } | null {
-  const hash = environment.WORKER_TOKEN_SHA256 ?? "";
+export function workerConfiguration(environment: Readonly<Record<string, string | undefined>> = process.env): { hashes: string[]; host: string } | null {
+  const hashes = (environment.WORKER_TOKEN_SHA256 ?? "").split(",");
   const host = environment.WORKER_HOST ?? "";
-  return WORKER_TOKEN_SHA256_PATTERN.test(hash) && WORKER_HOST_PATTERN.test(host) ? { hash, host } : null;
+  return hashes.length <= 2 && hashes.every((hash) => WORKER_TOKEN_SHA256_PATTERN.test(hash)) && WORKER_HOST_PATTERN.test(host) ? { hashes, host } : null;
 }
 
 /** True when the reader's token hash and host are both set and well formed. */

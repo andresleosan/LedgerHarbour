@@ -122,7 +122,7 @@ function registerInvoiceReview(viewport: GateViewport) {
     test("the title, the badge, the field types and the original document", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await openReview(browser, seed.invoices.preview);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invoice from LedgerHarbour Demo Supplier");
-      await expect(page.getByTestId("review-state")).toHaveText("Needs review");
+      await expect(page.getByTestId("review-state")).toHaveText("To review");
       await expect(page.getByText("Low confidence").first()).toBeVisible();
       await expect(page.getByLabel("Total", { exact: true })).toHaveAttribute("inputmode", "decimal");
       await expect(page.getByLabel("Invoice date", { exact: true })).toHaveAttribute("type", "date");

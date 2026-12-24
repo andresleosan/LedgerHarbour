@@ -71,6 +71,8 @@
 }
 .linkRow:hover { background: var(--lh-surface-sunken); }
 
+.textLink { display: inline-flex; align-items: center; min-height: var(--lh-target); color: var(--lh-brand-strong); font-weight: 600; }
+
 .linkBox { overflow-wrap: anywhere; font-size: var(--lh-text-sm); user-select: all; }
 
 .disclosureBody { display: grid; gap: var(--lh-space-3); padding-block: var(--lh-space-2) var(--lh-space-4); }

@@ -96,8 +96,8 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
 
   await page.goto(`/business/${secondId}/upload?locale=es`);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Más" }).click();
-  await expect(page.locator(".shell-more .business-option-name").filter({ hasText: inactiveName })).toHaveCSS("overflow-wrap", "anywhere");
+  await page.locator(".shell-business-button").click();
+  await expect(page.getByRole("dialog", { name: "Cambiar de negocio" }).locator(".business-option-name").filter({ hasText: inactiveName })).toHaveCSS("overflow-wrap", "anywhere");
   await page.keyboard.press("Escape");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(`/business/${secondId}/upload?locale=es`);

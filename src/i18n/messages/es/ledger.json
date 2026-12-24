@@ -23,7 +23,7 @@
   "books": {
     "title": "Tus libros",
     "dates": {
-      "year": "Ejercicio",
+      "year": "Año",
       "other": "Otras fechas",
       "from": "Desde",
       "to": "Hasta",
@@ -124,12 +124,12 @@
     "brand": "LedgerHarbour",
     "eyebrow": "Ajustes",
     "title": "Categorías de los libros",
-    "description": "Tus libros lo suman todo en categorías como Ventas o Gastos de vehículo. Conecta cada partida del libro de tu contable con una, cámbiales el nombre o añade las tuyas.",
+    "description": "Tus libros lo suman todo en categorías como Ventas o Gastos de vehículo. Enlaza cada partida del libro de tu contable con una, cámbiales el nombre o añade las tuyas.",
     "back": "Tus libros",
     "loading": "Cargando tus categorías…",
     "loadError": "No pudimos cargar tus categorías.",
     "headings": {
-      "title": "Conecta las partidas de tu libro",
+      "title": "Enlaza las partidas de tu libro",
       "description": "Elige la categoría en la que suma cada partida. Tu elección se guarda en cuanto la haces.",
       "label": "Categoría para {heading}",
       "notLinked": "Sin conectar",
@@ -137,9 +137,9 @@
       "none": "Sin conectar",
       "saved": "{heading} suma ahora en {category}.",
       "cleared": "{heading} ya no está conectada.",
-      "summary": "{count} de {total} partidas están sin conectar.",
-      "allConnected": "Todas las partidas están conectadas.",
-      "emptyTitle": "Aún no hay partidas que conectar",
+      "summary": "{count} de {total} partidas están sin enlazar.",
+      "allConnected": "Todas las partidas están enlazadas.",
+      "emptyTitle": "Aún no hay partidas que enlazar",
       "emptyLink": "El libro de tu contable"
     },
     "list": {

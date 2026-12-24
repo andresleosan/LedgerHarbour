@@ -15,11 +15,10 @@
     "loadErrorBody": "Nothing was lost. Check your connection and try again.",
     "forbiddenTitle": "You cannot open this",
     "forbiddenBody": "Your role in this business does not include this page. Ask the owner if you need it.",
-    "toHome": "Back to Home"
+    "toHome": "Go to Home"
   },
   "inbox": {
     "title": "To review",
-    "why": "Why",
     "due": "Due {date}",
     "open": "Open",
     "unavailable": "{count} source of items could not be loaded, so some items may be missing. Try again in a moment.",
@@ -35,7 +34,25 @@
     "lateGroup": "{name} ({count})",
     "unpaidGroup": "{count} sales invoices not paid yet",
     "emptyTitle": "All up to date",
-    "emptyBody": "You have nothing to review."
+    "emptyBody": "You have nothing to review.",
+    "unread": "Not read ({count})",
+    "reading": "Reading {count} papers…",
+    "readingOne": "Reading 1 paper…",
+    "arrived": "Some papers have been read.",
+    "showArrived": "See them",
+    "photoOf": "Photo added {date}",
+    "uploadedOn": "Added {date}",
+    "notRead": "Could not be read",
+    "notReadable": "The text is not clear",
+    "another": "Take another photo",
+    "byHand": "Fill in by hand",
+    "readAgain": "Read again",
+    "notNeeded": "Not needed",
+    "working": "One moment…",
+    "setAside": "Kept in Documents, not read.",
+    "stillUnread": "It still could not be read.",
+    "actionFailed": "That did not work. Try again.",
+    "seeUnread": "See the {count} papers"
   },
   "stops": {
     "title": "Where the app stops",
@@ -110,7 +127,9 @@
     "allDoneBody": "You have nothing to review.",
     "unknownTitle": "We could not check what is left to review",
     "figuresTitle": "Your figures",
-    "figuresHow": "Where these figures come from"
+    "figuresHow": "Where these figures come from",
+    "pendingUnreadOne": "1 paper not read",
+    "pendingUnread": "{count} papers not read"
   },
   "monthly": {
     "title": "Monthly check",
@@ -410,19 +429,15 @@
       "retry": "Try again"
     },
     "danger": {
-      "title": "Danger zone",
-      "description": "Pausing or closing {business}.",
-      "descriptionNoName": "Pausing or closing this business.",
+      "title": "Backup and closing",
       "badgeOpen": "Active",
       "badgePaused": "Paused",
-      "statusOpen": "This business is active. Everyone with access can work as usual.",
       "statusPaused": "This business is paused. Nothing can be added or changed until the LedgerHarbour team reactivates it. Your records are kept.",
-      "whoTitle": "Only the LedgerHarbour team can pause or reactivate a business",
-      "whoBody": "You cannot do it from here, and neither can anyone else in the business. Pausing stops new work; it does not delete anything. To ask for it, contact LedgerHarbour.",
-      "aloneTitle": "What you can do yourself",
-      "alonePeople": "Take away someone's access.",
-      "alonePeopleLink": "People",
-      "aloneArchive": "Keep a copy of every document and entry."
+      "whoBody": "Only the LedgerHarbour team can do it: contact us. Pausing stops new work and deletes nothing.",
+      "alonePeople": "Only want someone to stop having access?",
+      "alonePeopleLink": "See the people",
+      "aloneArchive": "Backup",
+      "closingTitle": "Pause or close the business"
     },
     "projects": {
       "title": "Projects",
@@ -452,8 +467,8 @@
     }
   },
   "archive": {
-    "description": "Every document of the business exactly as it was stored, with a list of them, every entry in the books and the activity log. The app keeps your records for ten years.",
-    "download": "Download the archive"
+    "description": "All your documents, the entries in the books and the activity log, in one file. The app keeps your records for ten years.",
+    "download": "Download everything"
   },
   "explain": {
     "title": "How was this worked out?",

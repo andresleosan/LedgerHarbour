@@ -15,18 +15,17 @@
     "loadErrorBody": "No se ha perdido nada. Revisa tu conexión e inténtalo de nuevo.",
     "forbiddenTitle": "No puedes abrir esto",
     "forbiddenBody": "Tu rol en este negocio no incluye esta página. Pide acceso al propietario si lo necesitas.",
-    "toHome": "Volver a Inicio"
+    "toHome": "Ir a Inicio"
   },
   "inbox": {
     "title": "Por revisar",
-    "why": "Por qué",
     "due": "Vence el {date}",
     "open": "Abrir",
     "unavailable": "No se pudo cargar {count} fuente de avisos, así que puede faltar alguno. Inténtalo de nuevo en un momento.",
     "unavailableMany": "No se pudieron cargar {count} fuentes de avisos, así que puede faltar alguno. Inténtalo de nuevo en un momento.",
     "loading": "Cargando lo que falta por revisar…",
     "titleCount": "Por revisar ({count})",
-    "invoices": "Facturas y recibos ({count})",
+    "invoices": "Facturas y tickets ({count})",
     "lines": "Líneas del banco ({count})",
     "alerts": "Fechas y avisos ({count})",
     "late": "Fuera de plazo",
@@ -35,7 +34,25 @@
     "lateGroup": "{name} ({count})",
     "unpaidGroup": "{count} facturas de venta sin cobrar",
     "emptyTitle": "Todo al día",
-    "emptyBody": "No tienes nada que revisar."
+    "emptyBody": "No tienes nada que revisar.",
+    "unread": "Sin leer ({count})",
+    "reading": "Leyendo {count} papeles…",
+    "readingOne": "Leyendo 1 papel…",
+    "arrived": "Ya hay papeles leídos.",
+    "showArrived": "Verlos",
+    "photoOf": "Foto subida el {date}",
+    "uploadedOn": "Subido el {date}",
+    "notRead": "No se pudo leer",
+    "notReadable": "No se distingue el texto",
+    "another": "Hacer otra foto",
+    "byHand": "Rellenar a mano",
+    "readAgain": "Leer de nuevo",
+    "notNeeded": "No hace falta",
+    "working": "Un momento…",
+    "setAside": "Queda guardado en Documentos, sin leer.",
+    "stillUnread": "Sigue sin poder leerse.",
+    "actionFailed": "No se pudo hacer. Inténtalo de nuevo.",
+    "seeUnread": "Ver los {count} papeles"
   },
   "stops": {
     "title": "Hasta dónde llega la aplicación",
@@ -80,7 +97,7 @@
       "income_tax": "El impuesto sobre la renta se calcula al tipo estándar del {rate}% sobre todo el beneficio, sin contar deducciones personales ni desgravaciones. Manda la liquidación de Revenue Jersey.",
       "income_tax_not_included": "No se incluye el impuesto sobre la renta: el tipo aún no está en las reglas.",
       "company_tax": "El impuesto de la empresa se calcula al tipo estándar del {rate}%.",
-      "profit_basis": "El beneficio es el de lo que va de año según tus libros, antes de los ajustes de fin de ejercicio.",
+      "profit_basis": "El beneficio es el de lo que va de año según tus libros, antes de los ajustes de fin de año.",
       "left_out": "Fuera de la cifra: las cotizaciones de cuidados de larga duración, los pagos a cuenta ya hechos y todo lo que la aplicación no ve en tus libros."
     },
     "loss": "Pérdida de este año",
@@ -100,8 +117,8 @@
     },
     "pending": "Tienes {count} cosas por revisar",
     "pendingOne": "Tienes 1 cosa por revisar",
-    "pendingInvoice": "1 factura o recibo",
-    "pendingInvoices": "{count} facturas y recibos",
+    "pendingInvoice": "1 factura o ticket",
+    "pendingInvoices": "{count} facturas y tickets",
     "pendingLine": "1 línea del banco",
     "pendingLines": "{count} líneas del banco",
     "pendingAlert": "1 fecha o aviso",
@@ -110,7 +127,9 @@
     "allDoneBody": "No tienes nada que revisar.",
     "unknownTitle": "No pudimos comprobar qué falta por revisar",
     "figuresTitle": "Tus cifras",
-    "figuresHow": "De dónde salen estas cifras"
+    "figuresHow": "De dónde salen estas cifras",
+    "pendingUnreadOne": "1 papel sin leer",
+    "pendingUnread": "{count} papeles sin leer"
   },
   "monthly": {
     "title": "Repaso del mes",
@@ -235,18 +254,18 @@
       "filing_pack_exported": "Se descargó una presentación.",
       "filing_recorded_filed": "Se marcó una presentación como presentada.",
       "filing_recorded_paid": "Se marcó una presentación como pagada.",
-      "financial_year_created": "Se añadió un ejercicio.",
-      "financial_year_dates_updated": "Se cambiaron las fechas de un ejercicio.",
-      "financial_year_closed": "Se cerró un ejercicio.",
+      "financial_year_created": "Se añadió un año.",
+      "financial_year_dates_updated": "Se cambiaron las fechas de un año.",
+      "financial_year_closed": "Se cerró un año.",
       "gst_correction_recorded": "Se registró una corrección de GST.",
       "gst_correction_reported": "Se comunicó una corrección de GST a Revenue Jersey.",
-      "handoff_exported": "Se descargó un paquete para el contador.",
+      "handoff_exported": "Se descargó un paquete para el contable.",
       "join_request_approved": "Se aprobó una solicitud de acceso.",
       "join_request_rejected": "Se rechazó una solicitud de acceso.",
       "ledger_account_added": "Se añadió una categoría a los libros.",
       "ledger_account_renamed": "Se cambió el nombre de una categoría de los libros.",
       "ledger_adjustment_recorded": "Se añadió una corrección a los libros.",
-      "ledger_heading_mapped": "Se vinculó una categoría de facturas con los libros.",
+      "ledger_heading_mapped": "Se enlazó una categoría de facturas con los libros.",
       "loan_created": "Se añadió un préstamo.",
       "loan_repayment_split": "Se separó una cuota de préstamo en capital e intereses.",
       "money_account_created": "Se añadió una cuenta de banco o efectivo.",
@@ -410,19 +429,15 @@
       "retry": "Reintentar"
     },
     "danger": {
-      "title": "Zona de peligro",
-      "description": "Pausar o cerrar {business}.",
-      "descriptionNoName": "Pausar o cerrar este negocio.",
+      "title": "Copia de seguridad y cierre",
       "badgeOpen": "Activo",
       "badgePaused": "En pausa",
-      "statusOpen": "Este negocio está activo. Todas las personas con acceso pueden trabajar con normalidad.",
       "statusPaused": "Este negocio está en pausa. No se puede añadir ni cambiar nada hasta que el equipo de LedgerHarbour lo reactive. Tus registros se conservan.",
-      "whoTitle": "Solo el equipo de LedgerHarbour puede pausar o reactivar un negocio",
-      "whoBody": "No puedes hacerlo desde aquí, ni tampoco nadie más del negocio. Pausar detiene el trabajo nuevo; no borra nada. Para pedirlo, ponte en contacto con LedgerHarbour.",
-      "aloneTitle": "Lo que puedes hacer por tu cuenta",
-      "alonePeople": "Quitar el acceso a alguien.",
-      "alonePeopleLink": "Personas",
-      "aloneArchive": "Guardar una copia de todos los documentos y asientos."
+      "whoBody": "Solo puede hacerlo el equipo de LedgerHarbour: escríbenos. Pausar detiene el trabajo nuevo y no borra nada.",
+      "alonePeople": "¿Solo quieres que alguien deje de entrar?",
+      "alonePeopleLink": "Ver las personas",
+      "aloneArchive": "Copia de seguridad",
+      "closingTitle": "Pausar o cerrar el negocio"
     },
     "projects": {
       "title": "Proyectos",
@@ -452,8 +467,8 @@
     }
   },
   "archive": {
-    "description": "Todos los documentos del negocio tal como se guardaron, con una lista, todos los asientos de los libros y el registro de actividad. La aplicación conserva tus registros diez años.",
-    "download": "Descargar el archivo"
+    "description": "Todos tus documentos, los asientos de los libros y el registro de actividad, en un archivo. La aplicación conserva tus registros diez años.",
+    "download": "Descargar todo"
   },
   "explain": {
     "title": "¿Cómo se calculó esto?",

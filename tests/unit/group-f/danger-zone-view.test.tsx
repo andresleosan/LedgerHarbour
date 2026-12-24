@@ -23,9 +23,11 @@ describe("danger zone view", () => {
   it("says only the LedgerHarbour team can pause, with no form, input or button", () => {
     locale = null;
     const html = render({});
-    expect(html).toContain("Only the LedgerHarbour team can pause or reactivate a business");
+    expect(html).toContain("Only the LedgerHarbour team can do it");
     expect(html).toContain(">Active<");
-    expect(html).toContain("Harbour Books");
+    // The backup comes before anything about closing.
+    expect(html.indexOf("Download everything")).toBeGreaterThan(0);
+    expect(html.indexOf("Download everything")).toBeLessThan(html.indexOf("Pause or close the business"));
     expect(html).not.toContain("<input");
     expect(html).not.toContain("<form");
     expect(html).not.toContain("<button");
@@ -53,7 +55,7 @@ describe("danger zone view", () => {
   it("is written in Spanish too", () => {
     locale = "es";
     const html = render({});
-    expect(html).toContain("Solo el equipo de LedgerHarbour puede pausar o reactivar un negocio");
+    expect(html).toContain("Solo puede hacerlo el equipo de LedgerHarbour");
     expect(html).toContain(">Activo<");
     expect(html).not.toContain("<button");
     locale = null;

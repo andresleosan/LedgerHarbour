@@ -137,10 +137,10 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   await api(page, `${base}/financial-years/${current.id}`, "PATCH", { status: "closed" });
   const earlier = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: "2020-01-01", endDate: "2020-12-31" });
   await page.goto(`/business/${businessId}/year?locale=en`);
-  await expect(page.getByLabel("Financial year")).toHaveValue(earlier.id, firstCompile);
+  await expect(page.getByLabel("Year", { exact: true })).toHaveValue(earlier.id, firstCompile);
   await openTotals();
   await expect(totals).toContainText("Invoices not paid yet: 0");
   await expect(totals).toContainText("Paid with your own money: 0");
-  await page.getByLabel("Financial year").selectOption(current.id);
+  await page.getByLabel("Year", { exact: true }).selectOption(current.id);
   await expect(totals.getByRole("link", { name: "Invoices not paid yet: 1" })).toBeVisible();
 });

@@ -12,8 +12,8 @@
   "forbiddenTitle": "You cannot see these reports",
   "noYearTitle": "There is no financial year yet",
   "noYearBody": "Create the year and add your bank and cash accounts first.",
-  "noYearLink": "Accounts and year",
-  "backHome": "Back to home",
+  "noYearLink": "Bank and year",
+  "backHome": "Go to Home",
   "retry": "Try again",
   "chooser": {
     "label": "Report"
@@ -42,7 +42,7 @@
     "from": "From",
     "to": "To",
     "at": "At",
-    "year": "Financial year",
+    "year": "Year",
     "rangeInvalid": "The end date is before the start date.",
     "comparative": "Show last year alongside",
     "monthly": "Show each month",
@@ -75,7 +75,9 @@
     "assets": "Total owned",
     "liabilities": "Total owed",
     "equity": "Total owner's stake",
-    "netAssets": "Owned less owed"
+    "netAssets": "Owned less owed",
+    "netLoss": "Loss",
+    "netResult": "Profit or loss"
   },
   "lines": {
     "income.turnover": "Sales",

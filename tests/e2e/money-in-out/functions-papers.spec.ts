@@ -243,7 +243,7 @@ for (const viewport of VIEWPORTS) {
       expect(downloaded.status).toBe(200);
       await expect(toReview.getByText(/^Uploaded /)).toBeVisible();
       // The header offers one upload link when there is something on the page.
-      await expect(main(page).getByRole("link", { name: "Upload an invoice" })).toHaveCount(1);
+      await expect(main(page).getByRole("link", { name: "Upload", exact: true })).toHaveCount(1);
       await context.close();
     });
 
@@ -262,11 +262,11 @@ for (const viewport of VIEWPORTS) {
       await context.close();
     });
 
-    test("documents: a business with no documents shows one Upload an invoice link", async ({ browserWithDiagnostics: browser }) => {
+    test("documents: a business with no documents shows one Upload link", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(url(world.emptyId, "/documents"), NAV);
       await expect(main(page).getByText("No documents yet.")).toBeVisible(firstCompile);
-      await expect(main(page).getByRole("link", { name: "Upload an invoice" })).toHaveCount(1);
+      await expect(main(page).getByRole("link", { name: "Upload", exact: true })).toHaveCount(1);
       await expect(page.locator("#other-papers")).toHaveCount(0);
       await context.close();
     });

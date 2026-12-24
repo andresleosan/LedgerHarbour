@@ -7,7 +7,7 @@
   "loading": "Cargando las nóminas…",
   "loadError": "No se pudieron cargar las nóminas.",
   "loadErrorBody": "No se ha perdido nada. Revisa tu conexión e inténtalo de nuevo.",
-  "retry": "Intentar de nuevo",
+  "retry": "Reintentar",
   "forbidden": "No tienes acceso a las nóminas. Pídelo al propietario del negocio.",
   "saveError": "No se pudo guardar. Revisa los datos e inténtalo de nuevo.",
   "lockedError": "Ese mes está cerrado. Reábrelo antes de registrar una nómina.",

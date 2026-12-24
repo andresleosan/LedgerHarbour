@@ -52,11 +52,14 @@
 .taskText { display: grid; gap: var(--lh-space-1); min-width: 0; }
 .taskTitle { margin: 0; font-size: var(--lh-text-md); font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
 .taskMeta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-1) var(--lh-space-2); margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
-/* On the phone the button stays beside the text and "Por qué" goes under it. */
-.taskActions { display: contents; }
-.taskActions > :first-child { grid-row: 2; grid-column: 1; justify-self: start; padding-inline: 0; }
-.taskActions > :last-child { grid-row: 1; grid-column: 2; padding-inline: var(--lh-space-4); }
-.taskWhy { grid-column: 1 / -1; margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.taskActions { display: flex; align-items: center; justify-content: flex-end; }
+/* A paper nobody could read: its ways out go under it on the phone and beside it when there is room. */
+.paperRow { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-3) 0; border-top: 1px solid var(--lh-border); }
+.taskList > .paperRow:first-child { border-top: 0; }
+.paperError { grid-column: 1 / -1; }
+.readingLine { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--lh-space-3); min-height: var(--lh-target); color: var(--lh-ink-muted); }
+/* What goes under a list still loading waits for it, so nothing on screen is pushed down. */
+.pending > section:has(:global(.lh-loading)) ~ * { visibility: hidden; }
 
 /* Inbox */
 .answers { display: grid; gap: var(--lh-space-3); }
@@ -89,8 +92,7 @@
 @media (min-width: 640px) {
   .answers { display: flex; flex-wrap: wrap; }
   .stopLinks { display: flex; flex-wrap: wrap; }
-  .taskActions { display: flex; align-items: center; justify-content: flex-end; }
-  .taskActions > :first-child { padding-inline: var(--lh-space-4); }
+  .paperRow { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .hero { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .entry { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
 }
