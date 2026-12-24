@@ -313,6 +313,8 @@ test.describe("profile", () => {
   const label = (key: string) => (profileEn.page.fields as Record<string, string>)[key];
   const puts = (page: Page) => { const seen: Array<{ body: any }> = []; page.on("request", (request) => { if (request.method() === "PUT" && /\/profile$/.test(request.url())) seen.push({ body: JSON.parse(request.postData() ?? "{}") }); }); return seen; };
   const save = (page: Page) => page.getByRole("button", { name: "Save answers" });
+  /** An answered question is a line with "Change" until the owner asks for its field. */
+  const change = (page: Page, key: string) => page.locator(`[data-answer="${key}"]`).getByRole("button", { name: /^Change/ }).click();
 
   test("a saved change is announced once, kept on reload and focus moves to the result", async ({ browserWithDiagnostics: browser }) => {
     const { page, close } = await openOwner(browser, world, "390");
@@ -347,6 +349,9 @@ test.describe("profile", () => {
     await save(page).click();
     await expectToast(page, "Saved.");
     expect(sent).toHaveLength(1);
+    await expect(page.locator('[data-answer="trading_name"]')).toContainText("Harbour Bakes");
+    await change(page, "trading_name");
+    await expect(page.getByLabel(label("trading_name"), { exact: true })).toBeFocused();
     await page.getByLabel(label("trading_name"), { exact: true }).fill("");
     await save(page).click();
     const field = page.getByLabel(label("trading_name"), { exact: true });
@@ -363,6 +368,7 @@ test.describe("profile", () => {
     await page.goto(`/business/${world.ids.A}/profile?locale=en`, { timeout: 90_000 });
     await ready(page);
     await openAllDisclosures(page);
+    await change(page, "gst_scheme");
     await expect(page.getByLabel(label("gst_scheme"), { exact: true }).locator("option", { hasText: "Not answered" })).toHaveCount(0);
     await expect(page.getByLabel(label("gst_customs_approved"), { exact: true }).locator("option", { hasText: "Not answered" })).toHaveCount(1);
     await close();
@@ -421,12 +427,15 @@ test.describe("profile", () => {
     await ready(page);
     await openAllDisclosures(page);
     await expect(page.getByLabel(label("retail_turnover_pence"), { exact: true })).toHaveCount(0);
+    await change(page, "legal_form");
     await page.getByLabel(label("legal_form"), { exact: true }).selectOption({ label: "Company" });
     await openAllDisclosures(page);
+    while (await page.locator("[data-answer] button", { hasText: "Change" }).count() > 0) await page.locator("[data-answer] button", { hasText: "Change" }).first().click();
     await expect(page.getByLabel(label("retail_turnover_pence"), { exact: true })).toHaveCount(1);
     const fields = profileEn.page.fields as Record<string, string>;
     for (const [key, text] of Object.entries(fields)) {
-      if (key === "yearEnd" || key === "takings_methods") continue;
+      // The renewal date is only asked of a business that holds a licence.
+      if (key === "yearEnd" || key === "takings_methods" || key === "business_licence_renewal_date") continue;
       await expect(page.getByLabel(text, { exact: true }), key).toHaveCount(1);
     }
     await expect(page.getByRole("group", { name: fields.yearEnd })).toHaveCount(1);
