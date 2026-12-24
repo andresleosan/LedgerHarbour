@@ -83,7 +83,7 @@ test("LH-081: the owner says what a line is, confirms the proposal, the rule fil
   // By hand, without the AI: money the owner took out.
   const coffee = page.getByRole("region", { name: "Líneas por revisar (2)" }).getByRole("listitem").filter({ hasText: "Coffee Co" });
   await coffee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
-  await coffee.getByRole("button", { name: /^Es dinero que saqué para mí/ }).click();
+  await coffee.getByRole("button", { name: /^Es personal/ }).click();
   await expectToast(page, "Colocada.");
   await expect(page.getByRole("region", { name: "Líneas por revisar (1)" }).getByRole("listitem")).toHaveCount(1, firstCompile);
 });
@@ -115,8 +115,11 @@ test("LH-081: a bank line marked as a transfer to the till adds the till's side,
   await expect(line).toBeVisible(firstCompile);
   const fileAsTransfer = async () => {
     await line.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
-    await line.getByText("Traspaso a otra cuenta tuya").click();
-    await line.getByLabel("Cuenta", { exact: true }).selectOption({ label: "Caja" });
+    await line.getByRole("button", { name: /^Es un traspaso/ }).click();
+    // With something missing the button says what, instead of being off.
+    await line.getByRole("button", { name: /^Guardar como traspaso/ }).click();
+    await expect(line.getByLabel("¿A qué cuenta?")).toHaveAttribute("aria-invalid", "true");
+    await line.getByLabel("¿A qué cuenta?").selectOption({ label: "Caja" });
     await line.getByLabel("Categoría del traspaso").selectOption({ label: "Comisiones y gastos del banco" });
     await line.getByRole("button", { name: /^Guardar como traspaso/ }).click();
     await expectToast(page, "Colocada.");
@@ -150,4 +153,40 @@ test("LH-081: a bank line marked as a transfer to the till adds the till's side,
   await expect(rows).toHaveCount(1, firstCompile);
   await rows.first().locator("[data-row-for]").click();
   await expect(rows.first().getByRole("link", { name: /^Ponle una categoría/ })).toBeVisible();
+});
+
+test("«Confirmar N seguras» takes only the answers something backs and names each line; the doubtful row stays", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s240, ceiling.s120));
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `review-sure-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Seguras ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco principal", kind: "bank", sheetName: null, locale: "es" });
+  const headings = await api<{ id: string; displayName: string }[]>(page, `${base}/headings`, "GET", undefined);
+  const fees = headings.find((heading) => heading.displayName === "Comisiones y gastos del banco")!;
+  // Two descriptions the owner gave a category before, and one nobody has seen.
+  for (const narrative of ["Quay Cafe", "Harbour Fuel"]) await api(page, `${base}/movements`, "POST", { accountId: bank.id, date: `${year}-01-05`, narrative, headingId: fees.id, amount: "-3.00" });
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n${year}-03-14,Quay Cafe,-7.50\n${year}-03-15,Harbour Fuel,-41.20\n${year}-03-16,Nobody Knows,-9.00\n` });
+
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
+  const rows = page.getByTestId("review-line");
+  await expect(rows).toHaveCount(3, firstCompile);
+  await page.getByRole("button", { name: "Confirmar 2 seguras" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog).toContainText("¿Confirmar 2 líneas?");
+  await expect(dialog.getByRole("listitem")).toHaveCount(2);
+  await expect(dialog).toContainText("Quay Cafe");
+  await expect(dialog).toContainText("Harbour Fuel");
+  await expect(dialog).not.toContainText("Nobody Knows");
+  await dialog.getByRole("button", { name: "Confirmar 2 seguras" }).click();
+  await expect(page.getByText("2 líneas colocadas.")).toBeVisible(firstCompile);
+  await expect(rows).toHaveCount(1);
+  // With no proposal the whole row opens the choice, and there is nothing to confirm in it.
+  await expect(rows.getByRole("button")).toHaveCount(1);
+  await rows.getByRole("button", { name: /^Elegir/ }).click();
+  await expect(rows.getByLabel("¿Qué es?")).toBeVisible();
 });

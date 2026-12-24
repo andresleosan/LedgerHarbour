@@ -101,8 +101,8 @@ test("uncoded statement lines block the workbook until they are coded in the tra
   for (const [narrative, code, left] of [["Coffee Co", "Premises", 2], ["Bank fee", "Premises", 1], ["Customer payment", "Sales", 0]] as const) {
     const row = trayRows.filter({ hasText: narrative });
     await (await hydrated(row.getByRole("button", { name: /^(Choose|Something else)/ }))).click();
-    await row.getByLabel("Category", { exact: true }).selectOption({ label: code });
-    await row.getByRole("button", { name: /^Save/ }).click();
+    await row.getByLabel("What is it?").fill(code);
+    await row.getByRole("button", { name: code, exact: true }).click();
     await expect(trayRows).toHaveCount(left, firstCompile);
   }
 

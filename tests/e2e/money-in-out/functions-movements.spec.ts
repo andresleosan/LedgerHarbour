@@ -80,8 +80,8 @@ function balance(page: Page, name: string) {
 /** Opens the form, which closes each time something is saved. */
 async function openForm(page: Page, name = "Add movement") {
   const button = page.getByRole("button", { name, exact: true });
-  if (await button.getAttribute("aria-expanded", { timeout: 90_000 }) !== "true") await button.click();
-  return page.getByRole("region", { name });
+  await button.click({ timeout: 90_000 });
+  return page.getByRole("dialog", { name });
 }
 const pence = (shown: string) => Math.round(Number(shown.replace(/[£,]/g, "")) * 100);
 
@@ -126,12 +126,12 @@ for (const viewport of VIEWPORTS) {
     test("movements: add money in, add a transfer", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await page.goto(movementsUrl(world.main.id), { timeout: 90_000 });
-      const add = page.getByRole("region", { name: "Add movement" });
+      const add = page.getByRole("dialog", { name: "Add movement" });
       const list = page.getByRole("region", { name: "Movements this year" });
       const row = (text: string) => list.getByRole("listitem").filter({ hasText: text });
       const barclays = balance(page, "Barclays");
-      await openForm(page);
       const before = pence((await barclays())[1]);
+      await openForm(page);
 
       await add.getByRole("radio", { name: "Money came in" }).check();
       await add.getByLabel("Account", { exact: true }).selectOption({ label: "Barclays" });
@@ -292,10 +292,10 @@ for (const viewport of VIEWPORTS) {
 
       const fee = rows.filter({ hasText: "Bank fee" });
       // Only the open row shows its controls.
-      await expect(page.getByLabel("Category", { exact: true })).toHaveCount(0);
+      await expect(page.getByLabel("What is it?")).toHaveCount(0);
       await fee.getByRole("button", { name: /^(Choose|Something else)/ }).click();
-      await fee.getByLabel("Category", { exact: true }).selectOption({ label: "Premises" });
-      await fee.getByRole("button", { name: /^Save/ }).click();
+      await fee.getByLabel("What is it?").fill("Premises");
+      await fee.getByRole("button", { name: "Premises", exact: true }).click();
       await expect(rows).toHaveCount(3, firstCompile);
       await expectToast(page, "Filed.");
       // The keyboard lands on the row now at that place.

@@ -1,4 +1,5 @@
 import type { messages } from "@/i18n/config";
+import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 import type { LineProposalView, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
 import type { StatementQuestion } from "@/modules/experience/questions";
 
@@ -39,20 +40,19 @@ export const needsMore = (choice: ReviewChoice): boolean => choice.kind === "tra
 /** Only these may be answered for several lines at once. */
 export const forMany = (choice: ReviewChoice): boolean => choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out";
 
-/** The lines a «Confirmar las N» takes, summed by where they go. */
-export function togetherSummary(groups: readonly LineGroup[], copy: ReviewCopy): { rows: { label: string; count: number; pence: number }[]; unsure: number } {
-  const rows = new Map<string, { label: string; count: number; pence: number }>();
-  let unsure = 0;
-  for (const { lines, proposal } of groups) {
-    if (!proposal) continue;
-    const label = choiceText(proposal.choice, proposal.label, copy);
-    const row = rows.get(label) ?? { label, count: 0, pence: 0 };
-    row.count += lines.length;
-    row.pence += lines.reduce((sum, line) => sum + signedPence(line), 0);
-    rows.set(label, row);
-    if (!proposal.sure) unsure += lines.length;
-  }
-  return { rows: [...rows.values()].sort((left, right) => right.count - left.count || left.label.localeCompare(right.label)), unsure };
+/** What «Confirmar N seguras» takes: the everyday answers something backs. The doubtful ones are confirmed one by one. */
+export const sureTogether = (groups: readonly LineGroup[]): LineGroup[] => groups.filter(({ proposal }) => proposal !== null && proposal.together && proposal.sure);
+
+/** Folds case and accents, so "cafe" finds "Café". */
+const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
+const OUT: readonly HeadingGroup[] = ["expenses", "cost_of_sales", "assets", "liabilities", "equity", "income"];
+const IN: readonly HeadingGroup[] = ["income", "liabilities", "equity", "assets", "cost_of_sales", "expenses"];
+
+/** The categories whose name or group has what was typed (all of them with nothing typed), the likely groups for money in or out first. */
+export function matchingHeadings(headings: readonly AccountHeading[], text: string, direction: "in" | "out", groupLabels: Record<HeadingGroup, string>): AccountHeading[] {
+  const wanted = fold(text.trim());
+  const order = direction === "out" ? OUT : IN;
+  return order.flatMap((group) => headings.filter((heading) => heading.group === group && (fold(heading.displayName).includes(wanted) || fold(groupLabels[group]).includes(wanted))));
 }
 
 export function reviewErrorText(code: string | undefined, copy: ReviewCopy): string {
@@ -78,7 +78,6 @@ export interface LineState {
   text: string;
   proposal: ReviewProposal | null;
   interest: string;
-  heading: string;
   /** A transfer by hand: the other account, and the category both sides take when the app knows none yet. */
   account: string;
   transferHeading: string;
@@ -86,4 +85,4 @@ export interface LineState {
   /** The error is the reader's delay, so asking again may help. */
   late?: boolean;
 }
-export const blankState = (): LineState => ({ text: "", proposal: null, interest: "", heading: "", account: "", transferHeading: "", error: null });
+export const blankState = (): LineState => ({ text: "", proposal: null, interest: "", account: "", transferHeading: "", error: null });

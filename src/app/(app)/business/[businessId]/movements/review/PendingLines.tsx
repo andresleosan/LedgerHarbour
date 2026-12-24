@@ -7,13 +7,14 @@ import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { parsePounds } from "@/modules/accounting/money";
 import type { MoneyAccount } from "@/modules/accounting/money-repository";
 import type { KeptRule, ReviewChoice, ReviewProposal, ReviewQueue, TogetherResult } from "@/modules/bank/review";
-import { formatDate, formatMoney } from "@/ui/format";
+import { formatDate } from "@/ui/format";
 import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, TextInput, useConfirm, useToast } from "@/ui/primitives";
 
 import { fill, usable } from "../movements-shared";
+import { SignedAmount, signedText } from "../SignedAmount";
 import { LinePanel } from "./LinePanel";
 import styles from "./pending-lines.module.css";
-import { blankState, choiceText, forMany, groupLines, needsMore, reviewErrorText, signedPence, togetherSummary, type LineGroup, type LineState } from "./pending-lines-shared";
+import { blankState, choiceText, forMany, groupLines, needsMore, reviewErrorText, signedPence, sureTogether, type LineGroup, type LineState } from "./pending-lines-shared";
 import { PlacedLines } from "./PlacedLines";
 
 const PAGE = 50;
@@ -39,7 +40,8 @@ export interface PendingLinesProps {
 
 /**
  * LH-081 «Por revisar»: the bank lines waiting for the owner, one row each, with the proposed answer already marked. One tap
- * confirms it, one button confirms all the everyday ones, and «Otra cosa» opens every other way to say what a line is.
+ * confirms it, one button confirms all the ones the app is sure of, and «Otra cosa», or the whole row when nothing is
+ * proposed, opens every other way to say what a line is.
  */
 export function PendingLines({ businessId, locale, limit, onChanged }: PendingLinesProps) {
   const copy = messages[locale].review;
@@ -53,6 +55,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
   const [headings, setHeadings] = useState<AccountHeading[]>([]);
   const [accounts, setAccounts] = useState<MoneyAccount[]>([]);
   const [transferHeading, setTransferHeading] = useState<string | null>(null);
+  const [optionsRead, setOptionsRead] = useState(false);
   const [loadError, setLoadError] = useState(false);
   const [lines, setLines] = useState<Record<string, LineState>>({});
   const [open, setOpen] = useState<string | null>(null);
@@ -103,7 +106,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
   }, [api, canEdit]);
 
   // What the panel chooses from, when the first one opens.
-  const needOptions = open !== null && headings.length === 0;
+  const needOptions = open !== null && !optionsRead;
   useEffect(() => {
     if (!needOptions) return;
     let live = true;
@@ -118,6 +121,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
       setHeadings(allHeadings.filter(usable));
       setAccounts(allAccounts.filter((account) => account.isActive));
       setTransferHeading(suggestion.headingId);
+      setOptionsRead(true);
     })();
     return () => { live = false; };
   }, [api, needOptions]);
@@ -136,7 +140,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
   const groups = useMemo(() => (queue ? groupLines(queue, apart) : []), [queue, apart]);
   const stateOf = (id: string) => lines[id] ?? blankState();
   const patch = (id: string, change: Partial<LineState>) => setLines((current) => ({ ...current, [id]: { ...(current[id] ?? blankState()), ...change } }));
-  const signed = (pence: number) => fill(pence < 0 ? movementCopy.amountOut : movementCopy.amountIn, { amount: formatMoney(Math.abs(pence)) });
+  const signed = (pence: number) => signedText(pence, movementCopy);
   const amountOf = (group: LineGroup) => group.lines.reduce((sum, line) => sum + signedPence(line), 0);
   const titleOf = (group: LineGroup) => group.lines[0].narrative || copy.noDescription;
   const codeOf = async (response: Response) => (await response.json().catch(() => null) as { error?: { code?: string } } | null)?.error?.code;
@@ -225,18 +229,24 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     void apply(group, choice, { ruleText: choice.kind === "category" ? proposal.ruleText : undefined, proposal: "accepted" });
   };
 
-  const together = groups.filter((group) => group.proposal?.together && !stateOf(group.id).proposal);
+  const together = sureTogether(groups).filter((group) => !stateOf(group.id).proposal);
   const count = together.reduce((sum, group) => sum + group.lines.length, 0);
   const confirmAll = async () => {
-    const summary = togetherSummary(together, copy);
     const sent = together;
     if (!await confirm({
       title: fill(copy.allTitle, { count }), tone: "default", confirmLabel: fill(copy.confirmAll, { count }), cancelLabel: copy.cancel,
       body: (
-        <>
-          <ul className={styles.summary}>{summary.rows.map((row) => <li key={row.label}><span>{row.label} ({row.count})</span><span className={styles.amount}>{signed(row.pence)}</span></li>)}</ul>
-          {summary.unsure > 0 && <p className={styles.note}>{fill(summary.unsure === 1 ? copy.allUnsureOne : copy.allUnsure, { count: summary.unsure })}</p>}
-        </>
+        <ul className={styles.summary} tabIndex={0}>
+          {sent.map((group) => (
+            <li key={group.id}>
+              <span className={styles.main}>
+                <span className={styles.name}>{titleOf(group)}{group.lines.length > 1 && <span className={styles.count}>{fill(copy.alike, { count: group.lines.length })}</span>}</span>
+                <span>{choiceText(group.proposal!.choice, group.proposal!.label, copy)}</span>
+              </span>
+              <span className={styles.amount}><SignedAmount pence={amountOf(group)} copy={movementCopy} /></span>
+            </li>
+          ))}
+        </ul>
       ),
     })) return;
     setBusy("all");
@@ -355,38 +365,52 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     const disabled = busy !== null;
     // A loan shows its split, and a transfer its missing category, before anything is written.
     const more = proposal !== null && (proposal.choice.kind === "loan" || needsMore(proposal.choice));
-    const why = !proposal ? null : proposal.basis === "reader" ? (proposal.sure ? null : copy.unsure) : copy.basis[proposal.basis];
+    const why = !proposal ? null : proposal.basis === "reader" ? null : copy.basis[proposal.basis];
     const dates = many ? `${formatDate(group.lines.at(-1)!.date, locale)} – ${formatDate(line.date, locale)}` : formatDate(line.date, locale);
     const classifying = !proposal && group.lines.some((item) => queue?.classifying?.includes(item.movementId));
+    const text = (
+      <>
+        <span className={styles.name}>{title}{many && <span className={styles.count}>{fill(copy.alike, { count: group.lines.length })}</span>}</span>
+        <span className={styles.amount}><SignedAmount pence={amountOf(group)} copy={movementCopy} /></span>
+        <span className={styles.meta}>
+          {dates}
+          {queue?.tooBig?.includes(id) && <> · <span className={styles.note} data-testid="review-too-big">{copy.tooBig}</span></>}
+          {queue?.mayPay?.includes(id) && proposal?.choice.kind !== "invoice" && <> · <span className={styles.note} data-testid="review-may-pay">{copy.mayPay}</span></>}
+          {classifying && <> · <span data-testid="review-classifying">{queue?.readerOnline ? copy.classifying : copy.classifyingLater}</span></>}
+        </span>
+      </>
+    );
     return (
       <li className={proposal ? styles.row : `${styles.row} ${styles.bare}`} key={id} data-testid="review-line" data-movement={id} aria-busy={busy === id || undefined}>
-        <div className={styles.main}>
-          <span className={styles.name}>{title}{many && <span className={styles.count}>{fill(copy.alike, { count: group.lines.length })}</span>}</span>
-          <p className={styles.meta}>
-            {dates}
-            {queue?.tooBig?.includes(id) && <> · <span className={styles.note} data-testid="review-too-big">{copy.tooBig}</span></>}
-            {queue?.mayPay?.includes(id) && proposal?.choice.kind !== "invoice" && <> · <span className={styles.note} data-testid="review-may-pay">{copy.mayPay}</span></>}
-          </p>
-        </div>
-        <span className={styles.amount}>{signed(amountOf(group))}</span>
-        {proposal ? (
-          <p className={styles.answer} data-testid="review-answer">
-            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21a9 9 0 100-18 9 9 0 000 18zM8 12.5l3 3 5-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+        {proposal || !canEdit ? <div className={styles.line}>{text}</div> : (
+          // Nothing to confirm: the whole row is the way in.
+          <button type="button" className={`${styles.line} ${styles.open}`} disabled={disabled} aria-expanded={isOpen} aria-controls={isOpen ? `line-${id}` : undefined} onClick={() => show(isOpen ? null : id)}>
+            <span className="sr-only">{copy.choose}: </span>
+            {text}
+            <svg className={styles.chevron} viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+          </button>
+        )}
+        {proposal && (
+          <p className={styles.answer} data-testid="review-answer" data-sure={proposal.sure}>
+            <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path d={proposal.sure ? "M12 21a9 9 0 100-18 9 9 0 000 18zM8 12.5l3 3 5-6" : "M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9.5a2.5 2.5 0 113.6 2.2c-.7.4-1.1.9-1.1 1.8M12 16.5v.01"} fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
             <span className={styles.answerText}>
+              {!proposal.sure && <><span className={styles.note}>{copy.unsure}</span> </>}
               <strong><span className="sr-only">{copy.proposed}: </span>{choiceText(proposal.choice, proposal.label, copy)}</strong>
-              {why && <span className={proposal.sure ? styles.muted : `${styles.muted} ${styles.note}`}>{why}</span>}
+              {why && <span className={styles.meta}> · {why}</span>}
             </span>
           </p>
-        ) : <p className={`${styles.answer} ${styles.muted}`} data-testid={classifying ? "review-classifying" : undefined}>{classifying ? (queue?.readerOnline ? copy.classifying : copy.classifyingLater) : copy.noProposal}</p>}
-        {canEdit ? (
+        )}
+        {proposal && canEdit && (
           <div className={styles.actions}>
-            {proposal && !(isOpen && more) && <Button busy={busy === id} busyLabel={copy.saving} disabled={disabled} onClick={() => (more ? show(id) : confirmOne(group, proposal))}>{more ? copy.complete : copy.confirm}{hidden}</Button>}
-            <Button variant={proposal ? "quiet" : "secondary"} disabled={disabled} aria-expanded={isOpen} aria-controls={isOpen ? `line-${id}` : undefined} onClick={() => show(isOpen ? null : id)}>{isOpen ? copy.close : proposal ? copy.other : copy.choose}{hidden}</Button>
+            {!(isOpen && more) && <Button busy={busy === id} busyLabel={copy.saving} disabled={disabled} onClick={() => (more ? show(id) : confirmOne(group, proposal))}>{more ? copy.complete : copy.confirm}{hidden}</Button>}
+            <Button variant="quiet" disabled={disabled} aria-expanded={isOpen} aria-controls={isOpen ? `line-${id}` : undefined} onClick={() => show(isOpen ? null : id)}>{isOpen ? copy.close : copy.other}{hidden}</Button>
           </div>
-        ) : null}
+        )}
         {isOpen && canEdit && (
           <LinePanel id={`line-${id}`} group={group} pending={more ? proposal : null} state={state} patch={(change) => patch(id, change)} copy={copy} locale={locale}
-            headings={headings} accounts={accounts} transferHeading={transferHeading} aiEnabled={queue!.aiEnabled} busy={busy === id} disabled={disabled} context={context}
+            headings={headings} accounts={accounts} transferHeading={transferHeading} loading={!optionsRead} aiEnabled={queue!.aiEnabled} busy={busy === id} disabled={disabled} context={context}
             onApply={(choice) => void apply(group, choice, { proposal: proposal || state.proposal ? "changed" : null })}
             onConfirm={(chosen) => confirmOne(group, chosen)} onPropose={() => void propose(id)}
             onApart={() => { const key = queue?.alike?.[id]; if (key) setApart((current) => new Set([...current, key])); show(null); }} onDelete={() => void remove(group)} />
@@ -438,10 +462,10 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
       )}
       {canEdit && count > 1 && (
         <div className={styles.bar}>
-          <p className={styles.muted}>{fill(copy.readyCount, { count })}</p>
           <Button variant="primary" busy={busy === "all"} busyLabel={copy.saving} disabled={busy !== null} onClick={() => void confirmAll()}>{fill(copy.confirmAll, { count })}</Button>
         </div>
       )}
+      {canEdit && groups.some((group) => !group.proposal) && <p className={styles.muted}>{copy.tapHint}</p>}
       <section aria-label={fill(copy.region, { count: queue.total })}>
         {groups.length > 0 ? <ul className={styles.list}>{groups.map(row)}</ul>
           : limit === undefined ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : null}
@@ -452,7 +476,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
           {shown < MAX_LIMIT && <Button disabled={busy !== null} onClick={() => setShown((current) => Math.min(current + PAGE, MAX_LIMIT))}>{copy.showMore}</Button>}
         </div>
       ) : <div><ButtonLink variant="quiet" href={`/business/${businessId}/movements/review?locale=${locale}`}>{fill(copy.seeAll, { count: queue.total })}</ButtonLink></div>)}
-      {limit === undefined && <PlacedLines queue={queue} copy={copy} locale={locale} canEdit={canEdit} busy={busy !== null} error={undoError} signed={signed} onUndo={(id) => void undo(id)} />}
+      {limit === undefined && <PlacedLines queue={queue} copy={copy} locale={locale} canEdit={canEdit} busy={busy !== null} error={undoError} amounts={movementCopy} onUndo={(id) => void undo(id)} />}
     </div>
   );
 }

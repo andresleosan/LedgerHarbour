@@ -65,8 +65,8 @@ test("an owner without the accountant's workbook adds an account, imports a stat
   await expect(trayRows).toHaveCount(2, firstCompile);
   const fee = trayRows.filter({ hasText: "Bank fee" });
   await fee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
-  await fee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Comisiones y gastos del banco" });
-  await fee.getByRole("button", { name: /^Guardar/ }).click();
+  await fee.getByLabel("¿Qué es?").fill("Comisiones y gastos del banco");
+  await fee.getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
   await expectToast(page, "Colocada.");
   await expect(trayRows).toHaveCount(1, firstCompile);
 
@@ -128,8 +128,8 @@ test("when the workbook arrives later, the download names what is missing and th
   await page.getByRole("region", { name: "Comprueba lo que entendimos" }).getByRole("button", { name: "Importar 1 línea" }).click(firstCompile);
   const fee = page.getByTestId("review-line").filter({ hasText: "Bank fee" });
   await fee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
-  await fee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Comisiones y gastos del banco" }, firstCompile);
-  await fee.getByRole("button", { name: /^Guardar/ }).click();
+  await fee.getByLabel("¿Qué es?").fill("Comisiones y gastos del banco");
+  await fee.getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
   await expectToast(page, "Colocada.");
 
   // The accountant's workbook arrives after the owner has been sorting with the standard categories.
@@ -162,8 +162,8 @@ test("when the workbook arrives later, the download names what is missing and th
   await expect(page.getByRole("heading", { level: 1, name: "Líneas del banco" })).toBeVisible(firstCompile);
   const again = page.getByTestId("review-line").filter({ hasText: "Bank fee" });
   await again.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
-  await again.getByLabel("Categoría", { exact: true }).selectOption({ label: "Phone" }, firstCompile);
-  await again.getByRole("button", { name: /^Guardar/ }).click();
+  await again.getByLabel("¿Qué es?").fill("Phone");
+  await again.getByRole("button", { name: "Phone", exact: true }).click(firstCompile);
   await expectToast(page, "Colocada.");
 
   await page.goto(`/business/${businessId}/year?locale=es`);
@@ -202,8 +202,8 @@ test("an owner without a workbook adds a category of their own, renames it, and 
   const trayRows = page.getByTestId("review-line");
   const coffee = trayRows.filter({ hasText: "Coffee Co" });
   await coffee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
-  await coffee.getByLabel("Categoría", { exact: true }).selectOption({ label: "Café y té" }, firstCompile);
-  await coffee.getByRole("button", { name: /^Guardar/ }).click();
+  await coffee.getByLabel("¿Qué es?").fill("Café y té");
+  await coffee.getByRole("button", { name: "Café y té", exact: true }).click(firstCompile);
   await expectToast(page, "Colocada.");
   await expect(trayRows).toHaveCount(0, firstCompile);
 });
