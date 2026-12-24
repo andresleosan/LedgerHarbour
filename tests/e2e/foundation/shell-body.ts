@@ -106,6 +106,19 @@ export function registerShellGate(viewport: GateViewport) {
           await page.goto(biz(section.key === "home" ? "/movements" : "", locale), { timeout: 90_000 });
           if (mobile && !barKeys.has(section.key)) await (await hydrated(page.getByRole("button", { name: es ? "Más" : "More" }))).click();
           await page.locator(`${mobile ? "" : ".shell-sidebar-nav "}[data-nav-key="${section.key}"]:visible`).first().click();
+          // On the phone the settings are a list of rows: each page opens from it and goes back to it.
+          if (mobile && section.key === "settings") {
+            for (const tab of section.tabs) {
+              await expect(page).toHaveURL(at("/settings"), firstCompile);
+              await page.locator(`#main a[href*="${tab.href}?"]`).click();
+              await expect(page).toHaveURL(at(tab.href), firstCompile);
+              await expect(page.locator("h1").first()).toBeVisible(firstCompile);
+              await expect(page.locator(".section-nav:visible")).toHaveCount(0);
+              await page.getByRole("link", { name: es ? "‹ Ajustes" : "‹ Settings" }).click();
+            }
+            await context.close();
+            return;
+          }
           await expect(page).toHaveURL(at(section.tabs[0].href), firstCompile);
           await expect(page.locator("h1").first()).toBeVisible(firstCompile);
           const nav = page.locator(".section-nav");
@@ -135,6 +148,7 @@ export function registerShellGate(viewport: GateViewport) {
           await page.locator(`#main a[href*="${path}?"]`).click();
           await expect(page).toHaveURL(at(path), firstCompile);
           await expect(page.locator(".section-nav [aria-current='page']")).toHaveAttribute("data-tab-key", "advanced");
+          if (mobile) await expect(page.getByRole("link", { name: es ? "‹ Avanzado" : "‹ Advanced" })).toBeVisible();
         }
         await context.close();
       });
@@ -151,7 +165,7 @@ export function registerShellGate(viewport: GateViewport) {
       });
 
       if (mobile) {
-        test("the More sheet opens from the tab and from the business name, traps focus, closes on Escape, switches business and signs out", async ({ browserWithDiagnostics: browser }) => {
+        test("the More sheet and the businesses open from their buttons, trap focus, close on Escape; the name switches business and More signs out", async ({ browserWithDiagnostics: browser }) => {
           const { context, page } = await open(browser);
           await page.goto(biz("", locale), { timeout: 90_000 });
           const more = page.getByRole("button", { name: es ? "Más" : "More" });
@@ -159,12 +173,14 @@ export function registerShellGate(viewport: GateViewport) {
             await (await hydrated(trigger)).click();
             const dialog = page.getByRole("dialog");
             await expect(dialog).toBeVisible();
+            await expect(dialog.locator(".business-switcher")).toHaveCount(trigger === more ? 0 : 1);
+            await expect(dialog.locator(".shell-nav-list")).toHaveCount(trigger === more ? 2 : 0);
             expect(await page.evaluate(() => Boolean(document.activeElement?.closest("dialog")))).toBe(true);
             await page.keyboard.press("Escape");
             await expect(dialog).toBeHidden();
             await expect(trigger).toBeFocused();
           }
-          await more.click();
+          await page.locator(".shell-business-button").click();
           const second = seed.businessB.name;
           await page.getByRole("dialog").getByRole("link", { name: second }).click();
           await expect(page).toHaveURL(new RegExp(`/business/${seed.businessB.id}\\?locale=${locale}$`), firstCompile);

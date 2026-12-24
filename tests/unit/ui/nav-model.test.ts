@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { registry } from "@/modules/registry";
 import type { ShellNavItem } from "@/modules/registry/shell-nav";
-import { ACCOUNT_NAV_ITEMS, buildNavSections, navHref, placeOf, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
+import { ACCOUNT_NAV_ITEMS, buildNavSections, navHref, placeOf, SETTINGS_LIST, SETTINGS_PAGES, SHELL_NAV_ITEMS } from "@/ui/shell/nav-model";
 import { EXPECTED_SECTIONS } from "../../e2e/foundation/expected-nav";
 
 /** The registry's items as plain data, the way shellNavForBusinesses hands them to the shell. */
@@ -72,6 +72,16 @@ describe("placeOf", () => {
   it("keeps the settings pages without a tab of their own under theirs", () => {
     expect(at("/members")).toEqual(["settings", "members", true]);
     for (const path of ["/settings/workbook", "/settings/chart", "/settings/currencies", "/settings/danger-zone", "/projects"]) expect(at(path), path).toEqual(["settings", "advanced", true]);
+  });
+
+  it("keeps the settings list in step with the tabs, inside Settings and without them", () => {
+    expect(SETTINGS_PAGES.map((page) => ({ ...page }))).toEqual(sections.find((section) => section.id === "settings")?.tabs.map(({ key, href }) => ({ key, href })));
+    expect(at(SETTINGS_LIST)).toEqual(["settings", "profile", false]);
+  });
+
+  it("gives Sales and Purchases different icons", () => {
+    const iconOf = (id: string) => sections.find((section) => section.id === id)?.icon;
+    expect(iconOf("sales")).not.toBe(iconOf("purchases"));
   });
 
   it("marks no section on Upload, which is a button of its own", () => {

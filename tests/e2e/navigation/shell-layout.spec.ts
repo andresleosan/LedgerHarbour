@@ -35,7 +35,7 @@ test("workspace navigation is a sidebar on desktop and a bottom tab bar with a M
   await expect(page).toHaveURL(`/business/${businessId}/settings/advanced?locale=en`, firstCompile);
   await page.locator("#main").getByRole("link", { name: /Book categories/ }).click();
   await expect(page).toHaveURL(`/business/${businessId}/settings/chart?locale=en`, firstCompile);
-  await settings.getByRole("link", { name: "Categories" }).click();
+  await settings.getByRole("link", { name: "Invoice categories" }).click();
   await expect(page).toHaveURL(`/business/${businessId}/settings/categories?locale=en`, firstCompile);
 
   await page.setViewportSize({ width: 390, height: 844 });

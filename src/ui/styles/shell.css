@@ -13,6 +13,7 @@
 .shell-brand-name { display: none; }
 .shell-business-button { display: flex; flex: 1 1 auto; align-items: center; justify-content: space-between; gap: var(--lh-space-2); min-width: 0; min-height: var(--lh-target); padding: 0 var(--lh-space-3); border: 1px solid var(--lh-border-control); border-radius: var(--lh-radius-md); background: var(--lh-surface); color: var(--lh-ink); cursor: pointer; font: inherit; font-weight: 600; text-align: start; }
 .shell-business-button:hover { background: var(--lh-surface-sunken); }
+.shell-business-only { flex: 1 1 auto; margin: 0; font-weight: 600; }
 .shell-business-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shell-header-account { display: none; }
 
@@ -90,6 +91,9 @@
 .section-nav a:hover { background: var(--lh-surface-sunken); color: var(--lh-ink); }
 .section-nav a[aria-current="page"] { border-bottom-color: var(--lh-brand); color: var(--lh-brand-strong); }
 .section-nav a:focus-visible { outline-offset: -3px; }
+/* Settings: tabs on the computer; on the phone, a way back to their list. */
+@media (max-width: 899.98px) { .section-nav-wide { display: none; } }
+@media (min-width: 900px) { .settings-back { display: none; } }
 @media (max-width: 639.98px) { .section-nav a { padding: 0 var(--lh-space-2); } }
 
 /* Desktop: 900 px and wider */
@@ -97,7 +101,7 @@
   .shell-header { padding: 0 var(--lh-space-6); justify-content: space-between; }
   .shell-brand { gap: var(--lh-space-2); }
   .shell-brand-name { display: inline; font-size: var(--lh-text-lg); font-weight: 700; }
-  .shell-business-button, .shell-tabbar { display: none; }
+  .shell-business-button, .shell-business-only, .shell-tabbar { display: none; }
   .shell-header-account { display: block; min-width: 0; max-width: 20rem; }
   .shell-account-menu .shell-menu-panel { width: 21rem; }
   .shell-body { display: grid; grid-template-columns: var(--lh-sidebar-w) minmax(0, 1fr); align-items: start; padding: 0; }

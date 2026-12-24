@@ -25,10 +25,10 @@ const extraNav = (() => {
   return { "business-1": items };
 })();
 
-function render(locale: "en" | "es", options: { platformAdmin?: boolean } = {}) {
+function render(locale: "en" | "es", options: { platformAdmin?: boolean; only?: number } = {}) {
   search = locale === "es" ? "locale=es" : "";
   return renderToStaticMarkup(
-    <AppShell identity={identity} businesses={businesses} locale="en" signOutAction={(async () => { throw new Error("no"); }) as never} extraNav={extraNav} platformAdmin={options.platformAdmin}>
+    <AppShell identity={identity} businesses={(businesses as unknown[]).slice(0, options.only) as never} locale="en" signOutAction={(async () => { throw new Error("no"); }) as never} extraNav={extraNav} platformAdmin={options.platformAdmin}>
       <p>page body</p>
     </AppShell>,
   );
@@ -53,22 +53,34 @@ describe("AppShell markup", () => {
     expect(html).toContain("Skip to content");
   });
 
-  it("puts every section that is not on the bar in the More dialog, with the business names and the account controls", () => {
+  it("puts every section that is not on the bar in the More dialog, with the account controls and no business", () => {
     const html = render("en");
     const dialog = html.slice(html.indexOf("<dialog"), html.indexOf("</dialog>"));
     const more = buildNavSections(SHELL_NAV_ITEMS, extraNav["business-1"]).filter((section) => !["home", "review", "purchases"].includes(section.id));
     expect(more.map((section) => section.id)).toEqual(["sales", "bank", "payroll", "tax", "reports", "settings"]);
     for (const section of more) {
       expect(dialog, section.id).toContain(`data-nav-key="${section.id}"`);
-      expect(dialog).toContain(`href="/business/business-1${section.href}?locale=en"`);
+      expect(dialog).toContain(`href="/business/business-1${section.id === "settings" ? "/settings" : section.href}?locale=en"`);
     }
-    expect(dialog).toContain("Harbour Bakes");
-    expect(dialog).toContain("Closed Corner");
+    expect(dialog).not.toContain("Closed Corner");
     expect(dialog).toContain("English");
     expect(dialog).toContain("Español");
     expect(dialog).toContain(">Sign out<");
     expect(dialog).toContain("ana@example.com");
     expect(dialog).toContain('aria-labelledby=');
+  });
+
+  it("opens only the businesses from the business name, and with one business the name is plain text", () => {
+    const html = render("en");
+    const second = html.slice(html.lastIndexOf("<dialog"), html.lastIndexOf("</dialog>"));
+    expect(html).toContain('class="shell-business-button"');
+    expect(second).toContain(">Switch business</h2>");
+    expect(second).toContain("Harbour Bakes");
+    expect(second).toContain("Closed Corner");
+    expect(second).not.toContain("data-nav-key");
+    const alone = render("en", { only: 1 });
+    expect(alone).not.toContain("shell-business-button");
+    expect(alone).toMatch(/<p class="shell-business-name shell-business-only">Harbour Bakes<\/p>/);
   });
 
   it("lists the nine sections in the sidebar with Upload above them, and Administration only for platform administrators", () => {

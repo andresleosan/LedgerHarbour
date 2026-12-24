@@ -35,9 +35,9 @@
       "documents": "Documentos",
       "movements": "Movimientos",
       "year": "Para tu contable",
-      "accounts": "Cuentas",
+      "accounts": "Banco y año",
       "members": "Personas",
-      "categories": "Categorías",
+      "categories": "Categorías de facturas",
       "reader": "Lector",
       "advanced": "Avanzado",
       "portfolio": "Mis negocios",
@@ -79,7 +79,15 @@
     },
     "account": "Cuenta",
     "pending": "{count} pendientes",
-    "pendingOne": "1 pendiente"
+    "pendingOne": "1 pendiente",
+    "settingsHints": {
+      "profile": "Tus datos y lo que decide tus impuestos.",
+      "accounts": "Tus cuentas de banco y efectivo, y las fechas de tu año.",
+      "members": "Quién entra y qué puede hacer.",
+      "categories": "Las que eliges al revisar una factura.",
+      "reader": "Cómo se leen tus papeles.",
+      "advanced": "Libro del contable, monedas, copia de seguridad."
+    }
   },
   "platform": {
     "tabs": "Espacio de la plataforma"
@@ -87,8 +95,11 @@
   "states": {
     "loadingDefault": "Cargando…",
     "errorTitle": "No se pudo cargar esta página",
-    "errorBody": "No se ha perdido nada de lo que ya guardaste. Vuelve a intentarlo; si sigue fallando, recarga la página.",
-    "retry": "Reintentar"
+    "errorBody": "No se ha perdido nada de lo que ya guardaste.",
+    "retry": "Reintentar",
+    "toHome": "Ir a Inicio",
+    "notFoundTitle": "No encontramos esta página",
+    "notFoundBody": "Puede que la dirección esté mal escrita o que la página ya no exista."
   },
   "field": {
     "optional": "(opcional)"
@@ -185,7 +196,7 @@
     "tabPanel": "Panel de",
     "chipsLabel": "Filtro",
     "chipAll": "Todo",
-    "chipReview": "Pendiente de revisión",
+    "chipReview": "Por revisar",
     "chipPaid": "Pagado",
     "disclosure": "Un desplegable para páginas largas",
     "disclosureBody": "Detalle oculto que se abre a petición.",
@@ -200,7 +211,7 @@
       "_unknown": "Estado desconocido",
       "uploaded": "Subido",
       "processing": "Leyendo el documento",
-      "needs_review": "Pendiente de revisión",
+      "needs_review": "Por revisar",
       "approved": "Aprobado",
       "failed": "No se pudo leer"
     },
@@ -251,7 +262,7 @@
     "closeCheck": {
       "_unknown": "Otra comprobación",
       "suspense_nil": "Nada aparcado como desconocido",
-      "ledger_in_step": "Los libros cuadran con tu banco y tu caja",
+      "ledger_in_step": "Los libros cuadran con tu banco y tu efectivo",
       "bank_covered": "Extractos del banco de todo el año",
       "bank_reconciled": "Los extractos cuadran con tus registros",
       "tray_empty": "Nada esperando código",
@@ -268,7 +279,7 @@
       "_unknown": "Periodo bloqueado",
       "month": "Mes",
       "gst_period": "Periodo de GST",
-      "year": "Ejercicio"
+      "year": "Año"
     },
     "accountKey": {
       "_unknown": "Una cuenta",
