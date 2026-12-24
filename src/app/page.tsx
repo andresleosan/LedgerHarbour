@@ -41,7 +41,7 @@ export default async function Home({ searchParams }: HomeProps) {
       <header className={styles.header}>
         <div className={`${styles.inner} ${styles.headerInner}`}>
           <a className={styles.brand} href={localizedPath("/", locale)} aria-label={copy.homeLabel}>
-            <img className={styles.brandLogo} src="/brand/ledgerharbour-logo.png" alt="LedgerHarbour" width={60} height={40} />
+            <img className={styles.brandLogo} src="/brand/ledgerharbour-logo-360.png" alt="LedgerHarbour" width={60} height={40} />
           </a>
           <nav className={styles.nav} aria-label={copy.navLabel}>
             <a className={styles.navLink} href={localizedSection("flujo", locale)}>{copy.nav.howItWorks}</a>
@@ -72,7 +72,7 @@ export default async function Home({ searchParams }: HomeProps) {
 
       <footer className={styles.footer}>
         <div className={`${styles.inner} ${styles.footerInner}`}>
-          <img className={styles.footerLogo} src="/brand/ledgerharbour-logo.png" alt="LedgerHarbour" width={96} height={64} />
+          <img className={styles.footerLogo} src="/brand/ledgerharbour-logo-360.png" alt="LedgerHarbour" width={96} height={64} />
           <p className={styles.footerText}>{copy.footerDescription}</p>
         </div>
       </footer>
