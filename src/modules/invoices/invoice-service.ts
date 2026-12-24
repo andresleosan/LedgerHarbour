@@ -35,6 +35,7 @@ import { resolveInvoiceCodingRepository, supplierKey, type InvoiceCodingLine, ty
 import { invoiceNarrative, shareDebit } from "./payment-shares";
 import type { GstTreatment } from "../gst/contract";
 import { createDefaultProfileReader, type ProfileReader } from "../profile/contract";
+import { isInPounds } from "./reader-paper";
 import { settleLines } from "../purchases/lines";
 import { codingsFromLines, fillCodingGst, reviewReasons, type ReviewReason } from "../purchases/purchase-gst";
 import { normalizeContactName, newContactId, survivingContact, type Contact, type PurchaseLine, type PurchasesRepository } from "../purchases/repository";
@@ -47,6 +48,7 @@ export const INVOICE_ERROR_CODES = {
   INSUFFICIENT_CAPABILITY: "INSUFFICIENT_CAPABILITY",
   INVALID_INVOICE: "INVALID_INVOICE",
   INVALID_FOR_APPROVAL: "INVOICE_INVALID_FOR_APPROVAL",
+  CURRENCY_NOT_CHOSEN: "CURRENCY_NOT_CHOSEN",
   INVALID_STATE: "INVALID_INVOICE_STATE",
   REPOSITORY_CONFLICT: "INVOICE_REPOSITORY_CONFLICT",
   INVALID_CODING: "INVALID_CODING",
@@ -78,6 +80,7 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
   INSUFFICIENT_CAPABILITY: "You do not have permission for this invoice.",
   INVALID_INVOICE: "The invoice draft is not valid.",
   INVOICE_INVALID_FOR_APPROVAL: "The invoice draft is not valid for approval.",
+  CURRENCY_NOT_CHOSEN: "The document is not in pounds. Choose its currency before approving it.",
   INVALID_INVOICE_STATE: "The invoice is not in a reviewable state.",
   INVOICE_REPOSITORY_CONFLICT: "The invoice changed elsewhere.",
   INVALID_CODING: "The invoice coding is not valid.",
@@ -102,6 +105,7 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
 const conflictCodes = new Set<InvoiceErrorCode>([
   INVOICE_ERROR_CODES.INVALID_STATE,
   INVOICE_ERROR_CODES.REPOSITORY_CONFLICT,
+  INVOICE_ERROR_CODES.CURRENCY_NOT_CHOSEN,
   INVOICE_ERROR_CODES.CODING_REQUIRED,
   INVOICE_ERROR_CODES.PAYMENT_REQUIRED,
   INVOICE_ERROR_CODES.INVOICE_VOIDED,
@@ -406,6 +410,15 @@ function validForApproval(invoice: Invoice): boolean {
   return personRequiredFields.every((field) => invoice[field] !== null && (invoice.confidenceData[field] ?? 0) >= minimumApprovalConfidence);
 }
 
+/**
+ * The paper is in a currency other than pounds and no person has said yet in which one it goes in. Jersey pounds do not
+ * count: they are worth the same. Nothing converts, so its figures would go into the books as pounds.
+ */
+export function currencyNotChosen(invoice: Pick<Invoice, "currencyReference" | "readerCurrency" | "confidenceData">): boolean {
+  if (invoice.currencyReference !== null && (invoice.confidenceData.currencyReference ?? 0) >= 1) return false;
+  return invoice.readerCurrency === "other" || (invoice.currencyReference !== null && !isInPounds(invoice.currencyReference));
+}
+
 /** Every field an approval needs is there, whatever the confidence: the reader's automatic entry only (AUT-4). */
 export function requiredFieldsPresent(invoice: Pick<Invoice, (typeof requiredFields)[number]>): boolean {
   return requiredFields.every((field) => invoice[field] !== null && String(invoice[field]).trim() !== "");
@@ -648,10 +661,16 @@ export async function getInvoice(invoiceId: InvoiceId, actor: OnboardingActor, i
   return invoice;
 }
 
+export type InvoicePatch = Partial<Omit<InvoiceDraft, "confidenceData" | "reviewState">> & {
+  kind?: InvoiceKind;
+  /** The person chose the currency that comes with it, on a paper that is not in pounds. */
+  currencyChosen?: boolean;
+};
+
 export async function updateInvoice(
   invoiceId: InvoiceId,
   actor: OnboardingActor,
-  patch: Partial<Omit<InvoiceDraft, "confidenceData" | "reviewState">> & { kind?: InvoiceKind },
+  patch: InvoicePatch,
   input: InvoiceDependencies = {},
   coding?: InvoiceCodingInput,
 ): Promise<Invoice> {
@@ -666,7 +685,11 @@ export async function updateInvoice(
   }
   if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
   if (current.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
-  const { kind, ...fieldPatch } = patch;
+  const { kind, currencyChosen, ...fieldPatch } = patch;
+  // A screen sends a currency with the rest even when nobody looked at it (GBP when there is none). On a paper that is not
+  // in pounds only a choice counts: said so, or the currency changed on its own.
+  const onlyCurrency = kind === undefined && coding === undefined && Object.keys(fieldPatch).length === 1;
+  if ("currencyReference" in fieldPatch && !currencyChosen && !onlyCurrency && currencyNotChosen(current)) delete fieldPatch.currencyReference;
   if (kind !== undefined && !INVOICE_KINDS.includes(kind)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_INVOICE);
   const fields = { ...current, ...fieldPatch };
   const confidenceData = { ...current.confidenceData };
@@ -876,6 +899,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
   }
   if (current.reviewState === "approved") throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_STATE);
   if (current.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
+  if (currencyNotChosen(current)) throw new InvoiceError(INVOICE_ERROR_CODES.CURRENCY_NOT_CHOSEN);
   if (!ready(current)) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
   await requireApprovableCoding(current, resolved.codings);
   const answer = normalizePayment(payment);
@@ -893,6 +917,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
   const approveInTransaction: ApprovalTransaction = async (transactionTenancy) => {
       const latest = await resolved.invoices.findById(invoiceId);
       if (!latest || latest.reviewState === "approved" || latest.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
+      if (currencyNotChosen(latest)) throw new InvoiceError(INVOICE_ERROR_CODES.CURRENCY_NOT_CHOSEN);
       if (!ready(latest) || (auto && !(await auto.stillClear(latest)))) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
       const document = await resolved.documentRepository.findById(current.documentId);
       if (!document || document.businessId !== current.businessId) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
