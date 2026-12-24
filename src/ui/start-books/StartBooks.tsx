@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { messages } from "@/i18n/config";
 import { formatDateRange } from "@/ui/format";
-import { Button, Field, fillText, Notice, SegmentedChoice, Sheet, TextInput, todayIso, useToast } from "@/ui/primitives";
+import { Button, Field, fillText, SegmentedChoice, Sheet, TextInput, todayIso, useToast } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import { yearHolding } from "./start-books";
