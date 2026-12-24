@@ -505,6 +505,17 @@ it("after a sleep it is asked for a token, and started again only when it gives 
   expect(s.starts).toHaveLength(2);
 });
 
+it("an engine whose files are others is started again whatever it answers meanwhile", async () => {
+  const s = setup({ free: 20841 });
+  await s.runtime.ensureReady();
+  s.runtime.doubt!("reload");
+  s.runtime.doubt!(null);
+  expect(s.runtime.state()).toBe("ready");
+  await s.runtime.ensureReady();
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+});
+
 it("reads server output only as codes", () => {
   expect(classifyLine("couldn't bind HTTP server socket")).toBe("port_busy");
   expect(classifyLine("cudaMalloc failed: out of memory")).toBe("out_of_memory");

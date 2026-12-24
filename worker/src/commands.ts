@@ -3,9 +3,9 @@
 // Nothing here prints document content to a log, nor the token anywhere.
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
-import { userInfo } from "node:os";
+import { homedir, userInfo } from "node:os";
 import * as fsp from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { ContractMismatchError, ServerError, type ServerClient } from "./api-client.ts";
 import type { DocumentInput, InvoiceReading, StatementReadingOutput, WorkerJobKind } from "./contract.ts";
 import {
@@ -27,6 +27,7 @@ import { CODEX, createDocumentInterpreter, type FindSensitive } from "./egress/d
 import { RESPONDER_PROBLEM_ES, type CodexResponder, type ResponderProblem } from "./egress/codex-responder.ts";
 import { appDataDir } from "./egress/config.ts";
 import { runLoop } from "./loop.ts";
+import type { ModelNotice, ModelWatch } from "./model/fingerprints.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
 import { RuntimeError, type LocalRuntime, type RuntimeFailure } from "./model/runtime.ts";
 import { startPanel, type Panel } from "./panel/server.ts";
@@ -97,6 +98,47 @@ function icaclsRestrict(path: string): Promise<boolean> {
       (error) => resolve(!error),
     ),
   );
+}
+/** Everyone, any signed-in account and the Users group, by the numbers that are the same in every language. */
+const OTHERS = /\bS-1-(?:1-0|5-11|5-32-545)\b/;
+export const closeDataFolderDeps = {
+  windows: process.platform === "win32",
+  home: homedir(),
+  grants: (path: string) =>
+    new Promise<string>((done) =>
+      execFile(
+        join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+        ["-NoProfile", "-NonInteractive", "-Command", "(Get-Acl -LiteralPath $env:LH_FOLDER).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }"],
+        { windowsHide: true, timeout: 20_000, env: { ...process.env, LH_FOLDER: path } },
+        (_error, out) => done(out),
+      ),
+    ),
+  close: (path: string) =>
+    new Promise<boolean>((done) =>
+      execFile(
+        join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"),
+        [path, "/inheritance:r", "/grant:r", `${userInfo().username}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"],
+        { windowsHide: true, timeout: 20_000 },
+        (error) => done(!error),
+      ),
+    ),
+};
+/**
+ * The data folder is only for this Windows user. Under the user's own folder Windows sees to that. Elsewhere (another
+ * disk) every account of the PC can usually read it: a new folder is closed to them, and an old one, which may hold
+ * other things, is only told about.
+ */
+export async function closeDataFolder(
+  dir: string,
+  io: Io,
+  deps = closeDataFolderDeps,
+): Promise<void> {
+  const inside = relative(deps.home, dir);
+  if (!deps.windows || (!inside.startsWith("..") && !isAbsolute(inside))) return;
+  const made = await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+  if (made !== undefined && (await deps.close(dir))) return;
+  if (OTHERS.test(await deps.grants(dir)))
+    io.err("Aviso: otras cuentas de este PC pueden abrir la carpeta de datos del lector. Ponla dentro de tu carpeta de usuario o quítales el permiso.");
 }
 export const defaultTokenDeps: TokenDeps = {
   randomBytes: cryptoRandomBytes,
@@ -215,6 +257,12 @@ const KIND_ES: Record<WorkerJobKind, string> = {
 const ENGINE_ES = { stopped: "parado", starting: "arrancando", ready: "listo" } as const;
 const DEVICE_ES = { gpu: "tarjeta gráfica", gpu_partial: "tarjeta gráfica (parcial)", cpu: "CPU" } as const;
 
+const NOTICE_ES: Record<ModelNotice["state"], string> = {
+  missing: "falta un archivo; el lector seguirá con lo que pueda cargar",
+  changed: "el archivo no es el que se usaba; pasa la prueba de carga antes de usarse",
+  tested: "el archivo no es el que se usaba; la prueba de carga fue bien, revisa sus primeras lecturas",
+};
+
 function ago(iso: string, now: number) {
   const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
   return s < 120 ? `hace ${s} s` : s < 7200 ? `hace ${Math.round(s / 60)} min` : `hace ${Math.round(s / 3600)} h`;
@@ -237,6 +285,7 @@ export function formatStatus(status: ReaderStatus | null, running: boolean, now:
     (status.engine.device ? ` en ${DEVICE_ES[status.engine.device]}` : "");
   out.push(engine);
   if (status.engine.reason) out.push(`  Esperando: ${reasonEs(status.engine.reason)}`);
+  for (const { name, state, at } of status.models ?? []) out.push(`  Aviso, ${name}: ${NOTICE_ES[state]}${at ? ` (cambió ${ago(at, now)})` : ""}`);
   out.push(
     status.app.lastContactAt
       ? `Último contacto con la app: ${ago(status.app.lastContactAt, now)}, ` +
@@ -473,6 +522,10 @@ export interface RunDeps {
   independent?: IndependentReader | null;
   /** The small local model that pairs the two readings of an invoice; without it only code does. */
   matcher?: Matcher | null;
+  /** Notices when the files of the engine or the models are not the ones that were in use. */
+  watch?: ModelWatch | null;
+  /** Told how many jobs are in hand each time it changes. */
+  onWorking?(jobs: number): void;
   client: ServerClient;
   egress: EgressBoundary;
   log: Logger;
@@ -494,6 +547,8 @@ export interface RunDeps {
   /** How often `run` looks for a stop request (the `stop` command). */
   stopCheckEveryMs?: number;
 }
+/** How often the files of the models are looked at; they are only read when their size or date change. */
+const MODEL_FILES_EVERY_MS = 5 * 60_000;
 const DAY_MS = 24 * 3600_000;
 /** Longest the reader waits at the end for the last job to reach the history. */
 const HISTORY_WAIT_MS = 15_000;
@@ -539,6 +594,10 @@ export async function runReader(d: RunDeps): Promise<number> {
     external: { awaitingApproval: 0, sent: 0 },
     responder: { kind: config.egress.responder.kind, problem: null },
   };
+  const notices = () => {
+    const found = d.watch?.notices() ?? [];
+    return found.length ? found : undefined;
+  };
   let writing = false;
   const refresh = async () => {
     if (writing) return;
@@ -550,6 +609,7 @@ export async function runReader(d: RunDeps): Promise<number> {
       status.external = await egress.counts().catch(() => status.external);
       status.responder = { kind: config.egress.responder.kind, problem: responder?.problem() ?? null };
       status.audit = d.audit?.problem() ?? undefined;
+      status.models = notices();
       await writeStatus(config.dataDir, status);
     } catch {
       log.warn("status_write_failed");
@@ -605,6 +665,7 @@ export async function runReader(d: RunDeps): Promise<number> {
             engine: { state: runtime.state(), reason: runtime.reason() },
             app: { lastContactAt: status.app.lastContactAt, ok: status.app.ok },
             jobs: status.jobs,
+            models: notices(),
           }),
           history,
           models: d.models,
@@ -671,6 +732,10 @@ export async function runReader(d: RunDeps): Promise<number> {
           d.respondEveryMs ?? 5_000,
         ),
       );
+    if (d.watch) {
+      void d.watch.check();
+      timers.push(setInterval(() => void d.watch!.check(), MODEL_FILES_EVERY_MS));
+    }
     for (const timer of timers) timer.unref?.();
     const pipelines = createPipelines({
       egress,
@@ -684,6 +749,7 @@ export async function runReader(d: RunDeps): Promise<number> {
       onJob(kind) {
         const entry: ReaderStatus["jobs"][number] = { kind, page: null, pages: null };
         status.jobs.push(entry);
+        d.onWorking?.(status.jobs.length);
         void refresh();
         return {
           step(page, pages) {
@@ -692,6 +758,7 @@ export async function runReader(d: RunDeps): Promise<number> {
           },
           done() {
             status.jobs = status.jobs.filter((job) => job !== entry);
+            d.onWorking?.(status.jobs.length);
             void refresh();
           },
         };
@@ -724,6 +791,7 @@ export async function runReader(d: RunDeps): Promise<number> {
   } finally {
     for (const timer of timers) clearInterval(timer);
     await panel?.close();
+    await d.watch?.stop();
     // Kills a running Codex invocation; nothing new starts.
     d.responder?.stop();
     try {

@@ -486,7 +486,7 @@ export function createLlamaServerRuntime(
     return record.startedMs;
   }
   /** What was said by doubt(), and how many requests in a row failed. */
-  let doubted: "check" | "restart" | null = null;
+  let doubted: "check" | "restart" | "reload" | null = null;
   let failedRequests = 0;
   let childStarted: number | null = null;
   /** Ends our server, if any, and checks it is gone. */
@@ -613,7 +613,7 @@ export function createLlamaServerRuntime(
       } catch {
         doubted = "restart";
       }
-    if (doubted !== "restart") return true;
+    if (doubted === null) return true;
     // It says it is well, but a reading failed or it gives no token: only a new process mends that.
     deps.log.warn("engine_restarted");
     return false;
@@ -698,6 +698,8 @@ export function createLlamaServerRuntime(
     state: () => (state === "ready" && failedRequests > 1 ? "stopped" : state),
     doubt(how) {
       if (state !== "ready") return;
+      if (how === "reload") doubted = how;
+      if (doubted === "reload") return;
       failedRequests = how === "restart" ? failedRequests + 1 : how === null ? 0 : failedRequests;
       if (how === null || doubted !== "restart") doubted = how;
     },

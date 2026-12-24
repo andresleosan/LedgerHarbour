@@ -15,6 +15,7 @@ import {
 } from "./bench.ts";
 import { formatConsistency, llamaServers, loadClock, loadReport, measureConsistency, saveReport } from "./consistency.ts";
 import {
+  closeDataFolder,
   consoleIo,
   createPipelines,
   decideCommand,
@@ -51,7 +52,8 @@ import { createLlmClient } from "./model/llm-client.ts";
 import { createOcrReader } from "./model/ocr-client.ts";
 import { createMatcher, type ManagedMatcher } from "./double/matcher.ts";
 import type { IndependentReader } from "./pipelines/independent.ts";
-import { createLlamaServerRuntime, llamaServerVersion, realLlamaDeps } from "./model/llama-server.ts";
+import { createModelWatch, modelFileName, partsOf, type WatchedModel } from "./model/fingerprints.ts";
+import { createLlamaServerRuntime, expandHome, llamaServerVersion, realLlamaDeps } from "./model/llama-server.ts";
 import type { ModelSettings } from "./model/catalog.ts";
 import { createModelSwitch, type ModelSwitch } from "./model/model-switch.ts";
 import { createRuntime, defaultTools, execHidden, launchHidden, RuntimeError, type LocalRuntime } from "./model/runtime.ts";
@@ -399,7 +401,18 @@ export function readerResponder(
   });
 }
 
-const modelFileName = (path: string) => path.split(/[\\/]/).pop()!.replace(/(-0+1-of-\d+)?\.gguf$/i, "");
+/** The engine and the models that the configuration names besides the ones in use, which the owner may change. */
+export function watchedFiles(config: Pick<ReaderConfig, "runtime" | "independentReader" | "matcher">): WatchedModel[] {
+  const main = config.runtime.manage && config.runtime.engine === "llama-server" ? config.runtime.llamaServer : undefined;
+  if (!main) return [];
+  const { independentReader: ocr, matcher } = config;
+  const engines = [main.executable, ocr?.executable, matcher?.executable].filter((path) => path !== undefined).map((path) => expandHome(path));
+  return [
+    { name: "Motor local (llama-server)", files: [...new Set(engines)] },
+    ...(ocr ? [{ name: modelFileName(ocr.model), files: [...partsOf(expandHome(ocr.model)), expandHome(ocr.mmproj)] }] : []),
+    ...(matcher ? [{ name: modelFileName(matcher.model), files: partsOf(expandHome(matcher.model)) }] : []),
+  ];
+}
 /** Names, without folders, of every model file in the configuration and of those chosen for each kind of job. */
 export function auditModels(config: object, chosen: readonly string[] = []) {
   const files: string[] = [];
@@ -423,13 +436,35 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
     io.err("No hay un token válido en el archivo configurado. Créalo con «token <config.json>».");
     return 1;
   }
+  await closeDataFolder(config.dataDir, io);
   const log = readerLogger(config.dataDir);
-  const { runtimeFor, independent } = makeEngines(config, log);
-  const matcher = makeMatcher(config, log);
+  const others = watchedFiles(config);
+  /** The small models say in the log that they are ready: then their files have loaded and answered. */
+  const telling: Logger = {
+    warn: log.warn,
+    info(event, fields) {
+      log.info(event, fields);
+      const model = event === "matcher_model_ready" ? config.matcher?.model : event === "independent_model_ready" ? config.independentReader?.model : undefined;
+      if (model) watch.loaded(others.find(({ name }) => name === modelFileName(model))?.files ?? []);
+    },
+  };
+  const { runtimeFor, independent } = makeEngines(config, telling);
+  const matcher = makeMatcher(config, telling);
+  const watch = createModelWatch({
+    dataDir: config.dataDir,
+    models: () => [...others, ...models.inUse()],
+    log,
+    busy: () => working > 0 || models.state() === "starting",
+    onChange: (file) => models.changed(file),
+  });
+  /** Jobs in hand: meanwhile the disk is theirs. */
+  let working = 0;
   const models = withMatcher(
     createModelSwitch({
       config,
       log,
+      // The engine has just run too, whichever model it was for.
+      onLoaded: (files) => watch.loaded([...files, ...(others[0]?.files ?? [])]),
       makeRuntime: runtimeFor,
       makeLlm: readerLlm,
       second: secondSettings(config),
@@ -463,6 +498,8 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
       audit,
       independent,
       matcher,
+      watch,
+      onWorking: (jobs) => void (working = jobs),
       client,
       egress,
       log,
@@ -755,6 +792,7 @@ export async function simulateResponderCommand(configPath: string, once: boolean
   }
 }
 
+const CPU_REQUEST_SECONDS = 900;
 /** Reads one document on this PC into an encrypted draft, waiting while the card is busy. */
 export async function readCommand(
   kind: "invoice_read" | "statement_read",
@@ -772,14 +810,17 @@ export async function readCommand(
   const log = readerLogger(null, (line) => {
     if (line.includes('"cpu_mode"')) io.err("La tarjeta gráfica está ocupada: se usa la CPU, como elegiste. Será más lento.");
   });
-  const runtime = makeRuntime(config, log, { allowCpu: options.allowCpu ?? false, probe: false });
+  const allowCpu = options.allowCpu ?? false;
+  const runtime = makeRuntime(config, log, { allowCpu, probe: false });
+  // Without the card a page can take minutes and be going well.
+  const role = allowCpu ? { ...config.roles.reader, requestTimeoutSeconds: Math.max(CPU_REQUEST_SECONDS, config.roles.reader.requestTimeoutSeconds ?? 0) } : config.roles.reader;
   io.err("Preparando el modelo local. Puede tardar varios minutos.");
   await waitForEngine(runtime, io);
   try {
     const path = await readToDraft({
       kind,
       file,
-      llm: readerLlm(config.roles.reader, runtime),
+      llm: readerLlm(role, runtime),
       draftsDir: folder ?? defaultDraftsDir(),
       draft: { ttlMs: config.egress.draftTtlMs },
     });

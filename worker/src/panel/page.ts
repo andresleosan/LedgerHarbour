@@ -182,6 +182,11 @@ const JS = String.raw`
     unload: ["no se pudo descargar el modelo anterior de la tarjeta", "Sal del lector desde el icono junto al reloj y vuelve a abrirlo."],
     engine: ["no se pudo arrancar el motor local", "Puede faltar un archivo o haberlo bloqueado Windows. Busca los modelos otra vez."]
   };
+  var NOTICES = {
+    missing: "falta un archivo en este PC. El lector sigue con lo que pueda cargar. Descárgalo otra vez.",
+    changed: "su archivo no es el que se usaba. Se prueba antes de usarse. Si no lo has actualizado tú, descárgalo otra vez.",
+    tested: "su archivo no es el que se usaba. La prueba de carga fue bien. Revisa sus primeras lecturas."
+  };
   var WARNINGS = {
     not_in_document: "No aparece así en el documento",
     sum_mismatch: "No cuadra con los otros importes",
@@ -350,8 +355,16 @@ const JS = String.raw`
     if (engine.state !== "ready") return "ningún trabajo en marcha. El modelo no está cargado.";
     return "ningún trabajo en marcha. El lector está listo.";
   }
+  // Changed files are told everywhere until they have been tested; after that, only next to the models.
+  function drawNotices(status) {
+    var texts = arr(status.models).map(obj).filter(function (model) { return model.state !== "tested" || view === "models"; }).map(function (model) {
+      return name(str(model.name)) + ": " + look(NOTICES, model.state, "ha cambiado.") + (model.at ? " Cambió el " + when(model.at) + "." : "");
+    });
+    say($("model-notice-text"), texts.join(" "));
+    $("model-notice").hidden = !texts.length;
+  }
   function refreshStatus() {
-    return call("api/status").then(function (status) { say($("now"), capital(nowText(status))); }, function () {
+    return call("api/status").then(function (status) { say($("now"), capital(nowText(status))); drawNotices(status); }, function () {
       if (misses >= 2) say($("now"), "No se sabe: el lector no responde.");
     });
   }
@@ -915,7 +928,8 @@ const HTML = String.raw`<a id="skip" class="skip" href="#main">Ir al contenido</
   <div class="brand">LedgerHarbour <span>· Lector de este PC</span></div>
   <nav aria-label="Secciones"><a id="nav-history" href="#/historial">Historial</a><a id="nav-models" href="#/modelos">Modelos</a><a id="nav-audit" href="#/auditoria">Auditoría</a></nav>
 </div></header>
-<div class="wrap"><div id="lost" class="notice error" role="alert" hidden><div><strong>El lector no responde.</strong> Puede que se haya cerrado o reiniciado. Abre esta página otra vez desde el icono de LedgerHarbour, junto al reloj: «Historial y modelos…».</div></div></div>
+<div class="wrap"><div id="lost" class="notice error" role="alert" hidden><div><strong>El lector no responde.</strong> Puede que se haya cerrado o reiniciado. Abre esta página otra vez desde el icono de LedgerHarbour, junto al reloj: «Historial y modelos…».</div></div>
+<div id="model-notice" class="notice warning" role="status" hidden><div id="model-notice-text"></div></div></div>
 <main id="main" class="wrap" tabindex="-1">
   <div id="history" class="view" hidden>
     <div class="head">

@@ -115,6 +115,24 @@ async function withGemma(w: ReturnType<typeof setup>) {
   return s;
 }
 
+it("a chosen model whose file is another one is tested again, and the default does its work meanwhile", async () => {
+  const w = setup();
+  const s = await withGemma(w);
+  expect(s.inUse().map(({ name }) => name)).toEqual(["qwen", "gemma"]);
+  const file = s.inUse()[1].files[0];
+  s.changed("other.gguf");
+  expect(await choiceOf(s, "line_proposal")).toMatchObject({ modelId: GEMMA.id, pendingModelId: null });
+  s.changed(file);
+  expect(await choiceOf(s, "line_proposal")).toMatchObject({ modelId: QWEN.id, pendingModelId: GEMMA.id });
+  expect(await testOf(s, GEMMA.id)).toEqual({ state: "queued" });
+  // The new file does not load: the reader goes on with the default model.
+  w.failures.gemma = ["load"];
+  await s.stop();
+  await s.ensureReady();
+  expect(await testOf(s, GEMMA.id)).toMatchObject({ state: "failed" });
+  expect(await s.prepare("line_proposal")).toMatchObject({ modelId: QWEN.id });
+});
+
 it("uses the configured model until something else is chosen, and refuses bad choices", async () => {
   const w = setup();
   const s = w.open();
