@@ -110,6 +110,26 @@ export function differentInvoices(heads: Head[], mark: DecimalMark): boolean {
   return whole.some((a) => whole.some((b) => a.number !== b.number && a.amount !== b.amount));
 }
 
+/** "Page 1 of 3", "1 / 3" under "Page", "Sheet 2 of 2". */
+const PAGE_COUNT = /^(?:(?:page|sheet|p[áa]gina|hoja|feuille|folha)[ :.]*)?(\d{1,2}) ?(?:of|\/|de|sur) ?(\d{1,2})$/i;
+const PAGE_WORD = /^(?:page|sheet|p[áa]gina|hoja|feuille|folha)[ :.]*(?:no\.?)?$/i;
+const GOES_ON = /\b(?:continued (?:overleaf|on (?:the )?next (?:page|sheet))|contin[úu]a en la (?:p[áa]gina )?siguiente|suite (?:page suivante|au verso))\b|^(?:total )?(?:carried (?:forward|over)|c\/fwd|suma y sigue|[àa] reporter)[ .:£]*$/i;
+/** Whether the file lacks pages of this paper: it counts more than the `held`, or its `last` one goes on in another. */
+export function pagesMissing(pages: PrintedRow[][], held: number, last: PrintedRow[] | undefined): boolean {
+  const counted = pages.flatMap((rows) =>
+    rows.flatMap((row, r) =>
+      row.flatMap((cell, c) => {
+        const text = cell.text.trim();
+        const [, at, of] = PAGE_COUNT.exec(text) ?? [];
+        // Bare figures ("1/3") only count when the word is beside or above them.
+        const said = of && (/^\D/.test(text) || PAGE_WORD.test(row[c - 1]?.text.trim() ?? "") || rows[r - 1]?.some((head, i) => PAGE_WORD.test(head.text.trim()) && under(rows, r - 1, i) === text));
+        return said && +at <= +of ? [+of] : [];
+      }),
+    ),
+  );
+  return Math.max(0, ...counted) > held || !!last?.some((row) => row.some((cell) => GOES_ON.test(cell.text.trim())));
+}
+
 const DISCOUNT = /\b(?:discount|rebate|descuento|dto|remise|rabais|desconto)\b/i;
 /** Words of a discount that is offered for later, or that the prices already have. */
 const OFFERED = /\b(?:if|when|within|before|early|prompt|next|si|antes|already|included|incluido|saved?)\b/i;

@@ -2,7 +2,7 @@
 import PDFDocument from "pdfkit";
 import { expect, it } from "vitest";
 import type { InvoiceReading } from "../src/contract.ts";
-import { discountsPrinted, invoiceNumbersPrinted, printedRows, taxPrinted } from "../src/pipelines/printed.ts";
+import { discountsPrinted, invoiceNumbersPrinted, pagesMissing, printedRows, taxPrinted } from "../src/pipelines/printed.ts";
 import { readDocument } from "../src/pipelines/read.ts";
 import type { JobFile, LlmClient } from "../src/types.ts";
 
@@ -83,6 +83,33 @@ it("the tax that is printed and nobody read is found, and only taken when the fi
   expect(await read(file, { subtotal: "", taxAmount: "" })).toMatchObject({ fields: { subtotal: "100.00", taxAmount: "5.00" }, warnings: [], checks: { evidence: true, sums: true } });
   const odd = await pdf(sheet("QF-101", ["Oak posts   105.00", "GST   9.99", "Total   105.00"]));
   expect(await read(odd, { subtotal: "", taxAmount: "" }, "105.00")).toMatchObject({ fields: { taxAmount: "9.99" }, warnings: [{ field: "taxAmount", code: "sum_mismatch" }] });
+});
+
+it("a file without all its pages, and a list that lacks lines, are said", async () => {
+  const missing = (held: number, ...sheets: string[][]) => pagesMissing(sheets.map(printedRows), held, printedRows(sheets.at(-1)!));
+  for (const row of ["Page 1 of 2", "Invoice   Page 1/3", "Page   1 of 2", "Sheet 1 of 2", "Página 1 de 2", "Carried forward   1,273.53", "Continued on next page", "Continued overleaf."])
+    expect(missing(1, [row]), row).toBe(true);
+  expect(missing(1, ["Invoice No   Sheet", "TP-1   1 / 3"])).toBe(true);
+  expect(missing(2, ["Page 1 of 2", "Carried forward   10.00"], ["Page 2 of 2"])).toBe(false);
+  for (const row of ["Page 1 of 1", "Page 1", "1/2 inch elbow", "Size   1/2", "See overleaf for our terms", "Balance carried forward from last month   3.00", "Terms continued below"]) expect(missing(1, [row]), row).toBe(false);
+  const page = await read(await pdf(sheet("QF-101", ["Page 1 of 2", "Oak posts   100.00", "Page total   100.00"])), { subtotal: "", taxAmount: "", total: "100.00" });
+  expect(page).toMatchObject({ warnings: [{ field: "lines", code: "too_many_lines" }], checks: { sums: false } });
+  // A roll that prints the tax its prices have: its lines add up to the total, or to the total without it.
+  const roll = await pdf(sheet("QF-101", ["Oak posts   105.00", "Total   105.00", "GST included at 5%   5.00"]));
+  const over = { subtotal: "", total: "105.00" };
+  expect((await read(roll, over, "105.00")).warnings).toEqual([]);
+  expect((await read(roll, over, "100.00")).warnings.map(({ code }) => code)).toEqual(["not_in_document"]);
+  // Its subtotal is the total: nothing to say of it while the lines add up to it, and nothing ties the tax.
+  expect(await read(roll, { subtotal: "105.00", total: "105.00" }, "105.00")).toMatchObject({ warnings: [], checks: { sums: false } });
+  expect((await read(roll, { subtotal: "105.00", total: "105.00" }, "100.00")).warnings.length).toBeGreaterThan(1);
+  expect((await read(roll, over, "90.00")).warnings.map(({ field, code }) => [field, code])).toEqual(expect.arrayContaining([["lines", "sum_mismatch"]]));
+});
+
+it("a paper that gives money back, or an account where some was already paid, does not ask to be paid", async () => {
+  const back = await pdf(sheet("QF-101", ["Oak posts   -100.00", "Subtotal   -100.00", "GST 5%   -5.00", "Total   -105.00", "Please pay within 30 days"]));
+  expect((await read(back, { subtotal: "-100.00", taxAmount: "-5.00", total: "-105.00" }, "-100.00")).paper).toEqual({ kind: "unsure", payment: "unpaid" });
+  const account = await pdf(["STATEMENT", "Quarrel Fencing (invented)", "Date   05/09/2026", "Cheque 0812   -100.00", "Please pay within 30 days"]);
+  expect((await read(account, { subtotal: "", taxAmount: "", total: "" }, "-100.00", "other")).paper).toEqual({ kind: "other", payment: "unsure" });
 });
 
 it("a date nobody can tell is flagged, and a paper that is not to pay has no date to pay by", async () => {
