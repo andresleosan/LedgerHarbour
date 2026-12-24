@@ -22,8 +22,9 @@ function decodeToken(value: string, prefix: string): FirebaseDecodedToken {
   };
 }
 
+/** Each sign-in gets a cookie of its own, as Google gives it: signing out in one browser leaves the others in. */
 function sessionFor(token: string): string {
-  return `${SESSION_PREFIX}${token}`;
+  return `${SESSION_PREFIX}${token}#${crypto.randomUUID()}`;
 }
 
 export function deterministicFirebaseToken(email: string, providerUserId?: string): string {
@@ -45,7 +46,7 @@ export function createDeterministicFirebaseAdminAuth(): FirebaseAdminAuth {
     },
     async verifySessionCookie(cookie) {
       if (!cookie.startsWith(SESSION_PREFIX)) throw new Error("Invalid deterministic Firebase session");
-      return decodeToken(cookie.slice(SESSION_PREFIX.length), TOKEN_PREFIX);
+      return decodeToken(cookie.slice(SESSION_PREFIX.length).split("#", 1)[0], TOKEN_PREFIX);
     },
   };
 }

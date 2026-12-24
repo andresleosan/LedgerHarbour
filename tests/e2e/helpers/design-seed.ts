@@ -163,7 +163,7 @@ export async function seed(browser: Browser, states: Record<Actor, string>, suff
 
 
 export interface ShellSeed {
-  ownerState: string;
+  ownerEmail: string; ownerState: string;
   adminState: string;
   businessA: { id: string; name: string };
   businessB: { id: string; name: string };
@@ -182,7 +182,8 @@ export async function seedShell(browser: Browser, suffix: string): Promise<Shell
 
   const ownerContext = await browser.newContext();
   const owner = await ownerContext.newPage();
-  await signIn(owner, `shell-owner-${suffix}@example.com`);
+  const ownerEmail = `shell-owner-${suffix}@example.com`;
+  await signIn(owner, ownerEmail);
   const businessA = { id: "", name: `Shell Bakes ${suffix}` };
   const businessB = { id: "", name: `Shell Corner Books ${suffix}` };
   businessA.id = await createBusiness(owner, businessA.name);
@@ -201,5 +202,5 @@ export async function seedShell(browser: Browser, suffix: string): Promise<Shell
   await setUp(owner, businessB.id);
   const ownerState = JSON.stringify(await ownerContext.storageState());
   await Promise.all([adminContext.close(), ownerContext.close()]);
-  return { ownerState, adminState, businessA, businessB };
+  return { ownerEmail, ownerState, adminState, businessA, businessB };
 }

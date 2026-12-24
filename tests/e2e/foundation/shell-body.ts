@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { expect, test } from "../fixtures";
 import { seedShell, type ShellSeed } from "../helpers/design-seed";
+import { signIn } from "../helpers/session";
 import { collectGates, expectToast, hydrated, runUiGates } from "../helpers/ui-gates";
 import { EXPECTED_SECTIONS, EXPECTED_TAB_KEYS } from "./expected-nav";
 import { ceiling, upTo } from "../helpers/ceilings";
@@ -43,6 +44,13 @@ export function registerShellGate(viewport: GateViewport) {
     });
     await hideDevIndicatorEverywhere(context);
     return { context, page: await context.newPage() };
+  }
+  /** A session of its own, for a test that signs out: the server closes that one, and the rest share the seed's. */
+  async function openOwn(browser: Browser) {
+    const session = await open(browser);
+    await session.context.clearCookies();
+    await signIn(session.page, seed.ownerEmail);
+    return session;
   }
   const biz = (suffix: string, locale: string) => `/business/${seed.businessA.id}${suffix}?locale=${locale}`;
 
@@ -166,7 +174,7 @@ export function registerShellGate(viewport: GateViewport) {
 
       if (mobile) {
         test("the More sheet and the businesses open from their buttons, trap focus, close on Escape; the name switches business and More signs out", async ({ browserWithDiagnostics: browser }) => {
-          const { context, page } = await open(browser);
+          const { context, page } = await openOwn(browser);
           await page.goto(biz("", locale), { timeout: 90_000 });
           const more = page.getByRole("button", { name: es ? "Más" : "More" });
           for (const trigger of [more, page.locator(".shell-business-button")]) {
@@ -214,7 +222,7 @@ export function registerShellGate(viewport: GateViewport) {
         });
 
         test("the account menu holds who is signed in, the businesses and Sign out, and closes on Escape", async ({ browserWithDiagnostics: browser }) => {
-          const { context, page } = await open(browser);
+          const { context, page } = await openOwn(browser);
           await page.goto(biz("", locale), { timeout: 90_000 });
           const menu = page.locator(".shell-account-menu");
           await expect(menu.getByRole("button", { name: es ? "Cerrar sesión" : "Sign out" })).toBeHidden();
