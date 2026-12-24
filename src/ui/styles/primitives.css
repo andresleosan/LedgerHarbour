@@ -29,7 +29,7 @@
 
 /* Fields */
 /* start: beside a taller field (a hint, an error) the box keeps its own height and place. */
-.lh-field { display: grid; align-content: start; gap: var(--lh-space-2); min-width: 0; }
+.lh-field { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--lh-space-2); min-width: 0; }
 .lh-draft-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--lh-space-3); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .lh-field-label { font-size: var(--lh-text-md); font-weight: 600; }
 .lh-field-hint { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
@@ -39,6 +39,11 @@
 .lh-input::placeholder { color: var(--lh-ink-muted); opacity: 1; }
 .lh-input:disabled { border-color: var(--lh-border); background-color: var(--lh-surface-sunken); color: var(--lh-ink-muted); cursor: not-allowed; }
 .lh-input[aria-invalid="true"] { padding: 9px 11px; border-width: 2px; border-color: var(--lh-danger); }
+/* The iPhone draws an empty date as a low box with nothing in it, centres a full one and lets it grow past its column. */
+@supports (-webkit-touch-callout: none) {
+  .lh-input:is([type="date"], [type="month"]) { min-width: 0; height: var(--lh-target); -webkit-appearance: none; appearance: none; }
+  .lh-input::-webkit-date-and-time-value { min-height: 1.4em; margin: 0; text-align: start; }
+}
 textarea.lh-input { min-height: 6rem; resize: vertical; }
 select.lh-input { appearance: none; padding-right: 2.5rem; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2317313b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 0.75rem center; background-size: 1.25rem; }
 .lh-choice { display: flex; align-items: center; gap: 10px; min-height: var(--lh-target); cursor: pointer; }

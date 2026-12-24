@@ -13,6 +13,10 @@
 .dates { display: grid; gap: var(--lh-space-4); }
 .signLegend { margin: 0; font-weight: 600; }
 
+@media (max-width: 18em) {
+  .periodNav { flex-wrap: wrap; }
+  .range { flex: 1 0 100%; order: -1; }
+}
 @media (min-width: 640px) {
   .periodNav { justify-content: flex-start; }
   .dates { grid-template-columns: 1fr 1fr; }
