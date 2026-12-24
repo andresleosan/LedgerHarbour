@@ -14,7 +14,7 @@ import { codingMessageFor, gstMessageFor, messageForError, paymentMessageFor, ty
 import { approvePaper, sendReview, singleCoding } from "./approve-paper";
 import styles from "./invoice-rows.module.css";
 import { dateText, totalText } from "./invoice-text";
-import { MAX_ROW_ANSWERS, pendingState, pendingSum, receiptAnswers, type PendingReason, type ReceiptAnswer } from "./pending-shared";
+import { MAX_ROW_ANSWERS, pendingState, pendingSum, reasonText, receiptAnswers, type ReceiptAnswer } from "./pending-shared";
 
 export interface PendingInvoicesProps {
   businessId: string;
@@ -92,7 +92,6 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   if (!data) return <LoadingState label={text.loading} />;
 
   const nameOf = (invoice: PendingInvoice) => invoice.supplier?.trim() || text.unknown;
-  const reasonText = (reason: PendingReason) => ("field" in reason ? text[reason.kind][reason.field] : text.reasons[reason.kind]);
   const failureText = (code: string) => {
     const invoiceCopy = messages[locale].invoices;
     return codingMessageFor(code, invoiceCopy) ?? gstMessageFor(code, messages[locale].purchases.gst) ?? paymentMessageFor(code, invoiceCopy) ?? messageForError(code, invoiceCopy);
@@ -188,7 +187,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
         <div className={styles.main}>
           <Link className={styles.name} href={hrefOf(invoice)}>{nameOf(invoice)}<span className="sr-only"> {messages[locale].invoices.openReview}</span></Link>
           <p className={styles.meta}>
-            {state.state === "blocked" && !waiting ? <><span className={styles.reason}>{reasonText(state.reason)}</span>{meta ? " · " : ""}</> : null}{meta}
+            {state.state === "blocked" && !waiting ? <><span className={styles.reason}>{reasonText(state.reason, text)}</span>{meta ? " · " : ""}</> : null}{meta}
             {invoice.started ? <> · <span data-testid="invoice-half-done">{messages[locale].capture.list.halfDone}</span></> : null}
           </p>
         </div>

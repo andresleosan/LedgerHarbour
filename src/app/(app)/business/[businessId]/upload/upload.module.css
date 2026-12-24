@@ -1,25 +1,15 @@
 /* Layout only, tokens only. */
-.progress { width: 100%; height: var(--lh-space-2); }
-.itemBody { display: grid; gap: var(--lh-space-2); min-width: 0; }
-/* A paper read well needs no box: its sentence and its button share a line. */
-.itemBody :global(.lh-reader-status)[data-reader-state="ready"] { padding: 0; border: 0; background: none; align-items: center; }
-.itemBody :global(.lh-reader-status)[data-reader-state="ready"] > div { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--lh-space-2) var(--lh-space-4); }
-.itemMore { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--lh-space-4); }
-.itemMore > details[open] { flex: 1 0 100%; }
-.itemLink { display: inline-flex; align-items: center; min-height: var(--lh-target); color: var(--lh-brand-strong); font-size: var(--lh-text-sm); font-weight: 600; text-decoration: none; }
-.paper { display: grid; gap: var(--lh-space-2); padding: var(--lh-space-3) 0; border-top: 1px solid var(--lh-border); }
-.paper:first-child { border-top: 0; }
-.drop { display: grid; gap: var(--lh-space-3); justify-items: center; padding: var(--lh-space-8) var(--lh-space-4); border: 2px dashed var(--lh-border-control); border-radius: var(--lh-radius-lg); background: var(--lh-surface); text-align: center; transition: background-color var(--lh-dur) ease-out, border-color var(--lh-dur) ease-out; }
-.dropOver { border-color: var(--lh-brand); background: var(--lh-brand-soft); }
+.drop { display: grid; gap: var(--lh-space-3); justify-items: center; padding: var(--lh-space-8) var(--lh-space-4); border: 2px dashed var(--lh-border-control); border-radius: var(--lh-radius-lg); background: var(--lh-surface); text-align: center; }
 .dropIcon { width: 2.5rem; height: 2.5rem; color: var(--lh-brand-strong); }
 .dropTitle { margin: 0; font-size: var(--lh-text-xl); line-height: 1.3; }
 .dropText { margin: 0; color: var(--lh-ink-muted); }
 .dropActions { display: grid; gap: var(--lh-space-2); width: 100%; max-width: 22rem; }
+/* With papers in the list, only its two buttons stay, side by side. */
+.addMore .dropActions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .small { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .fold > summary { display: inline-flex; align-items: center; min-height: var(--lh-target); color: var(--lh-brand-strong); cursor: pointer; font-size: var(--lh-text-sm); font-weight: 600; }
 .foldBody { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-2) 0 var(--lh-space-3); }
 @media (min-width: 640px) {
   .drop { padding: var(--lh-space-12) var(--lh-space-6); }
-  .dropActions { display: flex; justify-content: center; max-width: none; }
+  .drop .dropActions { display: flex; justify-content: center; max-width: none; }
 }
-.itemBody > :global(.lh-row-actions):empty { display: none; }

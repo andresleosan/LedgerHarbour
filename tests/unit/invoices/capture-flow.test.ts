@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   accountsFor, answerFromStored, automaticTreatment, importantNotes, manualSteps, paperWarnings, paperWarningTexts, paymentFrom, problemWith, proposedPayment, proposedSubtotal, questionsFor,
-  readingTally, rememberRecent, resumeIndex, warningText,
+  rememberRecent, resumeIndex, warningText,
 } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/capture-shared";
 import type { MoneyAccount } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/review-shared";
 import enCapture from "@/i18n/messages/en/capture.json";
@@ -11,7 +11,6 @@ import en from "@/i18n/messages/en.json";
 import es from "@/i18n/messages/es.json";
 import { PAPER_NOTE_CODES } from "../../../src/modules/invoices/reader-paper";
 import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
-import { readySentence } from "@/ui/primitives/reader-ready";
 
 // Invented values only (LH-082 examples): Example Stationery Ltd, INV-00123, 84.00.
 const read = { supplier: "Example Stationery Ltd", invoiceNumber: "INV-00123", invoiceDate: "2026-03-14", dueDate: "", subtotal: "80.00", taxAmount: "4.00", total: "84.00", currencyReference: "GBP", notes: "" };
@@ -107,30 +106,6 @@ describe("LH-082 warning words", () => {
       for (const code of STATEMENT_WARNING_CODES) expect(words[code], code).toEqual(expect.any(String));
       expect(words.other).toEqual(expect.any(String));
     }
-  });
-});
-
-describe("LH-082 ready for review", () => {
-  it("counts an essential detail left empty as missing, apart from the ones to check", () => {
-    // A receipt whose handwritten total was not read: the reader warned and left it empty.
-    const tally = readingTally({ ...read, total: "" }, [{ field: "total", code: "not_in_document" }, { field: "supplier", code: "not_in_document" }]);
-    expect(tally).toEqual({ missing: 1, toCheck: 1, notes: 0 });
-  });
-
-  it("says everything was read when nothing essential is missing or doubted and no note matters", () => {
-    expect(readySentence(readingTally(read, []), esCapture.reader)).toBe("Listo para revisar: se leyó todo");
-    expect(readySentence(readingTally(read, [{ field: "lines", code: "sum_mismatch" }]), esCapture.reader)).toBe("Listo para revisar: se leyó todo");
-    expect(readySentence(readingTally(read, [{ field: "document", code: "paper_possible_duplicate" }]), esCapture.reader)).toBe("Listo para revisar: mira los avisos del lector");
-    expect(readySentence(readingTally({ ...read, total: "" }, []), esCapture.reader)).toBe("Listo para revisar: falta 1 dato");
-    expect(readySentence(readingTally({ ...read, total: "", supplier: "" }, []), esCapture.reader)).toBe("Listo para revisar: faltan 2 datos");
-    expect(readySentence({ missing: 2, toCheck: 3, notes: 0 }, esCapture.reader)).toBe("Listo para revisar: faltan 2 datos y comprueba 3");
-    expect(readySentence({ missing: 0, toCheck: 1, notes: 0 }, esCapture.reader)).toBe("Listo para revisar: comprueba 1 dato");
-    expect(readySentence({ missing: 0, toCheck: 2, notes: 0 }, enCapture.reader)).toBe("Ready for review: check 2 details");
-  });
-
-  it("never says everything was read while it cannot count", () => {
-    expect(readySentence(undefined, esCapture.reader)).toBe("Listo para revisar");
-    expect(readySentence(undefined, enCapture.reader)).toBe("Ready for review");
   });
 });
 

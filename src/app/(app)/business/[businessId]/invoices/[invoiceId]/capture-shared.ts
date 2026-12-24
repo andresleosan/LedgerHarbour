@@ -7,7 +7,6 @@ import { guideFor, INVOICE_FIELDS, type PaperKind } from "@/modules/documents/fi
 import { PAPER_NOTE_CODES } from "@/modules/invoices/reader-paper";
 import type { GstTreatment } from "@/modules/gst/contract";
 import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
-import type { ReadyTally } from "@/ui/primitives/reader-ready";
 
 import { ISO_DAY, penceOf, REQUIRED_FIELDS, type FieldChoice, type FieldKey, type MoneyAccount, type Payment } from "./review-shared";
 
@@ -100,16 +99,6 @@ export function importantNotes(warnings: readonly ReaderWarning[]): ReaderWarnin
 export function automaticTreatment(taxAmount: string | null | undefined, stored?: GstTreatment): GstTreatment {
   if ((penceOf(taxAmount) ?? 0) > 0) return "standard";
   return stored && stored !== "standard" ? stored : "unregistered_supplier";
-}
-
-/**
- * What a paper just read still asks of the owner, for "Ready for review: …": essential details `missing`, the ones the
- * reader doubted (`toCheck`), and the `notes` that matter. "Everything was read" only when all three are 0.
- */
-export function readingTally(values: Record<string, string>, warnings: readonly ReaderWarning[]): ReadyTally {
-  const asked = questionsFor(values, warnings);
-  const missing = asked.filter((field) => (values[field] ?? "").trim() === "").length;
-  return { missing, toCheck: asked.length - missing, notes: importantNotes(warnings).length };
 }
 
 /**

@@ -1,4 +1,5 @@
 /** What an invoice waiting in a list still asks, by the same rules as its own screen (capture-shared). No React here. */
+import type { messages } from "@/i18n/config";
 import type { PendingInvoice } from "@/modules/invoices/pending-invoices";
 
 import { accountsFor, ESSENTIAL_FIELDS, optionsFor, problemWith, proposedPayment, warningsFor, type PaymentAnswer } from "../[invoiceId]/capture-shared";
@@ -45,6 +46,11 @@ export function pendingState(invoice: PendingInvoice, headingId: string | null =
   if (invoice.warnings.some((warning) => warning.code === "paper_paid")) return blocked({ kind: "payment" });
   if (invoice.warnings.some((warning) => warning.code === "paper_payment_unsure")) return { state: "ask", question: "unsure" };
   return { state: "ready" };
+}
+
+/** A reason in a few words, the same in every list ("The total is missing"). */
+export function reasonText(reason: PendingReason, text: (typeof messages)["en"]["capture"]["pending"]): string {
+  return "field" in reason ? text[reason.kind][reason.field] : text.reasons[reason.kind];
 }
 
 export interface ReceiptAnswer { answer: Exclude<PaymentAnswer, "" | "unpaid">; accountId: string; paidOn: string; amount: string; accountName: string | null }
