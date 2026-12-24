@@ -148,6 +148,7 @@ const STATES = {
   pausa: { paused: true, engine: { state: "stopped", reason: null } },
   "pausa-leyendo": { paused: true, jobs: reading },
   tarjeta: { engine: { state: "stopped", reason: "vram" } },
+  documentos: { engine: { state: "ready", reason: "documents_denied" } },
   "sin-conexion": { app: { lastContactAt: iso(now - 25 * MIN), ok: false, failure: "network" } },
   rechazado: { app: { lastContactAt: iso(now - MIN), ok: false, failure: "401" } },
   modelo: { models: [{ name: GEMMA, state: "changed", at: iso(now - 90 * MIN) }] },

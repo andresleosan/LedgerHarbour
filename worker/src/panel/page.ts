@@ -250,7 +250,10 @@ const JS = String.raw`
     model_mismatch: "Cierra otros programas de modelos, como LM Studio. El lector lo sigue intentando solo.",
     load: "El archivo puede estar dañado. Descárgalo otra vez o elige otro en «Modelos».",
     probe: "El lector lo sigue intentando solo. Si se repite, elige otro en «Modelos».",
-    engine: "Puede faltar un archivo o haberlo bloqueado Windows. Reinicia el PC y, si sigue igual, revisa la instalación del lector."
+    engine: "Puede faltar un archivo o haberlo bloqueado Windows. Reinicia el PC y, si sigue igual, revisa la instalación del lector.",
+    documents_denied: "El antivirus o una norma de este PC lo impide. Abre el antivirus y permite el lector de LedgerHarbour.",
+    documents_missing: "Falta un archivo del lector o el antivirus lo ha retirado. Vuelve a instalar el lector.",
+    documents_ended: "El antivirus puede estar cerrando el lector, o tiene un archivo dañado. Permítelo en el antivirus y, si sigue igual, vuelve a instalarlo."
   };
   var NOTICES = {
     missing: "Falta un archivo de #. Descárgalo otra vez. Mientras tanto, el lector sigue con lo que pueda cargar.",
@@ -457,6 +460,8 @@ const JS = String.raw`
       if (/^(401|403|404)$/.test(app.failure)) return { tone: "bad", title: "LedgerHarbour no acepta a este lector", text: "La clave o la dirección no coinciden y no se arregla solo. Hay que revisar la configuración del lector." };
       return { tone: "bad", title: "Sin conexión con LedgerHarbour", text: "Comprueba que este PC tiene internet. El lector lo sigue intentando solo." };
     }
+    // Nothing is lost, but it does not go away by itself.
+    if (/^documents_/.test(engine.reason)) return { tone: "bad", title: "Windows no deja abrir documentos", text: look(ENGINE_HELP, engine.reason, "Revisa el antivirus.") + " El lector vuelve a probar solo cada 2 minutos; mientras tanto, lo que subas espera en LedgerHarbour." };
     if (engine.reason) return { tone: "wait", title: engine.reason === "vram" || engine.reason === "slow" ? "Esperando a la tarjeta gráfica" : capital(why), text: look(ENGINE_HELP, engine.reason, ENGINE_ES[1]) };
     if (engine.state !== "ready") return { tone: "work", title: "Preparando el modelo", text: "En cuanto esté, empieza a leer lo que espera en LedgerHarbour." };
     return { tone: "ok", title: "Listo, sin nada que leer", text: "Lo que subas a LedgerHarbour se lee aquí solo." };

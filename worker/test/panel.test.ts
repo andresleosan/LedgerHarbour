@@ -411,6 +411,7 @@ it.skipIf(!browser)("says first what the reader does now and what to do about it
     [{ jobs: [job] }, "Leyendo un extracto", "Página 3 de 7 · lleva 1 min"],
     [{ paused: true, engine: { state: "stopped", reason: null } }, "En pausa", "La tarjeta gráfica está libre."],
     [{ engine: { state: "stopped", reason: "vram" } }, "Esperando a la tarjeta gráfica", "Cierra juegos"],
+    [{ engine: { state: "ready", reason: "documents_denied" } }, "Windows no deja abrir documentos", "Abre el antivirus y permite el lector"],
     [{ app: { lastContactAt: null, ok: false, failure: "network" } }, "Sin conexión con LedgerHarbour", "tiene internet"],
   ] as [Partial<typeof status>, string, string][]) {
     backend.status.mockReturnValue({ ...status, ...now });
