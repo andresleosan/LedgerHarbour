@@ -431,7 +431,7 @@ test("invoice detail: three closed disclosures that close each other, a write-of
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   expect(writes).toHaveLength(1);
   expect(writes[0].path).toMatch(/\/sales\/invoices\/[^/]+\/credit-notes$/);
-  expect(writes[0].body).toEqual({ date: today() });
+  expect(writes[0].body).toEqual({ clientKey: expect.stringMatching(UUID), date: today() });
   await context.close();
 });
 

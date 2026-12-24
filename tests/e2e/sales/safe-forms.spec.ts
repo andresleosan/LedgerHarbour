@@ -73,6 +73,7 @@ test("amounts typed key by key, an answer that never came and a reload", async (
   const save = payout.getByRole("button", { name: "Record payout" });
   await save.click();
   await expect(payout.getByRole("alert")).toContainText("We could not reach the server");
+  await expect(save, "ready to press again from the keyboard").toBeFocused();
   await save.dblclick();
   await expect(page.locator(".lh-toast").filter({ hasText: "Example Cards payout recorded." })).toBeVisible();
   expect(await count("settlements")).toBe(1);

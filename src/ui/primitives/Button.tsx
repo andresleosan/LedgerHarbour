@@ -35,14 +35,16 @@ export function Button({ variant = "secondary", busy = false, busyLabel, icon, i
   }
   const button = useRef<HTMLButtonElement>(null);
   const hadFocus = useRef(false);
+  const wasBusy = useRef(false);
+  // Read before the button is disabled: afterwards the browser has already taken the focus away.
+  if (busy && !wasBusy.current) hadFocus.current = button.current !== null && document.activeElement === button.current;
+  wasBusy.current = busy;
   // A disabled button loses the focus to the page: once done, whoever was on it by keyboard is on it again, unless the
   // focus went somewhere on purpose (a wrong field, a dialog).
   useEffect(() => {
-    if (busy) hadFocus.current = document.activeElement === button.current;
-    else if (hadFocus.current) {
-      hadFocus.current = false;
-      if (document.activeElement === null || document.activeElement === document.body) button.current?.focus({ preventScroll: true });
-    }
+    if (busy || !hadFocus.current) return;
+    hadFocus.current = false;
+    if (document.activeElement === null || document.activeElement === document.body) button.current?.focus({ preventScroll: true });
   }, [busy]);
   return (
     <button {...rest} ref={button} type={type} className={classes(variant, fullWidth, iconOnly)} disabled={disabled || busy} aria-busy={busy ? true : undefined}>
