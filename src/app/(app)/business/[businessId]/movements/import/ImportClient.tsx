@@ -8,7 +8,8 @@ import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service
 import { STATEMENT_MAX_BYTES, type DateFormat } from "@/modules/accounting/statement-csv";
 import type { StatementImportResult, StatementLineError, StatementPreview } from "@/modules/accounting/statement-import-service";
 import { ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select } from "@/ui/primitives";
-import { AddAccountButton, OpenYearButton } from "@/ui/start-books/StartBooks";
+import { AddAccountButton, openFirstYear, useFirstYear } from "@/ui/start-books/StartBooks";
+import { formatDateRange } from "@/ui/format";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../../_money/money.module.css";
@@ -55,6 +56,9 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const [pdfActive, setPdfActive] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const readOnly = !canEdit || forbidden;
+  // The reader needs only a year: the first statement opens it, as the first account does.
+  const opensYear = firstYear && readerOn && !readOnly;
+  const newYear = useFirstYear(businessId, opensYear);
 
   const send = async (url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<Result> => {
     try {
@@ -93,6 +97,11 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const retry = () => { setLoadError(false); setLoaded(false); void load(); };
   useEffect(() => { void load(); }, [businessId]);
 
+  // One started from «Subir» is here already: its lines need the year too.
+  useEffect(() => {
+    if (opensYear && pdfActive) void openFirstYear(businessId).then((opened) => { if (opened) void load(); });
+  }, [businessId, opensYear, pdfActive]);
+
   // After the first preview of a file, the keyboard and the screen go to step 2.
   useEffect(() => {
     if (!preview || !focusPreview.current) return;
@@ -129,6 +138,13 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
 
   const chooseFile = async (chosen: File) => {
     setPreview(null); setColumns(noColumns); setDateFormat(""); setImported(null); setFileError(null); setFile(null);
+    if (opensYear && (isPdf(chosen) || isCsv(chosen))) {
+      setBusy("year");
+      const opened = await openFirstYear(businessId);
+      setBusy(null);
+      if (!opened) { setFileError(messages[locale].moneySettings.saveError); return; }
+      await load();
+    }
     if (isPdf(chosen)) {
       if (readerOn) setPdf(chosen); else setFileError(copy.pdfOff);
       return;
@@ -187,7 +203,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
 
   const ready = year !== null && accounts.length > 0;
   // A PDF needs only an open year: the account can be made from the statement itself.
-  const pdfReady = year !== null && readerOn;
+  const pdfReady = (year !== null || opensYear) && readerOn;
   const reading = busy === "preview";
   const importedSentences = imported && (
     <>
@@ -209,9 +225,9 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
       {loadError ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: retry }} />
         : !loaded ? <LoadingState label={ui.states.loadingDefault} />
         : !ready && !pdfReady ? (
-          <EmptyState title={copy.notReadyTitle} body={readOnly ? copy.notReady : firstYear && readerOn ? ui.startBooks.yearFirst : firstYear || year ? ui.startBooks.accountFirst : copy.notReady} action={(
+          <EmptyState title={copy.notReadyTitle} body={readOnly ? copy.notReady : firstYear || year ? ui.startBooks.accountFirst : copy.notReady} action={(
             <div className="lh-actions">
-              {readOnly ? null : firstYear && readerOn ? <OpenYearButton businessId={businessId} onDone={() => void load()} />
+              {readOnly ? null
                 : firstYear || year ? <AddAccountButton businessId={businessId} hasYear={year !== null} variant="primary" label={messages[locale].moneySettings.addAccount} onDone={() => void load()} /> : null}
               <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>
             </div>
@@ -221,6 +237,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
           <>
             {!readOnly && !pdfActive && (
               <FileStep copy={copy} pdf={pdfReady} disabled={busy !== null || pdf !== null} onFile={(chosen) => void chooseFile(chosen)}>
+                {opensYear && newYear && <p className={styles.muted}>{fill(ui.startBooks.withYear, { range: formatDateRange(newYear.startDate, newYear.endDate, locale) })}</p>}
                 {fileError && <Notice tone="error">{fileError}</Notice>}
                 {file && <p className={styles.muted}>{fill(copy.fileChosen, { name: file.name })}</p>}
                 {file && accounts.length > 1 && (

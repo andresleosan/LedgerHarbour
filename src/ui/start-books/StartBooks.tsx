@@ -41,7 +41,7 @@ export async function openCashBox(businessId: string, hasYear: boolean, locale: 
   return made.ok ? made.id ?? null : null;
 }
 
-function useFirstYear(businessId: string, needed: boolean) {
+export function useFirstYear(businessId: string, needed: boolean) {
   const [year, setYear] = useState<{ startDate: string; endDate: string } | null>(null);
   useEffect(() => {
     if (!needed) return undefined;
@@ -56,29 +56,6 @@ function useErrorText() {
   const { locale } = useUrlLocale();
   const copy = messages[locale].moneySettings;
   return (code: string | undefined) => (code && code in copy.errors ? copy.errors[code as keyof typeof copy.errors] : copy.saveError);
-}
-
-/** Opens the business's first year with one tap, where a page cannot work without it. The same as Settings › Bank and year. */
-export function OpenYearButton({ businessId, onDone }: { businessId: string; onDone(): void }) {
-  const { locale } = useUrlLocale();
-  const copy = messages[locale].ui.startBooks;
-  const year = useFirstYear(businessId, true);
-  const errorText = useErrorText();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const open = async () => {
-    if (!year) return;
-    setBusy(true); setError(null);
-    const result = await post(`/api/businesses/${businessId}/financial-years`, year);
-    setBusy(false);
-    if (result.ok) onDone(); else setError(errorText(result.code));
-  };
-  return (
-    <>
-      <Button variant="primary" busy={busy} disabled={!year} onClick={() => void open()}>{year ? fillText(copy.openYear, { year: natural(year) ? year.startDate.slice(0, 4) : formatDateRange(year.startDate, year.endDate, locale) }) : copy.openYear.replace(" {year}", "")}</Button>
-      {error ? <Notice tone="error">{error}</Notice> : null}
-    </>
-  );
 }
 
 /**
