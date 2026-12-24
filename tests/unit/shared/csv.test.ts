@@ -12,6 +12,6 @@ describe("toCsv", () => {
   });
 
   it("neutralises a cell that would run as a spreadsheet formula, but keeps negative numbers", () => {
-    expect(toCsv([["=SUM(A1)", "+1", "@x", "-12.50", "-abc"]])).toBe("'=SUM(A1),'+1,'@x,-12.50,'-abc\r\n");
+    expect(toCsv([["=SUM(A1)", "+1", "@x", "-12.50", "-abc", "-2+cmd|'x'!A0"]])).toBe("'=SUM(A1),'+1,'@x,-12.50,'-abc,'-2+cmd|'x'!A0\r\n");
   });
 });
