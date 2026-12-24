@@ -16,6 +16,7 @@ import { Badge, ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitiv
 import styles from "../_money/money.module.css";
 import { viewerCanEdit } from "../_money/viewer-access";
 import rowStyles from "../invoices/_components/invoice-rows.module.css";
+import { totalText } from "../invoices/_components/invoice-text";
 import DocumentActions from "./DocumentActions";
 import DocumentMore from "./DocumentMore";
 import OtherPapersTable from "./OtherPapersTable";
@@ -59,6 +60,8 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
     approved: copy.statusApproved,
     failed: copy.statusFailed,
   };
+  /** The supplier and the amount once they are known: the name of the file says nothing to its owner. */
+  const titleOf = (document: DocumentListItem) => (document.supplier ? [document.supplier, totalText(document)].filter(Boolean).join(" · ") : document.originalFileName);
   const empty = documents.length === 0 && others.length === 0;
 
   return (
@@ -79,9 +82,10 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                 <li className={rowStyles.row} key={document.id} data-testid="document-row">
                   <div className={rowStyles.main}>
                     {document.invoiceId
-                      ? <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${document.invoiceId}?${query}`}>{document.originalFileName}<span className="sr-only"> {copy.openReview}</span></Link>
+                      ? <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${document.invoiceId}?${query}`}>{titleOf(document)}<span className="sr-only"> {copy.openReview}</span></Link>
                       : <p className={styles.rowTitle}>{document.originalFileName}</p>}
                     <p className={rowStyles.meta}>
+                      {document.supplier ? `${document.originalFileName} · ` : null}
                       <time dateTime={document.createdAt}>{copy.uploadedOn.replace("{date}", formatDate(document.createdAt, locale))}</time>
                       {document.status === "failed" && !document.canRetry && !document.invoiceId ? ` · ${copy.noAttemptsLeft}` : null}
                     </p>
@@ -102,7 +106,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
             <section className="lh-card" id="other-papers" aria-labelledby="other-papers-title">
               <div className={styles.stack}>
                 <div className={styles.stackTight}>
-                  <h2 className={styles.sectionTitle} id="other-papers-title">{copy.otherPapersTitle}</h2>
+                  <h2 className={styles.subTitle} id="other-papers-title">{copy.otherPapersTitle}</h2>
                   <p className={styles.muted}>{copy.otherPapersHelp}</p>
                 </div>
                 <OtherPapersTable

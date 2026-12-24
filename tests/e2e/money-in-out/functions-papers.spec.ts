@@ -333,6 +333,11 @@ for (const viewport of VIEWPORTS) {
       await expect(page.getByRole("list", { name: "Suppliers" })).toContainText("Alpha Supplies");
       await expect(page.getByRole("list", { name: "Suppliers" })).toContainText("Beta Supplies");
       for (const supplier of ["Alpha Supplies", "Beta Supplies"]) await expect(page.getByTestId("supplier-row").filter({ hasText: supplier })).toHaveCount(1);
+      // Each supplier leads to its invoices, and each of those to its paper.
+      await page.getByRole("list", { name: "Suppliers" }).getByRole("link", { name: "Alpha Supplies" }).click();
+      await expect(page.getByRole("heading", { level: 1, name: "Alpha Supplies" })).toBeVisible(firstCompile);
+      await expect(page.getByRole("list", { name: "Invoices from Alpha Supplies" }).getByRole("link").first()).toHaveAttribute("href", /\/invoices\/[^/]+\?locale=en$/);
+      await expect(page.getByRole("link", { name: "‹ Suppliers" })).toHaveAttribute("href", `/business/${world.booksId}/contacts?locale=en`);
       await context.close();
     });
 
