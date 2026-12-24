@@ -17,11 +17,11 @@ describe("a statement read and not confirmed", () => {
     await readings.create(record("r2", { status: "reading" }));
     await readings.create(record("r3", { businessId: "b2" as BusinessId }));
     const source = createStatementInboxSource(async () => ({ readings }));
-    const items = await source.list(business, "2026-12-24");
+    const items = await source.list(business, "u1" as UserId);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ kind: "statement_to_confirm", href: "/business/b1/movements/import?reading=r1", es: { title: "Extracto de Banco Ejemplo por confirmar" } });
     const stored = await readings.find(business, "r1");
     await readings.update({ ...stored!, status: "confirmed" }, stored!);
-    expect(await source.list(business, "2026-12-24")).toEqual([]);
+    expect(await source.list(business, "u1" as UserId)).toEqual([]);
   });
 });
