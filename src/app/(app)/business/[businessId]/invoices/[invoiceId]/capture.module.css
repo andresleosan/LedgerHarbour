@@ -52,7 +52,8 @@
 @media (max-width: 899.98px) {
   body:has(.task) { --lh-tabbar-h: 0rem; }
   body:has(.task) :global(.shell-tabbar) { display: none; }
-  body:has(.task) :global(.lh-toast-region) { bottom: calc(env(safe-area-inset-bottom) + 5.5rem); }
+  /* «Approved» of the last paper is said at the top: at the bottom it covers Approve and Discard of the next one. */
+  body:has(.task) :global(.lh-toast-region) { top: calc(env(safe-area-inset-top) + var(--lh-space-1)); bottom: auto; }
 }
 
 /* The simple review: the details in one column; on a wide window the paper stays open beside them. */

@@ -50,7 +50,12 @@ export default function InboxPage({ params }: { params: Promise<{ businessId: st
       setData(loaded);
       setShown((before) => ({ invoices: before.invoices || loaded.totals.invoices > 0, lines: before.lines || loaded.totals.lines > 0 }));
       setState("ready");
-    } catch { if (mine === latest.current) setState("error"); }
+    } catch {
+      if (mine !== latest.current) return;
+      // Asked again by itself with the list on screen: one lost answer must not take the list away in the middle of an approval.
+      setData((current) => current && { ...current });
+      setState((current) => (current === "ready" ? "ready" : "error"));
+    }
   }, [businessId, locale]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => {

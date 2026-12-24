@@ -136,6 +136,15 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
 
   const ready = invoices.filter((invoice) => pendingState(invoice).state === "ready");
   const approveAll = async () => {
+    // As they stand now: one corrected, approved or put in doubt since the list was drawn (another tab, another person) does not go in as it was.
+    setBusy("all");
+    const now = await fetch(`/api/businesses/${businessId}/invoices/pending`, { cache: "no-store" }).then(async (response) => (response.ok ? await response.json() as Pending : null)).catch(() => null);
+    if (!alive.current) return;
+    setBusy(null);
+    if (now) setData(now);
+    const shown = new Set(invoices.map((invoice) => invoice.id));
+    const ready = (now?.invoices ?? invoices).filter((invoice) => shown.has(invoice.id) && pendingState(invoice).state === "ready");
+    if (ready.length === 0) return;
     const sum = pendingSum(ready);
     if (!await confirm({
       title: fillText(text.allTitle, { n: ready.length }), body: sum === null ? text.allBodyMixed : fillText(text.allBody, { total: formatMoney(sum) }),

@@ -63,6 +63,8 @@ const storage = {
     try { const store = kind === "local" ? window.localStorage : window.sessionStorage; if (value === null) store.removeItem(key); else store.setItem(key, value); } catch { /* private mode: nothing kept */ }
   },
 };
+/** How long the next paper is on screen before it can be approved: a second tap meant for the last one lands on the same button. */
+const SEEN_MS = 800;
 const valuesOf = (invoice: Invoice) => Object.fromEntries(FIELD_KEYS.map((field) => [field, invoice[field] ?? ""])) as Record<FieldKey, string>;
 
 /** The paper says it is paid. One the reader could not tell about is only asked, never answered for the owner. */
@@ -131,6 +133,15 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const [allClear, setAllClear] = useState(true);
   /** Its place among the ones reviewed one after another: "2 of 5". */
   const [run, setRun] = useState<{ at: string; done: number; total: number } | null>(null);
+  /** False while a paper that came up by itself has only just come up. */
+  const [seen, setSeen] = useState(() => {
+    try { return (JSON.parse(storage.get("session", `lh-review-run:${businessId}`) ?? "null") as { at?: string } | null)?.at !== invoiceId; } catch { return true; }
+  });
+  useEffect(() => {
+    if (seen) return undefined;
+    const timer = setTimeout(() => setSeen(true), SEEN_MS);
+    return () => clearTimeout(timer);
+  }, [seen]);
   /** Only a business registered for GST is asked for it when an invoice is filled in by hand. */
   const [asksGst, setAsksGst] = useState(false);
   /** What was asked when the page opened goes first and stays there: answering it moves nothing. */
@@ -927,7 +938,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
 
         <StickyActions>
           <div className={styles.decide}>
-            <Button variant="primary" fullWidth busy={busy === "approve"} busyLabel={capture.common.saving} disabled={busy !== null && busy !== "approve"} onClick={() => void approve()}>{capture.check.approve}</Button>
+            <Button variant="primary" fullWidth busy={busy === "approve"} busyLabel={capture.common.saving} disabled={!seen || (busy !== null && busy !== "approve")} onClick={() => void approve()}>{capture.check.approve}</Button>
             <Button variant="secondary" fullWidth busy={busy === "discard"} busyLabel={capture.common.saving} disabled={busy !== null && busy !== "discard"} onClick={() => void discard()}>{capture.simple.discard}</Button>
           </div>
         </StickyActions>
