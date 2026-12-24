@@ -1,6 +1,5 @@
 import { execFileSync, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { deflateSync } from "node:zlib";
 import { afterEach, expect, it } from "vitest";
 import { createCanvas } from "@napi-rs/canvas";
 import { fitImage } from "../src/documents/image.ts";
@@ -9,51 +8,13 @@ import { childEnv, childProgram, withDocuments, type DocumentSession } from "../
 import { CHILD_ARGUMENT, decoder, encode } from "../src/documents/wire.ts";
 import { processAlive } from "../src/state.ts";
 import { UnreadableDocumentError, type LogFields } from "../src/types.ts";
+import { childrenOf } from "./support/processes.ts";
+import { endlessPdf, rawPdf } from "./support/pdfs.ts";
 
-// Every document here is invented and written by hand, byte by byte.
-function pdf(content: string, objects: string[] = [], resources = "") {
-  const parts: Buffer[] = [Buffer.from("%PDF-1.7\n")];
-  const at: number[] = [];
-  const add = (body: Buffer) => {
-    at.push(Buffer.concat(parts).length);
-    parts.push(Buffer.from(`${at.length} 0 obj\n`), body, Buffer.from("\nendobj\n"));
-  };
-  const stream = (dict: string, data: string) => {
-    const z = deflateSync(data);
-    return Buffer.concat([Buffer.from(`<<${dict}/Length ${z.length}/Filter/FlateDecode>>stream\n`), z, Buffer.from("\nendstream")]);
-  };
-  add(Buffer.from("<</Type/Catalog/Pages 2 0 R>>"));
-  add(Buffer.from("<</Type/Pages/Kids[3 0 R]/Count 1>>"));
-  add(Buffer.from(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<<${resources}/Font<</F 5 0 R>>>>>>`));
-  add(stream("", content));
-  add(Buffer.from("<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"));
-  for (const object of objects) add(stream(...(object.split("|") as [string, string])));
-  const start = Buffer.concat(parts).length;
-  parts.push(
-    Buffer.from(
-      `xref\n0 ${at.length + 1}\n0000000000 65535 f \n${at.map((o) => String(o).padStart(10, "0") + " 00000 n \n").join("")}trailer<</Size ${at.length + 1}/Root 1 0 R>>\nstartxref\n${start}\n%%EOF`,
-    ),
-  );
-  return new Uint8Array(Buffer.concat(parts));
-}
-const plain = () => pdf("BT /F 12 Tf 40 700 Td (Invoice 2026-001 of 01/08/2026 for invented goods, total 1234.50 pounds) Tj ET");
-/** Forms inside forms, ten times each: 2 KB that would take hours to draw. */
-const endless = () =>
-  pdf(
-    "/I Do",
-    Array.from({ length: 9 }, (_, i) => `/Type/XObject/Subtype/Form/BBox[0 0 595 842]/Resources<</XObject<</I ${7 + i} 0 R>>>>|` + (i < 8 ? "/I Do " : "0 0 m 500 800 l S ").repeat(10)),
-    "/XObject<</I 6 0 R>>",
-  );
+const plain = () => rawPdf("BT /F 12 Tf 40 700 Td (Invoice 2026-001 of 01/08/2026 for invented goods, total 1234.50 pounds) Tj ET");
 const work = <T>(run: (session: DocumentSession) => Promise<T>, events: [string, LogFields | undefined][] = []) =>
   withDocuments({ warm: true, log: { info() {}, warn: (event, fields) => events.push([event, fields]) } }, run);
-/** Ids of the processes that open documents, of this test's process only. */
-function children(parent = process.pid): number[] {
-  const list =
-    process.platform === "win32"
-      ? execFileSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "ParentProcessId=${parent}" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }`], { encoding: "utf8" })
-      : execFileSync("ps", ["-eo", "pid=,ppid=,args="], { encoding: "utf8" }).split("\n").filter((line) => line.trim().split(/\s+/)[1] === String(parent)).join("\n");
-  return list.split(/\r?\n/).filter((line) => line.includes(CHILD_ARGUMENT)).map((line) => Number(line.trim().split(/\s+/)[0]));
-}
+const children = () => childrenOf(process.pid, CHILD_ARGUMENT);
 async function until(done: () => boolean, ms = 10_000) {
   for (const end = Date.now() + ms; !done(); await new Promise((r) => setTimeout(r, 50))) if (Date.now() > end) throw new Error("too late");
 }
@@ -77,7 +38,7 @@ it("a page that never ends is unreadable after 20 s, with the reader awake and n
   const beat = setInterval(() => beats++, 100);
   const started = Date.now();
   await work(async (session) => {
-    const [page] = await loadPdf(endless());
+    const [page] = await loadPdf(endlessPdf());
     await expect(page.render()).rejects.toBeInstanceOf(UnreadableDocumentError);
     expect(session.failed).toBe("time");
     const again = Date.now();
@@ -94,7 +55,7 @@ it("a picture that would fill the memory ends its process, not the reader", asyn
   // Two pictures of 95 million pixels in three colours: each under the declared limit, over 2 GB once drawn.
   const side = 9700;
   const picture = `/Type/XObject/Subtype/Image/Width ${side}/Height ${side}/ColorSpace/DeviceRGB/BitsPerComponent 8|` + "\0".repeat(side * side * 3);
-  const file = pdf("q 595 0 0 400 0 0 cm /I Do /J Do Q", [picture, picture], "/XObject<</I 6 0 R/J 7 0 R>>");
+  const file = rawPdf("q 595 0 0 400 0 0 cm /I Do /J Do Q", [picture, picture], "/XObject<</I 6 0 R/J 7 0 R>>");
   await work(async (session) => {
     const [page] = await loadPdf(file);
     await expect(page.render()).rejects.toBeInstanceOf(UnreadableDocumentError);
@@ -105,9 +66,9 @@ it("a picture that would fill the memory ends its process, not the reader", asyn
 }, 60_000);
 
 it("what declares too much is refused before it is opened", async () => {
-  const huge = pdf("q /I Do Q", ["/Type/XObject/Subtype/Image/Width 20000/Height 20000/ColorSpace/DeviceGray/BitsPerComponent 8|x"], "/XObject<</I 6 0 R>>");
-  const strokes = pdf("0 0 m 500 800 l S\n".repeat(1_500_000));
-  const words = pdf("BT /F 1 Tf " + Array.from({ length: 21_000 }, (_, i) => `1 0 0 1 ${(i % 30) * 19} ${Math.floor(i / 30)} Tm (invented words) Tj `).join("") + "ET");
+  const huge = rawPdf("q /I Do Q", ["/Type/XObject/Subtype/Image/Width 20000/Height 20000/ColorSpace/DeviceGray/BitsPerComponent 8|x"], "/XObject<</I 6 0 R>>");
+  const strokes = rawPdf("0 0 m 500 800 l S\n".repeat(1_500_000));
+  const words = rawPdf("BT /F 1 Tf " + Array.from({ length: 21_000 }, (_, i) => `1 0 0 1 ${(i % 30) * 19} ${Math.floor(i / 30)} Tm (invented words) Tj `).join("") + "ET");
   await work(async (session) => {
     for (const file of [huge, strokes, words]) await expect(loadPdf(file)).rejects.toBeInstanceOf(UnreadableDocumentError);
     expect(session.failed).toBeNull();
@@ -128,7 +89,7 @@ it("a job that is given up ends the process at once", async () => {
   const started = Date.now();
   await work(async (session) => {
     session.follow(giveUp.signal);
-    const [page] = await loadPdf(endless());
+    const [page] = await loadPdf(endlessPdf());
     const drawing = page.render();
     const [pid] = children();
     setTimeout(() => giveUp.abort(reason), 300);
@@ -162,7 +123,7 @@ it("has no key, no user folder, no files but its own program, no programs and no
 it("goes when the reader dies, even in the middle of a page that never ends", async () => {
   // A stand-in for the reader: starts the process, gives it the endless page and is killed.
   const { entry, args } = childProgram();
-  const file = Buffer.concat([...encode({ op: "open", pages: 20 }, endless()), ...encode({ op: "draw", page: 1, longSide: 1400 })]);
+  const file = Buffer.concat([...encode({ op: "open", pages: 20 }, endlessPdf()), ...encode({ op: "draw", page: 1, longSide: 1400 })]);
   const parent = spawn(
     process.execPath,
     ["-e", `const c = require("node:child_process").spawn(process.execPath, ${JSON.stringify(args)}, { stdio: ["pipe", "ignore", "ignore"], windowsHide: true });
