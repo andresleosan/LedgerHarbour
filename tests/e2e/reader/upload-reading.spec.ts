@@ -251,7 +251,7 @@ test("a total read in two ways is asked once: one tap picks it and the invoice i
 
   // Approving never picks for the owner: it goes back to the question.
   await page.getByRole("button", { name: "Aprobar", exact: true }).click();
-  await expect(page.locator("#main").getByRole("alert")).toContainText("Elige antes el correcto: total");
+  await expect(page.locator("#main").getByRole("alert")).toContainText("Antes de aprobar, elige: total");
   await expect(question.getByRole("button", { name: "£120.60" })).toBeFocused();
   await question.getByRole("button", { name: "£126.00" }).click();
   await expect(question).toHaveCount(0);
