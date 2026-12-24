@@ -28,7 +28,7 @@
     "firebase": "^12.17.1",
     "firebase-admin": "^13.7.0",
     "google-auth-library": "10.9.1",
-    "next": "15.5.28",
+    "next": "15.5.29",
     "next-intl": "4.13.6",
     "pdfkit": "^0.21.0",
     "pg": "8.23.0",
