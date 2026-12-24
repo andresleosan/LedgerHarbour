@@ -60,9 +60,9 @@ describe("LH-082 field guide", () => {
     for (const locale of ["en", "es"] as const) for (const zone of DOC_ZONES) expect(messages[locale].capture.zones[zone].length).toBeGreaterThan(0);
   });
 
-  it("asks a receipt in its own order and keeps the rarely needed fields for the summary", () => {
-    expect(invoiceFieldOrder("receipt")).toEqual(["supplier", "invoiceDate", "total", "taxAmount", "invoiceNumber"]);
-    expect(invoiceFieldOrder("invoice")).toEqual(["supplier", "invoiceNumber", "invoiceDate", "dueDate", "currencyReference", "total", "taxAmount", "subtotal"]);
+  it("asks only what the books need and keeps the rest for the summary", () => {
+    expect(invoiceFieldOrder("receipt")).toEqual(["supplier", "invoiceDate", "total"]);
+    expect(invoiceFieldOrder("invoice")).toEqual(["supplier", "invoiceDate", "total"]);
     expect(invoiceFieldOrder("receipt", { includeSummaryOnly: true })).toEqual(expect.arrayContaining(["currencyReference", "dueDate", "subtotal", "notes"]));
   });
 

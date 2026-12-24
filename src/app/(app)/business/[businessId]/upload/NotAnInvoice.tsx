@@ -13,7 +13,11 @@ import uploadStyles from "./upload.module.css";
 export const OTHER_TYPES = ["loan", "asset_purchase", "licence", "payroll", "prior_accounts", "other"] as const;
 
 /** The way back when a paper was taken for an invoice: folded until it is needed. */
-export function NotAnInvoice({ businessId, documentId, fileName, onKept }: { businessId: string; documentId: string; fileName: string; onKept(): void }) {
+export function NotAnInvoice({ businessId, documentId, fileName, onKept, onStatement }: {
+  businessId: string; documentId: string; fileName: string; onKept(): void;
+  /** Filed as a statement, with its reading when one started; without this, its page opens. */
+  onStatement?(readingId: string | null): void;
+}) {
   const { locale, hrefFor } = useUrlLocale();
   const router = useRouter();
   const text = messages[locale].capture.upload;
@@ -31,6 +35,7 @@ export function NotAnInvoice({ businessId, documentId, fileName, onKept }: { bus
       if (!response.ok) { setFailed(true); return; }
       if (kind === "other") { onKept(); return; }
       const { statementReadingId } = await response.json() as { statementReadingId: string | null };
+      if (onStatement) { onStatement(statementReadingId); return; }
       router.push(statementHref(hrefFor(`/business/${businessId}/movements/import`), statementReadingId));
     } catch { setFailed(true); } finally { setBusy(null); }
   };

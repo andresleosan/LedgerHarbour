@@ -1,7 +1,6 @@
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
-import { expectToast } from "../helpers/ui-gates";
 import { relayFetches } from "../documents/relay-fetch";
 import { DESKTOP, PHONE, api, expectNoOverflow, expectTargets, firstCompile, readerSwitchedOff, receiptPhoto, setUpBooks, shot } from "./capture-helpers";
 
@@ -21,7 +20,7 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
   await expect(page.getByText("The reader on your computer is off.", { exact: false })).toBeVisible(firstCompile);
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "fail-reading-receipt.jpg", mimeType: "image/jpeg", buffer: await receiptPhoto(page.context().browser()!) });
   const row = page.getByRole("listitem").filter({ hasText: "fail-reading-receipt.jpg" });
-  await expect(row.getByRole("alert")).toContainText("We could not read this file.", firstCompile);
+  await expect(row).toContainText("It could not be read", firstCompile);
   await expectNoOverflow(page, "failed upload");
   await expectTargets(page, "failed upload");
   await shot(page, "10-upload-failed-reader-off-390");
@@ -31,7 +30,9 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
   await page.getByRole("radio", { name: "Receipt" }).check(firstCompile);
   // P5, step 1: the question is the page's h1; the answer box has the right keyboard.
   await expect(page.getByRole("heading", { level: 1, name: "Which shop is it from?" })).toBeVisible(firstCompile);
-  await expect(page.getByText("Step 1 of 7")).toBeVisible();
+  await expect(page.getByText("Step 1 of 5")).toBeVisible();
+  // The paper to copy from is one tap away in each step.
+  await expect(page.getByText("See the paper", { exact: true })).toBeVisible();
   const shop = page.getByLabel("Shop", { exact: true });
   await expect(shop).toHaveAttribute("enterkeyhint", "next");
   // "Where do I find it?" opens and shows the drawing of a receipt with the zone marked.
@@ -60,23 +61,15 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
   await expect(page.getByRole("heading", { level: 1, name: "What is the total?" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { level: 1, name: "What is the total?" })).toBeVisible(firstCompile);
-  await expect(page.getByText("Step 3 of 7")).toBeVisible();
+  await expect(page.getByText("Step 3 of 5")).toBeVisible();
   const total = page.getByLabel("Total", { exact: true });
   await expect(total).toHaveAttribute("inputmode", "decimal");
   await total.fill("8.40");
   await page.getByRole("button", { name: "Continue" }).click();
 
-  // GST: one tap. Number: "No number".
-  await expect(page.getByRole("heading", { level: 1, name: "How much GST is on it?" })).toBeVisible();
-  await page.getByRole("button", { name: "No GST on it" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "What is the receipt number?" })).toBeVisible();
-  await page.getByRole("button", { name: "No number" }).click();
-  await page.getByRole("button", { name: "Continue" }).click();
-
-  // The category and the payment: taps only. Nobody asks about the GST: it is what the paper shows.
+  // The category and the payment: taps only. The GST and the number wait in "More details".
   await expect(page.getByRole("heading", { level: 1, name: "What did you buy?" })).toBeFocused();
-  await page.getByRole("button", { name: "See all categories" }).click();
+  await page.getByRole("button", { name: "Another…" }).click();
   await page.getByLabel("Search categories").fill("prem");
   await page.getByRole("button", { name: "Premises" }).click();
   await shot(page, "13-manual-step-category-390");
@@ -102,9 +95,9 @@ test("LH-082 reader off, reading failed: fill a receipt in by hand, one question
 
   const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expectToast(page, "Invoice approved.");
+  await expect(page.getByTestId("capture-done")).toBeVisible();
   const approved = await api<{ invoice: { reviewState: string; paymentStatus: string; supplier: string; total: string; taxAmount: string } }>(page, `/api/invoices/${invoiceId}/review`);
-  expect(approved.invoice).toMatchObject({ reviewState: "approved", paymentStatus: "paid_privately", supplier: "Example Café", total: "8.50", taxAmount: "0.00" });
+  expect(approved.invoice).toMatchObject({ reviewState: "approved", paymentStatus: "paid_privately", supplier: "Example Café", total: "8.50", taxAmount: null });
 
   await page.setViewportSize(DESKTOP);
   await expectNoOverflow(page, "approved at 1280");
@@ -120,14 +113,14 @@ test("LH-082 the list marks a paper left half way and offers to fill a failed on
   await page.goto(`/business/${businessId}/upload?locale=en`);
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "later-invoice.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7\n% later\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n") });
   const row = page.getByRole("listitem").filter({ hasText: "later-invoice.pdf" });
-  await expect(row.getByRole("status")).toContainText("Ready for review", firstCompile);
-  await row.getByRole("link", { name: "Review this invoice" }).click();
+  await expect(row).toHaveAttribute("data-group", "review", firstCompile);
+  await row.getByRole("link", { name: /Review this invoice$/ }).click();
   await expect(page.getByTestId("simple-review")).toBeVisible(firstCompile);
   // A PDF on a phone: the paper is folded away; the viewer says so and opens it in its own tab.
   await page.getByText("See the paper", { exact: true }).click();
   await expect(page.getByRole("link", { name: /Open the original/ })).toBeVisible();
   await page.locator('[data-detail="supplier"]').getByRole("button").click();
-  await page.locator('[data-detail="supplier"]').getByRole("button", { name: /^Save/ }).click();
+  await page.getByRole("textbox", { name: "Supplier" }).press("Enter");
   await expect(page.locator('[data-detail="supplier"]').getByRole("button")).toHaveCount(1);
   await page.goto(`/business/${businessId}/invoices?locale=en`);
   await expect(page.getByTestId("invoice-half-done")).toHaveText("Half done", firstCompile);

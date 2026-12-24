@@ -41,6 +41,7 @@ export const fill = (text: string, values: Record<string, string | number>) => t
 export function messageForError(code: string | undefined, copy: Copy): string {
   if (code === "INVALID_INVOICE_STATE") return copy.approvedEditError;
   if (code === "INVOICE_INVALID_FOR_APPROVAL") return copy.approvalRequired;
+  if (code === "CURRENCY_NOT_CHOSEN") return copy.currencyNotChosen;
   if (code === "INVOICE_NOT_FOUND" || code === "DOCUMENT_NOT_FOUND") return copy.notFoundError;
   if (code === "BUSINESS_ACCESS_DENIED" || code === "INSUFFICIENT_CAPABILITY") return copy.accessError;
   if (code === "INVOICE_REPOSITORY_CONFLICT") return copy.conflictError;

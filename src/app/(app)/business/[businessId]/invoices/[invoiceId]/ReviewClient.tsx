@@ -14,8 +14,9 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import moneyStyles from "../../_money/money.module.css";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
+import { lacksPayment } from "../_components/invoice-text";
 import { CaptureFlow, type FlowView } from "./CaptureFlow";
-import { isPaperParam, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
+import { isPaperParam, mustChooseCurrency, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
 import { CodingBlock } from "./CodingBlock";
 import { DocumentPreview } from "./DocumentPreview";
 import { PaymentStep } from "./PaymentStep";
@@ -52,6 +53,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const [snapshot, setSnapshot] = useState("");
   const [codingError, setCodingError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The server refused to approve without knowing which currency the paper goes in. */
+  const currencyAsked = useRef(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [invalidTick, setInvalidTick] = useState(0);
   // The initial load keeps the error code, so its message follows a later language change.
@@ -111,6 +114,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
       const loadedYears = yearsResponse.ok ? await yearsResponse.json() as { status: string }[] : [];
       if (!active) return;
       const loadedValues = Object.fromEntries((["supplier", "invoiceNumber", "invoiceDate", "dueDate", "subtotal", "taxAmount", "total", "currencyReference", "notes"] as const).map((field) => [field, next.invoice[field] ?? ""]));
+      // Not in pounds: the currency is the owner's to choose, so none is there until then.
+      if (next.invoice.reviewState !== "approved" && mustChooseCurrency(next.warnings, next.invoice.confidenceData?.currencyReference)) loadedValues.currencyReference = "";
       const loadedKind = next.kind ?? "invoice";
       let loadedLines = DEFAULT_LINES;
       let loadedSplit = false;
@@ -211,7 +216,13 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     const codingMessage = codingMessageFor(code, copy);
     const paymentMessage = paymentMessageFor(code, copy);
     const gstMessage = gstMessageFor(code, gstCopy);
-    if (codingMessage) setCodingError(codingMessage);
+    if (code === "CURRENCY_NOT_CHOSEN") {
+      currencyAsked.current = true;
+      setFieldErrors({ currencyReference: messageForError(code, copy) });
+      setValues((all) => ({ ...all, currencyReference: "" }));
+      setPaymentStep(null);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>("[aria-invalid='true']")?.focus());
+    } else if (codingMessage) setCodingError(codingMessage);
     else if (gstMessage) setCodingError(gstMessage);
     else if (paymentMessage && paymentStep !== null) setPaymentError(paymentMessage);
     else setError(paymentMessage ?? messageForError(code, copy));
@@ -223,9 +234,10 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     const coding = codingPayload();
     if (coding === null) return null;
     const sent = current;
+    const currencyChosen = (values.currencyReference ?? "").trim() !== "" && (currencyAsked.current || mustChooseCurrency(payload?.warnings, payload?.invoice.confidenceData?.currencyReference));
     setBusy("save");
     try {
-      const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(coding === undefined ? { ...values, kind } : { ...values, kind, coding }) });
+      const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, kind, ...(coding === undefined ? {} : { coding }), ...(currencyChosen ? { currencyChosen } : {}) }) });
       const result = await response.json() as Invoice & ApiError;
       if (!response.ok) { showFailure(result.error?.code); return null; }
       setPayload((previous) => previous && { ...previous, invoice: result });
@@ -356,9 +368,10 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const paymentStatus = invoice?.paymentStatus ?? null;
   const paidAccount = accounts.find((account) => account.id === invoice?.paidAccountId);
   const paidPence = penceOf(invoice?.amountDebited);
+  const paymentMissing = invoice ? lacksPayment(invoice as unknown as Parameters<typeof lacksPayment>[0]) : false;
   const paymentSummary = paymentStatus === "paid"
     ? fill(copy.paymentPaidSummary, { account: paidAccount?.name ?? "-", date: invoice?.paidOn ? formatDate(invoice.paidOn, locale) : "-", amount: paidPence === null ? "-" : formatMoney(paidPence) })
-    : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
+    : paymentMissing ? copy.statePaymentMissing : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
   const notInPounds = (values.currencyReference ?? "").trim().toUpperCase() !== "GBP";
 
   const paymentStepView = paymentStep === null ? null : (
@@ -441,7 +454,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                     <>
                       <div className="lh-actions">
                         <Button variant="secondary" data-focus-key="change" disabled={anyBusy} onClick={() => openPayment("change", paymentStatus === "paid_privately" ? "paid_privately" : paymentStatus === null ? "" : "paid")}>
-                          {paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
+                          {paymentMissing ? copy.sayPayment : paymentStatus === "unpaid" ? copy.markAsPaid : copy.changePayment}
                         </Button>
                       </div>
                       <div className={styles.dividerBlock}>

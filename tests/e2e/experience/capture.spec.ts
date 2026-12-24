@@ -17,7 +17,7 @@ for (const viewport of VIEWPORTS) {
     const processed = page.waitForResponse((response) => response.url().endsWith("/process") && response.request().method() === "POST", firstCompile);
     await page.locator('input[type="file"][multiple]').setInputFiles(PDF);
     expect((await processed).status()).toBe(202);
-    await expect(page.getByRole("link", { name: "Download garage-invoice.pdf" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /Review this invoice$/ })).toBeVisible();
     await expectNoHorizontalOverflow(page, `${viewport.name} upload`);
 
     await page.goto(`/business/${businessId}/inbox?locale=en`);

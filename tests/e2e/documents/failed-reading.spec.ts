@@ -36,7 +36,7 @@ test("reads a document again after its first reading failed", async ({ page, bro
   const file = pdf("fail-reading-once-invoice.pdf", "failed-reading-once");
   await page.goto(`/business/${businessId}/upload?locale=en`);
   await filesInput(page).setInputFiles(file);
-  await expect(queueRow(page, file.name).getByRole("alert")).toContainText("We could not read this file.", ocrCompile);
+  await expect(queueRow(page, file.name)).toContainText("It could not be read", ocrCompile);
   expect(relayed.map(({ status }) => status)).toEqual([201, 502]);
 
   await page.goto(`/business/${businessId}/documents?locale=en`);
@@ -60,7 +60,7 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   const file = pdf("fail-reading-invoice.pdf", "failed-reading-always");
   await page.goto(`/business/${businessId}/upload?locale=en`);
   await filesInput(page).setInputFiles(file);
-  await expect(queueRow(page, file.name).getByRole("alert")).toContainText("We could not read this file.", ocrCompile);
+  await expect(queueRow(page, file.name)).toContainText("It could not be read", ocrCompile);
 
   // The upload used the first of three attempts; "Read again" uses the other two.
   await page.goto(`/business/${businessId}/documents?locale=en`);
@@ -77,10 +77,13 @@ test("runs out of reading attempts, accepts the same file again and fills it in 
   await expect(failed.getByRole("button", { name: "Fill in by hand" })).toHaveClass(/lh-button-secondary/);
   expect(relayed.map(({ status }) => status)).toEqual([201, 502, 502, 502]);
 
-  // Uploading the same file again is not a duplicate: the failed document gets a fresh reading.
+  // Uploading the same file again is not a duplicate: the failed document gets a fresh reading, on one line.
   await page.goto(`/business/${businessId}/upload?locale=en`);
+  await expect(queueRow(page, file.name)).toContainText("It could not be read", ocrCompile);
   await filesInput(page).setInputFiles(file);
-  await expect(queueRow(page, file.name).getByRole("alert")).toContainText("We could not read this file.", ocrCompile);
+  await expect.poll(() => relayed.length, ocrCompile).toBe(6);
+  await expect(queueRow(page, file.name)).toHaveCount(1);
+  await expect(queueRow(page, file.name)).toContainText("It could not be read", ocrCompile);
   expect(relayed.slice(-2).map(({ status }) => status)).toEqual([201, 502]);
 
   await page.setViewportSize({ width: 390, height: 844 });

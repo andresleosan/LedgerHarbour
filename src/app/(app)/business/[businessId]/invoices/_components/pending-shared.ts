@@ -1,24 +1,27 @@
 /** What an invoice waiting in a list still asks, by the same rules as its own screen (capture-shared). No React here. */
+import type { messages } from "@/i18n/config";
 import type { PendingInvoice } from "@/modules/invoices/pending-invoices";
 
-import { accountsFor, ESSENTIAL_FIELDS, optionsFor, problemWith, proposedPayment, warningsFor, type PaymentAnswer } from "../[invoiceId]/capture-shared";
+import { accountsFor, ESSENTIAL_FIELDS, isUnknownNote, optionsFor, problemWith, proposedPayment, warningsFor, type PaymentAnswer } from "../[invoiceId]/capture-shared";
 import { penceOf, type FieldKey, type MoneyAccount } from "../[invoiceId]/review-shared";
 
 type MoneyField = (typeof ESSENTIAL_FIELDS)[number] | "taxAmount";
 export type PendingReason =
-  | { kind: "unread" | "other" | "creditNote" | "paperKind" | "currency" | "duplicate" | "filed" | "category" | "compare" | "payment" }
+  | { kind: "unread" | "other" | "creditNote" | "paperKind" | "currency" | "duplicate" | "filed" | "category" | "compare" | "payment" | "unusual" | "note" }
   | { kind: "missing" | "choose" | "check"; field: MoneyField };
 export type PendingState = { state: "ready" } | { state: "ask"; question: "receipt" | "unsure" } | { state: "blocked"; reason: PendingReason };
 
 /** The notes on the whole paper that a person must settle, most serious first. */
 const NOTE_REASONS = [
   ["paper_other", "other"], ["paper_credit_note", "creditNote"], ["paper_kind_unsure", "paperKind"], ["paper_not_pounds", "currency"],
-  ["paper_possible_duplicate", "duplicate"], ["paper_payment_filed", "filed"], ["paper_not_proven", "compare"],
+  ["paper_other_currency", "currency"], ["paper_unusual_total", "unusual"], ["paper_possible_duplicate", "duplicate"], ["paper_payment_filed", "filed"], ["paper_not_proven", "compare"],
 ] as const;
-export type NoteReason = (typeof NOTE_REASONS)[number][1];
+export type NoteReason = (typeof NOTE_REASONS)[number][1] | "note";
 
+/** A code this screen was never told about stops the invoice too: what it says is not known, so it is no reason to let it through. */
 export function noteReasons(warnings: readonly { code: string }[]): NoteReason[] {
-  return NOTE_REASONS.filter(([code]) => warnings.some((warning) => warning.code === code)).map(([, reason]) => reason);
+  const known: NoteReason[] = NOTE_REASONS.filter(([code]) => warnings.some((warning) => warning.code === code)).map(([, reason]) => reason);
+  return warnings.some((warning) => isUnknownNote(warning.code)) ? [...known.filter((reason) => reason !== "compare"), "note", ...known.filter((reason) => reason === "compare")] : [...new Set(known)];
 }
 
 /**
@@ -45,6 +48,11 @@ export function pendingState(invoice: PendingInvoice, headingId: string | null =
   if (invoice.warnings.some((warning) => warning.code === "paper_paid")) return blocked({ kind: "payment" });
   if (invoice.warnings.some((warning) => warning.code === "paper_payment_unsure")) return { state: "ask", question: "unsure" };
   return { state: "ready" };
+}
+
+/** A reason in a few words, the same in every list ("The total is missing"). */
+export function reasonText(reason: PendingReason, text: (typeof messages)["en"]["capture"]["pending"]): string {
+  return "field" in reason ? text[reason.kind][reason.field] : text.reasons[reason.kind];
 }
 
 export interface ReceiptAnswer { answer: Exclude<PaymentAnswer, "" | "unpaid">; accountId: string; paidOn: string; amount: string; accountName: string | null }

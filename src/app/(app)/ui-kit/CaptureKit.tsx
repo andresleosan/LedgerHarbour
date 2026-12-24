@@ -6,7 +6,7 @@ import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { DOC_ZONES, type DocZone } from "@/modules/documents/field-guide";
 import { messages } from "@/i18n/config";
 import {
-  AmountInput, Button, CategoryPicker, ChoiceCards, DateQuick, DocumentViewer, Field, GuidedStep, PaperSketch, ReaderStatus, StickyActions, WhereToFind, addDays, fillText,
+  AmountInput, Button, CategoryPicker, ChoiceCards, DateQuick, DocumentViewer, Field, GuidedStep, PaperSketch, StickyActions, WhereToFind, addDays, fillText,
   todayIso, useCaptureText,
 } from "@/ui/primitives";
 
@@ -75,17 +75,6 @@ export function CaptureKit() {
               <PaperSketch key={paper} paper={paper} zone={zone} label={fillText(capture.sketch, { paper: capture.papers.a[paper], zone: capture.zones[zone] })} />
             ))}
           </div>
-        </>
-      ))}
-      {section("kit-reader", k.readerStatus, (
-        <>
-          <ReaderStatus state="off" actions={<Button variant="secondary">{capture.upload.fillByHand}</Button>} />
-          <ReaderStatus state="off" fallback="tesseract" />
-          <ReaderStatus state="queued" ahead={2} />
-          <ReaderStatus state="reading" page={3} pages={12} />
-          <ReaderStatus state="reading" />
-          <ReaderStatus state="ready" toCheck={4} actions={<Button variant="primary">{capture.reader.review}</Button>} />
-          <ReaderStatus state="failed" failure="unreadable" actions={<><Button variant="primary">{capture.upload.fillByHand}</Button><Button variant="secondary">{capture.upload.takeAnother}</Button></>} />
         </>
       ))}
       {section("kit-viewer", k.viewer, (

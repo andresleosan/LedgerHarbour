@@ -77,14 +77,19 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   await page.route(`**/api/businesses/${secondId}/documents`, async (route) => {
     await route.fulfill({ json: { id: "fix-round-1-document", originalFileName: "invoice.pdf", status: "uploaded" } });
   });
+  await page.route(`**/api/businesses/${secondId}/readings?*`, async (route) => {
+    await route.fulfill({ json: { readings: [{ documentId: "fix-round-1-document", state: "ready", readerOnline: false, invoiceId: "fix-round-1-invoice", failure: null, canRetry: false, basicReader: false, expiresAt: null, ahead: null, autoApproved: false }], missing: [], pollAfterMs: null } });
+  });
+  await page.route("**/api/invoices/fix-round-1-invoice/review", async (route) => {
+    await route.fulfill({ json: { invoice: { id: "fix-round-1-invoice", supplier: null, total: null, currencyReference: null, reviewState: "needs_review", voidedAt: null } } });
+  });
   await page.route("**/api/documents/fix-round-1-document/process", async (route) => {
     await route.fulfill({ json: {} });
   });
   await page.goto(`/business/${secondId}/upload?locale=es&source=review`);
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "invoice.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7") });
-  await expect(page.getByRole("status")).toContainText("Listo para revisar");
-  await page.getByRole("link", { name: "Revisar facturas" }).click();
-  await expect(page).toHaveURL(`/business/${secondId}/invoices?locale=es&source=review`);
+  await expect(page.getByTestId("paper-row").getByRole("link", { name: /Revisar esta factura$/ })).toHaveAttribute("href", `/business/${secondId}/invoices/fix-round-1-invoice?locale=es&source=review`);
+  await page.goto(`/business/${secondId}/invoices?locale=es&source=review`);
   // The tabs of the section show the keyboard focus ring.
   const tabs = page.getByRole("navigation", { name: "Compras" });
   await expect(tabs.getByRole("link")).toHaveCount(3);
@@ -103,7 +108,7 @@ test("authenticates, switches authorized businesses, preserves locale, and keeps
   await page.goto(`/business/${secondId}/upload?locale=es`);
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Saltar al contenido" })).toBeFocused();
-  await page.getByRole("button", { name: "Más" }).click();
+  await page.getByRole("button", { name: "Más", exact: true }).click();
   await expect(page.locator(".language-switcher:visible")).toHaveCSS("transition-duration", "1e-05s");
   await expect(page.locator("html")).toHaveJSProperty(
     "scrollWidth",

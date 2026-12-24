@@ -73,7 +73,7 @@ async function seedFresh(browser: Browser, suffix: string): Promise<HomeWorld> {
   const name = "flour-supplier-invoice.pdf";
   await owner.goto(`/business/${ids.A}/upload?${L}`, { timeout: NAV_TIMEOUT });
   await owner.locator('input[type="file"][multiple]').setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.7\n% ${name}\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n`) });
-  await owner.getByRole("listitem").filter({ hasText: name }).getByRole("status").filter({ hasText: /Ready for review|failed|could not/i }).waitFor({ timeout: NAV_TIMEOUT }).catch(() => undefined);
+  await owner.locator("[data-testid='paper-row']:is([data-group='review'], [data-group='help'])").filter({ hasText: name }).waitFor({ timeout: NAV_TIMEOUT }).catch(() => undefined);
   await Promise.all([adminContext.close(), ownerContext.close()]);
   return { ids, states };
 }

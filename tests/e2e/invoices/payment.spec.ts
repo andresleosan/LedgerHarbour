@@ -34,7 +34,7 @@ async function uploadInvoice(page: Page, businessId: string, name: string) {
     mimeType: "application/pdf",
     buffer: Buffer.from(`%PDF-1.7\n% ${name}\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n`),
   });
-  await expect(page.getByRole("listitem").filter({ hasText: name }).getByRole("status")).toContainText("Ready for review", firstCompile);
+  await expect(page.getByRole("listitem").filter({ hasText: name })).toHaveAttribute("data-group", "review", firstCompile);
 }
 
 /** Opens the only invoice waiting for review, gives it the category Premises and saves the confirmed fields. */

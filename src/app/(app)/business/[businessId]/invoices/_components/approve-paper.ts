@@ -29,6 +29,8 @@ export interface PaperToApprove {
   invoiceId: string;
   /** What the owner approves is the record: these are saved as checked. */
   fields: Partial<Record<FieldKey, string>>;
+  /** The owner said which currency a paper not in pounds goes in; without it the server keeps it waiting. */
+  currencyChosen?: boolean;
   taxAmount: string | null;
   kind: Kind;
   /** The category for the whole invoice; null keeps a coding split between several. */
@@ -46,7 +48,7 @@ export async function approvePaper(paper: PaperToApprove, onSaved?: (invoice: In
   const { invoiceId, headingId } = paper;
   const total = paper.fields.total ?? null;
   const coding = headingId ? singleCoding(headingId, total, paper.taxAmount, paper.storedLine) : null;
-  const saved = await sendReview(invoiceId, { ...paper.fields, kind: paper.kind, ...(coding ? { coding } : {}) });
+  const saved = await sendReview(invoiceId, { ...paper.fields, ...(paper.currencyChosen ? { currencyChosen: true } : {}), kind: paper.kind, ...(coding ? { coding } : {}) });
   if ("code" in saved) return saved;
   onSaved?.(saved.invoice);
   let gstNotClaimed = false;

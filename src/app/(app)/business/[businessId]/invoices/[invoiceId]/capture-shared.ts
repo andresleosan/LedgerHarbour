@@ -7,7 +7,6 @@ import { guideFor, INVOICE_FIELDS, type PaperKind } from "@/modules/documents/fi
 import { PAPER_NOTE_CODES } from "@/modules/invoices/reader-paper";
 import type { GstTreatment } from "@/modules/gst/contract";
 import { INVOICE_WARNING_CODES, STATEMENT_WARNING_CODES } from "@/modules/worker/contract";
-import type { ReadyTally } from "@/ui/primitives/reader-ready";
 
 import { ISO_DAY, penceOf, REQUIRED_FIELDS, type FieldChoice, type FieldKey, type MoneyAccount, type Payment } from "./review-shared";
 
@@ -88,10 +87,22 @@ export function optionsFor(field: FieldKey, choices: readonly FieldChoice[]): Fi
 }
 
 /** The notes on the paper that would put wrong money in the books; the rest is not worth the owner's attention. */
-const IMPORTANT_NOTES: readonly string[] = ["paper_other", "paper_not_pounds", "paper_possible_duplicate", "paper_payment_filed"];
+const IMPORTANT_NOTES: readonly string[] = ["paper_other", "paper_not_pounds", "paper_unusual_total", "paper_possible_duplicate", "paper_payment_filed"];
+/** Every other code these screens know what to do with: asked in its own place, or worth nothing. A new one is in neither list. */
+const SETTLED_NOTES: ReadonlySet<string> = new Set([
+  ...IMPORTANT_NOTES, ...INVOICE_WARNING_CODES, "paper_credit_note", "paper_paid", "paper_receipt", "paper_kind_unsure", "paper_payment_unsure",
+  "paper_no_currency", "paper_not_proven", "paper_new_supplier", "paper_jersey_pounds", "paper_other_currency",
+]);
+export const isUnknownNote = (code: string) => !SETTLED_NOTES.has(code);
 export function importantNotes(warnings: readonly ReaderWarning[]): ReaderWarning[] {
-  return warnings.filter((warning) => IMPORTANT_NOTES.includes(warning.code));
+  return warnings.flatMap((warning) => (IMPORTANT_NOTES.includes(warning.code) ? [warning] : isUnknownNote(warning.code) ? [{ field: "document", code: warning.code }] : []));
 }
+
+/** The paper is in a currency the app does not carry. */
+export const inForeignCurrency = (warnings: readonly { code: string }[] | undefined) => Boolean(warnings?.some((warning) => warning.code === "paper_other_currency"));
+/** Not in pounds and nobody has said yet which currency it goes in: that is asked, with nothing chosen beforehand (the server refuses the approval otherwise). */
+export const mustChooseCurrency = (warnings: readonly { code: string }[] | undefined, confidence: number | undefined) =>
+  inForeignCurrency(warnings) || (Boolean(warnings?.some((warning) => warning.code === "paper_not_pounds")) && (confidence ?? 0) < 1);
 
 /**
  * The GST of a purchase, from the paper: GST printed on it is the standard rate; none printed is none included, so nothing
@@ -100,16 +111,6 @@ export function importantNotes(warnings: readonly ReaderWarning[]): ReaderWarnin
 export function automaticTreatment(taxAmount: string | null | undefined, stored?: GstTreatment): GstTreatment {
   if ((penceOf(taxAmount) ?? 0) > 0) return "standard";
   return stored && stored !== "standard" ? stored : "unregistered_supplier";
-}
-
-/**
- * What a paper just read still asks of the owner, for "Ready for review: …": essential details `missing`, the ones the
- * reader doubted (`toCheck`), and the `notes` that matter. "Everything was read" only when all three are 0.
- */
-export function readingTally(values: Record<string, string>, warnings: readonly ReaderWarning[]): ReadyTally {
-  const asked = questionsFor(values, warnings);
-  const missing = asked.filter((field) => (values[field] ?? "").trim() === "").length;
-  return { missing, toCheck: asked.length - missing, notes: importantNotes(warnings).length };
 }
 
 /**

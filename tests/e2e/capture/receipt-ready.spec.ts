@@ -1,7 +1,6 @@
 import { expect, test } from "../fixtures";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
-import { expectToast } from "../helpers/ui-gates";
 import { DESKTOP, PHONE, api, expectNoOverflow, expectTargets, firstCompile, receiptPhoto, setUpBooks, shot } from "./capture-helpers";
 
 test("LH-082 a receipt read by the reader: one simple screen, the category chosen, paid in cash, approve", async ({ page, browserWithDiagnostics: browser }) => {
@@ -22,9 +21,9 @@ test("LH-082 a receipt read by the reader: one simple screen, the category chose
   await shot(page, "01-upload-receipt-390");
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "supplier-Example_Cafe-receipt.jpg", mimeType: "image/jpeg", buffer: await receiptPhoto(page.context().browser()!) });
   const row = page.getByRole("listitem").filter({ hasText: "supplier-Example_Cafe-receipt.jpg" });
-  await expect(row.getByRole("status")).toContainText("Ready for review: everything was read", firstCompile);
+  await expect(row).toHaveAttribute("data-group", "review", firstCompile);
   await shot(page, "02-upload-ready-390");
-  const review = row.getByRole("link", { name: "Review this invoice" });
+  const review = row.getByRole("link", { name: /Review this invoice$/ });
   const invoiceId = (await review.getAttribute("href"))!.match(/invoices\/([^?]+)\?/)![1];
   await review.click();
 
@@ -33,7 +32,7 @@ test("LH-082 a receipt read by the reader: one simple screen, the category chose
   await page.getByRole("radio", { name: "Receipt" }).check();
 
   // One screen: what was read, with nothing to confirm; the reader's low score alone asks nothing.
-  await expect(page.getByRole("heading", { level: 1, name: "Receipt from Example Cafe" })).toBeVisible(firstCompile);
+  await expect(page.getByRole("heading", { level: 1, name: "Check the receipt" })).toBeVisible(firstCompile);
   const review1 = page.getByTestId("simple-review");
   await expect(review1.locator('[data-detail="supplier"]')).toContainText("Example Cafe");
   await expect(review1.locator('[data-detail="total"]')).toContainText("£120.00");
@@ -50,15 +49,14 @@ test("LH-082 a receipt read by the reader: one simple screen, the category chose
   await expect(page.getByRole("radio", { name: /Cash float/ })).toBeChecked();
   await expect(page.getByText("Paid on 1 Aug 2026, £120.00")).toBeVisible();
 
-  // The action bar stays above the tab bar and never covers the last control.
-  const bar = page.locator(".lh-sticky-actions").last();
-  const tabBar = page.locator(".shell-tabbar");
-  const [barBox, tabBox] = [await bar.boundingBox(), await tabBar.boundingBox()];
-  expect(barBox && tabBox && barBox.y + barBox.height <= tabBox.y + 1).toBeTruthy();
+  // The only bar at the bottom is the paper's own; the app's comes back once it is done.
+  const bar = (await page.locator(".lh-sticky-actions").last().boundingBox())!;
+  expect(bar.y + bar.height).toBeLessThanOrEqual(PHONE.height + 1);
+  await expect(page.locator(".shell-tabbar")).toBeHidden();
 
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expectToast(page, "Invoice approved.");
   await expect(page.getByTestId("capture-done")).toBeVisible();
+  await expect(page.locator(".shell-tabbar")).toBeVisible();
   await expect(page.getByTestId("capture-done")).toContainText("All up to date");
   await shot(page, "06-approved-390");
 
@@ -87,8 +85,8 @@ test("LH-082 an invoice on a desktop: asks only for what is missing, adds a cate
     await page.goto(`/business/${businessId}/upload?locale=en`);
     await page.locator('input[type="file"][multiple]').setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.7\n% ${name}\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n`) });
     const row = page.getByRole("listitem").filter({ hasText: name });
-    await expect(row.getByRole("status")).toContainText("Ready for review", firstCompile);
-    const href = (await row.getByRole("link", { name: "Review this invoice" }).getAttribute("href"))!;
+    await expect(row).toHaveAttribute("data-group", "review", firstCompile);
+    const href = (await row.getByRole("link", { name: /Review this invoice$/ }).getAttribute("href"))!;
     return { href, id: href.match(/invoices\/([^?]+)\?/)![1] };
   };
 
@@ -107,11 +105,11 @@ test("LH-082 an invoice on a desktop: asks only for what is missing, adds a cate
   await date.fill("2026-08-01");
   await page.getByLabel("What is the total?").fill("120.00");
 
-  // The category is one line, never under the buttons; tapping it changes it.
-  const category = page.locator('[data-detail="category"]');
+  // Not known when the page opened, the category is asked at once with the model's choice marked, never under the buttons.
+  const category = page.locator('[data-block="category"]');
   const [categoryBox, decideBox] = [await category.boundingBox(), await page.getByRole("button", { name: "Approve", exact: true }).boundingBox()];
   expect(categoryBox!.y + categoryBox!.height).toBeLessThanOrEqual(decideBox!.y);
-  await category.getByRole("button").click();
+  await page.getByRole("button", { name: /^(Another…|Choose a category)$/ }).click();
   await page.getByRole("button", { name: "+ Add category" }).click();
   await page.getByLabel("Name of the new category").fill("Building materials");
   await page.getByRole("button", { name: "Add", exact: true }).click();
@@ -119,7 +117,7 @@ test("LH-082 an invoice on a desktop: asks only for what is missing, adds a cate
   await expectNoOverflow(page, "simple review at 1280");
   await shot(page, "08-simple-review-1280");
   await page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expectToast(page, "Invoice approved.");
+  await expect(page.getByTestId("capture-done")).toBeVisible();
   const approved = await api<{ invoice: Record<string, string | null>; coding: { gstTreatment?: string; amount: string }[] }>(page, `/api/invoices/${first.id}/review`);
   expect(approved.invoice).toMatchObject({ reviewState: "approved", paymentStatus: "unpaid", invoiceDate: "2026-08-01", total: "120.00", invoiceNumber: null, currencyReference: "GBP" });
   expect(approved.coding).toEqual([expect.objectContaining({ amount: "120.00", gstTreatment: "unregistered_supplier" })]);
@@ -153,7 +151,7 @@ test("the list approves what has no doubt with one tap, or all at once, and says
   await page.goto(`/business/${businessId}/upload?locale=es`);
   const names = ["Alpha_Example", "Beta_Example", "Gamma_Example", "Delta_Example"];
   await page.locator('input[type="file"][multiple]').setInputFiles(names.map((name) => ({ name: `supplier-${name}-1.pdf`, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.7\n% ${name}\n1 0 obj\n<<>>\nendobj\nstartxref\n0\n%%EOF\n`) })));
-  for (const name of names) await expect(page.getByRole("listitem").filter({ hasText: name }).getByRole("status")).toContainText("Listo para revisar", firstCompile);
+  for (const name of names) await expect(page.getByRole("listitem").filter({ hasText: name })).toHaveAttribute("data-group", "review", firstCompile);
   const listed = await api<{ invoices: { id: string; supplier: string }[] }>(page, `/api/businesses/${businessId}/invoices/pending`);
   await api(page, `/api/invoices/${listed.invoices.find((invoice) => invoice.supplier === "Delta Example")!.id}/review`, "PATCH", { invoiceDate: null });
 

@@ -59,24 +59,6 @@
 .sketchInkStrong { fill: var(--lh-ink-muted); }
 .sketchZone { fill: var(--lh-brand-soft); stroke: var(--lh-brand); stroke-width: 2; fill-opacity: 0.85; }
 
-/* ReaderStatus */
-.reader { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--lh-space-3); align-items: start; padding: var(--lh-space-3) var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-md); background: var(--lh-surface); }
-.readerReady { border-color: var(--lh-brand); background: var(--lh-brand-soft); }
-.readerFailed { border-color: var(--lh-danger); background: var(--lh-danger-soft); }
-.readerOff { background: var(--lh-warning-soft); border-color: var(--lh-border-control); }
-.readerIcon { display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; color: var(--lh-ink); }
-.readerIcon svg { width: 1.5rem; height: 1.5rem; }
-.readerBody { display: grid; gap: var(--lh-space-2); min-width: 0; }
-.readerText { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
-.readerNote { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
-.readerFailed .readerNote, .readerOff .readerNote { color: var(--lh-ink); }
-.readerBar { position: relative; overflow: hidden; height: var(--lh-space-2); border-radius: var(--lh-radius-pill); background: var(--lh-surface-sunken); }
-.readerBarFill { position: absolute; inset: 0 auto 0 0; background: var(--lh-brand); transition: width var(--lh-dur) ease-out; }
-.readerBarIndeterminate { position: absolute; top: 0; bottom: 0; width: 35%; background: var(--lh-brand); animation: lh-reader-slide 1.4s ease-in-out infinite; }
-@keyframes lh-reader-slide { from { left: -35%; } to { left: 100%; } }
-@media (prefers-reduced-motion: reduce) { .readerBarIndeterminate { left: 0; width: 100%; opacity: 0.45; animation: none; } }
-.readerActions { display: flex; flex-wrap: wrap; gap: var(--lh-space-2); }
-
 /* DocumentViewer */
 .viewer { display: grid; gap: var(--lh-space-2); min-width: 0; }
 .viewerFrame { position: relative; overflow: auto; height: 40dvh; min-height: 12rem; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-md); background: var(--lh-surface-sunken); touch-action: pan-x pan-y; overscroll-behavior: contain; }
@@ -124,7 +106,6 @@
 
 /* CategoryPicker */
 .picker { display: grid; gap: var(--lh-space-3); }
-.pickerChosen { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .pickerSearch { position: sticky; top: 0; z-index: 1; padding-bottom: var(--lh-space-3); background: var(--lh-surface); }
 .pickerGroup { display: grid; gap: var(--lh-space-1); margin: 0 0 var(--lh-space-4); padding: 0; list-style: none; }
 .pickerGroupTitle { margin: 0 0 var(--lh-space-1); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); font-weight: 700; }

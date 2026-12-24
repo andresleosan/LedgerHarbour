@@ -7,21 +7,21 @@ import type { BusinessId } from "@/modules/tenancy/types";
 import { getPersistenceContext } from "@/modules/persistence/repository-factory";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES } from "@/modules/tenancy/business-lifecycle-service";
 import { AUTHORIZATION_ERROR_CODES, AuthorizationError } from "@/modules/permissions/authorize";
-import { Badge, ButtonLink, EmptyState, Notice, PageHeader, ReaderStatus } from "@/ui/primitives";
-import { workerConfigured } from "@/modules/config/production-gate";
+import { Badge, ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
 import { listDocuments } from "@/modules/documents/document-list-service";
-import { failureFromSummary, invoicesUseReader } from "@/modules/invoices/invoice-reading";
+import { failureFromSummary, invoicesUseReader, type InvoiceReadingFailure } from "@/modules/invoices/invoice-reading";
 import { invoiceReviewDependencies } from "@/modules/invoices/invoice-route-support";
 import type { DocumentId } from "@/modules/invoices/ocr-provider";
 import { isPendingInvoice, listPendingInvoices, type PendingInvoices as PendingInvoicesData } from "@/modules/invoices/pending-invoices";
 
 import styles from "../_money/money.module.css";
-import uploadStyles from "../upload/upload.module.css";
+import type { StoredPaper } from "../upload/paper-queue";
 import rowStyles from "./_components/invoice-rows.module.css";
-import { dateText, totalText } from "./_components/invoice-text";
+import { dateText, lacksPayment, totalText } from "./_components/invoice-text";
 import { PendingInvoices as PendingInvoicesPanel } from "./_components/PendingInvoices";
+import { RowArrow } from "./_components/RowArrow";
+import { FollowedPapers } from "./FollowedPapers";
 import InvoiceFilters from "./InvoiceFilters";
-import { InvoiceReading } from "./InvoiceReading";
 
 type Filter = "needs_review" | "unpaid" | "all" | "failed";
 const FILTERS: Filter[] = ["needs_review", "unpaid", "all", "failed"];
@@ -55,18 +55,15 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
       }
     }
   }
-  const unpaid = (invoice: InvoiceListItem) => invoice.reviewState === "approved" && !invoice.voidedAt && invoice.paymentStatus === "unpaid";
+  const unpaid = (invoice: InvoiceListItem) => invoice.reviewState === "approved" && !invoice.voidedAt && invoice.paymentStatus === "unpaid" && !lacksPayment(invoice);
   // Thrown away by the owner before approving it: kept, and only listed under "all".
   const discarded = (invoice: InvoiceListItem) => invoice.reviewState !== "approved" && Boolean(invoice.voidedAt);
   const unread = (invoice: InvoiceListItem) => isPendingInvoice(invoice) && invoice.documentStatus === "failed";
-  // The local reader is set up but not answering: invoices are read with the basic reader meanwhile (L11).
-  let readerOff = false;
-  try { readerOff = workerConfigured() && !(await getPersistenceContext().workerQueue.online()); } catch { readerOff = false; }
   // LH-082: papers the local reader has not finished yet have no invoice; they are listed here, each following its reading.
   // A paper whose reading failed has no invoice either: it stays listed, with its reason and its ways out, until the owner
   // fills it in or it is read. One the owner discarded while it was being read is left out (it stays in Documents).
-  let beingRead: { id: string; originalFileName: string }[] = [];
-  let notRead: { id: string; originalFileName: string }[] = [];
+  let beingRead: StoredPaper[] = [];
+  let notRead: StoredPaper[] = [];
   if (identity && !listError && invoicesUseReader()) {
     try {
       const persistence = getPersistenceContext();
@@ -76,10 +73,12 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
         invoices: persistence.invoiceRepository,
         jobs: persistence.jobRepository,
       });
-      beingRead = documents.filter((document) => document.status === "processing" && !document.invoiceId);
+      beingRead = documents.filter((document) => document.status === "processing" && !document.invoiceId).map((document) => ({ id: document.id, name: document.originalFileName }));
       const failed = documents.filter((document) => document.status === "failed" && !document.invoiceId);
-      const stopped = await Promise.all(failed.map(async (document) => failureFromSummary((await persistence.jobRepository.findByDocumentId(document.id as DocumentId))?.errorSummary) === "cancelled"));
-      notRead = failed.filter((_, index) => !stopped[index]);
+      const why = await Promise.all(failed.map(async (document): Promise<InvoiceReadingFailure | null> => failureFromSummary((await persistence.jobRepository.findByDocumentId(document.id as DocumentId))?.errorSummary)));
+      notRead = failed.flatMap(({ id, originalFileName: name, canRetry }, index) => (why[index] === "cancelled" ? [] : [{
+        id, name, reading: { state: "failed" as const, failure: why[index], canRetry, readerOnline: false, invoiceId: null, basicReader: false, expiresAt: null, ahead: null, autoApproved: false },
+      }]));
     } catch {
       beingRead = [];
       notRead = [];
@@ -112,22 +111,12 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
     }
   }
 
-  const paperList = (papers: { id: string; originalFileName: string }[]) => (
-    <ul className={styles.queue}>
-      {papers.map((document) => (
-        <li className={uploadStyles.paper} key={document.id}>
-          <p className={styles.rowTitle}>{document.originalFileName}</p>
-          <InvoiceReading businessId={businessId} documentId={document.id} fileName={document.originalFileName} />
-        </li>
-      ))}
-    </ul>
-  );
   const rowTitle = (invoice: InvoiceListItem) => invoice.supplier ?? copy.rowTitleUnknown;
   /** How it stands, in one or two words; a paid invoice says it quietly. */
   const standing = (invoice: InvoiceListItem) => {
     if (discarded(invoice)) return <Badge tone="neutral">{copy.badgeDiscarded}</Badge>;
     if (invoice.reviewState !== "approved") return <Badge tone={unread(invoice) ? "negative" : "warning"}>{unread(invoice) ? copy.failed : copy.needsReview}</Badge>;
-    const text = invoice.voidedAt ? copy.stateVoided : invoice.paymentStatus === "paid" ? copy.statePaid : invoice.paymentStatus === "unpaid" ? copy.stateUnpaid : invoice.paymentStatus === "paid_privately" ? copy.statePaidPrivately : null;
+    const text = invoice.voidedAt ? copy.stateVoided : lacksPayment(invoice) ? copy.statePaymentMissing : invoice.paymentStatus === "paid" ? copy.statePaid : invoice.paymentStatus === "unpaid" ? copy.stateUnpaid : invoice.paymentStatus === "paid_privately" ? copy.statePaidPrivately : null;
     return text ? <span data-testid="invoice-payment">{unpaid(invoice) ? <Badge tone="warning">{text}</Badge> : <span className={rowStyles.meta}>{text}</span>}</span> : null;
   };
   const uploadHref = `/business/${businessId}/upload?locale=${locale}`;
@@ -135,13 +124,10 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   return (
     <div className={styles.page}>
       <PageHeader title={copy.listTitle} />
-      {readerOff ? <ReaderStatus state="off" fallback="tesseract" live="none" /> : null}
       {beingRead.length > 0 ? (
-        <section className="lh-card" aria-labelledby="being-read-title" data-testid="invoices-being-read">
-          <div className={styles.stackTight}>
-            <h2 className={styles.subTitle} id="being-read-title">{captureCopy.reader.readingNow}</h2>
-            {paperList(beingRead)}
-          </div>
+        <section className={styles.stackTight} aria-labelledby="being-read-title" data-testid="invoices-being-read">
+          <h2 className={styles.subTitle} id="being-read-title">{captureCopy.reader.readingNow}</h2>
+          <FollowedPapers businessId={businessId} papers={beingRead} />
         </section>
       ) : null}
       {invoices.length > 0 || counts.failed > 0 || listError ? <InvoiceFilters label={copy.filterLabel} options={options} value={filter} /> : null}
@@ -150,7 +136,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
       ) : (
         <>
           {filter === "failed" && notRead.length > 0 ? (
-            <section className="lh-card" aria-label={captureCopy.reader.notRead} data-testid="invoices-not-read">{paperList(notRead)}</section>
+            <section aria-label={captureCopy.reader.notRead} data-testid="invoices-not-read"><FollowedPapers businessId={businessId} papers={notRead} /></section>
           ) : null}
           {counts[filter] === 0 && !(pending && invoices.length > 0) ? (
             invoices.length === 0
@@ -170,15 +156,17 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
                   <div className={rowStyles.main}>
                     <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${invoice.id}?${preservedQuery.toString()}${unread(invoice) ? "&mode=manual" : ""}`}>{rowTitle(invoice)}<span className="sr-only"> {unread(invoice) ? captureCopy.list.fillByHand : copy.openReview}</span></Link>
                     <p className={rowStyles.meta}>
-                      {[dateText(invoice.invoiceDate, locale), categories.get(invoice.id)].filter(Boolean).join(" · ")}
+                      {dateText(invoice.invoiceDate, locale)}
                       {/* LH-082 (AUT-4): entered by the reader by itself, with no person's review. */}
                       {invoice.reviewState === "approved" && invoice.approvedBy === "reader" ? <> · <span data-testid="invoice-auto-approved">{captureCopy.list.autoApproved}</span></> : null}
+                      {categories.has(invoice.id) ? `${dateText(invoice.invoiceDate, locale) ? " · " : ""}${categories.get(invoice.id)}` : null}
                     </p>
                   </div>
                   <div className={rowStyles.side}>
                     {standing(invoice)}
                     <span className={rowStyles.amount}>{totalText(invoice)}</span>
                   </div>
+                  <RowArrow />
                 </li>
               ))}
             </ul>

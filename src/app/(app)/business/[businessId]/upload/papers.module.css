@@ -1,0 +1,36 @@
+/* The list of papers being uploaded or read: one line each. Tokens only. */
+.panel { display: grid; gap: var(--lh-space-3); min-width: 0; }
+.summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--lh-space-2) var(--lh-space-4); min-height: 3.75rem; }
+.summaryText { margin: 0; font-weight: 600; }
+.summaryText:focus { outline: none; }
+.wait { color: var(--lh-ink-muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.progress { grid-column: 1 / -1; width: 100%; height: var(--lh-space-1); accent-color: var(--lh-brand); }
+.list { margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--lh-border); border-radius: var(--lh-radius-lg); background: var(--lh-surface); list-style: none; }
+.row { position: relative; display: grid; grid-template-columns: 2.75rem minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--lh-space-3); min-height: 4.25rem; padding: var(--lh-space-2) var(--lh-space-1) var(--lh-space-2) var(--lh-space-3); border-top: 1px solid var(--lh-border); }
+.row:first-child { border-top: 0; }
+.thumb { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; object-fit: cover; border-radius: var(--lh-radius-sm); background: var(--lh-surface-sunken); color: var(--lh-ink-muted); font-size: var(--lh-text-xs); font-weight: 600; }
+.main { grid-column: 2; min-width: 0; }
+.name { display: block; margin: 0; overflow: hidden; color: inherit; font-weight: 600; text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+/* A paper that opens is opened from anywhere on its line; its buttons sit above this. */
+a.name { padding-block: 0.65rem; margin-block: -0.65rem; }
+a.name::after { content: ""; position: absolute; inset: 0; }
+a.name:focus-visible { outline: none; }
+.row:has(a.name:focus-visible) { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
+.row:has(a.name):hover { background: var(--lh-surface-sunken); }
+.first { display: flex; align-items: baseline; justify-content: space-between; gap: var(--lh-space-3); }
+.first > .name { min-width: 0; }
+.state { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
+.amount { flex: none; color: var(--lh-ink); font-variant-numeric: tabular-nums; }
+.doubt { color: var(--lh-warning-ink); font-weight: 600; }
+.bad { color: var(--lh-danger); font-weight: 600; }
+.cue { grid-column: 3; display: flex; align-items: center; gap: var(--lh-space-1); color: var(--lh-brand-strong); font-size: var(--lh-text-sm); font-weight: 600; white-space: nowrap; }
+.more { position: relative; z-index: 1; grid-column: 4; margin-inline-start: calc(-1 * var(--lh-space-3)); }
+.actions { position: relative; z-index: 1; grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--lh-space-2); padding: var(--lh-space-2) var(--lh-space-2) var(--lh-space-1) 0; }
+.menu { display: grid; }
+.menuItem { display: flex; align-items: center; width: 100%; min-height: 3rem; padding: 0; border: 0; border-bottom: 1px solid var(--lh-border); background: none; color: var(--lh-ink); cursor: pointer; font: inherit; font-weight: 600; text-align: start; text-decoration: none; }
+.menuItem:hover { background: var(--lh-surface-sunken); }
+.menuItem:last-child { border-bottom: 0; }
+.menu > details > summary { width: 100%; min-height: 3rem; color: var(--lh-ink); font-size: inherit; }
+.finished > summary { display: flex; align-items: center; min-height: var(--lh-target); color: var(--lh-brand-strong); cursor: pointer; font-weight: 600; }
+/* Files over the window: the whole page takes them. */
+.dropPage { position: fixed; z-index: var(--lh-z-toast); inset: 0; display: grid; place-items: center; border: 4px dashed var(--lh-brand); background: var(--lh-brand-soft); color: var(--lh-brand-strong); font-size: var(--lh-text-xl); font-weight: 700; pointer-events: none; }

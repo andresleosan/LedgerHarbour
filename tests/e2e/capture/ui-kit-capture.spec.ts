@@ -26,11 +26,6 @@ test("LH-082 capture components in the UI kit: sizes, keyboard and no sideways s
   await expect(where).toHaveAttribute("open", "");
   await expect(where.getByRole("img", { name: "Drawing of an invoice with the totals, bottom right marked" })).toBeVisible();
 
-  // The reader status says every state in words, as a status.
-  await expect(kit.getByText("Queued. 2 ahead")).toBeVisible();
-  await expect(kit.getByText("Reading… page 3 of 12")).toBeVisible();
-  await expect(kit.getByText("Ready for review: check 4 details")).toBeVisible();
-
   // The viewer zooms with buttons (no gesture needed) and opens full screen; Escape closes it and focus comes back.
   const zoomIn = kit.getByRole("button", { name: "Zoom in" }).first();
   await zoomIn.click();
@@ -43,7 +38,7 @@ test("LH-082 capture components in the UI kit: sizes, keyboard and no sideways s
   await expect(enlarge).toBeFocused();
 
   // The category sheet searches and chooses.
-  await kit.getByRole("button", { name: "See all categories" }).click();
+  await kit.getByRole("button", { name: "Another…" }).click();
   await page.getByLabel("Search categories").fill("trav");
   await page.getByRole("button", { name: "Travel" }).click();
   await expect(kit.getByRole("radio", { name: /Travel/ })).toBeChecked();
