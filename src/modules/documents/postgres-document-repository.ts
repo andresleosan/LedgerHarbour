@@ -205,6 +205,16 @@ function createRepository(database: Database): DocumentRepository {
       }
     },
 
+    async clearDocumentType(documentId, type) {
+      try {
+        const [row] = await databaseForOperation(database).update(documents).set({ documentType: null, documentYear: null, status: "uploaded", updatedAt: new Date() })
+          .where(and(eq(documents.id, documentId), eq(documents.documentType, type))).returning();
+        return row ? mapDocument(row) : null;
+      } catch (error) {
+        return preserveOrMap(error);
+      }
+    },
+
     listByBusinessId: (businessId) => list(eq(documents.businessId, businessId)),
 
     listByIds: async (businessId, documentIds) =>

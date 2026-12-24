@@ -1,4 +1,4 @@
-import { createInvoiceRepository, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
+import { createInvoiceRepository, currencyNotChosen, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoicePatch, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
@@ -19,7 +19,7 @@ export type InvoiceReviewDependencies = InvoiceDependencies & {
   /** LH-082: the profile facts that hold the business's auto-accept choice; without them the review does not say that a new supplier keeps the invoice waiting. */
   readerSettings?: Pick<ProfileRepository, "listFacts"> | null;
 };
-export type DraftFieldPatch = Partial<Pick<Invoice, "supplier" | "invoiceNumber" | "invoiceDate" | "dueDate" | "subtotal" | "taxAmount" | "total" | "currencyReference" | "expenseCategoryReference" | "notes">> & { kind?: InvoiceKind };
+export type DraftFieldPatch = Partial<Pick<Invoice, "supplier" | "invoiceNumber" | "invoiceDate" | "dueDate" | "subtotal" | "taxAmount" | "total" | "currencyReference" | "expenseCategoryReference" | "notes">> & Pick<InvoicePatch, "kind" | "currencyChosen">;
 
 export interface UpdateInvoiceDraftInput {
   invoiceId: InvoiceId;
@@ -33,6 +33,8 @@ export interface InvoiceReview {
   invoice: Invoice;
   coding: InvoiceCodingLine[];
   suggestedHeadingId: string | null;
+  /** Where the suggestion comes from: the supplier's last invoice, or the reader. */
+  suggestedBy: "supplier" | "reader" | null;
   kind: InvoiceKind;
   payment: { status: PaymentStatus | null; accountId: string | null; paidOn: string | null; amountDebited: string | null };
   voidedAt: string | null;
@@ -62,7 +64,7 @@ async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDepende
   // LH-082: what the paper looks like, until the owner has said it is a credit note.
   for (const code of paperNotes(invoice.readerPaper)) if (!(code === "paper_credit_note" && invoice.kind === "credit_note")) note(code);
   // Approved as it stands, its figures would count as pounds.
-  if (invoice.readerPaper && invoice.currencyReference && !isInPounds(invoice.currencyReference)) note("paper_not_pounds");
+  if ((invoice.readerPaper && invoice.currencyReference && !isInPounds(invoice.currencyReference)) || currencyNotChosen(invoice)) note("paper_not_pounds");
   const currency = (code: PaperNoteCode) => open.push({ field: "currencyReference", code });
   if (invoice.readerCurrency === "jersey" && invoice.confidenceData.currencyReference < 1) currency("paper_jersey_pounds");
   if (!invoice.currencyReference && invoice.readerCurrency === "other") currency("paper_other_currency");
@@ -117,7 +119,7 @@ export async function approveInvoice(invoiceId: InvoiceId, actor: OnboardingActo
 }
 
 export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceReview> {
-  const { invoice, coding, suggestedHeadingId } = await getInvoiceWithCoding(invoiceId, actor, dependencies);
+  const { invoice, coding, suggestedHeadingId, suggestedBy } = await getInvoiceWithCoding(invoiceId, actor, dependencies);
   const document = await (dependencies.documentRepository ?? resolveDefaultDocumentRepository()).findById(invoice.documentId);
   if (!document) {
     throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
@@ -125,7 +127,7 @@ export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingAc
   const safeDocument = { ...document };
   Reflect.deleteProperty(safeDocument, "privateObjectKey");
   const payment = { status: invoice.paymentStatus ?? null, accountId: invoice.paidAccountId ?? null, paidOn: invoice.paidOn ?? null, amountDebited: invoice.amountDebited ?? null };
-  return { invoice, coding, suggestedHeadingId, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies), choices: openChoices(invoice) };
+  return { invoice, coding, suggestedHeadingId, suggestedBy, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies), choices: openChoices(invoice) };
 }
 
 export async function listInvoices(businessId: BusinessId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceListItem[]> {

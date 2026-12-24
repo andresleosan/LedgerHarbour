@@ -127,7 +127,7 @@ describe("invoice coding rules", () => {
   });
 
   it("rolls the field changes back when storing the coding fails", async () => {
-    const failing: InvoiceCodingRepository = { ...codings, list: codings.list.bind(codings), transaction: codings.transaction.bind(codings), findSupplierHeadingId: codings.findSupplierHeadingId.bind(codings), replace: async () => { throw new Error("coding write failed"); } };
+    const failing: InvoiceCodingRepository = { ...codings, list: codings.list.bind(codings), transaction: codings.transaction.bind(codings), findSupplierHeading: codings.findSupplierHeading.bind(codings), replace: async () => { throw new Error("coding write failed"); } };
 
     await expect(updateInvoiceDraft({ invoiceId: invoice.id, fields: { notes: "Half written" }, coding: [{ headingId: "rent", amount: "120.00" }] }, owner, { ...dependencies, codings: failing })).rejects.toThrow("coding write failed");
 

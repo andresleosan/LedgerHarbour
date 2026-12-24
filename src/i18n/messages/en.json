@@ -1303,7 +1303,7 @@
       "refused": "The reader would not read this statement.",
       "cut_off": "The statement was too long to read in one go.",
       "attempts": "The reading stopped three times.",
-      "limit": "This business has used its 10 statement readings for today.",
+      "limit": "This business has used its statement readings for today.",
       "reader_off": "Reading PDFs is switched off.",
       "unreadable": "It cannot be made out well enough to read: upload a PDF from the bank or a sharper photo.",
       "unavailable": "The reader could not read this statement."
@@ -1367,7 +1367,7 @@
     "toReview": "See what is left to review",
     "errors": {
       "PDF_PAGES": "The PDF has more than 20 pages, or its pages could not be counted.",
-      "READING_LIMIT": "This business has used its 10 statement readings for today. Try again tomorrow or import the CSV.",
+      "READING_LIMIT": "This business has used its statement readings for today. Try again tomorrow or import the CSV.",
       "DOCUMENT_NOT_PDF": "Choose a PDF file.",
       "UNSUPPORTED_FORMAT": "Choose a PDF file.",
       "MIME_EXTENSION_MISMATCH": "Choose a PDF file.",

@@ -201,6 +201,7 @@ function invoiceOf(row: InvoiceRow, references: References): Invoice {
     ...(readerCrossCheck(row.confidenceData) ? { readerCrossCheck: readerCrossCheck(row.confidenceData) } : {}),
     ...(isRecord(row.confidenceData) && row.confidenceData.readerUnproven === true ? { readerUnproven: true as const } : {}),
     ...readerCurrency(row.confidenceData),
+    ...(isRecord(row.confidenceData) && typeof row.confidenceData.readerHeadingId === "string" ? { readerHeadingId: row.confidenceData.readerHeadingId } : {}),
     // LH-082 (AUT-4): the reader's automatic approval rides in the same JSON, so it needs no column either.
     ...(isRecord(row.confidenceData) && row.confidenceData.approvedBy === "reader" ? { approvedBy: "reader" as const } : {}),
     reviewState: row.reviewState,
@@ -239,6 +240,7 @@ async function valuesFor(database: Database, invoice: Invoice) {
       ...(invoice.readerCrossCheck ? { readerCrossCheck: invoice.readerCrossCheck } : {}),
       ...(invoice.readerUnproven ? { readerUnproven: true } : {}),
       ...(invoice.readerCurrency ? { readerCurrency: invoice.readerCurrency } : {}),
+      ...(invoice.readerHeadingId ? { readerHeadingId: invoice.readerHeadingId } : {}),
       ...(invoice.approvedBy === "reader" ? { approvedBy: "reader" } : {}),
     },
     notes: invoice.notes,

@@ -14,6 +14,7 @@ import { createStatementReadingRateLimiter, type RateLimiter } from "../security
 import { sharedMemory } from "../shared/shared-memory";
 import { defaultOnboardingRepository, type OnboardingActor } from "../tenancy/business-service";
 import type { StatementReadingOutput, StatementWarningCode } from "../worker/contract";
+import { workerCanPrepare } from "../worker/input";
 import { STATEMENT_TTL_MS, WorkerJobConflictError, type WorkerJob, type WorkerJobOutcome, type WorkerQueue } from "../worker/queue";
 import type { BusinessId } from "../tenancy/types";
 import type { ProfileRepository } from "../profile/repository";
@@ -222,9 +223,13 @@ export async function startStatementReading(businessId: BusinessId, upload: Vali
   const queue = dependencies.workerQueue ?? null;
   const ai = dependencies.ai ?? null;
   if (!ai && !queue) throw new BankError(BANK_ERROR_CODES.READER_OFF);
-  if (upload?.originalMimeType !== "application/pdf") throw new BankError(BANK_ERROR_CODES.DOCUMENT_NOT_PDF);
-  const pages = countPdfPages(upload.data);
-  if (pages === null || pages < 1 || pages > MAX_READ_PAGES) throw new BankError(BANK_ERROR_CODES.PDF_PAGES);
+  if (upload?.originalMimeType !== "application/pdf") {
+    // LH-082: only the local reader takes the photo of a statement, when this app can prepare it.
+    if (!queue || !upload || !(await workerCanPrepare(upload.data, upload.originalMimeType))) throw new BankError(BANK_ERROR_CODES.DOCUMENT_NOT_PDF);
+  } else {
+    const pages = countPdfPages(upload.data);
+    if (pages === null || pages < 1 || pages > MAX_READ_PAGES) throw new BankError(BANK_ERROR_CODES.PDF_PAGES);
+  }
   const readings = readingsOf(dependencies);
   const live = await readings.findLiveByHash(context.businessId, upload.checksum);
   if (live) return viewWithMatch(context, dependencies, live, queue);
@@ -238,7 +243,7 @@ export async function startStatementReading(businessId: BusinessId, upload: Vali
     });
     return viewWithMatch(context, dependencies, again);
   }
-  if (!(await (dependencies.readLimiter ?? createStatementReadingRateLimiter()).limit(context.businessId)).success) throw new BankError(BANK_ERROR_CODES.READING_LIMIT);
+  if (!(await (dependencies.readLimiter ?? createStatementReadingRateLimiter(queue !== null)).limit(context.businessId)).success) throw new BankError(BANK_ERROR_CODES.READING_LIMIT);
 
   // The same bytes uploaded before (a reading that failed or was discarded) keep their document.
   const documents = documentsOf(dependencies);

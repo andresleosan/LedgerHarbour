@@ -168,11 +168,11 @@ describe("recovering from a failed invoice reading", () => {
   it("limits manual entry with the OCR processing budget", async () => {
     await setup();
 
-    for (let attempt = 1; attempt <= 5; attempt += 1) expect((await manualInvoice("missing-document")).status).toBe(404);
+    for (let attempt = 1; attempt <= 60; attempt += 1) expect((await manualInvoice("missing-document")).status).toBe(404);
     const limited = await manualInvoice("missing-document");
 
     expect(limited.status).toBe(429);
-    await expect(limited.json()).resolves.toEqual({ error: { code: "RATE_LIMITED", message: "Too many requests." } });
+    await expect(limited.json()).resolves.toMatchObject({ error: { code: "RATE_LIMITED", message: "Too many requests." } });
   });
 
   it("only offers manual entry for a failed document", async () => {
@@ -219,7 +219,7 @@ describe("recovering from a failed invoice reading", () => {
 
     const duplicate = await upload(businessA, bytes);
     expect(duplicate.status).toBe(409);
-    await expect(duplicate.json()).resolves.toEqual({ error: { code: "DOCUMENT_DUPLICATE_CHECKSUM", message: "This document has already been uploaded." } });
+    await expect(duplicate.json()).resolves.toMatchObject({ error: { code: "DOCUMENT_DUPLICATE_CHECKSUM", message: "This document has already been uploaded.", existing: { documentId, invoiceId: expect.any(String) } } });
   });
 
   it("does not run OCR twice when two retries arrive together", async () => {

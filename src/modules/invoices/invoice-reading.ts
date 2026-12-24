@@ -16,12 +16,13 @@ import {
 } from "./invoice-service";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
-import { resolveInvoiceCodingRepository } from "./invoice-coding-repository";
+import { resolveInvoiceCodingRepository, supplierKey } from "./invoice-coding-repository";
 import { survivingContact } from "../purchases/repository";
 import type { ProfileRepository } from "../profile/repository";
 import type { WorkerStatementAi } from "../ai/worker-statement-ai";
 import { parsePounds } from "../accounting/money";
-import { resolveDefaultHeadingRepository, type HeadingGroup } from "../accounting/heading-service";
+import { categoryQuestion, keepProposedCategory, PURCHASE_GROUPS } from "./category-suggestion";
+import { resolveDefaultHeadingRepository, type AccountHeading, type HeadingGroup } from "../accounting/heading-service";
 import type { ChartReader } from "../ledger/contract";
 import type { PurchasesRepository } from "../purchases/repository";
 import type { RateLimiter } from "../security/rate-limit";
@@ -197,7 +198,7 @@ export type InvoiceSettleDependencies = Omit<InvoiceReadingDependencies, "storag
     classifier?: WorkerStatementAi | null;
     /** The books' accounts behind the categories (see ownerJudges in ../bank/auto-classify.ts). */
     chart?: Pick<ChartReader, "listAccounts" | "accountForHeading">;
-    /** Caps the questions asked by themselves per business; the default is the imported lines' own. */
+    /** Caps the questions asked by themselves to enter an invoice, per business; the default is the imported lines' own. */
     autoLimiter?: RateLimiter;
   };
 
@@ -247,7 +248,9 @@ export async function settleInvoiceReading(job: WorkerJob, outcome: WorkerJobOut
   }
   if (invoiceState === "approved") await documents.setStatusIf(document.id, "needs_review", "approved");
   if (ocrJob) await dependencies.jobs.update({ ...ocrJob, status: "completed", errorSummary: null, updatedAt: new Date().toISOString() });
-  if (invoiceState === "needs_review") await autoApproveReaderInvoice(invoice, reading, document.uploaderId, dependencies);
+  if (invoiceState === "needs_review" && !(await autoApproveReaderInvoice(invoice, reading, document.uploaderId, dependencies))) {
+    await proposeInvoiceCategory(invoice, reading, document.uploaderId, dependencies);
+  }
 }
 
 function invoiceDependenciesOf(dependencies: InvoiceSettleDependencies): InvoiceDependencies {
@@ -306,22 +309,45 @@ const COST_GROUPS: readonly HeadingGroup[] = ["expenses", "cost_of_sales"];
  * The invoice of a new supplier with no doubt left but its category: the reader is asked for it as for a bank line, and
  * settleInvoiceCategory enters the invoice when the answer is sure. Returns whether it was asked.
  */
-async function askInvoiceCategory(invoice: Invoice, reading: InvoiceReading, uploaderId: UserId, dependencies: InvoiceSettleDependencies, input: InvoiceDependencies): Promise<boolean> {
+async function askInvoiceCategory(invoice: Invoice, reading: InvoiceReading, uploaderId: UserId, dependencies: InvoiceSettleDependencies, input: InvoiceDependencies, onlyPropose = false): Promise<boolean> {
   const { classifier } = dependencies;
   if (!classifier) return false;
-  const headings = (await (input.headings ?? resolveDefaultHeadingRepository()).listByBusinessId(invoice.businessId))
-    .filter((heading) => heading.isActive && heading.blockedReason === null && COST_GROUPS.includes(heading.group));
-  const description = [invoice.supplier, ...reading.lines.map((line) => line.description)].map((text) => text?.trim()).filter(Boolean).join(", ").replace(/\s+/g, " ");
-  if (headings.length === 0 || !description) return false;
-  const options = headings.map((heading, index) => ({ id: `c${index + 1}`, kind: "category" as const, label: `${heading.displayName} (${heading.group})` }));
-  const asked = await classifier.inputFor({ line: { date: invoice.invoiceDate!, description, amountPence: -parsePounds(invoice.total!) }, ownerText: "", options, locale: "es" }, { businessId: invoice.businessId });
-  const { createAutoClassifyRateLimiter } = await import("../security/rate-limit");
-  if (!(await (dependencies.autoLimiter ?? createAutoClassifyRateLimiter()).limit(invoice.businessId)).success) return false;
+  const headings = await (input.headings ?? resolveDefaultHeadingRepository()).listByBusinessId(invoice.businessId);
+  // The owner sees a proposal before it counts, so it may also be an asset.
+  const question = categoryQuestion(invoice, reading.lines, headings, onlyPropose ? PURCHASE_GROUPS : COST_GROUPS, "es");
+  if (!question) return false;
+  const asked = await classifier.inputFor(question.request, { businessId: invoice.businessId });
+  const { createAutoClassifyRateLimiter, createInvoiceCategoryRateLimiter } = await import("../security/rate-limit");
+  const limiter = onlyPropose ? createInvoiceCategoryRateLimiter() : dependencies.autoLimiter ?? createAutoClassifyRateLimiter();
+  if (!(await limiter.limit(invoice.businessId)).success) return false;
   const payload: AutoInvoicePayload = { input: asked, invoice: {
-    invoiceId: invoice.id, actorId: uploaderId, updatedAt: invoice.updatedAt, reading, categories: Object.fromEntries(headings.map((heading, index) => [`c${index + 1}`, heading.id])),
+    invoiceId: invoice.id, actorId: uploaderId, updatedAt: invoice.updatedAt, reading, categories: question.categories, ...(onlyPropose ? { onlyPropose } : {}),
   } };
   await classifier.queue.enqueue({ businessId: invoice.businessId, kind: "line_proposal", subjectId: autoInvoiceSubject(invoice.id), payload, ttlMs: AUTO_PROPOSAL_TTL_MS });
   return true;
+}
+
+/**
+ * An invoice that waits for the owner gets its category ready before they open it: the one its supplier is known by, or the
+ * reader's, asked last in the queue so it never delays a paper. The invoice is already safe: never throws.
+ */
+async function proposeInvoiceCategory(invoice: Invoice, reading: InvoiceReading, uploaderId: UserId, dependencies: InvoiceSettleDependencies): Promise<void> {
+  try {
+    if (reading.paper?.kind === "other") return;
+    const input = invoiceDependenciesOf(dependencies);
+    const { purchases, codings: runtimeCodings } = await resolvePurchases(input);
+    const codings = input.codings ?? runtimeCodings ?? resolveInvoiceCodingRepository(dependencies.invoices);
+    if ((await codings.list(invoice.businessId, invoice.id)).length > 0) return;
+    const supplier = supplierKey(invoice.supplier);
+    if (supplier && await codings.findSupplierHeading(invoice.businessId, supplier, invoice.id)) return;
+    const contact = purchases && invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null;
+    if (contact?.defaultHeadingId) return await keepProposedCategory(invoice.businessId, invoice.id, contact.defaultHeadingId, dependencies.invoices);
+    // Already asked, to enter it by itself.
+    if (!dependencies.classifier || await dependencies.classifier.queue.activeFor("line_proposal", autoInvoiceSubject(invoice.id))) return;
+    await askInvoiceCategory(invoice, reading, uploaderId, dependencies, input, true);
+  } catch (error) {
+    leftForOwner(error);
+  }
 }
 
 /** Only the code of what went wrong, never the paper. */
@@ -331,49 +357,62 @@ function leftForOwner(error: unknown): void {
 }
 
 /**
- * The reader's category for a new supplier's invoice arrived. The invoice enters with it when the reader is sure, the
- * category is an everyday cost, and every doubt of an automatic entry is still clear; otherwise it waits for the person as
- * it was. The supplier learns nothing from it: until a person files one, the next invoice is a new supplier's too. Never throws.
+ * The reader's category for an invoice arrived. A new supplier's invoice with no other doubt enters with it when the reader
+ * is sure; any other keeps it as its proposed category and waits for the person. The supplier learns nothing from it: until
+ * a person files one, the next invoice is a new supplier's too. Never throws.
  */
 export async function settleInvoiceCategory(job: WorkerJob, outcome: WorkerJobOutcome, dependencies: InvoiceSettleDependencies): Promise<void> {
   try {
     const payload = isAutoInvoice(job) && outcome.ok ? autoInvoicePayload(job.payload) : null;
-    if (!payload || !outcome.ok || !(await businessAutoAccepts(job.businessId, dependencies.readerSettings))) return;
-    const { invoiceId, actorId, updatedAt, categories, reading } = payload.invoice;
+    if (!payload || !outcome.ok) return;
+    const { invoiceId, categories, onlyPropose } = payload.invoice;
     const output = outcome.output as LineProposalOutput;
     const headingId = Object.hasOwn(categories, output.optionId) ? categories[output.optionId] : null;
-    // Loaded here: the bank's rules bring the registry with them.
-    const { ownerJudges, sure } = await import("../bank/auto-classify");
     const businessId = job.businessId as BusinessId;
-    const input = invoiceDependenciesOf(dependencies);
-    const heading = headingId ? await (input.headings ?? resolveDefaultHeadingRepository()).findById(headingId, businessId) : null;
-    if (!heading || !heading.isActive || heading.blockedReason !== null || !COST_GROUPS.includes(heading.group)) return;
-    if (!sure(output) || await ownerJudges(businessId, heading.id, dependencies)) return;
-    const { purchases, profileReader, codings: runtimeCodings } = await resolvePurchases(input);
-    const codings = input.codings ?? runtimeCodings ?? resolveInvoiceCodingRepository(dependencies.invoices);
-    /** Writes the coding only while the invoice is still the one that was asked about and waits. */
-    const code = (lines: Parameters<typeof codings.replace>[2]) => dependencies.invoices.transaction(async () => {
-      const latest = await dependencies.invoices.findById(invoiceId as Invoice["id"]);
-      if (!latest || latest.businessId !== businessId || latest.updatedAt !== updatedAt || latest.reviewState === "approved" || latest.voidedAt) return null;
-      await codings.replace(businessId, latest.id, lines, new Date().toISOString());
-      return latest;
-    });
-    const waiting = await dependencies.invoices.findById(invoiceId as Invoice["id"]);
-    if (!waiting?.total || waiting.businessId !== businessId || (await codings.list(businessId, waiting.id)).length > 0) return;
-    if (await autoApprovalBlock(waiting, reading, dependencies, input, "new_uncoded")) return;
-    const invoice = await code([{ headingId: heading.id, amount: waiting.total }]);
-    if (!invoice) return;
-    const teachesNothing = purchases ? Object.create(purchases, { updateContact: { value: async (contact: unknown) => contact } }) as PurchasesRepository : purchases;
+    const heading = headingId ? await (dependencies.headings ?? resolveDefaultHeadingRepository()).findById(headingId, businessId) : null;
+    if (!heading || !heading.isActive || heading.blockedReason !== null || !PURCHASE_GROUPS.includes(heading.group)) return;
     try {
-      await approveReaderInvoice(invoice.id, actorId as UserId, { ...input, codings, profileReader, ...(teachesNothing ? { purchases: teachesNothing } : {}) }, async (latest) =>
-        latest.updatedAt === updatedAt && (await businessAutoAccepts(businessId, dependencies.readerSettings)) && (await autoApprovalBlock(latest, reading, dependencies, input, "new")) === null);
+      if (!onlyPropose && await enterWithCategory(businessId, payload.invoice, heading, output, dependencies)) return;
     } catch (error) {
-      await code([]);
-      throw error;
+      leftForOwner(error);
     }
+    await keepProposedCategory(businessId, invoiceId, heading.id, dependencies.invoices);
   } catch (error) {
     leftForOwner(error);
   }
+}
+
+/** Enters the invoice with the reader's category while every doubt of an automatic entry is still clear; false when it stays to review. */
+async function enterWithCategory(businessId: BusinessId, about: AutoInvoicePayload["invoice"], heading: AccountHeading, output: LineProposalOutput, dependencies: InvoiceSettleDependencies): Promise<boolean> {
+  const { invoiceId, actorId, updatedAt, reading } = about;
+  if (!COST_GROUPS.includes(heading.group) || !(await businessAutoAccepts(businessId, dependencies.readerSettings))) return false;
+  // Loaded here: the bank's rules bring the registry with them.
+  const { ownerJudges, sure } = await import("../bank/auto-classify");
+  const input = invoiceDependenciesOf(dependencies);
+  if (!sure(output) || await ownerJudges(businessId, heading.id, dependencies)) return false;
+  const { purchases, profileReader, codings: runtimeCodings } = await resolvePurchases(input);
+  const codings = input.codings ?? runtimeCodings ?? resolveInvoiceCodingRepository(dependencies.invoices);
+  /** Writes the coding only while the invoice is still the one that was asked about and waits. */
+  const code = (lines: Parameters<typeof codings.replace>[2]) => dependencies.invoices.transaction(async () => {
+    const latest = await dependencies.invoices.findById(invoiceId as Invoice["id"]);
+    if (!latest || latest.businessId !== businessId || latest.updatedAt !== updatedAt || latest.reviewState === "approved" || latest.voidedAt) return null;
+    await codings.replace(businessId, latest.id, lines, new Date().toISOString());
+    return latest;
+  });
+  const waiting = await dependencies.invoices.findById(invoiceId as Invoice["id"]);
+  if (!waiting?.total || waiting.businessId !== businessId || (await codings.list(businessId, waiting.id)).length > 0) return false;
+  if (await autoApprovalBlock(waiting, reading, dependencies, input, "new_uncoded")) return false;
+  const invoice = await code([{ headingId: heading.id, amount: waiting.total }]);
+  if (!invoice) return false;
+  const teachesNothing = purchases ? Object.create(purchases, { updateContact: { value: async (contact: unknown) => contact } }) as PurchasesRepository : purchases;
+  try {
+    await approveReaderInvoice(invoice.id, actorId as UserId, { ...input, codings, profileReader, ...(teachesNothing ? { purchases: teachesNothing } : {}) }, async (latest) =>
+      latest.updatedAt === updatedAt && (await businessAutoAccepts(businessId, dependencies.readerSettings)) && (await autoApprovalBlock(latest, reading, dependencies, input, "new")) === null);
+  } catch (error) {
+    await code([]);
+    throw error;
+  }
+  return true;
 }
 
 /**
@@ -510,8 +549,8 @@ async function viewOf(document: Document, dependencies: InvoiceReadingDependenci
 /** The most papers one question may follow. */
 export const MAX_READINGS_ASKED = 100;
 /** When to ask again: soon while a paper is being read, later while they only wait their turn. */
-const POLL_READING_MS = 3_000;
-const POLL_QUEUED_MS = 10_000;
+const POLL_READING_MS = 3 * 1000;
+const POLL_QUEUED_MS = 10 * 1000;
 
 export interface InvoiceReadings {
   readings: (InvoiceReadingView & { documentId: string })[];

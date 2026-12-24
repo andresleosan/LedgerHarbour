@@ -15,6 +15,7 @@ import type { StorageAdapter } from "./storage-adapter";
 import type { ValidatedUpload } from "./file-validation";
 import type { JobRepository } from "../jobs/job-service";
 import type { DocumentId } from "../invoices/ocr-provider";
+import type { RateLimiter } from "../security/rate-limit";
 
 export const DOCUMENT_ERROR_CODES = {
   INACTIVE_BUSINESS: "INACTIVE_BUSINESS",
@@ -104,6 +105,8 @@ export interface DocumentRepository {
   setStatusIf(documentId: string, from: Document["status"], to: Document["status"]): Promise<Document | null>;
   /** Turns a purchase document into another kind of paper, stored and not read; null when it already was one. */
   setDocumentType?(documentId: string, type: OtherDocumentType, year: number): Promise<Document | null>;
+  /** Turns a paper of `type` back into a purchase document that was never read; null when it is not one. */
+  clearDocumentType?(documentId: string, type: OtherDocumentType): Promise<Document | null>;
   listByBusinessId(businessId: BusinessId): Promise<Document[]>;
   /** Those of the business among these ids. */
   listByIds(businessId: BusinessId, documentIds: readonly string[]): Promise<Document[]>;
@@ -193,6 +196,16 @@ class MemoryDocumentRepository implements InMemoryDocumentRepository {
     return { ...updated };
   }
 
+  async clearDocumentType(documentId: string, type: OtherDocumentType): Promise<Document | null> {
+    const document = this.documents.get(documentId);
+    if (document?.documentType !== type) return null;
+    const updated: Document = { ...document, status: "uploaded" };
+    delete updated.documentType;
+    delete updated.documentYear;
+    this.documents.set(documentId, updated);
+    return { ...updated };
+  }
+
   async listByBusinessId(businessId: BusinessId): Promise<Document[]> {
     return [...this.documents!.values()]
       .filter((document) => document.businessId === businessId)
@@ -248,6 +261,16 @@ export interface DocumentDependencies {
   documentRepository?: DocumentRepository;
   storage?: StorageAdapter;
   jobs?: JobRepository;
+  /** How many papers a business may store in a day; without it there is no limit. */
+  dailyLimiter?: RateLimiter;
+}
+
+/** The business reached its papers of the day; `resetAt` in milliseconds. */
+export class BusinessDailyLimitError extends Error {
+  readonly name = "BusinessDailyLimitError";
+  constructor(readonly resetAt: number) {
+    super("Too many documents today.");
+  }
 }
 
 export function mapBoundaryError(error: unknown): DocumentError {
@@ -298,54 +321,64 @@ export async function createDocument(
     throw mapBoundaryError(error);
   }
 
-  let storedObjectKey: string | undefined;
-  let replacedObjectKey: string | undefined;
+  const failed = await failedDocumentWithChecksum(repository, business.id, input.upload.checksum);
+  if (!failed && input.upload.checksum && await repository.findByChecksum?.(business.id, input.upload.checksum)) throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
+  const quota = await dependencies.dailyLimiter?.limit(business.id);
+  if (quota && !quota.success) throw new BusinessDailyLimitError(quota.resetAt);
+  const documentId = failed?.id ?? randomUUID();
+  const document: Document = {
+    id: documentId,
+    businessId: business.id,
+    uploaderId: actorId,
+    privateObjectKey: objectKeyFor(business.id, documentId),
+    originalFileName: input.upload.originalFileName,
+    originalMimeType: input.upload.originalMimeType,
+    originalSizeBytes: input.upload.originalSizeBytes,
+    checksum: input.upload.checksum,
+    status: "uploaded",
+    createdAt: new Date().toISOString(),
+    ...(input.other ? { documentType: input.other.type, documentYear: input.other.year } : {}),
+  };
+  // The file first and the row after it, outside the transaction: sending 10 MB must not hold a database connection, and a
+  // row never points at a file that is not there.
+  let saved: Document;
   try {
-    const saved = await repository.transaction(async () => {
-      const failed = await failedDocumentWithChecksum(repository, business.id, input.upload.checksum);
-      const documentId = failed?.id ?? randomUUID();
-      const document: Document = {
-        id: documentId,
-        businessId: business.id,
-        uploaderId: actorId,
-        privateObjectKey: objectKeyFor(business.id, documentId),
-        originalFileName: input.upload.originalFileName,
-        originalMimeType: input.upload.originalMimeType,
-        originalSizeBytes: input.upload.originalSizeBytes,
-        checksum: input.upload.checksum,
-        status: "uploaded",
-        createdAt: new Date().toISOString(),
-        ...(input.other ? { documentType: input.other.type, documentYear: input.other.year } : {}),
-      };
-      storedObjectKey = document.privateObjectKey;
-      try {
-        await storage.put({ objectKey: document.privateObjectKey, data: input.upload.data });
-        if (!failed) return await repository.create(document);
-        // The same file failed to be read before: give that document the new upload and a fresh reading.
-        const replaced = await repository.replaceFailedUpload!(failed.id, {
-          privateObjectKey: document.privateObjectKey,
-          originalFileName: document.originalFileName,
-          originalMimeType: document.originalMimeType,
-          originalSizeBytes: document.originalSizeBytes,
-        });
-        if (!replaced) throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
-        await resetReading(failed.id, actorId, dependencies.jobs);
-        replacedObjectKey = failed.privateObjectKey;
-        return replaced;
-      } catch (error) {
-        throw asDocumentError(error) ?? new DocumentError(DOCUMENT_ERROR_CODES.STORAGE_FAILURE);
-      }
+    await storage.put({ objectKey: document.privateObjectKey, data: input.upload.data });
+    saved = await repository.transaction(async () => {
+      const row = failed ? await replaceUpload(repository, failed, document, actorId, dependencies.jobs) : await repository.create(document);
+      // Who and when, never the file's name: a name can say what the paper is.
+      await tenancyRepository.transaction((transaction) => transaction.appendAuditEvent({ businessId: business.id, actorId, type: "document_uploaded", entityId: row.id, metadata: {} }));
+      return row;
     });
-    if (replacedObjectKey) {
-      try { await storage.delete?.(replacedObjectKey); } catch { /* the old object is unreferenced; removal is best effort */ }
-    }
-    return saved;
   } catch (error) {
-    if (storedObjectKey) {
-      try { await storage.delete?.(storedObjectKey); } catch { /* cleanup is best effort; public error remains stable */ }
+    // Perhaps only the answer to the last write was lost: then the row is there and the upload went well. When nobody can
+    // tell, the file stays: a file without a row is waste, a row without its file is a lost paper.
+    const row = await repository.findById(documentId).catch(() => undefined);
+    if (row?.privateObjectKey !== document.privateObjectKey) {
+      if (row !== undefined) {
+        try { await storage.delete?.(document.privateObjectKey); } catch { /* cleanup is best effort; public error remains stable */ }
+      }
+      throw asDocumentError(error) ?? new DocumentError(DOCUMENT_ERROR_CODES.STORAGE_FAILURE);
     }
-    throw asDocumentError(error) ?? new DocumentError(DOCUMENT_ERROR_CODES.STORAGE_FAILURE);
+    saved = row;
   }
+  if (failed) {
+    try { await storage.delete?.(failed.privateObjectKey); } catch { /* the old object is unreferenced; removal is best effort */ }
+  }
+  return saved;
+}
+
+/** The same file failed to be read before: that document gets the new upload and a fresh reading. */
+async function replaceUpload(repository: DocumentRepository, failed: Document, upload: Document, actorId: UserId, jobs?: JobRepository): Promise<Document> {
+  const { privateObjectKey, originalFileName, originalMimeType, originalSizeBytes } = upload;
+  const replaced = await repository.replaceFailedUpload!(failed.id, { privateObjectKey, originalFileName, originalMimeType, originalSizeBytes });
+  if (!replaced) throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
+  await resetReading(failed.id, actorId, jobs);
+  if (!upload.documentType || !upload.documentYear) return replaced;
+  // Sent now as another kind of paper: it is kept as that.
+  const filed = await repository.setDocumentType?.(failed.id, upload.documentType, upload.documentYear);
+  if (!filed) throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
+  return filed;
 }
 
 async function failedDocumentWithChecksum(repository: DocumentRepository, businessId: BusinessId, checksum: string): Promise<Document | null> {

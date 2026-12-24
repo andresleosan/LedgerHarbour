@@ -99,7 +99,7 @@
       "company_tax": "Company tax is worked out at the standard rate of {rate}%.",
       "profit_basis": "Profit is the profit so far this year as your books show it, before any year-end adjustments.",
       "left_out": "Left out: long-term care contributions, payments on account you have already made and anything the app cannot see in your books."
-    },
+    },
     "loss": "Loss this year",
     "attentionPartial": "We could not check everything: there may be more.",
     "attentionUnknown": "Open “To review” and try again in a moment.",
@@ -276,7 +276,9 @@
       "sales_bad_debt_relief_accepted": "GST relief on an unpaid sales invoice was accepted.",
       "statement_balances_set": "The balances of a bank statement were entered.",
       "statement_evidence_attached": "A bank statement file was attached.",
-      "statement_period_reconciled": "A statement period was matched with the records."
+      "statement_period_reconciled": "A statement period was matched with the records.",
+      "document_uploaded": "A paper was uploaded.",
+      "invoice_restored": "A discarded invoice was brought back to review."
     },
     "loading": "Loading the activity…",
     "today": "Today",

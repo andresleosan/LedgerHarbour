@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { afterEach, describe, expect, it } from "vitest";
 
+import { suggestInvoiceCategory } from "../../../src/modules/invoices/category-suggestion";
 import { settleInvoiceCategory, settleInvoiceReading, type InvoiceSettleDependencies } from "../../../src/modules/invoices/invoice-reading";
 import { getInvoiceReview, updateInvoiceDraft } from "../../../src/modules/invoices/invoice-review-service";
 import { approveInvoice, type Invoice } from "../../../src/modules/invoices/invoice-service";
@@ -10,7 +11,8 @@ import type { StoredFact } from "../../../src/modules/profile/repository";
 import { normalizeContactName } from "../../../src/modules/purchases/repository";
 import { READER_AUTO_ACCEPT_KEY } from "../../../src/modules/worker/auto-accept";
 import type { InvoiceReading } from "../../../src/modules/worker/contract";
-import { autoInvoicePayload, proposalInputOf } from "../../../src/modules/worker/auto-proposal";
+import { autoInvoicePayload, autoInvoiceSubject, proposalInputOf } from "../../../src/modules/worker/auto-proposal";
+import { createAutoClassifyRateLimiter } from "../../../src/modules/security/rate-limit";
 import { createMemoryWorkerJobStore, createWorkerQueue, type WorkerJob } from "../../../src/modules/worker/queue";
 import { WorkerStatementAi } from "../../../src/modules/ai/worker-statement-ai";
 import { purchasesFixture, type PurchasesFixture } from "../../helpers/synthetic/purchases";
@@ -257,11 +259,12 @@ describe("an invoice read by the local reader, with the business's auto-accept",
         const { input, invoice: about } = autoInvoicePayload(job.payload)!;
         // The reader is told who sold it and for how much, never the app's own notes.
         expect(proposalInputOf(job)).toEqual(input);
-        expect(input.options.every((option) => /\((expenses|cost_of_sales)\)$/.test(option.label))).toBe(true);
+        if (!about.onlyPropose) expect(input.options.every((option) => /\((expenses|cost_of_sales)\)$/.test(option.label))).toBe(true);
         const optionId = pick === "fuel" ? Object.keys(about.categories).find((id) => about.categories[id] === w.f.headings.fuel)! : "owner";
         await queue.complete(job.id, "pc-1", { optionId, reason: "Invented reason.", ruleText: "", source: "external", externalPending: false, agreement });
       }
-      return { ...w, asked: job !== null, invoice: (await w.f.context.invoiceRepository.findById(invoice.id))! };
+      // An invoice with another doubt is asked about too, only to have a category to propose.
+      return { ...w, asked: job !== null && !autoInvoicePayload(job.payload)!.invoice.onlyPropose, invoice: (await w.f.context.invoiceRepository.findById(invoice.id))! };
     }
 
     it("enters by itself with the category the reader is sure of, and teaches the supplier nothing", async () => {
@@ -279,7 +282,7 @@ describe("an invoice read by the local reader, with the business's auto-accept",
       ["is of more than £1,000", reading({ subtotal: "1000.01", total: "1000.01" }, { crossCheck }), false],
       ["is a paid receipt", reading({}, { crossCheck, paper: { kind: "receipt", payment: "paid" } }), false],
       ["is in euros", reading({ currencyReference: "EUR" }, { crossCheck }), false],
-    ])("waits without even asking when it %s", async (_name, given, asks) => {
+    ])("waits without asking to enter it when it %s", async (_name, given, asks) => {
       const { invoice, asked, approvals } = await arrive(given);
       expect(asked).toBe(asks);
       expect(invoice.reviewState).not.toBe("approved");
@@ -293,6 +296,100 @@ describe("an invoice read by the local reader, with the business's auto-accept",
         expect(invoice.reviewState).not.toBe("approved");
         expect(await f.context.invoiceCodingRepository.list(f.businessId, invoice.id)).toEqual([]);
       }
+    });
+  });
+
+  describe("a category ready before the owner opens an invoice that waits (LH-082)", () => {
+    async function waiting(options: Parameters<typeof world>[0] = { autoAccept: "off", knownSupplier: false }, extra: Partial<InvoiceReading> = {}) {
+      const w = await world(options);
+      const queue = createWorkerQueue(createMemoryWorkerJobStore(), { onEnd: (job, outcome) => settleInvoiceCategory(job, outcome, w.deps) });
+      w.deps.classifier = new WorkerStatementAi(queue);
+      const invoice = await w.settle(reading({}, extra));
+      const answer = async (heading: "fuel" | null) => {
+        const job = (await queue.claim({ workerId: "pc-1", kinds: ["line_proposal"], waitMs: 0 }))!;
+        const { categories } = autoInvoicePayload(job.payload)!.invoice;
+        const optionId = heading ? Object.keys(categories).find((id) => categories[id] === w.f.headings[heading])! : "none";
+        await queue.complete(job.id, "pc-1", { optionId, reason: "Invented reason.", ruleText: "", source: "local", externalPending: false, agreement: "none" });
+      };
+      const review = () => getInvoiceReview(invoice.id, w.f.ownerId, w.f.deps);
+      const asked = () => queue.activeFor("line_proposal", autoInvoiceSubject(invoice.id));
+      return { ...w, queue, invoice, answer, review, asked };
+    }
+
+    it("shows the reader's as a proposal only: nothing is coded, approved or learnt", async () => {
+      const { f, invoice, answer, review, approvals } = await waiting();
+      await answer("fuel");
+      expect(await review()).toMatchObject({ coding: [], suggestedHeadingId: f.headings.fuel, suggestedBy: "reader", invoice: { reviewState: invoice.reviewState, updatedAt: invoice.updatedAt } });
+      expect(await approvals()).toEqual([]);
+      expect(await f.context.purchasesRepository.findContactById(f.businessId, invoice.contactId!)).toMatchObject({ defaultHeadingId: null });
+      // The screen that still asks gets it at once, without the reader.
+      const ai = { proposeForLine: async () => { throw new Error("asked again"); } } as unknown as WorkerStatementAi;
+      expect(await suggestInvoiceCategory(invoice.id, "es", f.ownerId, { ...f.deps, ai })).toEqual({ headingId: f.headings.fuel });
+    });
+
+    it("asks for it apart from the questions of the bank's lines", async () => {
+      const w = await waiting();
+      const bank = createAutoClassifyRateLimiter();
+      expect(await bank.limit(w.f.businessId)).toMatchObject({ success: true, remaining: 299 });
+      for (let count = 0; count < 300; count += 1) await bank.limit(w.f.businessId);
+      // The bank's are used up, and the next invoice still gets its own.
+      const next = await w.settle(reading({ supplier: "Another Invented Supplier", invoiceNumber: "INV-9" }));
+      expect(await w.queue.activeFor("line_proposal", autoInvoiceSubject(next.id))).not.toBeNull();
+    });
+
+    it("says it is the one used with the supplier only when a person approved it", async () => {
+      const { f, invoice, review, settle } = await waiting();
+      const { travel, fuel } = { travel: Object.values(f.headings).find((id) => id !== f.headings.fuel)!, fuel: f.headings.fuel };
+      const filed = async (number: string, headingId: string, changes: Partial<Invoice>) => {
+        const other = await settle(reading({ invoiceNumber: number }));
+        await f.context.invoiceCodingRepository.replace(f.businessId, other.id, [{ headingId, amount: "100.00" }], new Date().toISOString());
+        await f.context.invoiceRepository.updateIfUnchanged({ ...other, ...changes, updatedAt: new Date(Date.now() + 1000).toISOString() }, other.reviewState, other.updatedAt);
+      };
+      // One still waiting, and one the reader entered by itself.
+      await filed("INV-3", fuel, {});
+      expect(await review()).toMatchObject({ suggestedHeadingId: fuel, suggestedBy: "reader" });
+      await filed("INV-4", fuel, { reviewState: "approved", approvedBy: "reader" });
+      expect(await review()).toMatchObject({ suggestedHeadingId: fuel, suggestedBy: "reader" });
+      // The person's word comes before a later one of the reader's.
+      await filed("INV-5", travel, { reviewState: "approved" });
+      await filed("INV-6", fuel, { reviewState: "approved", approvedBy: "reader" });
+      expect(await review()).toMatchObject({ suggestedHeadingId: travel, suggestedBy: "supplier" });
+      expect(invoice.reviewState).not.toBe("approved");
+    });
+
+    it("never touches what the owner chose or approved meanwhile", async () => {
+      const { f, invoice, answer, review } = await waiting();
+      const own = Object.values(f.headings).find((id) => id !== f.headings.fuel)!;
+      await f.context.invoiceCodingRepository.replace(f.businessId, invoice.id, [{ headingId: own, amount: "100.00" }], new Date().toISOString());
+      await answer("fuel");
+      expect((await review()).coding).toEqual([expect.objectContaining({ headingId: own })]);
+    });
+
+    it("uses the supplier's own category without asking, and asks nothing about a paper that is no invoice", async () => {
+      const { f, deps, supplier, contactId, settle, queue } = await waiting();
+      const contact = (await f.context.purchasesRepository.findContactByName(f.businessId, supplier))!;
+      await f.context.purchasesRepository.updateContact({ ...contact, defaultHeadingId: f.headings.fuel });
+      // Lines that do not add up leave no coding, so the category is still to be proposed.
+      const lines = [{ description: "Item", quantity: 1, net: "60.00", gst: "0.00" }, { description: "Item", quantity: 1, net: "10.00", gst: "0.00" }];
+      const known = await settle(reading({ invoiceNumber: "INV-2" }, { lines }));
+      expect(await queue.activeFor("line_proposal", autoInvoiceSubject(known.id))).toBeNull();
+      expect(await getInvoiceReview(known.id, f.ownerId, deps)).toMatchObject({ suggestedHeadingId: f.headings.fuel });
+      expect(contactId).toBeTruthy();
+      expect(await (await waiting(undefined, { paper: { kind: "other", payment: "unpaid" } })).asked()).toBeNull();
+    });
+
+    it("leaves the queue when the owner asks first, and the answer they get is kept", async () => {
+      const { f, invoice, asked, queue, review } = await waiting();
+      expect(await asked()).not.toBeNull();
+      class Answering extends WorkerStatementAi {
+        async proposeForLine(request: Parameters<WorkerStatementAi["proposeForLine"]>[0]) {
+          return { optionId: request.options[0].id, reason: "", ruleText: "", source: "local" as const, externalPending: false };
+        }
+      }
+      const { headingId } = await suggestInvoiceCategory(invoice.id, "es", f.ownerId, { ...f.deps, ai: new Answering(queue) });
+      expect(headingId).toBeTruthy();
+      expect(await asked()).toBeNull();
+      expect((await review()).suggestedHeadingId).toBe(headingId);
     });
   });
 

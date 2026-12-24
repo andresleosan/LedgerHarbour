@@ -99,7 +99,7 @@
       "company_tax": "El impuesto de la empresa se calcula al tipo estándar del {rate}%.",
       "profit_basis": "El beneficio es el de lo que va de año según tus libros, antes de los ajustes de fin de año.",
       "left_out": "Fuera de la cifra: las cotizaciones de cuidados de larga duración, los pagos a cuenta ya hechos y todo lo que la aplicación no ve en tus libros."
-    },
+    },
     "loss": "Pérdida de este año",
     "attentionPartial": "No pudimos comprobarlo todo: puede haber algo más.",
     "attentionUnknown": "Abre «Por revisar» e inténtalo en un momento.",
@@ -276,7 +276,9 @@
       "sales_bad_debt_relief_accepted": "Se aceptó la devolución de GST de una factura de venta impagada.",
       "statement_balances_set": "Se introdujeron los saldos de un extracto.",
       "statement_evidence_attached": "Se adjuntó el archivo de un extracto.",
-      "statement_period_reconciled": "Se cuadró un periodo de extracto con los registros."
+      "statement_period_reconciled": "Se cuadró un periodo de extracto con los registros.",
+      "document_uploaded": "Se subió un papel.",
+      "invoice_restored": "Se recuperó para revisar una factura descartada."
     },
     "loading": "Cargando la actividad…",
     "today": "Hoy",

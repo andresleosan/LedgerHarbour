@@ -1,3 +1,4 @@
+import { invoiceReadingDependencies } from "../../../../../modules/invoices/reading-route-support";
 import { NextResponse } from "next/server";
 
 import { StatementImportError } from "../../../../../modules/accounting/statement-import-service";
@@ -30,6 +31,12 @@ export function statementPdfDependencies(): StatementPdfDependencies {
     readerSettings: persistence.profileRepository,
     classifier: ai instanceof WorkerStatementAi ? ai : null,
   };
+}
+
+/** What changing the kind of a stored paper uses: the invoices' readings and the statements'. */
+export function refileDependencies() {
+  const { statementReadingRepository, transaction } = getPersistenceContext();
+  return { ...invoiceReadingDependencies(), transaction, statements: { ...statementPdfDependencies(), readings: statementReadingRepository } };
 }
 
 /** Upload refusals as the document upload answers them; import refusals as the CSV import does; the rest as the bank routes. */
