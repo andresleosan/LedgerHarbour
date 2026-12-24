@@ -11,7 +11,7 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
 import { createLedgerCloseChecks } from "../../src/modules/ledger/close-checks";
 import { ledgerDepsFrom } from "../../src/modules/ledger/ledger-deps";
 import { approve, books, buy, claimed, closeLab, fromBank, match, openLab, paper, readerDelivers, statement, waiting, type Lab } from "./purchase-flows";
-import { enterPurchase, issueSale, openItems } from "./s2-flows";
+import { enterPurchase, issueCredit, issueSale, openItems } from "./s2-flows";
 
 let l: Lab;
 vi.setConfig({ testTimeout: 60_000 });
@@ -334,5 +334,36 @@ describe("two people at the same moment", () => {
     const review = await l.w.ok<{ invoice: { voidedAt: string | null } }>("GET", `/api/invoices/${bill.invoiceId}/review`);
     // Whoever was first: a voided invoice holds no line, and one that stands is paid by it.
     expect(await books(l)).toEqual(review.invoice.voidedAt ? { bank: -10_000, suspense: 10_000 } : { bank: -10_000, "cos.purchases": 10_000 });
+  });
+});
+
+describe("cash accounting", () => {
+  /** GST on sales (box 6) and on purchases (box 7) of a quarter. */
+  const quarter = async (from: string, to: string) => (await l.w.ok<{ return: { boxes: number[] } }>("GET", `${l.w.base}/gst/returns?from=${from}&to=${to}`)).return.boxes.slice(5, 7);
+  const summer = () => quarter("2026-07-01", "2026-09-30");
+  const autumn = () => quarter("2026-10-01", "2026-12-31");
+
+  it("charges the GST of what was collected of a sale once its credit note is off, and claims that of a purchase when it was paid", async () => {
+    l = await openLab("S2");
+    await l.w.ok("PUT", `${l.w.base}/profile`, { answers: [{ key: "gst_scheme", value: "cash", effectiveFrom: "2026-07-01" }] });
+    const sell = (key: string) => issueSale(l.w, { key, customer: "Blue Cafe", date: "2026-08-01", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
+    const half = { date: "2026-08-10", grossPence: 52_500 };
+    const [sale, paidWhole] = [await sell("HALF"), await sell("WHOLE")];
+    const lines = await statement(l, [{ date: "2026-08-20", narrative: "THE OTHER HALF", amountPence: 52_500 }, { date: "2026-08-21", narrative: "THE WHOLE", amountPence: 105_000 }]);
+    await issueCredit(l.w, sale.id, half);
+    expect(await summer()).toEqual([0, 0]);
+    await match(l, lines["THE OTHER HALF"], sale.id, 52_500, "sales_invoice");
+    expect(await summer()).toEqual([2_500, 0]);
+    // Collected in full and credited in the next quarter: the GST of the half goes back then.
+    await match(l, lines["THE WHOLE"], paidWhole.id, 105_000, "sales_invoice");
+    await issueCredit(l.w, paidWhole.id, { ...half, date: "2026-10-10" });
+    expect(await summer()).toEqual([7_500, 0]);
+    expect(await autumn()).toEqual([-2_500, 0]);
+
+    await buy(l, paper("BANK", "2026-08-15", 21_000), fromBank(l, "2026-10-02", "210.00"), 1_000);
+    await buy(l, paper("OWNER", "2026-08-16", 10_500), { status: "paid_privately" }, 500);
+    await buy(l, paper("OWED", "2026-08-17", 4_200), { status: "unpaid" }, 200);
+    expect(await summer()).toEqual([7_500, 500]);
+    expect(await autumn()).toEqual([-2_500, 1_000]);
   });
 });
