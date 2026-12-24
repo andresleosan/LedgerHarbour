@@ -231,6 +231,21 @@ it("a total copied as the subtotal does not stand against a reader that saw none
   expect(taxed).toMatchObject({ fields: { taxAmount: "20.00" }, warnings: [] });
 });
 
+it("each one read another invoice of the file: it is said, in local and in hybrid mode, and a date reaches the app as one", async () => {
+  const other = invoice({ invoiceNumber: "INV-T-0078", invoiceDate: "12 Nov 2026", total: "240.00", subtotal: "200.00", taxAmount: "40.00" }, [{ ...LINE, net: "200.00" }]);
+  for (const hybrid of [false, true]) {
+    const s = setup({ first: { reads: invoice() }, second: { reads: other } }, { hybrid });
+    expect((await s.read(photo())).warnings).toContainEqual({ field: "document", code: "several_invoices" });
+    // One that is only read wrong does not add up, and is no other invoice.
+    const wrong = setup({ first: { reads: invoice() }, second: { reads: invoice({ invoiceNumber: "INV-T-0078", total: "126.00" }) } }, { hybrid });
+    expect((await wrong.read(photo())).warnings.filter(({ field }) => field === "document")).toEqual([]);
+    const dated = setup({ first: { reads: invoice({ invoiceDate: "12 Nov 2026" }) }, second: { reads: invoice({ invoiceDate: "13 Nov 2026" }) } }, { hybrid, codex: () => null });
+    const out = await dated.read(photo());
+    if (!hybrid) expect(out.crossCheck!.choices).toEqual([{ field: "invoiceDate", values: [{ value: "2026-11-12", readers: [0] }, { value: "2026-11-13", readers: [1] }] }]);
+    expect(out.fields.invoiceDate).toBe("2026-11-12");
+  }
+});
+
 it("the currency is compared and delivered as a code, whatever was copied with it", async () => {
   const s = setup({ first: { reads: invoice({ currencyReference: "£120.00" }) }, second: { reads: invoice({ currencyReference: "Pounds" }) } });
   expect(await s.read(photo())).toMatchObject({ fields: { currencyReference: "GBP" }, warnings: [] });

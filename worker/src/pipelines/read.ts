@@ -1446,6 +1446,8 @@ async function readStatement(
       if (wrong.closing) add((counted.at(-1) ?? merged.pages.at(-1)!).page, null, "balance_mismatch");
     }
   }
+  for (const { page, line } of inheritDates(merged.pages, new Map(pages.map(({ page: number, text }) => [number, text])), heldPages, mark ?? "."))
+    add(page, line, "not_in_document");
   // A value that is not on its page is never proven, whatever else was.
   if (warnings.some((w) => w.code === "not_in_document")) proven = false;
   const allText = pages.every((page) => page.text !== null);
@@ -1455,6 +1457,40 @@ async function readStatement(
     textEvidence: proven && allText,
     ...(options.independent && !allText ? { independentReading: proven } : {}),
   });
+}
+
+/**
+ * Many banks print the day only beside its first movement, and a model copies nothing for the rest (measured: 23 empty dates
+ * in a statement, without a word). They take the day above, also from the page before. Returns the movements left without
+ * one: nothing above, or a row that prints a date of its own that was not copied.
+ */
+export function inheritDates(
+  read: StatementPart["pages"],
+  texts: Map<number, string | null>,
+  held: ReadonlySet<number>,
+  mark: DecimalMark,
+): { page: number; line: number }[] {
+  const left: { page: number; line: number }[] = [];
+  let above = "";
+  for (const page of read) {
+    // Nobody knows which days a page that was not read holds.
+    if (held.has(page.page)) above = "";
+    const rows = texts.get(page.page)?.split("\n") ?? [];
+    page.lines.forEach((line, i) => {
+      if (line.date.trim()) return void (above = line.date);
+      const own = rows.filter((row) => {
+        const { amounts, dates, monthDays } = pageEvidence(row, mark);
+        const printed = (value: string) => {
+          const pence = parseAmount(value, mark);
+          return pence !== null && amounts.has(pence < 0n ? -pence : pence);
+        };
+        return dates.size + monthDays.size > 0 && printed(line.amount) && (!line.balance.trim() || printed(line.balance));
+      });
+      if (above && own.every((row) => dateInEvidence(pageEvidence(row, mark), above))) line.date = above;
+      else left.push({ page: page.page, line: i });
+    });
+  }
+  return left;
 }
 
 /** What was read outside of an image page and is not in the text it was read from: the line, or null for the page itself. */
