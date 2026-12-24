@@ -16,7 +16,7 @@ import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCateg
 
 import { lacksPayment } from "../_components/invoice-text";
 import { CaptureFlow, type FlowView } from "./CaptureFlow";
-import { isPaperParam, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
+import { isPaperParam, mustChooseCurrency, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
 import { CodingBlock } from "./CodingBlock";
 import { DocumentPreview } from "./DocumentPreview";
 import { PaymentStep } from "./PaymentStep";
@@ -112,6 +112,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
       const loadedYears = yearsResponse.ok ? await yearsResponse.json() as { status: string }[] : [];
       if (!active) return;
       const loadedValues = Object.fromEntries((["supplier", "invoiceNumber", "invoiceDate", "dueDate", "subtotal", "taxAmount", "total", "currencyReference", "notes"] as const).map((field) => [field, next.invoice[field] ?? ""]));
+      // Not in pounds: the currency is the owner's to choose, so none is there until then.
+      if (next.invoice.reviewState !== "approved" && mustChooseCurrency(next.warnings, next.invoice.confidenceData?.currencyReference)) loadedValues.currencyReference = "";
       const loadedKind = next.kind ?? "invoice";
       let loadedLines = DEFAULT_LINES;
       let loadedSplit = false;
@@ -224,9 +226,10 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     const coding = codingPayload();
     if (coding === null) return null;
     const sent = current;
+    const currencyChosen = (values.currencyReference ?? "").trim() !== "" && mustChooseCurrency(payload?.warnings, payload?.invoice.confidenceData?.currencyReference);
     setBusy("save");
     try {
-      const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(coding === undefined ? { ...values, kind } : { ...values, kind, coding }) });
+      const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, kind, ...(coding === undefined ? {} : { coding }), ...(currencyChosen ? { currencyChosen } : {}) }) });
       const result = await response.json() as Invoice & ApiError;
       if (!response.ok) { showFailure(result.error?.code); return null; }
       setPayload((previous) => previous && { ...previous, invoice: result });

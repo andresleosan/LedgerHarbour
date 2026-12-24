@@ -20,7 +20,7 @@ import { FieldInput } from "./FieldInput";
 import { PaperPdf } from "./PaperPdf";
 import styles from "./capture.module.css";
 import {
-  accountsFor, answerFromStored, DATE_FIELDS, ESSENTIAL_FIELDS, importantNotes, inForeignCurrency, isEssential, isRequired, manualSteps, optionsFor, paymentFrom, problemWith, proposedPayment, questionsFor,
+  accountsFor, answerFromStored, DATE_FIELDS, ESSENTIAL_FIELDS, importantNotes, isEssential, isRequired, manualSteps, mustChooseCurrency, optionsFor, paymentFrom, problemWith, proposedPayment, questionsFor,
   rememberRecent, resumeIndex, paperWarningTexts, warningText as warningTextFor, type InvoicePaper, type PaymentAnswer, type ReaderWarning, type StepId,
 } from "./capture-shared";
 import type { PendingInvoices } from "@/modules/invoices/pending-invoices";
@@ -84,9 +84,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const router = useRouter();
 
   const [invoice, setInvoice] = useState<Invoice>(payload.invoice);
-  /** The paper's own amounts are not the ones to file: they are asked again in the currency that was paid. */
-  const [foreignTotal] = useState(() => (inForeignCurrency(payload.warnings) ? payload.invoice.total ?? "" : null));
-  const [values, setValues] = useState<Record<FieldKey, string>>(() => ({ ...valuesOf(payload.invoice), ...(foreignTotal === null ? {} : { total: "", subtotal: "", taxAmount: "" }) }));
+  /** Not in pounds: the paper's own amounts are not the ones to file, so the currency and the total are asked. What the paper says is kept to be shown. */
+  const [foreignTotal] = useState(() => (mustChooseCurrency(payload.warnings, payload.invoice.confidenceData?.currencyReference) ? [payload.invoice.total, payload.invoice.currencyReference].filter(Boolean).join(" ") : null));
+  const [values, setValues] = useState<Record<FieldKey, string>>(() => ({ ...valuesOf(payload.invoice), ...(foreignTotal === null ? {} : { currencyReference: "", total: "", subtotal: "", taxAmount: "" }) }));
   const [drafts, setDrafts] = useState<Partial<Record<FieldKey, string>>>({});
   const [warnings, setWarnings] = useState<ReaderWarning[]>(payload.warnings ?? []);
   /** Details read in more than one way, until the owner taps one. */
@@ -273,7 +273,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
       if (!stored) return;
       const fields = JSON.parse(stored) as Partial<Record<FieldKey, string>>;
       if (Object.keys(fields).length === 0) return;
-      const result = await send(fields);
+      const result = await send("currencyReference" in fields ? { ...fields, currencyChosen: foreignTotal !== null } : fields);
       if ("invoice" in result) {
         storage.set("session", draftKey, null);
         applySaved(result.invoice, Object.keys(fields) as FieldKey[]);
@@ -290,7 +290,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const applySaved = (saved: Invoice, fields: FieldKey[]) => {
     setInvoice(saved);
     setValues((current) => ({ ...current, ...Object.fromEntries(fields.map((field) => [field, saved[field] ?? ""])) }));
-    setWarnings((current) => current.filter((warning) => !fields.includes(warning.field as FieldKey)));
+    setWarnings((current) => current.filter((warning) => !fields.includes(warning.field as FieldKey) && !(warning.code === "paper_not_pounds" && saved.currencyReference === "GBP")));
     setChoices((current) => current.filter((choice) => !fields.includes(choice.field as FieldKey)));
     setDrafts((current) => { const next = { ...current }; for (const field of fields) delete next[field]; return next; });
     onInvoice(saved);
@@ -316,7 +316,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
     const trimmed = Object.fromEntries(Object.entries(fields).map(([field, value]) => [field, (value ?? "").trim()])) as Partial<Record<FieldKey, string>>;
     // The currency is not asked: a paper is in pounds unless the owner changes it on the summary.
     if (foreignTotal === null && (paper === "receipt" || view === "manual") && (values.currencyReference ?? "").trim() === "" && !("currencyReference" in trimmed)) trimmed.currencyReference = "GBP";
-    const result = await send(trimmed);
+    // The paper's own total would stay as if it were in the currency just chosen: it goes with it.
+    const chosen = foreignTotal !== null && "currencyReference" in trimmed;
+    const result = await send(chosen ? { ...(values.total === "" && !("total" in trimmed) ? { total: "", subtotal: "", taxAmount: "" } : {}), ...trimmed, currencyChosen: true } : trimmed);
     if ("code" in result) {
       if (result.code === "NETWORK_ERROR") { keepOffline(trimmed); return null; }
       return fillText(capture.review.saveError, { field: Object.keys(trimmed).map(label).join(", ") }) + ` ${failureText(result.code)}`;
@@ -417,7 +419,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     return text;
   };
   const warningText = (field: FieldKey): string | undefined => warningTextFor(field, warnings, capture.warnings);
-  const notes = paperWarningTexts(importantNotes(warnings), capture.warnings, kind === "credit_note" ? "credit_note" : paper);
+  const notes = paperWarningTexts(importantNotes(foreignTotal === null ? warnings : warnings.filter((warning) => warning.code !== "paper_not_pounds")), capture.warnings, kind === "credit_note" ? "credit_note" : paper);
   // The lines the reader found, as a clue for the category: "2 × A4 paper, 1 × Toner".
   const linesText = readLines.slice(0, 4).map((line) => `${line.quantity && line.quantity !== 1 ? `${line.quantity} × ` : ""}${line.description ?? ""}`.trim()).filter(Boolean).join(", ");
 
@@ -523,7 +525,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     let left = false;
     try {
       const result = await approvePaper(
-        { invoiceId, fields, taxAmount: current("taxAmount"), kind, headingId: split ? null : headingId, storedLine: payload.coding[0], payment },
+        { invoiceId, fields, currencyChosen: foreignTotal !== null, taxAmount: current("taxAmount"), kind, headingId: split ? null : headingId, storedLine: payload.coding[0], payment },
         (saved) => applySaved(saved, Object.keys(fields) as FieldKey[]),
       );
       if ("code" in result) { failApproval(result.code); return; }

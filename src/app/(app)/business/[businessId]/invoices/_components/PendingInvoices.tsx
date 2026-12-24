@@ -9,11 +9,14 @@ import type { PendingInvoice, PendingInvoices as Pending } from "@/modules/invoi
 import { formatMoney } from "@/ui/format";
 import { Button, ButtonLink, LoadingState, Notice, fillText, useConfirm, useToast } from "@/ui/primitives";
 
+import { pendingChanged } from "@/ui/shell/pending-count";
+
 import { paymentFrom } from "../[invoiceId]/capture-shared";
 import { codingMessageFor, gstMessageFor, messageForError, paymentMessageFor, type Payment } from "../[invoiceId]/review-shared";
 import { approvePaper, sendReview, singleCoding } from "./approve-paper";
 import styles from "./invoice-rows.module.css";
 import { dateText, totalText } from "./invoice-text";
+import { RowArrow } from "./RowArrow";
 import { MAX_ROW_ANSWERS, pendingState, pendingSum, reasonText, receiptAnswers, type ReceiptAnswer } from "./pending-shared";
 
 export interface PendingInvoicesProps {
@@ -109,6 +112,7 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   const takeOut = (ids: readonly string[]) => {
     setData((current) => current && { ...current, total: current.total - ids.length, invoices: current.invoices.filter((invoice) => !ids.includes(invoice.id)) });
     onChanged?.(data.total - ids.length);
+    if (ids.length > 0) pendingChanged();
     // The page around it counts them too.
     if (initial && ids.length > 0) router.refresh();
   };
@@ -195,8 +199,9 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
           <span className={styles.amount}>{totalText(invoice)}</span>
           {!data.canEdit || asking || waiting ? null : state.state === "ready" ? (
             <span className={styles.action}><Button variant={ready.length > 1 ? "secondary" : "primary"} busy={busy === invoice.id} busyLabel={text.approving} disabled={busy !== null} onClick={() => void approve(invoice, { status: "unpaid" })}>{text.approve}<span className="sr-only"> {nameOf(invoice)}</span></Button></span>
-          ) : <span className={`lh-button lh-button-secondary ${styles.go}`} aria-hidden="true">{text.review}</span>}
+          ) : null}
         </div>
+        <RowArrow />
         {asking}
         {errors[invoice.id] ? <div className={styles.error}><Notice tone="error">{errors[invoice.id]}</Notice></div> : null}
       </li>

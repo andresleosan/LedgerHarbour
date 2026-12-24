@@ -21,7 +21,7 @@ a.name:focus-visible { outline: none; }
 .amount { color: var(--lh-ink); font-variant-numeric: tabular-nums; }
 .doubt { color: var(--lh-warning-ink); font-weight: 600; }
 .bad { color: var(--lh-danger); font-weight: 600; }
-.cue { grid-column: 3; color: var(--lh-brand-strong); font-size: var(--lh-text-sm); font-weight: 600; white-space: nowrap; }
+.cue { grid-column: 3; display: flex; align-items: center; gap: var(--lh-space-1); color: var(--lh-brand-strong); font-size: var(--lh-text-sm); font-weight: 600; white-space: nowrap; }
 .more { position: relative; z-index: 1; grid-column: 4; }
 .actions { position: relative; z-index: 1; grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--lh-space-2); padding: var(--lh-space-2) var(--lh-space-2) var(--lh-space-1) 0; }
 .menu { display: grid; }

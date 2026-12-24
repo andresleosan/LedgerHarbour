@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { pendingState, pendingSum, receiptAnswers } from "@/app/(app)/business/[businessId]/invoices/_components/pending-shared";
 import { totalText } from "@/app/(app)/business/[businessId]/invoices/_components/invoice-text";
-import { isUnknownNote } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/capture-shared";
+import { isUnknownNote, mustChooseCurrency } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/capture-shared";
 import { PAPER_NOTE_CODES } from "@/modules/invoices/reader-paper";
 import { INVOICE_WARNING_CODES } from "@/modules/worker/contract";
 import type { PendingInvoice } from "@/modules/invoices/pending-invoices";
@@ -42,6 +42,14 @@ describe("what an invoice waiting in a list still asks", () => {
     // What says nothing about the money goes on as before.
     for (const code of ["paper_jersey_pounds", "paper_no_currency"]) expect(of(note(code, "currencyReference"))).toEqual({ state: "ready" });
     expect(of(note("not_in_document", "dueDate"))).toEqual({ state: "ready" });
+  });
+
+  it("asks which currency a paper not in pounds goes in until a person has said it", () => {
+    const code = (...codes: string[]) => codes.map((one) => ({ code: one }));
+    expect(mustChooseCurrency(code("paper_other_currency"), 1)).toBe(true);
+    expect(mustChooseCurrency(code("paper_not_pounds"), 0.79)).toBe(true);
+    expect(mustChooseCurrency(code("paper_not_pounds"), 1)).toBe(false);
+    for (const none of ["paper_jersey_pounds", "paper_no_currency"]) expect(mustChooseCurrency(code(none), 0)).toBe(false);
   });
 
   it("knows every code the server sends today: one added there fails here until this list decides about it", () => {

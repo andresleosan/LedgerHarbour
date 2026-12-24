@@ -98,8 +98,11 @@ export function importantNotes(warnings: readonly ReaderWarning[]): ReaderWarnin
   return warnings.flatMap((warning) => (IMPORTANT_NOTES.includes(warning.code) ? [warning] : isUnknownNote(warning.code) ? [{ field: "document", code: warning.code }] : []));
 }
 
-/** The paper is in a currency the app does not carry: which one was paid in is the owner's to say, never pounds by default. */
+/** The paper is in a currency the app does not carry. */
 export const inForeignCurrency = (warnings: readonly { code: string }[] | undefined) => Boolean(warnings?.some((warning) => warning.code === "paper_other_currency"));
+/** Not in pounds and nobody has said yet which currency it goes in: that is asked, with nothing chosen beforehand (the server refuses the approval otherwise). */
+export const mustChooseCurrency = (warnings: readonly { code: string }[] | undefined, confidence: number | undefined) =>
+  inForeignCurrency(warnings) || (Boolean(warnings?.some((warning) => warning.code === "paper_not_pounds")) && (confidence ?? 0) < 1);
 
 /**
  * The GST of a purchase, from the paper: GST printed on it is the standard rate; none printed is none included, so nothing

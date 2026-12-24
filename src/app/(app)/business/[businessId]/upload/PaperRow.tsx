@@ -8,6 +8,7 @@ import { messages } from "@/i18n/config";
 import { Button, ButtonLink, Sheet } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
+import { RowArrow } from "../invoices/_components/RowArrow";
 import { isPhoto } from "./upload-file";
 import { NotAnInvoice, statementHref } from "./NotAnInvoice";
 import { isReadingOn, type Paper, type PaperQueue } from "./paper-queue";
@@ -101,7 +102,7 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
         {open ? <Link className={styles.name} href={open.href} title={name}>{title}<span className="sr-only"> {open.says ?? open.cue}</span></Link> : <p className={styles.name} title={name}>{title}</p>}
         <p className={styles.state}>{amount ? <><strong className={styles.amount}>{amount}</strong> · </> : null}<span className={state.tone ? styles[state.tone] : undefined}>{state.text}</span></p>
       </div>
-      {open ? <span className={styles.cue} aria-hidden="true">{open.cue}</span> : null}
+      {open ? <span className={styles.cue} aria-hidden="true">{paper.step === "duplicate" ? open.cue : null}<RowArrow /></span> : null}
       {more.length > 0 || showsPaper ? (
         <button type="button" className={`lh-button lh-button-quiet lh-button-icon-only ${styles.more}`} disabled={!queue} aria-haspopup="dialog" onClick={() => setMenu(true)}>
           <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M5 12h.01M12 12h.01M19 12h.01" stroke="currentColor" strokeWidth="3" strokeLinecap="round" /></svg>

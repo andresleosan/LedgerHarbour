@@ -19,6 +19,7 @@ import type { StoredPaper } from "../upload/paper-queue";
 import rowStyles from "./_components/invoice-rows.module.css";
 import { dateText, lacksPayment, totalText } from "./_components/invoice-text";
 import { PendingInvoices as PendingInvoicesPanel } from "./_components/PendingInvoices";
+import { RowArrow } from "./_components/RowArrow";
 import { FollowedPapers } from "./FollowedPapers";
 import InvoiceFilters from "./InvoiceFilters";
 
@@ -164,6 +165,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
                     {standing(invoice)}
                     <span className={rowStyles.amount}>{totalText(invoice)}</span>
                   </div>
+                  <RowArrow />
                 </li>
               ))}
             </ul>

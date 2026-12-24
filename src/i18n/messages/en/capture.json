@@ -166,7 +166,7 @@
     "paper_no_currency": "The paper does not say its currency: choose it",
     "paper_unusual_total": "This is far more than this supplier usually bills: check the invoice is really theirs",
     "paper_jersey_pounds": "It is in Jersey pounds: we put it in pounds, which are worth the same",
-    "paper_other_currency": "The paper is in a currency the app does not carry. Say which one you paid in and write the total in it",
+    "paper_other_currency": "It is in a currency the app does not keep: choose the currency and type the amounts in pounds",
     "paper_new_supplier": "We do not know this supplier yet: choose its category and GST",
     "paper_possible_duplicate": "You may already have this one: another invoice from this supplier has the same number, or the same total and date",
     "paper_payment_filed": "It may already be in your books: a bank movement for the same amount and near this date already has a category, so approving this could count the cost twice",
@@ -415,7 +415,7 @@
     "otherLabel": "Three-letter code",
     "otherHint": "For example CHF or JPY",
     "paidIn": "Which currency did you pay in?",
-    "paperSays": "The paper says {amount}, in another currency"
+    "paperSays": "The paper says {amount}, in another currency. Write the total in pounds here: the app does not convert"
   },
   "receiptNumber": {
     "none": "No number",
@@ -461,7 +461,6 @@
     "choosing": "Choosing the category…",
     "approve": "Approve",
     "approving": "Approving…",
-    "review": "Check it",
     "approvedToast": "Approved: {supplier}",
     "readyCount": "{n} ready to approve",
     "approveAll": "Approve the {n} ready",
@@ -573,7 +572,7 @@
     "add": "Add",
     "categoryNeedsName": "Write a name for the category",
     "categoryFailed": "The category could not be added. Try again",
-    "categoryNoRoom": "Your workbook has no spare category left. Rename one in Workbook settings",
+    "categoryNoRoom": "Your books have no spare category left. Rename one in Book categories",
     "paymentSkip": "If you are not sure, leave it empty: you can say it later",
     "gstNotClaimed": "The paper has no GST number, so its GST is not claimed",
     "discard": "Discard",
