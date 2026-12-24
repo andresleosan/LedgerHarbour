@@ -16,6 +16,8 @@ export default defineConfig({
   projects: [{
     name: "iphone",
     testMatch: /(auth[\\/]login|capture[\\/]first-day|documents[\\/]upload|invoices[\\/]review|experience[\\/](by-ear|members)|movements[\\/]statement-pdf|sales[\\/]sales-ui|gst[\\/]gst-ui)\.spec\.ts$/,
+    // Three that change the language in the account menu of the computer, which a phone does not have.
+    grepInvert: /shows invalid and oversized validation errors|responsive focus states|follows a later language change/,
     use: { ...iphone, browserName: process.env.LH_E2E_STAND_IN === "chromium" ? "chromium" : defaultBrowserType, baseURL: `http://127.0.0.1:${port}` },
   }],
 });
