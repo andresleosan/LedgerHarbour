@@ -589,7 +589,8 @@ test("LH-082 auto-accept: a scanned statement no second reading confirmed waits 
   const readers = page.locator('[data-testid="activity-entry"][data-automatic="true"]');
   await expect(mine.filter({ hasText: "Se importó un extracto del banco." })).toHaveCount(2, firstCompile);
   await expect(readers.filter({ hasText: "Se importó un extracto del banco." })).toHaveCount(0);
-  await expect(readers.filter({ hasText: "Se dio categoría a una línea del banco." })).toHaveCount(1);
+  // The line it filed is one row, with the line's own name.
+  await expect(readers.filter({ hasText: "TPV 4471 ISLAND FUEL NORTH" })).toHaveCount(1);
   await expect(mine.filter({ hasText: "Se dio categoría a una línea del banco." })).toHaveCount(0);
   // Reading a statement is the reader's too, but it enters nothing: it is not called automatic.
   const read = page.getByTestId("activity-entry").filter({ hasText: "Se leyó un extracto bancario en PDF. Leerlo no registra nada en tus libros." });
