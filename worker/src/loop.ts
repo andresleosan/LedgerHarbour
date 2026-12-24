@@ -15,6 +15,7 @@ import {
   ServerError,
   type ServerClient,
 } from "./api-client.ts";
+import { withDocuments, type DocumentSession } from "./documents/sandbox.ts";
 import { fieldsForPerson, type AuditTrail, type ReaderPair, type ReaderRole } from "./double/types.ts";
 import { LeaseLostError, withLease } from "./lease.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
@@ -178,6 +179,10 @@ export async function runLoop(
 
   /** `within`: the kind of the job this one runs inside of, whose model it shares. */
   async function runJob(job: ClaimedJob, within?: WorkerJobKind) {
+    // The document is opened in a process of its own, which starts now and is gone when the job ends.
+    await withDocuments({ log, warm: job.kind !== "line_proposal" }, (documents) => runWith(documents, job, within));
+  }
+  async function runWith(documents: DocumentSession, job: ClaimedJob, within?: WorkerJobKind) {
     const started = deps.now();
     let model = "";
     const audit = deps.audit?.open({
@@ -243,6 +248,7 @@ export async function runLoop(
         job.id,
         { betweenSteps },
         async (ctx) => {
+          documents.follow(ctx.signal);
           // Under the lease, so the app hears from us while a model loads.
           const pair = within ? null : (models.readersFor?.(job.kind) ?? null);
           const used = new Set<ReaderRole>();
@@ -275,6 +281,8 @@ export async function runLoop(
         },
         { signal },
       );
+      // A document that went over the limits is unreadable, whatever could be made of the rest of it.
+      if (documents.failed) throw new UnreadableDocumentError();
       body = { ok: true, output };
     } catch (error) {
       if (
@@ -291,7 +299,7 @@ export async function runLoop(
         finish(null, false);
         return;
       }
-      const failure = signal.aborted ? "internal" : failureOf(error);
+      const failure = signal.aborted ? "internal" : documents.failed ? "unreadable" : failureOf(error);
       log.warn("job_failed", { jobId: job.id, kind: job.kind, failure });
       body = { ok: false, failure };
     }
