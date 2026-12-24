@@ -186,11 +186,21 @@ export function PdfStep({ api, locale, copy, accounts, chosen, disabled, reviewH
 
   const proposal = view?.status === "ready" ? view.proposal : null;
   const stage = view?.status === "reading" ? readingStage(view) : null;
+  // Read while the owner waited here: the keyboard, left with nowhere to be, goes to what the statement says.
+  const waited = useRef(false);
+  const section = useRef<HTMLElement>(null);
+  const ready = proposal !== null;
+  useEffect(() => {
+    if (view?.status === "reading") waited.current = true;
+    if (!ready || !waited.current) return;
+    waited.current = false;
+    if (document.activeElement === null || document.activeElement === document.body) section.current?.querySelector<HTMLElement>("h2")?.focus({ preventScroll: true });
+  }, [view?.status, ready]);
   const readerOff = !view && reader?.enabled === true && !reader.online;
   // Nothing to say until there is a PDF, or a reason not to send one now.
   if (!view && !busy && !error && !done && !discarded && !missing && !readerOff) return null;
   return (
-    <section className={view ? `lh-card ${styles.narrow}` : styles.narrow} aria-label={copy.title}>
+    <section ref={section} className={view ? `lh-card ${styles.narrow}` : styles.narrow} aria-label={copy.title}>
       <div className={styles.stack}>
         {missing && !view && <Notice tone="info">{copy.missing}</Notice>}
         {busy && !view && <Notice tone="info">{copy.sending}</Notice>}
@@ -201,7 +211,8 @@ export function PdfStep({ api, locale, copy, accounts, chosen, disabled, reviewH
         {/* LH-082: where the reading stands in the reader's queue. The capture work's ReaderStatus card can take this place once it lands. */}
         {view?.status === "reading" && (
           <Notice tone={stage === "readerOffline" ? "warning" : "info"}>
-            <p className={styles.line}>{readingMessage(view, copy)}</p>
+            {/* Page after page is only shown: read out, it would be the whole notice twenty times. */}
+            <p className={styles.line} aria-live={stage === "readingPage" ? "off" : undefined}>{readingMessage(view, copy)}</p>
             {stage === "queued" || stage === "readingPage" ? <p className={styles.line}>{copy.canLeave}</p> : null}
             {goesInAlone !== null && <p className={styles.line}>{goesInAlone ? copy.introAlone : copy.introWaits}</p>}
           </Notice>
