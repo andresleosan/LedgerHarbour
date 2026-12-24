@@ -1394,6 +1394,7 @@
     "seeAllOne": "Ver la línea",
     "seeOthers": "Ver las otras {count} líneas",
     "seeOthersOne": "Ver la otra línea",
+    "startsWith": "Empiezas con {amount} el {date}",
     "goesTo": "Se guardará en {account}.",
     "changeAccount": "Cambiar",
     "accountMissing": "Elige la cuenta.",

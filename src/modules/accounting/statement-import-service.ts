@@ -9,6 +9,7 @@ import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit } from "../registry/contract";
 import { BankError } from "../bank/context";
+import { followEarlierStatement } from "../bank/opening-from-statement";
 import { onlyReaderDecided } from "../bank/reader-filed";
 import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
 import { newBankId, resolveDefaultBankRepository, type BankRepository, type CodingRule, type StatementPeriod } from "../bank/repository";
@@ -438,6 +439,7 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
         entityId: account.id,
         metadata: { imported: fresh.length, alreadyImported: counts.alreadyImported, alreadyRecorded: counts.alreadyRecorded, skipped: zero + notSterling + notCompleted, rejected: rejected.length, statementPeriodId: period?.id ?? null },
       });
+      await followEarlierStatement({ money: context.money, bank: context.bank, ledger: context.ledger, events: () => context.tenancy.transaction((tenancy) => tenancy.listAuditEvents(context.businessId)), audit: (event) => appendAudit(context, event) }, context.businessId, account.id);
       await steps.after?.({ imported: fresh.length, rejected, statementPeriodId: period?.id ?? "" });
       return {
         accountId: account.id,

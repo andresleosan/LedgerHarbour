@@ -1394,6 +1394,7 @@
     "seeAllOne": "See the line",
     "seeOthers": "See the other {count} lines",
     "seeOthersOne": "See the other line",
+    "startsWith": "You start with {amount} on {date}",
     "goesTo": "It will go into {account}.",
     "changeAccount": "Change",
     "accountMissing": "Choose the account.",

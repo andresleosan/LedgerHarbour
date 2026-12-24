@@ -122,7 +122,7 @@ describe("a statement read by the local reader, with the business's auto-accept"
     // Nothing the reader did is left looking as if the owner had done it: every event is kept, all with its mark.
     const events = await w.tenancy.listAuditEvents(w.businessId);
     const from = events.findIndex((event) => event.type === "statement_read");
-    expect(events.slice(from).map((event) => [event.type, event.metadata?.by])).toEqual([["statement_read", "reader"], ...lines.map(() => ["movement_created", "reader"]), ["statement_imported", "reader"], ["statement_reading_confirmed", "reader"]]);
+    expect(events.slice(from).map((event) => [event.type, event.metadata?.by])).toEqual([["statement_read", "reader"], ...lines.map(() => ["movement_created", "reader"]), ["statement_imported", "reader"], ["money_account_opening_balance_set", "reader"], ["statement_reading_confirmed", "reader"]]);
   });
 
   it("waits for the person only when the business turned it off", async () => {

@@ -19,6 +19,7 @@ import { STATEMENT_TTL_MS, WorkerJobConflictError, type WorkerJob, type WorkerJo
 import type { BusinessId } from "../tenancy/types";
 import type { ProfileRepository } from "../profile/repository";
 import { AUTO_ACCEPT_AUDIT, businessAutoAccepts } from "../worker/auto-accept";
+import { openFromStatement, openingOffered } from "./opening-from-statement";
 import { queueAutoClassification, type AutoClassifyDependencies } from "./auto-classify";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, type BankContext, type BankDependencies } from "./context";
 import { createMemoryAccountDetailsRepository, type AccountDetailsRepository } from "./account-details";
@@ -91,6 +92,11 @@ export interface StatementReadingView {
   proposal: (Omit<ReadingResult, "accountNumber"> & { accountNumberMasked: string; warnings: StatementReadingWarning[] }) | null;
   /** The account that already has the statement's number, chosen for the owner; null when none has it. */
   matchedAccountId: string | null;
+  /**
+   * What an account that has no opening balance would begin with, taken from this statement when it is its first one with
+   * balances: which bank accounts it is offered for, and whether a new one takes it too. Null or absent when none does.
+   */
+  opening?: { date: string; pence: number; newAccount: boolean; accountIds: string[] } | null;
   /** The lines the owner corrected, with what the reader had copied. */
   corrections: Array<Pick<ReadingCorrection, "page" | "line" | "field" | "from" | "to">>;
   /** LH-082: only with the local reader's queue while the reading is "reading"; null otherwise. */
@@ -170,6 +176,20 @@ async function confirmedByReader(context: BankContext, record: StatementReadingR
     .some((event) => event.type === "statement_reading_confirmed" && event.entityId === record.id && event.metadata?.by === AUTO_ACCEPT_AUDIT.by);
 }
 
+/** The opening balance this statement can give, and to which accounts; null when it is offered for none. */
+async function openingOf(context: BankContext, result: ReadingResult): Promise<StatementReadingView["opening"]> {
+  const statement = statementStart(result);
+  if (statement.start === null || statement.openingPence === null) return null;
+  const accountIds: string[] = [];
+  for (const account of await context.money.listAccounts(context.businessId)) {
+    if (account.kind === "bank" && account.isActive && await openingOffered(context, context.businessId, account.id, statement) !== null) accountIds.push(account.id);
+  }
+  const newAccount = await openingOffered(context, context.businessId, null, statement) !== null;
+  return newAccount || accountIds.length > 0 ? { date: statement.start, pence: statement.openingPence, newAccount, accountIds } : null;
+}
+
+const statementStart = (result: ReadingResult) => ({ start: result.periodStart ?? result.rows.map((row) => row.date).sort()[0] ?? null, openingPence: result.openingPence });
+
 /** Whether a line falls outside every open year: its confirmation is refused, for a person and for the reader alike. */
 async function outsideOpenYear(context: BankContext, result: ReadingResult): Promise<boolean> {
   const years = await context.money.listYears(context.businessId);
@@ -185,7 +205,8 @@ const viewWithMatch = async (context: BankContext, dependencies: StatementPdfDep
   if (record.status === "confirmed") return { ...view, confirmedBy: (await confirmedByReader(context, record)) ? "reader" : null };
   // Only once it ties: before that its dates may be misread, and the screen already says what to correct.
   const result = record.status === "ready" && record.reading ? readingResult(record.reading) : null;
-  return result?.ok && await outsideOpenYear(context, result) ? { ...view, failure: "outside_open_year" } : view;
+  if (!result?.ok) return view;
+  return await outsideOpenYear(context, result) ? { ...view, failure: "outside_open_year" } : { ...view, opening: await openingOf(context, result) };
 };
 
 /** One read of the claimed attempt; its result is saved only while that attempt is still the reading's latest. */
@@ -387,13 +408,13 @@ async function accountFor(context: BankContext, dependencies: StatementPdfDepend
  */
 export async function confirmStatementReading(businessId: BusinessId, readingId: string, choice: unknown, actor: OnboardingActor, dependencies: StatementPdfDependencies = {}): Promise<ConfirmedReading> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
-  const given = choice as { accountId?: unknown; newAccountName?: unknown } | null;
+  const given = choice as { accountId?: unknown; newAccountName?: unknown; setOpening?: unknown } | null;
   const name = typeof given?.newAccountName === "string" ? given.newAccountName.trim() : null;
   const picked: ReadingAccountChoice | null = typeof given?.accountId === "string" && name === null ? { accountId: given.accountId }
     : name && given?.accountId === undefined ? { newAccountName: name }
     : null;
   if (!picked) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
-  return confirmReading(context, dependencies, actor, readingId, picked, null);
+  return confirmReading(context, dependencies, actor, readingId, picked, given?.setOpening === true, null);
 }
 
 /**
@@ -402,7 +423,7 @@ export async function confirmStatementReading(businessId: BusinessId, readingId:
  * the audit are one transaction. `auto` marks the audit, takes the reading only as the reader left it (`updatedAt`), asks
  * `stillClear` inside the transaction, and goes in whole or not at all, the account's details included.
  */
-async function confirmReading(context: BankContext, dependencies: StatementPdfDependencies, actor: OnboardingActor, readingId: string, picked: ReadingAccountChoice, auto: { updatedAt: string; stillClear: () => Promise<boolean> } | null): Promise<ConfirmedReading> {
+async function confirmReading(context: BankContext, dependencies: StatementPdfDependencies, actor: OnboardingActor, readingId: string, picked: ReadingAccountChoice, setOpening: boolean, auto: { updatedAt: string; stillClear: () => Promise<boolean> } | null): Promise<ConfirmedReading> {
   const readings = readingsOf(dependencies);
   const record = typeof readingId === "string" ? await readings.find(context.businessId, readingId) : null;
   if (!record) throw new BankError(BANK_ERROR_CODES.READING_NOT_FOUND);
@@ -434,6 +455,9 @@ async function confirmReading(context: BankContext, dependencies: StatementPdfDe
         const period = await context.bank.findStatementPeriod(context.businessId, written.statementPeriodId);
         if (!period) throw new BankError(BANK_ERROR_CODES.READING_DOES_NOT_TIE);
         if (period.documentId === null) await context.bank.updateStatementPeriod({ ...period, documentId: held.documentId, updatedAt: new Date().toISOString() });
+        if (setOpening) {
+          await openFromStatement({ ...context, events: () => context.tenancy.transaction((tenancy) => tenancy.listAuditEvents(context.businessId)), audit: ({ type, entityId, metadata }) => appendAudit(context, { type, entityId, metadata: { ...metadata, ...(auto ? AUTO_ACCEPT_AUDIT : {}) } }) }, context.businessId, account.id, period);
+        }
         await appendAudit(context, {
           type: "statement_reading_confirmed", entityId: held.id,
           metadata: { imported: written.imported, statementPeriodId: period.id, ...(auto ? { ...AUTO_ACCEPT_AUDIT, rejected: written.rejected.length } : {}) },
@@ -594,7 +618,7 @@ export async function autoConfirmStatementReading(record: StatementReadingRecord
     const holder = () => soleActiveHolder(context, dependencies, numberOf(record.accountNumberEncrypted));
     const accountId = await holder();
     if (!accountId) return false;
-    await confirmReading(context, dependencies, record.createdBy, record.id, { accountId }, {
+    await confirmReading(context, dependencies, record.createdBy, record.id, { accountId }, true, {
       updatedAt: record.updatedAt,
       stillClear: async () => (await businessAutoAccepts(record.businessId, dependencies.readerSettings)) && (await holder()) === accountId,
     });
