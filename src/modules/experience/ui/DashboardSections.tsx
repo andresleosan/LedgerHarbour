@@ -7,6 +7,7 @@ import { formatMoney } from "../../../ui/format";
 import { labelFrom } from "../../../ui/labels/human-label";
 import { Badge } from "../../../ui/primitives/Badge";
 import { ButtonLink } from "../../../ui/primitives/Button";
+import { RowChevron } from "../../../ui/RowChevron";
 import type { Dashboard } from "../dashboard";
 import type { PendingTotals } from "../pending";
 import { t } from "../text";
@@ -34,7 +35,7 @@ function breakdown({ unread, invoices, lines, alerts }: PendingTotals, locale: S
  * REP-7: the overview: what waits for the owner, three figures and the next three dates.
  * No hooks, so it renders on the server and in unit tests.
  */
-export function DashboardSections({ dashboard, businessId, locale, canSetUp = false }: { dashboard: Dashboard; businessId: string; locale: SupportedLocale; /** The viewer can answer the setup questions. */ canSetUp?: boolean }) {
+export function DashboardSections({ dashboard, businessId, locale, canSetUp = false, missing }: { dashboard: Dashboard; businessId: string; locale: SupportedLocale; /** The viewer can answer the setup questions. */ canSetUp?: boolean; /** What a new business has not brought yet, for whoever can bring it. */ missing?: { paper: boolean; account: boolean } }) {
   const { setAside, pending } = dashboard;
   const copy = messages[locale].experience.dashboard;
   const base = `/business/${businessId}`;
@@ -59,6 +60,12 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
   const partial = pending.unavailableSources > 0;
   const title = total === 1 ? t(locale, "dashboard.pendingOne") : total > 1 ? t(locale, "dashboard.pending", { count: total }) : t(locale, partial ? "dashboard.unknownTitle" : "dashboard.allDone");
   const automatic = automaticSentence(dashboard.automatic, locale);
+  const steps = [
+    ...(missing?.paper ? [{ key: "paper", href: "/upload" }] as const : []),
+    ...(missing?.account ? [{ key: "account", href: "/movements/import" }] as const : []),
+  ];
+  // Nothing brought yet: the way to start instead of "all done" and three zeros.
+  const starting = steps.length === 2 && total === 0 && !partial && pending.reading === 0;
 
   return (
     <>
@@ -72,7 +79,7 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
         </section>
       ) : null}
       {/* Until the business is set up, the card above is the one thing to review. */}
-      {asksSetup && total <= 1 && !partial ? null : (
+      {starting || (asksSetup && total <= 1 && !partial) ? null : (
         <div className={styles.tight}>
           <section className={`lh-card ${styles.hero}`} aria-labelledby="attention-title" data-testid="attention">
             <div className={styles.tight}>
@@ -91,7 +98,26 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
         </div>
       )}
 
-      <section className={styles.tight} aria-label={t(locale, "dashboard.figuresTitle")}>
+      {steps.length > 0 ? (
+        <section className={`lh-card ${starting ? styles.hero : styles.compactCard}`} aria-labelledby="start-title" data-testid="first-steps">
+          <h2 className={starting ? styles.heroTitle : styles.cardTitle} id="start-title">{t(locale, starting ? "dashboard.start" : "dashboard.startLeft")}</h2>
+          <ul className={styles.rows}>
+            {steps.map(({ key, href }) => (
+              <li className={styles.taskRowLink} key={key}>
+                <Link className={styles.taskLink} href={localeHref(`${base}${href}`, locale)}>
+                  <span className={styles.taskText}>
+                    <span className={styles.taskTitle}>{t(locale, key === "paper" ? "dashboard.startPaper" : "dashboard.startAccount")}</span>
+                    <span className={styles.taskMeta}>{t(locale, key === "paper" ? "dashboard.startPaperWhy" : "dashboard.startAccountWhy")}</span>
+                  </span>
+                  <RowChevron />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {starting ? null : <section className={styles.tight} aria-label={t(locale, "dashboard.figuresTitle")}>
         <div className={styles.figures}>
           <Link className={`lh-card ${styles.figureCard}`} data-testid="bank-balance" href={localeHref(`${base}/bank`, locale)}>
             <span className={styles.figureLabel}>{t(locale, "dashboard.bank")}</span>{" "}
@@ -136,7 +162,7 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
             ) : null}
           </div>
         </details>
-      </section>
+      </section>}
 
       <section className={`lh-card ${styles.compactCard}`} aria-labelledby="next-title" data-testid="next-obligations">
         <div className={styles.cardHead}>

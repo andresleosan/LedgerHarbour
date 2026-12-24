@@ -13,6 +13,8 @@ export interface Dashboard {
   today: string;
   /** What the bank accounts hold today, from the books. */
   bankBalancePence: number;
+  /** Whether it has any bank or cash account yet. */
+  hasAccounts: boolean;
   /** `incomplete` says why the figure is known to be short: money the books hold outside every category. */
   profit: { from: string; to: string; pence: number; incomplete: ProfitGap | null };
   /** Not done until the owner says what kind of business it is; no deadline is listed on an assumption. */
@@ -41,7 +43,8 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
   await requireAccess(businessId, actorId, deps.tenancy, "read_finance");
   const today = deps.today();
 
-  const bankKeys = new Set((await deps.money.listAccounts(businessId)).filter((account) => account.kind === "bank").map((account) => `bank:${account.id}`));
+  const accounts = await deps.money.listAccounts(businessId);
+  const bankKeys = new Set(accounts.filter((account) => account.kind === "bank").map((account) => `bank:${account.id}`));
   const balances = await deps.ledger.balances(businessId, { to: today });
   const bankBalancePence = [...balances].filter(([key]) => bankKeys.has(key)).reduce((total, [, pence]) => total + pence, 0);
 
@@ -67,6 +70,7 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
   return {
     today,
     bankBalancePence,
+    hasAccounts: accounts.length > 0,
     profit: { ...range, pence: profit, incomplete },
     setup: { done, dates },
     nextObligations,
