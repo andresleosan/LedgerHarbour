@@ -1,0 +1,79 @@
+import { expect, test } from "../fixtures";
+import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
+import { PHONE, api, expectNoOverflow, expectTargets, firstCompile, receiptPhoto, setUpBooks, shot } from "./capture-helpers";
+
+// Invented names and amounts. The money was in the books before what it paid: the app asks which payment it is and adds none.
+test("a receipt that the bank already paid asks which payment it is, and adds no other", async ({ page, browserWithDiagnostics: browser, diagnostics }) => {
+  test.setTimeout(300_000);
+  // The server answers with the payments to choose from.
+  diagnostics.allowConsoleError(/status of 409/, 2);
+  const suffix = Date.now().toString();
+  await page.setViewportSize(PHONE);
+  await signIn(page, `already-paid-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Already Paid ${suffix}`);
+  const { bankId } = await setUpBooks(page, businessId);
+  await api(page, `/api/businesses/${businessId}/statement-imports`, "POST", { accountId: bankId, csv: "Date,Description,Amount\n2026-08-01,CARD EXAMPLE CAFE,-120.00\n2026-08-03,CARD OTHER SHOP,-120.00\n" });
+
+  await page.goto(`/business/${businessId}/upload?locale=es`);
+  await page.locator('input[type="file"][multiple]').setInputFiles({ name: "supplier-Example_Cafe-paid.jpg", mimeType: "image/jpeg", buffer: await receiptPhoto(page.context().browser()!) }, firstCompile);
+  const row = page.getByRole("listitem").filter({ hasText: "supplier-Example_Cafe-paid.jpg" });
+  await expect(row).toHaveAttribute("data-group", "review", firstCompile);
+  const invoiceId = (await row.getByRole("link").first().getAttribute("href"))!.match(/invoices\/([^?]+)\?/)![1];
+  await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=es&paper=receipt`);
+  await page.getByRole("radio", { name: "Con la tarjeta del negocio" }).check(firstCompile);
+  const approve = page.getByRole("button", { name: "Aprobar", exact: true }).first();
+  await approve.click();
+  const dialog = page.getByRole("dialog", { name: "¿Qué pago del banco es?" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("radio")).toHaveCount(3);
+  await expectNoOverflow(page, "which payment");
+  await shot(page, "30-which-payment-390");
+  // Nothing is chosen for the owner, and leaving approves nothing.
+  await dialog.getByRole("button", { name: "Aprobar" }).click();
+  await expect(dialog.getByText("Elige una")).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByTestId("capture-done")).toHaveCount(0);
+  await approve.click();
+  await dialog.getByRole("radio", { name: /CARD EXAMPLE CAFE/ }).check();
+  await dialog.getByRole("button", { name: "Aprobar" }).click();
+  await expect(page.getByTestId("capture-done")).toBeVisible();
+  const [year] = await api<Array<{ id: string }>>(page, `/api/businesses/${businessId}/financial-years`);
+  expect(await api<unknown[]>(page, `/api/businesses/${businessId}/movements?yearId=${year.id}`)).toHaveLength(2);
+});
+
+test("a pay run asks whether the wages the bank already paid are its payment", async ({ page, browserWithDiagnostics: browser, diagnostics }) => {
+  test.setTimeout(300_000);
+  diagnostics.allowConsoleError(/status of 409/);
+  const suffix = Date.now().toString();
+  await page.setViewportSize(PHONE);
+  await signIn(page, `wages-paid-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Wages Paid ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  const { bankId } = await setUpBooks(page, businessId);
+  await api(page, `${base}/profile`, "PUT", { answers: [{ key: "legal_form", value: "sole_trader", effectiveFrom: "2026-01-01" }, { key: "employer", value: "true", effectiveFrom: "2026-01-01" }] });
+  const staff = (await api<Array<{ id: string; displayName: string }>>(page, `${base}/headings`)).find((heading) => heading.displayName === "Staff costs")!;
+  await api(page, `${base}/ledger/headings/${staff.id}`, "PUT", { accountKey: "expense.wages" });
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bankId, csv: "Date,Description,Amount\n2026-07-30,WAGES M EXAMPLE,-1450.00\n2026-07-30,WAGES J SAMPLE,-1210.00\n" });
+  const [year] = await api<Array<{ id: string }>>(page, `${base}/financial-years`);
+  for (const line of await api<Array<{ id: string }>>(page, `${base}/movements?yearId=${year.id}`)) await api(page, `${base}/statement-imports/tray/${line.id}`, "PATCH", { headingId: staff.id });
+  const person = await api<{ id: string }>(page, `${base}/payroll/employees`, "POST", { fullName: "Maria Example", payBasis: "salary", monthlySalary: "1800.00" });
+  await api(page, `${base}/payroll/runs`, "POST", { period: "2026-07", runDate: "2026-07-31", lines: [{ employeeId: person.id }] });
+
+  await page.goto(`/business/${businessId}/payroll?locale=es`);
+  await page.getByRole("button", { name: "Añadir a mis libros" }).first().click(firstCompile);
+  await page.getByRole("dialog").getByRole("button", { name: "Añadir a mis libros" }).click();
+  const dialog = page.getByRole("dialog", { name: "¿Es alguno el pago de esta nómina?" });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("checkbox")).toHaveCount(3);
+  await expectNoOverflow(page, "which wages");
+  await expectTargets(page, "which wages");
+  await shot(page, "31-which-wages-390");
+  await dialog.getByRole("button", { name: "Añadir a mis libros" }).click();
+  await expect(dialog.getByText("Marca el pago, o «Ninguno».")).toBeVisible();
+  await dialog.getByRole("checkbox", { name: /WAGES M EXAMPLE/ }).check();
+  await dialog.getByRole("button", { name: "Añadir a mis libros" }).click();
+  await expect(page.getByText("En tus libros", { exact: true }).first()).toBeVisible();
+  const runs = await api<{ runs: Array<{ status: string }> }>(page, `${base}/payroll/runs`);
+  expect(runs.runs.map((run) => run.status)).toEqual(["posted"]);
+});
