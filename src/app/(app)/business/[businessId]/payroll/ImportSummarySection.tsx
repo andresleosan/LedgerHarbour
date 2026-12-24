@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 
+import type { PayRun } from "@/modules/payroll/repository";
 import { Button, Field, focusFirstInvalid, Notice, Textarea, TextInput, useToast } from "@/ui/primitives";
 
 import { Fold } from "../calendar/Fold";
@@ -49,7 +50,7 @@ export function ImportSummarySection({ copy, send, reload }: ImportSummarySectio
     if (!result.ok) { setError(payrollErrorText(result.code, result, errorCopyOf(copy))); return; }
     setCsv("");
     await reload();
-    toast.show({ message: text.done });
+    toast.show({ message: (result.json as PayRun).status === "draft" ? text.waiting : text.done });
   };
 
   return (

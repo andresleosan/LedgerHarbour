@@ -14,6 +14,8 @@ export const PAYROLL_ERROR_CODES = {
   EMPLOYEE_NOT_FOUND: "EMPLOYEE_NOT_FOUND",
   PAY_RUN_NOT_FOUND: "PAY_RUN_NOT_FOUND",
   PAY_RUN_NOT_EDITABLE: "PAY_RUN_NOT_EDITABLE",
+  /** The bank already paid wages of that month: the owner has to say whether they are this run's (`detail.lines`). */
+  WAGES_ALREADY_PAID: "WAGES_ALREADY_PAID",
   IDENTIFIERS_MISSING: "IDENTIFIERS_MISSING",
   IMPORT_INVALID: "IMPORT_INVALID",
   PAYROLL_REPOSITORY_CONFLICT: "PAYROLL_REPOSITORY_CONFLICT",
@@ -23,7 +25,7 @@ export type PayrollErrorCode = (typeof PAYROLL_ERROR_CODES)[keyof typeof PAYROLL
 export class PayrollError extends Error {
   readonly name = "PayrollError";
   /** `detail` never holds an identifier: it names employees by id only. */
-  constructor(readonly code: PayrollErrorCode, readonly detail?: { employeeIds?: string[]; row?: number }) {
+  constructor(readonly code: PayrollErrorCode, readonly detail?: { employeeIds?: string[]; row?: number; lines?: Array<{ id: string; date: string; narrative: string; amount: string }> }) {
     super(code);
   }
 }

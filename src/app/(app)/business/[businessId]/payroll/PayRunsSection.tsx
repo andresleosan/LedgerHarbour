@@ -25,6 +25,7 @@ import {
   type Send,
 } from "./employee-form";
 import styles from "./payroll.module.css";
+import { useWagePayments } from "./useWagePayments";
 
 export interface PayRunsSectionProps {
   businessId: string;
@@ -52,6 +53,7 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
   const text = copy.runs;
   const toast = useToast();
   const confirm = useConfirm();
+  const [askWages, wagesDialog] = useWagePayments(locale, copy);
   // Only what the person changed: the month to do, today and everybody on the payroll are already filled in.
   const [picked, setPicked] = useState<Partial<RunFormState>>({});
   const [errors, setErrors] = useState<RunFormErrors>({});
@@ -111,7 +113,13 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
     if (!agreed) return;
     setActing({ id: run.id, action: "post" });
     setRunError(null);
-    const result = await send("POST", `/runs/${encodeURIComponent(run.id)}/post`, {});
+    const path = `/runs/${encodeURIComponent(run.id)}/post`;
+    let result = await send("POST", path, {});
+    if (!result.ok && result.lines) {
+      const paidBy = await askWages(result.lines, run);
+      if (paidBy === null) { setActing(null); return; }
+      result = await send("POST", path, { paidBy });
+    }
     setActing(null);
     if (!result.ok) { setRunError({ id: run.id, text: payrollErrorText(result.code, result, errorCopyOf(copy)) }); return; }
     await reload();
@@ -177,6 +185,7 @@ export function PayRunsSection({ businessId, api, locale, copy, employees, runs,
   return (
     <section className={compact.stack} aria-labelledby="runs-title">
       <h2 className="sr-only" id="runs-title">{text.title}</h2>
+      {wagesDialog}
       {waiting ? (
         <div className={`lh-card ${compact.stack}`}>
           <div className={styles.runHead}>
