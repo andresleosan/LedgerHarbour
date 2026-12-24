@@ -124,8 +124,9 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
             <strong className={styles.figure}>{formatMoney(dashboard.bankBalancePence)}</strong>
           </Link>
           <Link className={`lh-card ${styles.figureCard}`} data-testid="profit" href={localeHref(`${base}/reports`, locale)}>
-            <span className={styles.figureLabel}>{t(locale, loss ? "dashboard.loss" : "dashboard.profit")}{incomplete ? <> <Badge tone="warning">{t(locale, "dashboard.incomplete")}</Badge></> : null}{dashboard.profit.monthPence === null ? null : <>{" "}<span className={styles.figureNote} data-testid="profit-month">{t(locale, "dashboard.thisMonth", { amount: formatMoney(dashboard.profit.monthPence) })}</span></>}</span>{" "}
+            <span className={styles.figureLabel}>{t(locale, loss ? "dashboard.loss" : "dashboard.profit")}{incomplete ? <> <Badge tone="warning">{t(locale, "dashboard.incomplete")}</Badge></> : null}</span>{" "}
             <strong className={styles.figure}>{formatMoney(Math.abs(dashboard.profit.pence))}</strong>
+            {dashboard.profit.monthPence === null ? null : <>{" "}<span className={styles.figureNote} data-testid="profit-month">{t(locale, "dashboard.thisMonth", { amount: formatMoney(dashboard.profit.monthPence) })}</span></>}
           </Link>
           {/* What to set aside depends on the kind of business: no figure before the owner has said it. */}
           {dashboard.setup.done ? (

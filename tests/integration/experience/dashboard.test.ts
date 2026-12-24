@@ -26,7 +26,7 @@ function describeDashboard(mode: ExperienceMode) {
       try {
         const dashboard = await loadDashboard(world.businessId, world.ownerId, world.deps);
         expect(dashboard.bankBalancePence).toBe(0);
-        expect(dashboard.profit).toEqual({ from: "2026-01-01", to: "2026-12-07", pence: 0, incomplete: null });
+        expect(dashboard.profit).toEqual({ from: "2026-01-01", to: "2026-12-07", pence: 0, monthPence: 0, incomplete: null });
         // Nobody has said what kind of business it is: no deadline is guessed.
         expect(dashboard.setup.done).toBe(false);
         expect(dashboard.nextObligations).toEqual([]);
@@ -59,7 +59,7 @@ function describeDashboard(mode: ExperienceMode) {
         const dashboard = await loadDashboard(world.businessId, world.ownerId, world.deps);
         expect(dashboard.setup).toEqual({ done: true, dates: "known" });
         expect(dashboard.bankBalancePence).toBe(380_000);
-        expect(dashboard.profit).toEqual({ from: "2026-01-01", to: "2026-12-07", pence: 388_000, incomplete: null });
+        expect(dashboard.profit).toEqual({ from: "2026-01-01", to: "2026-12-07", pence: 388_000, monthPence: 0, incomplete: null });
         // A sole trader has deadlines in the coming year: exactly three, soonest first.
         expect(dashboard.nextObligations).toHaveLength(3);
         expect(dashboard.nextObligations.map((entry) => entry.dueDate)).toEqual([...dashboard.nextObligations.map((entry) => entry.dueDate)].sort());
