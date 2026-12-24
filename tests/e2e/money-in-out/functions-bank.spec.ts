@@ -101,14 +101,14 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
     test("statements: each period says in words whether it matches, Mark as checked waits for a match and then works", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
       await expect(page.getByRole("link", { name: "Import statement" }).first()).toHaveAttribute("href", `/business/${businessId}/movements/import?locale=en`);
-      await expect(page.getByRole("listitem").filter({ hasText: /1 Jan .* – 31 Jan/ }).filter({ hasText: "Matches" })).toHaveCount(1);
-      const february = page.getByRole("listitem").filter({ hasText: "The statement ends with more than your movements" });
+      await expect(page.getByRole("listitem").filter({ hasText: /\b1–31 Jan/ }).filter({ hasText: "Matches" })).toHaveCount(1);
+      const february = page.getByRole("listitem").filter({ hasText: "Ends with more than your movements" });
       await expect(february).toHaveCount(1);
       await expect(february).toContainText("£30.00 missing");
       await expect(february.getByRole("button", { name: /Mark as checked/ })).toHaveCount(0);
       await expect(february.getByRole("link", { name: /See movements/ })).toHaveAttribute("href", `/business/${businessId}/movements?locale=en`);
 
-      const march = page.getByRole("listitem").filter({ hasText: /1 Mar .* – 31 Mar/ });
+      const march = page.getByRole("listitem").filter({ hasText: /\b1–31 Mar/ });
       await march.getByRole("button", { name: /Mark as checked/ }).click();
       await expectToast(page, "Marked as checked.");
       await expect(march.getByText("Checked", { exact: true })).toBeVisible();
@@ -118,8 +118,8 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
 
     test("statements: a period without balances takes a signed balance, Overdrawn shows as a negative amount, and a missing balance is flagged on its field", async ({ browserWithDiagnostics: browser }) => {
       const { context, page } = await open(browser);
-      await page.getByRole("button", { name: /^Add balances 10 Jun/ }).click();
-      const form = page.getByRole("form", { name: /Enter the balances shown on the statement, 10 Jun .* – 12 Jun/ });
+      await page.getByRole("button", { name: /^Add balances 10–12 Jun/ }).click();
+      const form = page.getByRole("form", { name: /Enter the balances shown on the statement, 10–12 Jun/ });
       await expect(form).toBeVisible();
       const opening = form.getByLabel("Balance at the start of the statement (£)");
       const closing = form.getByLabel("Balance at the end of the statement (£)");
@@ -134,8 +134,8 @@ for (const viewport of [VIEWPORTS["1280"], VIEWPORTS["390"]] as GateViewport[]) 
       await form.getByRole("button", { name: /Save balances/ }).click();
       await expectToast(page, "Balances saved.");
       // 1,000.00 less the 19.00 of its lines is 981.00: the overdrawn 250.00 is 1,231.00 away.
-      const row = page.getByRole("listitem").filter({ hasText: /10 Jun .* – 12 Jun/ });
-      await expect(row).toContainText("The statement ends with less than your movements");
+      const row = page.getByRole("listitem").filter({ hasText: /\b10–12 Jun/ });
+      await expect(row).toContainText("Ends with less than your movements");
       await expect(row).toContainText("£1,231.00 too much");
       await context.close();
     });

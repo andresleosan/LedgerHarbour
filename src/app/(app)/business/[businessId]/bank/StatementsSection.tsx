@@ -6,10 +6,11 @@ import { useState, type FormEvent } from "react";
 import { formatPence } from "@/modules/accounting/money";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import type { Reconciliation } from "@/modules/bank/statement-periods";
-import { formatDate, formatMoney } from "@/ui/format";
+import { formatMoney } from "@/ui/format";
 import { AmountInput, Button, ButtonLink, EmptyState, Field, Notice, useToast } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
+import { statementDates } from "../movements/import/import-shared";
 import local from "./bank.module.css";
 import { LoadGate } from "./bank-ui";
 import { AccountGaps } from "./GapsSection";
@@ -27,7 +28,7 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
   const [error, setError] = useState("");
   const [fields, setFields] = useState<{ opening?: string; closing?: string }>({});
   const formRef = useFocusOnErrors(fields);
-  const range = fill(text.period, { start: formatDate(period.periodStart, ctx.locale), end: formatDate(period.periodEnd, ctx.locale) });
+  const range = statementDates(period.periodStart, period.periodEnd, ctx.locale);
   const checked = period.status === "reconciled";
   const needsBalances = !period.noActivity && (period.openingPence === null || period.closingPence === null);
   const id = `period-${period.id}`;
