@@ -40,6 +40,24 @@ export const needsMore = (choice: ReviewChoice): boolean => choice.kind === "tra
 /** Only these may be answered for several lines at once. */
 export const forMany = (choice: ReviewChoice): boolean => choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out";
 
+/** What a tap filed and the API can really take back, with its own audit entry: a category, or money of the owner's. */
+export const undoable = (choice: ReviewChoice): boolean => choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out";
+
+/** A line filed on this visit, still shown where it was: `before` is the row that came after it. */
+export interface FiledGroup { group: LineGroup; before: string | null; place: string; choice: ReviewChoice; movementIds: string[]; ruleId: string | null; rulesBefore: ReadonlySet<string> | null }
+
+/** The waiting rows with the ones just filed at the place each had. */
+export function withFiled(groups: readonly LineGroup[], filed: readonly FiledGroup[]): (LineGroup | FiledGroup)[] {
+  const rows: (LineGroup | FiledGroup)[] = [...groups];
+  const idOf = (row: LineGroup | FiledGroup) => ("group" in row ? row.group.id : row.id);
+  // The latest first: the row that came after an older one may have been filed since.
+  for (const item of [...filed].reverse()) {
+    const at = rows.findIndex((row) => idOf(row) === item.before);
+    rows.splice(at < 0 ? rows.length : at, 0, item);
+  }
+  return rows;
+}
+
 /** What «Confirmar N seguras» takes: the everyday answers something backs. The doubtful ones are confirmed one by one. */
 export const sureTogether = (groups: readonly LineGroup[]): LineGroup[] => groups.filter(({ proposal }) => proposal !== null && proposal.together && proposal.sure);
 

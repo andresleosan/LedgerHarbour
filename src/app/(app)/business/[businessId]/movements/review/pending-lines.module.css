@@ -36,6 +36,14 @@
 .panel { grid-column: 1 / -1; display: grid; gap: var(--lh-space-4); min-width: 0; padding: var(--lh-space-4); border-radius: var(--lh-radius-md); background: var(--lh-surface-sunken); }
 .panel:focus { outline: none; }
 .panel > * { min-width: 0; }
+/* A line just filed, while it can still be undone in its place. */
+.filed { display: grid; grid-template-columns: 1.25rem minmax(0, 1fr) auto; gap: 0 var(--lh-space-3); align-items: center; min-height: calc(var(--lh-target) + var(--lh-space-3)); padding: var(--lh-space-1) var(--lh-space-4); border-top: 1px solid var(--lh-border); background: var(--lh-brand-soft); }
+.filed:first-child { border-top: 0; }
+.filed svg { width: 1.25rem; height: 1.25rem; color: var(--lh-brand); }
+.filed > :global(.lh-button) { padding-inline: 0; }
+.filedText { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.filedError { grid-column: 1 / -1; margin: 0 0 var(--lh-space-2); color: var(--lh-danger-strong); font-size: var(--lh-text-sm); font-weight: 600; }
+
 /* The answers to choose from: the usual ones as they come, a long list inside its own box. */
 .options { display: flex; flex-wrap: wrap; gap: var(--lh-space-2); }
 .option { min-height: var(--lh-target); padding: var(--lh-space-1) var(--lh-space-4); border: 1px solid var(--lh-border-control); border-radius: var(--lh-radius-md); background: var(--lh-surface); color: var(--lh-ink); cursor: pointer; font: inherit; font-weight: 600; text-align: start; overflow-wrap: anywhere; }

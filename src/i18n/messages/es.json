@@ -1272,7 +1272,11 @@
     "noMatch": "Ninguna categoría se llama así.",
     "matches": "{count} categorías",
     "tapHint": "Toca una línea para decir qué es.",
-    "categories": "Categorías"
+    "categories": "Categorías",
+    "filedAs": "{line}: colocada en {place}",
+    "confirmedMany": "{count} confirmadas",
+    "confirmedOne": "1 confirmada",
+    "undoPartial": "Se deshicieron {done} de {total}."
   },
   "statementPdf": {
     "title": "Extracto en PDF",

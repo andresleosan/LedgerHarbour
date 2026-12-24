@@ -1272,7 +1272,11 @@
     "noMatch": "No category has that name.",
     "matches": "{count} categories",
     "tapHint": "Tap a line to say what it is.",
-    "categories": "Categories"
+    "categories": "Categories",
+    "filedAs": "{line}: filed under {place}",
+    "confirmedMany": "{count} confirmed",
+    "confirmedOne": "1 confirmed",
+    "undoPartial": "{done} of {total} undone."
   },
   "statementPdf": {
     "title": "Statement as a PDF",

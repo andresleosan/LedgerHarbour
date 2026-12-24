@@ -67,7 +67,7 @@ test("an owner without the accountant's workbook adds an account, imports a stat
   await fee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
   await fee.getByLabel("¿Qué es?").fill("Comisiones y gastos del banco");
   await fee.getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
-  await expectToast(page, "Colocada.");
+  await expect(page.getByTestId("review-filed")).toContainText("Comisiones y gastos del banco", firstCompile);
   await expect(trayRows).toHaveCount(1, firstCompile);
 
   await page.goto(`/business/${businessId}/year?locale=es`);
@@ -130,13 +130,13 @@ test("when the workbook arrives later, the download names what is missing and th
   await fee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
   await fee.getByLabel("¿Qué es?").fill("Comisiones y gastos del banco");
   await fee.getByRole("button", { name: "Comisiones y gastos del banco", exact: true }).click(firstCompile);
-  await expectToast(page, "Colocada.");
+  await expect(page.getByTestId("review-filed")).toContainText("Comisiones y gastos del banco", firstCompile);
 
   // The accountant's workbook arrives after the owner has been sorting with the standard categories.
   await uploadTemplate(page, base, await buildSyntheticTemplate());
   await page.goto(`/business/${businessId}/year?locale=es`);
   const workbook = page.getByRole("region", { name: "Tu libro de cuentas" });
-  await expect(workbook).toContainText("Elige en Ajustes › Cuentas la hoja del libro de Banco principal.", firstCompile);
+  await expect(workbook).toContainText("Elige en Ajustes › Banco y año la hoja del libro de Banco principal.", firstCompile);
   await expect(workbook).toContainText("1 movimiento está ordenado con una categoría estándar de la app, que el libro de tu contable no tiene. Ponle una categoría del libro.");
   await expect(workbook).not.toContainText("ya no acepta");
   await expect(workbook).not.toContainText("null");
@@ -164,7 +164,7 @@ test("when the workbook arrives later, the download names what is missing and th
   await again.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
   await again.getByLabel("¿Qué es?").fill("Phone");
   await again.getByRole("button", { name: "Phone", exact: true }).click(firstCompile);
-  await expectToast(page, "Colocada.");
+  await expect(page.getByTestId("review-filed")).toContainText("Phone", firstCompile);
 
   await page.goto(`/business/${businessId}/year?locale=es`);
   await expect(page.getByRole("region", { name: "Tu libro de cuentas" }).getByRole("link", { name: "Descargar libro" })).toBeVisible(firstCompile);
@@ -204,6 +204,6 @@ test("an owner without a workbook adds a category of their own, renames it, and 
   await coffee.getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click(firstCompile);
   await coffee.getByLabel("¿Qué es?").fill("Café y té");
   await coffee.getByRole("button", { name: "Café y té", exact: true }).click(firstCompile);
-  await expectToast(page, "Colocada.");
+  await expect(page.getByTestId("review-filed")).toContainText("Café y té", firstCompile);
   await expect(trayRows).toHaveCount(0, firstCompile);
 });

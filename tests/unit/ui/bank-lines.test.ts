@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { linesToCheck, problemTone, rootProblems, shortNumber, statementDates } from "@/app/(app)/business/[businessId]/movements/import/import-shared";
-import { matchingHeadings, sureTogether, type LineGroup } from "@/app/(app)/business/[businessId]/movements/review/pending-lines-shared";
+import { matchingHeadings, sureTogether, withFiled, type FiledGroup, type LineGroup } from "@/app/(app)/business/[businessId]/movements/review/pending-lines-shared";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 
 const group = (id: string, proposal: { sure: boolean; together: boolean } | null) => ({ id, lines: [], proposal }) as unknown as LineGroup;
@@ -36,6 +36,15 @@ describe("the bank lines' screens", () => {
     expect(problemTone(problems)).toBe("balances");
     expect(problemTone([{ kind: "outside_period", page: 1, line: 1 }])).toBe("dates");
     expect(problemTone([{ kind: "not_pence", page: 1 }, { kind: "bad_date", page: 1, line: 1 }])).toBe("unread");
+  });
+
+  it("keeps a filed line at the place it had, also when the one after it is filed next", () => {
+    const [a, b, c] = ["a", "b", "c"].map((id) => group(id, null));
+    const filed = (of: LineGroup, before: string | null) => ({ group: of, before }) as FiledGroup;
+    const ids = (rows: ReturnType<typeof withFiled>) => rows.map((row) => ("group" in row ? `(${row.group.id})` : row.id));
+    expect(ids(withFiled([b, c], [filed(a, "b")]))).toEqual(["(a)", "b", "c"]);
+    expect(ids(withFiled([c], [filed(a, "b"), filed(b, "c")]))).toEqual(["(a)", "(b)", "c"]);
+    expect(ids(withFiled([a, b], [filed(c, null)]))).toEqual(["a", "b", "(c)"]);
   });
 
   it("lists the lines to look at: the reader's doubts not yet corrected and the ones a check points at", () => {

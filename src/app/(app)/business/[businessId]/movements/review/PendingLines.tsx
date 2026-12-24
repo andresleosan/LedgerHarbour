@@ -12,9 +12,10 @@ import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice
 
 import { fill, usable } from "../movements-shared";
 import { SignedAmount, signedText } from "../SignedAmount";
+import { FiledLine } from "./FiledLine";
 import { LinePanel } from "./LinePanel";
 import styles from "./pending-lines.module.css";
-import { blankState, choiceText, forMany, groupLines, needsMore, reviewErrorText, signedPence, sureTogether, type LineGroup, type LineState } from "./pending-lines-shared";
+import { blankState, choiceText, forMany, groupLines, needsMore, reviewErrorText, signedPence, sureTogether, undoable, withFiled, type FiledGroup, type LineGroup, type LineState } from "./pending-lines-shared";
 import { PlacedLines } from "./PlacedLines";
 
 const PAGE = 50;
@@ -27,6 +28,7 @@ const SLOW_POLL_MS = 45_000;
 const FAST_POLLS = 30;
 
 type Kept = KeptRule & { movementId: string; headingName: string };
+type Filed = { movementId: string; choice: ReviewChoice };
 type Linked = { transferGroupId: string; accountName: string };
 
 export interface PendingLinesProps {
@@ -67,7 +69,14 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
   const [linked, setLinked] = useState<Linked | null>(null);
   const [linkedError, setLinkedError] = useState<string | null>(null);
   const [undoError, setUndoError] = useState<string | null>(null);
-  const [result, setResult] = useState<{ done: number; total: number; failures: string[] } | null>(null);
+  const [result, setResult] = useState<{ done: number; total: number; failures: string[]; filed: Filed[] } | null>(null);
+  const [filed, setFiled] = useState<FiledGroup[]>([]);
+  const [filedErrors, setFiledErrors] = useState<Record<string, string>>({});
+  /** What was proposed for the lines brought back on this visit: the server no longer offers the reader's answer once a line changed. */
+  const [restored, setRestored] = useState<NonNullable<ReviewQueue["proposals"]>>({});
+  const [announced, setAnnounced] = useState("");
+  /** The rules that were on before a tap, so undoing it also undoes what the tap did to them. */
+  const rulesOn = useRef<ReadonlySet<string> | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const latest = useRef(0);
   const total = useRef<number | null>(null);
@@ -105,6 +114,16 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     // Once per visit: `load` changes with «Mostrar más», and asks nothing again.
   }, [api, canEdit]);
 
+  type Rule = { id: string; isActive: boolean };
+  const readRules = async (): Promise<Rule[] | null> => {
+    try { const response = await fetch(`${api}/bank/rules`, { cache: "no-store" }); return response.ok ? await response.json() as Rule[] : null; } catch { return null; }
+  };
+  const rememberRules = async () => {
+    const rules = await readRules();
+    rulesOn.current = rules && new Set(rules.filter((rule) => rule.isActive).map((rule) => rule.id));
+  };
+  useEffect(() => { if (canEdit) void rememberRules(); }, [api, canEdit]);
+
   // What the panel chooses from, when the first one opens.
   const needOptions = open !== null && !optionsRead;
   useEffect(() => {
@@ -137,7 +156,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     return () => clearTimeout(timer);
   }, [waitingForReader, busy, load, queue]);
 
-  const groups = useMemo(() => (queue ? groupLines(queue, apart) : []), [queue, apart]);
+  const groups = useMemo(() => (queue ? groupLines({ ...queue, proposals: { ...restored, ...queue.proposals } }, apart) : []), [queue, apart, restored]);
   const stateOf = (id: string) => lines[id] ?? blankState();
   const patch = (id: string, change: Partial<LineState>) => setLines((current) => ({ ...current, [id]: { ...(current[id] ?? blankState()), ...change } }));
   const signed = (pence: number) => signedText(pence, movementCopy);
@@ -201,7 +220,13 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
       setRuleError(null);
       setLines((current) => { const next = { ...current }; delete next[id]; return next; });
       setOpen(null);
-      toast.show({ message: copy.filed });
+      if (undoable(choice)) {
+        const place = choice.kind === "category" ? headingName : choiceText(choice, "", copy);
+        const next: FiledGroup = { group, before: groups[at + 1]?.id ?? null, place, choice, movementIds: targets.map((line) => line.movementId), ruleId: rule?.id ?? null, rulesBefore: rulesOn.current };
+        setFiled((current) => [...current.filter((item) => item.group.id !== id), next]);
+        setAnnounced(fill(copy.filedAs, { line: titleOf(group), place }));
+        if (rule) void rememberRules();
+      } else toast.show({ message: copy.filed });
     }
     await load();
     // The row is gone: the focus goes to the one that took its place.
@@ -229,6 +254,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     void apply(group, choice, { ruleText: choice.kind === "category" ? proposal.ruleText : undefined, proposal: "accepted" });
   };
 
+  const lastTogether = useRef<NonNullable<ReviewQueue["proposals"]>>({});
   const together = sureTogether(groups).filter((group) => !stateOf(group.id).proposal);
   const count = together.reduce((sum, group) => sum + group.lines.length, 0);
   const confirmAll = async () => {
@@ -250,6 +276,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
       ),
     })) return;
     setBusy("all");
+    lastTogether.current = Object.fromEntries(sent.flatMap((group) => group.lines.map((line) => [line.movementId, group.proposal!])));
     setKept(null);
     setLinked(null);
     try {
@@ -260,10 +287,11 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
       const names = new Map(sent.flatMap((group) => group.lines.map((line) => [line.movementId, titleOf(group)])));
       setResult({
         done: results.filter((item) => item.ok).length, total: results.length,
+        filed: body.lines.filter((line) => results.some((item) => item.ok && item.movementId === line.movementId)),
         failures: results.filter((item) => !item.ok).map((item) => `${names.get(item.movementId) ?? ""}: ${reviewErrorText(item.code, copy)}`),
       });
     } catch {
-      setResult({ done: 0, total: count, failures: [copy.errors.generic] });
+      setResult({ done: 0, total: count, failures: [copy.errors.generic], filed: [] });
     } finally {
       setBusy(null);
     }
@@ -318,6 +346,66 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
     } finally {
       setBusy(null);
     }
+  };
+
+  /** Puts filed lines back to wait, through the same routes the rest of the app uses; how many went back and why one did not. */
+  const sendBack = async (lines: readonly Filed[]): Promise<{ done: Set<string>; failure: string | null }> => {
+    const done = new Set<string>();
+    for (const { movementId, choice } of lines) {
+      try {
+        const [path, body] = choice.kind === "category" ? [`statement-imports/tray/${movementId}`, { headingId: null }] : [`bank/movements/${movementId}/kind`, { kind: "ordinary" }];
+        const response = await fetch(`${api}/${path}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(body) });
+        if (!response.ok) return { done, failure: reviewErrorText(await codeOf(response), copy) };
+        done.add(movementId);
+      } catch {
+        return { done, failure: copy.errors.generic };
+      }
+    }
+    return { done, failure: null };
+  };
+
+  /** «Deshacer» of one row: the line waits again as it was, and the rule the tap kept goes with it. */
+  const undoFiled = async (item: FiledGroup) => {
+    const { id } = item.group;
+    setBusy(id);
+    setFiledErrors((current) => { const next = { ...current }; delete next[id]; return next; });
+    // The rule first: were it to fail halfway, no rule is left filing lines on its own by a mistaken tap.
+    let failure: string | null = null;
+    if (item.ruleId && item.rulesBefore && !item.rulesBefore.has(item.ruleId)) {
+      const off = (await readRules())?.filter((rule) => !rule.isActive && item.rulesBefore!.has(rule.id)).map((rule) => rule.id) ?? null;
+      const turn = async (ruleId: string, isActive: boolean) => {
+        try { return (await fetch(`${api}/bank/rules/${ruleId}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ isActive }) })).ok; } catch { return false; }
+      };
+      if (off === null || !await turn(item.ruleId, false)) failure = copy.errors.generic;
+      else for (const ruleId of off) if (!await turn(ruleId, true)) failure = copy.errors.generic;
+    }
+    const back = failure ? null : await sendBack(item.movementIds.map((movementId) => ({ movementId, choice: item.choice })));
+    failure ??= back!.failure;
+    setBusy(null);
+    if (failure) { setFiledErrors((current) => ({ ...current, [id]: failure! })); await load(); return; }
+    if (item.group.proposal) setRestored((current) => ({ ...current, ...Object.fromEntries(item.movementIds.map((movementId) => [movementId, item.group.proposal!])) }));
+    setFiled((current) => current.filter((other) => other !== item));
+    // Without knowing which rules were on, the notice stays, with its own «Quitar la regla».
+    if (kept?.id === item.ruleId && item.rulesBefore) setKept(null);
+    setAnnounced("");
+    toast.show({ message: copy.undone });
+    void rememberRules();
+    await load();
+    requestAnimationFrame(() => (top.current?.querySelector<HTMLElement>(`[data-movement="${id}"] button`) ?? top.current)?.focus());
+  };
+
+  /** «Deshacer» of «Confirmar N seguras»: it kept no rules, so only the lines go back. */
+  const undoTogether = async () => {
+    if (!result) return;
+    setBusy("all");
+    const { done, failure } = await sendBack(result.filed);
+    const proposals = lastTogether.current;
+    setRestored((current) => ({ ...current, ...Object.fromEntries(Object.entries(proposals).filter(([movementId]) => done.has(movementId))) }));
+    setBusy(null);
+    if (failure) setResult({ ...result, filed: result.filed.filter(({ movementId }) => !done.has(movementId)), failures: [`${fill(copy.undoPartial, { done: done.size, total: result.filed.length })} ${failure}`] });
+    else { setResult(null); toast.show({ message: copy.undone }); }
+    await load();
+    requestAnimationFrame(() => top.current?.focus());
   };
 
   const undo = async (id: string) => {
@@ -428,10 +516,11 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
   if (!queue) return <LoadingState label={ui.states.loadingDefault} />;
   return (
     <div className={styles.stack} ref={top} tabIndex={-1} data-testid="pending-lines">
+      <p className="sr-only" role="status">{announced}</p>
       {!canEdit && limit === undefined && <Notice tone="info">{copy.readOnly}</Notice>}
       {result && (
-        <Notice tone={result.failures.length === 0 ? "success" : "warning"}>
-          {result.failures.length === 0 ? fill(copy.allDone, { count: result.done }) : fill(copy.someDone, { done: result.done, total: result.total })}
+        <Notice tone={result.failures.length === 0 ? "success" : "warning"} action={canEdit && result.filed.length > 0 ? <Button variant="quiet" busy={busy === "all"} disabled={busy !== null} onClick={() => void undoTogether()}>{copy.undo}<span className="sr-only">: {fill(copy.allDone, { count: result.filed.length })}</span></Button> : undefined}>
+          {result.failures.length === 0 ? (result.done === 1 ? copy.confirmedOne : fill(copy.confirmedMany, { count: result.done })) : fill(copy.someDone, { done: result.done, total: result.total })}
           {result.failures.length > 0 && <ul className={styles.failures}>{result.failures.map((failure, index) => <li key={index}>{failure}</li>)}</ul>}
         </Notice>
       )}
@@ -467,7 +556,15 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
       )}
       {canEdit && groups.some((group) => !group.proposal) && <p className={styles.muted}>{copy.tapHint}</p>}
       <section aria-label={fill(copy.region, { count: queue.total })}>
-        {groups.length > 0 ? <ul className={styles.list}>{groups.map(row)}</ul>
+        {groups.length + filed.length > 0 ? (
+          <ul className={styles.list}>
+            {withFiled(groups, filed).map((item) => ("group" in item ? (
+              <FiledLine key={`filed-${item.group.id}`} title={titleOf(item.group)} place={item.place} pence={item.group.lines.filter((line) => item.movementIds.includes(line.movementId)).reduce((sum, line) => sum + signedPence(line), 0)}
+                copy={copy} amounts={movementCopy} busy={busy === item.group.id} disabled={busy !== null} error={filedErrors[item.group.id] ?? null} onUndo={() => void undoFiled(item)}
+                onGone={() => setFiled((current) => current.filter((other) => other !== item))} />
+            ) : row(item)))}
+          </ul>
+        )
           : limit === undefined ? <EmptyState title={copy.emptyTitle} body={copy.empty} /> : null}
       </section>
       {queue.total > queue.lines.length && (limit === undefined ? (

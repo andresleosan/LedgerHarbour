@@ -297,7 +297,7 @@ for (const viewport of VIEWPORTS) {
       await fee.getByLabel("What is it?").fill("Premises");
       await fee.getByRole("button", { name: "Premises", exact: true }).click();
       await expect(rows).toHaveCount(3, firstCompile);
-      await expectToast(page, "Filed.");
+      await expect(page.getByTestId("review-filed")).toContainText("Premises");
       // The keyboard lands on the row now at that place.
       await expect.poll(() => page.evaluate(() => document.activeElement?.closest("[data-testid='review-line']") !== null)).toBe(true);
 

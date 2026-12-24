@@ -5,7 +5,6 @@ import { expect, test } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
-import { expectToast } from "../helpers/ui-gates";
 import { ceiling, upTo } from "../helpers/ceilings";
 
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -103,7 +102,7 @@ test("owner imports a bank statement, skips what is already recorded and gives i
   await coffee.getByLabel("What is it?").fill("prem");
   await coffee.getByRole("button", { name: "Premises", exact: true }).click(firstCompile);
   await expect(trayRows).toHaveCount(3, firstCompile);
-  await expectToast(page, "Filed.");
+  await expect(page.getByTestId("review-filed")).toContainText("Premises");
   await expect(trayRows.filter({ hasText: "Coffee Co" })).toHaveCount(0);
 
   // The same file again imports nothing.
