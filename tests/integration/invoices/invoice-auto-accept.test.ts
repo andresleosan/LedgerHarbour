@@ -419,6 +419,15 @@ describe("an invoice read by the local reader, with the business's auto-accept",
     expect(await approvals()).toEqual([]);
   });
 
+  it("enters an invoice whose lines pass the subtotal by the discount it prints, and not by one nobody could explain", async () => {
+    const { settle, approvals } = await world();
+    const given = { lines: [{ description: "Item", quantity: 1, net: "110.00", gst: null }] };
+    expect((await settle(reading({}, given))).reviewState).toBe("approved");
+    expect(await approvals()).toHaveLength(1);
+    const unexplained = await settle(reading({ invoiceNumber: "INV-7", invoiceDate: "2026-11-05" }, { ...given, warnings: [{ field: "lines", code: "sum_mismatch" }] }));
+    expect(unexplained.reviewState).not.toBe("approved");
+  });
+
   it("waits for the person when the approval itself has a review reason (GST claimed without the supplier's number)", async () => {
     const { f, settle, approvals } = await world();
     f.setRegistered(true);

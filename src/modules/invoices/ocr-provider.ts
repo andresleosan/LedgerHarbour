@@ -62,6 +62,8 @@ export interface OcrResult {
   unproven?: boolean;
   /** LH-082: no currency was read, but the paper shows one that is not pounds. */
   foreignCurrency?: boolean;
+  /** LH-082: the local reader tied the lines, the subtotal, the tax and the total by exact sums, with the discount the paper prints, and left no doubt in them. */
+  sumsProven?: boolean;
 }
 
 export interface OcrProvider {

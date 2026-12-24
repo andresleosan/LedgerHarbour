@@ -556,7 +556,7 @@ export async function createInvoiceFromOcr(
     const contact = await contactForSupplier(purchases, businessId, draft.supplier, result.supplierGstNumber?.value ?? null, now);
     // Until it is approved the invoice keeps only the number printed on its document; the supplier's own number covers it when it is checked.
     const supplierGstNumber = result.supplierGstNumber?.value?.trim() || null;
-    const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total });
+    const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total, ...(result.sumsProven ? { subtotalProven: draft.subtotal } : {}) });
     const lines: PurchaseLine[] = check.status === "no_lines" ? [] : check.lines;
     let coding: InvoiceCodingLine[] = [];
     const headingUsable = contact?.defaultHeadingId ? await headings.findById(contact.defaultHeadingId, businessId) : null;

@@ -6,6 +6,9 @@ import { agreedFields, readerChoices } from "./reader-choices";
 /** L10: what the local reader copies is never trusted enough to skip the owner's check (the parser asks for 0.8). */
 export { LOCAL_READ_CONFIDENCE };
 
+/** A warning in any of these, or on the whole document, leaves the sums unproven; so does a list of warnings cut at the 50 the contract keeps. */
+const SUM_FIELDS = /^(?:lines|subtotal$|taxAmount$|total$|document$)/;
+
 /**
  * LH-082: the local reader's answer for an invoice as the app's OCR result: every field it found at 0.79, a missing field
  * or one with a warning at 0. The answer only arrives through the queue (invoice-reading.ts settles it); there is no
@@ -29,6 +32,7 @@ export function ocrResultFromReading(reading: InvoiceReading): OcrResult {
     description: line.description, quantity: line.quantity, net: line.net, gst: line.gst, confidence: LOCAL_READ_CONFIDENCE,
   }));
   const gst = reading.supplierGstNumber?.trim() || null;
+  const sumsProven = reading.checks?.sums === true && reading.warnings.length < 50 && ![...warned].some((field) => SUM_FIELDS.test(field));
   return {
     fields,
     confidence,
@@ -37,5 +41,6 @@ export function ocrResultFromReading(reading: InvoiceReading): OcrResult {
     warnings: warnings.map(({ field, code }) => ({ field, code })),
     ...(reading.paper ? { paper: { kind: reading.paper.kind, payment: reading.paper.payment } } : {}),
     ...(reading.crossCheck ? { crossCheck: reading.crossCheck } : {}),
+    ...(sumsProven ? { sumsProven } : {}),
   };
 }
