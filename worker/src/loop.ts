@@ -262,9 +262,9 @@ export async function runLoop(
       // A question joins the batch, one at a time. The one a person is waiting for goes next, whatever model is on the card;
       // one nobody waits for (an imported line, without the owner's words) when the main reader's turn comes. Asked for
       // together with the invoices, the app gives them in its own order: those nobody waits for, after the invoices.
-      async between() {
+      async between(answers) {
         const kinds: WorkerJobKind[] = [
-          ...(!asking && open() && interactive.includes("line_proposal") && models.sameModel("invoice_read", "line_proposal") ? (["line_proposal"] as const) : []),
+          ...(answers && !asking && open() && interactive.includes("line_proposal") && models.sameModel("invoice_read", "line_proposal") ? (["line_proposal"] as const) : []),
           ...(more() ? (["invoice_read"] as const) : []),
         ];
         const next = kinds.length ? await take(kinds) : null;

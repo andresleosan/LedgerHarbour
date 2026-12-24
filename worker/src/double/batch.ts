@@ -18,15 +18,19 @@ export interface Batch {
   join(): { readers: ReaderPair; ask(urgent: boolean): Question; leave(): void };
 }
 export interface BatchOptions {
-  /** Called after each turn, with nobody using the card: whoever is waiting outside may join here. Must not throw. */
-  between?(): Promise<void>;
+  /**
+   * Called after each turn that had its model, with nobody using the card: whoever is waiting outside may join here.
+   * `answers`: the main reader loaded the last time it was wanted, so a question can be answered. Must not throw.
+   */
+  between?(answers: boolean): Promise<void>;
   sleep?(ms: number): Promise<void>;
 }
 interface Turn {
   role: ReaderRole;
   /** Somebody is looking at the screen: it goes before the invoices, even if the model has to change for it. */
   urgent: boolean;
-  run(): Promise<void>;
+  /** Whether its model was on the card, whatever came of the work. */
+  run(): Promise<boolean>;
 }
 
 export function createBatch(pair: ReaderPair, options: BatchOptions = {}): Batch {
@@ -35,6 +39,7 @@ export function createBatch(pair: ReaderPair, options: BatchOptions = {}): Batch
   let members = 0;
   let loaded: ReaderRole | null = null;
   let running = false;
+  let answers = true;
   let wake: () => void = () => undefined;
 
   /** The next turn: what is urgent, whoever wants the loaded model, or whoever is first once nobody else may still ask for it. */
@@ -54,9 +59,11 @@ export function createBatch(pair: ReaderPair, options: BatchOptions = {}): Batch
     running = true;
     try {
       for (let turn = await next(); turn; turn = await next()) {
-        loaded = turn.role;
-        await turn.run();
-        await options.between?.();
+        const ran = await turn.run();
+        loaded = ran ? turn.role : null;
+        if (turn.role === "first") answers = ran;
+        // A model that did not load asks for nothing more: it would only spend another job's attempt.
+        if (ran) await options.between?.(answers);
       }
     } finally {
       running = false;
@@ -79,7 +86,10 @@ export function createBatch(pair: ReaderPair, options: BatchOptions = {}): Batch
             // A failure is this invoice's own: the batch goes on.
             run: async () => {
               signal?.removeEventListener("abort", stop);
-              await own(() => pair.use(role, work, signal)).then(done, fail);
+              let ran = false;
+              const mine = (llm: LlmClient) => ((ran = true), work(llm));
+              await own(() => pair.use(role, mine, signal)).then(done, fail);
+              return ran;
             },
           };
           const stop = () => {

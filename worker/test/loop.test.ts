@@ -584,6 +584,25 @@ it("a person's question goes in between the invoices of a batch, and one that fa
   // Nobody waits for the one of an imported line: the model does not change for it.
   expect(await asked("")).toEqual(["first", "first", "first", "-> second", "second", "second", "second", "-> first", "proposal"]);
 
+  // The main reader does not load: nobody is asked for a question it could not answer.
+  const { pair: broken } = cards();
+  const second = broken.use;
+  broken.use = async (role, work, signal) => (role === "first" ? Promise.reject(new LlmError("model_unavailable")) : second(role, work, signal));
+  const down = harness({
+    jobs: [file("i1", "invoice_read")],
+    interactive: [null, proposal("p1")],
+    models: { readersFor: () => broken },
+    pipelines: {
+      invoice_read: async (_file, { readers }) => {
+        await readers!.use("first", async () => 0).catch(() => 0);
+        await readers!.use("second", async () => 0);
+        return {} as never;
+      },
+    },
+  });
+  await down.run();
+  expect(down.claims.filter(({ kinds, waitMs }) => waitMs === 0 && kinds.includes("line_proposal"))).toEqual([]);
+
   const again = harness({
     jobs: [{ ...file("i1", "invoice_read"), attempt: 2 }],
     interactive: [file("i2", "invoice_read")],
