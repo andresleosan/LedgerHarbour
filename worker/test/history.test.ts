@@ -159,7 +159,7 @@ describe("records", () => {
   it("round trip, also from another store that has to open the key", async () => {
     const { protector, calls } = fakeProtector();
     const first = store({ protector });
-    expect(await first.list({})).toEqual({ entries: [], next: null, total: 0 });
+    expect(await first.list({})).toEqual({ entries: [], next: null, total: 0, today: { total: 0, problems: 0 } });
     expect(calls.protect).toBe(0);
     await first.add(record());
     await first.add(minute(5, { kind: "line_proposal", input: proposalInput(), output: proposalOutput }));
@@ -366,7 +366,7 @@ describe("list", () => {
   it("an unknown cursor gives an empty page; one just removed still works", async () => {
     const history = store();
     for (let n = 0; n < 4; n++) await history.add(minute(n));
-    expect(await history.list({ before: "nope" })).toEqual({ entries: [], next: null, total: 4 });
+    expect(await history.list({ before: "nope" })).toMatchObject({ entries: [], next: null, total: 4 });
     const { next } = await history.list({ limit: 2 });
     await history.remove(next!);
     expect((await history.list({ before: next! })).entries.map((e) => e.jobId)).toEqual(["job-1", "job-0"]);
@@ -394,6 +394,24 @@ describe("list", () => {
     const page = await history.list({ kind: "invoice_read", limit: 1 });
     expect(page).toMatchObject({ total: 3, entries: [{ jobId: "job-4" }] });
   });
+});
+
+it("a job that went well in another attempt is no longer a problem, and today counts jobs", async () => {
+  const history = store();
+  const today = (n: number, over: Partial<NewRecord> = {}) => minute(n, { finishedAt: new Date(Date.parse(NOW) - n * 60000).toISOString(), ...over });
+  const bad = { result: "failed", failure: "internal", output: null } as const;
+  await history.add(today(9, { jobId: "again", ...bad }));
+  await history.add(today(8, { jobId: "again", attempt: 2 }));
+  await history.add(today(7, { jobId: "lost", ...bad }));
+  await history.add(today(6, { jobId: "lost", attempt: 2, result: "not_delivered" }));
+  await history.add(minute(-1500, { jobId: "before", ...bad }));
+  const all = await history.list({});
+  expect(all.entries.map((e) => [e.jobId, e.attempt, e.solved])).toEqual([["lost", 2, undefined], ["lost", 1, undefined], ["again", 2, undefined], ["again", 1, true], ["before", 1, undefined]]);
+  expect(all.today).toEqual({ total: 2, problems: 1 });
+  expect((await history.get(all.entries[3]!.id))?.solved).toBe(true);
+  const problems = await history.list({ result: "problems" });
+  expect(problems.entries.map((e) => e.jobId)).toEqual(["lost", "lost", "before"]);
+  expect(problems.today).toEqual(all.today);
 });
 
 it("retention: old records are not listed and purge deletes them, damaged ones by file date", async () => {

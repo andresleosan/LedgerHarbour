@@ -395,6 +395,12 @@ it("keeps what was read in the encrypted history and shows it in the local page"
   expect(entries[0]!.model).not.toBe("");
   expect(await (await fetch(page + "api/status", { headers })).json()).toMatchObject({ paused: false, app: { ok: true }, jobs: [] });
   expect((await fetch(page + "api/history")).status).toBe(403);
+  // The page's switch is the same as the tray's: the flag in dataDir.
+  for (const paused of [true, false]) {
+    const answer = await fetch(page + "api/pause", { method: "POST", headers: { ...headers, Origin: new URL(page).origin, "Content-Type": "application/json" }, body: JSON.stringify({ paused }) });
+    expect(await answer.json()).toMatchObject({ paused });
+    expect(existsSync(join(reader.config.dataDir, "paused"))).toBe(paused);
+  }
 
   expect(await reader.stop()).toBe(0);
   expect(existsSync(panelFile)).toBe(false);

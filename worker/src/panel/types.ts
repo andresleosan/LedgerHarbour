@@ -40,6 +40,8 @@ export interface HistoryEntry {
   model: string;
   /** Null for a failure, or for a job known only from registro.log. */
   summary: HistorySummary | null;
+  /** This attempt went wrong and another one of the same job went well. Worked out when asked, never stored. */
+  solved?: true;
 }
 export interface HistoryDetail extends HistoryEntry {
   /** The answer as the contract defines it for `kind`, with any optional field the app did not ask for; null for a failure. */
@@ -49,7 +51,8 @@ export interface HistoryDetail extends HistoryEntry {
 }
 export interface HistoryQuery {
   kind?: WorkerJobKind;
-  result?: HistoryResult;
+  /** `problems`: failed or not delivered, and no other attempt went well. */
+  result?: HistoryResult | "problems";
   /** Matches title, amount and model, ignoring case and accents. */
   text?: string;
   /** Records older than this id (exclusive). */
@@ -63,9 +66,11 @@ export interface HistoryPage {
   next: string | null;
   /** Records that match, whatever the page. */
   total: number;
+  /** Jobs that ended today, whatever the query; several attempts of a job count once. */
+  today: { total: number; problems: number };
 }
 export interface HistoryStore {
-  add(record: Omit<HistoryDetail, "id" | "summary">): Promise<void>;
+  add(record: Omit<HistoryDetail, "id" | "summary" | "solved">): Promise<void>;
   list(query: HistoryQuery): Promise<HistoryPage>;
   get(id: string): Promise<HistoryDetail | null>;
   remove(id: string): Promise<boolean>;
@@ -124,13 +129,19 @@ export interface ModelChooser {
 export interface PanelStatus {
   paused: boolean;
   engine: { state: "stopped" | "starting" | "ready"; reason: string | null };
-  app: { lastContactAt: string | null; ok: boolean | null };
-  jobs: { kind: WorkerJobKind; page: number | null; pages: number | null }[];
+  /** `failure`: "network", "contract" or an HTTP status. */
+  app: { lastContactAt: string | null; ok: boolean | null; failure?: string | null };
+  /** `since`: when its reading began. */
+  jobs: { kind: WorkerJobKind; page: number | null; pages: number | null; since?: string }[];
   /** Models whose files are missing or are not the ones that were in use. */
   models?: ModelNotice[];
+  /** Entries of the audit history that could not be written and wait in memory. */
+  auditWaiting?: number;
 }
 export interface PanelBackend {
   status(): PanelStatus;
+  /** The same switch as the tray and the `pause` and `resume` commands. */
+  pause(paused: boolean): Promise<void>;
   history: Pick<HistoryStore, "list" | "get" | "remove" | "clear">;
   models: ModelChooser;
   /** The audit history, only to look at it and export it; null when this reader keeps none. */

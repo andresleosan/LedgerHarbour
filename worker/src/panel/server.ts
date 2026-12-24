@@ -37,7 +37,7 @@ const FORBIDDEN = "Acceso no permitido. Abre esta página desde el icono de Ledg
 const recordId = z.string().min(1).max(200);
 const listQuery = z.strictObject({
   kind: z.enum(WORKER_JOB_KINDS).optional(),
-  result: z.enum(["ok", "failed", "not_delivered"]).optional(),
+  result: z.enum(["ok", "failed", "not_delivered", "problems"]).optional(),
   text: z.string().trim().max(200).optional(),
   before: recordId.optional(),
   limit: z
@@ -56,6 +56,7 @@ const chooseBody = z.strictObject({
   kind: z.enum(WORKER_JOB_KINDS),
   modelId: z.string().min(1).max(500),
 });
+const pauseBody = z.strictObject({ paused: z.boolean() });
 const nothing = z.strictObject({});
 
 type ErrorCode = "bad_request" | "not_found" | "method" | "media_type" | "too_large" | "history_key" | "internal" | ChooseError;
@@ -106,7 +107,7 @@ async function readJson(request: IncomingMessage): Promise<unknown> {
 /** `file`: the answer is text to be saved with that name, not JSON. */
 type Route = { method: "GET" | "POST"; file?: string; run(input: unknown): Promise<unknown> | unknown };
 
-function routes({ status, history, models, audit }: PanelBackend): Record<string, Route> {
+function routes({ status, pause, history, models, audit }: PanelBackend): Record<string, Route> {
   const trail = () => {
     if (!audit) throw new HttpError(404, "not_found");
     return audit;
@@ -116,6 +117,13 @@ function routes({ status, history, models, audit }: PanelBackend): Record<string
     "api/audit": { method: "GET", run: (q) => trail().page(parse(auditQuery, q)) },
     "api/audit/csv": { method: "GET", file: "auditoria-ledgerharbour.csv", run: (q) => trail().csv(parse(auditRange, q)) },
     "api/status": { method: "GET", run: (q) => (parse(nothing, q), status()) },
+    "api/pause": {
+      method: "POST",
+      run: async (body) => {
+        await pause(parse(pauseBody, body).paused);
+        return status();
+      },
+    },
     "api/history": {
       method: "GET",
       run: (q) => {
