@@ -38,6 +38,8 @@ export interface PendingLinesProps {
   limit?: number;
   /** After something was filed or undone here, or by the reader meanwhile. */
   onChanged?: () => void;
+  /** The first answer, when the page asked for it before drawing the list. */
+  ahead?: Promise<Response>;
 }
 
 /**
@@ -45,7 +47,7 @@ export interface PendingLinesProps {
  * confirms it, one button confirms all the ones the app is sure of, and «Otra cosa», or the whole row when nothing is
  * proposed, opens every other way to say what a line is.
  */
-export function PendingLines({ businessId, locale, limit, onChanged }: PendingLinesProps) {
+export function PendingLines({ businessId, locale, limit, onChanged, ahead }: PendingLinesProps) {
   const copy = messages[locale].review;
   const movementCopy = messages[locale].movements;
   const ui = messages[locale].ui;
@@ -79,6 +81,7 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
   const rulesOn = useRef<ReadonlySet<string> | null>(null);
   const top = useRef<HTMLDivElement>(null);
   const latest = useRef(0);
+  const first = useRef(ahead);
   const total = useRef<number | null>(null);
   const changed = useRef(onChanged);
   changed.current = onChanged;
@@ -87,7 +90,9 @@ export function PendingLines({ businessId, locale, limit, onChanged }: PendingLi
   const load = useCallback(async () => {
     const mine = ++latest.current;
     try {
-      const response = await fetch(`${api}/review?limit=${shown}`, { cache: "no-store" });
+      const asked = first.current;
+      first.current = undefined;
+      const response = await (asked ?? fetch(`${api}/review?limit=${shown}`, { cache: "no-store" }));
       if (!response.ok) throw new Error("load");
       const next = await response.json() as ReviewQueue;
       if (mine !== latest.current) return;
