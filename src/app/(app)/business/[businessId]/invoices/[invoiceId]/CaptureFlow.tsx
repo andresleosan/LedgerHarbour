@@ -592,7 +592,11 @@ export function CaptureFlow(props: CaptureFlowProps) {
   /** The end of this paper: its answers kept in the browser go, and the next one waiting opens; with none left, it says so. True when it opens another. */
   const finish = async (how: "approved" | "discarded", gstNotClaimed = false, approved?: Invoice): Promise<boolean> => {
     const supplier = current("supplier");
-    const offerUndo = (message: string) => approvedToast(message, approved ? [approvedPaper(approved, supplier)] : [], () => onUndone(invoiceId));
+    const offerUndo = (message: string) => approvedToast(message, approved ? [approvedPaper(approved, supplier)] : [], () => {
+      // As it was before the tap: approved again with no answer, what was paid would go in as not paid.
+      if (answer !== "") storage.set("session", paymentKey, JSON.stringify({ answer, accountId, paidOn, amount }));
+      onUndone(invoiceId);
+    });
     for (const key of [paymentKey, stepsKey, draftKey]) storage.set("session", key, null);
     pendingChanged();
     const waiting = await fetch(`/api/businesses/${businessId}/invoices/pending`, { cache: "no-store" }).then(async (response) => (response.ok ? await response.json() as PendingInvoices : null)).catch(() => null);

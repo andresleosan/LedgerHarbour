@@ -403,6 +403,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
         if (code === "CORRECTION_BANK" || code === "CORRECTION_CLOSED" || code === "CORRECTION_FILED") setRefusal(code); else showFailure(code);
         return;
       }
+      // An answer left on this phone from before is not how it was paid in the end, which is what the server proposes.
+      try { window.sessionStorage.removeItem(`lh-capture-payment:${invoiceId}`); } catch { /* private mode: nothing kept */ }
       pendingChanged();
       router.replace(urlWith({ view: null, mode: null }));
       readAgain();

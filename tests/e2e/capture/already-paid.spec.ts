@@ -7,7 +7,7 @@ import { PHONE, api, expectNoOverflow, expectTargets, firstCompile, receiptPhoto
 test("a receipt that the bank already paid asks which payment it is, and adds no other", async ({ page, browserWithDiagnostics: browser, diagnostics }) => {
   test.setTimeout(300_000);
   // The server answers with the payments to choose from.
-  diagnostics.allowConsoleError(/status of 409/, 3);
+  diagnostics.allowConsoleError(/status of 409/, 4);
   const suffix = Date.now().toString();
   await page.setViewportSize(PHONE);
   await signIn(page, `already-paid-${suffix}@example.com`);
@@ -50,7 +50,25 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await dialog.getByRole("button", { name: "Aprobar" }).click();
   await expect(page.getByTestId("capture-done")).toBeVisible();
   expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
-  expect(await api<unknown[]>(page, `/api/businesses/${businessId}/movements?yearId=${year.id}`)).toHaveLength(2);
+  const movements = async () => (await api<{ amount: string }[]>(page, `/api/businesses/${businessId}/movements?yearId=${year.id}`)).map((movement) => movement.amount);
+  expect(await movements()).toEqual(["-120.00", "-120.00"]);
+  // Its total put right later: the bank still took what it took, so the app asks whether that is still its payment instead of writing a second one.
+  await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=es&paper=receipt`);
+  await page.getByRole("button", { name: "Corregir", exact: true }).click(firstCompile);
+  await page.getByRole("dialog").getByRole("button", { name: "Corregir", exact: true }).click();
+  const total = page.locator('[data-detail="total"]');
+  await total.getByRole("button").click(firstCompile);
+  await total.locator("input").fill("114.00");
+  await approve.click();
+  const same = page.getByRole("dialog", { name: "¿Es este su pago?" });
+  await expect(same.getByRole("radio", { name: /CARD EXAMPLE CAFE/ })).toBeChecked();
+  await expect(same).toContainText("Antes de volver a revisión");
+  await expectNoOverflow(page, "is it still its payment");
+  await shot(page, "32-still-its-payment-390");
+  await same.getByRole("button", { name: "Aprobar" }).click();
+  await expect(page.getByTestId("capture-done")).toBeVisible();
+  expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
+  expect(await movements()).toEqual(["-120.00", "-120.00"]);
 });
 
 test("a pay run asks whether the wages the bank already paid are its payment", async ({ page, browserWithDiagnostics: browser, diagnostics }) => {
