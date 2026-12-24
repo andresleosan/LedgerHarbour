@@ -759,11 +759,11 @@ export async function getInvoiceWithCoding(invoiceId: InvoiceId, actor: Onboardi
   const coding = await resolved.codings.list(invoice.businessId, invoice.id);
   const key = supplierKey(invoice.supplier);
   // How the owner filed this supplier the last time comes before what a model thinks.
-  const learned = key ? await resolved.codings.findSupplierHeadingId(invoice.businessId, key, invoice.id) : null;
-  const headingId = learned ?? invoice.readerHeadingId ?? null;
+  const learned = key ? await resolved.codings.findSupplierHeading(invoice.businessId, key, invoice.id) : null;
+  const headingId = learned?.headingId ?? invoice.readerHeadingId ?? null;
   const heading = headingId ? await resolved.headings.findById(headingId, invoice.businessId) : null;
   const suggestedHeadingId = heading?.isActive && heading.blockedReason === null ? heading.id : null;
-  return { invoice, coding, suggestedHeadingId, suggestedBy: suggestedHeadingId === null ? null : learned ? "supplier" : "reader" };
+  return { invoice, coding, suggestedHeadingId, suggestedBy: suggestedHeadingId === null ? null : learned?.approvedByPerson ? "supplier" : "reader" };
 }
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;

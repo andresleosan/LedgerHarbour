@@ -339,7 +339,7 @@ async function proposeInvoiceCategory(invoice: Invoice, reading: InvoiceReading,
     const codings = input.codings ?? runtimeCodings ?? resolveInvoiceCodingRepository(dependencies.invoices);
     if ((await codings.list(invoice.businessId, invoice.id)).length > 0) return;
     const supplier = supplierKey(invoice.supplier);
-    if (supplier && await codings.findSupplierHeadingId(invoice.businessId, supplier, invoice.id)) return;
+    if (supplier && await codings.findSupplierHeading(invoice.businessId, supplier, invoice.id)) return;
     const contact = purchases && invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null;
     if (contact?.defaultHeadingId) return await keepProposedCategory(invoice.businessId, invoice.id, contact.defaultHeadingId, dependencies.invoices);
     // Already asked, to enter it by itself.

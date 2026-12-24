@@ -337,6 +337,26 @@ describe("an invoice read by the local reader, with the business's auto-accept",
       expect(await w.queue.activeFor("line_proposal", autoInvoiceSubject(next.id))).not.toBeNull();
     });
 
+    it("says it is the one used with the supplier only when a person approved it", async () => {
+      const { f, invoice, review, settle } = await waiting();
+      const { travel, fuel } = { travel: Object.values(f.headings).find((id) => id !== f.headings.fuel)!, fuel: f.headings.fuel };
+      const filed = async (number: string, headingId: string, changes: Partial<Invoice>) => {
+        const other = await settle(reading({ invoiceNumber: number }));
+        await f.context.invoiceCodingRepository.replace(f.businessId, other.id, [{ headingId, amount: "100.00" }], new Date().toISOString());
+        await f.context.invoiceRepository.updateIfUnchanged({ ...other, ...changes, updatedAt: new Date(Date.now() + 1000).toISOString() }, other.reviewState, other.updatedAt);
+      };
+      // One still waiting, and one the reader entered by itself.
+      await filed("INV-3", fuel, {});
+      expect(await review()).toMatchObject({ suggestedHeadingId: fuel, suggestedBy: "reader" });
+      await filed("INV-4", fuel, { reviewState: "approved", approvedBy: "reader" });
+      expect(await review()).toMatchObject({ suggestedHeadingId: fuel, suggestedBy: "reader" });
+      // The person's word comes before a later one of the reader's.
+      await filed("INV-5", travel, { reviewState: "approved" });
+      await filed("INV-6", fuel, { reviewState: "approved", approvedBy: "reader" });
+      expect(await review()).toMatchObject({ suggestedHeadingId: travel, suggestedBy: "supplier" });
+      expect(invoice.reviewState).not.toBe("approved");
+    });
+
     it("never touches what the owner chose or approved meanwhile", async () => {
       const { f, invoice, answer, review } = await waiting();
       const own = Object.values(f.headings).find((id) => id !== f.headings.fuel)!;
