@@ -201,6 +201,10 @@ it("saying late that the business is registered points at what has no GST", asyn
   // What is entered from now on carries its GST and is not in the list.
   await issueSale(l.w, { key: "NEW", customer: "Cafe", date: "2026-08-22", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
   expect((await alerts(l, "gst_entries_without"))[0].es.title).toBe("1 venta y 1 compra o gasto no llevan GST");
+  // Nor is a sale entered afterwards that has none on purpose: its tax point is before the registration.
+  pinDate("2026-12-21T10:00:00Z");
+  await l.w.ok("POST", `${l.w.base}/sales/invoices`, { customerName: "Cafe", issueDate: "2026-07-05", taxPointDate: "2026-06-28", lines: [{ description: "Work", netPence: 100_000, gstTreatment: "standard" }] });
+  expect((await alerts(l, "gst_entries_without"))[0].es.title).toBe("1 venta y 1 compra o gasto no llevan GST");
 });
 
 it("changing a no to registered, from the same day, points at everything entered in between", async () => {

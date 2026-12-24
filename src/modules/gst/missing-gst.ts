@@ -20,8 +20,8 @@ const DAY = 86_400_000;
 
 /**
  * What was entered before the owner said the business was registered, dated from the registration on: the sales owe a GST that
- * no return has, and the purchases one nobody claims. Only a registration answered after it began can have any, so for every
- * other business this reads two facts and nothing else.
+ * no return has, and the purchases one nobody claims. What was entered afterwards without GST has none on purpose. Only a
+ * registration answered after it began can have any, so for every other business this reads two facts and nothing else.
  */
 export async function entriesWithoutGst(businessId: BusinessId, overrides: Partial<GstDependencies> = {}, range?: GstPeriod): Promise<EntryWithoutGst[]> {
   const deps = await resolveGstDependencies(overrides, ["ledger", "profiles", "facts", "chart"]);
@@ -37,7 +37,7 @@ export async function entriesWithoutGst(businessId: BusinessId, overrides: Parti
     if (from > to) continue;
     const rate = await rateRuleAt("gst.standard_rate", to);
     for (const entry of liveEntries(await deps.ledger.listEntries(businessId, { from, to }))) {
-      if (seen.has(entry.id) || !KINDS.has(entry.sourceKind) || entry.lines.some((line) => line.account === CONTROL.gst)) continue;
+      if (seen.has(entry.id) || entry.createdAt > createdAt || !KINDS.has(entry.sourceKind) || entry.lines.some((line) => line.account === CONTROL.gst)) continue;
       const sideOf = (line: JournalLineInput): EntryWithoutGst["side"] | null => {
         const account = accounts.get(line.account);
         if (roundedShare(line.debitPence + line.creditPence, rate.numerator, rate.denominator) === 0) return null;
