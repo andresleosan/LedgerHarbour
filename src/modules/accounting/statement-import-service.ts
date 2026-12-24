@@ -35,6 +35,7 @@ export const STATEMENT_IMPORT_ERROR_CODES = {
   LINES_OUTSIDE_PERIOD: "LINES_OUTSIDE_PERIOD",
   DATE_FORMAT_REQUIRED: "DATE_FORMAT_REQUIRED",
   STATEMENT_HAS_ERRORS: "STATEMENT_HAS_ERRORS",
+  IN_ANOTHER_ACCOUNT: "IN_ANOTHER_ACCOUNT",
 } as const;
 export type StatementImportErrorCode = (typeof STATEMENT_IMPORT_ERROR_CODES)[keyof typeof STATEMENT_IMPORT_ERROR_CODES];
 export type StatementLineError = { line: number; reason: StatementLineReason | "OUTSIDE_OPEN_YEAR" | "PERIOD_LOCKED" };
@@ -79,6 +80,8 @@ export interface StatementImportInput {
    * account has one of its day and amount from before, or an imported period covers its day. The reader's automatic confirmation uses it, so nobody has to be told what was left out.
    */
   wholeOrNothing?: boolean;
+  /** The owner has been told that the same lines are in another account, and wants them in this one too. */
+  inBoth?: boolean;
 }
 
 /** What a caller adds to the import's own transaction; a throw from either undoes the whole import. */
@@ -123,6 +126,8 @@ export interface StatementPreview {
   /** Lines dated in a locked period: left out, the rest still imports. */
   rejected: StatementLineError[];
   period: StatementPeriodSummary | null;
+  /** Another account that has every line of this file already: it is probably the one the file is of. */
+  alsoIn: { id: string; name: string } | null;
 }
 
 export interface StatementImportResult {
@@ -304,6 +309,8 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
     return { ...row, outcome: (best ? "already_recorded" : "new") as StatementOutcome, answeredBy: best && !best.answered ? best.movement : null };
   });
 
+  const alsoIn = rows.some((row) => row.outcome === "new") ? await otherAccountWith(context, account.id, prefix, inOpenYear) : null;
+
   const count = (outcome: StatementOutcome) => rows.filter((row) => row.outcome === outcome).length;
   const { zero, notSterling, notCompleted } = parsed.skipped;
   const counts: StatementCounts = {
@@ -313,7 +320,29 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
     alreadyRecorded: count("already_recorded"),
     skipped: parsed.skipped,
   };
-  return { account, rows, errors, rejected, counts };
+  return { account, rows, errors, rejected, counts, alsoIn };
+}
+
+/** How many lines have to be somewhere else before it says something: word for word, or by day and amount when the other came from the other format. */
+const SAME_FILE_LINES = 2;
+const SAME_DAYS_LINES = 4;
+
+/** The other account whose statements have every one of these lines, or null. */
+async function otherAccountWith(context: StatementContext, accountId: string, prefix: string, rows: ReadonlyArray<{ date: string; amountPence: number; description: string }>): Promise<{ id: string; name: string } | null> {
+  if (rows.length < SAME_FILE_LINES) return null;
+  const lines = (await allMovements(context)).filter((movement) => movement.origin === "statement" && movement.moneyAccountId !== accountId);
+  const hasAll = (kept: Movement[], keyOfMovement: (movement: Movement) => string, keyOfRow: (row: (typeof rows)[number]) => string) => {
+    const left = new Map<string, number>();
+    for (const movement of kept) left.set(keyOfMovement(movement), (left.get(keyOfMovement(movement)) ?? 0) + 1);
+    return rows.every((row) => { const count = left.get(keyOfRow(row)) ?? 0; left.set(keyOfRow(row), count - 1); return count > 0; });
+  };
+  const worded = (date: string, pence: number, text: string) => `${date}|${pence}|${(normaliseDescription(text).slice(0, 200).trim() || normaliseDescription(STATEMENT_DEFAULT_NARRATIVE))}`;
+  for (const account of await context.money.listAccounts(context.businessId)) {
+    const kept = lines.filter((movement) => movement.moneyAccountId === account.id);
+    if (hasAll(kept, (movement) => worded(movement.movementDate, parsePounds(movement.amount), movement.narrative), (row) => worded(row.date, row.amountPence, row.description))
+      || (rows.length >= SAME_DAYS_LINES && hasAll(kept.filter((movement) => !movement.sourceRef?.startsWith(prefix)), (movement) => `${movement.movementDate}|${parsePounds(movement.amount)}`, (row) => `${row.date}|${row.amountPence}`))) return { id: account.id, name: account.name };
+  }
+  return null;
 }
 
 /**
@@ -374,7 +403,7 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   return guard(async () => {
     const parsed = parse(input);
-    const { rows, errors, rejected, counts } = await analyse(context, input, parsed);
+    const { rows, errors, rejected, counts, alsoIn } = await analyse(context, input, parsed);
     return {
       headers: parsed.headers,
       mapping: parsed.mapping,
@@ -385,6 +414,7 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
       errors,
       rejected,
       period: statementPeriodOf(input, parsed),
+      alsoIn,
     };
   });
 }
@@ -406,8 +436,9 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
       // statements that overlap, read at the same moment) must see the first one's before it looks for duplicates.
       await context.money.lockYears(context.businessId);
       await steps.before?.();
-      const { account, rows, errors, rejected, counts } = await analyse(context, input, parsed);
+      const { account, rows, errors, rejected, counts, alsoIn } = await analyse(context, input, parsed);
       if (errors.length > 0) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.STATEMENT_HAS_ERRORS, errors);
+      if (alsoIn && input.inBoth !== true) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.IN_ANOTHER_ACCOUNT);
       if (input.wholeOrNothing === true) {
         const known = await inBooksAlready(context, account.id);
         const leftOut: RefusedStatementLine[] = [...rejected, ...rows.flatMap((row): RefusedStatementLine[] =>

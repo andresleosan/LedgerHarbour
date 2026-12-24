@@ -22,6 +22,7 @@ export const statementBodySchema = z.object({
   csv: z.string(),
   mapping: mappingSchema.optional(),
   dateFormat: z.enum(DATE_FORMATS).optional(),
+  inBoth: z.boolean().optional(),
   period: z.object({
     start: z.string().optional(),
     end: z.string().optional(),

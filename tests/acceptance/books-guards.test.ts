@@ -9,7 +9,7 @@ import { buildSyntheticTemplate, SYNTHETIC_HEADINGS } from "../fixtures/workbook
 import { XLSX } from "./books";
 import { pinDate } from "./harness";
 import { balances, bill, closeLab, GST_ALL_YEAR, lab, movementCalled, movements, plainLab, purchase, review, statement, type Lab } from "./guard-lab";
-import { approvePack, buildGstPack, enterPurchase, issueSale } from "./s2-flows";
+import { approvePack, buildGstPack, csvOf, enterPurchase, issueSale } from "./s2-flows";
 
 let l: Lab | undefined;
 vi.setConfig({ testTimeout: 60_000 });
@@ -385,4 +385,20 @@ it("a movement, a transfer or an adjustment sent again after a lost answer is no
   // Another one, with its own key, is another one.
   for (const [path, body] of bodies) await l.w.ok("POST", path, { clientKey: "guard-send-3", ...body });
   expect(await balances(l)).toEqual(Object.fromEntries(Object.entries(once).map(([account, pence]) => [account, pence * 2])));
+});
+
+it("a statement that is in another account already is not entered in this one without asking", async () => {
+  l = await lab("S1");
+  const second = await l.w.ok<{ id: string }>("POST", `${l.w.base}/money-accounts`, { name: "Second bank", kind: "bank" });
+  const lines = [{ date: "2026-03-05", narrative: "SHOP ONE", amountPence: -1_234 }, { date: "2026-03-06", narrative: "SHOP TWO", amountPence: -4_321 }];
+  await statement(l, "2026-03-01", "2026-03-31", lines);
+  const file = { accountId: second.id, csv: csvOf(lines) };
+  expect((await l.w.ok<{ alsoIn: { id: string } | null }>("POST", `${l.w.base}/statement-imports/preview`, file)).alsoIn).toMatchObject({ id: l.books.bankAccountId });
+  const refused = await l.w.call<{ error: { code: string } }>("POST", `${l.w.base}/statement-imports`, file);
+  expect([refused.status, refused.body.error.code]).toEqual([422, "IN_ANOTHER_ACCOUNT"]);
+  expect(await movements(l)).toHaveLength(2);
+  // The owner says that it is of this account all the same.
+  expect((await l.w.ok<{ imported: number }>("POST", `${l.w.base}/statement-imports`, { ...file, inBoth: true })).imported).toBe(2);
+  // A file with a line of its own is another statement.
+  expect((await statement(l, "2026-03-07", "2026-03-31", [{ date: "2026-03-07", narrative: "SHOP THREE", amountPence: -99 }], { accountId: second.id })).status).toBe(201);
 });

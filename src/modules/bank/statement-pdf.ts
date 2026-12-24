@@ -459,6 +459,7 @@ async function confirmReading(context: BankContext, dependencies: StatementPdfDe
 /** LH-082: why the lines of an automatic confirmation refused it, as the screen's fixed code; null when it was something else. */
 function leftOutBecause(error: unknown): "already_in_books" | "may_be_in_books" | "period_locked" | null {
   if (!(error instanceof StatementImportError)) return null;
+  if (error.code === "IN_ANOTHER_ACCOUNT") return "may_be_in_books";
   if (error.errors.some((entry) => entry.reason === "PERIOD_LOCKED")) return "period_locked";
   // Said before the next one, which promises that nothing is added twice: a line worded another way would be.
   if (error.errors.some((entry) => entry.reason === "MAY_BE_IN_BOOKS")) return "may_be_in_books";

@@ -7,7 +7,7 @@ import type { FinancialYear } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import { STATEMENT_MAX_BYTES, type DateFormat } from "@/modules/accounting/statement-csv";
 import type { StatementImportResult, StatementLineError, StatementPreview } from "@/modules/accounting/statement-import-service";
-import { ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select } from "@/ui/primitives";
 import { AddAccountButton, OpenYearButton } from "@/ui/start-books/StartBooks";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
@@ -166,13 +166,14 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
     : preview.needsDateFormat ? copy.blocked.dateFormat
     : preview.errors.length > 0 ? copy.blocked.errors
     : preview.counts.toImport === 0 ? copy.blocked.nothing
+    : preview.alsoIn ? fill(copy.alsoIn.title, { account: preview.alsoIn.name })
     : null;
 
-  const runImport = async () => {
-    if (!file || !preview || blocked || !year) return;
+  const runImport = async (inBoth = false) => {
+    if (!file || !preview || (blocked && !inBoth) || !year) return;
     const mapping = mappingFrom(columns);
     setBusy("import"); setFileError(null); setImported(null);
-    const result = await send(`${api}/statement-imports?locale=${locale}`, "POST", { accountId, csv: file.text, ...(mapping ? { mapping } : {}), ...(dateFormat ? { dateFormat } : {}) });
+    const result = await send(`${api}/statement-imports?locale=${locale}`, "POST", { accountId, csv: file.text, ...(mapping ? { mapping } : {}), ...(dateFormat ? { dateFormat } : {}), ...(inBoth ? { inBoth } : {}) });
     if (result.ok) {
       const done = result.body as StatementImportResult;
       setImported({ count: done.imported, rejected: done.rejected ?? [], fileAlreadyImported: done.fileAlreadyImported === true });
@@ -242,6 +243,15 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
               <PdfStep api={api} locale={locale} copy={messages[locale].statementPdf} chosen={pdf} disabled={busy !== null} reviewHref={hrefFor(`/business/${businessId}/movements/review`)}
                 accounts={accounts.filter((account) => account.kind === "bank").map((account) => ({ id: account.id, name: account.name, number: account.accountNumberMasked ?? "" }))}
                 onTaken={() => setPdf(null)} onActive={setPdfActive} onChanged={async (went) => { await load(); if (went) setTurn((current) => current + 1); }} />
+            )}
+
+            {!readOnly && preview?.alsoIn && file && (
+              <Notice tone="warning" title={fill(copy.alsoIn.title, { account: preview.alsoIn.name })} action={(
+                <div className="lh-actions">
+                  <Button variant="primary" disabled={busy !== null} onClick={() => changeAccount(preview.alsoIn!.id)}>{fill(copy.alsoIn.change, { account: preview.alsoIn.name })}</Button>
+                  <Button variant="quiet" disabled={busy !== null} onClick={() => void runImport(true)}>{copy.alsoIn.both}</Button>
+                </div>
+              )}>{copy.alsoIn.body}</Notice>
             )}
 
             {!readOnly && preview && file && (

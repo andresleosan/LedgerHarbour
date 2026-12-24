@@ -831,7 +831,14 @@
       "nothing": "No hay líneas nuevas para importar."
     },
     "imported": "{count} líneas importadas.",
+    "alsoIn": {
+      "title": "Este extracto ya está en «{account}»",
+      "body": "Todos sus movimientos están allí. Importarlo aquí los contaría dos veces.",
+      "change": "Es de «{account}»",
+      "both": "Importar aquí también"
+    },
     "fileErrors": {
+      "IN_ANOTHER_ACCOUNT": "Ese extracto ya está en otra cuenta.",
       "TOO_LARGE": "Este archivo es demasiado grande. Descarga un periodo más corto: hasta 1 MB y 5.000 líneas.",
       "UPLOAD_REQUEST_TOO_LARGE": "Este archivo es demasiado grande. Descarga un periodo más corto: hasta 1 MB y 5.000 líneas.",
       "EMPTY_STATEMENT": "Este archivo está vacío.",
@@ -1388,6 +1395,7 @@
       "READING_OUTSIDE_OPEN_YEAR": "Hay movimientos fuera del año abierto. Abre antes ese año.",
       "ACCOUNT_NUMBER_MISMATCH": "Esa cuenta tiene otro número, o el número del extracto es de otra cuenta.",
       "ACCOUNT_NOT_BANK": "Elige una cuenta de banco.",
+      "IN_ANOTHER_ACCOUNT": "Este extracto ya está en otra cuenta. Elige esa, o borra primero allí sus movimientos.",
       "LINES_OUTSIDE_PERIOD": "Hay movimientos con fechas fuera de las del extracto.",
       "INVALID_CORRECTION": "No se pudo guardar esa corrección."
     },

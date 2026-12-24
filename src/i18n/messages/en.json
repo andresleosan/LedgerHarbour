@@ -831,7 +831,14 @@
       "nothing": "There are no new lines to import."
     },
     "imported": "{count} lines imported.",
+    "alsoIn": {
+      "title": "This statement is already in “{account}”",
+      "body": "All its lines are there. Importing it here would count them twice.",
+      "change": "It is “{account}”",
+      "both": "Import it here too"
+    },
     "fileErrors": {
+      "IN_ANOTHER_ACCOUNT": "That statement is already in another account.",
       "TOO_LARGE": "This file is too big. Download a shorter period: up to 1 MB and 5,000 lines.",
       "UPLOAD_REQUEST_TOO_LARGE": "This file is too big. Download a shorter period: up to 1 MB and 5,000 lines.",
       "EMPTY_STATEMENT": "This file is empty.",
@@ -1388,6 +1395,7 @@
       "READING_OUTSIDE_OPEN_YEAR": "Some lines fall outside the open financial year. Open that year first.",
       "ACCOUNT_NUMBER_MISMATCH": "That account has another number, or the statement's number belongs to another account.",
       "ACCOUNT_NOT_BANK": "Choose a bank account.",
+      "IN_ANOTHER_ACCOUNT": "This statement is already in another account. Choose that one, or delete its lines there first.",
       "LINES_OUTSIDE_PERIOD": "Some lines are dated outside the statement's dates.",
       "INVALID_CORRECTION": "That correction could not be saved."
     },
