@@ -40,6 +40,10 @@ describe("writes that another site asks for", () => {
   });
 });
 
+it("a null character in the address goes no further", () => {
+  for (const path of ["/api/businesses/a%00b/inbox", "/api/businesses/b1/ledger/entries?account=a%00b"]) expect(ask("GET", path).status, path).toBe(400);
+});
+
 describe("the size of what is sent", () => {
   const sized = (path: string, bytes: number) => ask("POST", path, { "content-length": String(bytes) });
 

@@ -8,6 +8,7 @@ import { t } from "@/modules/experience/text";
 import { localeHref } from "@/modules/experience/ui/format";
 import styles from "@/modules/experience/ui/home.module.css";
 import { ruleTitle, ruleValue } from "@/modules/experience/ui/rule-display";
+import { decoded as readable } from "@/modules/shared/decoded";
 import { formatDate } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
 import { ButtonLink, EmptyState, ErrorState, LoadingState, PageHeader } from "@/ui/primitives";
@@ -45,7 +46,7 @@ export default function ExplainPage({ params }: { params: Promise<{ businessId: 
     return () => { current = false; };
   }, [businessId, figureKey, locale, attempt]);
 
-  const decoded = decodeURIComponent(figureKey);
+  const decoded = readable(figureKey);
   const area = explanation?.area ?? decoded.split(".")[0];
   const back = backTarget(area, businessId, locale);
   const names = messages[locale].experience.explain.figureNames as Record<string, string>;

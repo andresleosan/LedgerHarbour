@@ -12,7 +12,7 @@ export function middleware(request: NextRequest) {
   try {
     assertProductionConfiguration();
     const path = request.nextUrl.pathname;
-    const refusal = refuseRequest({ method: request.method, path, headers: request.headers });
+    const refusal = refuseRequest({ method: request.method, path, query: request.nextUrl.search, headers: request.headers });
     if (refusal) {
       return NextResponse.json(
         { error: { code: refusal.code, message: "The request was refused." } },

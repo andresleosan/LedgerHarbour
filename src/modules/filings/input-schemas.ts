@@ -1,9 +1,10 @@
 import { z } from "zod";
 
 import { MAX_PENCE } from "../accounting/money";
+import { isIsoDate } from "../shared/iso-date";
 
 const pence = z.number().int().min(0).max(MAX_PENCE);
-const isoDate = z.union([z.string().regex(/^\d{4}-\d{2}-\d{2}$/), z.literal("")]);
+const isoDate = z.union([z.string().refine(isIsoDate), z.literal("")]);
 const text = (max: number) => z.string().trim().max(max);
 const names = z.array(text(200)).max(100);
 

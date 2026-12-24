@@ -1,3 +1,5 @@
+import { isIsoDate } from "../shared/iso-date";
+
 /** Dated answers (PRO-1): the answer in force at a date is the latest fact of its key with `effectiveFrom <= date`. */
 
 export const BOOLEAN_ANSWERS = [
@@ -70,7 +72,6 @@ export function isTrue(value: string | undefined): boolean {
   return value === "true";
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Returns an error code for a value the key cannot hold, or null when it is fine. */
 export function invalidAnswer(key: AnswerKey, value: string): "INVALID_ANSWER" | null {
@@ -84,7 +85,7 @@ export function invalidAnswer(key: AnswerKey, value: string): "INVALID_ANSWER" |
     case "incorporation_date":
     case "business_name_renewal_date":
     case "business_licence_renewal_date":
-      return ISO_DATE.test(value) && !Number.isNaN(Date.parse(value)) ? null : "INVALID_ANSWER";
+      return isIsoDate(value) ? null : "INVALID_ANSWER";
     case "retail_turnover_pence": return /^\d{1,14}$/.test(value) ? null : "INVALID_ANSWER";
     case "reminder_lead_days": return /^\d{1,3}(,\d{1,3}){0,5}$/.test(value) ? null : "INVALID_ANSWER";
     case "takings_methods": return value.split(",").every((part) => (TAKINGS_METHODS as readonly string[]).includes(part)) ? null : "INVALID_ANSWER";

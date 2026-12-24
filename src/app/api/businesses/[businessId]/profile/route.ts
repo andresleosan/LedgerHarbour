@@ -5,10 +5,11 @@ import { IDENTIFIER_KINDS } from "../../../../../modules/profile/repository";
 import { currentActorId, identityRequired, invalidProfileRequest, profileErrorResponse, readJsonBody } from "../../../../../modules/profile/route-support";
 import { getProfileView, saveProfileAnswers } from "../../../../../modules/profile/service";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
+import { isIsoDate } from "../../../../../modules/shared/iso-date";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = z.string().refine(isIsoDate);
 const saveSchema = z
   .object({
     answers: z.array(z.object({ key: z.string().max(100), value: z.string().max(2000), effectiveFrom: isoDate }).strict()).max(60).optional(),

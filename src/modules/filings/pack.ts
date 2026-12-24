@@ -17,9 +17,9 @@ import { ruleTableBlocks } from "./layout";
 import { findObligationPeriod, normalisePackKind, obligationKindFor } from "./obligations";
 import { builderFor } from "./kinds";
 import { FILING_ERROR_CODES, FilingError, type BuiltPack, type FigureChange, type PackFigure, type PackKind, type StoredPack } from "./types";
+import { isIsoDate } from "../shared/iso-date";
 
 const PERIOD_KEY = /^[A-Za-z0-9_-]{1,50}$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const IDENTIFIERS_FIGURE = "identifiers";
 export const YEAR_BASIS_FIGURE = "year_snapshot";
 export const BLOCKERS_FIGURE = "blockers";
@@ -222,7 +222,7 @@ async function checkedDocument(deps: FilingDeps, businessId: BusinessId, documen
 }
 
 function checkedDate(value: unknown): string {
-  if (typeof value !== "string" || !ISO_DATE.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) throw new FilingError(FILING_ERROR_CODES.INVALID_REQUEST);
+  if (!isIsoDate(value)) throw new FilingError(FILING_ERROR_CODES.INVALID_REQUEST);
   return value;
 }
 

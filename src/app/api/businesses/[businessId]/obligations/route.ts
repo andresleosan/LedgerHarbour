@@ -9,10 +9,11 @@ import { changeObligationStatus, getSetupState, listObligationPeriodsFor } from 
 import { thresholdWarnings } from "../../../../../modules/profile/watch";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
+import { isIsoDate } from "../../../../../modules/shared/iso-date";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
-const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const isoDate = z.string().refine(isIsoDate);
 const patchSchema = z
   .object({
     kind: z.string().min(1).max(100),

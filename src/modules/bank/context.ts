@@ -160,8 +160,7 @@ export async function appendAudit(context: Pick<BankContext, "tenancy" | "busine
 const DAY = 86_400_000;
 export const addDays = (date: string, days: number): string => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY).toISOString().slice(0, 10);
 export const daysBetween = (from: string, to: string): number => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY);
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
-export const isIsoDate = (value: unknown): value is string => typeof value === "string" && ISO.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
+export { isIsoDate } from "../shared/iso-date";
 
 export const penceOf = (movement: Pick<Movement, "amount">): number => parsePounds(movement.amount);
 

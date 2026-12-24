@@ -10,9 +10,9 @@ const READER = /^\/api\/worker\//;
 /** The largest JSON a page sends is a bank statement in CSV of 1 MB, which quotes and accents make longer. */
 export const MAX_JSON_REQUEST_BYTES = 2.5 * 1024 * 1024;
 
-export type Refusal = { code: "CROSS_SITE_REQUEST"; status: 403 } | { code: "REQUEST_TOO_LARGE"; status: 413 };
+export type Refusal = { code: "CROSS_SITE_REQUEST"; status: 403 } | { code: "REQUEST_TOO_LARGE"; status: 413 } | { code: "INVALID_REQUEST"; status: 400 };
 
-type Asked = { method: string; path: string; headers: Pick<Headers, "get"> };
+type Asked = { method: string; path: string; query?: string; headers: Pick<Headers, "get"> };
 
 /**
  * True when a browser says that the page asking is not one of ours. `Sec-Fetch-Site` cannot be written by a page. A browser
@@ -32,8 +32,11 @@ function fromAnotherSite(headers: Pick<Headers, "get">): boolean {
   }
 }
 
-export function refuseRequest({ method, path, headers }: Asked): Refusal | null {
-  if (!path.startsWith("/api/") || READS.has(method)) return null;
+export function refuseRequest({ method, path, query = "", headers }: Asked): Refusal | null {
+  if (!path.startsWith("/api/")) return null;
+  // The null character is in no address that a page asks for, and PostgreSQL stops at it.
+  if (/%00|\0/.test(path + query)) return { code: "INVALID_REQUEST", status: 400 };
+  if (READS.has(method)) return null;
   if (fromAnotherSite(headers)) return { code: "CROSS_SITE_REQUEST", status: 403 };
   if (!TAKES_FILES.test(path) && !READER.test(path) && Number(headers.get("content-length") ?? 0) > MAX_JSON_REQUEST_BYTES) return { code: "REQUEST_TOO_LARGE", status: 413 };
   return null;

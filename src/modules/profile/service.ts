@@ -11,8 +11,8 @@ import { PROFILE_ERROR_CODES, ProfileError } from "./errors";
 import { IDENTIFIER_KINDS, noIdentifiers, PERIOD_STATUSES, type IdentifierKind, type PeriodChanges, type PeriodStatus, type StoredPeriod } from "./repository";
 import type { UnsupportedReasonCode } from "./decision";
 import { addMonthsClamped, parts } from "./dates";
+import { isIsoDate } from "../shared/iso-date";
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUS_RANK = new Map(PERIOD_STATUSES.map((status, index) => [status, index]));
 
 export interface ObligationPeriodView extends StoredPeriod {
@@ -49,8 +49,7 @@ const RANGE_MAX_MONTHS = 36;
 
 /** Within 2000 to 2100 and at most three years wide: also bounds what a read writes to the repository. */
 function assertReadableRange(range: { from: string; to: string }): void {
-  const validDate = (value: string) => ISO_DATE.test(value) && !Number.isNaN(Date.parse(value));
-  if (!validDate(range.from) || !validDate(range.to) || range.to < range.from || range.from < RANGE_FLOOR || range.to > RANGE_CEILING || range.to > addMonthsClamped(range.from, RANGE_MAX_MONTHS)) {
+  if (!isIsoDate(range.from) || !isIsoDate(range.to) || range.to < range.from || range.from < RANGE_FLOOR || range.to > RANGE_CEILING || range.to > addMonthsClamped(range.from, RANGE_MAX_MONTHS)) {
     throw new ProfileError(PROFILE_ERROR_CODES.INVALID_RANGE);
   }
 }
@@ -111,7 +110,7 @@ export async function getSetupState(businessId: BusinessId, actorId: UserId, dep
 export async function saveProfileAnswers(businessId: BusinessId, input: SaveAnswersInput, actorId: UserId, deps: ProfileDependencies = profileDependencies()): Promise<ProfileView> {
   await requireProfileCapability(businessId, actorId, deps.tenancy, "edit_finance");
   for (const answer of input.answers ?? []) {
-    if (!isAnswerKey(answer.key) || typeof answer.value !== "string" || !ISO_DATE.test(answer.effectiveFrom) || Number.isNaN(Date.parse(answer.effectiveFrom))) invalid("INVALID_ANSWER");
+    if (!isAnswerKey(answer.key) || typeof answer.value !== "string" || !isIsoDate(answer.effectiveFrom)) invalid("INVALID_ANSWER");
     if (invalidAnswer(answer.key, answer.value)) invalid("INVALID_ANSWER");
   }
   if (input.yearEnd) {
@@ -252,7 +251,7 @@ export async function setObligationStatus(
   deps: Pick<ProfileDependencies, "repository" | "tenancy" | "today"> = profileDependencies(),
 ): Promise<ObligationPeriodView> {
   if (!STATUS_RANK.has(status)) invalid();
-  for (const date of [meta.filedOn, meta.paidOn]) if (date !== undefined && (!ISO_DATE.test(date) || Number.isNaN(Date.parse(date)))) invalid();
+  for (const date of [meta.filedOn, meta.paidOn]) if (date !== undefined && !isIsoDate(date)) invalid();
   const period = await deps.repository.findPeriod(businessId, obligationKind, periodKey);
   if (!period) throw new ProfileError(PROFILE_ERROR_CODES.PERIOD_NOT_FOUND);
   const holdsApproval = await actorCan(businessId, meta.actorId, deps.tenancy, "approve_filing");

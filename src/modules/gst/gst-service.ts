@@ -13,6 +13,8 @@ import { annualAccountingDates, gstPeriodContaining, gstReturnDueDate, type GstP
 import type { GstAdjustment } from "./repository";
 import { scanGst, settlementOf, type GstReturn } from "./return";
 import { checkSchemeEligibility, type SchemeEligibility } from "./schemes";
+import { RuleMissingError } from "../rules";
+import { isIsoDate } from "../shared/iso-date";
 
 export const GST_ERROR_CODES = {
   BUSINESS_ACCESS_DENIED: "BUSINESS_ACCESS_DENIED",
@@ -50,9 +52,8 @@ async function authorize(businessId: unknown, actor: OnboardingActor, capability
   return { businessId: businessId as BusinessId, actorId, tenancy };
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 function isoDate(value: unknown): string {
-  if (typeof value !== "string" || !ISO_DATE.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
+  if (!isIsoDate(value)) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
   return value;
 }
 const MAX_PERIOD_DAYS = 366;
@@ -167,6 +168,12 @@ export async function getSchemeCheck(
   const context = await authorize(businessId, actor, "read_finance", overrides);
   const schemes: GstScheme[] = ["invoice", "cash", "retail", "annual"];
   if (typeof query.scheme !== "string" || !schemes.includes(query.scheme as GstScheme)) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
-  return checkSchemeEligibility(context.businessId, query.scheme as GstScheme, isoDate(query.date), overrides);
+  try {
+    return await checkSchemeEligibility(context.businessId, query.scheme as GstScheme, isoDate(query.date), overrides);
+  } catch (error) {
+    // A date before GST existed has no rules to check against.
+    if (error instanceof RuleMissingError) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
+    throw error;
+  }
 }
 
