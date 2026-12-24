@@ -23,12 +23,14 @@ export interface PaperRowProps {
   /** Opens the camera for a photo that could not be read (phones). */
   onTakeAnother?(): void;
   onChooseAnother?(): void;
+  /** False for who only consults: the row says how the paper stands and offers nothing the server would refuse. */
+  canEdit?: boolean;
   /** It went off the list from its own menu. */
   onGone?(): void;
 }
 
 /** One paper on one line: what it is, how it stands, and a button only when it is stuck. The rest is in its menu. */
-export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnother, onGone }: PaperRowProps) {
+export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnother, canEdit = true, onGone }: PaperRowProps) {
   const { locale, hrefFor } = useUrlLocale();
   const router = useRouter();
   /** null until it is opened once; then it stays drawn, so closing it gives the focus back to its button. */
@@ -93,6 +95,7 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
   const canRefile = showsPaper && paper.step === "reading" && !paper.busy;
   if (paper.step === "waiting" || failed || (paper.step === "statement" && group !== "done")) more.push(item(words.remove, () => { queue?.remove(paper.key); leave(); }));
   if (paper.step === "reading" && group === "moving" && view?.state !== "basic") more.push(item(reader.discard, () => { void queue?.discard(paper.key).then(leave); setMenu(false); }));
+  if (!canEdit) { actions.length = 0; more.length = 0; }
   const extension = /\.([a-z0-9]{2,4})$/i.exec(paper.name)?.[1]?.toUpperCase();
 
   return (
@@ -120,7 +123,7 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
           <div className={styles.menu}>
             {showsPaper ? <a className={styles.menuItem} href={`/api/documents/${paper.documentId}/download?inline=1`} target="_blank" rel="noopener noreferrer">{texts.capture.review.showPaper}</a> : null}
             {more}
-            {canRefile ? (
+            {canRefile && canEdit ? (
               <NotAnInvoice
                 businessId={businessId} documentId={paper.documentId!} fileName={name}
                 onKept={() => take(() => queue?.refiled(paper.key, "kept"))} onStatement={(statementId) => take(() => queue?.refiled(paper.key, { statementId }))}

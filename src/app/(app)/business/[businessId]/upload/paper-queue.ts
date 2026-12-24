@@ -368,7 +368,7 @@ export class PaperQueue {
     }
     if (code === "DOCUMENT_DUPLICATE_CHECKSUM") {
       // The answer to its first journey was lost: the one already there is this one.
-      if (this.find(key)?.resent && existing && !existing.statementReadingId) { this.update(key, { step: "reading", documentId: existing.documentId }); this.askIn(0); return; }
+      if (this.find(key)?.resent && existing && !existing.statementReadingId && !existing.discarded) { this.update(key, { step: "reading", documentId: existing.documentId }); this.askIn(0); return; }
       this.update(key, { step: "duplicate", existing });
       return;
     }

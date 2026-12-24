@@ -15,6 +15,7 @@ import type { DocumentId } from "@/modules/invoices/ocr-provider";
 import { isPendingInvoice, listPendingInvoices, type PendingInvoices as PendingInvoicesData } from "@/modules/invoices/pending-invoices";
 
 import styles from "../_money/money.module.css";
+import { viewerCanEdit } from "../_money/viewer-access";
 import type { StoredPaper } from "../upload/paper-queue";
 import rowStyles from "./_components/invoice-rows.module.css";
 import { dateText, lacksPayment, totalText } from "./_components/invoice-text";
@@ -39,6 +40,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
   let invoices: InvoiceListItem[] = [];
   let listError: "business_unavailable" | null = null;
   const identity = await getCurrentIdentity();
+  const canEdit = await viewerCanEdit(businessId);
   if (identity) {
     const persistence = getPersistenceContext();
     try {
@@ -127,7 +129,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
       {beingRead.length > 0 ? (
         <section className={styles.stackTight} aria-labelledby="being-read-title" data-testid="invoices-being-read">
           <h2 className={styles.subTitle} id="being-read-title">{captureCopy.reader.readingNow}</h2>
-          <FollowedPapers businessId={businessId} papers={beingRead} />
+          <FollowedPapers businessId={businessId} papers={beingRead} canEdit={canEdit} />
         </section>
       ) : null}
       {invoices.length > 0 || counts.failed > 0 || listError ? <InvoiceFilters label={copy.filterLabel} options={options} value={filter} /> : null}
@@ -136,7 +138,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
       ) : (
         <>
           {filter === "failed" && notRead.length > 0 ? (
-            <section aria-label={captureCopy.reader.notRead} data-testid="invoices-not-read"><FollowedPapers businessId={businessId} papers={notRead} /></section>
+            <section aria-label={captureCopy.reader.notRead} data-testid="invoices-not-read"><FollowedPapers businessId={businessId} papers={notRead} canEdit={canEdit} /></section>
           ) : null}
           {counts[filter] === 0 && !(pending && invoices.length > 0) ? (
             invoices.length === 0
