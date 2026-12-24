@@ -558,19 +558,31 @@ it("reads up to three waiting invoices together: one change of model for all of 
   // Never a fourth while three are held.
   expect(h.claims.slice(1, 3)).toEqual([{ kinds: ["invoice_read"], waitMs: 0 }, { kinds: ["invoice_read"], waitMs: 0 }]);
   expect(h.claims.slice(3, 6).map(({ kinds }) => kinds)).toEqual([["line_proposal"], ["line_proposal"], ["line_proposal"]]);
+  expect(h.runtime.prepare).not.toHaveBeenCalled();
 });
 
 it("a person's question goes in between the invoices of a batch, and one that failed before is read alone", async () => {
-  const { pair, turns, invoice_read } = cards();
-  const h = harness({
-    jobs: [file("i1", "invoice_read")],
-    interactive: [file("i2", "invoice_read"), null, proposal("p1")],
-    models: { readersFor: () => pair },
-    pipelines: { invoice_read, line_proposal: async () => (turns.push("proposal"), proposalOutput) },
-  });
-  await h.run();
-  expect(turns.slice(0, 3)).toEqual(["first", "proposal", "first"]);
-  expect(h.runtime.borrow).toHaveBeenCalledWith("line_proposal", "invoice_read");
+  const { pair, invoice_read } = cards();
+  // Asked with the first of the second model's turns just over: it does not wait for the others, nor for the batch.
+  const asked = async (ownerText: string) => {
+    const question = { ...proposal("p1"), input: { ...proposalInput, ownerText } } as ClaimedJob;
+    const { pair, turns, invoice_read } = cards();
+    const h = harness({
+      jobs: [file("i1", "invoice_read")],
+      interactive: [file("i2", "invoice_read"), file("i3", "invoice_read"), null, null, null, question],
+      models: { readersFor: () => pair },
+      pipelines: { invoice_read, line_proposal: async () => (turns.push("proposal"), proposalOutput) },
+    });
+    await h.run();
+    expect(h.delivered.map(([id]) => id).sort()).toEqual(["i1", "i2", "i3", "p1"]);
+    expect(h.runtime.borrow).toHaveBeenCalledWith("line_proposal", "invoice_read");
+    return turns;
+  };
+  expect(await asked("paper for the printer")).toEqual([
+    "first", "first", "first", "-> second", "second", "-> first", "proposal", "-> second", "second", "second",
+  ]);
+  // Nobody waits for the one of an imported line: the model does not change for it.
+  expect(await asked("")).toEqual(["first", "first", "first", "-> second", "second", "second", "second", "-> first", "proposal"]);
 
   const again = harness({
     jobs: [{ ...file("i1", "invoice_read"), attempt: 2 }],

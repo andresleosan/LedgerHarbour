@@ -16,7 +16,7 @@ import {
   type ServerClient,
 } from "./api-client.ts";
 import { withDocuments, type DocumentSession } from "./documents/sandbox.ts";
-import { createBatch } from "./double/batch.ts";
+import { createBatch, type Question } from "./double/batch.ts";
 import { fieldsForPerson, type AuditTrail, type ReaderPair, type ReaderRole } from "./double/types.ts";
 import { LeaseLostError, LOOK_MS, sleepWatch, withLease } from "./lease.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
@@ -253,21 +253,34 @@ export async function runLoop(
     const pair = paired && job.kind === "invoice_read" && job.attempt === 1 ? models.readersFor?.("invoice_read") : null;
     if (!pair) return runJob(job);
     const running: Promise<void>[] = [];
-    const more = () => running.length < BATCH_MAX && !signal.aborted && !fatal && !deps.isPaused();
+    let invoices = 0;
+    let asking = 0;
+    const open = () => !signal.aborted && !fatal && !deps.isPaused();
+    const more = () => invoices < BATCH_MAX && open();
     const take = (kinds: WorkerJobKind[]) => client.claim(kinds, 0, signal).catch(() => null);
     const batch = createBatch(pair, {
-      // What a person is waiting for does not wait for the batch. Asked together with the invoices, the app gives its turn
-      // to each: the questions nobody waits for go after them.
-      async between(loaded) {
-        if (loaded !== "first" || !interactive.includes("line_proposal") || !models.sameModel("invoice_read", "line_proposal") || signal.aborted || fatal) return;
-        const next = await take(more() ? ["line_proposal", "invoice_read"] : ["line_proposal"]);
-        if (next?.kind === "invoice_read") add(next);
-        else if (next) await runJob(next, "invoice_read");
+      // A question joins the batch, one at a time. The one a person is waiting for goes next, whatever model is on the card;
+      // one nobody waits for (an imported line, without the owner's words) when the main reader's turn comes. Asked for
+      // together with the invoices, the app gives them in its own order: those nobody waits for, after the invoices.
+      async between() {
+        const kinds: WorkerJobKind[] = [
+          ...(!asking && open() && interactive.includes("line_proposal") && models.sameModel("invoice_read", "line_proposal") ? (["line_proposal"] as const) : []),
+          ...(more() ? (["invoice_read"] as const) : []),
+        ];
+        const next = kinds.length ? await take(kinds) : null;
+        if (next) add(next);
       },
     });
-    const add = (invoice: ClaimedJob) => {
-      const { readers, leave } = batch.join();
-      running.push(runJob(invoice, undefined, readers).finally(leave));
+    const add = (next: ClaimedJob) => {
+      const { readers, ask, leave } = batch.join();
+      if (next.kind !== "line_proposal") {
+        invoices++;
+        running.push(runJob(next, undefined, readers).finally(leave));
+        return;
+      }
+      asking++;
+      const over = () => (asking--, leave());
+      running.push(runJob(next, "invoice_read", undefined, ask(next.input.ownerText.trim() !== "")).finally(over));
     };
     add(job);
     while (more()) {
@@ -279,12 +292,12 @@ export async function runLoop(
     for (let i = 0; i < running.length; i++) await running[i];
   }
 
-  /** `within`: the kind of the job this one runs inside of, whose model it shares. `shared`: the readers of its batch. */
-  async function runJob(job: ClaimedJob, within?: WorkerJobKind, shared?: ReaderPair) {
+  /** `within`: the kind of the job this one runs inside of, whose model it shares. `shared`, `ask`: its readers, or its turn, in a batch. */
+  async function runJob(job: ClaimedJob, within?: WorkerJobKind, shared?: ReaderPair, ask?: Question) {
     // The document is opened in a process of its own, which starts now and is gone when the job ends.
-    await withDocuments({ log, warm: job.kind !== "line_proposal" }, (documents) => runWith(documents, job, within, shared));
+    await withDocuments({ log, warm: job.kind !== "line_proposal" }, (documents) => runWith(documents, job, within, shared, ask));
   }
-  async function runWith(documents: DocumentSession, job: ClaimedJob, within?: WorkerJobKind, shared?: ReaderPair) {
+  async function runWith(documents: DocumentSession, job: ClaimedJob, within?: WorkerJobKind, shared?: ReaderPair, ask?: Question) {
     const started = deps.now();
     let model = "";
     const audit = deps.audit?.open({
@@ -376,6 +389,14 @@ export async function runLoop(
               used.add(role);
               model = (["first", "second"] as const).filter((r) => used.has(r)).map((r) => pair.nameOf(r)).join(" + ");
             });
+          if (job.kind === "line_proposal" && ask) {
+            const { input } = job;
+            return ask(() => {
+              models.borrow("line_proposal", "invoice_read");
+              model = models.modelNameFor("line_proposal");
+              return deps.pipelines.line_proposal(input, { llm: models.llmFor("line_proposal"), ctx, readers: null, audit });
+            }, ctx.signal);
+          }
           // With two readers the pipeline loads each one when its turn comes.
           if (!readers)
             try {
