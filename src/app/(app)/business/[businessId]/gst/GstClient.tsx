@@ -105,7 +105,15 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   useEffect(() => { void load(urlPeriod); }, [businessId, urlPeriod?.from, urlPeriod?.to]);
 
   const date = (iso: string) => formatDate(iso, locale);
-  const goTo = (target: Period) => {
+  // The arrows are off while a period loads, which takes the keyboard off them: it goes back to the one that was pressed.
+  const arrow = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (loading || !arrow.current) return;
+    if (document.activeElement === null || document.activeElement === document.body) (arrow.current.matches(":disabled") ? arrow.current.parentElement?.querySelector<HTMLElement>("button:enabled") : arrow.current)?.focus({ preventScroll: true });
+    arrow.current = null;
+  }, [loading, data]);
+  const goTo = (target: Period, pressed: HTMLElement) => {
+    arrow.current = pressed;
     const params = new URLSearchParams(searchParams.toString());
     params.set("from", target.from);
     params.set("to", target.to);
@@ -198,9 +206,9 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     const ended = current.period.to < todayIso();
     return (
       <div className={styles.periodNav}>
-        <Button iconOnly aria-label={copy.period.previous} disabled={loading} icon={chevron("M15 6l-6 6 6 6")} onClick={() => goTo(shiftPeriod(current.period, -1))} />
-        <h2 className={styles.range} id="gst-period-title">{formatDateRange(current.period.from, current.period.to, locale)}</h2>
-        <Button iconOnly aria-label={copy.period.next} aria-describedby={ended ? undefined : "gst-next-hint"} disabled={loading || !ended} icon={chevron("M9 6l6 6-6 6")} onClick={() => goTo(shiftPeriod(current.period, 1))} />
+        <Button iconOnly aria-label={copy.period.previous} disabled={loading} icon={chevron("M15 6l-6 6 6 6")} onClick={(event) => goTo(shiftPeriod(current.period, -1), event.currentTarget)} />
+        <h2 className={styles.range} id="gst-period-title" aria-live="polite">{formatDateRange(current.period.from, current.period.to, locale)}</h2>
+        <Button iconOnly aria-label={copy.period.next} aria-describedby={ended ? undefined : "gst-next-hint"} disabled={loading || !ended} icon={chevron("M9 6l6 6-6 6")} onClick={(event) => goTo(shiftPeriod(current.period, 1), event.currentTarget)} />
         {ended ? null : <span className="sr-only" id="gst-next-hint">{copy.period.nextNotEnded}</span>}
       </div>
     );

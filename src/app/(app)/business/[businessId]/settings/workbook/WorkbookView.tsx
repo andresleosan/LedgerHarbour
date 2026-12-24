@@ -200,7 +200,7 @@ export default function WorkbookView({ businessId, access }: { businessId: strin
                 busy={busy === `${heading.id}:active`}
                 disabled={rowBusy}
                 onClick={() => heading.isActive ? void stopUsing(heading) : void save(heading, { isActive: true }, "active", "action", (saved) => fill(copy.headingActivated, { name: saved.displayName }))}
-              >{heading.isActive ? copy.deactivate : copy.activate}</Button>
+              >{heading.isActive ? copy.deactivate : copy.activate}<span className="sr-only"> {heading.displayName}</span></Button>
             ) : null}
           </div>
         ) : null}

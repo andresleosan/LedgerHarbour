@@ -1276,6 +1276,7 @@
     "allCategories": "See all categories",
     "noMatch": "No category has that name.",
     "matches": "{count} categories",
+    "matchesOne": "1 category",
     "tapHint": "Tap a line to say what it is.",
     "categories": "Categories",
     "filedAs": "{line}: filed under {place}",

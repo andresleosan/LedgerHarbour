@@ -52,6 +52,8 @@ export interface FormStepsOptions {
 export interface FormStepsFlow {
   steps: readonly FormStepInfo[];
   active: number;
+  /** The step whose question has to be read out: its first box took the cursor, and a box only says its own name. */
+  said: number | null;
   enabled: boolean;
   back(): void;
   /** Wraps the form's own submit handler: before the last step, on the phone, "Continue" and Enter go to the next one. */
@@ -67,6 +69,7 @@ export function useFormSteps({ steps, formRef, errors, validate, onErrors, reset
   const [step, setStep] = useState(0);
   // A form can lose its last step while it is on screen: saved, the takings have no cash to place any more.
   const active = Math.min(step, steps.length - 1);
+  const [said, setSaid] = useState<number | null>(null);
   const at = useRef(0);
   const waiting = useRef<"next" | "submit" | null>(null);
   const shown = useRef(0);
@@ -134,12 +137,14 @@ export function useFormSteps({ steps, formRef, errors, validate, onErrors, reset
     const first = [...form.querySelectorAll<HTMLElement>("[data-step-body] :is(input, select, textarea, button, summary)")].find((control) => control.offsetParent !== null);
     const target = first?.matches("input[type=text], input:not([type]), textarea") ? first : form.querySelector<HTMLElement>("[data-step-title]");
     target?.focus({ preventScroll: true });
+    setSaid(target === first ? active : null);
     form.scrollIntoView({ block: "start" });
   }, [active]);
 
   return {
     steps,
     active,
+    said,
     enabled,
     back: () => window.history.back(),
     onSubmit: (handler) => (event) => {
@@ -165,7 +170,7 @@ const Flow = createContext<FormStepsFlow | null>(null);
 /** The steps of a form, inside it: on the phone, the question of the current one and "Continue". `end` is the notice and the button of the last. */
 export function FormSteps({ flow, end, children }: { flow: FormStepsFlow; end: ReactNode; children: ReactNode }) {
   const { capture } = useCaptureText();
-  const { active, steps } = flow;
+  const { active, said, steps } = flow;
   const last = active === steps.length - 1;
   if (!flow.enabled) return <Flow.Provider value={flow}>{children}{end}</Flow.Provider>;
   const { title, hint } = steps[active];
@@ -177,6 +182,7 @@ export function FormSteps({ flow, end, children }: { flow: FormStepsFlow; end: R
         <div className={styles.guidedProgress} aria-hidden="true"><span className={styles.guidedProgressFill} style={{ width: `${Math.round(((active + 1) / steps.length) * 100)}%` }} /></div>
         <p className={styles.stepTitle} tabIndex={-1} data-step-title="">{title}</p>
         {hint ? <p className={styles.guidedHint}>{hint}</p> : null}
+        <p className="sr-only" aria-live="polite">{said === active ? `${fillText(capture.common.step, { n: active + 1, total: steps.length })}. ${title}` : ""}</p>
       </div>
       <div className={`${styles.stepsBody} ${active > 0 ? styles.stepsFull : ""}`} data-step-body="">{children}</div>
       {last ? null : <div className={styles.stepsNext}><Button type="submit" variant="primary" fullWidth>{capture.common.continue}</Button></div>}

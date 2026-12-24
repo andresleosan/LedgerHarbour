@@ -46,7 +46,7 @@ export function LoadGate<T>({ load, copy, rows = 2, children }: { load: Load<T>;
   if (load.data === null) {
     return load.failed
       ? <ErrorState title={copy.page.loadErrorTitle} body={copy.page.loadError} retry={{ label: copy.page.retry, onClick: load.reload }} />
-      : <LoadingState label={copy.page.loading} rows={rows} />;
+      : <LoadingState label={copy.page.loading} rows={rows} quiet />;
   }
   return (
     <>
