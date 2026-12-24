@@ -10,6 +10,8 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import { yearHolding } from "./start-books";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
+/** Whether it runs from January to December: then the year alone names it. */
+const natural = (year: { startDate: string; endDate: string }) => year.startDate.endsWith("-01-01") && year.endDate.endsWith("-12-31");
 type Answer = { ok: true } | { ok: false; code?: string };
 
 async function post(url: string, body: unknown): Promise<Answer> {
@@ -56,7 +58,7 @@ export function OpenYearButton({ businessId, onDone }: { businessId: string; onD
   };
   return (
     <>
-      <Button variant="primary" busy={busy} disabled={!year} onClick={() => void open()}>{copy.openYear}{year ? ` (${formatDateRange(year.startDate, year.endDate, locale)})` : ""}</Button>
+      <Button variant="primary" busy={busy} disabled={!year} onClick={() => void open()}>{year ? fillText(copy.openYear, { year: natural(year) ? year.startDate.slice(0, 4) : formatDateRange(year.startDate, year.endDate, locale) }) : copy.openYear.replace(" {year}", "")}</Button>
       {error ? <Notice tone="error">{error}</Notice> : null}
     </>
   );

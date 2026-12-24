@@ -118,14 +118,14 @@
     "showing": "{shown} of {total}"
   },
   "startBooks": {
-    "openYear": "Open your year",
+    "openYear": "Open your year {year}",
     "bank": "Bank",
     "cash": "Cash",
     "nameHint": "The name of your bank, for example",
     "cashHint": "For example, Till",
     "needsName": "Give the account a name",
     "withYear": "We also open your accounting year: {range}. You can change it in Settings, Bank and year.",
-    "yearFirst": "Your accounting year is not open yet. Most businesses use the calendar year.",
+    "yearFirst": "Your accounting year is not open yet: it nearly always runs from 1 January to 31 December.",
     "accountFirst": "Add the business's bank or cash account and you can start."
   },
   "field": {
