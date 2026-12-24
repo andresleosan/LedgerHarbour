@@ -1,7 +1,7 @@
 /* The first questions about the business. */
 .section { display: grid; gap: var(--lh-space-3); }
 .sectionTitle { margin: 0; font-size: var(--lh-text-lg); font-weight: 700; }
-.backButton { justify-self: start; }
+.backButton { justify-self: start; padding: 0; border: 0; background: none; cursor: pointer; font: inherit; font-weight: 600; }
 .rowTitle { margin: 0; font-size: var(--lh-text-lg); font-weight: 700; overflow-wrap: anywhere; }
 .dueLine { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-2); margin: 0; color: var(--lh-ink-muted); }
 .yearEnd { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-3); }
