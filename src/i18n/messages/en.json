@@ -267,6 +267,7 @@
     "voidedBanner": "This invoice was voided. It no longer counts in your accounts and cannot be changed.",
     "voided": "Invoice voided.",
     "statePaid": "Paid",
+    "stateInYourFavour": "In your favour",
     "stateUnpaid": "Not paid",
     "statePaidPrivately": "Paid with your own money",
     "stateVoided": "Voided",

@@ -15,7 +15,7 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import moneyStyles from "../../_money/money.module.css";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 
-import { lacksPayment } from "../_components/invoice-text";
+import { inYourFavour, lacksPayment } from "../_components/invoice-text";
 import { useBankLine } from "../_components/useBankLine";
 import { CaptureFlow, type FlowView } from "./CaptureFlow";
 import { isPaperParam, mustChooseCurrency, paperWarnings, paperWarningTexts, type InvoicePaper } from "./capture-shared";
@@ -383,7 +383,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const paymentMissing = invoice ? lacksPayment(invoice as unknown as Parameters<typeof lacksPayment>[0]) : false;
   const paymentSummary = paymentStatus === "paid"
     ? fill(copy.paymentPaidSummary, { account: paidAccount?.name ?? "-", date: invoice?.paidOn ? formatDate(invoice.paidOn, locale) : "-", amount: paidPence === null ? "-" : formatMoney(paidPence) })
-    : paymentMissing ? copy.statePaymentMissing : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
+    : invoice && inYourFavour(invoice) ? copy.stateInYourFavour : paymentMissing ? copy.statePaymentMissing : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
   const notInPounds = (values.currencyReference ?? "").trim().toUpperCase() !== "GBP";
 
   const paymentStepView = paymentStep === null ? null : (

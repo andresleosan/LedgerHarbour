@@ -18,7 +18,7 @@ import styles from "../_money/money.module.css";
 import { viewerCanEdit } from "../_money/viewer-access";
 import type { StoredPaper } from "../upload/paper-queue";
 import rowStyles from "./_components/invoice-rows.module.css";
-import { dateText, lacksPayment, totalText } from "./_components/invoice-text";
+import { dateText, inYourFavour, lacksPayment, totalText } from "./_components/invoice-text";
 import { PendingInvoices as PendingInvoicesPanel } from "./_components/PendingInvoices";
 import { RowArrow } from "./_components/RowArrow";
 import { FollowedPapers } from "./FollowedPapers";
@@ -57,7 +57,7 @@ async function drawInvoicesPage({ params, searchParams }: { params: Promise<{ bu
       }
     }
   }
-  const unpaid = (invoice: InvoiceListItem) => invoice.reviewState === "approved" && !invoice.voidedAt && invoice.paymentStatus === "unpaid" && !lacksPayment(invoice);
+  const unpaid = (invoice: InvoiceListItem) => invoice.reviewState === "approved" && !invoice.voidedAt && invoice.paymentStatus === "unpaid" && !lacksPayment(invoice) && !inYourFavour(invoice);
   // Thrown away by the owner before approving it: kept, and only listed under "all".
   const discarded = (invoice: InvoiceListItem) => invoice.reviewState !== "approved" && Boolean(invoice.voidedAt);
   const unread = (invoice: InvoiceListItem) => isPendingInvoice(invoice) && invoice.documentStatus === "failed";
@@ -120,7 +120,7 @@ async function drawInvoicesPage({ params, searchParams }: { params: Promise<{ bu
   const standing = (invoice: InvoiceListItem) => {
     if (discarded(invoice)) return <Badge tone="neutral">{copy.badgeDiscarded}</Badge>;
     if (invoice.reviewState !== "approved") return <Badge tone={unread(invoice) ? "negative" : "warning"}>{unread(invoice) ? copy.failed : copy.needsReview}</Badge>;
-    const text = invoice.voidedAt ? copy.stateVoided : lacksPayment(invoice) ? copy.statePaymentMissing : invoice.paymentStatus === "paid" ? copy.statePaid : invoice.paymentStatus === "unpaid" ? copy.stateUnpaid : invoice.paymentStatus === "paid_privately" ? copy.statePaidPrivately : null;
+    const text = invoice.voidedAt ? copy.stateVoided : inYourFavour(invoice) ? copy.stateInYourFavour : lacksPayment(invoice) ? copy.statePaymentMissing : invoice.paymentStatus === "paid" ? copy.statePaid : invoice.paymentStatus === "unpaid" ? copy.stateUnpaid : invoice.paymentStatus === "paid_privately" ? copy.statePaidPrivately : null;
     return text ? <span data-testid="invoice-payment">{unpaid(invoice) ? <Badge tone="warning">{text}</Badge> : <span className={rowStyles.meta}>{text}</span>}</span> : null;
   };
   const uploadHref = `/business/${businessId}/upload?locale=${locale}`;

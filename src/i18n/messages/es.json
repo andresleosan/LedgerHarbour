@@ -267,6 +267,7 @@
     "voidedBanner": "Esta factura se anuló. Ya no cuenta en tus cuentas y no se puede cambiar.",
     "voided": "Factura anulada.",
     "statePaid": "Pagada",
+    "stateInYourFavour": "A tu favor",
     "stateUnpaid": "Sin pagar",
     "statePaidPrivately": "Pagada con tu dinero",
     "stateVoided": "Anulada",

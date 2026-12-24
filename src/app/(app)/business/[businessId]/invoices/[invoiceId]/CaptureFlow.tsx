@@ -912,7 +912,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
       )}
     </section>
   ) : row("category", label("category"), chosen!.displayName, () => { setOpen("category"); focusAfter.current = "[data-block='category'] h2"; }, codingError ?? undefined, "chosen-category");
-  const paymentBlock = paymentOpen ? (
+  // A credit note is not paid by the owner: unless its money already came back, there is nothing to say.
+  const nothingToPay = kind === "credit_note" && (answer === "" || answer === "unpaid") && !paymentError;
+  const paymentBlock = nothingToPay ? null : paymentOpen ? (
     <section className={styles.factOpen} aria-labelledby="capture-paid-title" data-block="payment" key="payment">
       <h2 className={styles.blockTitle} id="capture-paid-title" tabIndex={-1}>{words("payment").question}</h2>
       {paidAlready && answer === "" ? <p className={styles.muted}>{capture.simple.paymentSkip}</p> : null}
