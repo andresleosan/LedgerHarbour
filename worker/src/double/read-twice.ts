@@ -209,7 +209,7 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
   const { merged, loaded } = await compareAndTest({ pages, voices, order, mark, copied, independent }, o);
 
   const papers = (copy: InvoiceCopy): InvoicePaper => joinedPaper([...copy.parts.values()].map((part) => part.paper));
-  const both = { paper: agreedPaper(papers(a), papers(b)), copied: copied.flatMap((text) => text.split("\n")) };
+  const both = { paper: agreedPaper(papers(a), papers(b)), copied };
   const checked = await onCard(loaded, (llm) => checkInvoice(pages, mergedCopy(merged, a), llm, modelSecondReader(llm), reading, both));
   const left = doubts(merged);
   // A paper that is not to pay has no date to pay by (see checkInvoice), nor a doubt about it.

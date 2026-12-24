@@ -383,26 +383,44 @@ export function sameValue(kind: ValueKind, a: unknown, b: unknown, mark: Decimal
 // ---------------------------------------------------------------- currency
 
 // Codes in capitals only, and no bare "euro": "Euro cylinder" or "CAD drawings" are things people sell in pounds.
-const FOREIGN_CODE =
+const FOREIGN_CODE_KNOWN =
   /(?<![A-Za-z])(?:USD|EUR|AUD|NZD|CHF|JPY|CNY|SEK|NOK|DKK|PLN|AED|ZAR|SGD|HKD|INR)(?![A-Za-z])|(?<![A-Za-z])(?:CAD|TRY) ?\d|\d ?(?:CAD|TRY)(?![A-Za-z])|\b(?:[Tt]otal|TOTAL|[Cc]urrency|CURRENCY)[ :(]*CAD\b/;
 // "S77.00" is how a reader of images writes a "$" it did not make out.
 const FOREIGN_SIGN = /[€¥$]|(?<![A-Za-z0-9])S\d[\d,]*\.\d{2}(?!\d)|\b(?:us |american |australian |canadian )?dollars?\b|\beuros\b|\d ?euro\b/i;
 const STERLING = /£|\bGBP\b|\bJEP\b|\bGGP\b|sterling|\bpounds?\b/i;
 
-const CODES = ["GBP", "EUR", "USD", "AUD", "NZD", "CAD", "CHF", "JPY", "CNY", "SEK", "NOK", "DKK", "PLN", "AED", "ZAR", "SGD", "HKD", "INR", "JEP", "GGP"];
+/** Every code there is (Jersey, Guernsey and Man print their own pounds). */
+const CODES = new Set([...Intl.supportedValuesOf("currency"), "JEP", "GGP", "IMP"]);
+/** The other codes are also words ("ALL", "TOP"): in a text they only count stuck to an amount. */
+const OTHER_CODE = (() => {
+  const codes = [...CODES].filter((code) => !["GBP", "JEP", "GGP", "IMP"].includes(code)).join("|");
+  return new RegExp(`(?<![A-Za-z])(?:${codes}) ?\\d[\\d.,' ]*[.,]\\d{2}(?!\\d)|\\d[.,]\\d{2} ?(?:${codes})(?![A-Za-z])`);
+})();
+const FOREIGN_CODE = { test: (printed: string) => FOREIGN_CODE_KNOWN.test(printed) || OTHER_CODE.test(printed) };
+/** Dollars with their country: "US$", "R$". */
+const DOLLARS: Record<string, string> = { US: "USD", A: "AUD", AU: "AUD", NZ: "NZD", C: "CAD", CA: "CAD", S: "SGD", HK: "HKD", R: "BRL", MX: "MXN" };
+/** What some countries print instead of a code. */
+const LOCAL_NAME = /(?<![\p{L}])(?:kr|k\u010d|z\u0142|ft|lei|fr|rs|rm)(?![\p{L}])\.?/iu;
+/** Another field copied in its place, or a way of saying there is none. */
+const NO_CURRENCY = /\b(?:total|gst|vat|iva|tax|net|amount|invoice|date|due|no|not|none|null|unknown)\b|n\/a/i;
 /**
  * What a reader answered as the currency, as its code: "£", "£138.80" and "Pounds" are GBP. A "$" alone stays "$" (it may
- * be of several countries). Null when it names none: a bare amount, or another field copied in its place.
+ * be of several countries), and what is not known here goes as it was read: the app stops anything that is not pounds, and
+ * takes nothing at all for pounds. Null when it names none: a bare amount, or another field copied in its place.
  */
 export function currencyCode(value: string | null | undefined): string | null {
   const text = value?.trim() ?? "";
   const code = /(?<![A-Za-z])[A-Za-z]{3}(?![A-Za-z])/g;
-  const named = new Set([...text.matchAll(code)].map(([word]) => word.toUpperCase()).filter((word) => CODES.includes(word)));
+  const words = [...text.matchAll(code)].map(([word]) => word);
+  const named = new Set(words.filter((word) => word === word.toUpperCase() || text.length === 3).map((word) => word.toUpperCase()).filter((word) => CODES.has(word)));
   if (named.size === 1) return [...named][0];
-  if (named.size > 1) return null;
+  if (named.size > 1) return text.slice(0, 40);
   if (/£|\bpounds?\b|\bsterling\b/i.test(text)) return "GBP";
   if (/€|\beuros?\b/i.test(text)) return "EUR";
-  return text.includes("$") ? "$" : null;
+  if (text.includes("$")) return DOLLARS[/(?<![A-Za-z])([A-Za-z]{1,2}) ?\$/.exec(text)?.[1].toUpperCase() ?? ""] ?? "$";
+  const sign = /\p{Sc}/u.exec(text)?.[0] ?? LOCAL_NAME.exec(text)?.[0];
+  if (sign) return sign;
+  return /\p{L}/u.test(text) && !/\d/.test(text) && !NO_CURRENCY.test(text) ? text.slice(0, 40) : null;
 }
 /** How the app understands a printed date: day first with figures, or YYYY-MM-DD. */
 const APP_DATE = /^(?:\d{4}-\d{2}-\d{2}|(\d{1,2})([/.-])\d{1,2}\2(?:\d{2}|\d{4}))$/;
@@ -425,6 +443,7 @@ export function sameCurrency(a: string, b: string): boolean {
  * nothing of the currency and a "$" read as "£" passes every sum, so this alone keeps the invoice from counting as proven.
  */
 export function currencyDenied(reference: string | null | undefined, printed: string): boolean {
-  if (!reference || !STERLING.test(reference)) return false;
-  return FOREIGN_CODE.test(printed) || FOREIGN_SIGN.test(printed);
+  return !!reference && STERLING.test(reference) && foreignPrinted(printed);
 }
+/** Whether a text prints a currency that is not pounds. */
+export const foreignPrinted = (printed: string) => FOREIGN_CODE.test(printed) || FOREIGN_SIGN.test(printed);

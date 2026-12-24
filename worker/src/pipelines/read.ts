@@ -44,6 +44,7 @@ import {
   identifierInEvidence,
   dateInEvidence,
   detectDecimalMark,
+  foreignPrinted,
   parseDate,
   parseMonthDay,
   type DecimalMark,
@@ -63,7 +64,7 @@ import {
   UNSURE,
 } from "./paper.ts";
 import { invoiceNotFound, lookIndependently, nameInWords, namePrinted, rowsOf, statementNotFound, type IndependentReader } from "./independent.ts";
-import { differentInvoices, discountsPrinted, invoiceNumbersPrinted } from "./printed.ts";
+import { differentInvoices, discountsPrinted, invoiceNumbersPrinted, placedRows, printedRows, totalsOfSeveral } from "./printed.ts";
 import { readStatementLayout, type StatementLayout } from "./statement-layouts.ts";
 import {
   INVOICE_CHECK_LONG_SIDE,
@@ -520,7 +521,7 @@ export function capInvoiceWarnings(warnings: InvoiceWarning[]) {
 /**
  * Exact sums in pence: subtotal + tax = total (subtotal = total when no tax is printed), and lines = subtotal (or
  * total when there is neither subtotal nor tax). With `discounts` (what the paper prints as taken off, without sign)
- * the lines may also be the subtotal plus one of them, or plus all of them, to the penny.
+ * the lines may also be the subtotal plus one of them, to the penny.
  */
 export function invoiceSumWarnings(
   fields: Pick<InvoiceReading["fields"], "subtotal" | "taxAmount" | "total">,
@@ -547,7 +548,7 @@ export function invoiceSumWarnings(
         ? (["total", total] as const)
         : null;
   const over = target && values.length && values.every((v) => v !== null) ? values.reduce((a, b) => a! + b!, 0n)! - target[1] : 0n;
-  if (target && over !== 0n && ![...discounts, discounts.reduce((a, b) => a + b, 0n)].includes(over))
+  if (target && over !== 0n && !discounts.includes(over))
     out.push(
       { field: "lines", code: "sum_mismatch" },
       { field: target[0], code: "sum_mismatch" },
@@ -776,9 +777,10 @@ export async function checkInvoice(
   llm: LlmClient,
   second: SecondReader,
   options: ReadOptions,
-  both?: { paper: InvoicePaper; /** Rows of the photos copied to be read outside. */ copied: string[] },
+  both?: { paper: InvoicePaper; /** The photos copied to be read outside. */ copied: string[] },
 ): Promise<InvoiceReading> {
   const { fields, supplierGstNumber, source, lines, blocks, parts, transcripts, mark } = copy;
+  const copiedRows = (both?.copied ?? []).flatMap(rowsOf);
   const warnings: InvoiceWarning[] = [];
   const read = lines.map((l) => l.line);
   /** Whether exact sums tie every line, the subtotal, the tax and the total. */
@@ -788,6 +790,8 @@ export async function checkInvoice(
   let proven = 0;
   const papers: InvoicePaper[] = [];
   const copied: string[] = [];
+  /** What the other model copied of each photo. */
+  const looks: string[] = [];
   for (const block of blocks) {
     const mine = (Object.keys(source) as FieldKey[]).filter(
       (k) => source[k] === block,
@@ -839,6 +843,7 @@ export async function checkInvoice(
     papers.push(said ? notDenied(said, look?.text ?? null, mark, fields.total) : UNSURE);
     if (look) {
       copied.push(...rowsOf(look.text));
+      looks.push(look.text);
       if (!look.missing.length) proven++;
       for (const field of look.missing) warnings.push({ field, code: "readers_disagree" });
     }
@@ -888,19 +893,19 @@ export async function checkInvoice(
   // text, the first and last text pages are looked at; a look that fails confirms nothing.
   if (text && paper.payment === "unpaid" && llm.supportsImages) {
     const withText = pages.filter((p) => p.text !== null);
-    const looks: InvoicePaper[] = [];
+    const stamps: InvoicePaper[] = [];
     for (const page of new Set([withText[0], withText.at(-1)!])) {
       const look = await secondReading(
         async () => lookAtPaper(llm, await page.render(), READING_SYSTEM, options.signal),
         options.signal,
       );
-      looks.push(look ?? UNSURE);
+      stamps.push(look ?? UNSURE);
     }
-    const seen = looks.some((l) => l.payment === "paid") ? "paid" : joinedPaper(looks).payment;
+    const seen = stamps.some((l) => l.payment === "paid") ? "paid" : joinedPaper(stamps).payment;
     paper = { ...paper, payment: seen === paper.payment ? paper.payment : "unsure" };
   }
   // The printed words have the last say, over the whole paper: a page that cannot tell is left out above.
-  paper = vetoed(paper, paperVeto([...text.split("\n"), ...copied, ...(both?.copied ?? [])], mark, fields.total));
+  paper = vetoed(paper, paperVeto([...text.split("\n"), ...copied, ...copiedRows], mark, fields.total));
   // Over a large blank the other model stops copying and leaves out the foot of the page, where a small "Received with
   // thanks" is (measured): before "unpaid" stands on a photo it reads the lower half apart. A look that fails confirms nothing.
   const { independent } = options;
@@ -931,12 +936,22 @@ export async function checkInvoice(
   if (deniedInText) warnings.push({ field: "currencyReference", code: "not_in_document" });
   if (deniedInImage) warnings.push({ field: "currencyReference", code: "readers_disagree" });
   const denied = deniedInText || deniedInImage;
-  const rows = [...text.split("\n"), ...copied, ...(both?.copied ?? [])];
+  // Nor may one that nobody read pass for pounds when another is printed, nor dollars of nobody knows where.
+  const unnamed = !fields.currencyReference?.trim() && [text, ...copied, ...copiedRows].some(foreignPrinted);
+  if (unnamed || fields.currencyReference === "$") warnings.push({ field: "currencyReference", code: "not_in_document" });
+  const rows = [...text.split("\n"), ...copied, ...copiedRows];
   warnings.push(...invoiceSumWarnings(fields, read, mark, discountsPrinted(rows, mark)));
   // Two invoices in one file: the reading holds one of them, and the other must not be lost. A credit note or a statement
   // of account names other invoices by right.
   const heads = [...parts.values()].map((part) => part.fields);
-  if ((paper.kind === "invoice" || paper.kind === "unsure") && (invoiceNumbersPrinted(rows).length > 1 || differentInvoices(heads, mark)))
+  const sheets = pages.flatMap((page) => (page.text === null ? [] : [page.rows ? placedRows(page.rows) : printedRows(page.text.split("\n"))]));
+  const [seen, sent] = [looks, both?.copied ?? []].map((copies) => copies.map((copy) => printedRows(rowsOf(copy))));
+  const several =
+    invoiceNumbersPrinted([...sheets, ...seen, ...sent]).length > 1 ||
+    // Two copies of one photo are not two papers: each set of pages apart.
+    [seen, sent].some((copies) => totalsOfSeveral([...sheets, ...copies], mark)) ||
+    differentInvoices(heads, mark);
+  if ((paper.kind === "invoice" || paper.kind === "unsure") && several)
     warnings.push({ field: "document", code: "several_invoices" });
   // More lines than the contract keeps, or a list that stopped at the limit
   // short of the subtotal: either way the owner must know lines are missing.

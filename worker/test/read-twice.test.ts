@@ -35,13 +35,13 @@ const ROWS = [
   "GST   £20.00",
   "Total   £120.00",
 ];
-async function pdf(): Promise<JobFile> {
+async function pdf(printed = ROWS): Promise<JobFile> {
   const doc = new PDFDocument({ autoFirstPage: false });
   const chunks: Buffer[] = [];
   doc.on("data", (chunk: Buffer) => chunks.push(chunk));
   const done = new Promise<void>((resolve) => doc.on("end", resolve));
   doc.addPage().fontSize(9);
-  ROWS.forEach((row, i) => doc.text(row, 40, 50 + i * 16, { lineBreak: false }));
+  printed.forEach((row, i) => doc.text(row, 40, 50 + i * 16, { lineBreak: false }));
   doc.end();
   await done;
   return { mimeType: "application/pdf", bytes: new Uint8Array(Buffer.concat(chunks)) };
@@ -236,6 +236,30 @@ it("a total copied as the subtotal does not stand against a reader that saw none
   expect(taxed).toMatchObject({ fields: { taxAmount: "20.00" }, warnings: [] });
 });
 
+it("a value one of them read never goes in silence because the other saw none, and a currency nobody knows here is not dropped", async () => {
+  // Neither saw the tax, so the subtotal that one read does not add up: it is printed all the same.
+  const rows = (line: string) => [...ROWS.slice(0, 4), "Oak decking   2" + line, "Subtotal   £100.00", "GST   £5.00", "Total   £105.00"];
+  const reads = (subtotal: string, net: string) => ({ reads: invoice({ subtotal, taxAmount: "", total: "105.00" }, [{ ...LINE, net }]), again: () => "" });
+  for (const hybrid of [false, true])
+    for (const net of ["105.00", ""])
+      for (const file of [await pdf(rows(net && "   " + net)), photo()]) {
+        const codex = () => reads("", net).reads;
+        const out = await setup({ first: reads("100.00", net), second: reads("", net) }, { hybrid, codex }).read(file);
+        expect(out.crossCheck!.choices.map(({ field }) => field)).toContain("subtotal");
+      }
+  const korun = [...ROWS.slice(0, 5), "Subtotal   CZK 100.00", "GST   CZK 20.00", "Total   CZK 120.00"];
+  const says = (currencyReference: string) => ({ reads: invoice({ currencyReference }) });
+  const read = async (first: string, second: string, printed: string[]) => {
+    const { fields, warnings } = await setup({ first: says(first), second: says(second) }).read(await pdf(printed));
+    return [fields.currencyReference, warnings.map(({ field }) => field)];
+  };
+  // Printed on the paper, it wins over pounds; over nothing at all it is asked.
+  for (const other of ["CZK", "GBP"]) expect(await read("CZK", other, korun)).toEqual(["CZK", []]);
+  expect(await read("CZK", "", korun)).toEqual(["CZK", ["currencyReference"]]);
+  expect(await read("", "", korun)).toEqual([null, ["currencyReference"]]);
+  expect(await read("$", "$", korun.map((row) => row.replace("CZK ", "$")))).toEqual(["$", ["currencyReference"]]);
+});
+
 it("each one read another invoice of the file: it is said, in local and in hybrid mode, and a date reaches the app as one", async () => {
   const other = invoice({ invoiceNumber: "INV-T-0078", invoiceDate: "12 Nov 2026", total: "240.00", subtotal: "200.00", taxAmount: "40.00" }, [{ ...LINE, net: "200.00" }]);
   for (const hybrid of [false, true]) {
@@ -254,7 +278,9 @@ it("each one read another invoice of the file: it is said, in local and in hybri
 it("the currency is compared and delivered as a code, whatever was copied with it", async () => {
   const s = setup({ first: { reads: invoice({ currencyReference: "£120.00" }) }, second: { reads: invoice({ currencyReference: "Pounds" }) } });
   expect(await s.read(photo())).toMatchObject({ fields: { currencyReference: "GBP" }, warnings: [] });
-  expect(["€ 5", "EUR", "$", "CAD 7", "120.00", "GST No 0015563", "GBP / EUR"].map(currencyCode)).toEqual(["EUR", "EUR", "$", "CAD", null, null, null]);
+  expect(["€ 5", "EUR", "$", "CAD 7", "120.00", "GST No 0015563", "GBP / EUR", "CZK", "R$ 9", "1200 zł", "¥", "not printed"].map(currencyCode)).toEqual([
+    "EUR", "EUR", "$", "CAD", null, null, "GBP / EUR", "CZK", "BRL", "zł", "¥", null,
+  ]);
 });
 
 it("both call a photo unpaid: what it says about a payment is copied once more before that stands", async () => {
