@@ -3,6 +3,7 @@
 import Link from "next/link";
 
 import { messages } from "@/i18n/config";
+import { AppStops } from "@/modules/experience/ui/AppStops";
 import { PageHeader } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
@@ -36,6 +37,7 @@ export default function AdvancedView({ businessId }: { businessId: string }) {
           </li>
         ))}
       </ul>
+      <AppStops businessId={businessId} locale={locale} />
     </div>
   );
 }

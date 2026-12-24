@@ -7,6 +7,8 @@ import type { ProfileDependencies } from "../profile/dependencies";
 import type { ReportDeps } from "../reports/ledger-read";
 import type { InboxSource, OpenItemSource } from "../registry/contract";
 import type { DocumentRepository } from "../documents/document-service";
+import type { InvoiceRepository } from "../invoices/invoice-service";
+import type { JobRepository } from "../jobs/job-service";
 import type { StorageAdapter } from "../documents/storage-adapter";
 import type { EmailSender } from "../email/sender";
 import type { CloseCheck } from "../registry/contract";
@@ -27,6 +29,8 @@ export interface ExperienceDependencies {
   openItemSources(): Promise<readonly OpenItemSource[]>;
   closeChecks(): Promise<readonly CloseCheck[]>;
   documents: Pick<DocumentRepository, "listByBusinessId">;
+  invoices: Pick<InvoiceRepository, "listByDocumentIds">;
+  jobs: Pick<JobRepository, "listByDocumentIds">;
   storage: Pick<StorageAdapter, "get">;
   invitations: InvitationRepository;
   email: EmailSender;
@@ -59,6 +63,8 @@ export async function runtimeExperienceDependencies(): Promise<ExperienceDepende
     openItemSources: async () => (await import("../registry")).registry.openItemSources,
     closeChecks: async () => (await import("../registry")).registry.closeChecks,
     documents: persistence.documentRepository,
+    invoices: persistence.invoiceRepository,
+    jobs: persistence.jobRepository,
     storage: persistence.storage,
     invitations: invitationRepositoryFor(persistence),
     email: resolveEmailSender(),

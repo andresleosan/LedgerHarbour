@@ -74,8 +74,8 @@
       "currenciesHint": "The currencies of your invoices.",
       "projects": "Projects",
       "projectsHint": "Ask for a project and see the ones you have.",
-      "dangerZone": "Danger zone",
-      "dangerZoneHint": "How to pause the business, and a copy of everything to download."
+      "dangerZone": "Backup and closing",
+      "dangerZoneHint": "Download everything in one file, or close the business."
     },
     "account": "Account",
     "pending": "{count} waiting",

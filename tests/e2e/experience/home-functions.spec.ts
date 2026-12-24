@@ -19,7 +19,7 @@ const first = { timeout: 90_000 };
 type Width = keyof typeof VIEWPORT;
 const WIDTHS: Width[] = ["390", "1280"];
 const ok = (data: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(data) });
-const NOTHING_WAITS = { totals: { invoices: 0, lines: 0, alerts: 0, total: 0 }, alerts: [], automatic: { papers: 0, lines: 0 }, stops: [] };
+const NOTHING_WAITS = { totals: { unread: 0, invoices: 0, lines: 0, alerts: 0, total: 0 }, alerts: [], unreadPapers: [], reading: 0, canEdit: true, automatic: { papers: 0, lines: 0 } };
 const alertsIn = (page: Page) => page.locator("#main [role=alert]");
 
 async function ready(page: Page) {
@@ -150,7 +150,7 @@ test.describe("inbox", () => {
     await close();
   });
 
-  test("late notices come first, say why on demand and link to their page", async ({ browserWithDiagnostics: browser }) => {
+  test("late notices come first with one action each, and where the app stops is under Advanced", async ({ browserWithDiagnostics: browser }) => {
     const { page, close } = await openOwner(browser, world, "390");
     const id = world.ids.A;
     await page.goto(`/business/${id}/inbox?locale=en`, { timeout: 90_000 });
@@ -161,11 +161,9 @@ test.describe("inbox", () => {
     expect(late).toEqual([...late].sort((left, right) => Number(right) - Number(left)));
     if (late[0]) await expect(items.first()).toContainText("Overdue");
     await expect(items.first().getByRole("link", { name: /^Open/ })).toHaveAttribute("href", /locale=en/);
-    const why = items.first().getByRole("button", { name: /^Why/ });
-    await why.click();
-    await expect(why).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator(`[id="${await why.getAttribute("aria-controls")}"]`)).toBeVisible();
-    // Where the app stops, folded at the foot.
+    await expect(items.first().getByRole("button")).toHaveCount(0);
+    await page.goto(`/business/${id}/settings/advanced?locale=en`, { timeout: 90_000 });
+    await ready(page);
     await page.getByText("Where the app stops").click();
     const stops = page.getByTestId("app-stops");
     await expect(stops.getByRole("link", { name: /Official guidance/ }).first()).toHaveAttribute("target", "_blank");

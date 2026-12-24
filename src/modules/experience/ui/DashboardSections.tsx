@@ -18,9 +18,10 @@ import { obligationTitle } from "./period-label";
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (whole, key: string) => (key in values ? String(values[key]) : whole));
 
 /** "2 facturas y recibos · 3 líneas del banco": what the total is made of. */
-function breakdown({ invoices, lines, alerts }: PendingTotals, locale: SupportedLocale): ReactNode[] {
+function breakdown({ unread, invoices, lines, alerts }: PendingTotals, locale: SupportedLocale): ReactNode[] {
   const part = (count: number, one: string, many: string) => (count === 0 ? [] : [t(locale, count === 1 ? one : many, { count })]);
   return [
+    ...part(unread, "dashboard.pendingUnreadOne", "dashboard.pendingUnread"),
     ...part(invoices, "dashboard.pendingInvoice", "dashboard.pendingInvoices"),
     ...part(lines, "dashboard.pendingLine", "dashboard.pendingLines"),
     ...part(alerts, "dashboard.pendingAlert", "dashboard.pendingAlerts"),
@@ -74,6 +75,7 @@ export function DashboardSections({ dashboard, businessId, locale, canSetUp = fa
             <div className={styles.tight}>
               <h2 className={styles.heroTitle} id="attention-title">{title}</h2>
               {total > 0 ? <p className={styles.text}>{breakdown(pending.totals, locale)}</p> : null}
+              {pending.reading > 0 ? <p className={styles.muted} data-testid="reading-now">{t(locale, pending.reading === 1 ? "inbox.readingOne" : "inbox.reading", { count: pending.reading })}</p> : null}
               {partial ? <p className={styles.muted}>{t(locale, total > 0 ? "dashboard.attentionPartial" : "dashboard.attentionUnknown")}</p> : total === 0 ? <p className={styles.muted}>{t(locale, "dashboard.allDoneBody")}</p> : null}
             </div>
             {total > 0 || partial ? <ButtonLink variant={asksSetup ? "secondary" : "primary"} href={localeHref(`${base}/inbox`, locale)}>{t(locale, "dashboard.review")}</ButtonLink> : null}

@@ -74,8 +74,8 @@
       "currenciesHint": "Las monedas de tus facturas.",
       "projects": "Proyectos",
       "projectsHint": "Pedir un proyecto y ver los que tienes.",
-      "dangerZone": "Zona de peligro",
-      "dangerZoneHint": "Cómo pausar el negocio y descargar una copia de todo."
+      "dangerZone": "Copia de seguridad y cierre",
+      "dangerZoneHint": "Descarga todo en un archivo, o cierra el negocio."
     },
     "account": "Cuenta",
     "pending": "{count} pendientes",

@@ -13,7 +13,8 @@
     "next": "Periodo siguiente",
     "due": "Vence el {date}.",
     "noDue": "Este periodo no tiene fecha de vencimiento.",
-    "nextNotEnded": "El periodo siguiente todavía no ha terminado."
+    "nextNotEnded": "El periodo siguiente todavía no ha terminado.",
+    "late": "Presentarla tarde puede costar una multa."
   },
   "settlement": {
     "payable": "Debes {amount}",

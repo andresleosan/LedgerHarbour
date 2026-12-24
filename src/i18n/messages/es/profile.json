@@ -120,7 +120,8 @@
     "authorityUnknown": "Otro organismo",
     "kindUnknown": "Una fecha límite",
     "statusUnknown": "Estado desconocido",
-    "due": "Vence"
+    "due": "Vence",
+    "lateHint": "Presentar o pagar tarde puede costar una multa o un recargo."
   },
   "page": {
     "title": "Perfil del negocio",

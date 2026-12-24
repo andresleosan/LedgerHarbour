@@ -17,7 +17,7 @@ const ROUTES: Array<[string, string, string]> = [
   ["members", "/settings/members", "People"],
   ["advanced", "/settings/advanced", "Advanced"],
   ["reader", "/settings/reader", "Reader"],
-  ["danger zone", "/settings/danger-zone", "Danger zone"],
+  ["danger zone", "/settings/danger-zone", "Backup and closing"],
   ["join requests", "/members", "Join requests"],
   ["projects", "/projects", "Projects"],
 ];

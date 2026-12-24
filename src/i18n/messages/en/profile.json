@@ -120,7 +120,8 @@
     "authorityUnknown": "Another office",
     "kindUnknown": "A deadline",
     "statusUnknown": "Unknown status",
-    "due": "Due"
+    "due": "Due",
+    "lateHint": "Filing or paying late can cost a penalty or a surcharge."
   },
   "page": {
     "title": "Business profile",

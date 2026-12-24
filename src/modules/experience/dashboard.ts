@@ -16,7 +16,7 @@ export interface Dashboard {
   setup: Pick<SetupState, "done" | "dates">;
   nextObligations: Array<Pick<ObligationPeriodView, "kind" | "periodKey" | "dueDate" | "status">>;
   setAside: SetAside;
-  pending: Pick<Pending, "totals" | "unavailableSources">;
+  pending: Pick<Pending, "totals" | "unavailableSources" | "reading">;
   /** What the app entered by itself this month. */
   automatic: AutomaticWork;
 }
@@ -55,7 +55,7 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
 
   const setAside = await estimateSetAside({ businessId, today, profile: await deps.profile.profileAt(businessId, today), profitPence: profit, ledger: deps.ledger });
 
-  const [{ totals, unavailableSources }, automatic] = await Promise.all([
+  const [{ totals, unavailableSources, reading }, automatic] = await Promise.all([
     loadPending(businessId, actorId, deps),
     automaticThisMonth(businessId, deps),
   ]);
@@ -66,7 +66,7 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
     setup: { done, dates },
     nextObligations,
     setAside,
-    pending: { totals, unavailableSources },
+    pending: { totals, unavailableSources, reading },
     automatic,
   };
 }

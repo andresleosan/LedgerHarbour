@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { loadDashboard } from "../../../src/modules/experience/dashboard";
+import { loadPending } from "../../../src/modules/experience/pending";
+import type { DocumentId } from "../../../src/modules/invoices/ocr-provider";
 import { loadMonthly, MONTHLY_CHECK_KEYS, previousMonth } from "../../../src/modules/experience/monthly";
 import { RULES_SEED, setRuleSource, type Rule } from "../../../src/modules/rules";
 import { saveProfileAnswers } from "../../../src/modules/profile/service";
@@ -28,7 +30,7 @@ function describeDashboard(mode: ExperienceMode) {
         // Nobody has said what kind of business it is: no deadline is guessed.
         expect(dashboard.setup.done).toBe(false);
         expect(dashboard.nextObligations).toEqual([]);
-        expect(dashboard.pending).toEqual({ totals: { invoices: 0, lines: 0, alerts: 0, total: 0 }, unavailableSources: 0 });
+        expect(dashboard.pending).toEqual({ totals: { unread: 0, invoices: 0, lines: 0, alerts: 0, total: 0 }, unavailableSources: 0, reading: 0 });
         expect(dashboard.automatic).toEqual({ papers: 0, lines: 0 });
         // A sole trader with nothing in the books: Class 2 on no profit, and income tax named as left out.
         expect(dashboard.setAside.totalPence).toBe(0);
@@ -65,7 +67,7 @@ function describeDashboard(mode: ExperienceMode) {
         // Class 2 at 12.5% of 3880.00, and income tax at the register's rate only when the register has one.
         expect(dashboard.setAside.parts).toEqual(withPersonalRate ? [{ key: "class2", pence: 48_500 }, { key: "income_tax", pence: 77_600 }] : [{ key: "class2", pence: 48_500 }]);
         expect(dashboard.setAside.assumptions.some((assumption) => assumption.key === "income_tax_not_included")).toBe(!withPersonalRate);
-        expect(dashboard.pending.totals).toEqual({ invoices: 0, lines: 0, alerts: 4, total: 4 });
+        expect(dashboard.pending.totals).toEqual({ unread: 0, invoices: 0, lines: 0, alerts: 4, total: 4 });
       } finally {
         await world.close();
       }
@@ -84,6 +86,33 @@ function describeDashboard(mode: ExperienceMode) {
         const after = await loadDashboard(world.businessId, world.ownerId, world.deps);
         expect(after.nextObligations.map((entry) => `${entry.kind}:${entry.periodKey}`)).not.toContain(`${first.kind}:${first.periodKey}`);
         expect(after.nextObligations).toHaveLength(3);
+      } finally {
+        await world.close();
+      }
+    });
+
+    it("counts the papers nobody could read, tells the ones being read, and asks nothing about a discarded one", async () => {
+      const world = await createExperienceWorld(mode);
+      try {
+        const now = new Date().toISOString();
+        const paper = async (name: string, status: "failed" | "processing" | "needs_review", mimeType: string, summary: string | null, retryCount = 0) => {
+          const id = randomUUID();
+          await world.persistence.documentRepository.create({ id, businessId: world.businessId, uploaderId: world.ownerId, privateObjectKey: `private/${id}`, originalFileName: name, originalMimeType: mimeType, originalSizeBytes: 4, checksum: `checksum-${id}`, status, createdAt: now });
+          if (summary) await world.persistence.jobRepository.create({ id: randomUUID(), businessId: world.businessId, documentId: id as DocumentId, jobType: "ocr", status: "failed", retryCount, errorSummary: summary, requestedBy: world.ownerId, createdAt: now, updatedAt: now });
+          return id;
+        };
+        const photo = await paper("IMG_1.jpg", "failed", "image/jpeg", "reader:unreadable", 3);
+        await paper("stopped.jpg", "failed", "image/jpeg", "reader:cancelled");
+        await paper("waiting.pdf", "processing", "application/pdf", null);
+        const spy = { documents: 0, invoices: 0, jobs: 0 };
+        const counted = <Repository extends object>(name: keyof typeof spy, repository: Repository): Repository => new Proxy(repository, { get: (target, key) => { const member = Reflect.get(target, key, target) as unknown; return typeof member === "function" ? (...given: unknown[]) => { spy[name] += 1; return member.apply(target, given); } : member; } });
+        const pending = await loadPending(world.businessId, world.ownerId, { ...world.deps, documents: counted("documents", world.deps.documents), invoices: counted("invoices", world.deps.invoices), jobs: counted("jobs", world.deps.jobs) });
+        expect(pending.unreadPapers).toEqual([{ documentId: photo, fileName: "IMG_1.jpg", isPhoto: true, createdAt: expect.any(String), failure: "unreadable", canRetry: false }]);
+        expect(pending.totals).toMatchObject({ unread: 1, total: 1 });
+        expect(pending.reading).toBe(1);
+        expect(pending.canEdit).toBe(true);
+        // One question each, whatever the number of papers.
+        expect(spy).toEqual({ documents: 1, invoices: 1, jobs: 1 });
       } finally {
         await world.close();
       }

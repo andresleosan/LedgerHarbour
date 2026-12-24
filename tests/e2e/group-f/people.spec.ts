@@ -59,7 +59,7 @@ test("the owner copies the invitation link and withdraws a waiting invitation af
   await owner.context.close();
 });
 
-test("the archive link is on Danger zone, for the owner and not the manager", async ({ browserWithDiagnostics: browser }) => {
+test("the archive link is on Backup and closing, for the owner and not the manager", async ({ browserWithDiagnostics: browser }) => {
   for (const [who, count] of [["owner", 1], ["manager", 0]] as const) {
     const { context, page } = await open(browser, who);
     await page.goto(url("/settings/danger-zone"), { timeout: 90_000 });

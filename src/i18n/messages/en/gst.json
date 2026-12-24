@@ -13,7 +13,8 @@
     "next": "Next period",
     "due": "Due by {date}.",
     "noDue": "There is no due date for this period.",
-    "nextNotEnded": "The next period has not ended yet."
+    "nextNotEnded": "The next period has not ended yet.",
+    "late": "Filing it late can cost a penalty."
   },
   "settlement": {
     "payable": "You owe {amount}",

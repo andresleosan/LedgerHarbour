@@ -46,6 +46,8 @@ export function experienceDependencies(persistence: PersistenceContext, today: s
     openItemSources: async () => parts.sources ?? [],
     closeChecks: async () => parts.checks ?? [],
     documents: persistence.documentRepository,
+    invoices: persistence.invoiceRepository,
+    jobs: persistence.jobRepository,
     storage: persistence.storage,
     invitations: invitationRepositoryFor(persistence),
     email: createFakeEmailSender(),

@@ -5,7 +5,7 @@ import { BANNED, VIEWPORTS, expectNoHorizontalOverflow, expectTouchTargets, firs
 test.describe.configure({ mode: "serial" });
 
 for (const viewport of VIEWPORTS) {
-  test(`inbox: a new business has an inbox with no document questions, a stop card and a working menu entry, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
+  test(`inbox: a new business has an inbox with no document questions, a working menu entry and where the app stops under Advanced, at ${viewport.name}`, async ({ browserWithDiagnostics: browser }) => {
     const context = await browser.newContext({ viewport: { width: viewport.width, height: viewport.height } });
     const page = await context.newPage();
     await signIn(page, `inbox-${viewport.width}-${Date.now()}@example.com`);
@@ -18,12 +18,6 @@ for (const viewport of VIEWPORTS) {
     // deadlines are both a valid start; what it must never hold is a question about documents or bank lines.
     await expect(page.getByText("All up to date").or(page.getByTestId("inbox-item")).first()).toBeVisible();
     await expect(page.getByRole("main")).not.toContainText(/photographed|needs a category/i);
-    // Where the app stops: the official guidance and the handoff pack, and nothing that recommends.
-    await page.getByText("Where the app stops").click();
-    const stops = page.getByTestId("app-stops");
-    await expect(stops).toContainText("How to split what you take out between pay and dividends");
-    await expect(stops.getByRole("link", { name: "Official guidance" }).first()).toHaveAttribute("href", /^https:\/\/www\.gov\.je\//);
-    await expect(stops.getByRole("link", { name: "Hand your books to your accountant" }).first()).toHaveAttribute("href", new RegExp(`/business/${businessId}/filings`));
     await expect(page.getByRole("main")).not.toContainText(BANNED);
     await expectNoHorizontalOverflow(page, viewport.name);
     if (viewport.width < 600) await expectTouchTargets(page);
@@ -33,6 +27,15 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByRole("heading", { level: 1, name: /^Por revisar/ })).toBeVisible();
     await expect(page.getByText("Todo al día").or(page.getByTestId("inbox-item")).first()).toBeVisible();
     await expectNoHorizontalOverflow(page, `${viewport.name} es`);
+
+    // Where the app stops: the official guidance and the handoff pack, and nothing that recommends.
+    await page.goto(`/business/${businessId}/settings/advanced?locale=en`);
+    await page.getByText("Where the app stops").click();
+    const stops = page.getByTestId("app-stops");
+    await expect(stops).toContainText("How to split what you take out between pay and dividends");
+    await expect(stops.getByRole("link", { name: "Official guidance" }).first()).toHaveAttribute("href", /^https:\/\/www\.gov\.je\//);
+    await expect(stops.getByRole("link", { name: "Hand your books to your accountant" }).first()).toHaveAttribute("href", new RegExp(`/business/${businessId}/filings`));
+    await expect(page.getByRole("main")).not.toContainText(BANNED);
 
     // The navigation has the inbox entry.
     await page.goto(`/business/${businessId}?locale=en`);

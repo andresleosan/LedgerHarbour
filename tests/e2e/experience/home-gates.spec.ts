@@ -17,8 +17,6 @@ const ERROR_CODE = /\b[A-Z]{3,}(_[A-Z]+)+\b/;
 async function settle(page: Page) {
   await expect(page.locator("#main h1")).toHaveCount(1, { timeout: 90_000 });
   await expect(page.locator("#main .lh-loading")).toHaveCount(0, { timeout: 60_000 });
-  const more = page.getByRole("button", { name: /^(Why|Por qué):/ });
-  if (await more.count()) await more.first().click();
   await openAllDisclosures(page);
 }
 

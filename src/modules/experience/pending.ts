@@ -1,15 +1,19 @@
 import { linesToCode } from "../bank/checks";
 import { movementsInRange } from "../bank/context";
 import { readerFiled, standsAsReaderLeft } from "../bank/reader-filed";
+import { can } from "../permissions/authorize";
 import type { InboxItem } from "../registry/contract";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
 import { requireAccess } from "./access";
 import { loadInbox } from "./inbox";
 import type { ExperienceDependencies } from "./runtime";
+import { paperReadings, type UnreadPaper } from "./unread-papers";
 
 /** What waits for the owner, counted as the rows of «Por revisar» show it. */
 export interface PendingTotals {
+  /** Papers that could not be read and have no invoice yet. */
+  unread: number;
   invoices: number;
   lines: number;
   alerts: number;
@@ -31,6 +35,11 @@ export interface PendingAlert {
 export interface Pending {
   totals: PendingTotals;
   alerts: PendingAlert[];
+  unreadPapers: UnreadPaper[];
+  /** Whether the viewer can fill in, read again or set aside a paper. */
+  canEdit: boolean;
+  /** Papers being read, or waiting their turn: told, not counted. */
+  reading: number;
   /** Sources that did not answer: with any, the totals may be short and the screen must say so. */
   unavailableSources: number;
 }
@@ -41,7 +50,7 @@ export interface AutomaticWork {
   lines: number;
 }
 
-type PendingDependencies = Pick<ExperienceDependencies, "tenancy" | "bank" | "inboxSources" | "today">;
+type PendingDependencies = Pick<ExperienceDependencies, "tenancy" | "bank" | "inboxSources" | "today" | "documents" | "invoices" | "jobs">;
 
 const INVOICE_KIND = "purchase_document_to_confirm";
 const BANK_LINES_KIND = "bank_lines_to_code";
@@ -92,18 +101,24 @@ export function pendingAlerts(items: readonly InboxItem[], businessId: string, t
 
 /** Everything «Por revisar» holds: the totals and the rows of notices. */
 export async function loadPending(businessId: BusinessId, actorId: UserId, deps: PendingDependencies): Promise<Pending> {
-  await requireAccess(businessId, actorId, deps.tenancy, "read_finance");
-  const [inbox, waiting] = await Promise.all([
+  const membership = await requireAccess(businessId, actorId, deps.tenancy, "read_finance");
+  const [inbox, waiting, papers] = await Promise.all([
     loadInbox(businessId, actorId, { sources: deps.inboxSources }),
     linesToCode(deps.bank, businessId, WHOLE_HISTORY).then((lines) => lines.length, () => null),
+    paperReadings(businessId, deps).catch(() => null),
   ]);
   const invoices = inbox.items.filter((item) => item.kind === INVOICE_KIND).length;
   const lines = waiting ?? 0;
   const alerts = pendingAlerts(inbox.items, businessId, deps.today());
+  const unreadPapers = papers?.unread ?? [];
+  const unread = unreadPapers.length;
   return {
-    totals: { invoices, lines, alerts: alerts.length, total: invoices + lines + alerts.length },
+    totals: { unread, invoices, lines, alerts: alerts.length, total: unread + invoices + lines + alerts.length },
     alerts,
-    unavailableSources: inbox.unavailableSources + (waiting === null && inbox.unavailableSources === 0 ? 1 : 0),
+    unreadPapers,
+    canEdit: can(membership.role, "edit_finance"),
+    reading: papers?.reading ?? 0,
+    unavailableSources: inbox.unavailableSources + (waiting === null && inbox.unavailableSources === 0 ? 1 : 0) + (papers === null ? 1 : 0),
   };
 }
 

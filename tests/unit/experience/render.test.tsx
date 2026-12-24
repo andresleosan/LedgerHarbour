@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 
+import { messages } from "../../../src/i18n/config";
 import { pendingAlerts } from "../../../src/modules/experience/pending";
 import type { InboxItem } from "../../../src/modules/registry/contract";
 import type { Dashboard } from "../../../src/modules/experience/dashboard";
@@ -13,14 +14,17 @@ const BANNED = /debit|credit|journal|nominal/i;
 const text = (markup: string) => markup.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 
 describe("an inbox item (EXP-1)", () => {
-  it("is one row: what is asked, when it was due, what happens if it is skipped, and its page", () => {
+  it("is one row: what is asked, when it was due and its page; the page itself says what being late can cost", () => {
     const item: InboxItem = { id: "x", kind: "gst_return", title: "GST return for 2026-10-01 to 2026-12-31", why: "It is due on 2027-01-31.", ifSkipped: "A late GST return can cost a penalty.", es: { title: "Declaración de GST del 2026-10-01 al 2026-12-31", why: "Vence el 2027-01-31.", ifSkipped: "Puede costar una multa." }, href: "/business/b1/gst?from=2026-10-01&to=2026-12-31", urgency: 3, dueDate: "2027-01-31" };
     const [alert] = pendingAlerts([item], "b1", "2027-02-03");
     const markup = renderToStaticMarkup(createElement(PendingAlertRow, { locale: "en", alert }));
     const plain = text(markup);
     expect(plain).toContain("GST return for 1 Oct 2026 to 31 Dec 2026");
     expect(plain).toContain("Overdue Was due 31 Jan 2027");
-    expect(plain).toContain("A late GST return can cost a penalty.");
+    expect(plain).not.toContain("penalty");
+    expect(markup).not.toContain("<button");
+    expect(messages.en.gst.period.late).toContain("penalty");
+    expect(messages.en.profile.calendar.lateHint).toContain("penalty");
     expect(plain).not.toContain("It is due on");
     const spanish = text(renderToStaticMarkup(createElement(PendingAlertRow, { locale: "es", alert })));
     expect(spanish).toContain("Declaración de GST del 1 oct 2026 al 31 dic 2026");
@@ -38,7 +42,7 @@ describe("the dashboard sections (REP-7)", () => {
     setup: { done: true, dates: "known" },
     nextObligations: [{ kind: "gst_return", periodKey: "2026-Q4", dueDate: "2027-01-31", status: "not_started" }, { kind: "personal_return", periodKey: "2026", dueDate: "2027-07-31", status: "not_started" }, { kind: "class2_contribution", periodKey: "2027-01", dueDate: "2027-01-15", status: "not_started" }],
     setAside: { totalPence: 48_500, parts: [{ key: "class2", pence: 48_500 }], assumptions: [{ key: "class2", excluded: false, params: { standard: "12.5", upper: "2.5" }, sourceUrl: "https://www.gov.je/class2" }, { key: "income_tax_not_included", excluded: true, params: {}, sourceUrl: null }, { key: "left_out", excluded: true, params: {}, sourceUrl: null }] },
-    pending: { totals: { invoices: 2, lines: 3, alerts: 1, total: 6 }, unavailableSources: 0 },
+    pending: { totals: { unread: 0, invoices: 2, lines: 3, alerts: 1, total: 6 }, unavailableSources: 0, reading: 0 },
     automatic: { papers: 4, lines: 1 },
   };
 
@@ -74,12 +78,18 @@ describe("the dashboard sections (REP-7)", () => {
   });
 
   it("never says all is up to date when a source could not be read", () => {
-    const render = (total: number, unavailableSources: number) => text(renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, pending: { totals: { invoices: 0, lines: 0, alerts: total, total }, unavailableSources } }, businessId: "b1", locale: "en" })));
+    const render = (total: number, unavailableSources: number) => text(renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, pending: { totals: { unread: 0, invoices: 0, lines: 0, alerts: total, total }, unavailableSources, reading: 0 } }, businessId: "b1", locale: "en" })));
     expect(render(0, 1)).not.toContain("All up to date");
     expect(render(0, 1)).toContain("We could not check what is left to review");
     expect(render(0, 0)).toContain("All up to date");
     expect(render(4, 1)).toContain("You have 4 things to review");
     expect(render(4, 1)).toContain("We could not check everything");
+  });
+
+  it("counts the papers nobody could read and only tells the ones being read", () => {
+    const render = (unread: number, reading: number, locale: "en" | "es") => text(renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, pending: { totals: { unread, invoices: 0, lines: 0, alerts: 0, total: unread }, unavailableSources: 0, reading } }, businessId: "b1", locale })));
+    expect(render(1, 2, "es")).toContain("Tienes 1 cosa por revisar 1 papel sin leer Leyendo 2 papeles…");
+    expect(render(0, 1, "en")).toContain("All up to date Reading 1 paper…");
   });
 
   it("links what waits to its page and names the deadlines in words", () => {

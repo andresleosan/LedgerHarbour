@@ -15,7 +15,7 @@ const QUESTIONS_SHOWN = 5;
 
 /**
  * EXP-1 and EXP-2: the owner's inbox, and the first bank-line questions with their answers.
- * `?view=pending` answers for the «Por revisar» screen instead: the totals, the rows of notices and what the app did by itself.
+ * `?view=pending` answers for the «Por revisar» screen instead: the totals, the rows of notices and what the app did by itself. `?view=stops` answers only with where the app stops.
  */
 export async function GET(request: Request, context: RouteContext) {
   try {
@@ -29,10 +29,12 @@ export async function GET(request: Request, context: RouteContext) {
       const year = (await deps.money.listYears(businessId)).find((candidate) => candidate.startDate <= today && today <= candidate.endDate);
       return Promise.all(STOP_TOPICS.map((topic) => whereTheAppStops(businessId, topic, today, localeOf(request), year?.id ?? null)));
     };
-    if (new URL(request.url).searchParams.get("view") === "pending") {
-      const [pending, automatic, stops] = await Promise.all([loadPending(businessId, actor, deps), automaticThisMonth(businessId, deps), stopsFor()]);
-      return NextResponse.json({ ...pending, automatic, stops });
+    const wanted = new URL(request.url).searchParams.get("view");
+    if (wanted === "pending") {
+      const [pending, automatic] = await Promise.all([loadPending(businessId, actor, deps), automaticThisMonth(businessId, deps)]);
+      return NextResponse.json({ ...pending, automatic });
     }
+    if (wanted === "stops") return NextResponse.json({ stops: await stopsFor() });
     const view = await loadInbox(businessId, actor, {
       sources: deps.inboxSources,
       questions: (id) => statementQuestions(id, { data: deps.bank, tenancy: deps.tenancy, headings: deps.headings, sources: deps.openItemSources }, QUESTIONS_SHOWN),

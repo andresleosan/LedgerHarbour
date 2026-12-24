@@ -273,6 +273,7 @@ export default function CalendarPage({ params }: { params: Promise<{ businessId:
           {(["overdue", "soon"] as const).map((id) => groups[id].length > 0 && (
             <section key={id} className={`lh-card ${styles.tight}`} aria-labelledby={`calendar-group-${id}`}>
               <h2 className={styles.title} id={`calendar-group-${id}`}>{fill(copy.calendar.groups[id], { count: groups[id].length })}</h2>
+              {id === "overdue" ? <p className={styles.muted}>{copy.calendar.lateHint}</p> : null}
               {rows(groups[id], data.today)}
             </section>
           ))}
