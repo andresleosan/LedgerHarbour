@@ -259,6 +259,7 @@
     "bankPaymentOffBody": "La factura queda sin pagar y la línea del banco vuelve a «Por revisar».",
     "bankPaymentOffDone": "Factura sin pagar. La línea del banco está en «Por revisar».",
     "paidByBankLine": "Ya la pagó una línea del banco, toda o en parte. Quita antes ese pago: la línea vuelve a «Por revisar».",
+    "invoiceDateLocked": "La fecha de esta factura es de un periodo ya cerrado. Si la fecha está bien, reabre antes ese periodo en Libros.",
     "voidedError": "Esta factura se anuló y no se puede cambiar.",
     "paymentTitle": "Pago",
     "paymentPaidSummary": "Pagada desde {account} el {date}: {amount}",

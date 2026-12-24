@@ -171,7 +171,9 @@ export async function reconcileInvoice(deps: LedgerDeps, businessId: BusinessId,
     if (coding.length === 0) throw new LedgerError("EMPTY_ENTRY");
     const profile = await deps.profiles.profileAt(businessId, invoice.invoiceDate!);
     const chart = await loadChart(deps, businessId, profile.legalForm);
-    plus(result, await countedPost(deps, await invoiceEntry({ businessId, invoice, coding, profile, accountOf: chart.accountOf })));
+    // In a closed period the entry stays as it is, whatever its categories are linked to since: rewriting it would be refused, and its payments with it.
+    const settled = await deps.ledger.isLocked(businessId, invoice.invoiceDate!) && liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "purchase_invoice", sourceId: invoice.id })).length > 0;
+    plus(result, settled ? { posted: 0, skipped: 1 } : await countedPost(deps, await invoiceEntry({ businessId, invoice, coding, profile, accountOf: chart.accountOf })));
     if (invoice.paymentStatus === "paid_privately") plus(result, await countedPost(deps, paidPrivatelyEntry({ businessId, invoice, coding, profile })));
     else await voidSource(deps, businessId, "purchase_invoice", privateId);
     for (const movement of await deps.money.listInvoiceMovements(businessId, invoice.id)) plus(result, await reconcileMovement(deps, businessId, movement.id, chart));

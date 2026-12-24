@@ -54,16 +54,6 @@ interface Moved { id: string; pence: number; from: "bank" | "cash"; live: boolea
 interface Pay { id: string; period: string; net: number; itis: number; contributions: number; state: "draft" | "posted" | "void" }
 interface Line { id: string; narrative: string; pence: number; date: string; account: "bank" | "cash"; state: "waiting" | "category" | "owner" | "allocated" | "deleted" | "loan"; loan?: { id: string; capital: number }; gst: number; items: Array<{ source: string; id: string; pence: number }>; statement: boolean }
 
-/**
- * Faults known on 24-12-2026 and not fixed yet: while a flag is true the run stays off the road that shows the fault. Whoever
- * fixes one removes its flag here; `RANDOM_YEAR_SHOW=<flag>` turns one off to see it fail.
- */
-export const KNOWN = {
-  /** An invoice approved with a date inside a locked month never reaches the books. */
-  approveInLocked: true,
-};
-export type Known = typeof KNOWN;
-
 export class Machine {
   readonly log: string[] = [];
   private n = 0;
@@ -81,7 +71,7 @@ export class Machine {
   private month = 1;
   private registered: boolean;
 
-  constructor(private readonly l: Lab, private readonly r: Rng, private readonly known: Known, gst: boolean) { this.registered = gst; }
+  constructor(private readonly l: Lab, private readonly r: Rng, gst: boolean) { this.registered = gst; }
 
   private day(month = this.r.int(1, 12)): string { return `2026-${String(month).padStart(2, "0")}-${String(this.r.int(1, 28)).padStart(2, "0")}`; }
   private isLocked(date: string) { return this.locked.has(date.slice(0, 7)); }
@@ -104,7 +94,6 @@ export class Machine {
   private ops: Array<[number, string, () => Promise<string | null>]> = [
     [10, "purchase", async () => {
       const key = this.id(); const date = this.day(); const gross = this.r.int(100, 24_000);
-      if (this.known.approveInLocked && this.isLocked(date)) return null;
       const gst = this.gstOf(gross, date);
       const credit = this.r.chance(0.15);
       const { invoiceId } = await enterPurchase(this.l.w, this.l.books, { key: `${key}-${Date.now()}`, supplier: this.r.pick(["Pier Supplies", "Quay Foods", "Reef Print"]), invoiceNumber: key, date, codings: [{ heading: this.r.pick(["Stock bought", "Phone", "Premises"]), grossPence: gross, treatment: "standard" }] }, gst);
@@ -114,6 +103,7 @@ export class Machine {
       const payment = how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (gross / 100).toFixed(2) };
       const answer = how === "unpaid" ? await approvePurchase(this.l.w, invoiceId) : await this.call("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment });
       if (answer.status >= 300) return `refused ${answer.status}`;
+      if (this.isLocked(date)) return "FAIL: approved with a date in a closed month";
       this.purchases.push({ id: invoiceId, kind: credit ? "credit_note" : "invoice", gross, gst, date, state: "approved", payment: how, paidPence: how === "paid" ? gross : 0, paidOn: how === "paid" ? paidOn : null });
       return `${credit ? "credit note" : "invoice"} ${gross} on ${date} ${how}${how === "paid" ? ` on ${paidOn}` : ""}`;
     }],
@@ -121,7 +111,6 @@ export class Machine {
       const live = this.purchases.filter((p) => p.state === "approved");
       if (live.length === 0) return null;
       const p = this.r.pick(live); const how = this.r.pick(["unpaid", "paid", "private"] as const);
-      if (this.known.approveInLocked && this.isLocked(p.date)) return null;
       const paidOn = this.r.chance(0.7) ? this.laterThan(p.date) : this.day();
       const answer = await this.call("PATCH", `/api/invoices/${p.id}/payment`, how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (p.gross / 100).toFixed(2) });
       if (answer.status >= 300) return `refused ${answer.status}`;

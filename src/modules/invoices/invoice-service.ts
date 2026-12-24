@@ -61,6 +61,7 @@ export const INVOICE_ERROR_CODES = {
   PAYMENT_REQUIRED: "PAYMENT_REQUIRED",
   INVALID_PAYMENT: "INVALID_PAYMENT",
   PAID_BY_BANK_LINE: "PAID_BY_BANK_LINE",
+  INVOICE_DATE_LOCKED: "INVOICE_DATE_LOCKED",
   INVOICE_VOIDED: "INVOICE_VOIDED",
   MOVEMENT_OUTSIDE_OPEN_YEAR: "MOVEMENT_OUTSIDE_OPEN_YEAR",
   MONEY_ACCOUNT_NOT_FOUND: "MONEY_ACCOUNT_NOT_FOUND",
@@ -94,6 +95,7 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
   HEADING_NOT_USABLE: "This code is inactive or blocked.",
   PAYMENT_REQUIRED: "Say how the invoice was paid before approving it.",
   INVALID_PAYMENT: "The payment details are not valid.",
+  INVOICE_DATE_LOCKED: "The invoice is dated in a closed period, so it cannot enter the books. Reopen that period first.",
   PAID_BY_BANK_LINE: "A bank line already paid this invoice, or part of it. Take that payment off first: the line goes back to review.",
   INVOICE_VOIDED: "This invoice was voided and cannot be changed.",
   MOVEMENT_OUTSIDE_OPEN_YEAR: "That date is outside the open financial year.",
@@ -114,6 +116,7 @@ const conflictCodes = new Set<InvoiceErrorCode>([
   INVOICE_ERROR_CODES.CODING_REQUIRED,
   INVOICE_ERROR_CODES.PAYMENT_REQUIRED,
   INVOICE_ERROR_CODES.PAID_BY_BANK_LINE,
+  INVOICE_ERROR_CODES.INVOICE_DATE_LOCKED,
   INVOICE_ERROR_CODES.INVOICE_VOIDED,
   INVOICE_ERROR_CODES.MOVEMENT_OUTSIDE_OPEN_YEAR,
   INVOICE_ERROR_CODES.MONEY_ACCOUNT_INACTIVE,
@@ -851,6 +854,11 @@ function inlineTenancy(tenancy: OnboardingRepository): OnboardingRepository {
   });
 }
 
+/** What enters the books on the invoice's own date is refused while that period is closed: approved then, it would be in no book and nobody told. */
+export async function requireDateOpen(ledger: LedgerStore, invoice: Pick<Invoice, "businessId" | "invoiceDate">): Promise<void> {
+  if (invoice.invoiceDate !== null && await ledger.isLocked(invoice.businessId, invoice.invoiceDate)) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_DATE_LOCKED);
+}
+
 export type InvoiceTransactionDependencies = ReturnType<typeof dependencies>;
 
 /**
@@ -943,6 +951,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
       if (!latest || latest.reviewState === "approved" || latest.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
       if (currencyNotChosen(latest)) throw new InvoiceError(INVOICE_ERROR_CODES.CURRENCY_NOT_CHOSEN);
       if (!ready(latest) || (auto && !(await auto.stillClear(latest)))) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
+      await requireDateOpen(resolved.ledger, latest);
       const document = await resolved.documentRepository.findById(current.documentId);
       if (!document || document.businessId !== current.businessId) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
       const previousDocumentStatus = await resolved.documentRepository.getStatus(current.documentId);

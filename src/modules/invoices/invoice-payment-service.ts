@@ -11,6 +11,7 @@ import {
   normalizePayment,
   paymentAudit,
   paymentFields,
+  requireDateOpen,
   resolveDefaultDocumentRepository,
   resolveDefaultInvoiceRepository,
   writeInvoiceMovements,
@@ -138,6 +139,8 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
     if (answer.status === "unpaid") freed.push(...await releaseItemAllocations(current.businessId, PURCHASE_SOURCE, current.id, { bank, money: resolved.money, ledger: resolved.ledger }));
     else if (await paidByBankLines(current, { ...input, bank, money: resolved.money }) > 0) throw new InvoiceError(INVOICE_ERROR_CODES.PAID_BY_BANK_LINE);
+    // The owner's own payment is entered on the invoice's date; one from an account, on the day it was paid.
+    if (answer.status === "paid_privately") await requireDateOpen(resolved.ledger, current);
     // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
     await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, answer);
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(answer), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);

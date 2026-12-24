@@ -259,6 +259,7 @@
     "bankPaymentOffBody": "The invoice is not paid again and the bank line goes back to “To review”.",
     "bankPaymentOffDone": "Invoice not paid. The bank line is in “To review”.",
     "paidByBankLine": "A bank line already paid it, all or in part. Take that payment off first: the line goes back to “To review”.",
+    "invoiceDateLocked": "This invoice is dated in a period already closed. If the date is right, reopen that period in Books first.",
     "voidedError": "This invoice was voided and cannot be changed.",
     "paymentTitle": "Payment",
     "paymentPaidSummary": "Paid from {account} on {date}: {amount}",

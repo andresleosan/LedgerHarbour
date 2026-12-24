@@ -195,3 +195,33 @@ describe("what was unpaid at the end of a year that is closed later", () => {
     expect(notes.unpaidInvoices.map((invoice) => invoice.total)).toEqual(["100.00", "50.00", "70.00"]);
   });
 });
+
+describe("an invoice dated in a closed period", () => {
+  const close = (month: string, last: number) => l.w.ok("POST", `${l.w.base}/ledger/locks`, { from: `${month}-01`, to: `${month}-${last}`, kind: "month", reason: "closed" });
+
+  it("is not approved while the period is closed, and is once it is open again", async () => {
+    l = await openLab("S2");
+    await close("2026-07", 31);
+    for (const [key, payment] of [["OWED", { status: "unpaid" }], ["OWNER", { status: "paid_privately" }], ["BANK", fromBank(l, "2026-08-02", "210.00")]] as const) {
+      const late = await buy(l, paper(key, "2026-07-15", 21_000), payment, 1_000);
+      expect(late).toMatchObject({ status: 409, code: "INVOICE_DATE_LOCKED" });
+      expect((await l.w.ok<{ invoice: { reviewState: string } }>("GET", `/api/invoices/${late.invoiceId}/review`)).invoice.reviewState).not.toBe("approved");
+      expect(await books(l)).toEqual({});
+      if (key !== "BANK") continue;
+      await l.w.ok("POST", `${l.w.base}/ledger/locks/unlock`, { from: "2026-07-01", to: "2026-07-31", reason: "a late invoice" });
+      expect((await approve(l, late.invoiceId, payment)).status).toBe(200);
+      expect(await books(l)).toEqual({ bank: -21_000, "cos.purchases": 20_000, gst_control: 1_000 });
+    }
+  });
+
+  it("can still be paid in an open month, whatever its category is linked to by then; not as paid by the owner on its own date", async () => {
+    l = await openLab("S1");
+    const bill = await buy(l, paper("JULY", "2026-07-15", 21_000), { status: "unpaid" }, 0);
+    await close("2026-07", 31);
+    await l.w.ok("PUT", `${l.w.base}/ledger/headings/${l.books.headings["Stock bought"]}`, { accountKey: "expense.office" });
+    expect(await l.w.call("PATCH", `/api/invoices/${bill.invoiceId}/payment`, { status: "paid_privately" })).toMatchObject({ status: 409, body: { error: { code: "INVOICE_DATE_LOCKED" } } });
+    await l.w.ok("PATCH", `/api/invoices/${bill.invoiceId}/payment`, fromBank(l, "2026-08-02", "210.00"));
+    expect(await books(l)).toEqual({ bank: -21_000, "cos.purchases": 21_000 });
+    expect(await l.w.domainEventFailures()).toBe(0);
+  });
+});
