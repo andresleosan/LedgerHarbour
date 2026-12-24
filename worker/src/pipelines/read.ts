@@ -64,7 +64,7 @@ import {
   UNSURE,
 } from "./paper.ts";
 import { invoiceNotFound, lookIndependently, nameInWords, namePrinted, rowsOf, statementNotFound, type IndependentReader } from "./independent.ts";
-import { differentInvoices, discountsPrinted, invoiceNumbersPrinted, placedRows, printedRows, totalsOfSeveral } from "./printed.ts";
+import { differentInvoices, discountsPrinted, invoiceNumbersPrinted, placedRows, printedRows, taxPrinted, totalsOfSeveral, type PrintedRow } from "./printed.ts";
 import { readStatementLayout, type StatementLayout } from "./statement-layouts.ts";
 import {
   INVOICE_CHECK_LONG_SIDE,
@@ -420,6 +420,7 @@ export const HEADER_FIELDS = [
   "currencyReference",
 ] as const;
 export const TOTAL_FIELDS = ["subtotal", "taxAmount", "total"] as const;
+const ON_EVERY_PAPER = ["supplier", "invoiceNumber", "invoiceDate", "total", "currencyReference"] as const;
 export type FieldKey =
   | (typeof HEADER_FIELDS)[number]
   | (typeof TOTAL_FIELDS)[number]
@@ -765,6 +766,31 @@ export function joinInvoice(pages: PdfPage[], blocks: Block[], parts: InvoiceTra
   return { fields, supplierGstNumber, source, lines, blocks, parts: new Map(blocks.map((block, b) => [block, parts[b]])), transcripts, mark };
 }
 
+/** The rows of every page that has text. */
+export const sheetsOf = (pages: PdfPage[]): PrintedRow[][] =>
+  pages.flatMap((page) => (page.text === null ? [] : [page.rows ? placedRows(page.rows) : printedRows(page.text.split("\n"))]));
+/** Nothing, or nothing to pay: what a reader leaves when it did not see the tax. */
+const noAmount = (value: string | null, mark: DecimalMark) => !value?.trim() || parseAmount(value, mark) === 0n;
+
+/**
+ * The tax the paper prints and nobody read, with the net amount beside it: it goes in the reading when the figures prove
+ * it, and with a warning when they do not.
+ */
+function withPrintedTax(copy: InvoiceCopy, sheets: PrintedRow[][]): { copy: InvoiceCopy; warnings: InvoiceWarning[] } {
+  const { fields, mark } = copy;
+  const found = noAmount(fields.taxAmount, mark) ? taxPrinted(sheets, fields.total, mark) : null;
+  if (!found) return { copy, warnings: [] };
+  const from = (value: string) => copy.blocks.findLast((block) => block.text?.includes(value)) ?? copy.blocks.find((block) => block.text !== null);
+  const source = { ...copy.source, taxAmount: from(found.tax) };
+  // A total copied as the subtotal gives way to the net amount printed with its label.
+  const net = found.net !== null && (noAmount(fields.subtotal, mark) || sameValue("amount", fields.subtotal, fields.total, mark)) ? found.net : null;
+  if (net !== null) source.subtotal = from(net);
+  return {
+    copy: { ...copy, source, fields: { ...fields, taxAmount: found.tax, ...(net === null ? {} : { subtotal: net }) } },
+    warnings: found.proven ? [] : [{ field: "taxAmount", code: "sum_mismatch" }],
+  };
+}
+
 /**
  * Every check of a copy against its pages, and the reading that is delivered. With `both`, the copy joins what two
  * different models read and was compared already: the second look is only asked what the paper shows about its payment,
@@ -773,15 +799,16 @@ export function joinInvoice(pages: PdfPage[], blocks: Block[], parts: InvoiceTra
  */
 export async function checkInvoice(
   pages: PdfPage[],
-  copy: InvoiceCopy,
+  given: InvoiceCopy,
   llm: LlmClient,
   second: SecondReader,
   options: ReadOptions,
   both?: { paper: InvoicePaper; /** The photos copied to be read outside. */ copied: string[] },
 ): Promise<InvoiceReading> {
+  const sheets = sheetsOf(pages);
+  const { copy, warnings } = withPrintedTax(given, sheets);
   const { fields, supplierGstNumber, source, lines, blocks, parts, transcripts, mark } = copy;
   const copiedRows = (both?.copied ?? []).flatMap(rowsOf);
-  const warnings: InvoiceWarning[] = [];
   const read = lines.map((l) => l.line);
   /** Whether exact sums tie every line, the subtotal, the tax and the total. */
   const tied = invoiceSumsChecked(fields, read, mark) && !invoiceSumWarnings(fields, read, mark).length;
@@ -877,6 +904,8 @@ export async function checkInvoice(
         if ((FIELD_KIND[key] !== "amount" || !tied) && value?.trim())
           warnings.push({ field: key, code: "readers_disagree" });
       }
+      // What every paper has and nobody made out is not "not printed" here (measured: a blurred "£" that neither saw).
+      for (const key of ON_EVERY_PAPER) if (!fields[key]?.trim()) warnings.push({ field: key, code: "readers_disagree" });
       for (const { line, global } of myLines) {
         for (const key of ["net", "gst"] as const)
           if ((key === "gst" || !tied) && line[key]?.trim()) warnings.push({ field: lineField(global, key), code: "readers_disagree" });
@@ -944,7 +973,6 @@ export async function checkInvoice(
   // Two invoices in one file: the reading holds one of them, and the other must not be lost. A credit note or a statement
   // of account names other invoices by right.
   const heads = [...parts.values()].map((part) => part.fields);
-  const sheets = pages.flatMap((page) => (page.text === null ? [] : [page.rows ? placedRows(page.rows) : printedRows(page.text.split("\n"))]));
   const [seen, sent] = [looks, both?.copied ?? []].map((copies) => copies.map((copy) => printedRows(rowsOf(copy))));
   const several =
     invoiceNumbersPrinted([...sheets, ...seen, ...sent]).length > 1 ||

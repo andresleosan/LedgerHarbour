@@ -1,6 +1,7 @@
 import type { InvoiceReading, InvoiceWarning } from "../contract.ts";
 import { currencyCode, currencyDenied, dateForTheApp, inEvidence, normaliseIdentifier, pageEvidence, parseAmount, parseDate, sameCurrency, sameValue, type DecimalMark, type ValueKind } from "../pipelines/evidence.ts";
 import { nameInWords } from "../pipelines/independent.ts";
+import { taxPrinted, type PrintedRow } from "../pipelines/printed.ts";
 import {
   FIELD_KIND,
   invoiceSumsChecked,
@@ -241,6 +242,26 @@ export function settleByText(m: Merged, text: string) {
       if (none >= 0 && cell.kind !== "number" && cell.options.every((o, i) => i === none || printed(cell, o.value, text, m.mark) === false)) settle(cell, none);
     }
   }
+}
+/**
+ * The tax a PDF prints, and the net amount beside it, when the figures prove them (see taxPrinted): they settle what only
+ * one of them saw, and stand where neither saw anything. Without this, the sums would be tried as if there were no tax.
+ */
+export function settleByPrintedTax(m: Merged, sheets: PrintedRow[][], blocks: Block[]) {
+  const { total, taxAmount, subtotal } = m.header;
+  const found = total.settled ? taxPrinted(sheets, textOf(total), m.mark) : null;
+  if (!found?.proven) return;
+  const stand = (cell: Cell, value: string, nothing: (read: string) => boolean) => {
+    const at = cell.options.findIndex((o) => o.value !== null && same(cell.key, o.value, value, m.mark));
+    if (at >= 0) settle(cell, at);
+    else if (cell.options.every((o) => o.value === null || nothing(String(o.value)))) {
+      const block = blocks.findLast(({ text }) => text?.includes(value)) ?? blocks[0];
+      cell.options = [{ value, block, readers: cell.options.flatMap((o) => o.readers), eyes: new Set(cell.options.flatMap((o) => [...o.eyes])) }];
+      settle(cell, 0);
+    }
+  };
+  stand(taxAmount, found.tax, (read) => parseAmount(read, m.mark) === 0n);
+  if (found.net !== null) stand(subtotal, found.net, (read) => same("total", read, textOf(total), m.mark));
 }
 /** What another pair of eyes copied of the whole paper backs the only value that is in it. */
 export function backByCopy(m: Merged, text: string, eyes: string) {

@@ -19,6 +19,7 @@ import {
   joinInvoice,
   LINE_KIND,
   openPages,
+  sheetsOf,
   transcribe,
   type Block,
   type FieldKey,
@@ -45,6 +46,7 @@ import {
   same,
   settleByDates,
   settleByMajority,
+  settleByPrintedTax,
   settleBySums,
   settleByText,
   settleLinesBySums,
@@ -331,7 +333,10 @@ async function compareAndTest(r: Readings, o: TwiceOptions & { signal: AbortSign
   const waiting = () => openCells(merged).map(({ cell }) => cell);
   /** Tests that need no model, in order of what they prove. */
   const byCode = () => {
-    if (text !== null) settleByText(merged, text);
+    if (text !== null) {
+      settleByText(merged, text);
+      settleByPrintedTax(merged, sheetsOf(pages), voices[0].copy.blocks);
+    }
     settleBySums(merged);
     settleByDates(merged);
     settleByMajority(merged, blurredPhoto);

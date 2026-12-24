@@ -2,7 +2,7 @@
 import PDFDocument from "pdfkit";
 import { expect, it } from "vitest";
 import type { InvoiceReading } from "../src/contract.ts";
-import { discountsPrinted, invoiceNumbersPrinted, printedRows } from "../src/pipelines/printed.ts";
+import { discountsPrinted, invoiceNumbersPrinted, printedRows, taxPrinted } from "../src/pipelines/printed.ts";
 import { readDocument } from "../src/pipelines/read.ts";
 import type { JobFile, LlmClient } from "../src/types.ts";
 
@@ -64,6 +64,25 @@ it("a printed discount explains the lines, to the penny and only when it is take
   expect((await read(twice, {}, "120.00")).warnings.map(({ code }) => code)).toContain("sum_mismatch");
   expect(discountsPrinted(["Discount   5.00", "Discount   10.00", "Total discount   15.00", "Discount already included   7.00"], ".")).toEqual([500n, 1000n, 1500n]);
   expect(discountsPrinted(["Trade discount 10%   (£24.05)", "Descuento 5 %   1,50", "Discount 10%"], ".")).toEqual([2405n, 150n, 2555n]);
+});
+
+it("the tax that is printed and nobody read is found, and only taken when the figures prove it", async () => {
+  const tax = (total: string, ...rows: string[]) => taxPrinted([printedRows(rows)], total, ".");
+  // Beside its label, under it, or inside a sentence with its rate.
+  expect(tax("105.00", "Subtotal   100.00", "GST @ 5%   5.00", "Total   105.00")).toEqual({ tax: "5.00", net: "100.00", proven: true });
+  expect(tax("£105.00", "Net   GST 5%   To pay", "£100.00   £5.00   £105.00")).toEqual({ tax: "£5.00", net: "£100.00", proven: true });
+  expect(tax("260.00", "Total   260.00", "The total includes GST of £12.38 at 5%.")).toEqual({ tax: "£12.38", net: null, proven: true });
+  expect(tax("95.83", "TOTAL   £95.83", "Includes GST at 5%   £4.56")).toMatchObject({ tax: "£4.56", proven: true });
+  // Nothing says it is the tax of this total: it is told, never taken for sure.
+  expect(tax("105.00", "GST   9.99", "Total   105.00")).toEqual({ tax: "9.99", net: null, proven: false });
+  // Numbers of registration, gross prices, the tax of one line and a tax of nothing are not the tax of the invoice.
+  for (const rows of [["GST No   0098812"], ["GST No. 0098812"], ["Inc. GST   105.00"], ["Item   Net   GST", "Oak posts   60.00   3.00"], ["GST   0.00"], ["Total before GST   105.00"], ["No GST is charged"], ["GST 5%"]])
+    expect(tax("105.00", ...rows, "Total   105.00"), rows[0]).toBeNull();
+  // What one reader left out is in the reading; what does not add up goes with a warning.
+  const file = await pdf(sheet("QF-101", PLAIN));
+  expect(await read(file, { subtotal: "", taxAmount: "" })).toMatchObject({ fields: { subtotal: "100.00", taxAmount: "5.00" }, warnings: [], checks: { evidence: true, sums: true } });
+  const odd = await pdf(sheet("QF-101", ["Oak posts   105.00", "GST   9.99", "Total   105.00"]));
+  expect(await read(odd, { subtotal: "", taxAmount: "" }, "105.00")).toMatchObject({ fields: { taxAmount: "9.99" }, warnings: [{ field: "taxAmount", code: "sum_mismatch" }] });
 });
 
 it("a date nobody can tell is flagged, and a paper that is not to pay has no date to pay by", async () => {

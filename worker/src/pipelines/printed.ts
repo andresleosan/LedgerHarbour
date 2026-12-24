@@ -133,3 +133,70 @@ function discountRows(rows: string[], mark: DecimalMark): bigint[] {
     return amount ? [amount < 0n ? -amount : amount] : [];
   });
 }
+
+const TAX = "(?:gst|g\\.s\\.t\\.|vat|v\\.a\\.t\\.|iva|tva|goods and services tax|sales tax)";
+const RATE = "\\d{1,2}(?:[.,]\\d{1,2})? ?%";
+/** "GST", "GST @ 5%", "Total VAT", "5% GST": the amount of its row, or of the cell under it, is the tax and nothing else. */
+const TAX_LABEL = new RegExp(`^(?:(?:total|plus|add) )?(?:${RATE} )?${TAX}(?: (?:total|amount|content|element))?(?: ?[@(]?(?: ?at)? ?${RATE}\\)?)?[ .:£]*$`, "i");
+/** The same said with other words, or inside a sentence: it is the tax only if the figures say so too. */
+const TAX_NEAR = new RegExp(`(?<![a-z])${TAX}(?![a-z])`, "i");
+const NET_LABEL =
+  /^(?:sub-?\s?total|net|(?:total )?net(?: total| amount)?|total (?:net|before|excluding|excl?\.?|ht).*|(?:total )?goods(?: total| net)?|charges for this (?:period|bill)|base imponible|montant ht)[ .:£]*$/i;
+const FIGURE = /(?<![\d.,])\(?[-\u2212]? ?[£$€]? ?(?:\d{1,3}(?:[.,']\d{3})+|\d+)[.,]\d{2}(?![\d%]|[.,]\d| ?%)\)?(?: ?[£$€])?/g;
+
+export interface PrintedTax {
+  /** As printed. */
+  tax: string;
+  /** The net amount, when its label is printed too. */
+  net: string | null;
+  /** Whether exact sums, or the rate printed beside it, say that it is the tax of this total. */
+  proven: boolean;
+}
+/**
+ * The tax an invoice prints, for a reading that has none: two models may both leave it out, and nothing else would tell
+ * (a total whose lines include the tax adds up without it). Only amounts beside, under or in the words of a tax count. One
+ * is proven when total less tax is printed as well, or it is what its printed rate makes of the total. Null when none is
+ * printed, or when words that say less (a gross price "inc. GST") are all there is.
+ */
+export function taxPrinted(pages: PrintedRow[][], total: string | null, mark: DecimalMark): PrintedTax | null {
+  const size = (amount: bigint) => (amount < 0n ? -amount : amount);
+  const figures = (text: string) =>
+    (text.match(FIGURE) ?? []).flatMap((found) => {
+      const amount = parseAmount(found, mark);
+      return amount ? [{ text: found.trim(), amount: size(amount) }] : [];
+    });
+  type Figure = ReturnType<typeof figures>[number];
+  const beside: Figure[] = [];
+  const below: Figure[] = [];
+  const near: (Figure & { rate: number | null })[] = [];
+  const nets: Figure[] = [];
+  const printed = new Set<bigint>();
+  for (const rows of pages)
+    rows.forEach((row, r) => {
+      const cells = row.map((cell) => cell.text.trim().replace(/\s+/g, " "));
+      cells.forEach((text, c) => {
+        for (const { amount } of figures(text)) printed.add(amount);
+        const [tax, net] = [TAX_LABEL.test(text), NET_LABEL.test(text)];
+        if (!tax && !net) return;
+        const after = cells.slice(c + 1).flatMap(figures);
+        // Over several amounts it may be the heading of a column of the lines: that only counts with the figures on its side.
+        const lower = after.length ? undefined : figures(under(rows, r, c) ?? "")[0];
+        if (net) nets.push(...(after.length === 1 ? after : lower ? [lower] : []));
+        else if (after.length === 1) beside.push(after[0]);
+        else if (lower) below.push(lower);
+      });
+      const text = cells.join(" ");
+      if (!TAX_NEAR.test(text)) return;
+      const rate = new RegExp(RATE).exec(text)?.[0].replace(/ ?%/, "").replace(",", ".");
+      for (const cell of cells) for (const found of figures(cell)) near.push({ ...found, rate: rate ? Number(rate) : null });
+    });
+  const whole = size((total?.trim() ? parseAmount(total, mark) : null) ?? 0n);
+  if (!whole) return beside.length ? { tax: beside[0].text, net: null, proven: false } : null;
+  const fits = ({ amount }: Figure) => amount * 2n < whole;
+  const netOf = ({ amount }: Figure) => nets.find((net) => net.amount === whole - amount)?.text ?? null;
+  const madeBy = (tax: Figure, rate: number | null) => !!rate && Math.abs(Number(tax.amount) - (Number(whole) * rate) / (100 + rate)) <= 1;
+  const proven = [...beside, ...below].find((tax) => fits(tax) && printed.has(whole - tax.amount)) ?? near.find((tax) => fits(tax) && (netOf(tax) !== null || madeBy(tax, tax.rate)));
+  if (proven) return { tax: proven.text, net: netOf(proven), proven: true };
+  const said = beside.find(fits);
+  return said ? { tax: said.text, net: null, proven: false } : null;
+}
