@@ -68,7 +68,7 @@ export function stateOf(paper: Paper, texts: Texts, locale: string): { text: str
   return { text: reasonText(state.reason, pending), tone: "doubt" };
 }
 
-export interface QueueSummary { text: string; /** Papers out of the way, of all of them; null when nothing moves. */ progress: { done: number; total: number } | null; review: Paper[] }
+export interface QueueSummary { text: string; /** What is going on. The text can change many times in the same one. */ stage: "sending" | "offline" | "limit" | "reading" | "waiting" | "ended"; /** Papers out of the way, of all of them; null when nothing moves. */ progress: { done: number; total: number } | null; review: Paper[] }
 
 /** The one sentence over the list. It changes when something ends, not with every question to the server. */
 export function summaryOf(papers: readonly Paper[], hold: Hold | null, queue: Texts["capture"]["queue"]): QueueSummary {
@@ -80,16 +80,16 @@ export function summaryOf(papers: readonly Paper[], hold: Hold | null, queue: Te
   const leaving = papers.filter(isLeaving).length;
   const say = (some: string, one: string, left: number) => (total === 1 ? one : fill(some, { i: total - left + 1, n: total }));
   const progress = moving > 0 ? { done: total - moving, total } : null;
-  if (leaving > 0) return { text: hold ? queue[hold.reason] : say(queue.sending, queue.sendingOne, leaving), progress, review };
+  if (leaving > 0) return { text: hold ? queue[hold.reason] : say(queue.sending, queue.sendingOne, leaving), stage: hold ? hold.reason : "sending", progress, review };
   if (moving > 0) {
     const off = papers.filter(isMoving).every((paper) => paper.reading?.state === "queued" && !paper.reading.readerOnline);
-    return { text: off ? queue.readerOff : say(queue.reading, queue.readingOne, moving), progress, review };
+    return { text: off ? queue.readerOff : say(queue.reading, queue.readingOne, moving), stage: off ? "waiting" : "reading", progress, review };
   }
   const had = papers.filter((paper, index) => paper.step === "duplicate" && groups[index] === "done").length;
   const part = (n: number, some: string, one = some) => (n > 0 ? [fill(n === 1 ? one : some, { n })] : []);
   return {
     text: [...part(count("help"), queue.stuck, queue.stuckOne), ...part(review.length, queue.toReview), ...part(count("done") - had, queue.saved, queue.savedOne), ...part(had, queue.had, queue.hadOne)].join(" · "),
-    progress, review,
+    stage: "ended", progress, review,
   };
 }
 
