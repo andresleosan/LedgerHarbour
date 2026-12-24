@@ -8,7 +8,7 @@ import { GET as readingsRoute } from "../../../src/app/api/businesses/[businessI
 import { POST as asInvoiceRoute } from "../../../src/app/api/documents/[documentId]/as-invoice/route";
 import { POST as processRoute } from "../../../src/app/api/documents/[documentId]/process/route";
 import { POST as typeRoute } from "../../../src/app/api/documents/[documentId]/type/route";
-import { clearCurrentIdentity, setCurrentIdentity } from "../../../src/modules/auth/session";
+import { clearCurrentIdentity, getCurrentIdentity, setCurrentIdentity } from "../../../src/modules/auth/session";
 import { MAX_UPLOAD_REQUEST_BODY_BYTES, validateUpload } from "../../../src/modules/documents/file-validation";
 import { requireReadable } from "../../../src/modules/documents/upload-checks";
 import { renderPdf } from "../../../src/modules/pdf/render";
@@ -96,6 +96,12 @@ describe("uploading a batch for the local reader", () => {
     const first = await upload(bytes);
     expect(first).toMatchObject({ status: 201, body: { looksLike: "bank_statement", alreadyThere: false, document: { documentType: "bank_statement" }, statement: { status: "reading", progress: { state: "queued" } } } });
     expect(await upload(bytes)).toMatchObject({ status: 201, body: { alreadyThere: true, statement: { id: first.body.statement.id } } });
+    // Somebody else's business says nothing of what it has.
+    const owner = (await getCurrentIdentity())!;
+    await setCurrentIdentity(identity("batch-stranger"));
+    expect(await upload(bytes)).toMatchObject({ status: 403, body: { error: { code: "BUSINESS_ACCESS_DENIED" } } });
+    expect(JSON.stringify((await upload(bytes)).body)).not.toContain(first.body.document.id);
+    await setCurrentIdentity(owner);
     // Today's screen: only said, nothing stored.
     expect(await upload(await statement(), { detectStatement: "1" })).toMatchObject({ status: 200, body: { looksLike: "bank_statement" } });
 

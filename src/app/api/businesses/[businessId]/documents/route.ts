@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import type { AuthIdentity } from "../../../../../modules/auth/auth-provider";
-import { BankError } from "../../../../../modules/bank/context";
+import { authorizeBank, BankError } from "../../../../../modules/bank/context";
 import { startStatementReading } from "../../../../../modules/bank/statement-pdf";
 import {
   asDocumentError,
@@ -65,11 +65,16 @@ function requestLengthError(status: 411 | 413): NextResponse {
 }
 
 /**
- * LH-082: a bank statement is stored as one and starts being read here. Null when nobody can read it as a statement, and then
+ * LH-082: a bank statement is stored as one and starts being read here. When nobody can read it as a statement it says why, and
  * nothing was stored. An earlier upload of the same file as a purchase that could not be read becomes the statement it is.
  */
 async function startStatement(businessId: BusinessId, upload: ValidatedUpload, identity: AuthIdentity): Promise<NextResponse> {
   const { documentRepository, statementReadingRepository, transaction } = getPersistenceContext();
+  const dependencies = statementPdfDependencies();
+  // Before looking at anything the business has: what is already there is only told to who may see it.
+  await authorizeBank(businessId, identity, dependencies, "edit_finance").catch((error: unknown) => {
+    throw error instanceof BankError ? new DocumentError(DOCUMENT_ERROR_CODES.BUSINESS_ACCESS_DENIED) : error;
+  });
   const before = await documentRepository.findByChecksum?.(businessId, upload.checksum) ?? null;
   if (before && before.documentType !== "bank_statement") {
     if (before.documentType !== undefined || before.status !== "failed") throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
@@ -77,7 +82,7 @@ async function startStatement(businessId: BusinessId, upload: ValidatedUpload, i
   }
   const alreadyThere = await statementReadingRepository.findLiveByHash(businessId, upload.checksum) !== null;
   try {
-    const statement = await startStatementReading(businessId, upload, identity, statementPdfDependencies());
+    const statement = await startStatementReading(businessId, upload, identity, dependencies);
     const document = await documentRepository.findByChecksum?.(businessId, upload.checksum);
     if (!document) throw new DocumentError(DOCUMENT_ERROR_CODES.STORAGE_FAILURE);
     return NextResponse.json({ looksLike: "bank_statement", document: toSafeDocument(document), statement, alreadyThere }, { status: 201 });
