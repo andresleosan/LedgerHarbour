@@ -78,7 +78,12 @@ async function sourceOf(job: WorkerJob, sources: WorkerInputSources) {
 export const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
 /** The paper exactly as it was uploaded, by its fingerprint; a download that came wrong is asked for once more. */
-async function uploadedBytes(document: Pick<Document, "privateObjectKey" | "checksum">, sources: WorkerInputSources): Promise<Uint8Array> {
+async function uploadedBytes(document: Pick<Document, "privateObjectKey" | "checksum">, job: WorkerJob, sources: WorkerInputSources): Promise<Uint8Array> {
+  if (!document.checksum) {
+    // Stored before fingerprints were kept: there is nothing to compare with, and the paper can be read all the same.
+    console.warn("stored document has no fingerprint", JSON.stringify({ jobId: job.id, kind: job.kind }));
+    return sources.bytes(document.privateObjectKey);
+  }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const bytes = await sources.bytes(document.privateObjectKey);
     if (sha256Of(bytes) === document.checksum) return bytes;
@@ -164,7 +169,7 @@ export async function workerInput(
  */
 async function paperOf(job: WorkerJob, sources: WorkerInputSources, toJpeg: ImageToJpeg, converter: () => Promise<boolean>): Promise<WorkerFile> {
   const document = await sourceOf(job, sources);
-  const bytes = await uploadedBytes(document, sources);
+  const bytes = await uploadedBytes(document, job, sources);
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_UPLOAD_SIZE_BYTES) throw new WorkerInputError("unreadable");
   if (document.originalMimeType === "application/pdf") return { bytes, mimeType: "application/pdf" };
   const canConvert = await converter();
