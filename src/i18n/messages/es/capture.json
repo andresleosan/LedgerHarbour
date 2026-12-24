@@ -498,6 +498,8 @@
     "discardedBody": "No entra en tus cuentas. El archivo sigue en Documentos",
     "why": "Por qué",
     "moreNotes": "Por qué, y {n} avisos más",
+    "seeOther": "Ver la otra",
+    "isAnother": "Es otra: aprobar",
     "reasons": {
       "unread": "No se pudo leer",
       "other": "Parece que no es una factura",

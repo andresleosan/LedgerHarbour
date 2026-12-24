@@ -498,6 +498,8 @@
     "discardedBody": "It is not in your books. The file stays in Documents",
     "why": "Why",
     "moreNotes": "Why, and {n} more",
+    "seeOther": "See the other one",
+    "isAnother": "Not the same: approve",
     "reasons": {
       "unread": "Could not be read",
       "other": "It may not be an invoice",

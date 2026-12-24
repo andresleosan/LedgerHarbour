@@ -2,7 +2,7 @@ import { createInvoiceRepository, currencyNotChosen, getInvoiceWithCoding, appro
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
 import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
-import { paymentMayBeFiled, possibleDuplicate, supplierKnown, unusualTotal } from "./reader-doubts";
+import { paymentMayBeFiled, repeatedInvoice, supplierKnown, unusualTotal } from "./reader-doubts";
 import { isInvoiceField, readerChoices, type ReaderChoice } from "./reader-choices";
 import { isInPounds, paperNotes, type PaperNoteCode } from "./reader-paper";
 import type { Document } from "../documents/document-service";
@@ -43,6 +43,8 @@ export interface InvoiceReview {
   warnings: ReviewWarning[];
   /** The details the readers did not agree on and the owner has not settled yet, with the values to choose from. The lines are not asked: they stay a warning on the paper. */
   choices: ReaderChoice[];
+  /** The invoice this one may repeat, while it waits: what the owner compares it with. */
+  repeats: string | null;
 }
 
 /** The reader's warning, or a note on why the paper waits for the owner: on the "document", or on the currency when it has none. */
@@ -54,7 +56,7 @@ function openChoices(invoice: Invoice): ReaderChoice[] {
 }
 
 /** A field the owner confirmed or changed has confidence 1: its warning has been dealt with. */
-async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDependencies): Promise<ReviewWarning[]> {
+async function openWarnings(invoice: Invoice, repeats: string | null, dependencies: InvoiceReviewDependencies): Promise<ReviewWarning[]> {
   const open: ReviewWarning[] = (invoice.readerWarnings ?? []).filter((warning) => {
     const field = warning.field as OcrFieldName;
     return !(OCR_FIELD_NAMES.includes(field) && invoice.confidenceData[field] >= 1);
@@ -76,7 +78,7 @@ async function openWarnings(invoice: Invoice, dependencies: InvoiceReviewDepende
     if (!supplierKnown(purchases && invoice.contactId ? await survivingContact(purchases, invoice.businessId, invoice.contactId) : null)) note("paper_new_supplier");
     else if (await unusualTotal(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_unusual_total");
   }
-  if (await possibleDuplicate(invoice, dependencies.invoices ?? defaultInvoiceRepository())) note("paper_possible_duplicate");
+  if (repeats) note("paper_possible_duplicate");
   if (await paymentMayBeFiled(invoice, dependencies.money ?? resolveDefaultMoneyRepository())) note("paper_payment_filed");
   return open;
 }
@@ -125,8 +127,10 @@ export async function getInvoiceReview(invoiceId: InvoiceId, actor: OnboardingAc
   }
   const safeDocument = { ...document };
   Reflect.deleteProperty(safeDocument, "privateObjectKey");
+  const waits = invoice.reviewState !== "approved" && !invoice.voidedAt;
+  const repeats = waits ? (await repeatedInvoice(invoice, dependencies.invoices ?? defaultInvoiceRepository()))?.id ?? null : null;
   const payment = { status: invoice.paymentStatus ?? null, accountId: invoice.paidAccountId ?? null, paidOn: invoice.paidOn ?? null, amountDebited: invoice.amountDebited ?? null };
-  return { invoice, coding, suggestedHeadingId, suggestedBy, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, dependencies), choices: openChoices(invoice) };
+  return { invoice, coding, suggestedHeadingId, suggestedBy, kind: invoice.kind ?? "invoice", payment, voidedAt: invoice.voidedAt ?? null, document: safeDocument, documentDownloadUrl: `/api/documents/${document.id}/download`, warnings: await openWarnings(invoice, repeats, dependencies), choices: openChoices(invoice), repeats };
 }
 
 export async function listInvoices(businessId: BusinessId, actor: OnboardingActor, dependencies: InvoiceReviewDependencies = {}): Promise<InvoiceListItem[]> {

@@ -501,7 +501,12 @@ describe("an invoice read by the local reader, with the business's auto-accept",
     const older = reading();
     delete older.paper;
     const second = await settle(older);
-    expect((await getInvoiceReview(second.id, f.ownerId, f.deps)).warnings).toEqual([{ field: "document", code: "paper_possible_duplicate" }]);
+    expect(await getInvoiceReview(second.id, f.ownerId, f.deps)).toMatchObject({ warnings: [{ field: "document", code: "paper_possible_duplicate" }], repeats: first.id });
+    // Only the later one is told; approving the later one first turns it round.
+    expect(await getInvoiceReview(first.id, f.ownerId, f.deps)).toMatchObject({ warnings: [], repeats: null });
+    await f.context.invoiceRepository.update({ ...second, reviewState: "approved" });
+    expect((await getInvoiceReview(first.id, f.ownerId, f.deps)).repeats).toBe(second.id);
+    await f.context.invoiceRepository.update({ ...second });
     await f.context.invoiceRepository.update({ ...first, voidedAt: "2026-11-06T00:00:00.000Z" });
     expect((await getInvoiceReview(second.id, f.ownerId, f.deps)).warnings).toEqual([]);
   });

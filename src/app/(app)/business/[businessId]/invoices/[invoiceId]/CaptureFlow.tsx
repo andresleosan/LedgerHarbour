@@ -892,6 +892,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
 
   const toChoose = EXTRA_FIELDS.filter((field) => optionsFor(field, choices)).length;
   const reasons = noteReasons(importantNotes(warnings));
+  const repeats = notes.length > 0 ? payload.repeats : null;
   const agreed = readersAgreed(invoice as unknown as Parameters<typeof readersAgreed>[0]) && questions.length === 0 && choices.length === 0;
   // Not known when the page opened: it is asked at once, and the reader's own choice, if it comes, is only marked in it.
   const categoryAsked = askedFirst.category && !chosenByOwner.current;
@@ -917,6 +918,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
       {paymentControl("capture-paid-title")}
     </section>
   ) : row("payment", label("payment"), paymentOptions.find((option) => option.value === answer)?.label ?? copy.notPaidYet, () => { setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; });
+  const approveButton = <Button key="approve" variant={repeats ? "secondary" : "primary"} fullWidth busy={busy === "approve"} busyLabel={capture.common.saving} disabled={!seen || (busy !== null && busy !== "approve")} onClick={() => void approve()}>{repeats ? capture.pending.isAnother : capture.check.approve}</Button>;
+  const discardButton = <Button key="discard" variant={repeats ? "primary" : "secondary"} fullWidth busy={busy === "discard"} busyLabel={capture.common.saving} disabled={(!seen && Boolean(repeats)) || (busy !== null && busy !== "discard")} onClick={() => void discard()}>{capture.simple.discard}</Button>;
   return (
     <div className={`${styles.flow} ${styles.review} ${styles.task}`}>
       {live}
@@ -928,7 +931,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
         {offlineNotice}
         {flowError ? <Notice tone="error">{flowError}</Notice> : null}
         {notes.length > 0 ? (
-          <Notice tone="warning" title={reasons[0] ? capture.pending.reasons[reasons[0]] : undefined}>
+          <Notice tone="warning" title={reasons[0] ? capture.pending.reasons[reasons[0]] : undefined} action={repeats ? <ButtonLink href={hrefFor(`/business/${businessId}/invoices/${repeats}`)}>{capture.pending.seeOther}</ButtonLink> : undefined}>
             <details className={styles.why}>
               <summary>{notes.length > 1 ? fillText(capture.pending.moreNotes, { n: notes.length - 1 }) : capture.pending.why}</summary>
               {notes.map((note) => <p className={styles.line} key={note}>{note}.</p>)}
@@ -951,9 +954,9 @@ export function CaptureFlow(props: CaptureFlowProps) {
         </div>
 
         <StickyActions>
-          <div className={styles.decide}>
-            <Button variant="primary" fullWidth busy={busy === "approve"} busyLabel={capture.common.saving} disabled={!seen || (busy !== null && busy !== "approve")} onClick={() => void approve()}>{capture.check.approve}</Button>
-            <Button variant="secondary" fullWidth busy={busy === "discard"} busyLabel={capture.common.saving} disabled={busy !== null && busy !== "discard"} onClick={() => void discard()}>{capture.simple.discard}</Button>
+          {/* One that may be repeated is thrown away unless the owner says it is another. */}
+          <div className={`${styles.decide} ${repeats ? styles.decideRepeated : ""}`}>
+            {repeats ? [discardButton, approveButton] : [approveButton, discardButton]}
           </div>
         </StickyActions>
 

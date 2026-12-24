@@ -85,6 +85,7 @@
 .reviewPaper { min-width: 0; }
 .doubt { display: block; color: var(--lh-warning-ink); font-size: var(--lh-text-sm); font-weight: 400; font-style: normal; }
 .decide { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--lh-space-2); width: 100%; }
+.decideRepeated { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (min-width: 900px) {
   .review { max-width: none; grid-template-columns: minmax(0, 1fr) minmax(0, 28rem); column-gap: var(--lh-space-6); align-items: start; }
   .reviewHead { grid-column: 1 / -1; }

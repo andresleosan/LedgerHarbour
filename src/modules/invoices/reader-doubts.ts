@@ -39,13 +39,28 @@ export async function unusualTotal(invoice: Invoice, invoices: Pick<InvoiceRepos
 }
 
 /**
- * Another invoice of the business that may be this same one: the same supplier with the same number, or with the same
+ * The other invoices of the business that may be this same one: the same supplier with the same number, or with the same
  * total on the same day.
  */
-export async function possibleDuplicate(invoice: Invoice, invoices: Pick<InvoiceRepository, "listByBusinessId">): Promise<boolean> {
-  return (await othersOfSupplier(invoice, invoices)).some((other) => {
+async function sameInvoices(invoice: Invoice, invoices: Pick<InvoiceRepository, "listByBusinessId">): Promise<Invoice[]> {
+  return (await othersOfSupplier(invoice, invoices)).filter((other) => {
     return sameText(other.invoiceNumber, invoice.invoiceNumber) || (sameText(other.total, invoice.total) && sameText(other.invoiceDate, invoice.invoiceDate));
   });
+}
+
+/** Whether there is another one: neither goes in by itself. */
+export async function possibleDuplicate(invoice: Invoice, invoices: Pick<InvoiceRepository, "listByBusinessId">): Promise<boolean> {
+  return (await sameInvoices(invoice, invoices)).length > 0;
+}
+
+/**
+ * The one this invoice would repeat: already in the books, or here before it. Of two papers still waiting only the later
+ * one is told, so the owner has one to approve and one to throw away.
+ */
+export async function repeatedInvoice(invoice: Invoice, invoices: Pick<InvoiceRepository, "listByBusinessId">): Promise<Invoice | null> {
+  const same = await sameInvoices(invoice, invoices);
+  const before = (other: Invoice) => (other.createdAt.localeCompare(invoice.createdAt) || other.id.localeCompare(invoice.id)) < 0;
+  return same.find((other) => other.reviewState === "approved") ?? same.find(before) ?? null;
 }
 
 /** Whether a bank movement already filed under a category may be this invoice's payment: entered too, its cost counts twice. */

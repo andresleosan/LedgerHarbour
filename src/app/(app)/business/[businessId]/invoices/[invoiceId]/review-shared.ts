@@ -18,6 +18,8 @@ export type ReviewPayload = {
   warnings?: { field: string; code: string }[];
   /** The details the readers did not agree on, with the values to choose from ("" = not on the paper); absent from an older server. */
   choices?: FieldChoice[];
+  /** The invoice this one may repeat. */
+  repeats?: string | null;
   error?: { code?: string };
 };
 /** `readable` false: the text printed is no valid value, so choosing it opens the box to correct it. */
