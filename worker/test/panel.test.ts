@@ -399,9 +399,26 @@ it.skipIf(!browser)("tells that a model's file is another one, as plain text", {
   backend.status.mockReturnValue({ ...backend.status(), models: [{ name: HOSTILE, state: "changed", at: "2026-12-20T10:00:00.000Z" }, { name: "Probado", state: "tested", at: null }] });
   const html = await rendered("#/historial");
   expect(html).toMatch(/<div id="model-notice"(?![^>]*hidden)/);
-  expect(html).toContain("su archivo no es el que se usaba. Se prueba antes de usarse.");
+  expect(html).toContain("ha cambiado. El lector lo prueba solo antes de usarlo.");
   expect(html).not.toContain("Probado");
   expect(html).not.toMatch(/<img|<title>HACKED/);
+});
+it.skipIf(!browser)("says first what the reader does now and what to do about it", { timeout: 120_000 }, async () => {
+  const title = (html: string) => /<h1 id="history-title"[^>]*>([^<]*)/.exec(html)?.[1];
+  const status = backend.status();
+  const job = { kind: "statement_read" as const, page: 3, pages: 7, since: new Date(Date.now() - 72_000).toISOString() };
+  for (const [now, said, more] of [
+    [{ jobs: [job] }, "Leyendo un extracto", "Página 3 de 7 · lleva 1 min"],
+    [{ paused: true, engine: { state: "stopped", reason: null } }, "En pausa", "La tarjeta gráfica está libre."],
+    [{ engine: { state: "stopped", reason: "vram" } }, "Esperando a la tarjeta gráfica", "Cierra juegos"],
+    [{ app: { lastContactAt: null, ok: false, failure: "network" } }, "Sin conexión con LedgerHarbour", "tiene internet"],
+  ] as [Partial<typeof status>, string, string][]) {
+    backend.status.mockReturnValue({ ...status, ...now });
+    const html = await rendered("#/historial");
+    expect(title(html)).toBe(said);
+    expect(html).toContain(more);
+    expect(html).toContain("Hoy: 4 terminados, 1 con problemas.");
+  }
 });
 it.skipIf(!browser)("shows the audit history as plain text in a browser", { timeout: 60_000 }, async () => {
   const html = await rendered("#/auditoria");
