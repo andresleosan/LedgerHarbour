@@ -1,0 +1,105 @@
+import type { Page } from "@playwright/test";
+
+import { api, firstCompile, setUpBooks } from "../capture/capture-helpers";
+import { expect, test } from "../fixtures";
+import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
+
+/** What a form must never do: read an amount wrong, save twice, or throw away what was typed. */
+let businessId = "";
+
+test.beforeEach(async ({ page, browser }) => {
+  test.setTimeout(240_000);
+  const suffix = Date.now();
+  await signIn(page, `safe-${suffix}@example.com`);
+  businessId = await createApprovedBusiness(browser, page, `Safe ${suffix}`);
+  await setUpBooks(page, businessId);
+});
+
+/** The server saves the next POST to this address and its answer never arrives. */
+async function loseAnswer(page: Page, path: RegExp) {
+  let lost = false;
+  await page.route((url) => path.test(url.pathname), async (route) => {
+    if (lost || route.request().method() !== "POST") { await route.fallback(); return; }
+    lost = true;
+    await route.fetch();
+    await route.abort("connectionreset");
+  });
+}
+
+test("amounts typed key by key, an answer that never came and a reload", async ({ page, diagnostics }) => {
+  diagnostics.allowConsoleError(/ERR_CONNECTION_RESET/, 2);
+  const sales = `/api/businesses/${businessId}/sales`;
+  const count = async (list: string) => (await api<unknown[]>(page, `${sales}/${list}`)).length;
+
+  await page.goto(`/business/${businessId}/sales?locale=en`);
+  const invoice = page.locator("#new-invoice");
+  await expect(invoice.getByLabel("Customer name")).toBeVisible(firstCompile);
+  const net = invoice.getByLabel("Amount before GST");
+  for (const [typed, read] of [["1.234,56", "1234.56"], ["£1,234.56", "1234.56"], ["12,5", "12.5"], ["1,200", "1200"]]) {
+    await net.fill("");
+    await net.pressSequentially(typed);
+    await net.press("Tab");
+    await expect(net, typed).toHaveValue(read);
+  }
+  await invoice.getByLabel("Customer name").fill("Example Hotel");
+  await invoice.getByLabel("Description").fill("Bread");
+
+  // Gone to another tab of the page and back after a reload: still there.
+  await page.goto(`/business/${businessId}/sales?tab=payouts&locale=en`);
+  await expect(page.getByLabel("Card takings covered")).toBeVisible();
+  await page.goto(`/business/${businessId}/sales?locale=en`);
+  await expect(invoice.getByText("This is where you left it.")).toBeVisible();
+  await expect(invoice.getByLabel("Customer name")).toHaveValue("Example Hotel");
+  await expect(net).toHaveValue("1200");
+
+  await loseAnswer(page, /\/sales\/invoices$/);
+  await invoice.getByRole("button", { name: "Create invoice" }).click();
+  await expect(invoice.getByRole("alert")).toContainText("We could not reach the server");
+  await page.reload();
+  await expect(net).toHaveValue("1200");
+  await invoice.getByRole("button", { name: "Create invoice" }).click();
+  await expect(page.locator(".lh-toast").filter({ hasText: "Example Hotel" })).toBeVisible();
+  expect(await count("invoices")).toBe(1);
+  await page.reload();
+  await expect(page.getByRole("row").filter({ hasText: "Example Hotel" })).toBeVisible();
+  await expect(page.getByText("This is where you left it.")).toHaveCount(0);
+
+  await page.goto(`/business/${businessId}/sales?tab=payouts&locale=en`);
+  const payout = page.locator("details").filter({ has: page.locator("summary", { hasText: "Record a payout" }) });
+  await payout.getByLabel("Card provider").fill("Example Cards");
+  await payout.getByLabel("Card takings covered").fill("100");
+  await loseAnswer(page, /\/sales\/settlements$/);
+  const save = payout.getByRole("button", { name: "Record payout" });
+  await save.click();
+  await expect(payout.getByRole("alert")).toContainText("We could not reach the server");
+  await save.dblclick();
+  await expect(page.locator(".lh-toast").filter({ hasText: "Example Cards payout recorded." })).toBeVisible();
+  expect(await count("settlements")).toBe(1);
+  // The same card company is already written for the next one.
+  await page.reload();
+  await expect(payout.getByLabel("Card provider")).toHaveValue("Example Cards");
+});
+
+test("a credit note: the whole invoice only after saying so, and once when its answer is lost", async ({ page, diagnostics }) => {
+  diagnostics.allowConsoleError(/ERR_CONNECTION_RESET/, 2);
+  const { id } = await api<{ id: string }>(page, `/api/businesses/${businessId}/sales/invoices`, "POST", { customerName: "Example Hotel", issueDate: "2026-12-01", lines: [{ description: "Bread", netPence: 10000 }] });
+  await page.goto(`/business/${businessId}/sales/invoices/${id}?locale=en`);
+  const credit = page.locator("details").filter({ has: page.getByRole("button", { name: "Issue credit note", includeHidden: true }) });
+  await credit.locator("summary").click(firstCompile);
+  const issue = credit.getByRole("button", { name: "Issue credit note" });
+  await issue.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("heading")).toContainText("£100.00");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+
+  await credit.getByLabel(/^Amount to take off/).fill("25");
+  await loseAnswer(page, /\/credit-notes$/);
+  await issue.click();
+  await expect(credit.getByRole("alert")).toContainText("We could not reach the server");
+  await issue.click();
+  await expect(page.locator(".lh-toast").filter({ hasText: "issued for £25.00" })).toBeVisible();
+  const list = await api<Array<{ kind: string }>>(page, `/api/businesses/${businessId}/sales/invoices`);
+  expect(list.filter((row) => row.kind === "credit_note")).toHaveLength(1);
+});

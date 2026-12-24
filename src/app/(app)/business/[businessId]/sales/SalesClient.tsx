@@ -35,9 +35,11 @@ export function SalesClient({ businessId, access }: { businessId: string; access
   const [forbidden, setForbidden] = useState(false);
   const canEdit = access.canEdit && !forbidden;
 
-  const loadInvoices = async () => {
+  /** `quiet`: a look after a failed save, whose own message is already on screen. */
+  const loadInvoices = async (quiet = false) => {
     const result = await callApi<InvoiceView[]>(`/api/businesses/${businessId}/sales/invoices`);
     if (result.ok) setInvoices(result.data);
+    if (quiet && !result.ok) return;
     setLoadFailed(!result.ok);
     setLoaded((current) => current || result.ok);
   };

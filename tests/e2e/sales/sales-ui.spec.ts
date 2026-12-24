@@ -285,7 +285,7 @@ test("takings: key renewed after success, Escape sends nothing, confirming cance
   const amount = page.getByLabel("Amount taken, GST included");
   await amount.fill("50");
   await page.getByRole("button", { name: "Record takings", exact: true }).click();
-  await expectToast(page, "Takings recorded.");
+  await expectToast(page, /^Takings of .* recorded: £50\.00\.$/);
   await amount.fill("61.25");
   await page.getByRole("button", { name: "Record takings", exact: true }).click();
   await expect(page.getByRole("row").filter({ hasText: "£61.25" })).toBeVisible(firstCompile);
@@ -325,19 +325,20 @@ test("payouts: the exact request body, a live preview, an inline import result a
   await record.getByLabel("Refunds").fill("10");
   await expect(page.getByText("You should receive: £87.50")).toBeVisible();
   await record.getByRole("button", { name: "Record payout" }).click();
-  await expectToast(page, "Payout recorded.");
+  await expectToast(page, "Square payout recorded. You should receive £87.50.");
   const saved = writes.filter((entry) => entry.method === "POST" && entry.path.endsWith("/sales/settlements"));
   expect(saved).toHaveLength(1);
-  expect(Object.keys(saved[0].body).sort()).toEqual(["date", "feesPence", "grossPence", "provider", "refundsPence"]);
-  expect(saved[0].body).toEqual({ date: today(), provider: "Square", grossPence: 10000, feesPence: 250, refundsPence: 1000 });
+  expect(Object.keys(saved[0].body).sort()).toEqual(["clientKey", "date", "feesPence", "grossPence", "provider", "refundsPence"]);
+  expect(saved[0].body).toEqual({ clientKey: expect.stringMatching(UUID), date: today(), provider: "Square", grossPence: 10000, feesPence: 250, refundsPence: 1000 });
 
   await record.getByLabel("Card provider").fill("Square");
   await record.getByLabel("Reference (optional)").fill("REF-9");
   await record.getByLabel("Card takings covered").fill("20");
   await record.getByRole("button", { name: "Record payout" }).click();
-  await expectToast(page, "Payout recorded.");
+  await expectToast(page, "Square payout recorded. You should receive £20.00.");
   const withReference = writes.filter((entry) => entry.method === "POST" && entry.path.endsWith("/sales/settlements"));
-  expect(Object.keys(withReference[1].body).sort()).toEqual(["date", "feesPence", "grossPence", "provider", "reference", "refundsPence"]);
+  expect(Object.keys(withReference[1].body).sort()).toEqual(["clientKey", "date", "feesPence", "grossPence", "provider", "reference", "refundsPence"]);
+  expect(withReference[1].body.clientKey, "another payout, another key").not.toBe(saved[0].body.clientKey);
 
   const importer = page.locator("details").filter({ has: page.locator("summary", { hasText: "Import a payout report" }) });
   await importer.locator("summary").click();
@@ -422,8 +423,10 @@ test("invoice detail: three closed disclosures that close each other, a write-of
   await page.locator("summary", { hasText: "The customer is owed a refund or a discount" }).click();
   await expect(page.locator('details[name="invoice-action"][open]')).toHaveCount(1);
   await page.getByRole("button", { name: "Issue credit note" }).click();
+  // With no amount it takes off the whole invoice, so it says how much first.
+  await page.getByRole("dialog").getByRole("button", { name: "Issue credit note" }).click();
   // Credit notes take the business's next number, after the invoices issued so far.
-  await expectToast(page, /Credit note CN-\d{4} issued\./);
+  await expectToast(page, /Credit note CN-\d{4} issued for £/);
   await expect(page.getByText("Taken off by credit notes")).toBeVisible(firstCompile);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
   expect(writes).toHaveLength(1);
