@@ -4,6 +4,7 @@ import type { Capability } from "../permissions/capabilities";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { formatPence } from "../accounting/money";
+import type { MoneyRepository } from "../accounting/money-repository";
 import type { InvoiceRepository } from "../invoices/invoice-service";
 import { formatSerial } from "../sales/invoices";
 import type { SalesRepository } from "../sales/repository";
@@ -41,7 +42,7 @@ export function capabilityForEvent(type: string): Capability | null {
   return null;
 }
 
-/** The invoice an entry is about: whose it is, for how much, and where it opens inside the business. */
+/** The invoice or bank line an entry is about: whose it is, for how much, and where it opens inside the business. */
 export interface ActivitySubject {
   name: string;
   total: string | null;
@@ -74,12 +75,16 @@ const PAGE_SIZE = 200;
 export interface ActivityPapers {
   invoices: Pick<InvoiceRepository, "listByBusinessId">;
   sales: Pick<SalesRepository, "listInvoices">;
+  money: Pick<MoneyRepository, "listYears" | "listMovements">;
 }
 
-/** Every invoice by the ids an event may carry: its own, or its document's. */
+/** Every invoice and bank line by the ids an event may carry: its own, or its document's. */
 async function subjectsOf(businessId: BusinessId, papers: ActivityPapers): Promise<Map<string, ActivitySubject>> {
-  const [purchases, sales] = await Promise.all([papers.invoices.listByBusinessId(businessId), papers.sales.listInvoices(businessId)]);
+  const [years, purchases, sales] = await Promise.all([papers.money.listYears(businessId), papers.invoices.listByBusinessId(businessId), papers.sales.listInvoices(businessId)]);
   const subjects = new Map<string, ActivitySubject>();
+  for (const movement of (await Promise.all(years.map((year) => papers.money.listMovements(businessId, year.id)))).flat()) {
+    subjects.set(movement.id, { name: movement.narrative, total: movement.amount, currencyReference: null, path: "/movements" });
+  }
   for (const invoice of purchases) {
     if (!invoice.supplier) continue;
     const subject = { name: invoice.supplier, total: invoice.total ?? null, currencyReference: invoice.currencyReference ?? null, path: `/invoices/${invoice.id}` };
@@ -114,7 +119,11 @@ export async function loadActivity(
   };
   const subjects = papers ? await subjectsOf(businessId, papers) : null;
   const entries: ActivityEntry[] = [];
+  const accepted = new Map<string, number>();
   for (const event of events) {
+    // Accepting a proposal also files the line, and leaves both events: one tap is one row.
+    if (event.type === "review_proposal_accepted") accepted.set(event.entityId, Date.parse(event.createdAt));
+    else if (event.type === "statement_movement_coded" && Math.abs((accepted.get(event.entityId) ?? 0) - Date.parse(event.createdAt)) < 5000) continue;
     const needed = capabilityForEvent(event.type);
     if (needed && !can(reader.role, needed)) continue;
     const category = activityCategory(event.type);

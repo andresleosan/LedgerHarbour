@@ -15,7 +15,7 @@ export async function GET(request: Request, context: RouteContext) {
     const category = new URL(request.url).searchParams.get("category");
     if (category !== null && !ACTIVITY_CATEGORIES.includes(category as ActivityCategory)) return invalidExperienceRequest();
     const persistence = getPersistenceContext();
-    const entries = await loadActivity((await context.params).businessId as BusinessId, actor, persistence.tenancyRepository, localeOf(request), category ? { category: category as ActivityCategory } : {}, { invoices: persistence.invoiceRepository, sales: persistence.salesRepository });
+    const entries = await loadActivity((await context.params).businessId as BusinessId, actor, persistence.tenancyRepository, localeOf(request), category ? { category: category as ActivityCategory } : {}, { invoices: persistence.invoiceRepository, sales: persistence.salesRepository, money: persistence.moneyRepository });
     return NextResponse.json({ entries });
   } catch (error) { return experienceErrorResponse(error); }
 }

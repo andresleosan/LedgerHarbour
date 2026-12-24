@@ -62,7 +62,7 @@ export default function ActivityPage({ params }: { params: Promise<{ businessId:
     const last = days[days.length - 1];
     const above = last?.day === day ? last.entries[last.entries.length - 1] : undefined;
     // A run of entries that all say the same is one row with its count: approving fifty invoices is one thing to read.
-    if (above && !entry.automatic && !above.automatic && above.label === entry.label && above.subject?.path === entry.subject?.path && above.actor === entry.actor) above.count += 1;
+    if (above && !entry.automatic && !above.automatic && above.label === entry.label && above.subject?.path === entry.subject?.path && above.subject?.name === entry.subject?.name && above.actor === entry.actor) above.count += 1;
     else if (last?.day === day) last.entries.push({ ...entry, count: 1 });
     else days.push({ day, entries: [{ ...entry, count: 1 }] });
   }
