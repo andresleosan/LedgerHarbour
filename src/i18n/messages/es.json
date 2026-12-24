@@ -142,6 +142,7 @@
     "upload": "Subir",
     "uploadedOn": "Subido el {date}",
     "statusUploaded": "Pendiente de lectura",
+    "search": "Buscar proveedor, archivo o importe",
     "statusProcessing": "Leyendo",
     "statusNeedsReview": "Por revisar",
     "statusApproved": "Aprobada",
@@ -173,6 +174,7 @@
     "approved": "Factura aprobada.",
     "title": "Revisión de factura",
     "listTitle": "Facturas de compra",
+    "search": "Buscar proveedor, número o importe",
     "needsReview": "Por revisar",
     "failed": "No se pudo leer",
     "empty": "Ninguna factura coincide con este filtro.",
@@ -306,7 +308,7 @@
     "categoryHint": "¿No sabes cuál? Tu contable puede decírtelo.",
     "currencyNotChosen": "El papel no está en libras. Elige la moneda y escribe los importes en libras.",
     "sayPayment": "Decir cómo se pagó",
-    "statePaymentMissing": "Falta decir cómo se pagó"
+    "statePaymentMissing": "¿Cómo se pagó?"
   },
   "categories": {
     "brand": "LedgerHarbour",
@@ -695,6 +697,7 @@
     "undoTransferBody": "{description}, {amount}. La línea del banco vuelve a Por revisar; si la app añadió un movimiento en la otra cuenta, se quita.",
     "transferUndone": "Traspaso deshecho.",
     "listTitle": "Movimientos de este año",
+    "search": "Buscar descripción, categoría o importe",
     "filterLabel": "Mostrar cuenta",
     "allAccounts": "Todas las cuentas",
     "empty": "Añade el primero o importa un extracto del banco.",
@@ -1249,7 +1252,7 @@
       "rule": "Por una regla tuya",
       "history": "Como la última vez"
     },
-    "classifyingLater": "La IA lo mirará cuando se encienda el lector",
+    "classifyingLater": "La IA las mirará cuando se encienda el lector.",
     "alike": "{count} iguales",
     "alikeNote": "Lo que elijas vale para las {count} líneas.",
     "apart": "Ver una a una",

@@ -1,5 +1,7 @@
 /* Layout only for group C (money in and out). Tokens only: no colours or font sizes of its own. */
 .page { display: grid; gap: var(--lh-space-4); align-content: start; }
+/* 24 px under the title, as on the rest of the pages: the grid gives the other 16. */
+.page > :global(.lh-page-header) { margin-bottom: var(--lh-space-2); }
 .narrow { max-width: 44rem; }
 .stack { display: grid; gap: var(--lh-space-4); }
 .stackTight { display: grid; gap: var(--lh-space-2); }

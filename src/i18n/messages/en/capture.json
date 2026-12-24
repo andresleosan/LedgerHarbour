@@ -54,7 +54,9 @@
     "takeAnother": "Take another photo",
     "fillByHand": "Fill in by hand",
     "readerOffNote": "The reader on your computer is off. You can upload them anyway.",
-    "tips": "One photo per paper, with all four edges in view"
+    "tips": "One photo per paper, with all four edges in view",
+    "readOnlyTitle": "You cannot upload papers",
+    "readOnlyBody": "You have access to look only. Ask the owner for edit access."
   },
   "reader": {
     "queued": "Queued. {n} ahead",
@@ -392,9 +394,9 @@
     "proposed": "Paid on {date}, {amount}",
     "proposedHint": "We filled these in from the paper. Change them only if they differ",
     "changeProposal": "Change date or amount",
-    "noAccounts": "Add an account first to pay from it",
+    "noAccounts": "No business account yet",
     "addAccount": "Add an account",
-    "noCash": "No cash box yet: add one as an account of type cash"
+    "noCash": "No cash box yet"
   },
   "dates": {
     "today": "Today",
@@ -465,7 +467,7 @@
     "approve": "Approve",
     "approving": "Approving…",
     "approvedToast": "Approved: {supplier}",
-    "readyCount": "{n} ready to approve",
+    "showing": "Showing {shown} of {total}. The next ones appear as you approve.",
     "approveAll": "Approve the {n} ready",
     "approvingAll": "Approving {i} of {n}…",
     "allTitle": "Approve {n} invoices?",
@@ -487,6 +489,9 @@
     "cash": "Business cash",
     "allClear": "All up to date",
     "allClearBody": "No invoices are left to review",
+    "elsewhereOne": "1 more thing is waiting for you",
+    "elsewhere": "{n} more things are waiting for you",
+    "seeElsewhere": "Keep reviewing",
     "discardedTitle": "Discarded",
     "discardedToast": "Discarded. The file stays in Documents",
     "discardedBody": "It is not in your books. The file stays in Documents",
@@ -563,7 +568,7 @@
     "other": "Other",
     "notOnPaper": "Not on the paper",
     "toChoose": "{n} to choose",
-    "pending": "Choose the right one first: {fields}"
+    "pending": "Before you approve, choose: {fields}"
   },
   "simple": {
     "missing": "Still missing: {fields}",

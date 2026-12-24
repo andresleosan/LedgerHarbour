@@ -74,6 +74,12 @@
   },
   "dashboard": {
     "bank": "En el banco",
+    "start": "Empieza por aquí",
+    "startLeft": "Te falta una cosa para empezar",
+    "startPaper": "Haz una foto de tu primera factura",
+    "startPaperWhy": "La leemos y te proponemos dónde va",
+    "startAccount": "Trae un extracto de tu banco",
+    "startAccountWhy": "Crea tu cuenta y anota sus movimientos",
     "bankHint": "Lo que tienen hoy tus cuentas bancarias, según tus libros.",
     "profit": "Beneficio de este año",
     "profitRange": "Del {from} al {to}",

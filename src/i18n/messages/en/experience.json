@@ -74,6 +74,12 @@
   },
   "dashboard": {
     "bank": "In the bank",
+    "start": "Start here",
+    "startLeft": "One more thing to get started",
+    "startPaper": "Take a photo of your first invoice",
+    "startPaperWhy": "We read it and suggest where it goes",
+    "startAccount": "Bring a statement from your bank",
+    "startAccountWhy": "It creates your account and records its movements",
     "bankHint": "What your bank accounts hold today, from your books.",
     "profit": "Profit this year",
     "profitRange": "From {from} to {to}",

@@ -54,7 +54,9 @@
     "takeAnother": "Hacer otra foto",
     "fillByHand": "Rellenar a mano",
     "readerOffNote": "El lector de tu ordenador está apagado. Puedes subirlos igual.",
-    "tips": "Una foto por papel, con los cuatro bordes a la vista"
+    "tips": "Una foto por papel, con los cuatro bordes a la vista",
+    "readOnlyTitle": "No puedes subir papeles",
+    "readOnlyBody": "Tu acceso es solo para ver. Pide al propietario permiso para editar."
   },
   "reader": {
     "queued": "En cola. Hay {n} delante",
@@ -144,7 +146,7 @@
     "titleReceipt": "Revisa el ticket",
     "titleOther": "Revisa el papel",
     "place": "{n} de {total}",
-    "compare": "Compárala con el papel"
+    "compare": "Compara con el papel"
   },
   "warnings": {
     "not_in_document": "No encontramos este dato en el papel",
@@ -392,9 +394,9 @@
     "proposed": "Pagado el {date}, {amount}",
     "proposedHint": "Lo hemos puesto a partir del papel. Cámbialo solo si no coincide",
     "changeProposal": "Cambiar la fecha o el importe",
-    "noAccounts": "Añade antes una cuenta para pagar desde ella",
+    "noAccounts": "Todavía no hay cuenta del negocio",
     "addAccount": "Añadir una cuenta",
-    "noCash": "Todavía no hay caja: añádela como cuenta de tipo efectivo"
+    "noCash": "Todavía no hay caja del negocio"
   },
   "dates": {
     "today": "Hoy",
@@ -465,7 +467,7 @@
     "approve": "Aprobar",
     "approving": "Aprobando…",
     "approvedToast": "Aprobada: {supplier}",
-    "readyCount": "{n} listas para aprobar",
+    "showing": "Se muestran {shown} de {total}. Al aprobar, salen las siguientes.",
     "approveAll": "Aprobar las {n} listas",
     "approvingAll": "Aprobando {i} de {n}…",
     "allTitle": "¿Aprobar {n} facturas?",
@@ -487,6 +489,9 @@
     "cash": "Efectivo del negocio",
     "allClear": "Todo al día",
     "allClearBody": "No quedan facturas por revisar",
+    "elsewhereOne": "Te queda 1 cosa más por revisar",
+    "elsewhere": "Te quedan {n} cosas más por revisar",
+    "seeElsewhere": "Seguir revisando",
     "discardedTitle": "Descartada",
     "discardedToast": "Descartada. El archivo sigue en Documentos",
     "discardedBody": "No entra en tus cuentas. El archivo sigue en Documentos",
@@ -501,7 +506,7 @@
       "duplicate": "Puede estar repetida",
       "filed": "Puede que ya esté en tus cuentas",
       "category": "Elige la categoría",
-      "compare": "Compárala con el papel",
+      "compare": "Compara con el papel",
       "payment": "Di cómo se pagó",
       "unusual": "Importe fuera de lo habitual",
       "note": "Revísala: el lector dejó una nota"
@@ -563,7 +568,7 @@
     "other": "Otro",
     "notOnPaper": "No aparece en el papel",
     "toChoose": "{n} por elegir",
-    "pending": "Elige antes el correcto: {fields}"
+    "pending": "Antes de aprobar, elige: {fields}"
   },
   "simple": {
     "missing": "Falta: {fields}",

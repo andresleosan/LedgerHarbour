@@ -142,6 +142,7 @@
     "upload": "Upload",
     "uploadedOn": "Uploaded {date}",
     "statusUploaded": "Waiting to be read",
+    "search": "Search supplier, file or amount",
     "statusProcessing": "Reading",
     "statusNeedsReview": "To review",
     "statusApproved": "Approved",
@@ -173,6 +174,7 @@
     "approved": "Invoice approved.",
     "title": "Invoice review",
     "listTitle": "Supplier invoices",
+    "search": "Search supplier, number or amount",
     "needsReview": "To review",
     "failed": "Could not be read",
     "empty": "No invoices match this filter.",
@@ -306,7 +308,7 @@
     "categoryHint": "Not sure which one? Your accountant can tell you.",
     "currencyNotChosen": "This paper is not in pounds. Choose the currency and type the amounts in pounds.",
     "sayPayment": "Say how it was paid",
-    "statePaymentMissing": "How it was paid is missing"
+    "statePaymentMissing": "How was it paid?"
   },
   "categories": {
     "brand": "LedgerHarbour",
@@ -695,6 +697,7 @@
     "undoTransferBody": "{description}, {amount}. The bank line goes back to To review; a movement the app added in the other account is removed.",
     "transferUndone": "Transfer undone.",
     "listTitle": "Movements this year",
+    "search": "Search description, category or amount",
     "filterLabel": "Show account",
     "allAccounts": "All accounts",
     "empty": "Add the first one or import a bank statement.",
@@ -1249,7 +1252,7 @@
       "rule": "From one of your rules",
       "history": "Same as last time"
     },
-    "classifyingLater": "The AI will look at it when the reader is on",
+    "classifyingLater": "The AI will look at them when the reader is on.",
     "alike": "{count} the same",
     "alikeNote": "What you choose applies to all {count} lines.",
     "apart": "See them one by one",

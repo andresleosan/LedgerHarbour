@@ -104,8 +104,29 @@
     "errorBody": "No se ha perdido nada de lo que ya guardaste.",
     "retry": "Reintentar",
     "toHome": "Ir a Inicio",
+    "readOnly": "Puedes ver esto, pero no cambiarlo. Pide al propietario permiso para editar.",
     "notFoundTitle": "No encontramos esta página",
     "notFoundBody": "Puede que la dirección esté mal escrita o que la página ya no exista."
+  },
+  "search": {
+    "found": "{n} resultados",
+    "foundOne": "1 resultado",
+    "none": "Nada coincide con «{q}».",
+    "hint": "Prueba con otra palabra o con el importe.",
+    "clear": "Quitar la búsqueda",
+    "more": "Mostrar más",
+    "showing": "{shown} de {total}"
+  },
+  "startBooks": {
+    "openYear": "Abrir tu año",
+    "bank": "Banco",
+    "cash": "Efectivo",
+    "nameHint": "El nombre de tu banco, por ejemplo",
+    "cashHint": "Por ejemplo, Caja",
+    "needsName": "Escribe un nombre para la cuenta",
+    "withYear": "También abrimos tu año de cuentas: {range}. Puedes cambiarlo en Ajustes, Banco y año.",
+    "yearFirst": "Falta abrir tu año de cuentas. La mayoría de negocios usa el año natural.",
+    "accountFirst": "Añade la cuenta de banco o de efectivo del negocio y ya puedes empezar."
   },
   "field": {
     "optional": "(opcional)"

@@ -1,6 +1,6 @@
 /* Compact rows, folds and tables shared by the tax, report, payroll and sales screens. Layout only: colours and controls come from the tokens and primitives. */
 .page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-5); max-width: 60rem; min-width: 0; }
-.page > :global(.lh-page-header) { margin-bottom: 0; }
+.page > :global(.lh-page-header) { margin-bottom: var(--lh-space-1); }
 .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-4); min-width: 0; }
 .tight { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--lh-space-2); min-width: 0; }
 .stack p, .tight p { margin: 0; }

@@ -104,8 +104,29 @@
     "errorBody": "Nothing you already saved has been lost.",
     "retry": "Try again",
     "toHome": "Go to Home",
+    "readOnly": "You can look at this, but not change it. Ask the owner for edit access.",
     "notFoundTitle": "We could not find this page",
     "notFoundBody": "The address may be wrong, or the page may no longer exist."
+  },
+  "search": {
+    "found": "{n} results",
+    "foundOne": "1 result",
+    "none": "Nothing matches “{q}”.",
+    "hint": "Try another word, or the amount.",
+    "clear": "Clear the search",
+    "more": "Show more",
+    "showing": "{shown} of {total}"
+  },
+  "startBooks": {
+    "openYear": "Open your year",
+    "bank": "Bank",
+    "cash": "Cash",
+    "nameHint": "The name of your bank, for example",
+    "cashHint": "For example, Till",
+    "needsName": "Give the account a name",
+    "withYear": "We also open your accounting year: {range}. You can change it in Settings, Bank and year.",
+    "yearFirst": "Your accounting year is not open yet. Most businesses use the calendar year.",
+    "accountFirst": "Add the business's bank or cash account and you can start."
   },
   "field": {
     "optional": "(optional)"
