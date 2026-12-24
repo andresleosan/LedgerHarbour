@@ -65,6 +65,8 @@ const storage = {
 };
 const valuesOf = (invoice: Invoice) => Object.fromEntries(FIELD_KEYS.map((field) => [field, invoice[field] ?? ""])) as Record<FieldKey, string>;
 
+/** The paper says it is paid. One the reader could not tell about is only asked, never answered for the owner. */
+const saysPaid = (paper: InvoicePaper, warnings: readonly ReaderWarning[]) => (paper === "receipt" || warnings.some((warning) => warning.code === "paper_paid")) && !warnings.some((warning) => warning.code === "paper_payment_unsure");
 /** Paid already, or it may be: only the owner knows how. */
 const paidAlreadyBy = (paper: InvoicePaper, warnings: readonly ReaderWarning[]) => paper === "receipt" || warnings.some((warning) => warning.code === "paper_paid" || warning.code === "paper_payment_unsure");
 
@@ -105,6 +107,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const [accountId, setAccountId] = useState("");
   const [paidOn, setPaidOn] = useState("");
   const [amount, setAmount] = useState("");
+  /** Written by the owner: until then the payment's date and amount are the paper's, corrections included. */
+  const paymentTyped = useRef({ paidOn: false, amount: false });
   const [view, setView] = useState<FlowView>(props.initialView);
   const [steps, setSteps] = useState<StepId[]>([]);
   const [stepIndex, setStepIndex] = useState(0);
@@ -159,15 +163,21 @@ export function CaptureFlow(props: CaptureFlowProps) {
     if (recent) try { setRecentIds((JSON.parse(recent) as string[]).filter((id) => typeof id === "string")); } catch { /* ignore */ }
     const stored = storage.get("session", paymentKey);
     const paidAccount = accounts.find((account) => account.id === invoice.paidAccountId);
+    const keepTyped = (saved: { paidOn: string; amount: string }) => {
+      const own = proposedPayment(values, []);
+      paymentTyped.current = { paidOn: saved.paidOn !== "" && saved.paidOn !== own.paidOn, amount: saved.amount !== "" && saved.amount !== own.amount };
+    };
     if (stored) {
       try {
         const saved = JSON.parse(stored) as { answer: PaymentAnswer; accountId: string; paidOn: string; amount: string };
         setAnswer(saved.answer); setAccountId(saved.accountId); setPaidOn(saved.paidOn); setAmount(saved.amount);
+        keepTyped(saved);
       } catch { /* ignore */ }
     } else if (invoice.paymentStatus) {
       setAnswer(answerFromStored(invoice.paymentStatus, paidAccount));
       setAccountId(invoice.paidAccountId ?? ""); setPaidOn(invoice.paidOn ?? ""); setAmount(invoice.amountDebited ?? "");
-    } else if (paidAlreadyBy(props.initialPaper, payload.warnings ?? []) && canPayFromAccount) {
+      keepTyped({ paidOn: invoice.paidOn ?? "", amount: invoice.amountDebited ?? "" });
+    } else if (saysPaid(props.initialPaper, payload.warnings ?? []) && canPayFromAccount) {
       // Paid already, and there is only one place it can have been paid from: that is the answer proposed.
       const only = accounts.filter((account) => account.isActive);
       const proposal = proposedPayment(values, only);
@@ -187,6 +197,15 @@ export function CaptureFlow(props: CaptureFlowProps) {
     return () => { active = false; };
     // (once per invoice)
   }, [invoiceId]);
+
+  // A corrected total or date is also what was paid and when, unless the owner wrote something else. Not in pounds, only the owner knows the pounds.
+  const paperPayment = proposedPayment({ ...values, ...drafts }, []);
+  const inPounds = (drafts.currencyReference ?? values.currencyReference).trim().toUpperCase() === "GBP";
+  useEffect(() => {
+    if (answer !== "account" && answer !== "cash") return;
+    if (!paymentTyped.current.paidOn && paperPayment.paidOn) setPaidOn(paperPayment.paidOn);
+    if (!paymentTyped.current.amount && (paperPayment.amount || !inPounds)) setAmount(paperPayment.amount);
+  }, [answer, paperPayment.paidOn, paperPayment.amount, inPounds]);
 
   // The payment answer is kept on this phone until approval sends it (the server only stores it then).
   useEffect(() => {
@@ -613,10 +632,10 @@ export function CaptureFlow(props: CaptureFlowProps) {
         <div className={`${styles.otherCasesBody} ${styles.controlStack}`}>
           {proposedLine ? <p className={styles.muted}>{capture.paid.proposedHint}</p> : null}
           <Field label={capture.paid.dateLabel}>
-            {(control) => <DateQuick {...control} value={paidOn} onChange={setPaidOn} shortcuts={[{ label: capture.dates.sameAsInvoice, value: ISO_DAY.test(values.invoiceDate) ? values.invoiceDate : "" }, { label: capture.dates.today, value: new Date().toISOString().slice(0, 10) }]} />}
+            {(control) => <DateQuick {...control} value={paidOn} onChange={(value) => { paymentTyped.current.paidOn = value !== ""; setPaidOn(value); }} shortcuts={[{ label: capture.dates.sameAsInvoice, value: ISO_DAY.test(values.invoiceDate) ? values.invoiceDate : "" }, { label: capture.dates.today, value: new Date().toISOString().slice(0, 10) }]} />}
           </Field>
           <Field label={capture.paid.amountLabel} hint={currency !== "GBP" ? copy.amountForeignHint : undefined}>
-            {(control) => <AmountInput id={control.id} aria-describedby={control["aria-describedby"]} aria-invalid={control["aria-invalid"]} value={amount} onValueChange={setAmount} />}
+            {(control) => <AmountInput id={control.id} aria-describedby={control["aria-describedby"]} aria-invalid={control["aria-invalid"]} value={amount} onValueChange={(value) => { paymentTyped.current.amount = value !== ""; setAmount(value); }} />}
           </Field>
         </div>
       </details>
