@@ -46,7 +46,7 @@ export function rng(seed: number) {
 }
 export type Rng = ReturnType<typeof rng>;
 
-interface Purchase { id: string; kind: "invoice" | "credit_note"; gross: number; gst: number; date: string; state: "approved" | "void" | "review"; approvedAt: string; /** The line its last approval joined it to. */ joined?: string; payment: "unpaid" | "paid" | "private"; paidPence: number; paidOn: string | null }
+interface Purchase { id: string; kind: "invoice" | "credit_note"; gross: number; gst: number; date: string; state: "approved" | "void" | "review"; approvedAt: string; /** The line its last approval joined it to. */ joined?: string; /** The line that paid all of it when it was taken back to review. */ left?: string; payment: "unpaid" | "paid" | "private"; paidPence: number; paidOn: string | null }
 interface Sale { id: string; gross: number; net: number; gst: number; date: string; credited: number; creditedGst: number; void: boolean }
 interface Taking { id: string; gross: number; gst: number; void: boolean; movementId: string | null; method: string }
 interface Payout { id: string; payout: number; fees: number; refunds: number; void: boolean }
@@ -171,10 +171,21 @@ export class Machine {
       const reviewed = await reviewPurchase(this.l.w, this.l.books, p.id, { key: p.id, supplier: "Quay Foods", invoiceNumber: this.id(), date: p.date, codings: [{ heading: this.r.pick(["Stock bought", "Phone"]), grossPence: gross, treatment: "standard" }] }, gst);
       if (reviewed.status >= 300) return `FAIL: ${reviewed.status} ${reviewed.text.slice(0, 200)}`;
       const early = this.r.chance(0.5); const paid = this.r.chance(0.5); const paidOn = this.r.chance(0.4) ? p.date : early ? this.day(Number(p.date.slice(5, 7))) : this.laterThan(p.date);
-      const answer = await this.call("PATCH", `/api/invoices/${p.id}/review`, { action: "approve", payment: paid ? { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (gross / 100).toFixed(2) } : { status: "unpaid" } });
-      if (answer.status >= 300) return `refused ${answer.status}`;
+      const payment = paid ? { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (gross / 100).toFixed(2) } : { status: "unpaid" };
+      const approveWith = (extra: object) => this.call("PATCH", `/api/invoices/${p.id}/review`, { action: "approve", payment: { ...payment, ...extra } });
+      let answer = await approveWith({});
       // The bank's own line is its payment, on whatever day near it.
-      const line = paid ? this.lines.find((one) => one.account === "bank" && one.pence === (p.kind === "credit_note" ? gross : -gross) && (one.state === "waiting" || one.state === "category") && Math.abs(Date.parse(one.date) - Date.parse(paidOn)) <= 5 * 86_400_000) : undefined;
+      let line = paid ? this.lines.find((one) => one.account === "bank" && one.pence === (p.kind === "credit_note" ? gross : -gross) && (one.state === "waiting" || one.state === "category") && Math.abs(Date.parse(one.date) - Date.parse(paidOn)) <= 5 * 86_400_000) : undefined;
+      // The one that had paid it no longer fits: it is asked about, never left beside a second payment.
+      const left = line ? undefined : this.lines.find((one) => one.id === p.left && (one.state === "category" || (paid && one.state === "waiting")));
+      const asked = (answer.body as { lines?: Array<{ id: string }> }).lines;
+      if (left && !this.isLocked(p.date) && !(paid && this.isLocked(paidOn)) && !asked) return `FAIL: ${answer.status}, its line of ${left.date} was not asked about`;
+      if (left && asked?.some((one) => one.id === left.id)) {
+        const same = -left.pence === gross && this.r.chance(0.7);
+        answer = await approveWith({ bankLine: same ? left.id : "none" });
+        if (same) line = left;
+      }
+      if (answer.status >= 300) return `refused ${answer.status}`;
       if (line) {
         Object.assign(p, { gross, gst, state: "approved", approvedAt: String(answer.body.updatedAt), joined: line.id, payment: "unpaid", paidPence: 0, paidOn: null });
         this.join(line, p.id, gross); return `${gross} of ${p.date}, joined to its line of ${line.date}`;
@@ -380,6 +391,8 @@ export class Machine {
 
   /** Out of the books, with nothing of the bank on it. */
   private backInReview(p: Purchase): void {
+    const paying = this.lines.filter((line) => line.items.some((item) => item.id === p.id));
+    p.left = p.kind === "invoice" && paying.length === 1 && paying[0].items.length === 1 && paying[0].items[0].pence === p.gross && -paying[0].pence === p.gross ? paying[0].id : undefined;
     Object.assign(p, { state: "review", joined: undefined, payment: "unpaid", paidPence: 0, paidOn: null });
     for (const line of this.lines) {
       if (!line.items.some((item) => item.id === p.id)) continue;

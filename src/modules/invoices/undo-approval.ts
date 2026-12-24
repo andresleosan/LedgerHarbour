@@ -29,10 +29,10 @@ export type UndoApprovalDependencies = InvoiceDependencies & {
 /** The returns and accounts made from the books. */
 const MADE_FROM_BOOKS: ReadonlySet<string> = new Set(["gst_return", "personal_return", "corporate_return", "accounts_approval"]);
 
-/** The period of an approved invoice, or of its payment: closed or locked, already filed, or null when it is still open. */
-export async function periodDone(invoice: Invoice, resolved: InvoiceTransactionDependencies, obligations: UndoApprovalDependencies["obligations"]): Promise<"closed" | "filed" | null> {
+/** The period of an approved invoice, or of its payment, or of the `parts` of bank lines on it: closed or locked, already filed, or null when it is still open. */
+export async function periodDone(invoice: Invoice, resolved: InvoiceTransactionDependencies, obligations: UndoApprovalDependencies["obligations"], parts: readonly Allocation[] = []): Promise<"closed" | "filed" | null> {
   const { businessId } = invoice;
-  const dates = [invoice.invoiceDate, invoice.paidOn].filter((date): date is string => typeof date === "string");
+  const dates = [invoice.invoiceDate, invoice.paidOn, ...parts.map((part) => part.date)].filter((date): date is string => typeof date === "string");
   const covers = (from: string, to: string) => dates.some((date) => from <= date && date <= to);
   if ((await resolved.money.listYears(businessId)).some((year) => year.status === "closed" && covers(year.startDate, year.endDate))) return "closed";
   const filed = (await obligations.listPeriods(businessId, { from: "0001-01-01", to: "9999-12-31" }))
@@ -130,7 +130,7 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
     const at = new Date(Math.max(Date.now(), Date.parse(approval.at) + 1)).toISOString();
     const saved = await resolved.invoices.updateIfUnchanged({
       ...latest, beforeApproval: undefined, approvedBy: undefined, ...(before.noCurrency ? { currencyReference: null } : {}), reviewState: before.reviewState, confidenceData: before.confidenceData,
-      supplierGstNumber: approval.supplierGstNumber, paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, updatedAt: at,
+      supplierGstNumber: approval.supplierGstNumber, paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(released.length > 0 ? { leftLine: released[0] } : {}), updatedAt: at,
     }, "approved", latest.updatedAt);
     await resolved.codings.replace(saved.businessId, saved.id, before.coding, at);
     if (purchases && before.lines) await purchases.replaceInvoiceLines(saved.businessId, saved.id, before.lines, at);

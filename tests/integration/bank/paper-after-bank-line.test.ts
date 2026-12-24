@@ -110,6 +110,55 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("a paper after its ban
     if (heading && name !== "CORNER SHOP") await w.persistence.moneyRepository.updateMovement({ ...line, headingId: null, updatedAt: new Date().toISOString() }, w.businessId);
   });
 
+  // The bank took what it took, whatever is put right on the paper: without asking, the line would stay and a second payment be written.
+  it.each([["undone", "COSTLESS WHOLESALE"], ["corrected", "COSTLESS WHOLESALE"], ["corrected", "CORNER SHOP"]])("%s and put right with another total or date, it is asked whether %s is still its payment", async (how, name) => {
+    const line = lines[name];
+    const amount = line.amount.replace("-", "");
+    const before = await balancesOf(w);
+    const invoice = await paper(w, { supplier: "Put Right", date: line.movementDate, total: amount, headingId: books.headings["Stock bought"] });
+    const takenBack = async (approved: Invoice) => w.ok<Invoice>("POST", `/api/invoices/${invoice.id}/${how === "undone" ? "undo-approval" : "correct"}`, how === "undone" ? { approvedAt: approved.updatedAt } : { seen: approved.updatedAt });
+    const putRight = (invoiceDate: string, total: string) => w.ok("PATCH", `/api/invoices/${invoice.id}/review`, { invoiceDate, total, coding: [{ headingId: books.headings["Stock bought"], amount: total, gstTreatment: "exempt" }] });
+    const asksAbout = async (payment: object) => {
+      const asked = await approve(w, invoice.id, payment);
+      expect([asked.status, asked.body.error?.code, asked.body.lines?.map((one) => one.narrative)]).toEqual([409, "PAYMENT_LINE_CHOICE", [name]]);
+      expect(await balancesOf(w)).toEqual(before);
+    };
+    await takenBack((await approve(w, invoice.id, paidFrom(books, line.movementDate, amount))).body);
+    await putRight(line.movementDate, "35.00");
+    await asksAbout(paidFrom(books, line.movementDate, "35.00"));
+    // A line that is a cost already would be counted beside the invoice too; one that waits is still asked about in «Por revisar».
+    if (name === "CORNER SHOP") await asksAbout({ status: "unpaid" });
+    const again = await approve(w, invoice.id, { ...paidFrom(books, line.movementDate, "35.00"), bankLine: line.id });
+    expect(again.body, again.text).toMatchObject({ paymentStatus: "paid", paidOn: line.movementDate, amountDebited: amount });
+    expect((await movementsOf(w, books)).filter((movement) => movement.origin === "invoice")).toEqual([]);
+    await balanced();
+
+    await takenBack(again.body);
+    await putRight("2026-10-05", amount);
+    await asksAbout(paidFrom(books, "2026-10-05", amount));
+    // Nothing is left of it, and the line is as it was.
+    await w.ok("POST", `/api/invoices/${invoice.id}/discard`, {});
+    expect(await balancesOf(w)).toEqual(before);
+  });
+
+  it("part of its line, in a month closed since, keeps it from being corrected", async () => {
+    const line = lines["COSTLESS WHOLESALE"];
+    const invoice = await paper(w, { supplier: "Costless", date: "2026-11-10", total: "96.45", headingId: books.headings["Stock bought"] });
+    expect((await approve(w, invoice.id, paidFrom(books, "2026-12-05", "96.45"))).status).toBe(200);
+    await w.ok("POST", `${w.base}/bank/allocations`, { movementId: line.id, parts: [{ source: "purchase_invoice", itemId: invoice.id, amountPence: -4000 }] });
+    const month = { from: "2026-12-01", to: "2026-12-31" };
+    await w.ok("POST", `${w.base}/ledger/locks`, { ...month, kind: "month", reason: "month closed" });
+    const before = await balancesOf(w);
+    const refused = await w.call<{ error?: { code: string } }>("POST", `/api/invoices/${invoice.id}/correct`, { seen: (await stored(invoice)).updatedAt });
+    expect([refused.status, refused.body.error?.code]).toEqual([409, "CORRECTION_CLOSED"]);
+    expect(await balancesOf(w)).toEqual(before);
+    await w.ok("POST", `${w.base}/ledger/locks/unlock`, { ...month, reason: "a correction" });
+    expect((await w.call("POST", `/api/invoices/${invoice.id}/correct`, { seen: (await stored(invoice)).updatedAt })).status).toBe(200);
+    expect(await waiting()).toContain("COSTLESS WHOLESALE");
+    await w.ok("POST", `/api/invoices/${invoice.id}/discard`, {});
+    await balanced();
+  });
+
   it("a line joined to it later is somebody else's decision: neither undoes it without being told", async () => {
     const line = lines["COSTLESS WHOLESALE"];
     const invoice = await paper(w, { supplier: "Costless", date: "2026-12-04", total: "96.45", headingId: books.headings["Stock bought"] });

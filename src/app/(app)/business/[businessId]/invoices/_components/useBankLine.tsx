@@ -26,7 +26,7 @@ export function useBankLine(locale: SupportedLocale): [ask: AskBankLine, dialog:
   }), []);
   const settle = (answer: string | null) => { asked?.answer(answer); setOpen(false); };
   const dialog = asked ? (
-    <ConfirmDialog open={open} tone="default" title={asked.lines.length === 1 ? text.titleOne : text.title} body={text.body} confirmLabel={text.confirm} cancelLabel={text.cancel}
+    <ConfirmDialog open={open} tone="default" title={asked.lines.length === 1 ? text.titleOne : text.title} body={asked.lines[0].paidBefore ? text.bodyBefore : text.body} confirmLabel={text.confirm} cancelLabel={text.cancel}
       onConfirm={() => { if (line) settle(line); else setError(text.choose); }} onCancel={() => settle(null)}>
       <ChoiceCards name="bank-line" legend={text.title} legendHidden value={line} error={error} onChange={(value) => { setLine(value); setError(null); }}
         options={[

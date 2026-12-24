@@ -164,7 +164,7 @@ export class InvoiceError extends Error {
 }
 
 /** A movement already in the books that may be the payment of the invoice. */
-export interface PaymentLineChoice { id: string; date: string; narrative: string; amount: string; accountId: string }
+export interface PaymentLineChoice { id: string; date: string; narrative: string; amount: string; accountId: string; /** It paid the invoice until it was taken back to review; it may say another amount. */ paidBefore?: true }
 
 /** The body of an invoice error, shared by the invoice routes. */
 export const invoiceErrorBody = (error: InvoiceError) => ({ error: { code: error.code, message: error.message }, ...(error.lines ? { lines: error.lines } : {}) });
@@ -249,6 +249,8 @@ export interface Invoice extends InvoiceDraft {
   beforeApproval?: BeforeApproval;
   /** How it had been paid when the owner took it back to correct it: proposed again, never applied by itself. */
   correctedFrom?: CorrectedPayment;
+  /** The bank's movement that paid it until it was taken back to review: the next approval asks about it before writing another payment. */
+  leftLine?: string;
 }
 
 export interface CorrectedPayment { paymentStatus: PaymentStatus; paidAccountId: string | null; paidOn: string | null; amountDebited: string | null }
@@ -976,17 +978,32 @@ async function existingPayment(books: { money: MoneyRepository; bank: BankReposi
     pence: signOf(invoice) * parsePounds(paid ? payment.amountDebited : invoice.total!), ...(paid ? { accountId: payment.accountId } : { filed: true }),
     from: addDays(near, -(paid ? PAYMENT_MATCH_DAYS : PAID_EARLY_DAYS)), to: addDays(near, paid ? PAYMENT_MATCH_DAYS : PAID_LATE_DAYS),
   });
+  const before = found.length === 0 ? await lineBefore(books, invoice, payment) : [];
   if (payment.bankLine !== undefined) {
-    const chosen = found.find((movement) => movement.id === payment.bankLine);
+    const chosen = [...found, ...before].find((movement) => movement.id === payment.bankLine);
     if (!chosen) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
     return chosen;
   }
   // Two payments that say the same on the same day are one as good as the other.
   if (paid && found.length > 0 && found.every((movement) => movement.movementDate === found[0].movementDate && movement.narrative === found[0].narrative && movement.headingId === found[0].headingId)) return found[0];
+  if (before.length > 0 && ask) throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, before.map((movement) => ({ ...lineChoice(movement), paidBefore: true })));
   if (found.length === 0 || !ask) return null;
   const away = (movement: Movement) => Math.abs(Date.parse(movement.movementDate) - Date.parse(near));
   const nearest = [...found].sort((left, right) => away(left) - away(right)).slice(0, MAX_LINE_CHOICES);
-  throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, found.filter((movement) => nearest.includes(movement)).map((movement) => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount, accountId: movement.moneyAccountId })));
+  throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, found.filter((movement) => nearest.includes(movement)).map(lineChoice));
+}
+
+const lineChoice = (movement: Movement): PaymentLineChoice => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount, accountId: movement.moneyAccountId });
+
+/**
+ * The bank's line that paid it before it was taken back, when it pays nothing else since. Put right, the paper may say another
+ * total or day than the bank, so it no longer fits by itself: without asking, a second payment would be written beside the line. Not paid, only a line that is a cost already counts twice.
+ */
+async function lineBefore(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: InvoicePayment): Promise<Movement[]> {
+  const line = invoice.leftLine ? await books.money.findMovement(invoice.leftLine, invoice.businessId) : null;
+  if (!line || line.deletedAt !== null || Math.sign(parsePounds(line.amount)) !== signOf(invoice)) return [];
+  const free = await paymentLines(books, invoice.businessId, { pence: parsePounds(line.amount), from: line.movementDate, to: line.movementDate, ...(payment.status === "paid" ? {} : { filed: true }) });
+  return free.filter((movement) => movement.id === line.id);
 }
 
 /**
@@ -1115,7 +1132,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
         // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
         const written = await payInvoice(resolved, transactionTenancy, actorId, approving, answer, { ask: !auto });
         matched = written.matched;
-        const saved = await resolved.invoices.updateIfUnchanged({ ...approving, beforeApproval: { ...before, approval: { ...before.approval, ...(written.joined ? { joined: written.joined } : {}) } }, ...paymentFields(written.payment) }, current.reviewState, current.updatedAt);
+        const saved = await resolved.invoices.updateIfUnchanged({ ...approving, leftLine: undefined, beforeApproval: { ...before, approval: { ...before.approval, ...(written.joined ? { joined: written.joined } : {}) } }, ...paymentFields(written.payment) }, current.reviewState, current.updatedAt);
       if (!await setDocumentState(resolved.documentRepository, saved.documentId, "approved")) {
         throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
       }
