@@ -27,7 +27,7 @@ export default function EntryShell({ layout, accountEmail, showSignOut, children
       {isAuth ? (
         <aside className={`${styles.panel} lh-on-dark`}>
           <Link className={styles.panelLogo} href={hrefFor("/")} aria-label={copy.auth.login.homeLabel}>
-            <img src="/brand/ledgerharbour-logo.png" alt="LedgerHarbour" width={180} height={120} />
+            <img src="/brand/ledgerharbour-logo-360.png" alt="LedgerHarbour" width={180} height={120} />
           </Link>
           <p className={styles.panelNote}>{copy.auth.asideNote}</p>
         </aside>
@@ -35,7 +35,7 @@ export default function EntryShell({ layout, accountEmail, showSignOut, children
       <div className={styles.column}>
         <header className={styles.header}>
           <Link className={styles.logo} href={hrefFor("/")} aria-label={copy.auth.login.homeLabel}>
-            <img src="/brand/ledgerharbour-logo.png" alt="LedgerHarbour" width={108} height={72} />
+            <img src="/brand/ledgerharbour-logo-360.png" alt="LedgerHarbour" width={108} height={72} />
           </Link>
           {!isAuth && accountEmail ? <p className={styles.account}>{accountEmail}</p> : null}
           <div className={styles.language}><LanguageSwitcher locale={locale} /></div>

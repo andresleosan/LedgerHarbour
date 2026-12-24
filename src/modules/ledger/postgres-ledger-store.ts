@@ -153,8 +153,10 @@ export function createPostgresLedgerStore(database: Database): LedgerStore {
       return live ? [await writeReversal(db, live, date)] : [];
     }),
 
-    listEntries: (businessId, filter) => run(async (db) => {
-      const rows = await db.select().from(journalEntries)
+    // The two reads are one statement each, so they need no transaction (and its two more trips) to be consistent.
+    async listEntries(businessId, filter) {
+      const rows = await databaseForOperation(database).select({ entry: journalEntries, line: journalLines }).from(journalEntries)
+        .leftJoin(journalLines, and(eq(journalLines.businessId, journalEntries.businessId), eq(journalLines.entryId, journalEntries.id)))
         .where(and(
           eq(journalEntries.businessId, businessId),
           filter.from ? gte(journalEntries.entryDate, filter.from) : undefined,
@@ -166,20 +168,17 @@ export function createPostgresLedgerStore(database: Database): LedgerStore {
             : undefined,
         ))
         // A reversal comes before the next version of the same source; ids settle any remaining tie.
-        .orderBy(asc(journalEntries.entryDate), asc(journalEntries.createdAt), asc(journalEntries.version), sql`(${journalEntries.reversesEntryId} IS NULL)`, asc(journalEntries.id));
-      const lines = await linesOf(db, businessId, rows.map((row) => row.id));
-      // Grouped once: filtering every line for every entry is quadratic on a year of postings.
-      const byEntry = new Map<string, LineRow[]>();
-      for (const line of lines) {
-        const group = byEntry.get(line.entryId);
-        if (group) group.push(line);
-        else byEntry.set(line.entryId, [line]);
+        .orderBy(asc(journalEntries.entryDate), asc(journalEntries.createdAt), asc(journalEntries.version), sql`(${journalEntries.reversesEntryId} IS NULL)`, asc(journalEntries.id), asc(journalLines.lineNo));
+      const entries: Array<{ entry: EntryRow; lines: LineRow[] }> = [];
+      for (const { entry, line } of rows) {
+        if (entries.at(-1)?.entry.id !== entry.id) entries.push({ entry, lines: [] });
+        if (line) entries.at(-1)!.lines.push(line);
       }
-      return rows.map((row) => toEntry(row, byEntry.get(row.id) ?? []));
-    }),
+      return entries.map(({ entry, lines }) => toEntry(entry, lines));
+    },
 
-    balances: (businessId, range) => run(async (db) => {
-      const rows = await db.select({
+    async balances(businessId, range) {
+      const rows = await databaseForOperation(database).select({
         account: journalLines.accountKey,
         total: sql<string>`SUM(${journalLines.debit} - ${journalLines.credit})::text`,
       }).from(journalLines)
@@ -187,7 +186,7 @@ export function createPostgresLedgerStore(database: Database): LedgerStore {
         .where(and(eq(journalLines.businessId, businessId), lte(journalEntries.entryDate, range.to), range.from ? gte(journalEntries.entryDate, range.from) : undefined))
         .groupBy(journalLines.accountKey);
       return new Map<AccountKey, number>(rows.map((row) => [row.account, parsePounds(row.total)]));
-    }),
+    },
 
     lock: (businessId, range, actorId) => run(async (db) => {
       await db.insert(periodLocks).values({ id: randomUUID(), businessId, fromDate: range.from, toDate: range.to, kind: range.kind, reason: range.reason, lockedBy: actorId });

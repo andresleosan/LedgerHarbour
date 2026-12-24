@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { readOnce } from "../../../../../db/read-once";
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { filingErrorResponse, identityRequired } from "../../../../../modules/filings/route-support";
 import { listFilings } from "../../../../../modules/filings/service";
@@ -11,7 +12,7 @@ import { isIsoDate } from "../../../../../modules/shared/iso-date";
 type RouteContext = { params: Promise<{ businessId: string }> };
 
 /** The obligations due in `?from=&to=` (at most 36 months) that a pack prepares, each with its latest pack. */
-export async function GET(request: Request, context: RouteContext) {
+async function read(request: Request, context: RouteContext) {
   const actor = await getCurrentIdentity();
   if (!actor) return identityRequired();
   const query = new URL(request.url).searchParams;
@@ -26,3 +27,6 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json({ rows, legalForms: person ? (await getSetupState(businessId, person)).legalForms : [] }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return filingErrorResponse(error); }
 }
+
+/** The whole answer asks the database each question once. */
+export const GET = (request: Request, context: RouteContext) => readOnce(() => read(request, context));

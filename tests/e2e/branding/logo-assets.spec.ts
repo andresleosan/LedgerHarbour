@@ -37,9 +37,9 @@ test("serves the approved logo and static icon assets", async ({ page, request }
   await page.goto("/");
   const logo = page.getByRole("img", { name: "LedgerHarbour" }).first();
   await expect(logo).toBeVisible();
-  await expect(logo).toHaveAttribute("src", /ledgerharbour-logo/);
+  await expect(logo).toHaveAttribute("src", /ledgerharbour-logo-360/);
 
-  await expectPng(await request.get("/brand/ledgerharbour-logo.png"));
+  await expectPng(await request.get("/brand/ledgerharbour-logo-360.png"));
   await expectPng(await request.get("/icon.png"));
   const appleIcon = await request.get("/apple-icon.png");
   await expectPng(appleIcon);

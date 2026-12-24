@@ -1,4 +1,6 @@
+import { groupedBy } from "../../db/read-once";
 import type { BusinessId } from "../tenancy/types";
+import type { Movement } from "../accounting/money-repository";
 import { formatPence } from "../accounting/money";
 import { resolveDefaultHeadingRepository } from "../accounting/heading-service";
 import { liveAllocations } from "./allocations";
@@ -25,6 +27,11 @@ export interface Suggestion {
 
 const normalise = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
 
+/** What was filed before, by the words of the line. A side of a transfer teaches nothing: its category only labels the transfer, it is not where the money went. */
+export function historyByText(movements: readonly Movement[]): Map<string, Movement[]> {
+  return groupedBy(movements.filter((other) => other.headingId !== null && other.transferGroupId === null), (other) => normalise(other.narrative));
+}
+
 async function sourcesOf(dependencies: BankDependencies): Promise<readonly OpenItemSource[]> {
   return dependencies.sources ? dependencies.sources() : (await import("../registry")).registry.openItemSources;
 }
@@ -32,9 +39,10 @@ async function sourcesOf(dependencies: BankDependencies): Promise<readonly OpenI
 /**
  * What the app proposes for one line (AUT-3, AUT-4, AUT-6): an open item it probably pays, a rule that matches,
  * or the heading a person or a rule last used for the same description. Nothing here changes anything.
- * `byReaderOnly` spares a caller that asks about many lines from looking up each time which ones only the reader decided.
+ * `byReaderOnly` spares a caller that asks about many lines from looking up each time which ones only the reader decided,
+ * and `history` (`historyByText`) from going through every movement each time.
  */
-export async function suggestForMovement(businessId: BusinessId, movementId: string, dependencies: BankDependencies & { byReaderOnly?: OnlyReaderDecided } = {}): Promise<Suggestion[]> {
+export async function suggestForMovement(businessId: BusinessId, movementId: string, dependencies: BankDependencies & { byReaderOnly?: OnlyReaderDecided; history?: ReadonlyMap<string, Movement[]> } = {}): Promise<Suggestion[]> {
   const data = resolveBankData(dependencies);
   const movement = typeof movementId === "string" ? await data.money.findMovement(movementId, businessId) : null;
   if (!movement || movement.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
@@ -82,9 +90,8 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
     }
 
     if (text !== normalise(STATEMENT_DEFAULT_NARRATIVE)) {
-      const same = (await movementsInRange(data, businessId, { from: "0000-01-01", to: "9999-12-31" }))
-        // A side of a transfer teaches nothing: its category only labels the transfer, it is not where the money went.
-        .filter((other) => other.id !== movement.id && other.headingId !== null && other.transferGroupId === null && normalise(other.narrative) === text)
+      const history = dependencies.history ?? historyByText(await movementsInRange(data, businessId, { from: "0000-01-01", to: "9999-12-31" }));
+      const same = (history.get(text) ?? []).filter((other) => other.id !== movement.id)
         .sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
       // LH-082: what the reader filed by itself teaches nothing either, until a person files it.
       const byReader = same.length === 0 ? null : dependencies.byReaderOnly ?? await onlyReaderDecided(dependencies.tenancyRepository ?? defaultOnboardingRepository, businessId);

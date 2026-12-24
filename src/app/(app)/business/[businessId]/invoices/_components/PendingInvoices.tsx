@@ -28,6 +28,8 @@ export interface PendingInvoicesProps {
   onChanged?: (left: number) => void;
   /** What a page that already read them on the server starts with. */
   initial?: Pending;
+  /** The first answer, when the page asked for it before drawing the list. */
+  ahead?: Promise<Response>;
   /** Shown when nothing waits; nothing by default. */
   empty?: ReactNode;
 }
@@ -39,7 +41,7 @@ const asked = new Set<string>();
  * The purchase invoices waiting for the owner, one line each: approve with a tap the ones with nothing in doubt, or see in a
  * few words what the others need. Every approval goes through the same steps and checks as the invoice's own screen.
  */
-export function PendingInvoices({ businessId, locale, limit, onChanged, initial, empty = null }: PendingInvoicesProps) {
+export function PendingInvoices({ businessId, locale, limit, onChanged, initial, ahead, empty = null }: PendingInvoicesProps) {
   const text = messages[locale].capture.pending;
   const toast = useToast();
   const confirm = useConfirm();
@@ -54,13 +56,16 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
   const list = useRef<HTMLUListElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const alive = useRef(true);
+  const first = useRef(ahead);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   /** `quiet`: a look after something else changed must not take the list away. */
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setFailed(false);
     try {
-      const response = await fetch(`/api/businesses/${businessId}/invoices/pending`, { cache: "no-store" });
+      const asked = first.current;
+      first.current = undefined;
+      const response = await (asked ?? fetch(`/api/businesses/${businessId}/invoices/pending`, { cache: "no-store" }));
       if (!response.ok) throw new Error("pending");
       const next = await response.json() as Pending;
       if (alive.current) setData(next);

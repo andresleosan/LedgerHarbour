@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
+import { groupedBy, readTogether } from "../../db/read-once";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
 import { invoiceCodings, invoices } from "../../db/schema";
 import type { GstTreatment } from "../gst/contract";
@@ -43,6 +44,12 @@ export function createPostgresInvoiceCodingRepository(database: Database): Invoi
     async list(businessId, invoiceId) {
       const db = databaseForOperation(database);
       try {
+        const all = await readTogether(database, `codings:${businessId}`, async () => groupedBy(
+          await database.select({ invoiceId: invoiceCodings.invoiceId, headingId: invoiceCodings.headingId, amount: invoiceCodings.amount, gstTreatment: invoiceCodings.gstTreatment, gstAmount: invoiceCodings.gstAmount, isAsset: invoiceCodings.isAsset }).from(invoiceCodings)
+            .where(eq(invoiceCodings.businessId, businessId)).orderBy(asc(invoiceCodings.sortOrder)),
+          (row) => row.invoiceId,
+        ));
+        if (all) return (all.get(invoiceId) ?? []).map(lineOf);
         const rows = await db.select({ headingId: invoiceCodings.headingId, amount: invoiceCodings.amount, gstTreatment: invoiceCodings.gstTreatment, gstAmount: invoiceCodings.gstAmount, isAsset: invoiceCodings.isAsset }).from(invoiceCodings)
           .where(and(eq(invoiceCodings.businessId, businessId), eq(invoiceCodings.invoiceId, invoiceId)))
           .orderBy(asc(invoiceCodings.sortOrder));
@@ -84,6 +91,19 @@ export function createPostgresInvoiceCodingRepository(database: Database): Invoi
       const db = databaseForOperation(database);
       try {
         const byPerson = sql<boolean>`(${invoices.reviewState} = 'approved' and coalesce(${invoices.confidenceData}->>'approvedBy', '') <> 'reader')`;
+        const bySupplier = await readTogether(database, `supplier headings:${businessId}`, async () => groupedBy(
+          await database.select({ id: invoices.id, supplier: sql<string>`lower(btrim(${invoices.supplier}, ${TRIMMED}))`, headingId: sql<string>`min(${invoiceCodings.headingId})`, approvedByPerson: byPerson }).from(invoices)
+            .innerJoin(invoiceCodings, and(eq(invoiceCodings.businessId, invoices.businessId), eq(invoiceCodings.invoiceId, invoices.id)))
+            .where(and(eq(invoices.businessId, businessId), isNull(invoices.voidedAt), isNotNull(invoices.supplier)))
+            .groupBy(invoices.id, invoices.updatedAt)
+            .having(sql`count(*) = 1`)
+            .orderBy(desc(byPerson), desc(invoices.updatedAt), desc(invoices.id)),
+          (known) => known.supplier,
+        ));
+        if (bySupplier) {
+          const found = (bySupplier.get(supplier) ?? []).find((known) => known.id !== excludeInvoiceId);
+          return found ? { headingId: found.headingId, approvedByPerson: found.approvedByPerson } : null;
+        }
         const [row] = await db.select({ headingId: sql<string>`min(${invoiceCodings.headingId})`, approvedByPerson: byPerson }).from(invoices)
           .innerJoin(invoiceCodings, and(eq(invoiceCodings.businessId, invoices.businessId), eq(invoiceCodings.invoiceId, invoices.id)))
           .where(and(

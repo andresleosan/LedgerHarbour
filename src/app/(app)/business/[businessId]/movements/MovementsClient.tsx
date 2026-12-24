@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
@@ -261,8 +261,9 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   };
 
   const searching = query.trim() !== "";
-  const newestFirst = [...movements].reverse().filter((movement) => (!filter || movement.moneyAccountId === filter)
-    && (!searching || matchesSearch([movement.narrative, placeOf(movement), formatMoney(parsePounds(movement.amount)), formatDate(movement.movementDate, locale)].join(" "), query)));
+  // What each line can be found by, written once and not again at every letter.
+  const texts = useMemo(() => (searching ? new Map(movements.map((movement) => [movement.id, [movement.narrative, placeOf(movement), formatMoney(parsePounds(movement.amount)), formatDate(movement.movementDate, locale)].join(" ")])) : null), [searching, movements, headings, locale]);
+  const newestFirst = [...movements].reverse().filter((movement) => (!filter || movement.moneyAccountId === filter) && (!texts || matchesSearch(texts.get(movement.id)!, query)));
   const shown = newestFirst.slice(0, visible);
 
   /** Opens a row, or closes it: what can be edited opens in its form. */

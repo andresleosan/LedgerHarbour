@@ -261,8 +261,14 @@ export function createPostgresProfileRepository(database: Database): ProfileRepo
       return mapFact(row);
     },
     async syncPeriods(businessId, specs) {
+      if (specs.length === 0) return;
       const handle = db();
+      // Read together first: on almost every visit each period is already there with these dates, and nothing is written.
+      const known = new Map((await findJoined(businessId, undefined)).map((row) => [JSON.stringify([row.obligations.kind, row.obligation_periods.periodKey]), row.obligation_periods]));
+      const current = (stored: typeof obligationPeriods.$inferSelect | undefined, spec: PeriodSpec) => stored !== undefined
+        && (stored.status !== "not_started" || (stored.dueDate === spec.dueDate && stored.periodStart === spec.periodStart && stored.periodEnd === spec.periodEnd));
       for (const spec of specs) {
+        if (current(known.get(JSON.stringify([spec.kind, spec.periodKey])), spec)) continue;
         await handle.insert(obligations).values({ businessId, kind: spec.kind, frequency: spec.frequency }).onConflictDoNothing({ target: [obligations.businessId, obligations.kind] });
         const [obligation] = await handle.select().from(obligations).where(and(eq(obligations.businessId, businessId), eq(obligations.kind, spec.kind)));
         const dates = { periodStart: spec.periodStart, periodEnd: spec.periodEnd, dueDate: spec.dueDate };
@@ -271,9 +277,7 @@ export function createPostgresProfileRepository(database: Database): ProfileRepo
           .values({ businessId, obligationId: obligation.id, periodKey: spec.periodKey, ...dates })
           .onConflictDoNothing({ target: [obligationPeriods.obligationId, obligationPeriods.periodKey] });
         const [existing] = await handle.select().from(obligationPeriods).where(and(eq(obligationPeriods.obligationId, obligation.id), eq(obligationPeriods.periodKey, spec.periodKey)));
-        if (existing.status === "not_started" && (existing.dueDate !== spec.dueDate || existing.periodStart !== spec.periodStart || existing.periodEnd !== spec.periodEnd)) {
-          await handle.update(obligationPeriods).set({ ...dates, updatedAt: new Date() }).where(eq(obligationPeriods.id, existing.id));
-        }
+        if (!current(existing, spec)) await handle.update(obligationPeriods).set({ ...dates, updatedAt: new Date() }).where(eq(obligationPeriods.id, existing.id));
       }
     },
     async listPeriods(businessId, range) {

@@ -228,8 +228,11 @@ function createRepository(db: Database, transactionCount: { value: number }): On
       const canRelinkByVerifiedFirebaseEmail = identity.provider === "firebase" && identity.emailVerified;
 
       try {
-        const [providerUser] = await db.select({ id: users.id }).from(users)
+        const [providerUser] = await db.select({ id: users.id, email: users.email, normalizedEmail: users.normalizedEmail, displayName: users.displayName, verificationState: users.verificationState }).from(users)
           .where(eq(users.providerId, identity.providerUserId)).limit(1);
+        // Every request comes through here: a person whose details are the ones already kept costs no write.
+        if (providerUser && providerUser.email === values.email && providerUser.normalizedEmail === values.normalizedEmail
+          && providerUser.displayName === values.displayName && providerUser.verificationState === values.verificationState) return id<UserId>(providerUser.id);
         if (providerUser) {
           const [row] = await db.update(users).set(values).where(eq(users.id, providerUser.id)).returning({ id: users.id });
           if (!row) throw new OnboardingError(ONBOARDING_ERROR_CODES.REPOSITORY_CONFLICT);

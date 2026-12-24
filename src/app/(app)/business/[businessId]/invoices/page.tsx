@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { readOnce } from "@/db/read-once";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { listInvoices, type InvoiceListItem } from "@/modules/invoices/invoice-review-service";
 import { messages, type SupportedLocale } from "@/i18n/config";
@@ -11,7 +12,6 @@ import { Badge, ButtonLink, EmptyState, Notice, PageHeader, SearchableRows } fro
 import { listDocuments } from "@/modules/documents/document-list-service";
 import { failureFromSummary, invoicesUseReader, type InvoiceReadingFailure } from "@/modules/invoices/invoice-reading";
 import { invoiceReviewDependencies } from "@/modules/invoices/invoice-route-support";
-import type { DocumentId } from "@/modules/invoices/ocr-provider";
 import { isPendingInvoice, listPendingInvoices, type PendingInvoices as PendingInvoicesData } from "@/modules/invoices/pending-invoices";
 
 import styles from "../_money/money.module.css";
@@ -27,7 +27,7 @@ import InvoiceFilters from "./InvoiceFilters";
 type Filter = "needs_review" | "unpaid" | "all" | "failed";
 const FILTERS: Filter[] = ["needs_review", "unpaid", "all", "failed"];
 
-export default async function InvoicesPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ status?: string; locale?: string }> }) {
+async function drawInvoicesPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ status?: string; locale?: string }> }) {
   const { businessId } = await params;
   const query = await searchParams;
   const locale: SupportedLocale = query?.locale === "es" ? "es" : "en";
@@ -77,7 +77,8 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
       });
       beingRead = documents.filter((document) => document.status === "processing" && !document.invoiceId).map((document) => ({ id: document.id, name: document.originalFileName }));
       const failed = documents.filter((document) => document.status === "failed" && !document.invoiceId);
-      const why = await Promise.all(failed.map(async (document): Promise<InvoiceReadingFailure | null> => failureFromSummary((await persistence.jobRepository.findByDocumentId(document.id as DocumentId))?.errorSummary)));
+      const jobOf = new Map((failed.length === 0 ? [] : await persistence.jobRepository.listByDocumentIds(businessId as BusinessId, failed.map((document) => document.id))).map((job) => [job.documentId as string, job]));
+      const why = failed.map((document): InvoiceReadingFailure | null => failureFromSummary(jobOf.get(document.id)?.errorSummary));
       notRead = failed.flatMap(({ id, originalFileName: name, canRetry }, index) => (why[index] === "cancelled" ? [] : [{
         id, name, reading: { state: "failed" as const, failure: why[index], canRetry, readerOnline: false, invoiceId: null, basicReader: false, expiresAt: null, ahead: null, autoApproved: false },
       }]));
@@ -176,4 +177,9 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
       )}
     </div>
   );
+}
+
+/** Everything it shows is read asking the database each question once. */
+export default function InvoicesPage(props: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ status?: string; locale?: string }> }) {
+  return readOnce(() => drawInvoicesPage(props));
 }

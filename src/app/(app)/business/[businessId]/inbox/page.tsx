@@ -35,6 +35,8 @@ export default function InboxPage({ params }: { params: Promise<{ businessId: st
   const [listKey, setListKey] = useState(0);
   const reading = useRef(0);
   const latest = useRef(0);
+  // Both lists are asked for along with the count, not after it. Only the lists drawn with that first answer may use them.
+  const ahead = useRef<{ invoices: Promise<Response>; lines: Promise<Response> } | undefined>(undefined);
 
   const load = useCallback(async () => {
     const mine = ++latest.current;
@@ -57,7 +59,16 @@ export default function InboxPage({ params }: { params: Promise<{ businessId: st
       setState((current) => (current === "ready" ? "ready" : "error"));
     }
   }, [businessId, locale]);
+  useEffect(() => {
+    const ask = (path: string) => {
+      const answer = fetch(`/api/businesses/${businessId}/${path}`, { cache: "no-store" });
+      answer.catch(() => undefined);
+      return answer;
+    };
+    ahead.current = { invoices: ask("invoices/pending"), lines: ask(`review?limit=${ROWS_SHOWN}`) };
+  }, [businessId]);
   useEffect(() => { void load(); }, [load]);
+  useEffect(() => { if (state !== "loading") ahead.current = undefined; }, [state]);
   useEffect(() => {
     if (!data || data.reading === 0) return undefined;
     const timer = setTimeout(() => void load(), READING_MS);
@@ -94,13 +105,13 @@ export default function InboxPage({ params }: { params: Promise<{ businessId: st
           {shown.invoices && (
             <section className={styles.tight} aria-labelledby={totals.invoices > 0 ? "pending-invoices" : undefined}>
               {totals.invoices > 0 && <h2 className={styles.sectionTitle} id="pending-invoices">{t(locale, "inbox.invoices", { count: totals.invoices })}</h2>}
-              <PendingInvoices key={listKey} businessId={businessId} locale={locale} limit={ROWS_SHOWN} onChanged={changed} />
+              <PendingInvoices key={listKey} businessId={businessId} locale={locale} limit={ROWS_SHOWN} onChanged={changed} ahead={ahead.current?.invoices} />
             </section>
           )}
           {shown.lines && (
             <section className={styles.tight} aria-labelledby={totals.lines > 0 ? "pending-lines" : undefined}>
               {totals.lines > 0 && <h2 className={styles.sectionTitle} id="pending-lines">{t(locale, "inbox.lines", { count: totals.lines })}</h2>}
-              <PendingLines businessId={businessId} locale={locale} limit={ROWS_SHOWN} onChanged={changed} />
+              <PendingLines businessId={businessId} locale={locale} limit={ROWS_SHOWN} onChanged={changed} ahead={ahead.current?.lines} />
             </section>
           )}
           {totals.alerts > 0 && (

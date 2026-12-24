@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { readOnce } from "@/db/read-once";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { DocumentError, type Document } from "@/modules/documents/document-service";
 import { listDocuments, type DocumentListItem } from "@/modules/documents/document-list-service";
@@ -23,7 +24,7 @@ import DocumentMore from "./DocumentMore";
 import OtherPapersTable from "./OtherPapersTable";
 import RefileDocument from "./RefileDocument";
 
-export default async function DocumentsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
+async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
   const { businessId } = await params;
   const locale: SupportedLocale = (await searchParams)?.locale === "es" ? "es" : "en";
   const copy = messages[locale].documentList;
@@ -121,4 +122,9 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
       )}
     </div>
   );
+}
+
+/** Everything it shows is read asking the database each question once. */
+export default function DocumentsPage(props: { params: Promise<{ businessId: string }>; searchParams?: Promise<{ locale?: string }> }) {
+  return readOnce(() => drawDocumentsPage(props));
 }

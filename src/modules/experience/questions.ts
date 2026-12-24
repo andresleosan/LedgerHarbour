@@ -3,7 +3,7 @@ import type { HeadingGroup, HeadingRepository } from "../accounting/heading-serv
 import { linesToCode } from "../bank/checks";
 import { movementsInRange, penceOf, type BankData } from "../bank/context";
 import { onlyReaderDecided } from "../bank/reader-filed";
-import { suggestForMovement } from "../bank/suggestions";
+import { historyByText, suggestForMovement } from "../bank/suggestions";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
@@ -50,7 +50,13 @@ const WHOLE_HISTORY = { from: "0000-01-01", to: "9999-12-31" };
 export async function statementQuestions(businessId: BusinessId, deps: QuestionDependencies, limit: number): Promise<{ questions: StatementQuestion[]; total: number }> {
   const waiting = (await linesToCode(deps.data, businessId, WHOLE_HISTORY)).sort((left, right) => right.movementDate.localeCompare(left.movementDate) || left.id.localeCompare(right.id));
   const headings = new Map((await deps.headings.listByBusinessId(businessId)).map((heading) => [heading.id, heading]));
-  const sources = await deps.sources();
+  // Each source is asked once for its open items, however many lines are described.
+  const listed = new Map<string, Promise<OpenItem[]>>();
+  const sources = (await deps.sources()).map((source): OpenItemSource => ({
+    source: source.source,
+    list: (id) => { if (!listed.has(source.source)) listed.set(source.source, source.list(id)); return listed.get(source.source)!; },
+    settled: (...change) => source.settled(...change),
+  }));
   const itemsBySource = new Map<string, OpenItem[]>();
   const itemOf = async (source: string, itemId: string): Promise<OpenItem | undefined> => {
     if (!itemsBySource.has(source)) itemsBySource.set(source, (await sources.find((candidate) => candidate.source === source)?.list(businessId)) ?? []);
@@ -59,7 +65,9 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
 
   const byReaderOnly = await onlyReaderDecided(deps.tenancy, businessId);
   const used = new Map<string, number>();
-  for (const movement of await movementsInRange(deps.data, businessId, WHOLE_HISTORY)) {
+  const everything = await movementsInRange(deps.data, businessId, WHOLE_HISTORY);
+  const history = historyByText(everything);
+  for (const movement of everything) {
     if (movement.headingId !== null && !byReaderOnly(movement)) used.set(movement.headingId, (used.get(movement.headingId) ?? 0) + 1);
   }
   const mostUsed = [...used].sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0])).map(([id]) => headings.get(id)).filter((heading) => heading !== undefined);
@@ -77,7 +85,7 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
       taken.add(headingId);
       answers.push({ kind: "heading", label: heading.displayName, headingId });
     };
-    for (const suggestion of await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, sources: () => sources, tenancyRepository: deps.tenancy, byReaderOnly })) {
+    for (const suggestion of await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, sources: () => sources, tenancyRepository: deps.tenancy, byReaderOnly, history })) {
       if (suggestion.type === "match" && suggestion.source && suggestion.itemId && answers.length < MAX_ANSWERS) {
         const item = await itemOf(suggestion.source, suggestion.itemId);
         const answer: QuestionAnswer = { kind: "item", source: suggestion.source, itemId: suggestion.itemId, label: item ? [item.contactName, item.reference].filter(Boolean).join(": ") : suggestion.reason };

@@ -1,3 +1,4 @@
+import { askAhead } from "../../db/transaction-scope";
 import {
   AuthorizationError,
   AUTHORIZATION_ERROR_CODES,
@@ -160,6 +161,8 @@ async function effectiveBusinessAccessFrom(
     return { allowed: false, membership: null, reason: BUSINESS_ACCESS_DENIAL_REASONS.MEMBERSHIP_REQUIRED };
   }
 
+  // Both are asked for at once, on every request; the business's answer is still looked at first.
+  const asked = askAhead(() => repository.findMembership(userId, businessId));
   let businessStatus: BusinessStatus | "inactive" | null;
   try {
     businessStatus = await repository.findBusinessStatus(businessId);
@@ -172,7 +175,7 @@ async function effectiveBusinessAccessFrom(
 
   let membership: Membership | null;
   try {
-    membership = await repository.findMembership(userId, businessId);
+    membership = await asked();
   } catch (cause) {
     throw new InfrastructureAuthorizationError(cause);
   }

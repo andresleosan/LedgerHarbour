@@ -99,7 +99,7 @@ export async function getGstReturnView(
     : gstPeriodContaining(today, profile.gst.frequency);
   const closing = await deps.profiles.profileAt(context.businessId, period.to);
   const scan = await scanGst(context.businessId, period, deps);
-  const checks = await gstChecks(context.businessId, period, deps);
+  const checks = await gstChecks(context.businessId, period, { ...deps, scan });
   return {
     period,
     scheme: closing.gst.scheme,
@@ -109,7 +109,7 @@ export async function getGstReturnView(
     return: { boxes: scan.boxes, lines: scan.lines, warnings: scan.warnings },
     settlement: settlementOf(scan.boxes),
     checks,
-    partialExemption: await partialExemptionTest(context.businessId, period, deps),
+    partialExemption: await partialExemptionTest(context.businessId, period, { ...deps, scan }),
     corrections: await deps.repository.list(context.businessId),
   };
 }

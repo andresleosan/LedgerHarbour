@@ -1,6 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
+import { readTogether } from "../../db/read-once";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
 import { accountHeadings } from "../../db/schema";
 import {
@@ -90,6 +91,8 @@ export function createPostgresHeadingRepository(database: Database): HeadingRepo
     async findById(headingId, businessId) {
       const db = databaseForOperation(database);
       try {
+        const all = await readTogether(database, `headings:${businessId}`, async () => new Map((await this.listByBusinessId(businessId)).map((heading) => [heading.id, heading])));
+        if (all) { const heading = all.get(headingId); return heading ? { ...heading } : null; }
         const [row] = await db.select().from(accountHeadings).where(and(eq(accountHeadings.id, headingId), eq(accountHeadings.businessId, businessId))).limit(1);
         return row ? mapHeading(row) : null;
       } catch (error) {

@@ -8,7 +8,7 @@ import { messages } from "@/i18n/config";
 import { resolveLocale } from "@/i18n/locale";
 import { can } from "@/modules/permissions/authorize";
 import type { AuthIdentity } from "@/modules/auth/auth-provider";
-import type { FirebaseClientConfig } from "@/modules/auth/firebase-client";
+import type { FirebaseClientConfig } from "@/modules/auth/firebase-config";
 import type { BusinessSummary } from "@/modules/tenancy/portfolio-service";
 import type { ShellNavItem } from "@/modules/registry/shell-nav";
 import { ConfirmProvider } from "@/ui/primitives/ConfirmDialog";
@@ -76,7 +76,7 @@ export default function AppShell({ children, identity, businesses, locale, platf
         <div className="app-shell">
           <a className="lh-skip" href="#main">{copy.skipToContent}</a>
           <header className="shell-header">
-            <a className="shell-brand" href={hrefFor("/portfolio")} aria-label="LedgerHarbour"><span className="shell-brand-shield"><img src="/brand/ledgerharbour-logo.png" alt="LedgerHarbour" width={90} height={60} /></span><span className="shell-brand-name" aria-hidden="true">LedgerHarbour</span></a>
+            <a className="shell-brand" href={hrefFor("/portfolio")} aria-label="LedgerHarbour"><span className="shell-brand-shield"><img src="/brand/ledgerharbour-logo-360.png" alt="LedgerHarbour" width={90} height={60} /></span><span className="shell-brand-name" aria-hidden="true">LedgerHarbour</span></a>
             {/* A name that opens something only when there is something to choose. */}
             {businesses.length > 1 || (!activeBusiness && businesses.length === 1) ? (
               <button type="button" className="shell-business-button" aria-haspopup="dialog" onClick={() => setSheet("business")}>

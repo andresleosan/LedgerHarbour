@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, eq } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
+import { readTogether } from "../../db/read-once";
 import { databaseForOperation } from "../../db/transaction-scope";
 import { contacts, invoiceLines } from "../../db/schema";
 import { formatPence, parsePounds } from "../accounting/money";
@@ -224,6 +225,8 @@ export function createPostgresPurchasesRepository(database: Database): Purchases
   return {
     async findContactById(businessId, contactId) {
       const db = databaseForOperation(database);
+      const all = await readTogether(database, `contacts:${businessId}`, async () => new Map((await this.listContacts(businessId)).map((contact) => [contact.id, contact])));
+      if (all) { const contact = all.get(contactId); return contact ? { ...contact } : null; }
       const [row] = await db.select().from(contacts).where(and(eq(contacts.businessId, businessId), eq(contacts.id, contactId))).limit(1);
       return row ? contactFromRow(row) : null;
     },

@@ -3,6 +3,7 @@ import {
   type OnboardingActor,
   type OnboardingRepository,
 } from "./business-service";
+import { askAhead } from "../../db/transaction-scope";
 import { createTenantContext } from "./tenant-context";
 import type { BusinessId, Membership, UserId } from "./types";
 import type { Business } from "./business-service";
@@ -62,9 +63,11 @@ export async function requireOperationalMembership(
   actorId: UserId,
   businessId: BusinessId,
 ): Promise<Membership> {
+  // Both are asked for at once, on every request; the membership's answer is still looked at first.
+  const operational = askAhead(() => requireBusinessOperational(repository, businessId));
   const membership = await createTenantContext(repository).getMembership(actorId, businessId);
   if (!membership || membership.status !== "active" || !membership.isActive) throw new BusinessLifecycleError(LIFECYCLE_ERROR_CODES.BUSINESS_NOT_FOUND);
-  await requireBusinessOperational(repository, businessId);
+  await operational();
   return membership;
 }
 

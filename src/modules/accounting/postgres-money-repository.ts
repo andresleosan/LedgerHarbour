@@ -1,6 +1,7 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
+import { groupedBy, readTogether } from "../../db/read-once";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
 import { financialYears, moneyAccountOpenings, moneyAccounts, movements } from "../../db/schema";
 import {
@@ -107,6 +108,12 @@ function one<T>(rows: T[], notFound: MoneyError["code"] = MONEY_ERROR_CODES.MONE
 const liveOrder = [asc(movements.movementDate), asc(movements.createdSeq)];
 
 export function createPostgresMoneyRepository(database: Database): MoneyRepository {
+  /** Every movement of the business by its year, deleted ones too, for an operation that asks for them year by year, account by account or one by one. */
+  const together = (businessId: BusinessId) => readTogether(database, `movements:${businessId}`, async () => {
+    const all = (await database.select().from(movements).where(eq(movements.businessId, businessId)).orderBy(...liveOrder)).map(mapMovement);
+    return { byYear: groupedBy(all.filter((movement) => movement.deletedAt === null), (movement) => movement.financialYearId), byId: new Map(all.map((movement) => [movement.id, movement])) };
+  });
+
   return {
     async transaction<T>(operation: () => Promise<T>): Promise<T> {
       try {
@@ -198,18 +205,24 @@ export function createPostgresMoneyRepository(database: Database): MoneyReposito
     }, database),
 
     findMovement: guarded(async (db, id: string, businessId: BusinessId) => {
+      const all = await together(businessId);
+      if (all) { const movement = all.byId.get(id); return movement ? { ...movement } : null; }
       const [row] = await db.select().from(movements).where(and(eq(movements.id, id), eq(movements.businessId, businessId))).limit(1);
       return row ? mapMovement(row) : null;
     }, database),
 
-    listMovements: guarded(async (db, businessId: BusinessId, yearId: string, accountId?: string) => (await db.select().from(movements)
+    listMovements: guarded(async (db, businessId: BusinessId, yearId: string, accountId?: string) => {
+      const all = await together(businessId);
+      if (all) return (all.byYear.get(yearId) ?? []).filter((movement) => accountId === undefined || movement.moneyAccountId === accountId).map((movement) => ({ ...movement }));
+      return (await db.select().from(movements)
       .where(and(
         eq(movements.businessId, businessId),
         eq(movements.financialYearId, yearId),
         accountId === undefined ? undefined : eq(movements.moneyAccountId, accountId),
         isNull(movements.deletedAt),
       ))
-      .orderBy(...liveOrder)).map(mapMovement), database),
+      .orderBy(...liveOrder)).map(mapMovement);
+    }, database),
 
     listInvoiceMovements: guarded(async (db, businessId: BusinessId, invoiceId: string) => (await db.select().from(movements)
       .where(and(eq(movements.businessId, businessId), eq(movements.sourceInvoiceId, invoiceId), isNull(movements.deletedAt)))

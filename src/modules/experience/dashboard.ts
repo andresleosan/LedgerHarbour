@@ -43,30 +43,33 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
   await requireAccess(businessId, actorId, deps.tenancy, "read_finance");
   const today = deps.today();
 
-  const accounts = await deps.money.listAccounts(businessId);
+  // What does not depend on anything else travels together.
+  const [accounts, balances, range, { done, dates }, profileToday, { totals, unavailableSources, reading }, automatic] = await Promise.all([
+    deps.money.listAccounts(businessId),
+    deps.ledger.balances(businessId, { to: today }),
+    profitRange(businessId, today, deps),
+    getSetupState(businessId, actorId, deps.profileDependencies),
+    deps.profile.profileAt(businessId, today),
+    loadPending(businessId, actorId, deps),
+    automaticThisMonth(businessId, deps),
+  ]);
   const bankKeys = new Set(accounts.filter((account) => account.kind === "bank").map((account) => `bank:${account.id}`));
-  const balances = await deps.ledger.balances(businessId, { to: today });
   const bankBalancePence = [...balances].filter(([key]) => bankKeys.has(key)).reduce((total, [, pence]) => total + pence, 0);
 
-  const range = await profitRange(businessId, today, deps);
-  const profit = (await profitAndLoss(businessId, range, { comparative: false, monthly: false }, deps.reports)).netProfit.current.pence;
-
-  const incomplete = (balances.get(CONTROL.suspense) ?? 0) === 0 ? null : await profitGap(await deps.closeChecks(), businessId, range);
-
-  const { done, dates } = await getSetupState(businessId, actorId, deps.profileDependencies);
-  const periods = done ? await listObligationPeriodsFor(businessId, actorId, { from: today, to: addDays(today, LOOK_AHEAD_DAYS) }, deps.profileDependencies) : [];
+  const [report, incomplete, periods] = await Promise.all([
+    profitAndLoss(businessId, range, { comparative: false, monthly: false }, deps.reports),
+    (balances.get(CONTROL.suspense) ?? 0) === 0 ? null : deps.closeChecks().then((checks) => profitGap(checks, businessId, range)),
+    done ? listObligationPeriodsFor(businessId, actorId, { from: today, to: addDays(today, LOOK_AHEAD_DAYS) }, deps.profileDependencies) : [],
+  ]);
+  const profit = report.netProfit.current.pence;
   const nextObligations = periods
     .filter((period) => !OPEN_STATUSES.has(period.status))
     .sort((left, right) => left.dueDate.localeCompare(right.dueDate) || left.kind.localeCompare(right.kind))
     .slice(0, NEXT_OBLIGATIONS)
     .map(({ kind, periodKey, dueDate, status }) => ({ kind, periodKey, dueDate, status }));
 
-  const setAside = await estimateSetAside({ businessId, today, profile: await deps.profile.profileAt(businessId, today), profitPence: profit, ledger: deps.ledger });
+  const setAside = await estimateSetAside({ businessId, today, profile: profileToday, profitPence: profit, ledger: deps.ledger });
 
-  const [{ totals, unavailableSources, reading }, automatic] = await Promise.all([
-    loadPending(businessId, actorId, deps),
-    automaticThisMonth(businessId, deps),
-  ]);
   return {
     today,
     bankBalancePence,

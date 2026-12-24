@@ -26,7 +26,12 @@ export interface FilingRow {
  */
 export async function listFilings(businessId: BusinessId, actor: OnboardingActor, range: { from: string; to: string }, overrides: Partial<FilingDeps> = {}): Promise<FilingRow[]> {
   const { deps } = await authorizeFiling(businessId, actor, "read_finance", overrides);
-  const periods = await listObligationPeriods(businessId, range, deps.profile);
+  const [periods, packs] = await Promise.all([listObligationPeriods(businessId, range, deps.profile), deps.repository.listPackOutlines(businessId)]);
+  const latestOf = new Map<string, (typeof packs)[number]>();
+  for (const pack of packs) {
+    const key = `${pack.kind}:${pack.periodKey}`;
+    if ((latestOf.get(key)?.version ?? 0) < pack.version) latestOf.set(key, pack);
+  }
   const rows: FilingRow[] = [];
   const seen = new Set<string>();
   for (const period of periods) {
@@ -35,7 +40,7 @@ export async function listFilings(businessId: BusinessId, actor: OnboardingActor
     const key = `${target.kind}:${target.periodKey}`;
     if (seen.has(key)) continue;
     seen.add(key);
-    const latest = await deps.repository.latestVersion(businessId, target.kind, target.periodKey);
+    const latest = latestOf.get(key);
     rows.push({
       kind: target.kind, periodKey: target.periodKey, obligationKind: period.kind, dueDate: period.dueDate, periodStart: period.periodStart, periodEnd: period.periodEnd,
       obligationStatus: period.status, filedOn: period.filedOn, paidOn: period.paidOn,

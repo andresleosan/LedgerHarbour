@@ -4,7 +4,7 @@ import { rateRuleAt } from "../rules/rules";
 import type { BusinessId } from "../tenancy/types";
 import { resolveGstDependencies, type GstDependencies } from "./deps";
 import { addDays, gstPeriodContaining, previousGstPeriod, type GstPeriod } from "./periods";
-import { scanGst, type GstBoxes } from "./return";
+import { scanGst, type GstBoxes, type ScanResult } from "./return";
 
 export interface GstBlocker {
   key: "uncoded_lines" | "bank_not_reconciled" | "tray_not_empty" | "not_supported";
@@ -35,16 +35,16 @@ async function registeredCloseChecks(): Promise<CloseCheck[]> {
 /**
  * GST-5: what stops the owner approving a return. An uncoded line (money still on the suspense account) or a bank
  * account not reconciled to the period end blocks it; the form's two box warnings are passed on. The bank checks come
- * from the registry unless `closeChecks` is given.
+ * from the registry unless `closeChecks` is given. `scan` is this same period's, when the caller already has it.
  */
 export async function gstChecks(
   businessId: BusinessId,
   period: GstPeriod,
-  overrides: Partial<GstDependencies> & { closeChecks?: CloseCheck[] } = {},
+  overrides: Partial<GstDependencies> & { closeChecks?: CloseCheck[]; scan?: ScanResult } = {},
 ): Promise<GstChecks> {
   const deps = await resolveGstDependencies(overrides, ["ledger", "profiles", "allocations"]);
   const { ledger, profiles } = deps;
-  const scan = await scanGst(businessId, period, deps);
+  const scan = overrides.scan ?? await scanGst(businessId, period, deps);
   const blockers: GstBlocker[] = [];
 
   const balances = await ledger.balances(businessId, period);
@@ -86,9 +86,9 @@ export interface PartialExemptionResult {
 export async function partialExemptionTest(
   businessId: BusinessId,
   range: GstPeriod,
-  overrides: Partial<GstDependencies> = {},
+  overrides: Partial<GstDependencies> & { scan?: ScanResult } = {},
 ): Promise<PartialExemptionResult> {
-  const { exemptSalesPence, totalSalesPence } = await scanGst(businessId, range, await resolveGstDependencies(overrides, ["ledger", "profiles", "allocations"]));
+  const { exemptSalesPence, totalSalesPence } = overrides.scan ?? await scanGst(businessId, range, await resolveGstDependencies(overrides, ["ledger", "profiles", "allocations"]));
   const limit = await rateRuleAt("gst.partial_exemption_simple_test", range.to);
   const passes = exemptSalesPence * limit.denominator <= totalSalesPence * limit.numerator;
   return {

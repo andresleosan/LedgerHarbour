@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
+import { readOnce } from "../../../../../db/read-once";
 import { addDays, addMonthsClamped } from "../../../../../modules/profile/dates";
 import { profileDependencies } from "../../../../../modules/profile/dependencies";
 import { PERIOD_STATUSES } from "../../../../../modules/profile/repository";
@@ -27,7 +28,7 @@ const patchSchema = z
   .strict();
 
 /** The calendar: what is due in the range (the next twelve months by default) and the threshold warnings. */
-export async function GET(request: Request, context: RouteContext) {
+async function read(request: Request, context: RouteContext) {
   try {
     const actor = await currentActorId();
     if (!actor) return identityRequired();
@@ -45,6 +46,9 @@ export async function GET(request: Request, context: RouteContext) {
     return NextResponse.json({ today, periods, warnings, setup: { done, dates } });
   } catch (error) { return profileErrorResponse(error); }
 }
+
+/** The whole answer asks the database each question once. */
+export const GET = (request: Request, context: RouteContext) => readOnce(() => read(request, context));
 
 export async function PATCH(request: Request, context: RouteContext) {
   const readOnly = await refuseReadOnlyMember(context);
