@@ -65,9 +65,10 @@ export function InvoicesSection({ copy, locale, businessId, canEdit, onForbidden
   useEffect(() => {
     if (!canEdit || !mounted || !issueDate) return undefined;
     let current = true;
+    // The first one goes with the page itself: it says whether the GST number is missing.
     const timer = setTimeout(() => {
       void callApi<InvoiceQuote>(`${api}/invoices/quote?${asked}`).then((result) => { if (current && result.ok) setQuote({ of: asked, is: result.data }); });
-    }, 250);
+    }, lines.some((line) => line.amount) ? 250 : 0);
     return () => { current = false; clearTimeout(timer); };
   }, [api, asked, canEdit, mounted, issueDate, saved]);
   const total = quote?.of === asked ? quote.is : null;

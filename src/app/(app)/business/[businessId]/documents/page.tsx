@@ -95,6 +95,7 @@ async function drawDocumentsPage({ params, searchParams }: { params: Promise<{ b
                     actions={canEdit ? <DocumentActions businessId={businessId} documentId={document.id} fileName={document.originalFileName} invoiceId={document.invoiceId} failed={document.status === "failed"} canRetry={document.canRetry} locale={locale} copy={copy} /> : null}
                   >
                     {document.supplier ? <p className={rowStyles.meta}>{document.originalFileName}</p> : null}
+                    {document.paperDate ? <p className={rowStyles.meta}>{copy.uploadedOn.replace("{date}", formatDate(document.createdAt, locale))}</p> : null}
                     <div><ButtonLink href={`/api/documents/${document.id}/download`}>{copy.download}<span className="sr-only"> {document.originalFileName}</span></ButtonLink></div>
                     {canEdit && !document.discarded && document.status !== "approved" && document.status !== "processing" ? <RefileDocument businessId={businessId} documentId={document.id} fileName={document.originalFileName} /> : null}
                   </DocumentMore>
