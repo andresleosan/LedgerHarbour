@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -30,7 +31,7 @@ export interface WorkerFile {
  */
 export interface WorkerInputSources {
   reading(businessId: BusinessId, readingId: string): Promise<Pick<StatementReadingRecord, "documentId" | "status"> | null>;
-  document(documentId: string): Promise<Pick<Document, "businessId" | "privateObjectKey" | "originalMimeType"> | null>;
+  document(documentId: string): Promise<Pick<Document, "businessId" | "privateObjectKey" | "originalMimeType" | "checksum"> | null>;
   bytes(objectKey: string): Promise<Uint8Array>;
 }
 
@@ -46,11 +47,12 @@ export function persistenceInputSources(
 
 /**
  * "missing": the document is gone or no longer belongs to the job. "unreadable": it is there but cannot be handed over.
+ * "altered": what the store gives back is not what was uploaded.
  * "converter_missing": the photo needs ImageMagick to be handed over (it is not a JPEG, or is too big) and there is none.
  */
 export class WorkerInputError extends Error {
   readonly name = "WorkerInputError";
-  constructor(readonly code: "missing" | "unreadable" | "converter_missing") {
+  constructor(readonly code: "missing" | "unreadable" | "altered" | "converter_missing") {
     super(code);
   }
 }
@@ -71,6 +73,33 @@ async function sourceOf(job: WorkerJob, sources: WorkerInputSources) {
   if (job.kind === "statement_read" && mimeType !== "application/pdf") throw new WorkerInputError("unreadable");
   if (mimeType !== "application/pdf" && !IMAGE_FORMATS.has(mimeType)) throw new WorkerInputError("unreadable");
   return document;
+}
+
+export const sha256Of = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+
+/** The paper exactly as it was uploaded, by its fingerprint; a download that came wrong is asked for once more. */
+async function uploadedBytes(document: Pick<Document, "privateObjectKey" | "checksum">, sources: WorkerInputSources): Promise<Uint8Array> {
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const bytes = await sources.bytes(document.privateObjectKey);
+    if (sha256Of(bytes) === document.checksum) return bytes;
+  }
+  throw new WorkerInputError("altered");
+}
+
+const HANDED_KEPT = 200;
+/** The fingerprint of the last file handed over for each job, in this process. */
+const handed = new Map<string, string>();
+
+export function noteHandedInput(jobId: string, sha256: string): void {
+  handed.delete(jobId);
+  handed.set(jobId, sha256);
+  if (handed.size > HANDED_KEPT) handed.delete(handed.keys().next().value!);
+}
+
+/** Whether a result that names the file it read (`X-Input-SHA256`) names another one. A reader that does not say, or a file handed over by another process, passes. */
+export function readAnotherInput(jobId: string, sha256: string | null): boolean {
+  const known = handed.get(jobId);
+  return sha256 !== null && known !== undefined && known !== sha256.trim().toLowerCase();
 }
 
 /** The type the reader will receive for a job, told when the job is claimed. */
@@ -125,7 +154,7 @@ export async function workerInput(
   converter: () => Promise<boolean> = imageConverterAvailable,
 ): Promise<WorkerFile> {
   const document = await sourceOf(job, sources);
-  const bytes = await sources.bytes(document.privateObjectKey);
+  const bytes = await uploadedBytes(document, sources);
   if (bytes.byteLength < 1 || bytes.byteLength > MAX_UPLOAD_SIZE_BYTES) throw new WorkerInputError("unreadable");
   if (document.originalMimeType === "application/pdf") return { bytes, mimeType: "application/pdf" };
   const canConvert = await converter();
