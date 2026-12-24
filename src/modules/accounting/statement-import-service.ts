@@ -7,8 +7,9 @@ import { formatPence, parsePounds } from "./money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type Movement } from "./money-repository";
 import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
-import { emit } from "../registry/contract";
+import { emit, type OpenItem, type OpenItemSource } from "../registry/contract";
 import { BankError } from "../bank/context";
+import { mayPayOpenItem, openItemsOf } from "../bank/open-item-doubt";
 import { onlyReaderDecided } from "../bank/reader-filed";
 import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
 import { newBankId, resolveDefaultBankRepository, type BankRepository, type CodingRule, type StatementPeriod } from "../bank/repository";
@@ -88,8 +89,8 @@ export interface StatementImportSteps {
   after?: (imported: Pick<StatementImportResult, "imported" | "rejected" | "statementPeriodId">) => Promise<void>;
 }
 
-/** The statement import also reads and writes the bank repository (periods and rules). */
-export type StatementDependencies = MoneyDependencies & { bank?: BankRepository };
+/** The statement import also reads and writes the bank repository (periods and rules), and asks what is still open. */
+export type StatementDependencies = MoneyDependencies & { bank?: BankRepository; sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[] };
 
 export type StatementOutcome = "new" | "already_imported" | "already_recorded";
 
@@ -368,7 +369,8 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
 /**
  * Imports every new line as a statement movement under one statement period.
  * Lines in a locked period are left out and returned as `rejected`; any other bad line stops the import.
- * A saved rule codes the lines it matches and the movement keeps the rule's id.
+ * A saved rule codes the lines it matches and the movement keeps the rule's id. A line that may pay an invoice, or anything
+ * else still open, waits for the person instead: its cost is in the books already, and the rule would add it again.
  */
 export async function importStatement(businessId: BusinessId, input: StatementImportInput, actor: OnboardingActor, dependencies: StatementDependencies = {}, steps: StatementImportSteps = {}): Promise<StatementImportResult> {
   const context = { ...await authorize(businessId, actor, dependencies, "edit_finance"), byReader: steps.byReader === true };
@@ -414,9 +416,12 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
 
       const rules = await context.bank.listRules(context.businessId);
       let codedByRules = 0;
+      let open: OpenItem[] | null = null;
+      const openItems = async () => (open ??= await openItemsOf(context.businessId, await (dependencies.sources ? dependencies.sources() : import("../registry").then((module) => module.registry.openItemSources))));
       const inputs = [];
       for (const row of fresh) {
-        const rule = await ruleFor(context, rules, account.id, row);
+        const matching = await ruleFor(context, rules, account.id, row);
+        const rule = matching && !mayPayOpenItem({ movementDate: row.date, amount: formatPence(row.amountPence), narrative: row.description }, await openItems()) ? matching : null;
         if (rule) codedByRules += 1;
         inputs.push({
           accountId: account.id,
