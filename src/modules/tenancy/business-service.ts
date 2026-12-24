@@ -667,6 +667,10 @@ async function createBusinessWithStatus(
   });
 }
 
+/** Any registered person may search, and the names of the businesses are private: a search never lists them all. */
+const MIN_PARTIAL_SEARCH = 3;
+const MAX_SEARCH_RESULTS = 10;
+
 export async function searchBusinesses(
   query: string,
   actor: OnboardingActor,
@@ -677,7 +681,10 @@ export async function searchBusinesses(
   if (!normalizedQuery) {
     throw new OnboardingError(ONBOARDING_ERROR_CODES.INVALID_SEARCH_QUERY);
   }
-  return repository.searchBusinesses(normalizedQuery);
+  const found = await repository.searchBusinesses(normalizedQuery);
+  // One or two letters are in nearly every name: they find only the business that is called exactly that.
+  const near = normalizedQuery.length < MIN_PARTIAL_SEARCH ? found.filter((business) => normalizeBusinessName(business.name) === normalizedQuery) : found;
+  return near.slice(0, MAX_SEARCH_RESULTS);
 }
 
 export function createOnboardingServices(repository: OnboardingRepository = defaultOnboardingRepository) {

@@ -1,4 +1,5 @@
 import { AUTH_ERROR_CODES, AuthError } from "./auth-errors";
+import { closeSession, isSessionClosed, openSession } from "./closed-sessions";
 import type { AuthIdentity, AuthProvider, EmailSignInInput, GoogleSignInInput } from "./auth-provider";
 import { FIREBASE_SESSION_MAX_AGE, firebaseSessionStore, type FirebaseSessionStore } from "./firebase-session";
 import { createFirebaseAdminAuth } from "./firebase-admin";
@@ -72,11 +73,15 @@ export class FirebaseAuthProvider implements AuthProvider {
         throw new Error("Firebase email mismatch");
       }
       const identity = identityFromToken(decoded);
-      if (requireVerified && !identity.emailVerified) {
+      if (!identity.emailVerified) {
+        // Anyone can register an address that is not theirs, so an address nobody has confirmed never gets a session, whatever
+        // the browser asked for. Registering only needs to know that the account was made.
         await this.sessions.clear();
-        throw new AuthError(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED);
+        if (requireVerified) throw new AuthError(AUTH_ERROR_CODES.EMAIL_NOT_VERIFIED);
+        return identity;
       }
       const session = await this.auth.createSessionCookie(idToken, { expiresIn: FIREBASE_SESSION_MAX_AGE * 1000 });
+      openSession(session);
       await this.sessions.set(session);
       return identity;
     } catch (error) {
@@ -86,14 +91,17 @@ export class FirebaseAuthProvider implements AuthProvider {
   }
 
   async signOut(): Promise<void> {
+    const session = await this.sessions.get();
+    if (session) closeSession(session);
     await this.sessions.clear();
   }
 
   async getCurrentIdentity(): Promise<AuthIdentity | null> {
     const session = await this.sessions.get();
-    if (!session) return null;
+    if (!session || isSessionClosed(session)) return null;
     try {
-      return identityFromToken(await this.auth.verifySessionCookie(session, true));
+      const identity = identityFromToken(await this.auth.verifySessionCookie(session, true));
+      return identity.emailVerified ? identity : null;
     } catch (error) {
       // Only the error code is logged: Firebase messages can quote the cookie or the email.
       console.warn("firebase session rejected", errorCode(error));

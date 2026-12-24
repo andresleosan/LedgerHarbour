@@ -10,6 +10,7 @@ import {
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
+import { authenticatedRateLimitResponse } from "../../../../../modules/security/authenticated-rate-limit";
 
 const requestSchema = z.object({ requestedRole: z.literal("administrator") });
 const reviewSchema = z.object({
@@ -49,6 +50,8 @@ export async function POST(request: Request, context: RouteContext) {
       { status: 401 },
     );
   }
+  const limited = await authenticatedRateLimitResponse("business-request", request, session.identity);
+  if (limited) return limited;
   const { businessId } = await context.params;
   let input: z.infer<typeof requestSchema>;
   try {

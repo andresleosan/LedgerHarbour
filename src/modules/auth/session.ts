@@ -3,6 +3,7 @@ import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-asyn
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 import type { AuthIdentity } from "./auth-provider";
+import { openSession } from "./closed-sessions";
 import { errorCode, FirebaseAuthProvider } from "./firebase-auth-provider";
 import { createDeterministicFirebaseAdminAuth, deterministicFirebaseToken } from "./firebase-test-adapter";
 import { FIREBASE_SESSION_MAX_AGE, firebaseSessionStore } from "./firebase-session";
@@ -91,6 +92,7 @@ export async function setCurrentIdentity(identity: AuthIdentity): Promise<void> 
     const session = await auth.createSessionCookie(deterministicFirebaseToken(identity.email, identity.providerUserId), {
       expiresIn: FIREBASE_SESSION_MAX_AGE * 1000,
     });
+    openSession(session);
     await firebaseSessionStore.set(session);
     return;
   }

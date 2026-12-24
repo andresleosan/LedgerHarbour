@@ -126,6 +126,18 @@ const AUTHENTICATED_RATE_LIMITS = {
     maxRequests: 10,
     windowMs: 5 * 60 * 1000,
   },
+  // Looking for a business to join. Any registered person may, so nobody goes through the whole list by trying names.
+  "business-search": {
+    keyPrefix: "authenticated-business-search",
+    maxRequests: 30,
+    windowMs: 5 * 60 * 1000,
+  },
+  // Asking for a new business, or to join one: each request waits for a person to answer it.
+  "business-request": {
+    keyPrefix: "authenticated-business-request",
+    maxRequests: 20,
+    windowMs: 5 * 60 * 1000,
+  },
   "project-request": {
     keyPrefix: "authenticated-project-request",
     maxRequests: 10,
@@ -164,6 +176,16 @@ const AGGREGATED_RATE_LIMITS = {
   "ocr-in-request": {
     keyPrefix: "authenticated-ocr-in-request-address",
     maxRequests: 20,
+    windowMs: 5 * 60 * 1000,
+  },
+  "business-search": {
+    keyPrefix: "authenticated-business-search-address",
+    maxRequests: 60,
+    windowMs: 5 * 60 * 1000,
+  },
+  "business-request": {
+    keyPrefix: "authenticated-business-request-address",
+    maxRequests: 40,
     windowMs: 5 * 60 * 1000,
   },
   "project-request": {
