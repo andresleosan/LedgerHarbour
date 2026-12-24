@@ -143,7 +143,10 @@ const ACTIVE: readonly WorkerJobStatus[] = ["queued", "claimed"];
 const FINAL_FAILURES: readonly WorkerFailure[] = ["refused", "unreadable"];
 /** Failures of the reader's PC or of the way to it, not of the paper: another attempt at once would meet the same. */
 const PASSING_FAILURES: readonly WorkerFailure[] = ["model_unavailable", "internal"];
-/** How long a job waits after its first and its second attempt ended in one of them, so a bad minute does not use up all three. */
+/**
+ * How long a job waits after its first and its second attempt ended in one of them, so a bad minute does not use up all
+ * three. Not a person's question: they are looking at the screen, and an answer that will not come is said at once.
+ */
 export const RETRY_AFTER_MS = [30_000, 5 * 60_000] as const;
 const CLAIM_LOOK_MS = 5_000;
 /** How often a waiting request looks at the store, for an end another app process wrote. */
@@ -484,7 +487,8 @@ export function createWorkerQueue(
 
   async function failHeld(job: WorkerJob, failure: WorkerFailure): Promise<boolean> {
     if (FINAL_FAILURES.includes(failure)) return end(job, { ok: false, failure });
-    return retryOrEnd(job, PASSING_FAILURES.includes(failure) ? RETRY_AFTER_MS[Math.min(job.attempts, RETRY_AFTER_MS.length) - 1] : 0);
+    const asked = job.kind === "line_proposal" && !isAutoProposal(job);
+    return retryOrEnd(job, PASSING_FAILURES.includes(failure) && !asked ? RETRY_AFTER_MS[Math.min(job.attempts, RETRY_AFTER_MS.length) - 1] : 0);
   }
 
   async function heardWithin(ms: number): Promise<boolean> {
