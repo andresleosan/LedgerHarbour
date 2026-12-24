@@ -48,9 +48,10 @@ export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpen
         // At a past date an invoice paid since then was still owed on it.
         const owedThen = invoice.paymentStatus === "unpaid" || (asOf !== undefined && invoice.paymentStatus === "paid" && (invoice.paidOn ?? "") > asOf);
         if (!owedThen) continue;
+        // An allocation carries the sign of its bank line, and a payment is money out.
         const allocated = (await allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id))
           .filter((allocation) => asOf === undefined || allocation.date <= asOf)
-          .reduce((sum, allocation) => sum + allocation.amountPence, 0);
+          .reduce((sum, allocation) => sum + Math.abs(allocation.amountPence), 0);
         const outstanding = Math.max(totalPence(invoice.total) - allocated, 0);
         if (outstanding === 0) continue;
         items.push({

@@ -1,0 +1,65 @@
+/** Purchases against the bank and the books, by route: shared by `purchase-books.test.ts`. Invented data. */
+import { vi } from "vitest";
+
+import { openBooks, type BookKind, type OpenBooks } from "./books";
+import { createWorld, pinDate, type AcceptanceMode, type World } from "./harness";
+import { csvOf, enterPurchase, trialBalance, type PurchaseSpec, type StatementLine, type Treatment } from "./s2-flows";
+
+export interface Lab { w: World; books: OpenBooks }
+
+/** PURCHASE_BOOKS_MODE=postgres runs the file on PGlite. */
+const MODE: AcceptanceMode = process.env.PURCHASE_BOOKS_MODE === "postgres" ? "postgres" : "memory";
+
+/** S1 is not registered for GST; S2 is from 2026-07-01, on the invoice scheme. */
+export async function openLab(kind: BookKind, today = "2026-12-20T10:00:00Z"): Promise<Lab> {
+  pinDate(today);
+  const w = await createWorld(MODE, "purchase-books");
+  const books = await openBooks(w, kind);
+  if (kind === "S2") await w.ok("PUT", `${w.base}/profile`, { identifiers: { gstNumber: "P-GST-1", tin: "P-TIN-1" } });
+  // Loads the registry through a bank route first: PostgreSQL's open items need it (see s2-book.test.ts).
+  await w.ok("GET", `${w.base}/bank/open-items`);
+  return { w, books };
+}
+
+export async function closeLab(l: Lab | undefined): Promise<void> {
+  await l?.w.close();
+  vi.useRealTimers();
+}
+
+export const paper = (key: string, date: string, grossPence: number, over: { supplier?: string; heading?: string; treatment?: Treatment } = {}): PurchaseSpec => ({
+  key, supplier: over.supplier ?? `Supplier ${key}`, invoiceNumber: `N-${key}`, date,
+  codings: [{ heading: over.heading ?? "Stock bought", grossPence, treatment: over.treatment ?? "standard" }],
+});
+
+/** The GST inside a gross amount at 5%. */
+export const tax = (grossPence: number) => Math.round((grossPence * 5) / 105);
+
+/** Enters and approves a paper whose printed GST is `taxPence`; answers with the status of the approval. */
+export async function buy(l: Lab, spec: PurchaseSpec, payment: Record<string, unknown>, taxPence: number) {
+  const { invoiceId, documentId } = await enterPurchase(l.w, l.books, spec, taxPence);
+  const { status, body } = await approve(l, invoiceId, payment);
+  return { invoiceId, documentId, status, code: body?.code };
+}
+export const approve = (l: Lab, invoiceId: string, payment: Record<string, unknown>) =>
+  l.w.call<{ code?: string }>("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment });
+
+export const fromBank = (l: Lab, paidOn: string, amountDebited: string) => ({ status: "paid", accountId: l.books.bankAccountId, paidOn, amountDebited });
+
+/** Every account that is not nil, to the end of 2027. */
+export async function books(l: Lab, from = "2026-01-01", to = "2027-12-31"): Promise<Record<string, number>> {
+  const bank = `bank:${l.books.bankAccountId}`;
+  return Object.fromEntries((await trialBalance(l.w, from, to)).filter((row) => row.closingPence !== 0).map((row) => [row.account.key === bank ? "bank" : row.account.key, row.closingPence]));
+}
+
+/** Imports the lines as a statement of the bank account and gives their movement ids, by narrative. */
+export async function statement(l: Lab, lines: StatementLine[]): Promise<Record<string, string>> {
+  await l.w.ok("POST", `${l.w.base}/statement-imports`, { accountId: l.books.bankAccountId, csv: csvOf(lines) });
+  const saved = await l.w.ok<Array<{ id: string; narrative: string }>>("GET", `${l.w.base}/movements?yearId=${l.books.yearId}`);
+  return Object.fromEntries(saved.map((movement) => [movement.narrative, movement.id]));
+}
+
+export const match = (l: Lab, movementId: string, itemId: string, amountPence: number, source = "purchase_invoice") =>
+  l.w.call<{ code?: string }>("POST", `${l.w.base}/bank/allocations`, { movementId, parts: [{ source, itemId, amountPence }] });
+
+/** The statement lines still waiting for the owner. */
+export const waiting = async (l: Lab) => (await l.w.ok<{ lines: Array<{ movementId: string }> }>("GET", `${l.w.base}/review`)).lines.map((line) => line.movementId);

@@ -67,8 +67,6 @@ export const KNOWN = {
   voidMatched: true,
   /** Saying again how an invoice was paid when a bank line paid it, or part of it. */
   repayMatched: true,
-  /** An invoice paid in part shows as owing what was paid on top of its total. */
-  partPayment: true,
 };
 export type Known = typeof KNOWN;
 
@@ -192,7 +190,6 @@ export class Machine {
       if (this.r.chance(0.2)) { const other = this.r.pick(items); if (!chosen.includes(other)) chosen.push(other); }
       let left = Math.abs(line.pence); const parts = [];
       for (const item of chosen) { const pence = Math.min(left, Math.abs(item.outstandingPence)); if (pence > 0) parts.push({ source: item.source, itemId: item.id, amountPence: pence }); left -= pence; }
-      if (this.known.partPayment && parts.some((part) => { const p = this.purchases.find((one) => one.id === part.itemId); return p?.kind === "invoice" && part.amountPence !== p.gross; })) return null;
       const answer = await this.call("POST", `${this.base}/bank/allocations`, { movementId: line.id, parts });
       if (answer.status >= 300) return `refused ${answer.status}`;
       line.state = "allocated"; line.items = parts.map((part) => ({ source: part.source, id: part.itemId, pence: part.amountPence }));

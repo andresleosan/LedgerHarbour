@@ -164,7 +164,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
       await approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" });
       const movement = async (date: string, amount: string) => (await createMovement(f.businessId, { accountId: f.bankAccountId, date, amount, narrative: "Settle Supplies", headingId: f.headings.fuel }, f.ownerId, { tenancyRepository: f.deps.tenancyRepository, money: f.deps.money, headings: f.deps.headings, ledger: f.deps.ledger })).id;
       const source = createPurchaseOpenItemSource(() => ({ invoices: f.context.invoiceRepository, allocations: f.allocations, money: f.context.moneyRepository, purchases: f.context.purchasesRepository }));
-      const allocate = async (date: string, amountPence: number) => f.allocations.add({ movementId: await movement(date, `-${(amountPence / 100).toFixed(2)}`), source: "purchase_invoice", itemId: invoice.id, account: "trade_creditors", amountPence, date });
+      const allocate = async (date: string, amountPence: number) => f.allocations.add({ movementId: await movement(date, `-${(amountPence / 100).toFixed(2)}`), source: "purchase_invoice", itemId: invoice.id, account: "trade_creditors", amountPence: -amountPence, date });
       return { invoice, source, allocate };
     }
     const status = async (f: PurchasesFixture, id: string) => (await f.context.invoiceRepository.findById(id as never))!;
