@@ -67,6 +67,7 @@ export const INVOICE_ERROR_CODES = {
   LINES_TOTAL_MISMATCH: "LINES_TOTAL_MISMATCH",
   GST_TREATMENT_REQUIRED: "GST_TREATMENT_REQUIRED",
   INPUT_GST_EVIDENCE_MISSING: "INPUT_GST_EVIDENCE_MISSING",
+  GST_NOT_ON_PAPER: "GST_NOT_ON_PAPER",
   INVALID_GST_TREATMENT: "INVALID_GST_TREATMENT",
 } as const;
 
@@ -99,6 +100,7 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
   LINES_TOTAL_MISMATCH: "The invoice lines do not add up to the invoice total. Correct the lines or the total first.",
   GST_TREATMENT_REQUIRED: "Choose how GST applies to each code before approving the invoice.",
   INPUT_GST_EVIDENCE_MISSING: "To claim the GST, the document needs the supplier's GST number. Add it, or mark the supplier as not registered for GST.",
+  GST_NOT_ON_PAPER: "The tax on the document is not Jersey's GST on its total. Correct the tax, or set it to nil when it is another country's.",
   INVALID_GST_TREATMENT: "The GST treatment or amount is not valid.",
 };
 
@@ -115,6 +117,7 @@ const conflictCodes = new Set<InvoiceErrorCode>([
   INVOICE_ERROR_CODES.LINES_TOTAL_MISMATCH,
   INVOICE_ERROR_CODES.GST_TREATMENT_REQUIRED,
   INVOICE_ERROR_CODES.INPUT_GST_EVIDENCE_MISSING,
+  INVOICE_ERROR_CODES.GST_NOT_ON_PAPER,
 ]);
 
 /** HTTP status of an invoice error, shared by the invoice routes. */
@@ -484,7 +487,7 @@ async function codingForSave(current: Invoice, updated: Invoice, coding: Invoice
   if (lines === null || !lines.some((line) => line.gstTreatment !== undefined)) return lines;
   const { profileReader } = await resolvePurchases(input);
   const profile = await profileReader.profileAt(current.businessId, updated.invoiceDate ?? new Date().toISOString().slice(0, 10));
-  return fillCodingGst(lines, { profile, date: updated.invoiceDate, taxAmount: updated.taxAmount });
+  return fillCodingGst(lines, { profile, date: updated.invoiceDate, taxAmount: updated.taxAmount, subtotal: updated.subtotal });
 }
 
 async function codingLinesForSave(current: Invoice, updated: Invoice, coding: InvoiceCodingInput | undefined, resolved: ReturnType<typeof dependencies>): Promise<InvoiceCodingLine[] | null> {
@@ -494,12 +497,14 @@ async function codingLinesForSave(current: Invoice, updated: Invoice, coding: In
     if (updated.total !== null && lines.length > 0 && !codingCoversTotal(lines, updated.total)) throw new InvoiceError(INVOICE_ERROR_CODES.CODING_TOTAL_MISMATCH);
     return lines;
   }
-  if (updated.total === null || updated.total === current.total) return null;
+  const sameGst = updated.taxAmount === current.taxAmount && updated.subtotal === current.subtotal && updated.invoiceDate === current.invoiceDate;
+  if (updated.total === null || (updated.total === current.total && sameGst)) return null;
   const stored = await resolved.codings.list(current.businessId, current.id);
-  if (stored.length === 0 || codingCoversTotal(stored, updated.total)) return null;
+  if (stored.length === 0) return null;
+  // The GST belonged to the old figures of the paper; it is worked out again from the new ones.
+  if (codingCoversTotal(stored, updated.total)) return sameGst ? null : stored.map((line) => ({ ...line, gstAmount: undefined }));
   const totalPence = penceOf(updated.total)!;
   if (stored.length > 1 || !Number.isSafeInteger(totalPence) || totalPence <= 0) throw new InvoiceError(INVOICE_ERROR_CODES.CODING_TOTAL_MISMATCH);
-  // The GST amount belonged to the old total; it is worked out again from the new one.
   return [{ ...stored[0], gstAmount: undefined, amount: formatPence(totalPence) }];
 }
 
@@ -513,6 +518,7 @@ const reasonErrors: Record<ReviewReason, InvoiceErrorCode> = {
   lines_total_mismatch: INVOICE_ERROR_CODES.LINES_TOTAL_MISMATCH,
   gst_treatment_missing: INVOICE_ERROR_CODES.GST_TREATMENT_REQUIRED,
   supplier_gst_number_missing: INVOICE_ERROR_CODES.INPUT_GST_EVIDENCE_MISSING,
+  gst_not_on_paper: INVOICE_ERROR_CODES.GST_NOT_ON_PAPER,
 };
 
 type ApprovalTransaction = (tenancyRepository: OnboardingRepository) => Promise<Invoice>;
@@ -558,19 +564,24 @@ export async function createInvoiceFromOcr(
     const supplierGstNumber = result.supplierGstNumber?.value?.trim() || null;
     const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total, ...(result.sumsProven ? { subtotalProven: draft.subtotal } : {}) });
     const lines: PurchaseLine[] = check.status === "no_lines" ? [] : check.lines;
+    // The tax of the paper: its own figure or, without one, what its lines print.
+    const linesTax = lines.reduce((sum, line) => sum + line.gstPence, 0);
+    const printedTax = draft.taxAmount === null ? linesTax || null : parsePounds(draft.taxAmount);
     let coding: InvoiceCodingLine[] = [];
     const headingUsable = contact?.defaultHeadingId ? await headings.findById(contact.defaultHeadingId, businessId) : null;
     if (contact?.defaultHeadingId && headingUsable?.isActive && headingUsable.blockedReason === null && draft.total !== null && check.status !== "mismatch") {
-      const defaults = { headingId: contact.defaultHeadingId, gstTreatment: contact.defaultGstTreatment ?? undefined };
+      // Nobody is asked here, so with no GST printed none is claimed, as when the owner approves with a tap (automaticTreatment).
+      const learned = contact.defaultGstTreatment ?? undefined;
+      const defaults = { headingId: contact.defaultHeadingId, gstTreatment: learned === "standard" && !((printedTax ?? 0) > 0) ? "unregistered_supplier" as const : learned };
       const coded = lines.length > 0 ? codingsFromLines(lines, defaults) : [{ headingId: defaults.headingId, amount: draft.total, ...(defaults.gstTreatment ? { gstTreatment: defaults.gstTreatment } : {}) }];
       const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
-      coding = await fillCodingGst(coded, { profile, date: draft.invoiceDate, taxAmount: draft.taxAmount });
+      coding = await fillCodingGst(coded, { profile, date: draft.invoiceDate, taxAmount: printedTax === null ? null : formatPence(printedTax), subtotal: draft.subtotal });
       if (!codingCoversTotal(coding, draft.total)) coding = [];
     }
     const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
-    const reasons = await reviewReasons({ invoice: { total: draft.total, invoiceDate: draft.invoiceDate, supplierGstNumber: supplierGstNumber || contact?.gstNumber || null }, lines, codings: coding, profile });
+    const reasons = await reviewReasons({ invoice: { total: draft.total, taxAmount: draft.taxAmount, subtotal: draft.subtotal, invoiceDate: draft.invoiceDate, supplierGstNumber: supplierGstNumber || contact?.gstNumber || null }, lines, codings: coding, profile });
     // Lines that do not add up to the document stop approval; a missing GST number or treatment only when GST is claimed.
-    const stop = check.status === "mismatch" || reasons.includes("supplier_gst_number_missing");
+    const stop = check.status === "mismatch" || reasons.includes("supplier_gst_number_missing") || reasons.includes("gst_not_on_paper");
     const invoice: Invoice = {
       ...base,
       reviewState: stop ? "needs_review" : draft.reviewState,

@@ -8,8 +8,8 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
   const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
   return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
 });
-import { books, buy, closeLab, match, openLab, paper, statement, type Lab } from "./purchase-flows";
-import { openItems } from "./s2-flows";
+import { approve, books, buy, claimed, closeLab, match, openLab, paper, readerDelivers, statement, type Lab } from "./purchase-flows";
+import { enterPurchase, openItems } from "./s2-flows";
 
 let l: Lab;
 vi.setConfig({ testTimeout: 60_000 });
@@ -35,5 +35,51 @@ describe("an invoice paid in parts", () => {
     expect((await match(l, lines["THE REST"], bill.invoiceId, 40_000)).status).toBe(200);
     expect(await owed()).toEqual([]);
     expect(await books(l)).toEqual({ bank: -260_000, "cos.purchases": 100_000, suspense: 160_000 });
+  });
+});
+
+describe("the GST a paper prints", () => {
+  const quarter = () => claimed(l, "2026-07-01", "2026-09-30");
+  let day = 0;
+  // A day each: the same total on the same day would be the same paper twice.
+  const read = (invoiceNumber: string, taxAmount: string | null, total = "210.00") => ({ supplier: "Known Supplier", invoiceNumber, invoiceDate: `2026-09-${String(day += 1).padStart(2, "0")}`, subtotal: null, taxAmount, total });
+
+  it("is all the reader claims by itself, whatever the supplier's last invoice carried", async () => {
+    l = await openLab("S2");
+    await buy(l, paper("KNOWN", "2026-08-01", 21_000, { supplier: "Known Supplier" }), { status: "unpaid" }, 1_000);
+    expect(await quarter()).toBe(1_000);
+
+    // None, said or not, is nothing to claim and nothing to ask.
+    for (const [number, tax] of [["NIL", "0.00"], ["SILENT", null]] as const) expect((await readerDelivers(l, read(number, tax))).invoice).toMatchObject({ reviewState: "approved", approvedBy: "reader" });
+    // VAT of the United Kingdom, in the total or line by line, is not Jersey's to give back.
+    expect((await readerDelivers(l, read("UK", "40.00", "240.00"))).invoice.reviewState).toBe("approved");
+    expect((await readerDelivers(l, { ...read("UK-LINES", "20.00", "120.00") }, [{ net: "60.00", gst: "12.00" }, { net: "40.00", gst: "8.00" }])).invoice.reviewState).toBe("approved");
+    expect(await quarter()).toBe(1_000);
+    // Part of it without GST: what is printed, not 5/105 of everything.
+    expect((await readerDelivers(l, read("MIXED", "2.00"))).invoice.reviewState).toBe("approved");
+    expect(await quarter()).toBe(1_200);
+    // Neither: a tax over Jersey's rate that adds up to the total is another country's, and one that nothing proves waits for a person.
+    expect((await readerDelivers(l, { ...read("ABROAD", "36.00"), subtotal: "174.00" })).invoice.reviewState).toBe("approved");
+    expect(await quarter()).toBe(1_200);
+    expect((await readerDelivers(l, read("ODD", "20.00"))).invoice.reviewState).toBe("needs_review");
+  });
+
+  it("is what a person's approval claims, shared between the categories; one that nothing proves is refused until it is corrected", async () => {
+    l = await openLab("S2");
+    const mixed = await buy(l, paper("MIXED", "2026-08-01", 21_000), { status: "unpaid" }, 200);
+    expect(mixed.status).toBe(200);
+    expect(await quarter()).toBe(200);
+    const split = { ...paper("SPLIT", "2026-08-02", 0), codings: [{ heading: "Phone", grossPence: 14_000, treatment: "standard" as const }, { heading: "Stock bought", grossPence: 7_000, treatment: "standard" as const }] };
+    expect((await buy(l, split, { status: "unpaid" }, 300)).status).toBe(200);
+    expect(await books(l)).toMatchObject({ gst_control: 500, "expense.office": 13_800, "cos.purchases": 27_700 });
+    expect((await buy(l, paper("UK", "2026-08-03", 24_000), { status: "unpaid" }, 4_000)).status).toBe(200);
+
+    const odd = await enterPurchase(l.w, l.books, paper("ODD", "2026-08-04", 21_000), 1_000);
+    const correct = (taxAmount: string) => l.w.ok("PATCH", `/api/invoices/${odd.invoiceId}/review`, { taxAmount });
+    await correct("100.00");
+    expect(await approve(l, odd.invoiceId, { status: "unpaid" })).toMatchObject({ status: 409, body: { error: { code: "GST_NOT_ON_PAPER" } } });
+    await correct("8.00");
+    expect((await approve(l, odd.invoiceId, { status: "unpaid" })).status).toBe(200);
+    expect(await quarter()).toBe(1_300);
   });
 });

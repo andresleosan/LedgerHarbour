@@ -132,7 +132,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     expect(limit).toBe(25000);
     await addSupplier(f, "Evidence Energy");
     const read = (total: string, gstNumber?: string) => f.read({
-      confidence: SOLID, fields: { supplier: "Evidence Energy", total, subtotal: total, taxAmount: "0.00" },
+      confidence: SOLID, fields: { supplier: "Evidence Energy", total, subtotal: null, taxAmount: ((Number(total) * 5) / 105).toFixed(2) },
       ...(gstNumber ? { supplierGstNumber: { value: gstNumber, confidence: 0.9 } } : {}),
     });
 
@@ -277,7 +277,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     const f = await open();
     f.setRegistered(true);
     const supplier = await addSupplier(f, "Alpha Marine");
-    const unnumbered = () => f.read({ confidence: SOLID, fields: { supplier: "Alpha Marine", total: "400.00", subtotal: "400.00", taxAmount: "0.00" } });
+    const unnumbered = () => f.read({ confidence: SOLID, fields: { supplier: "Alpha Marine", total: "400.00", subtotal: "380.95", taxAmount: "19.05" } });
 
     // No number on the document or on the supplier: the invoice waits, and the Suppliers page is the way out.
     const waiting = await unnumbered();
@@ -298,7 +298,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     await expect(approveInvoice(covered.id, f.ownerId, f.deps, { status: "unpaid" })).rejects.toMatchObject({ code: "INPUT_GST_EVIDENCE_MISSING" });
 
     // A number printed on the document goes with the invoice to the corrected supplier.
-    const printed = await f.read({ confidence: SOLID, fields: { supplier: "Quay Mot0rs", total: "400.00", subtotal: "400.00", taxAmount: "0.00" }, supplierGstNumber: { value: "JE22222", confidence: 0.9 } });
+    const printed = await f.read({ confidence: SOLID, fields: { supplier: "Quay Mot0rs", total: "400.00", subtotal: "380.95", taxAmount: "19.05" }, supplierGstNumber: { value: "JE22222", confidence: 0.9 } });
     const moved = await updateInvoiceDraft({ invoiceId: printed.id, fields: { supplier: "Quay Motors" } }, f.ownerId, f.deps);
     expect(moved.supplierGstNumber).toBe("JE22222");
 
@@ -313,7 +313,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     f.setRegistered(true);
     const supplier = await addSupplier(f, "Gamma Rigging");
     await updateContact(f.businessId, supplier.id, { gstNumber: "JE11111" }, f.ownerId, f.deps);
-    const invoice = await f.read({ confidence: SOLID, fields: { supplier: "Gamma Rigging", total: "400.00", subtotal: "400.00", taxAmount: "0.00" } });
+    const invoice = await f.read({ confidence: SOLID, fields: { supplier: "Gamma Rigging", total: "400.00", subtotal: "380.95", taxAmount: "19.05" } });
     expect(invoice.supplierGstNumber ?? null).toBeNull();
 
     await expect(approveInvoice(invoice.id, f.ownerId, f.deps, { status: "unpaid" })).resolves.toMatchObject({ supplierGstNumber: "JE11111" });
@@ -321,7 +321,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     expect((await getInvoice(invoice.id, f.ownerId, f.deps)).supplierGstNumber).toBe("JE11111");
 
     // A number printed on the document is the one that stays, whatever the supplier's says.
-    const printed = await f.read({ confidence: SOLID, fields: { supplier: "Gamma Rigging", total: "400.00", subtotal: "400.00", taxAmount: "0.00" }, supplierGstNumber: { value: "JE33333", confidence: 0.9 } });
+    const printed = await f.read({ confidence: SOLID, fields: { supplier: "Gamma Rigging", total: "400.00", subtotal: "380.95", taxAmount: "19.05" }, supplierGstNumber: { value: "JE33333", confidence: 0.9 } });
     await expect(approveInvoice(printed.id, f.ownerId, f.deps, { status: "unpaid" })).resolves.toMatchObject({ supplierGstNumber: "JE33333" });
     expect((await listContacts(f.businessId, f.ownerId, f.deps)).find((contact) => contact.name === "Gamma Rigging")).toMatchObject({ gstNumber: "JE99999" });
   });
@@ -332,7 +332,7 @@ describe.each<PersistenceModeName>(["memory", "postgres"])("purchases in %s mode
     const old = await addSupplier(f, "Gamma Gas");
     const kept = await addSupplier(f, "Gamma Gas Ltd");
     await updateContact(f.businessId, kept.id, { gstNumber: "JE33333" }, f.ownerId, f.deps);
-    const invoice = await f.read({ confidence: SOLID, fields: { supplier: "Gamma Gas", total: "400.00", subtotal: "400.00", taxAmount: "0.00" } });
+    const invoice = await f.read({ confidence: SOLID, fields: { supplier: "Gamma Gas", total: "400.00", subtotal: "380.95", taxAmount: "19.05" } });
     expect((await getPurchaseDetail(invoice.id, f.ownerId, f.deps)).reasons).toEqual(["supplier_gst_number_missing"]);
     await mergeContacts(f.businessId, old.id, kept.id, f.ownerId, f.deps);
     expect((await getPurchaseDetail(invoice.id, f.ownerId, f.deps)).reasons).toEqual([]);

@@ -51,12 +51,14 @@
     "reasons": {
       "lines_total_mismatch": "The line amounts do not add up to the invoice total.",
       "gst_treatment_missing": "Choose a GST treatment for every line.",
-      "supplier_gst_number_missing": "Add the supplier's GST number on the Suppliers page, or choose a different GST treatment."
+      "supplier_gst_number_missing": "Add the supplier's GST number on the Suppliers page, or choose a different GST treatment.",
+      "gst_not_on_paper": "The tax on the paper is not Jersey's GST on its total. Correct it, or put 0 if it is another country's."
     },
     "errors": {
       "LINES_TOTAL_MISMATCH": "The line amounts do not add up to the invoice total. Fix the lines and try again.",
       "GST_TREATMENT_REQUIRED": "Choose a GST treatment for every line before approving.",
-      "INPUT_GST_EVIDENCE_MISSING": "GST on a purchase can only be claimed back when the supplier's GST number is on record. Add it on the Suppliers page, or choose a different GST treatment."
+      "INPUT_GST_EVIDENCE_MISSING": "GST on a purchase can only be claimed back when the supplier's GST number is on record. Add it on the Suppliers page, or choose a different GST treatment.",
+      "GST_NOT_ON_PAPER": "The tax on the paper is not Jersey's GST on its total. Correct the amount, or put 0 if it is another country's: that is not claimed back."
     }
   },
   "upload": {

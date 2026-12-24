@@ -76,9 +76,12 @@ export function gstMessageFor(code: string | undefined, gstCopy: GstCopy): strin
   return code !== undefined && code in gstCopy.errors ? gstCopy.errors[code as keyof typeof gstCopy.errors] : null;
 }
 
-/** What a stored coding line carries beyond its category and amount; empty when the owner chose nothing. */
+/**
+ * What a stored coding line carries beyond its category and amount; empty when the owner chose nothing. Its GST amount is
+ * never sent back: the server works it out again from the tax the paper has now.
+ */
 export function gstExtras(line: CodingLine): Partial<CodingLine> {
-  return { ...(line.gstTreatment ? { gstTreatment: line.gstTreatment } : {}), ...(line.gstAmount ? { gstAmount: line.gstAmount } : {}), ...(line.isAsset ? { isAsset: true } : {}) };
+  return { ...(line.gstTreatment ? { gstTreatment: line.gstTreatment } : {}), ...(line.isAsset ? { isAsset: true } : {}) };
 }
 
 export function penceOf(text: string | undefined | null): number | null {
