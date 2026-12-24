@@ -27,7 +27,11 @@
 .failures { margin: var(--lh-space-1) 0 0; padding-left: var(--lh-space-5); }
 @media (max-width: 639.98px) {
   .bar > :global(.lh-button) { width: 100%; }
-  .side { display: grid; justify-items: end; gap: 0; max-width: 9rem; text-align: end; }
+  /* The amount on the first line, as in every list; how it stands under it. */
+  .row { grid-template-columns: minmax(min(8rem, 45%), 1fr) auto auto; align-items: start; padding-block: var(--lh-space-3); }
+  .row > .arrow { align-self: center; }
+  .side { display: grid; justify-items: end; gap: var(--lh-space-1); max-width: 10rem; text-align: end; }
+  .side > .amount { order: -1; }
   .main > .meta { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
   .askText { width: 100%; }
 }

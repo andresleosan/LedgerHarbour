@@ -219,12 +219,14 @@ export function PendingInvoices({ businessId, locale, limit, onChanged, initial,
       ) : null}
       {data.canEdit && (ready.length > 1 || progress) ? (
         <div className={styles.bar}>
-          <p className={styles.barText} role="status">{progress ? fillText(text.approvingAll, progress) : fillText(text.readyCount, { n: ready.length })}</p>
+          {/* The button says how many are ready; this only follows them while they go in. */}
+          <p className={progress ? styles.barText : "sr-only"} role="status">{progress ? fillText(text.approvingAll, progress) : ""}</p>
           <Button variant="primary" busy={busy === "all"} busyLabel={progress ? fillText(text.approvingAll, progress) : undefined} disabled={busy !== null} onClick={() => void approveAll()}>{fillText(text.approveAll, { n: ready.length })}</Button>
         </div>
       ) : null}
       {invoices.length > 0 ? <ul className={styles.list} ref={list} aria-label={text.listLabel}>{invoices.map(row)}</ul> : empty}
       {left > 0 && limit !== undefined ? <div><ButtonLink variant="quiet" href={`/business/${businessId}/invoices?locale=${locale}&status=needs_review`}>{fillText(text.seeAll, { n: data.total })}</ButtonLink></div> : null}
+      {left > 0 && limit === undefined ? <p className={styles.barText}>{fillText(text.showing, { shown: invoices.length, total: data.total })}</p> : null}
     </div>
   );
 }
