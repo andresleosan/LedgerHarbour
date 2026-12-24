@@ -1,9 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { defaultOnboardingRepository, type OnboardingRepository } from "../tenancy/business-service";
-import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
-import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import { isStandardHeading } from "./standard-heading";
@@ -175,9 +174,8 @@ function mapBoundaryError(error: unknown): HeadingError {
 
 export async function requireHeadingCapability(businessId: BusinessId, actorId: UserId, repository: OnboardingRepository, capability: Capability): Promise<void> {
   try {
-    await requireBusinessOperational(repository, businessId);
-    const membership = await createTenantContext(repository).getMembership(actorId, businessId);
-    requireCapability(membership!, capability);
+    const membership = await requireOperationalMembership(repository, actorId, businessId);
+    requireCapability(membership, capability);
   } catch (error) {
     throw mapBoundaryError(error);
   }

@@ -12,7 +12,9 @@ Las credenciales Admin solo se cargan en Vercel como variables privadas. Las var
 ## Operación y fallas
 
 - Email/password y Google usan `verifyIdToken(..., true)` y una cookie de sesión de cinco días.
-- `signOut` elimina la cookie; una cookie inválida o revocada se descarta y devuelve identidad nula.
+- Un correo sin confirmar nunca recibe sesión, lo pida como lo pida el navegador.
+- `signOut` elimina la cookie y cierra esa sesión en el servidor: una copia de la cookie ya no abre nada. La lista de sesiones cerradas vive en la memoria del proceso y se pierde al reiniciarlo. Los otros dispositivos de la persona siguen abiertos.
+- Una cookie inválida o revocada se descarta y devuelve identidad nula.
 - Una configuración incompleta o un token inválido falla de forma genérica, sin exponer detalles del proveedor.
 - No hay reintentos automáticos para autenticación; el usuario puede reintentar la operación desde la UI.
 

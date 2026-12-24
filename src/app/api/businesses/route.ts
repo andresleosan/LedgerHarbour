@@ -10,6 +10,7 @@ import {
   type CreateBusinessInput,
 } from "../../../modules/tenancy/business-service";
 import { getPersistenceContext } from "../../../modules/persistence/repository-factory";
+import { authenticatedRateLimitResponse } from "../../../modules/security/authenticated-rate-limit";
 
 const createBusinessSchema = z.object({ name: z.string() });
 
@@ -37,6 +38,9 @@ export async function POST(request: Request) {
       { status: 401 },
     );
   }
+
+  const limited = await authenticatedRateLimitResponse("business-request", request, identity);
+  if (limited) return limited;
 
   let input: CreateBusinessInput;
   try {

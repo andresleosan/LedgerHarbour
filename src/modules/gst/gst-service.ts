@@ -2,10 +2,9 @@ import { LedgerError } from "../ledger/contract";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
 import type { GstScheme } from "../profile/contract";
-import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { isClientKey } from "../shared/client-key";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
-import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId } from "../tenancy/types";
 import { gstChecks, partialExemptionTest, type GstChecks, type PartialExemptionResult } from "./checks";
 import { GstCorrectionError, markCorrectionReported, recordCorrection, type CorrectionInput } from "./corrections";
@@ -14,6 +13,8 @@ import { annualAccountingDates, gstPeriodContaining, gstReturnDueDate, type GstP
 import type { GstAdjustment } from "./repository";
 import { scanGst, settlementOf, type GstReturn } from "./return";
 import { checkSchemeEligibility, type SchemeEligibility } from "./schemes";
+import { RuleMissingError } from "../rules";
+import { isIsoDate } from "../shared/iso-date";
 
 export const GST_ERROR_CODES = {
   BUSINESS_ACCESS_DENIED: "BUSINESS_ACCESS_DENIED",
@@ -40,9 +41,7 @@ async function authorize(businessId: unknown, actor: OnboardingActor, capability
   const actorId = await resolveOnboardingActor(tenancy, actor);
   if (typeof businessId !== "string" || !businessId.trim()) throw new GstError(GST_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   try {
-    await requireBusinessOperational(tenancy, businessId as BusinessId);
-    const membership = await createTenantContext(tenancy).getMembership(actorId, businessId as BusinessId);
-    if (!membership) throw new GstError(GST_ERROR_CODES.BUSINESS_ACCESS_DENIED);
+    const membership = await requireOperationalMembership(tenancy, actorId, businessId as BusinessId);
     requireCapability(membership, capability);
   } catch (error) {
     if (error instanceof GstError) throw error;
@@ -53,9 +52,8 @@ async function authorize(businessId: unknown, actor: OnboardingActor, capability
   return { businessId: businessId as BusinessId, actorId, tenancy };
 }
 
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 function isoDate(value: unknown): string {
-  if (typeof value !== "string" || !ISO_DATE.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
+  if (!isIsoDate(value)) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
   return value;
 }
 const MAX_PERIOD_DAYS = 366;
@@ -170,6 +168,12 @@ export async function getSchemeCheck(
   const context = await authorize(businessId, actor, "read_finance", overrides);
   const schemes: GstScheme[] = ["invoice", "cash", "retail", "annual"];
   if (typeof query.scheme !== "string" || !schemes.includes(query.scheme as GstScheme)) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
-  return checkSchemeEligibility(context.businessId, query.scheme as GstScheme, isoDate(query.date), overrides);
+  try {
+    return await checkSchemeEligibility(context.businessId, query.scheme as GstScheme, isoDate(query.date), overrides);
+  } catch (error) {
+    // A date before GST existed has no rules to check against.
+    if (error instanceof RuleMissingError) throw new GstError(GST_ERROR_CODES.INVALID_GST_REQUEST);
+    throw error;
+  }
 }
 

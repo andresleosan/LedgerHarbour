@@ -1,6 +1,7 @@
 import type { StatementReading } from "../ai/statement-ai-contract";
 import { parsePounds } from "./money";
 import { checkStatementBalances, type BalanceProblem } from "./statement-balance-check";
+import { isIsoDate } from "../shared/iso-date";
 
 /** A problem of the reading as a whole: a balance problem (D9), or a date that is not YYYY-MM-DD. Page 0 is the statement's own summary. */
 export type ReadingProblem = BalanceProblem | { kind: "bad_date"; page: number; line: number } | { kind: "outside_period"; page: number; line: number };
@@ -28,8 +29,6 @@ export interface ReadingResult {
   ok: boolean;
 }
 
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
-const validDate = (value: string) => ISO.test(value) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
 /** Empty means not printed; anything else must be pounds with a dot, or it is unreadable (NaN), never zero. */
 function pence(text: string): number | null {
@@ -56,12 +55,12 @@ export function readingResult(reading: StatementReading): ReadingResult {
   const balances = checkStatementBalances({ openingPence: summaryReadable ? openingPence : null, closingPence: summaryReadable ? closingPence : null, pages });
   const problems: ReadingProblem[] = [...(summaryReadable ? [] : [{ kind: "not_pence" as const, page: 0 }]), ...balances.problems];
   // Dates the statement prints for itself; read the wrong way round, they count as unread and the lines give the dates.
-  const start = validDate(reading.periodStart.trim()) ? reading.periodStart.trim() : null;
-  const end = validDate(reading.periodEnd.trim()) ? reading.periodEnd.trim() : null;
+  const start = isIsoDate(reading.periodStart.trim()) ? reading.periodStart.trim() : null;
+  const end = isIsoDate(reading.periodEnd.trim()) ? reading.periodEnd.trim() : null;
   const period = start && end && start <= end ? { start, end } : null;
   for (const page of pages) {
     page.lines.forEach((line, index) => {
-      if (!validDate(line.date)) problems.push({ kind: "bad_date", page: page.page, line: index + 1 });
+      if (!isIsoDate(line.date)) problems.push({ kind: "bad_date", page: page.page, line: index + 1 });
       else if (period && (line.date < period.start || line.date > period.end)) problems.push({ kind: "outside_period", page: page.page, line: index + 1 });
     });
   }

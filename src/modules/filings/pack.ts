@@ -5,9 +5,8 @@ import type { Capability } from "../permissions/capabilities";
 import { renderPdf } from "../pdf/render";
 import { PROFILE_ERROR_CODES, ProfileError } from "../profile/errors";
 import { readIdentifiers, setObligationStatus, type IdentifierRead } from "../profile/service";
-import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
+import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
-import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { toCsv } from "../shared/csv";
 import { canonicalJson, yearSnapshot } from "../yearend/close";
@@ -18,9 +17,9 @@ import { ruleTableBlocks } from "./layout";
 import { findObligationPeriod, normalisePackKind, obligationKindFor } from "./obligations";
 import { builderFor } from "./kinds";
 import { FILING_ERROR_CODES, FilingError, type BuiltPack, type FigureChange, type PackFigure, type PackKind, type StoredPack } from "./types";
+import { isIsoDate } from "../shared/iso-date";
 
 const PERIOD_KEY = /^[A-Za-z0-9_-]{1,50}$/;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 export const IDENTIFIERS_FIGURE = "identifiers";
 export const YEAR_BASIS_FIGURE = "year_snapshot";
 export const BLOCKERS_FIGURE = "blockers";
@@ -34,9 +33,7 @@ export async function authorizeFiling(businessId: unknown, actor: OnboardingActo
   const actorId = await resolveOnboardingActor(deps.tenancy, actor);
   if (typeof businessId !== "string" || !businessId.trim()) throw new FilingError(FILING_ERROR_CODES.BUSINESS_ACCESS_DENIED);
   try {
-    await requireBusinessOperational(deps.tenancy, businessId as BusinessId);
-    const membership = await createTenantContext(deps.tenancy).getMembership(actorId, businessId as BusinessId);
-    if (!membership) throw new FilingError(FILING_ERROR_CODES.BUSINESS_ACCESS_DENIED);
+    const membership = await requireOperationalMembership(deps.tenancy, actorId, businessId as BusinessId);
     requireCapability(membership, capability);
     return { businessId: businessId as BusinessId, actorId, deps, membership };
   } catch (error) {
@@ -225,7 +222,7 @@ async function checkedDocument(deps: FilingDeps, businessId: BusinessId, documen
 }
 
 function checkedDate(value: unknown): string {
-  if (typeof value !== "string" || !ISO_DATE.test(value) || Number.isNaN(Date.parse(`${value}T00:00:00Z`))) throw new FilingError(FILING_ERROR_CODES.INVALID_REQUEST);
+  if (!isIsoDate(value)) throw new FilingError(FILING_ERROR_CODES.INVALID_REQUEST);
   return value;
 }
 

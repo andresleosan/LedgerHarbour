@@ -73,6 +73,15 @@ Las comprobaciones de esta seccion son controles de seguimiento y no ejecutan ca
 
 La fecha `serviceExpiresAt` es informativa en esta version; no dispara suspension automatica ni sustituye una decision del administrador.
 
+### Política de contenido de las páginas
+
+Las páginas llevan `Content-Security-Policy-Report-Only`: el navegador anota en su consola lo que habría parado y no para nada. Falta comprobarla con el Google y el Firebase de verdad. Con la versión publicada y la consola del navegador abierta:
+
+1. Entra con Google, cierra sesión y entra con correo y contraseña. Crea una cuenta y pide una contraseña nueva.
+2. Sube un documento y abre su factura con el papel a la vista.
+3. Si no aparece ningún aviso que empiece por `[Report Only]`, cambia `CSP_HEADER` en `src/modules/security/content-security-policy.ts` a `Content-Security-Policy` y publica. En ese momento `next.config.ts` deja de mandar la suya, que quedaría repetida: pasa su `frame-ancestors` a la nueva.
+4. Si aparece alguno, anota la dirección que nombra: es la que falta en la lista.
+
 ## No hacer
 
 - No despliegues ni ejecutes migraciones productivas desde esta tarea.

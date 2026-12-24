@@ -6,9 +6,9 @@ import { listFilings } from "../../../../../modules/filings/service";
 import { currentActorId } from "../../../../../modules/profile/route-support";
 import { getSetupState } from "../../../../../modules/profile/service";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
+import { isIsoDate } from "../../../../../modules/shared/iso-date";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
-const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The obligations due in `?from=&to=` (at most 36 months) that a pack prepares, each with its latest pack. */
 export async function GET(request: Request, context: RouteContext) {
@@ -18,7 +18,7 @@ export async function GET(request: Request, context: RouteContext) {
   const today = new Date().toISOString().slice(0, 10);
   const from = query.get("from") ?? `${Number(today.slice(0, 4)) - 1}-01-01`;
   const to = query.get("to") ?? `${Number(today.slice(0, 4)) + 1}-12-31`;
-  if (!ISO.test(from) || !ISO.test(to)) return NextResponse.json({ error: { code: "INVALID_REQUEST", message: "Dates must look like 2026-01-31." } }, { status: 400 });
+  if (!isIsoDate(from) || !isIsoDate(to)) return NextResponse.json({ error: { code: "INVALID_REQUEST", message: "Dates must look like 2026-01-31." } }, { status: 400 });
   try {
     const businessId = (await context.params).businessId as BusinessId;
     const rows = await listFilings(businessId, actor, { from, to });

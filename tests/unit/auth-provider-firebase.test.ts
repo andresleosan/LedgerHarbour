@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { openSession } from "../../src/modules/auth/closed-sessions";
 import {
   FirebaseAuthProvider,
   type FirebaseAdminAuth,
@@ -14,6 +15,8 @@ const decoded = {
 };
 
 function setup() {
+  // Every test uses the same cookie, and some of them sign out.
+  openSession("signed-session-cookie");
   let session: string | null = null;
   const verificationCalls: Array<[string, boolean | undefined]> = [];
   const sessionCookieCalls: Array<{ idToken: string; expiresIn: number }> = [];
@@ -74,6 +77,38 @@ describe("FirebaseAuthProvider", () => {
     })).rejects.toMatchObject({ code: "AUTH_EMAIL_NOT_VERIFIED" });
     await expect(sessions.get()).resolves.toBeNull();
     expect(sessionCookieCalls).toHaveLength(0);
+  });
+
+  it("never gives a session to an address nobody has confirmed, even when the browser does not ask for that check", async () => {
+    const { auth, sessions, sessionCookieCalls } = setup();
+    auth.verifyIdToken = async () => ({ ...decoded, email_verified: false });
+    const provider = new FirebaseAuthProvider({ auth, sessions });
+
+    await expect(provider.signInWithEmail({ email: "user@example.com", idToken: "id-token" })).resolves.toMatchObject({ email: "user@example.com", emailVerified: false });
+    await expect(provider.signInWithGoogle({ idToken: "id-token" })).resolves.toMatchObject({ emailVerified: false });
+    expect(sessionCookieCalls).toHaveLength(0);
+    await expect(sessions.get()).resolves.toBeNull();
+  });
+
+  it("does not accept a session given out before the address was confirmed", async () => {
+    const { auth, sessions } = setup();
+    auth.verifySessionCookie = async () => ({ ...decoded, email_verified: false });
+    await sessions.set("older-session-cookie");
+    await expect(new FirebaseAuthProvider({ auth, sessions }).getCurrentIdentity()).resolves.toBeNull();
+  });
+
+  it("closes the session on the server: a copy of the cookie opens nothing after signing out", async () => {
+    const { auth, sessions } = setup();
+    const provider = new FirebaseAuthProvider({ auth, sessions });
+    await provider.signInWithGoogle({ idToken: "id-token" });
+    const copy = (await sessions.get())!;
+    await provider.signOut();
+    await sessions.set(copy);
+    await expect(new FirebaseAuthProvider({ auth, sessions }).getCurrentIdentity()).resolves.toBeNull();
+
+    // Signing in again works, also when the new cookie is the same one.
+    await provider.signInWithGoogle({ idToken: "id-token" });
+    await expect(provider.getCurrentIdentity()).resolves.toMatchObject({ providerUserId: "firebase-user-1" });
   });
 
   it("loads and clears the Firebase session without using the development cookie", async () => {

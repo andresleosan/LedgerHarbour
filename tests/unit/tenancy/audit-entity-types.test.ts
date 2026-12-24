@@ -67,6 +67,8 @@ describe("audit entity types", () => {
     ["identifier_read", "identifier"],
     ["loan_repayment_split", "loan"],
     ["contact_merged", "contact"],
+    ["contact_changed", "contact"],
+    ["project_member_added", "project"],
     ["archive_downloaded", "archive"],
     ["member_invited", "invitation"],
     ["member_invitation_accepted", "invitation"],

@@ -1,7 +1,7 @@
 import { isApplicationError } from "../accounting/application-error";
 import { randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, like, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
@@ -142,7 +142,7 @@ function mapBusiness(row: typeof businesses.$inferSelect, createdBy: UserId): Bu
 /** Each audit action, by family, and the entity it is about. Exact actions come before prefixes. */
 const AUDIT_ENTITY_TYPES: readonly (readonly [action: string, entityType: string])[] = [
   ["ownership_transferred", "membership"],
-  ["project_created", "project"],
+  ["project_", "project"],
   ["document_uploaded", "document"],
   ["statement_imported", "statement_import"],
   // LH-080: a statement PDF was read; the entity is the reading, and only its line count is noted.
@@ -237,9 +237,11 @@ function createRepository(db: Database, transactionCount: { value: number }): On
         }
 
         if (canRelinkByVerifiedFirebaseEmail) {
-          const [emailUser] = await db.select({ id: users.id }).from(users)
+          const [emailUser] = await db.select({ id: users.id, verificationState: users.verificationState }).from(users)
             .where(eq(users.normalizedEmail, normalized)).limit(1);
           if (emailUser) {
+            // The row was made by somebody who never confirmed the address: it goes to the person who has, and only to them.
+            if (emailUser.verificationState !== "verified") await db.update(users).set({ ...values, providerId: identity.providerUserId }).where(eq(users.id, emailUser.id));
             return id<UserId>(emailUser.id);
           }
         }
@@ -541,7 +543,8 @@ function createRepository(db: Database, transactionCount: { value: number }): On
       try {
         const rows = await db.select({ id: businesses.id, name: businesses.name, status: businesses.status }).from(businesses).where(and(
           eq(businesses.status, "active"),
-          like(businesses.normalizedSearchName, `%${normalizedQuery}%`),
+          // Not LIKE: a % or a _ typed in the search would match every name.
+          sql`strpos(${businesses.normalizedSearchName}, ${normalizedQuery}) > 0`,
         )).orderBy(asc(businesses.name));
         return rows.map((row) => ({ id: id<BusinessId>(row.id), name: row.name, isActive: true as const }));
       } catch (error) {

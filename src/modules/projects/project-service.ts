@@ -319,13 +319,15 @@ export function createProjectService(dependencies: ProjectServiceDependencies): 
           if (transactionTenancy.findUserById && !(await transactionTenancy.findUserById(input.userId))) {
             throw new ProjectError(PROJECT_ERROR_CODES.INVALID_MEMBER);
           }
-          return transactionProjects.createProjectMembership({
+          const added = await transactionProjects.createProjectMembership({
             projectId,
             userId: input.userId,
             role: "member",
             isActive: true,
             status: "active",
           });
+          await transactionTenancy.appendAuditEvent({ businessId, actorId, type: "project_member_added", entityId: projectId, metadata: { userId: input.userId } });
+          return added;
         }));
       } catch (error) {
         return mapRepositoryError(error);

@@ -4,6 +4,7 @@ import { z } from "zod";
 import { getCurrentIdentity } from "../../../../modules/auth/session";
 import { OnboardingError, searchBusinesses } from "../../../../modules/tenancy/business-service";
 import { getPersistenceContext } from "../../../../modules/persistence/repository-factory";
+import { authenticatedRateLimitResponse } from "../../../../modules/security/authenticated-rate-limit";
 
 const querySchema = z.object({ q: z.string() });
 
@@ -15,6 +16,9 @@ export async function GET(request: Request) {
       { status: 401 },
     );
   }
+
+  const limited = await authenticatedRateLimitResponse("business-search", request, identity);
+  if (limited) return limited;
 
   const url = new URL(request.url);
   const parsed = querySchema.safeParse({ q: url.searchParams.get("q") ?? "" });

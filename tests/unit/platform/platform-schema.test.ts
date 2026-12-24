@@ -84,9 +84,9 @@ describe("platform control-plane schema", () => {
   });
 
   it("normalizes an explicit bootstrap list without an authorization allowlist", () => {
-    expect(normalizePlatformAdminEmail("  Andres.San1404@GMAIL.COM ")).toBe("andres.san1404@gmail.com");
-    expect(resolvePlatformAdminEmails(["--emails", "andres.san1404@gmail.com, partner@example.com"])).toEqual([
-      "andres.san1404@gmail.com",
+    expect(normalizePlatformAdminEmail("  First.Admin@EXAMPLE.COM ")).toBe("first.admin@example.com");
+    expect(resolvePlatformAdminEmails(["--emails", "first.admin@example.com, partner@example.com"])).toEqual([
+      "first.admin@example.com",
       "partner@example.com",
     ]);
     expect(() => resolvePlatformAdminEmails(["--emails", "not-an-email"])).toThrow("valid email");

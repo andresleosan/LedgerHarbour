@@ -1,6 +1,5 @@
 import { resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
-import { requireBusinessOperational } from "../tenancy/business-lifecycle-service";
-import { createTenantContext } from "../tenancy/tenant-context";
+import { requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { requireCapability } from "../permissions/authorize";
 import type { BusinessId, UserId } from "../tenancy/types";
 import type { HeadingRepository } from "../accounting/heading-service";
@@ -84,8 +83,7 @@ export async function authorize(
   if (typeof businessId !== "string" || !businessId.trim()) throw new SalesError("BUSINESS_ACCESS_DENIED");
   let membership;
   try {
-    await requireBusinessOperational(deps.tenancy, businessId as BusinessId);
-    membership = await createTenantContext(deps.tenancy).getMembership(actorId, businessId as BusinessId);
+    membership = await requireOperationalMembership(deps.tenancy, actorId, businessId as BusinessId);
   } catch {
     throw new SalesError("BUSINESS_ACCESS_DENIED");
   }

@@ -3,7 +3,8 @@ import {
   type OnboardingActor,
   type OnboardingRepository,
 } from "./business-service";
-import type { BusinessId } from "./types";
+import { createTenantContext } from "./tenant-context";
+import type { BusinessId, Membership, UserId } from "./types";
 import type { Business } from "./business-service";
 
 export const LIFECYCLE_ERROR_CODES = {
@@ -50,6 +51,21 @@ export async function requireBusinessOperational(
   if (!business) throw new BusinessLifecycleError(LIFECYCLE_ERROR_CODES.BUSINESS_NOT_FOUND);
    if (business.status !== "active" || !business.isActive) throw new BusinessLifecycleError(LIFECYCLE_ERROR_CODES.INACTIVE_BUSINESS);
   return business;
+}
+
+/**
+ * The actor's active membership of a business that is in service. The membership is looked at first: anyone else gets the answer
+ * of a business that is not there, so a paused business tells only its own people that it is paused.
+ */
+export async function requireOperationalMembership(
+  repository: OnboardingRepository,
+  actorId: UserId,
+  businessId: BusinessId,
+): Promise<Membership> {
+  const membership = await createTenantContext(repository).getMembership(actorId, businessId);
+  if (!membership || membership.status !== "active" || !membership.isActive) throw new BusinessLifecycleError(LIFECYCLE_ERROR_CODES.BUSINESS_NOT_FOUND);
+  await requireBusinessOperational(repository, businessId);
+  return membership;
 }
 
 export interface BusinessLifecycleService {

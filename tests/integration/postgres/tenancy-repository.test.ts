@@ -144,6 +144,40 @@ describe("PostgreSQL onboarding repository contract", () => {
     }
   }, 30_000);
 
+  it("gives an address to the person who confirms it, not to whoever typed it first", async () => {
+    const { db, close } = await createTestDatabase();
+
+    try {
+      const repository = createPostgresOnboardingRepository(db);
+      const squatter = { provider: "firebase" as const, providerUserId: "squatter", email: "taken@example.com", displayName: "Squatter", emailVerified: false };
+      const row = await repository.upsertUser(squatter);
+      await expect(repository.upsertUser({ ...squatter, providerUserId: "rightful", displayName: "Rightful", emailVerified: true })).resolves.toBe(row);
+      // The first account no longer leads to the row that is now the other person's.
+      await expect(repository.upsertUser(squatter)).rejects.toMatchObject({ code: ONBOARDING_ERROR_CODES.REPOSITORY_CONFLICT });
+      expect(await repository.findUserById?.(row)).toEqual({ email: "taken@example.com", displayName: "Rightful" });
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
+  it("a search never lists every business: wildcards are plain letters, and one or two letters find only an exact name", async () => {
+    const { db, close } = await createTestDatabase();
+
+    try {
+      const repository = createPostgresOnboardingRepository(db);
+      const { searchBusinesses } = createOnboardingServices(repository);
+      for (let index = 0; index < 12; index += 1) await createApprovedBusiness(repository, `Harbour Trader ${index}`, identity(`trader-${index}`));
+      const short = await createApprovedBusiness(repository, "Ox", identity("ox-owner"));
+      const searcher = identity("searcher");
+      for (const wide of ["%", "_", "%%%", "___", "a", "ar"]) await expect(searchBusinesses(wide, searcher), wide).resolves.toEqual([]);
+      await expect(searchBusinesses(" OX ", searcher)).resolves.toEqual([{ id: short.id, name: "Ox", isActive: true }]);
+      await expect(searchBusinesses("trader", searcher)).resolves.toHaveLength(10);
+      await expect(searchBusinesses("harbour trader 11", searcher)).resolves.toHaveLength(1);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
   it("rejects an unverified identity for an occupied normalized email", async () => {
     const { db, close } = await createTestDatabase();
 
