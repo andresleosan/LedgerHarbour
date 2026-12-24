@@ -126,6 +126,12 @@ const AUTHENTICATED_RATE_LIMITS = {
     maxRequests: 10,
     windowMs: 5 * 60 * 1000,
   },
+  // The whole business in one ZIP, every paper included: the server holds all of it in memory while it is made.
+  "whole-archive": {
+    keyPrefix: "authenticated-whole-archive",
+    maxRequests: 6,
+    windowMs: 5 * 60 * 1000,
+  },
   // Looking for a business to join. Any registered person may, so nobody goes through the whole list by trying names.
   "business-search": {
     keyPrefix: "authenticated-business-search",
@@ -176,6 +182,11 @@ const AGGREGATED_RATE_LIMITS = {
   "ocr-in-request": {
     keyPrefix: "authenticated-ocr-in-request-address",
     maxRequests: 20,
+    windowMs: 5 * 60 * 1000,
+  },
+  "whole-archive": {
+    keyPrefix: "authenticated-whole-archive-address",
+    maxRequests: 12,
     windowMs: 5 * 60 * 1000,
   },
   "business-search": {
