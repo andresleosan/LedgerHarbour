@@ -99,12 +99,14 @@ export interface Wrong {
 export function wrongValues(entry: FixtureEntry, output: InvoiceReading | StatementReadingOutput): Wrong[] {
   const truth = valuesOf(entry.kind, entry.expected);
   const got = valuesOf(entry.kind, output);
-  const beyond = (path: string) => /^lines\[(\d+)\]/.test(path) && +/\[(\d+)\]/.exec(path)![1] >= 20;
+  const beyond = (path: string) => /^lines\[(\d+)\]/.test(path) && (entry.rowsAreNotGoods === true || +/\[(\d+)\]/.exec(path)![1] >= 20);
   const paths = [...new Set([...Object.keys(truth), ...Object.keys(got)])].filter((p) => !beyond(p));
   return paths.flatMap((path) => {
     // An older document of the corpus does not say what paper it is.
     if (path.startsWith("paper.") && !truth[path]) return [];
     const [a, b] = [truth[path] ?? "", got[path] ?? ""];
+    // A quantity that is only said in the description ("1284 units at 21.40p") may be copied or not.
+    if (!a && path.endsWith(".quantity") && truth[path.replace("quantity", "description")]?.split(/[^\d]+/).includes(b)) return [];
     return sameReading(entry.kind, path, a, b) ? [] : [{ path, truth: a, got: b, warned: path.startsWith("paper.") ? b === "unsure" : warnedAt(entry.kind, output, path) }];
   });
 }

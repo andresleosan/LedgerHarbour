@@ -58,6 +58,8 @@ interface FixtureBase {
   expectedWarnings: string[];
   /** Hard documents only: why the app must never file this paper by itself, however well it was read. */
   mustWait?: string;
+  /** Its rows are movements of an account or the invoices it claims, not goods: a reader may copy them as lines or leave them out. */
+  rowsAreNotGoods?: true;
 }
 export interface StatementFixture extends FixtureBase {
   kind: "statement_read";

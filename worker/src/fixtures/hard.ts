@@ -44,6 +44,7 @@ export interface Paper {
   photos?: readonly PhotoEffect[];
   /** False when it only exists as a photo (two papers on a table, handwriting). */
   pdf?: false;
+  rowsAreNotGoods?: true;
 }
 interface Sheet {
   id: string;
@@ -625,7 +626,7 @@ export async function generateHardFixtures(options: { outDir: string; images?: b
   };
   const entryOf = (p: Paper): InvoiceFixture => ({
     id: p.id, kind: "invoice_read", docType: p.id, layout: p.id, variant: "pdf", mimeType: "application/pdf", file: p.id + ".pdf",
-    pages: p.draws.length, expectedWarnings: p.warnings ?? [], ...(p.mustWait ? { mustWait: p.mustWait } : {}),
+    pages: p.draws.length, expectedWarnings: p.warnings ?? [], ...(p.mustWait ? { mustWait: p.mustWait } : {}), ...(p.rowsAreNotGoods ? { rowsAreNotGoods: true } : {}),
     expected: { fields: p.fields, supplierGstNumber: p.gstNumber, lines: p.lines, textLayer: true, warnings: [], paper: p.paper },
   });
   for (const p of papers()) await add(entryOf(p), await makePdf(p.size ?? A4, p.draws));
