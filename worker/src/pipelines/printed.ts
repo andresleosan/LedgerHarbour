@@ -51,9 +51,14 @@ function under(rows: PrintedRow[], r: number, c: number): string | undefined {
  * near a label that says less counts in a page where nothing says more: one file may hold a paper of each kind.
  */
 export function invoiceNumbersPrinted(pages: PrintedRow[][]): string[] {
-  return [...new Set(pages.flatMap(numbersOfPage))];
+  return [...new Set(pages.flatMap((rows) => numbersOfPage(rows)))];
 }
-function numbersOfPage(rows: PrintedRow[]): string[] {
+/** Whether the only number printed with its own label ("Invoice No") is another one: both readers may copy the order's alike. */
+export function numberDenied(pages: PrintedRow[][], read: string | null): boolean {
+  const labelled = new Set(pages.flatMap((rows) => numbersOfPage(rows, true)));
+  return labelled.size === 1 && !labelled.has(normaliseIdentifier(read ?? "").replace(/^0+(?=\d)/, ""));
+}
+function numbersOfPage(rows: PrintedRow[], onlySure = false): string[] {
   const sure = new Set<string>();
   const near = new Set<string>();
   rows.forEach((row, r) =>
@@ -77,7 +82,7 @@ function numbersOfPage(rows: PrintedRow[]): string[] {
       if (number && !NOT_IN_TITLE.test(own || row[c + 1].text.trim())) (own ? sure : near).add(number);
     }),
   );
-  return [...(sure.size ? sure : near)];
+  return [...(sure.size || onlySure ? sure : near)];
 }
 
 const TOTAL_LABEL = /^(?:(?:invoice|grand|bill) )?total(?: (?:due|to pay|payable|amount|gbp|a pagar|factura|ttc|(?:inc|incl|including)\.?(?: (?:gst|vat|tax))?))?(?: ?\(?(?:£|gbp)\)?)?[ .:]*$|^(?:amount|balance) (?:due|payable)[ .:]*$/i;

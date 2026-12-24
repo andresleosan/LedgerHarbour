@@ -54,6 +54,14 @@ it("two invoices in one file are said, and one that repeats its number or names 
   expect((await read(await pdf(bare("105.00"), bare("£105.00")), { invoiceNumber: "" })).warnings).toEqual([]);
 });
 
+it("the number with its own label contradicts another one read alike", async () => {
+  const file = await pdf([...sheet("QF-101", PLAIN), "Your order   PO-771"]);
+  expect((await read(file)).warnings).toEqual([]);
+  for (const invoiceNumber of ["PO-771", ""]) expect((await read(file, { invoiceNumber })).warnings, invoiceNumber).toEqual([{ field: "invoiceNumber", code: "readers_disagree" }]);
+  // Beside the title there may be anything: that alone denies nothing.
+  expect((await read(await pdf(["INVOICE   44B", "Quarrel Fencing (invented)", "Our ref   QF-101", "Date   05/09/2026", ...PLAIN]))).warnings).toEqual([]);
+});
+
 it("a printed discount explains the lines, to the penny and only when it is taken off", async () => {
   const less = (row: string) => pdf(sheet("QF-101", ["Oak posts   120.00", row, ...PLAIN.slice(1)]));
   expect((await read(await less("Discount   -20.00"), {}, "120.00")).warnings).toEqual([]);
