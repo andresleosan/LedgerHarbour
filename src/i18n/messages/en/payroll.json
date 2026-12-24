@@ -158,6 +158,12 @@
     "director_class_2": "Owner-director: no employee social security is calculated."
   },
   "import": {
+    "already": {
+      "title": "That month already has an imported pay run",
+      "body": "{amount} was paid on {date}. Does this summary correct it?",
+      "replace": "Yes, replace it",
+      "another": "No, it is another payment"
+    },
     "title": "Already run payroll somewhere else?",
     "description": "Paste the monthly summary from your other payroll, one line per employee, in pounds. The first line must name the columns exactly: employee, gross, itis, primary, secondary, net. That is: the employee's name, pay before deductions, income tax, social security taken from staff pay, social security you pay as employer, and pay to staff. The app adds it to your books as it is and works nothing out.",
     "month": "Month",

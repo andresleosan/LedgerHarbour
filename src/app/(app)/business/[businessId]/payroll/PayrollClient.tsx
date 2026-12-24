@@ -91,7 +91,7 @@ export function PayrollClient({ businessId, access }: { businessId: string; acce
           <EmployeesSection copy={copy} employees={employees} canReadIdentifiers={access.canReadIdentifiers} send={send} reload={reload} editing={editing} setEditing={setEditing} addRequest={addRequest} />
           <div className={`lh-card ${compact.folds}`}>
           {employees.length === 0 && runs.length === 0 ? null : <EmployerReturnSection locale={locale} copy={copy} employees={employees} runs={runs} canReadIdentifiers={access.canReadIdentifiers} send={send} onAddNumbers={addNumbers} />}
-          <ImportSummarySection copy={copy} send={send} reload={reload} />
+          <ImportSummarySection copy={copy} locale={locale} send={send} reload={reload} />
           </div>
         </>
       ) : null}

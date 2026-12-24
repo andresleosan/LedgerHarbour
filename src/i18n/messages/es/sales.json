@@ -32,6 +32,7 @@
     "overdue": "Vencida"
   },
   "errors": {
+    "SETTLEMENT_RECORDED": "Ese pago ya está con otras cifras. Si estas son las buenas, anula el anterior y guárdalo otra vez.",
     "INVALID_SALES_REQUEST": "Falta algo en el formulario o hay un dato que no se admite. Revisa lo que escribiste e inténtalo de nuevo.",
     "INVOICE_NOT_FOUND": "No encontramos esa factura.",
     "TAKING_NOT_FOUND": "No encontramos esos cobros.",
@@ -193,6 +194,7 @@
     "rejectedTitle": "Estas líneas no se pudieron leer",
     "rejectedLine": "Línea {line}: {reason}",
     "reasons": {
+      "changed": "ese pago ya está con otras cifras; si estas son las buenas, anula el anterior y súbelo otra vez",
       "unreadable": "no se pudo leer la fecha o un importe",
       "mismatch": "las comisiones y los reembolsos suman más que los cobros con tarjeta"
     },

@@ -15,6 +15,7 @@ export const PAYROLL_ERROR_CODES = {
   PAY_RUN_NOT_FOUND: "PAY_RUN_NOT_FOUND",
   PAY_RUN_NOT_EDITABLE: "PAY_RUN_NOT_EDITABLE",
   PAY_RUN_HAS_PAYMENTS: "PAY_RUN_HAS_PAYMENTS",
+  SUMMARY_EXISTS: "SUMMARY_EXISTS",
   IDENTIFIERS_MISSING: "IDENTIFIERS_MISSING",
   IMPORT_INVALID: "IMPORT_INVALID",
   PAYROLL_REPOSITORY_CONFLICT: "PAYROLL_REPOSITORY_CONFLICT",
@@ -24,7 +25,7 @@ export type PayrollErrorCode = (typeof PAYROLL_ERROR_CODES)[keyof typeof PAYROLL
 export class PayrollError extends Error {
   readonly name = "PayrollError";
   /** `detail` never holds an identifier: it names employees by id only. */
-  constructor(readonly code: PayrollErrorCode, readonly detail?: { employeeIds?: string[]; row?: number }) {
+  constructor(readonly code: PayrollErrorCode, readonly detail?: { employeeIds?: string[]; row?: number; run?: { id: string; runDate: string; netPence: number } }) {
     super(code);
   }
 }

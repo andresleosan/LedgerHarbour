@@ -158,6 +158,12 @@
     "director_class_2": "Administrador y propietario: no se calcula seguridad social del empleado."
   },
   "import": {
+    "already": {
+      "title": "Ya hay una nómina importada de ese mes",
+      "body": "Se pagaron {amount} el {date}. ¿Este resumen la corrige?",
+      "replace": "Sí, sustituirla",
+      "another": "No, es otro pago"
+    },
     "title": "¿Ya haces la nómina en otro sitio?",
     "description": "Pega el resumen mensual de tu otra nómina, una línea por empleado, en libras. La primera línea debe nombrar las columnas exactamente: employee, gross, itis, primary, secondary, net. Es decir: nombre del empleado, pago antes de descuentos, impuesto sobre la renta, seguridad social descontada al personal, seguridad social que pagas tú y pago al personal. La app lo añade a tus libros tal cual y no calcula nada.",
     "month": "Mes",

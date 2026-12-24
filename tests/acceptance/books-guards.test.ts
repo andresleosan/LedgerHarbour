@@ -224,3 +224,51 @@ it("takings and pay already matched to the bank are not cancelled under the matc
   await match("ALEX PAY", "net_pay", run.id, 0);
   expect((await l.w.call("POST", `${l.w.base}/payroll/runs/${run.id}/void`, {})).status).toBe(200);
 });
+
+it("a payroll summary imported again, corrected, takes the place of the first one", async () => {
+  l = await lab("E");
+  for (const fullName of ["Alex Invented", "Sam Invented"]) await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName, payBasis: "salary", monthlySalary: "1900.00" });
+  const csv = (gross: string, net: string, name = "Alex Invented") => `employee,gross,itis,primary,secondary,net\n${name},${gross},100.00,50.00,60.00,${net}\n`;
+  interface Answer { id?: string; status?: string; already?: { id: string; runDate: string; netPence: number } }
+  const send = (text: string, over: { runDate?: string; replaces?: string | null } = {}) => l!.w.ok<Answer>("POST", `${l!.w.base}/payroll/imports`, { period: "2026-03", runDate: "2026-03-31", csv: text, ...over });
+  const wages = async () => (await balances(l!))["expense.wages"];
+  const first = await send(csv("1000.00", "850.00"));
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-31", narrative: "ALEX PAY", amountPence: -85_000 }]);
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: (await movementCalled(l, "ALEX PAY")).id, parts: [{ source: "net_pay", itemId: first.id, amountPence: 85_000 }] });
+
+  expect(await send(csv("1100.00", "950.00"))).toEqual({ already: { id: first.id, runDate: "2026-03-31", netPence: 85_000 } });
+  expect(await wages()).toBe(100_000);
+  // One tap: it takes the place of the first, and what the bank paid stays matched to it.
+  expect((await send(csv("1100.00", "950.00"), { replaces: first.id })).id).toBe(first.id);
+  expect(await wages()).toBe(110_000);
+  expect((await l.w.ok<Array<{ source: string; outstandingPence: number }>>("GET", `${l.w.base}/bank/open-items`)).find((item) => item.source === "net_pay")?.outstandingPence).toBe(-10_000);
+  expect((await send(csv("1100.00", "950.00"))).id).toBe(first.id); // the same file again
+  expect((await send(csv("200.00", "50.00"), { replaces: null })).status).toBe("posted"); // or it is another pay
+  expect(await wages()).toBe(130_000);
+  expect((await send(csv("300.00", "150.00", "Sam Invented"))).status).toBe("posted"); // somebody else: nothing to ask
+  expect(await wages()).toBe(160_000);
+});
+
+it("a payroll summary cancelled by mistake can be imported again", async () => {
+  l = await lab("E");
+  await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const body = { period: "2026-03", runDate: "2026-03-31", csv: "employee,gross,itis,primary,secondary,net\nAlex Invented,1000.00,100.00,50.00,60.00,850.00\n" };
+  const run = await l.w.ok<{ id: string }>("POST", `${l.w.base}/payroll/imports`, body);
+  await l.w.ok("POST", `${l.w.base}/payroll/runs/${run.id}/void`, {});
+  expect((await l.w.ok<{ status: string }>("POST", `${l.w.base}/payroll/imports`, body)).status).toBe("posted");
+  expect((await balances(l))["expense.wages"]).toBe(100_000);
+});
+
+it("a card report uploaded twice adds nothing, and a changed row is told instead of added or lost", async () => {
+  l = await lab("S1");
+  const upload = (rows: string) => l!.w.ok<{ recorded: unknown[]; rejected: Array<{ line: number; reason: string }> }>("POST", `${l!.w.base}/sales/settlements/import`, { provider: "CardCo", csv: `date,gross,fees,reference\n${rows}` });
+  const fees = async () => (await balances(l!))["expense.payment_fees"];
+  // Two equal payouts of one day in one file are two.
+  const rows = "2026-03-05,100.00,2.00,\n2026-03-05,100.00,2.00,\n2026-03-06,50.00,1.00,PO-9\n";
+  for (let time = 0; time < 2; time += 1) expect(await upload(rows)).toMatchObject({ rejected: [] });
+  expect(await fees()).toBe(500);
+  expect((await upload("2026-03-05,100.00,3.00,\n2026-03-06,60.00,1.00,PO-9\n2026-03-07,10.00,0.50,\n")).rejected).toEqual([{ line: 2, reason: "recorded with other amounts" }, { line: 3, reason: "recorded with other amounts" }]);
+  expect(await fees()).toBe(550);
+  const byHand = await l.w.call<{ error: { code: string } }>("POST", `${l.w.base}/sales/settlements`, { date: "2026-03-06", provider: "CardCo", reference: "PO-9", grossPence: 7_000, feesPence: 100 });
+  expect([byHand.status, byHand.body.error.code]).toEqual([409, "SETTLEMENT_RECORDED"]);
+});

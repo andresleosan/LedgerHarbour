@@ -22,11 +22,15 @@ export interface RecordSettlementInput {
   refundsPence?: number;
 }
 
+type Figures = { date: string; grossPence: number; feesPence?: number; refundsPence?: number };
+const sameFigures = (stored: Settlement, row: Figures): boolean =>
+  stored.settlementDate === row.date && stored.grossPence === row.grossPence && stored.feesPence === (row.feesPence ?? 0) && stored.refundsPence === (row.refundsPence ?? 0);
+
 /**
  * A processor payout: the gross it covers, less fees, less refunds. The gross was cleared into the card account when the
  * takings were recorded; this clears the fees and refunds out of it, leaving the payout for the bank line to match.
  * A repeated request (same `clientKey`) returns the payout it made the first time.
- * A settlement with the same provider and reference is returned as it is, so a re-imported report adds nothing.
+ * A settlement with the same provider, reference and figures is returned as it is, so a re-imported report adds nothing.
  */
 export async function recordSettlement(businessId: BusinessId, input: RecordSettlementInput, actor: OnboardingActor, deps: SalesDependencies): Promise<Settlement> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
@@ -48,6 +52,8 @@ export async function recordSettlement(businessId: BusinessId, input: RecordSett
   if (payoutPence < 0) throw new SalesError("INVALID_SALES_REQUEST", "payout");
   if (reference) {
     const existing = await deps.sales.findSettlementByReference(businessId, provider, reference);
+    // The same payout is returned; the same reference with other amounts is a correction, and it must not look saved.
+    if (existing && !sameFigures(existing, { date, grossPence, feesPence, refundsPence })) throw new SalesError("SETTLEMENT_RECORDED");
     if (existing) return existing;
   }
   await assertPeriodOpen(deps.ledger, businessId, date);
@@ -135,17 +141,29 @@ export function parseSettlementCsv(text: string, provider: string): { rows: Pars
   return { rows, rejected };
 }
 
-/** Records every readable row of a payout report; rows already recorded are skipped by their reference. */
+/**
+ * Records every readable row of a payout report. A row already recorded is skipped: by its reference, or without one by its day
+ * and amounts (two equal payouts of one report are two). One recorded with other amounts is listed, not added beside it.
+ */
 export async function importSettlementCsv(businessId: BusinessId, input: { provider: string; csv: string }, actor: OnboardingActor, deps: SalesDependencies): Promise<{ recorded: Settlement[]; rejected: Array<{ line: number; reason: string }> }> {
   const provider = boundedText(input?.provider, "provider", 100)!;
   if (typeof input.csv !== "string" || input.csv.length > 1_000_000) throw new SalesError("INVALID_SALES_REQUEST", "csv");
   const parsed = parseSettlementCsv(input.csv, provider);
   const recorded: Settlement[] = [];
   const rejected = [...parsed.rejected];
+  const before = (await deps.sales.listSettlements(businessId)).filter((stored) => stored.provider === provider && stored.voidedAt === null);
+  const taken = new Set<string>();
   for (const row of parsed.rows) {
     try {
+      if (!row.reference) {
+        const ofDay = before.filter((stored) => stored.settlementDate === row.date && !taken.has(stored.id));
+        const same = ofDay.find((stored) => sameFigures(stored, row));
+        if (same) { taken.add(same.id); recorded.push(same); continue; }
+        if (ofDay.some((stored) => !parsed.rows.some((other) => sameFigures(stored, other)))) throw new SalesError("SETTLEMENT_RECORDED");
+      }
       recorded.push(await recordSettlement(businessId, row, actor, deps));
     } catch (error) {
+      if (error instanceof SalesError && error.code === "SETTLEMENT_RECORDED") { rejected.push({ line: row.line, reason: "recorded with other amounts" }); continue; }
       if (!(error instanceof SalesError) || error.code !== "INVALID_SALES_REQUEST") throw error;
       rejected.push({ line: row.line, reason: "amounts do not add up" });
     }

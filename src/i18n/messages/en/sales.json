@@ -32,6 +32,7 @@
     "overdue": "Overdue"
   },
   "errors": {
+    "SETTLEMENT_RECORDED": "That payout is already recorded with other amounts. If these are right, cancel it and save again.",
     "INVALID_SALES_REQUEST": "Something in the form is missing or not allowed. Check what you typed and try again.",
     "INVOICE_NOT_FOUND": "We could not find that invoice.",
     "TAKING_NOT_FOUND": "We could not find those takings.",
@@ -193,6 +194,7 @@
     "rejectedTitle": "These lines could not be read",
     "rejectedLine": "Line {line}: {reason}",
     "reasons": {
+      "changed": "that payout is already recorded with other amounts; if these are right, cancel it and upload again",
       "unreadable": "the date or an amount could not be read",
       "mismatch": "the fees and refunds add up to more than the card takings"
     },
