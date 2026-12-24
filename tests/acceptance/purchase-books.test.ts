@@ -298,3 +298,41 @@ describe("a save the app was cut off from, before the books", () => {
     expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000 });
   });
 });
+
+describe("two people at the same moment", () => {
+  const statuses = (answers: ReadonlyArray<{ status: number }>) => answers.map((answer) => answer.status).sort();
+  const sell = (key: string) => issueSale(l.w, { key, customer: "Blue Cafe", date: "2026-03-20", lines: [{ description: "Work", netPence: 10_000, treatment: "standard" }] });
+
+  it("cannot match two whole payments to one invoice, bought or sold, nor two halves lose one of them", async () => {
+    l = await openLab("S1");
+    const bill = await buy(l, paper("BILL", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const [sale, halves] = [await sell("SALE"), await sell("HALVES")];
+    const lines = await statement(l, ["OUT 1", "OUT 2", "IN 1", "IN 2", "HALF 1", "HALF 2"].map((narrative, index) => (
+      { date: `2026-04-0${index + 1}`, narrative, amountPence: narrative.startsWith("OUT") ? -10_000 : narrative.startsWith("IN") ? 10_000 : 5_000 })));
+    expect(statuses(await Promise.all(["OUT 1", "OUT 2"].map((line) => match(l, lines[line], bill.invoiceId, 10_000))))).toEqual([200, 404]);
+    expect(statuses(await Promise.all(["IN 1", "IN 2"].map((line) => match(l, lines[line], sale.id, 10_000, "sales_invoice"))))).toEqual([200, 404]);
+    expect(statuses(await Promise.all(["HALF 1", "HALF 2"].map((line) => match(l, lines[line], halves.id, 5_000, "sales_invoice"))))).toEqual([200, 200]);
+    expect(await owed()).toEqual([]);
+    // What is left without a place is the second payment out and the second one in.
+    expect(await books(l)).toEqual({ bank: 10_000, "cos.purchases": 10_000, "income.sales": -20_000 });
+    expect(await waiting(l)).toHaveLength(2);
+  });
+
+  it("cannot credit one invoice twice over", async () => {
+    l = await openLab("S1");
+    const sale = await sell("SALE");
+    const credit = () => l.w.call("POST", `${l.w.base}/sales/invoices/${sale.id}/credit-notes`, { date: "2026-03-23", creditPence: 10_000 });
+    expect(statuses(await Promise.all([credit(), credit()]))).toEqual([201, 409]);
+    expect(await books(l)).toEqual({});
+  });
+
+  it("cannot pay an invoice while it is voided", async () => {
+    l = await openLab("S1");
+    const bill = await buy(l, paper("BILL", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-04-01", narrative: "PAYS", amountPence: -10_000 }]);
+    await Promise.all([match(l, lines.PAYS, bill.invoiceId, 10_000), l.w.call("POST", `/api/invoices/${bill.invoiceId}/void`, {})]);
+    const review = await l.w.ok<{ invoice: { voidedAt: string | null } }>("GET", `/api/invoices/${bill.invoiceId}/review`);
+    // Whoever was first: a voided invoice holds no line, and one that stands is paid by it.
+    expect(await books(l)).toEqual(review.invoice.voidedAt ? { bank: -10_000, suspense: 10_000 } : { bank: -10_000, "cos.purchases": 10_000 });
+  });
+});

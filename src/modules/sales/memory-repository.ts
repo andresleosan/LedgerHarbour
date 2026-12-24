@@ -1,4 +1,5 @@
 import { belongsToKey, DuplicateClientKeyError } from "../shared/client-key";
+import { settlingInMemory } from "../shared/settling";
 import type { BusinessId } from "../tenancy/types";
 import type { NewSalesInvoice, SalesRepository } from "./repository";
 import type { Settlement, SalesInvoice, Taking } from "./types";
@@ -14,7 +15,9 @@ export function createMemorySalesRepository(): SalesRepository {
   const copy = <T>(value: T): T => structuredClone(value);
   const own = <T extends { businessId: BusinessId }>(map: Map<string, T>, businessId: BusinessId) => [...map.values()].filter((row) => row.businessId === businessId);
 
-  return {
+  const repository: SalesRepository = {
+    settling: settlingInMemory((operation) => repository.transaction(operation)),
+
     async transaction(operation) {
       if (depth > 0) return operation();
       const previous = tail;
@@ -108,4 +111,5 @@ export function createMemorySalesRepository(): SalesRepository {
       return copy(settlement);
     },
   };
+  return repository;
 }

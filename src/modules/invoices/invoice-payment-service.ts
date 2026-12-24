@@ -136,7 +136,7 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
   const answer = normalizePayment(payment);
   const bank = await bankOf(input);
   const freed: string[] = [];
-  return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
+  return changeApproved(invoiceId, actor, input, (current, resolved, transactionTenancy, actorId) => bank.settling(current.businessId, async () => {
     if (answer.status === "unpaid") freed.push(...await releaseItemAllocations(current.businessId, PURCHASE_SOURCE, current.id, { bank, money: resolved.money, ledger: resolved.ledger }));
     else if (await paidByBankLines(current, { ...input, bank, money: resolved.money }) > 0) throw new InvoiceError(INVOICE_ERROR_CODES.PAID_BY_BANK_LINE);
     // The owner's own payment is entered on the invoice's date; one from an account, on the day it was paid.
@@ -146,21 +146,21 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(answer), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(answer) });
     return saved;
-  }, { emits: "invoice_payment_changed", freed });
+  }), { emits: "invoice_payment_changed", freed });
 }
 
 /** Voids an approved invoice for good and removes its movements; a bank line that paid it goes back to review. Voiding twice changes nothing. */
 export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<Invoice> {
   const bank = await bankOf(input);
   const freed: string[] = [];
-  return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
+  return changeApproved(invoiceId, actor, input, (current, resolved, transactionTenancy, actorId) => bank.settling(current.businessId, async () => {
     const at = new Date().toISOString();
     await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
     freed.push(...await releaseItemAllocations(current.businessId, PURCHASE_SOURCE, current.id, { bank, money: resolved.money, ledger: resolved.ledger }));
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_voided", entityId: saved.id });
     return saved;
-  }, { allowVoided: true, emits: "invoice_voided", freed });
+  }), { allowVoided: true, emits: "invoice_voided", freed });
 }
 
 /**
