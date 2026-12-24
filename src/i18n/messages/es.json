@@ -938,7 +938,7 @@
     "requestsTitle": "Tus solicitudes",
     "requestWaiting": "En espera",
     "requestNotApproved": "No aprobada",
-    "requestPending": "LedgerHarbour la está revisando. No tienes que hacer nada.",
+    "requestPending": "LedgerHarbour la está revisando. Cuando la apruebe, entra o recarga esta página y se abrirá tu negocio.",
     "ownRequestRejected": "No se aprobó.",
     "noResultsTitle": "No hay ningún negocio con ese nombre",
     "resultsCount": "{count} negocios encontrados",

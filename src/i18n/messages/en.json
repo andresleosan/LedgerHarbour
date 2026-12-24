@@ -938,7 +938,7 @@
     "requestsTitle": "Your requests",
     "requestWaiting": "Waiting",
     "requestNotApproved": "Not approved",
-    "requestPending": "LedgerHarbour is checking it. You do not need to do anything.",
+    "requestPending": "LedgerHarbour is reviewing it. Once it is approved, sign in or reload this page and your business opens.",
     "ownRequestRejected": "It was not approved.",
     "noResultsTitle": "No business with that name",
     "resultsCount": "{count} businesses found",
