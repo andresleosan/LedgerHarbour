@@ -197,10 +197,11 @@ export default function WorkbookView({ businessId, access }: { businessId: strin
             <Button id={renameId} aria-label={fill(copy.renameFor, { name: heading.displayName })} disabled={rowBusy} onClick={() => { clearRowError(heading.id); setEditingId(heading.id); }}>{copy.rename}</Button>
             {!heading.blockedReason ? (
               <Button
+                aria-label={`${heading.isActive ? copy.deactivate : copy.activate}: ${heading.displayName}`}
                 busy={busy === `${heading.id}:active`}
                 disabled={rowBusy}
                 onClick={() => heading.isActive ? void stopUsing(heading) : void save(heading, { isActive: true }, "active", "action", (saved) => fill(copy.headingActivated, { name: saved.displayName }))}
-              >{heading.isActive ? copy.deactivate : copy.activate}<span className="sr-only"> {heading.displayName}</span></Button>
+              >{heading.isActive ? copy.deactivate : copy.activate}</Button>
             ) : null}
           </div>
         ) : null}
