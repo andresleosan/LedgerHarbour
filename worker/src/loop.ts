@@ -15,6 +15,7 @@ import {
   ServerError,
   type ServerClient,
 } from "./api-client.ts";
+import { createBatch } from "./double/batch.ts";
 import { fieldsForPerson, type AuditTrail, type ReaderPair, type ReaderRole } from "./double/types.ts";
 import { LeaseLostError, withLease } from "./lease.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
@@ -50,6 +51,8 @@ export interface LoopDeps {
   now(): number;
 }
 export const INTERACTIVE_KINDS = ["line_proposal", "invoice_read"] as const;
+/** Invoices read at once when two models read each one (see double/batch.ts). Each keeps its own lease and is delivered as it ends. */
+export const BATCH_MAX = 3;
 export const PAUSE_MS = 5_000;
 export const NOT_READY_MS = 30_000;
 export const MAX_BACKOFF_MS = 60_000;
@@ -176,8 +179,42 @@ export async function runLoop(
     }
   }
 
-  /** `within`: the kind of the job this one runs inside of, whose model it shares. */
-  async function runJob(job: ClaimedJob, within?: WorkerJobKind) {
+  /**
+   * An invoice and, if more are waiting, up to BATCH_MAX together. One that comes back after a failed attempt is read
+   * alone: if it is the paper that brings the reader down, it does not spend the attempts of the others.
+   */
+  async function runInvoices(job: ClaimedJob) {
+    const pair = paired && job.kind === "invoice_read" && job.attempt === 1 ? models.readersFor?.("invoice_read") : null;
+    if (!pair) return runJob(job);
+    const running: Promise<void>[] = [];
+    const more = () => running.length < BATCH_MAX && !signal.aborted && !fatal && !deps.isPaused();
+    const take = (kinds: WorkerJobKind[]) => client.claim(kinds, 0, signal).catch(() => null);
+    const batch = createBatch(pair, {
+      // What a person is waiting for does not wait for the batch. Asked together with the invoices, the app gives its turn
+      // to each: the questions nobody waits for go after them.
+      async between(loaded) {
+        if (loaded !== "first" || !interactive.includes("line_proposal") || !models.sameModel("invoice_read", "line_proposal") || signal.aborted || fatal) return;
+        const next = await take(more() ? ["line_proposal", "invoice_read"] : ["line_proposal"]);
+        if (next?.kind === "invoice_read") add(next);
+        else if (next) await runJob(next, "invoice_read");
+      },
+    });
+    const add = (invoice: ClaimedJob) => {
+      const { readers, leave } = batch.join();
+      running.push(runJob(invoice, undefined, readers).finally(leave));
+    };
+    add(job);
+    while (more()) {
+      const next = await take(["invoice_read"]);
+      if (!next) break;
+      add(next);
+    }
+    // One may join while the others are read.
+    for (let i = 0; i < running.length; i++) await running[i];
+  }
+
+  /** `within`: the kind of the job this one runs inside of, whose model it shares. `shared`: the readers of its batch. */
+  async function runJob(job: ClaimedJob, within?: WorkerJobKind, shared?: ReaderPair) {
     const started = deps.now();
     let model = "";
     const audit = deps.audit?.open({
@@ -244,7 +281,7 @@ export async function runLoop(
         { betweenSteps },
         async (ctx) => {
           // Under the lease, so the app hears from us while a model loads.
-          const pair = within ? null : (models.readersFor?.(job.kind) ?? null);
+          const pair = within ? null : (shared ?? models.readersFor?.(job.kind) ?? null);
           const used = new Set<ReaderRole>();
           const readers =
             pair &&
@@ -313,12 +350,12 @@ export async function runLoop(
     }
     if (paused) log.info("resumed");
     paused = false;
-    // Another invoice that is already waiting starts with the model the last one ended with.
+    // Another invoice that is already waiting starts with the model the last one ended with, unless a person waits for an answer.
     const startable = models.secondCanStart?.() ?? [];
     if (startable.length) {
-      const next = await client.claim(startable, 0, signal).catch(() => null);
+      const next = await client.claim(deps.config.kinds.filter((kind) => kind === "line_proposal" || startable.includes(kind)), 0, signal).catch(() => null);
       if (next) {
-        await runJob(next);
+        await runInvoices(next);
         continue;
       }
       if (signal.aborted) break;
@@ -355,6 +392,6 @@ export async function runLoop(
       await wait(backoff);
       continue;
     }
-    if (job) await runJob(job);
+    if (job) await runInvoices(job);
   }
 }
