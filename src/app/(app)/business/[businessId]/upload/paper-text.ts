@@ -1,5 +1,6 @@
 /** How each paper of the upload list reads: its title, its state in a few words, and what is left to do with it. No React here. */
 import type { messages } from "@/i18n/config";
+import { NEEDS_ANOTHER_FILE, UPLOAD_ERROR_KEYS } from "@/modules/documents/upload-error-text";
 
 import { totalText } from "../invoices/_components/invoice-text";
 import { pendingState, reasonText } from "../invoices/_components/pending-shared";
@@ -11,19 +12,10 @@ export type PaperGroup = "help" | "review" | "moving" | "done";
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
 
-const ERROR_KEYS = {
-  EMPTY_DOCUMENT: "emptyError", DOCUMENT_TOO_LARGE: "sizeError", UPLOAD_REQUEST_TOO_LARGE: "sizeError", INVALID_UPLOAD_METADATA: "metadataError",
-  UNSUPPORTED_DOCUMENT_FORMAT: "formatError", DOCUMENT_MIME_EXTENSION_MISMATCH: "metadataMismatchError", DOCUMENT_SIGNATURE_MISMATCH: "corruptError",
-  DOCUMENT_PASSWORD_PROTECTED: "passwordError", DOCUMENT_TOO_MANY_PAGES: "pagesError", DOCUMENT_MULTIPAGE_IMAGE: "multipageError", FILE_UNREADABLE: "unreadableError",
-  BUSINESS_ACCESS_DENIED: "accessError", INSUFFICIENT_CAPABILITY: "accessError", INACTIVE_BUSINESS: "inactiveError", BUSINESS_NOT_FOUND: "businessError", IDENTITY_REQUIRED: "identityError",
-  BUSINESS_DAILY_LIMIT: "dailyLimitError", UPLOAD_FAILED: "storageError", DOCUMENT_STORAGE_FAILURE: "storageError",
-} as const satisfies Record<string, keyof Texts["documents"]>;
-/** The same file would be refused again: only another one helps. */
-const NEEDS_ANOTHER = new Set(["EMPTY_DOCUMENT", "DOCUMENT_TOO_LARGE", "UPLOAD_REQUEST_TOO_LARGE", "UNSUPPORTED_DOCUMENT_FORMAT", "DOCUMENT_MIME_EXTENSION_MISMATCH", "DOCUMENT_SIGNATURE_MISMATCH", "DOCUMENT_PASSWORD_PROTECTED", "DOCUMENT_TOO_MANY_PAGES", "DOCUMENT_MULTIPAGE_IMAGE", "FILE_UNREADABLE"]);
-export const needsAnotherFile = (error: PaperError | undefined) => NEEDS_ANOTHER.has(error?.code ?? "");
+export const needsAnotherFile = (error: PaperError | undefined) => NEEDS_ANOTHER_FILE.has(error?.code ?? "");
 
 export function errorText(error: PaperError | undefined, bytes: number, copy: Texts["documents"], locale: string): string {
-  const key = ERROR_KEYS[error?.code as keyof typeof ERROR_KEYS] ?? "unknownError";
+  const key = UPLOAD_ERROR_KEYS[error?.code as keyof typeof UPLOAD_ERROR_KEYS] ?? "unknownError";
   // Rounded up, so a file just over the limit never reads "10 MB and the limit is 10 MB".
   const mb = (Math.ceil(bytes / (1024 * 1024) * 10) / 10).toLocaleString(locale === "es" ? "es-ES" : "en-GB");
   return fill(copy[key], { mb, pages: error?.pages ?? "", maxPages: error?.maxPages ?? "" });
@@ -38,7 +30,7 @@ export function groupOf(paper: Paper): PaperGroup {
 
 /** The file's name while it is read; then who it is from, which is how the owner knows it. */
 export const titleOf = (paper: Paper, texts: Texts): string => paper.invoice?.supplier?.trim() || paper.name || texts.capture.queue.paper;
-/** What it adds up to, once read: beside its state, where a long supplier's name never hides it. */
+/** What it adds up to, once read: at the end of the first line, whole however long the supplier's name is. */
 export const amountOf = (paper: Paper): string => (paper.invoice ? totalText({ ...paper.invoice, warnings: paper.invoice.pending?.warnings }) : "");
 
 /** `doubt`: it says what the owner has to look at. */

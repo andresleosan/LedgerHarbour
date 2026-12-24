@@ -300,7 +300,7 @@ test("a paper in francs is never pounds by default, alone or with the rest: the 
   const firstId = await idOf(jersey.getByRole("link"));
   for (const n of [2, 3, 4]) await sendAndRead(page, pc, `jersey-${n}.jpg`, `jep ${n} ${suffix}`, { invoiceNumber: `J-${n}`, total: `1${n}.00`, currencyReference: "JEP" });
   const francs = await sendAndRead(page, pc, "francos.jpg", `francs ${suffix}`, { invoiceNumber: "F-1", total: "1000.00", currencyReference: "CHF" });
-  await expect(francs).toContainText("1000.00 CHF · Revisa la moneda");
+  await expect(francs).toContainText(/1000\.00 CHF.*Revisa la moneda/);
   await expect(francs).not.toContainText("£");
   const francsId = await idOf(francs.getByRole("link"));
 

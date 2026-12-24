@@ -21,6 +21,8 @@ export interface CategoryPickerProps {
   value: string;
   onChange(value: string): void;
   suggestedId?: string | null;
+  /** The page already says which one is chosen: only other ones are offered. */
+  valueShown?: boolean;
   /** The categories used lately, most recent first. */
   recentIds: string[];
   name: string;
@@ -39,7 +41,7 @@ const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, 
  * A category in one tap: the suggested one first, then the ones used lately, one line each; "Another…" opens a sheet with
  * a search box and every category. With nothing to go by it offers only the search: a guess from the catalogue is noise.
  */
-export function CategoryPicker({ headings, groupLabels, value, onChange, suggestedId, recentIds, name, legend, labelledBy, error, disabled, footer }: CategoryPickerProps) {
+export function CategoryPicker({ headings, groupLabels, value, onChange, suggestedId, valueShown, recentIds, name, legend, labelledBy, error, disabled, footer }: CategoryPickerProps) {
   const { capture } = useCaptureText();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -52,7 +54,7 @@ export function CategoryPicker({ headings, groupLabels, value, onChange, suggest
   add(value);
   recentIds.forEach(add);
 
-  const options = shortcutIds.map((id) => ({
+  const options = shortcutIds.filter((id) => !valueShown || id !== value).map((id) => ({
     value: id,
     label: byId.get(id)!.displayName,
     badge: id === suggestedId ? capture.bought.suggested : undefined,
@@ -69,7 +71,7 @@ export function CategoryPicker({ headings, groupLabels, value, onChange, suggest
         ? <ChoiceCards legend={legend} labelledBy={labelledBy} name={name} options={options} value={value} onChange={onChange} error={error} disabled={disabled} />
         : null}
       <div>
-        <Button variant="secondary" disabled={disabled} onClick={() => setOpen(true)}>{options.length > 0 ? capture.bought.another : capture.bought.sheetTitle}</Button>
+        <Button variant="secondary" disabled={disabled} onClick={() => setOpen(true)}>{options.length > 0 || (valueShown && value) ? capture.bought.another : capture.bought.sheetTitle}</Button>
       </div>
       <Sheet open={open} onClose={close} title={capture.bought.sheetTitle}>
         <div className={styles.pickerSearch}>

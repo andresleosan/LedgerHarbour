@@ -580,12 +580,12 @@ export function CaptureFlow(props: CaptureFlowProps) {
   // ---- Pieces shared by the review and the steps.
   const paperChoice = kind === "credit_note" ? "credit_note" : paper;
   const paperOptions = [{ value: "invoice", label: capture.papers.invoice }, { value: "receipt", label: capture.papers.receipt }, { value: "credit_note", label: copy.kindCreditNote }];
-  const categoryControl = (labelledBy?: string) => offered.length === 0 ? (
+  const categoryControl = (labelledBy?: string, valueShown = false) => offered.length === 0 ? (
     <Notice tone="info" action={<UseStandardCategories businessId={businessId} locale={locale} onDone={onHeadingsChanged} />}>{messages[locale].standardCategories.hint}</Notice>
   ) : (
     <CategoryPicker
       name="capture-category" legend={labelledBy ? undefined : words("category").question} labelledBy={labelledBy} headings={offered} groupLabels={groupLabels}
-      value={headingId} onChange={chooseHeading} suggestedId={payload.suggestedHeadingId} recentIds={recentIds} error={codingError} footer={addControl}
+      value={headingId} onChange={chooseHeading} suggestedId={payload.suggestedHeadingId} valueShown={valueShown} recentIds={recentIds} error={codingError} footer={addControl}
     />
   );
 
@@ -860,7 +860,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
       ) : (
         <>
           {categoryAsked || linesText ? <p className={styles.muted} role="status">{categoryAsked && chosen ? <>{capture.simple.chosenByReader} <strong data-testid="chosen-category">{chosen.displayName}</strong></> : choosing ? capture.simple.choosing : linesText || capture.bought.none}</p> : null}
-          {categoryControl("capture-bought-title")}
+          {categoryControl("capture-bought-title", categoryAsked && open !== "category")}
           {chosen && open === "category" ? <div><Button variant="quiet" onClick={() => { setOpen(null); setAdding(false); focusAfter.current = "[data-detail='category'] button"; }}>{capture.common.cancel}</Button></div> : null}
         </>
       )}

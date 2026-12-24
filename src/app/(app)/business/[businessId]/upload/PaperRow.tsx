@@ -101,8 +101,11 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
         ? <img className={styles.thumb} src={paper.previewUrl} alt="" onError={() => setBroken(true)} />
         : <span className={styles.thumb} aria-hidden="true">{extension ?? <svg width="20" height="20" viewBox="0 0 24 24" focusable="false"><path d="M6 3h8l4 4v14H6zM14 3v4h4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" /></svg>}</span>}
       <div className={styles.main}>
-        {open ? <Link className={styles.name} href={open.href} title={name}>{title}<span className="sr-only"> {open.says ?? open.cue}</span></Link> : <p className={styles.name} title={name}>{title}</p>}
-        <p className={styles.state}>{amount ? <><strong className={styles.amount}>{amount}</strong> · </> : null}<span className={state.tone ? styles[state.tone] : undefined}>{state.text}</span></p>
+        <div className={styles.first}>
+          {open ? <Link className={styles.name} href={open.href} title={name}>{title}<span className="sr-only"> {open.says ?? open.cue}</span></Link> : <p className={styles.name} title={name}>{title}</p>}
+          {amount ? <strong className={styles.amount}>{amount}</strong> : null}
+        </div>
+        <p className={styles.state}><span className={state.tone ? styles[state.tone] : undefined}>{state.text}</span></p>
       </div>
       {open ? <span className={styles.cue} aria-hidden="true">{paper.step === "duplicate" ? open.cue : null}<RowArrow /></span> : null}
       {more.length > 0 || showsPaper ? (

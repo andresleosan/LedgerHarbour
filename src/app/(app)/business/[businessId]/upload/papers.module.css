@@ -17,8 +17,10 @@ a.name::after { content: ""; position: absolute; inset: 0; }
 a.name:focus-visible { outline: none; }
 .row:has(a.name:focus-visible) { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
 .row:has(a.name):hover { background: var(--lh-surface-sunken); }
+.first { display: flex; align-items: baseline; justify-content: space-between; gap: var(--lh-space-3); }
+.first > .name { min-width: 0; }
 .state { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
-.amount { color: var(--lh-ink); font-variant-numeric: tabular-nums; }
+.amount { flex: none; color: var(--lh-ink); font-variant-numeric: tabular-nums; }
 .doubt { color: var(--lh-warning-ink); font-weight: 600; }
 .bad { color: var(--lh-danger); font-weight: 600; }
 .cue { grid-column: 3; display: flex; align-items: center; gap: var(--lh-space-1); color: var(--lh-brand-strong); font-size: var(--lh-text-sm); font-weight: 600; white-space: nowrap; }
