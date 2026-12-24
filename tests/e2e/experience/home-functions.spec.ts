@@ -306,7 +306,7 @@ test.describe("calendar", () => {
     await expect(main).toContainText("£300,000.00");
     await expect(main).toContainText("£250,000.00");
     await expect(main).toContainText("What you can do");
-    await expect(main.getByRole("link", { name: "Go to Filings" })).toHaveAttribute("href", new RegExp(`/business/${id}/filings`));
+    await expect(main.getByRole("link", { name: "Go to “For your accountant”" })).toHaveAttribute("href", new RegExp(`/business/${id}/year`));
     await close();
   });
 });

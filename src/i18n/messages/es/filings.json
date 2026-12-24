@@ -214,7 +214,6 @@
   "handoff": {
     "title": "Todo para tu contable",
     "intro": "Un solo archivo con todo el año: saldos, apuntes, documentos y cálculos.",
-    "year": "Año",
     "download": "Descargar el archivo"
   },
   "errors": {

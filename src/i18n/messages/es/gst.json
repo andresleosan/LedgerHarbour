@@ -87,8 +87,8 @@
     "returnDue": "La declaración anual vence el {date}.",
     "interimDue": "El pago a cuenta vence el {date}.",
     "notSupportedTitle": "Fuera de lo que la app puede preparar",
-    "handoff": "Tu contable necesita el paquete de traspaso, que recoge las cifras de tus libros. Se descarga en la página de Declaraciones.",
-    "handoffLink": "Ir a Declaraciones"
+    "handoff": "Tu contable necesita el paquete de traspaso, que recoge las cifras de tus libros. Se descarga en «Para tu contable».",
+    "handoffLink": "Ir a «Para tu contable»"
   },
   "corrections": {
     "title": "Correcciones de declaraciones anteriores",

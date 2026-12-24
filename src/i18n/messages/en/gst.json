@@ -87,8 +87,8 @@
     "returnDue": "The annual return is due by {date}.",
     "interimDue": "The interim payment is due by {date}.",
     "notSupportedTitle": "Outside what the app can prepare",
-    "handoff": "Your accountant needs the handoff pack, which holds the figures of your books. You download it on the Filings page.",
-    "handoffLink": "Go to Filings"
+    "handoff": "Your accountant needs the handoff pack, which holds the figures of your books. You download it under “For your accountant”.",
+    "handoffLink": "Go to “For your accountant”"
   },
   "corrections": {
     "title": "Corrections to earlier returns",

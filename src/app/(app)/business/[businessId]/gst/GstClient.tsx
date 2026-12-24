@@ -329,7 +329,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   };
 
   const renderUnsupported = ({ partialExemption }: GstReturnView) => (partialExemption.passes ? null : (
-    <Notice tone="warning" title={copy.scheme.notSupportedTitle} action={partialExemption.offerHandoffPack ? <ButtonLink href={pageHref("/filings")}>{copy.scheme.handoffLink}</ButtonLink> : undefined}>
+    <Notice tone="warning" title={copy.scheme.notSupportedTitle} action={partialExemption.offerHandoffPack ? <ButtonLink href={pageHref("/year")}>{copy.scheme.handoffLink}</ButtonLink> : undefined}>
       {partialExemption.notSupportedReason && <p className={styles.noticeText}>{partialExemption.notSupportedReason}</p>}
       {partialExemption.offerHandoffPack && <p className={styles.noticeText}>{copy.scheme.handoff}</p>}
     </Notice>

@@ -978,7 +978,7 @@
   },
   "yearSummary": {
     "title": "For your accountant",
-    "description": "Your accountant's workbook filled in with this year, and the figures behind it.",
+    "description": "Everything they need from this year, ready to download.",
     "yearLabel": "Year",
     "range": "{start} – {end}",
     "closedRange": "{start} – {end} (Closed)",

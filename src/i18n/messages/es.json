@@ -978,7 +978,7 @@
   },
   "yearSummary": {
     "title": "Para tu contable",
-    "description": "El libro de tu contable relleno con este año, y las cifras que lleva.",
+    "description": "Todo lo que necesita de este año, listo para descargar.",
     "yearLabel": "Año",
     "range": "{start} – {end}",
     "closedRange": "{start} – {end} (Cerrado)",

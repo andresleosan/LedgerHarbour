@@ -139,6 +139,18 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
     }
   };
 
+  /** Everything of the year in one archive: what most accountants ask for, so it goes before the workbook. */
+  const renderArchive = () => {
+    const words = messages[locale].filings.handoff;
+    return (
+      <section className={`lh-card ${compact.stack}`} aria-labelledby="archive-title">
+        <h2 className={compact.title} id="archive-title">{words.title}</h2>
+        <p>{words.intro}</p>
+        <div className="lh-actions"><ButtonLink variant="primary" href={`${api}/filings/handoff?yearId=${encodeURIComponent(yearId)}`} download>{words.download}</ButtonLink></div>
+      </section>
+    );
+  };
+
   const renderWorkbook = (current: Data) => {
     const { report } = current;
     const written = report.sheets.reduce((sum, sheet) => sum + sheet.rowsWritten, 0);
@@ -166,7 +178,7 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
           <>
             <p>{fill(plural(copy.workbookReady, written), { count: written })}</p>
             <div className="lh-actions">
-              <ButtonLink variant="primary" href={`${exportUrl}/export`} download>{copy.download}</ButtonLink>
+              <ButtonLink variant="secondary" href={`${exportUrl}/export`} download>{copy.download}</ButtonLink>
               {annex}
             </div>
             <details className="lh-disclosure">
@@ -293,6 +305,7 @@ export default function YearPage({ params }: { params: Promise<{ businessId: str
 
       {hasYear && data && (
         <div className={`${compact.page} ${loading ? compact.busy : ""}`} aria-busy={loading}>
+          {renderArchive()}
           {renderWorkbook(data)}
           {renderAccounts(data)}
           <div className={`lh-card ${compact.folds}`}>

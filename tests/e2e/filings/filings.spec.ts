@@ -29,7 +29,7 @@ async function showRow(page: Page, testId: string, name: RegExp) {
 }
 
 /** The sections used once a year are closed rows at the end of the page. */
-async function openSection(page: Page, id: "inputs" | "distributions" | "handoff") {
+async function openSection(page: Page, id: "inputs" | "distributions") {
   await page.locator(`#${id} > details > summary`).click({ timeout: 90_000 });
   await expect(page.locator(`#${id} > details`)).toHaveAttribute("open", "");
 }
@@ -141,10 +141,9 @@ test("prepares a sheet, keeps it from being approved while it is not ready, and 
   await expect(owner.getByTestId("voucher-notice")).toContainText("Hace falta un comprobante");
   await expectNoHorizontalOverflow(owner);
 
-  // At desktop width the same page shows the list and the accountant archive link.
+  // At desktop width the same page shows the list; the archive for the accountant has its own page.
   await owner.setViewportSize({ width: 1280, height: 800 });
-  await owner.goto(`/business/${businessId}/filings?locale=en`);
-  await openSection(owner, "handoff");
+  await owner.goto(`/business/${businessId}/year?locale=en`);
   await expect(owner.getByRole("link", { name: "Download the archive" })).toHaveAttribute("href", /\/filings\/handoff\?yearId=/);
   const archive = await browserApiRequest(owner, `${base}/filings/handoff?yearId=${(JSON.parse((await browserApiRequest(owner, `${base}/financial-years`)).body) as Array<{ id: string }>)[0].id}`);
   expect(archive.status).toBe(200);

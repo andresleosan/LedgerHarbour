@@ -750,15 +750,6 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
               {withYear(<ReadOnlyFields><InputsEditor ctx={ctx} /></ReadOnlyFields>)}
             </Fold>
             {hasShareholders ? <Fold id="distributions" title={copy.distributions.title}><ReadOnlyFields><Distributions ctx={ctx} /></ReadOnlyFields></Fold> : null}
-            <Fold id="handoff" title={copy.handoff.title}>
-              <p className={compact.muted}>{copy.handoff.intro}</p>
-              {withYear(
-                <div className={compact.bar}>
-                  <YearSelect ctx={ctx} label={copy.handoff.year} />
-                  <ButtonLink variant="secondary" href={`${api}/handoff?yearId=${encodeURIComponent(yearId)}`}>{copy.handoff.download}</ButtonLink>
-                </div>,
-              )}
-            </Fold>
           </div>
         </>
       ) : null}
