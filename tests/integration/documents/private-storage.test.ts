@@ -182,6 +182,7 @@ describe("private document storage and service boundaries", () => {
     const documentRepository = createDocumentRepository();
     documentRepository.transaction = async (operation) => {
       await operation();
+      documentRepository.documents.clear();
       throw new Error("transaction commit failed");
     };
 
@@ -191,6 +192,22 @@ describe("private document storage and service boundaries", () => {
       storage,
     })).rejects.toMatchObject({ code: DOCUMENT_ERROR_CODES.STORAGE_FAILURE });
     await expect(storage.listKeys()).resolves.toEqual([]);
+  });
+
+  it("keeps the file and the paper when only the answer to the commit was lost, and the file when nobody can tell (LH-082)", async () => {
+    const { tenancy, created } = await setup();
+    const documentRepository = createDocumentRepository();
+    documentRepository.transaction = async (operation) => {
+      await operation();
+      throw new Error("connection lost");
+    };
+    const input = { tenancyRepository: tenancy, documentRepository, storage };
+    const saved = await createDocument({ businessId: created.id, upload: pdf() }, user("member"), input);
+    await expect(storage.listKeys()).resolves.toEqual([saved.privateObjectKey]);
+    expect(tenancy.auditEvents.filter((event) => event.type === "document_uploaded")).toEqual([expect.objectContaining({ entityId: saved.id, metadata: {} })]);
+    documentRepository.findById = async () => { throw new Error("no connection"); };
+    await expect(createDocument({ businessId: created.id, upload: { ...pdf("other.pdf"), checksum: "other" } }, user("member"), input)).rejects.toMatchObject({ code: DOCUMENT_ERROR_CODES.STORAGE_FAILURE });
+    await expect(storage.listKeys()).resolves.toHaveLength(2);
   });
 
   it("authorizes membership before business state and preserves inactive-member behavior", async () => {
@@ -239,9 +256,10 @@ describe("private document storage and service boundaries", () => {
     const corrupt = await uploadRoute(formFor(new File(["%PDF-1.7\ncorrupt body"], "corrupt.pdf", { type: "application/pdf" })), contextFor(created.id));
     expect(corrupt.status).toBe(400);
     await expect(corrupt.json()).resolves.toEqual({ error: { code: "DOCUMENT_SIGNATURE_MISMATCH", message: "The document content is corrupt or does not match its format." } });
-    const mismatched = await uploadRoute(formFor(new File([pdfBytes], "invoice.pdf", { type: "image/png" })), contextFor(created.id));
-    expect(mismatched.status).toBe(400);
-    await expect(mismatched.json()).resolves.toEqual({ error: { code: "DOCUMENT_MIME_EXTENSION_MISMATCH", message: "The document metadata does not match its content." } });
+    const mismatched = await uploadRoute(formFor(new File([pdfBytes, "\n"], "invoice.pdf", { type: "image/png" })), contextFor(created.id));
+    // The content decides what it is, not the type the browser says.
+    expect(mismatched.status).toBe(201);
+    await expect(mismatched.json()).resolves.toMatchObject({ originalMimeType: "application/pdf", reading: { state: "idle" } });
 
     await setCurrentIdentity(identity("unrelated-user"));
     const nonMemberUpload = await uploadRoute(formFor(new File([pdfBytes], "unrelated.pdf", { type: "application/pdf" })), contextFor(created.id));
@@ -264,7 +282,7 @@ describe("private document storage and service boundaries", () => {
 
     const duplicate = await uploadRoute(formFor(new File([pdfBytes], "renamed.pdf", { type: "application/pdf" })), contextFor(created.id));
     expect(duplicate.status).toBe(409);
-    await expect(duplicate.json()).resolves.toEqual({ error: { code: "DOCUMENT_DUPLICATE_CHECKSUM", message: "This document has already been uploaded." } });
+    await expect(duplicate.json()).resolves.toEqual({ error: { code: "DOCUMENT_DUPLICATE_CHECKSUM", message: "This document has already been uploaded.", existing: expect.objectContaining({ documentId: createdDto.id, fileName: "invoice.pdf", documentType: null, replaceable: false }) } });
 
     const unauthenticatedDownload = await (async () => {
       await clearCurrentIdentity();
@@ -315,7 +333,7 @@ describe("private document storage and service boundaries", () => {
 
     const putFailure = vi.spyOn(LocalPrivateStorage.prototype, "put").mockRejectedValueOnce(new Error("private filesystem detail"));
     defaultOnboardingRepository.businesses.get(created.id)!.isActive = true;
-    const storageFailure = await uploadRoute(formFor(new File([pdfBytes], "failure.pdf", { type: "application/pdf" })), contextFor(created.id));
+    const storageFailure = await uploadRoute(formFor(new File([pdfBytes, "\n\n"], "failure.pdf", { type: "application/pdf" })), contextFor(created.id));
     putFailure.mockRestore();
     expect(storageFailure.status).toBe(500);
     await expect(storageFailure.json()).resolves.toEqual({ error: { code: "DOCUMENT_STORAGE_FAILURE", message: "The document could not be stored." } });

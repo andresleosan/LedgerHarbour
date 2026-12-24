@@ -6,23 +6,10 @@ import {
   getInvoiceReading,
   INVOICE_READING_ERROR_CODES,
   InvoiceReadingError,
-  type InvoiceReadingDependencies,
 } from "../../../../../modules/invoices/invoice-reading";
-import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
+import { invoiceReadingDependencies } from "../../../../../modules/invoices/reading-route-support";
 
 type RouteContext = { params: Promise<{ documentId: string }> };
-
-function dependencies(): InvoiceReadingDependencies {
-  const persistence = getPersistenceContext();
-  return {
-    tenancyRepository: persistence.tenancyRepository,
-    documentRepository: persistence.documentRepository,
-    invoices: persistence.invoiceRepository,
-    jobs: persistence.jobRepository,
-    storage: persistence.storage,
-    workerQueue: persistence.workerQueue,
-  };
-}
 
 function errorResponse(error: unknown): NextResponse {
   // Each bundle has its own copy of the module in development: the name and code tell the error apart.
@@ -43,7 +30,7 @@ export async function GET(_request: Request, context: RouteContext) {
   if (!identity) return NextResponse.json({ error: { code: "IDENTITY_REQUIRED", message: "Sign in is required." } }, { status: 401 });
   const { documentId } = await context.params;
   try {
-    return NextResponse.json(await getInvoiceReading(documentId, identity, dependencies()), { headers: NO_STORE });
+    return NextResponse.json(await getInvoiceReading(documentId, identity, invoiceReadingDependencies()), { headers: NO_STORE });
   } catch (error) {
     return errorResponse(error);
   }
@@ -55,7 +42,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
   if (!identity) return NextResponse.json({ error: { code: "IDENTITY_REQUIRED", message: "Sign in is required." } }, { status: 401 });
   const { documentId } = await context.params;
   try {
-    return NextResponse.json(await cancelInvoiceReading(documentId, identity, dependencies()), { headers: NO_STORE });
+    return NextResponse.json(await cancelInvoiceReading(documentId, identity, invoiceReadingDependencies()), { headers: NO_STORE });
   } catch (error) {
     return errorResponse(error);
   }

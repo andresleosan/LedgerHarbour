@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
+import type { AuthIdentity } from "../../../../../modules/auth/auth-provider";
+import { BankError } from "../../../../../modules/bank/context";
+import { startStatementReading } from "../../../../../modules/bank/statement-pdf";
 import {
+  asDocumentError,
+  BusinessDailyLimitError,
   createDocument,
   DocumentError,
   OTHER_DOCUMENT_TYPES,
@@ -13,17 +18,29 @@ import { PurchasesError } from "../../../../../modules/purchases/repository";
 import { purchasesErrorResponse } from "../../../../../modules/purchases/route-support";
 import { listOtherDocuments } from "../../../../../modules/purchases/purchases-service";
 import { listDocuments } from "../../../../../modules/documents/document-list-service";
-import { MAX_UPLOAD_REQUEST_BODY_BYTES, MAX_UPLOAD_SIZE_BYTES, UploadValidationError, UPLOAD_ERROR_CODES, validateUpload } from "../../../../../modules/documents/file-validation";
+import { MAX_UPLOAD_REQUEST_BODY_BYTES, MAX_UPLOAD_SIZE_BYTES, UploadValidationError, UPLOAD_ERROR_CODES, validateUpload, type ValidatedUpload } from "../../../../../modules/documents/file-validation";
+import { existingPapers } from "../../../../../modules/documents/existing-papers";
+import { requireReadable, UnreadableUploadError } from "../../../../../modules/documents/upload-checks";
+import { invoicesUseReader } from "../../../../../modules/invoices/invoice-reading";
+import { invoiceReadingDependencies } from "../../../../../modules/invoices/reading-route-support";
+import { refileDocument } from "../../../../../modules/invoices/refile-document";
+import { startUploadedReading } from "../../../../../modules/invoices/uploaded-invoice";
+import { createBusinessUploadRateLimiter } from "../../../../../modules/security/rate-limit";
+import { statementPdfDependencies } from "../statement-readings/support";
 import { isBankStatementPdf } from "../../../../../modules/documents/statement-detect";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
-import { enforceAuthenticatedRateLimit } from "../../../../../modules/security/authenticated-rate-limit";
+import { enforceAuthenticatedRateLimit, rateLimitedResponse } from "../../../../../modules/security/authenticated-rate-limit";
 import { AuthenticatedRateLimitError, AuthenticatedRateLimitUnavailableError } from "../../../../../modules/security/rate-limit-errors";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
 type RouteContext = { params: Promise<{ businessId: string }> };
 
 function errorResponse(error: unknown): NextResponse {
+  if (error instanceof BusinessDailyLimitError) return rateLimitedResponse(error.resetAt, "BUSINESS_DAILY_LIMIT");
+  if (error instanceof UnreadableUploadError) {
+    return NextResponse.json({ error: { code: error.code, message: "The document cannot be read.", ...error.details } }, { status: 422 });
+  }
   if (error instanceof UploadValidationError) {
     const status = error.code === UPLOAD_ERROR_CODES.FILE_TOO_LARGE ? 413 : 400;
     return NextResponse.json({ error: { code: error.code, message: error.message } }, { status });
@@ -47,6 +64,38 @@ function requestLengthError(status: 411 | 413): NextResponse {
   }, { status });
 }
 
+/**
+ * LH-082: a bank statement is stored as one and starts being read here. Null when nobody can read it as a statement, and then
+ * nothing was stored. An earlier upload of the same file as a purchase that could not be read becomes the statement it is.
+ */
+async function startStatement(businessId: BusinessId, upload: ValidatedUpload, identity: AuthIdentity): Promise<NextResponse> {
+  const { documentRepository, statementReadingRepository, transaction } = getPersistenceContext();
+  const before = await documentRepository.findByChecksum?.(businessId, upload.checksum) ?? null;
+  if (before && before.documentType !== "bank_statement") {
+    if (before.documentType !== undefined || before.status !== "failed") throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
+    await refileDocument(before.id, { type: "bank_statement", year: new Date().getUTCFullYear() }, identity, { ...invoiceReadingDependencies(), transaction });
+  }
+  const alreadyThere = await statementReadingRepository.findLiveByHash(businessId, upload.checksum) !== null;
+  try {
+    const statement = await startStatementReading(businessId, upload, identity, statementPdfDependencies());
+    const document = await documentRepository.findByChecksum?.(businessId, upload.checksum);
+    if (!document) throw new DocumentError(DOCUMENT_ERROR_CODES.STORAGE_FAILURE);
+    return NextResponse.json({ looksLike: "bank_statement", document: toSafeDocument(document), statement, alreadyThere }, { status: 201 });
+  } catch (error) {
+    const code = error instanceof BankError ? error.code : null;
+    if (code === null) throw error;
+    const reason = code === "READER_OFF" || code === "READING_LIMIT" || code === "PDF_PAGES" ? code : "UNAVAILABLE";
+    return NextResponse.json({ looksLike: "bank_statement", statement: null, reason });
+  }
+}
+
+/** The paper a duplicate upload repeats, to take the owner to it; nothing when it cannot be told. */
+async function duplicateOf(businessId: BusinessId, checksum: string) {
+  const persistence = getPersistenceContext();
+  const [existing] = await existingPapers(businessId, [checksum], { documentRepository: persistence.documentRepository, invoices: persistence.invoiceRepository, readings: persistence.statementReadingRepository }).catch(() => []);
+  return existing ? { existing } : {};
+}
+
 export async function POST(request: Request, context: RouteContext) {
   const readOnly = await refuseReadOnlyMember(context);
   if (readOnly) return readOnly;
@@ -56,7 +105,7 @@ export async function POST(request: Request, context: RouteContext) {
     await enforceAuthenticatedRateLimit("upload", identity.providerUserId, request.headers);
   } catch (error) {
     if (error instanceof AuthenticatedRateLimitError || (error as { code?: unknown })?.code === "AUTHENTICATED_RATE_LIMITED") {
-      return NextResponse.json({ error: { code: "RATE_LIMITED", message: "Too many requests." } }, { status: 429 });
+      return rateLimitedResponse((error as { resetAt?: unknown }).resetAt);
     }
     if (error instanceof AuthenticatedRateLimitUnavailableError || (error as { code?: unknown })?.code === "AUTHENTICATED_RATE_LIMIT_UNAVAILABLE") {
       return NextResponse.json({ error: { code: "RATE_LIMIT_UNAVAILABLE", message: "Upload protection is temporarily unavailable." } }, { status: 503 });
@@ -69,6 +118,7 @@ export async function POST(request: Request, context: RouteContext) {
   if (!Number.isSafeInteger(requestBodyBytes)) return requestLengthError(411);
   if (requestBodyBytes > MAX_UPLOAD_REQUEST_BODY_BYTES) return requestLengthError(413);
   const { businessId } = await context.params;
+  let checksum: string | null = null;
   try {
     const form = await request.formData();
     const value = form.get("file");
@@ -87,18 +137,31 @@ export async function POST(request: Request, context: RouteContext) {
       other = { type: typeField as OtherDocumentType, year };
     }
     const upload = validateUpload({ name: value.name, mimeType: value.type, sizeBytes: value.size, data });
-    // Asked by the upload screen: a statement is not stored as a purchase; the screen offers the bank's import instead.
-    if (!other && form.get("detectStatement") === "1" && await isBankStatementPdf(upload)) return NextResponse.json({ looksLike: "bank_statement" });
+    checksum = upload.checksum;
+    // Asked by the upload screen, unless the owner has said it is an invoice. "start": stored as a statement and read; "1": only said.
+    const detect = form.get("asInvoice") === "1" ? null : form.get("detectStatement");
+    if (!other && (detect === "1" || detect === "start") && await isBankStatementPdf(upload)) {
+      return detect === "1" ? NextResponse.json({ looksLike: "bank_statement" }) : await startStatement(businessId as BusinessId, upload, identity);
+    }
+    if (!other) await requireReadable(upload, invoicesUseReader());
     const persistence = getPersistenceContext();
     const document = await createDocument({ businessId: businessId as BusinessId, upload, other }, identity, {
       tenancyRepository: persistence.tenancyRepository,
       documentRepository: persistence.documentRepository,
       storage: persistence.storage,
       jobs: persistence.jobRepository,
+      dailyLimiter: createBusinessUploadRateLimiter(),
     });
-    return NextResponse.json(toSafeDocument(document), { status: 201 });
+    if (other) return NextResponse.json(toSafeDocument(document), { status: 201 });
+    const reading = await startUploadedReading(document, identity, invoiceReadingDependencies());
+    const latest = await persistence.documentRepository.findById(document.id).catch(() => null);
+    return NextResponse.json({ ...toSafeDocument(latest ?? document), reading }, { status: 201 });
   } catch (error) {
-    return errorResponse(error);
+    const known = asDocumentError(error);
+    if (known?.code === DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM && checksum) {
+      return NextResponse.json({ error: { code: known.code, message: known.message, ...(await duplicateOf(businessId as BusinessId, checksum)) } }, { status: 409 });
+    }
+    return errorResponse(known ?? error);
   }
 }
 
