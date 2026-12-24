@@ -41,7 +41,9 @@ test("a business that brought nothing is shown how to start, and gets its year, 
   await expect(steps).toContainText("Te falta una cosa para empezar", firstCompile);
   await steps.getByRole("link").click();
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
+  const stored = page.waitForResponse((response) => new URL(response.url()).pathname === `${base}/documents` && response.request().method() === "POST", firstCompile);
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "primera.jpg", mimeType: "image/jpeg", buffer: Buffer.from(inventedJpeg({ width: 1600, height: 1200, comment: `first ${Date.now()}` })) });
+  expect((await stored).ok()).toBe(true);
   await expect.poll(async () => (await read<unknown[]>("/headings")).length, firstCompile).toBeGreaterThan(0);
   await page.goto(`/business/${businessId}?locale=es`);
   await expect(page.getByTestId("attention")).toBeVisible(firstCompile);
