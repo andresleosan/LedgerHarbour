@@ -1,3 +1,4 @@
+import { askAhead } from "../../db/transaction-scope";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
 import { BusinessLifecycleError, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
@@ -24,10 +25,11 @@ export async function requireLedgerCapability(
   capability: Capability,
 ): Promise<UserId> {
   const actorId = await resolveOnboardingActor(tenancy, actor);
+  const business = askAhead(() => requireBusinessOperational(tenancy, businessId));
   const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
   if (!membership || membership.status !== "active" || !membership.isActive) throw new LedgerServiceError("ACCESS_DENIED");
   try {
-    await requireBusinessOperational(tenancy, businessId);
+    await business();
   } catch (error) {
     if (error instanceof BusinessLifecycleError) throw new LedgerServiceError(error.code === "INACTIVE_BUSINESS" ? "INACTIVE_BUSINESS" : "ACCESS_DENIED");
     throw error;

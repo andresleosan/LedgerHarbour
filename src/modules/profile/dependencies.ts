@@ -1,3 +1,4 @@
+import { askAhead } from "../../db/transaction-scope";
 import type { ChartReader, LedgerStore } from "../ledger/contract";
 import type { EmailSender } from "../email/sender";
 import { resolveEmailSender } from "../email/sender";
@@ -37,8 +38,9 @@ export function todayOf(deps: Pick<ProfileDependencies, "today">): string {
 /** SEC-1: the actor must belong to the business and hold the capability before anything is read or written. */
 export async function requireProfileCapability(businessId: BusinessId, actorId: UserId, tenancy: OnboardingRepository, capability: Capability): Promise<void> {
   try {
+    const asked = askAhead(() => createTenantContext(tenancy).getMembership(actorId, businessId));
     await requireBusinessOperational(tenancy, businessId);
-    const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
+    const membership = await asked();
     requireCapability(membership!, capability);
   } catch (error) {
     if (error instanceof ProfileError) throw error;

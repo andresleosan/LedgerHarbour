@@ -1,3 +1,4 @@
+import { askAhead } from "../../db/transaction-scope";
 import { requireCapability } from "../permissions/authorize";
 import { getInvoice, resolvePurchases, supplierGstEvidence, type Invoice, type InvoiceDependencies } from "../invoices/invoice-service";
 import { resolveDefaultInvoiceRepository } from "../invoices/invoice-service";
@@ -32,10 +33,11 @@ async function purchasesOf(input: PurchasesDependencies): Promise<PurchasesRepos
 async function authorise(businessId: BusinessId, actor: OnboardingActor, capability: "read_finance" | "edit_finance", input: PurchasesDependencies): Promise<UserId> {
   const tenancy = input.tenancyRepository ?? defaultOnboardingRepository;
   const actorId = await resolveOnboardingActor(tenancy, actor);
+  const business = askAhead(() => requireBusinessOperational(tenancy, businessId));
   const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
   if (membership?.status !== "active" || !membership.isActive) throw new PurchasesError("BUSINESS_ACCESS_DENIED");
   try {
-    await requireBusinessOperational(tenancy, businessId);
+    await business();
   } catch {
     throw new PurchasesError("INACTIVE_BUSINESS");
   }

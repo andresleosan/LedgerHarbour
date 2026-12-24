@@ -1,3 +1,4 @@
+import { askAhead } from "../../db/transaction-scope";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
@@ -9,8 +10,10 @@ import { EXPERIENCE_ERROR_CODES, ExperienceError } from "./errors";
 /** SEC-1: the actor must belong to the business and hold the capability before anything is read or written. */
 export async function requireAccess(businessId: BusinessId, actorId: UserId, tenancy: OnboardingRepository, capability: Capability): Promise<Membership> {
   try {
+    // Asked for together; the business's own state is still what is refused first.
+    const asked = askAhead(() => createTenantContext(tenancy).getMembership(actorId, businessId));
     await requireBusinessOperational(tenancy, businessId);
-    const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
+    const membership = await asked();
     requireCapability(membership!, capability);
     return membership!;
   } catch (error) {

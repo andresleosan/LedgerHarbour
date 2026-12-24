@@ -1,3 +1,4 @@
+import { askAhead } from "../../db/transaction-scope";
 import { resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import { requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { createTenantContext } from "../tenancy/tenant-context";
@@ -84,8 +85,9 @@ export async function authorize(
   if (typeof businessId !== "string" || !businessId.trim()) throw new SalesError("BUSINESS_ACCESS_DENIED");
   let membership;
   try {
+    const asked = askAhead(() => createTenantContext(deps.tenancy).getMembership(actorId, businessId as BusinessId));
     await requireBusinessOperational(deps.tenancy, businessId as BusinessId);
-    membership = await createTenantContext(deps.tenancy).getMembership(actorId, businessId as BusinessId);
+    membership = await asked();
   } catch {
     throw new SalesError("BUSINESS_ACCESS_DENIED");
   }

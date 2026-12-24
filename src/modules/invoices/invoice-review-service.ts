@@ -1,3 +1,4 @@
+import { askAhead } from "../../db/transaction-scope";
 import { createInvoiceRepository, currencyNotChosen, getInvoiceWithCoding, approveInvoice as approveTask8Invoice, updateInvoice, InvoiceError, INVOICE_ERROR_CODES, resolveDefaultDocumentRepository, resolvePurchases, type Invoice, type InvoiceCodingInput, type InvoiceCodingLine, type InvoiceDependencies, type InvoiceKind, type InvoicePatch, type InvoiceRepository, type PaymentStatus } from "./invoice-service";
 import { OCR_FIELD_NAMES, type InvoiceId, type OcrFieldName } from "./ocr-provider";
 import type { InvoiceWarning } from "../worker/contract";
@@ -135,8 +136,9 @@ export async function listInvoices(businessId: BusinessId, actor: OnboardingActo
   const invoices = dependencies.invoices ?? defaultInvoiceRepository();
   const actorId = await resolveOnboardingActor(tenancy, actor);
   try {
+    const asked = askAhead(() => createTenantContext(tenancy).getMembership(actorId, businessId));
     await requireBusinessOperational(tenancy, businessId);
-    const membership = await createTenantContext(tenancy).getMembership(actorId, businessId);
+    const membership = await asked();
     requireCapability(membership!, "read_finance");
     const [values, documents] = await Promise.all([
       invoices.listByBusinessId(businessId),

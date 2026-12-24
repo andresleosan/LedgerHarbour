@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { askAhead } from "../../db/transaction-scope";
 import { defaultOnboardingRepository, type OnboardingRepository } from "../tenancy/business-service";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES, requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { AuthorizationError, requireCapability } from "../permissions/authorize";
@@ -175,8 +176,9 @@ function mapBoundaryError(error: unknown): HeadingError {
 
 export async function requireHeadingCapability(businessId: BusinessId, actorId: UserId, repository: OnboardingRepository, capability: Capability): Promise<void> {
   try {
+    const asked = askAhead(() => createTenantContext(repository).getMembership(actorId, businessId));
     await requireBusinessOperational(repository, businessId);
-    const membership = await createTenantContext(repository).getMembership(actorId, businessId);
+    const membership = await asked();
     requireCapability(membership!, capability);
   } catch (error) {
     throw mapBoundaryError(error);
