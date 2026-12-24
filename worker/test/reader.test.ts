@@ -680,7 +680,7 @@ it("without a second reader the model reads amounts and dates of a photo again",
   expect(calls).toHaveLength(2);
   expect(calls[1].images).toEqual([jpeg.bytes]);
   expect(calls[1].system).toContain("Read only these values");
-  expect(calls[0].system).toContain("Extract this invoice");
+  expect(calls[0].system).toContain("Extract this business paper");
   for (const call of calls) {
     // Amounts as strings and the document as data, in every reading call.
     expect(call.system).toContain("never as a JSON number");

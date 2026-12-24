@@ -226,6 +226,16 @@ it("the result is the same whichever model the card had, also in hybrid mode", a
   }
 });
 
+it("two papers in one photo are said, whatever they are and whoever sees them", async () => {
+  const sees = (papers: number | undefined, paperKind = "receipt") => ({ reads: { ...invoice(), paperKind, ...(papers === undefined ? {} : { papers }) } });
+  const said = async (first: Model, second: Model, file = photo()) => (await setup({ first, second }).read(file)).warnings;
+  for (const kind of ["receipt", "invoice"]) {
+    expect(await said(sees(1, kind), sees(2, kind))).toEqual([{ field: "document", code: "several_invoices" }]);
+    expect(await said(sees(3, kind), sees(1, kind))).toEqual([{ field: "document", code: "several_invoices" }]);
+  }
+  expect(await said(sees(1), sees(undefined))).toEqual([]);
+});
+
 it("the lines reach the app as the plain figures it keeps, and another currency as it is printed", async () => {
   const net = async (printed: string, currencyReference = "GBP") => {
     const model = { reads: invoice({ subtotal: "", taxAmount: "", total: printed, currencyReference }, [{ ...LINE, net: printed }]) };

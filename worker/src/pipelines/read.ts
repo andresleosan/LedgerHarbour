@@ -200,7 +200,11 @@ const invoiceTranscriptSchema = invoiceReadingSchema
   .extend({
     lines: z.array(invoiceReadingSchema.shape.lines.element).max(100),
   });
-export type InvoiceTranscript = z.infer<typeof invoiceTranscriptSchema> & { paper: InvoicePaper };
+export type InvoiceTranscript = z.infer<typeof invoiceTranscriptSchema> & {
+  paper: InvoicePaper;
+  /** Of a photo: how many papers it shows, when it is more than one. */
+  papers?: number;
+};
 
 /**
  * What the model is asked for: every value a string, an empty string when it
@@ -234,13 +238,18 @@ const INVOICE_MODEL_SCHEMA = z.toJSONSchema(
   invoiceAnswer((max) => z.string().max(max)).extend(paperAnswer).strict(),
   { target: "draft-7" },
 );
+/** Of a photo it is also asked, after everything else, how many papers it shows: only one of two tickets was read, and nothing said so (measured). */
+const INVOICE_PHOTO_SCHEMA = z.toJSONSchema(
+  invoiceAnswer((max) => z.string().max(max)).extend(paperAnswer).extend({ papers: z.int().min(0).max(20) }).strict(),
+  { target: "draft-7" },
+);
 /** Read back: a null (from another engine or a simulation) means not printed, like "". */
-const invoiceModelSchema = invoiceAnswer((max) => z.string().max(max).nullable()).extend(paperAnswerRead);
+const invoiceModelSchema = invoiceAnswer((max) => z.string().max(max).nullable()).extend(paperAnswerRead).extend({ papers: z.int().optional().catch(undefined) });
 const blank = (value: string | null) => (value?.trim() ? value : null);
 function invoiceFromModel(
   answer: z.infer<typeof invoiceModelSchema>,
 ): InvoiceTranscript {
-  return { paper: paperOf(answer), ...invoiceTranscriptSchema.parse({
+  return { paper: paperOf(answer), ...((answer.papers ?? 1) > 1 ? { papers: answer.papers } : {}), ...invoiceTranscriptSchema.parse({
     fields: Object.fromEntries(
       Object.entries(answer.fields).map(([k, v]) => [k, k === "currencyReference" ? currencyCode(v) : blank(v)]),
     ),
@@ -258,8 +267,12 @@ const statementTranscriptSchema = statementReadingSchema.omit({
   textEvidence: true,
   independentReading: true,
 });
+/** Asked for "the invoice number", both models leave out the number, the date and the total of a delivery note (measured). */
 const INVOICE_INSTRUCTION =
-  "Extract this invoice. Use an empty string for a value that is not printed. Copy individual goods or services, excluding tax and total rows; a line's net is the amount printed on that line.";
+  "Extract this business paper. It may not be an invoice: of a delivery note, a receipt, a quote or a statement, invoiceNumber is that paper's own number, invoiceDate its own date and total the amount it closes with. Use an empty string for a value that is not printed. Copy individual goods or services, excluding tax and total rows; a line's net is the amount printed on that line.";
+
+const PAPERS_INSTRUCTION =
+  " Last of all, papers: how many separate papers (sheets or tickets, each with its own heading and its own total) the picture shows.";
 
 /** The same question for Codex. */
 export const INVOICE_TASK: DocumentTask<InvoiceTranscript> = {
@@ -740,10 +753,11 @@ export async function copyInvoice(
               " of one invoice. Copy only what is printed in this part: header fields, lines and totals that are not in this part are empty or absent."
             : "") +
           " " +
-          PAPER_INSTRUCTION,
+          PAPER_INSTRUCTION +
+          (block.image ? PAPERS_INSTRUCTION : ""),
         options,
         "off",
-        INVOICE_MODEL_SCHEMA,
+        block.image ? INVOICE_PHOTO_SCHEMA : INVOICE_MODEL_SCHEMA,
       )));
     } catch (error) {
       const two = tooLong(error) && block.text !== null && splits < MAX_SPLITS ? halves(block.text) : null;
@@ -785,6 +799,8 @@ export function joinInvoice(pages: PdfPage[], blocks: Block[], parts: InvoiceTra
   return { fields, supplierGstNumber, source, lines, blocks, parts: new Map(blocks.map((block, b) => [block, parts[b]])), transcripts, mark };
 }
 
+/** Whether a reading of a photo saw more than one paper in it. */
+export const manyPapers = (copy: InvoiceCopy) => [...copy.parts.values()].some(({ papers }) => papers !== undefined);
 /** The rows of every page that has text. */
 export const sheetsOf = (pages: PdfPage[]): PrintedRow[][] =>
   pages.flatMap((page) => (page.text === null ? [] : [page.rows ? placedRows(page.rows) : printedRows(page.text.split("\n"))]));
@@ -822,7 +838,7 @@ export async function checkInvoice(
   llm: LlmClient,
   second: SecondReader,
   options: ReadOptions,
-  both?: { paper: InvoicePaper; /** The photos copied to be read outside. */ copied: string[] },
+  both?: { paper: InvoicePaper; /** One of them saw several papers in one photo. */ papers: boolean; /** The photos copied to be read outside. */ copied: string[] },
 ): Promise<InvoiceReading> {
   const sheets = sheetsOf(pages);
   const { copy, warnings } = withPrintedTax(given, sheets);
@@ -1009,7 +1025,8 @@ export async function checkInvoice(
     // Two copies of one photo are not two papers: each set of pages apart.
     [seen, sent].some((copies) => totalsOfSeveral([...sheets, ...copies], mark)) ||
     differentInvoices(heads, mark);
-  if ((paper.kind === "invoice" || paper.kind === "unsure") && several)
+  // Two tickets on a table are two costs, whatever they are.
+  if (((paper.kind === "invoice" || paper.kind === "unsure") && several) || (both ? both.papers : manyPapers(copy)))
     warnings.push({ field: "document", code: "several_invoices" });
   // More lines than the contract keeps, a list that stopped at the limit short of the subtotal, or a file without all the
   // pages it counts: any way the owner must know lines are missing.

@@ -17,6 +17,7 @@ import {
   invoiceSumsChecked,
   invoiceSumWarnings,
   joinInvoice,
+  manyPapers,
   LINE_KIND,
   openPages,
   sheetsOf,
@@ -215,7 +216,7 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
   const { merged, loaded } = await compareAndTest({ pages, voices, order, mark, copied, independent }, o);
 
   const papers = (copy: InvoiceCopy): InvoicePaper => joinedPaper([...copy.parts.values()].map((part) => part.paper));
-  const both = { paper: agreedPaper(papers(a), papers(b)), copied };
+  const both = { paper: agreedPaper(papers(a), papers(b)), papers: manyPapers(a) || manyPapers(b), copied };
   const checked = await onCard(loaded, (llm) => checkInvoice(pages, mergedCopy(merged, a), llm, modelSecondReader(llm), reading, both));
   const left = doubts(merged);
   // A paper that is not to pay has no date to pay by (see checkInvoice), nor a doubt about it.
@@ -488,8 +489,8 @@ async function everyPage(pages: PdfPage[], independent: IndependentReader, signa
 
 const ASKED: Record<FieldKey | keyof typeof LINE_KIND, string> = {
   supplier: "the name of the business that issues the invoice and asks to be paid, not its customer",
-  invoiceNumber: "the invoice number",
-  invoiceDate: "the date the invoice was issued",
+  invoiceNumber: "the invoice number, or this paper's own number when it is not an invoice",
+  invoiceDate: "the date the invoice, or this paper, was issued",
   dueDate: "the date payment is due",
   subtotal: "the subtotal before tax",
   taxAmount: "the total tax amount",
