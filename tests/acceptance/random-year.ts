@@ -52,7 +52,7 @@ interface Taking { id: string; gross: number; gst: number; void: boolean; moveme
 interface Payout { id: string; payout: number; fees: number; refunds: number; void: boolean }
 interface Moved { id: string; pence: number; from: "bank" | "cash"; live: boolean }
 interface Pay { id: string; period: string; net: number; itis: number; contributions: number; state: "draft" | "posted" | "void" }
-interface Line { id: string; narrative: string; pence: number; date: string; account: "bank" | "cash"; state: "waiting" | "category" | "owner" | "allocated" | "deleted" | "loan"; loan?: { id: string; capital: number }; gst: number; items: Array<{ source: string; id: string; pence: number }>; statement: boolean }
+interface Line { id: string; narrative: string; pence: number; date: string; account: "bank" | "cash"; state: "waiting" | "category" | "owner" | "allocated" | "deleted" | "loan"; loan?: { id: string; capital: number }; gst: number; items: Array<{ source: string; id: string; pence: number }>; statement: boolean; /** The GST of the category it had when a paper joined it: it goes back to that one. */ filed?: number }
 
 /**
  * Faults known on 24-12-2026 and not fixed yet: while a flag is true the run stays off the road that shows the fault. Whoever
@@ -117,6 +117,20 @@ export class Machine {
       if (answer.status >= 300) return `refused ${answer.status}`;
       this.purchases.push({ id: invoiceId, kind: credit ? "credit_note" : "invoice", gross, gst, date, state: "approved", payment: how, paidPence: how === "paid" ? gross : 0, paidOn: how === "paid" ? paidOn : null });
       return `${credit ? "credit note" : "invoice"} ${gross} on ${date} ${how}${how === "paid" ? ` on ${paidOn}` : ""}`;
+    }],
+    [5, "paper of a bank line", async () => {
+      const lines = this.lines.filter((line) => line.statement && line.pence <= -100 && (line.state === "waiting" || line.state === "category") && !this.isLocked(line.date));
+      if (lines.length === 0) return null;
+      const line = this.r.pick(lines); const key = this.id(); const gross = -line.pence; const gst = this.gstOf(gross, line.date);
+      const { invoiceId } = await enterPurchase(this.l.w, this.l.books, { key: `${key}-${Date.now()}`, supplier: "Pier Supplies", invoiceNumber: key, date: line.date, codings: [{ heading: this.r.pick(["Stock bought", "Phone"]), grossPence: gross, treatment: "standard" }] }, gst);
+      // Said to be paid from the bank, or unpaid and then answered with its line: either way it is that payment and no other.
+      const filed = line.state === "category" && this.r.chance(0.5);
+      const answer = await this.call("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment: filed ? { status: "unpaid", bankLine: line.id } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn: line.date, amountDebited: (gross / 100).toFixed(2) } });
+      if (answer.status >= 300) return `refused ${answer.status}`;
+      this.purchases.push({ id: invoiceId, kind: "invoice", gross, gst, date: line.date, state: "approved", payment: "unpaid", paidPence: 0, paidOn: null });
+      const was = line.state; if (was === "category") line.filed = line.gst;
+      line.state = "allocated"; line.gst = 0; line.items = [{ source: "purchase_invoice", id: invoiceId, pence: gross }];
+      return `${gross} on ${line.date}, ${was}${filed ? ", said unpaid" : ""}`;
     }],
     [4, "repay", async () => {
       const live = this.purchases.filter((p) => p.state === "approved" && !(this.known.repayMatched && this.allocatedTo("purchase_invoice", p.id) > 0));
@@ -202,7 +216,7 @@ export class Machine {
       const done = this.lines.filter((line) => line.state === "allocated" && line.statement); if (done.length === 0) return null;
       const line = this.r.pick(done); const answer = await this.call("POST", `${this.base}/bank/allocations`, { movementId: line.id, parts: line.items.map((item) => ({ source: item.source, itemId: item.id, amountPence: 0 })) });
       if (answer.status >= 300) return `refused ${answer.status}`;
-      line.items = []; line.state = "waiting"; return `${line.pence}`;
+      line.items = []; line.state = line.filed === undefined ? "waiting" : "category"; line.gst = line.filed ?? 0; delete line.filed; return `${line.pence}`;
     }],
     [8, "category", async () => {
       const waiting = this.lines.filter((line) => line.state === "waiting"); if (waiting.length === 0) return null;
@@ -227,7 +241,7 @@ export class Machine {
       const live = this.lines.filter((line) => line.state !== "deleted"); if (live.length === 0) return null;
       const line = this.r.pick(live); const answer = await this.call("DELETE", line.statement ? `${this.base}/statement-imports/tray/${line.id}` : `${this.base}/movements/${line.id}`);
       if (answer.status >= 300) return `refused ${answer.status}`;
-      line.state = "deleted"; line.items = []; line.gst = 0; line.loan = undefined; return `${line.pence} (${line.statement ? "statement" : "typed"})`;
+      line.state = "deleted"; delete line.filed; line.items = []; line.gst = 0; line.loan = undefined; return `${line.pence} (${line.statement ? "statement" : "typed"})`;
     }],
     [4, "typed movement", async () => {
       const date = this.day(); const pence = this.r.chance(0.7) ? -this.r.int(100, 9_000) : this.r.int(100, 9_000); const account = this.r.pick(["cash", "bank"] as const); const narrative = `TYPED ${this.id()}`;
