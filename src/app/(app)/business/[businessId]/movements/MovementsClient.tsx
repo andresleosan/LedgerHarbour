@@ -9,13 +9,14 @@ import { formatPence, parsePounds, sumPence } from "@/modules/accounting/money";
 import type { FinancialYear, Movement } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import { formatDate, formatMoney, formatMonth } from "@/ui/format";
-import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Notice, PageHeader, useConfirm, useToast } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, Notice, PageHeader, Sheet, useConfirm, useToast } from "@/ui/primitives";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../_money/money.module.css";
 import { MovementForm } from "./MovementForm";
 import local from "./movements.module.css";
+import { SignedAmount, signedText } from "./SignedAmount";
 import { FIELD_FOR, PAGE, emptyForm, errorFor, fill, typedPence, usable, defaultDate, type Edit, type Errors, type Form } from "./movements-shared";
 
 const NO_ERRORS: Errors = {};
@@ -126,10 +127,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const usableHeadings = headings.filter(usable);
   const accountName = (id: string) => accounts.find((account) => account.id === id)?.name ?? "";
   const headingName = (id: string | null) => headings.find((heading) => heading.id === id)?.displayName ?? "";
-  const signed = (amount: string) => {
-    const pence = parsePounds(amount);
-    return fill(pence < 0 ? copy.amountOut : copy.amountIn, { amount: formatMoney(Math.abs(pence)) });
-  };
+  const signed = (amount: string) => signedText(parsePounds(amount), copy);
 
   const validate = (target: Form): Errors => {
     const fields: Errors = {};
@@ -285,7 +283,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
           <span className={local.what}>{movement.narrative}</span>
           <span className={waiting ? `${local.place} ${local.missing}` : local.place}>{placeOf(movement)}</span>
           <span className={local.from}>{[manyAccounts && !filter ? accountName(movement.moneyAccountId) : "", source].filter(Boolean).join(" · ")}</span>
-          <span className={`${local.amount} ${movement.amount.startsWith("-") ? "" : local.in}`}>{amount}</span>
+          <span className={local.amount}><SignedAmount pence={parsePounds(movement.amount)} copy={copy} /></span>
         </button>
         {isOpen && (
           <div className={local.detail}>
@@ -322,11 +320,12 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const chosen = balances.find(({ account }) => account.id === filter);
   const choose = (id: string) => { setFilter(id); setVisible(PAGE); setOpen(null); setEdit(null); };
 
-  const actions = ready ? (
-    <>
-      {!readOnly && <Button variant="primary" data-add-movement="" aria-expanded={adding} disabled={busy !== null} onClick={() => { setErrors(null); setAdding((current) => !current); }}>{copy.addTitle}</Button>}
-      {!readOnly && <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/movements/import`)}>{messages[locale].statementImport.link}</ButtonLink>}
-    </>
+  const closeAdd = () => { setAdding(false); setErrors(null); };
+  const actions = ready && !readOnly ? (
+    <div className={local.headActions}>
+      <Button variant="primary" data-add-movement="" aria-haspopup="dialog" disabled={busy !== null} onClick={() => { setErrors(null); setAdding(true); }}>{copy.addTitle}</Button>
+      <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/movements/import`)}>{messages[locale].statementImport.link}</ButtonLink>
+    </div>
   ) : undefined;
 
   return (
@@ -339,10 +338,10 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
           <EmptyState title={copy.notReadyTitle} body={copy.notReady} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>} />
         ) : (
           <>
-            {!readOnly && adding && (
-              <section className={`lh-card ${styles.narrow}`} aria-labelledby="add-title">
+            {/* Above the page, so neither the buttons nor the list move. */}
+            <Sheet open={!readOnly && adding} onClose={closeAdd} title={copy.addTitle}>
+              {adding && (
                 <div className={styles.stack}>
-                  <h2 className={styles.sectionTitle} id="add-title">{copy.addTitle}</h2>
                   {usableHeadings.length === 0 && headings.length === 0 ? (
                     <Notice tone="info">
                       <p className={styles.line}>{messages[locale].standardCategories.hint}</p>
@@ -359,13 +358,13 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
                   ) : (
                     <MovementForm prefix="new" target={form} update={(patch) => setForm((current) => ({ ...current, ...patch }))} fields={errors?.prefix === "new" ? errors.fields : NO_ERRORS}
                       busy={busy === "new"} year={year} accounts={activeAccounts} headings={usableHeadings} groupLabels={groupLabels} suggestion={suggestion} copy={copy} onSubmit={() => void submit("new")}
-                      onCancel={() => { setAdding(false); setErrors(null); document.querySelector<HTMLElement>("[data-add-movement]")?.focus(); }} />
+                      uploadHref={hrefFor(`/business/${businessId}/upload`)} onCancel={closeAdd} />
                   )}
                 </div>
-              </section>
-            )}
+              )}
+            </Sheet>
 
-            <section aria-label={copy.balancesTitle}>
+            <section className={local.balances} aria-label={copy.balancesTitle}>
               <div className={local.accounts} role="group" aria-label={copy.filterLabel}>
                 {balances.length > 1 && (
                   <button type="button" className={local.account} aria-pressed={!filter} onClick={() => choose("")}>

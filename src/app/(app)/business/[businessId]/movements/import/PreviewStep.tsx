@@ -5,10 +5,11 @@ import { useEffect, useState } from "react";
 import type { SupportedLocale, messages } from "@/i18n/config";
 import type { DateFormat } from "@/modules/accounting/statement-csv";
 import type { StatementPreview } from "@/modules/accounting/statement-import-service";
-import { formatDate, formatMoney } from "@/ui/format";
+import { formatDate } from "@/ui/format";
 import { Badge, Button, Field, Notice, Select } from "@/ui/primitives";
 
 import styles from "../../_money/money.module.css";
+import { SignedAmount } from "../SignedAmount";
 import local from "./import.module.css";
 import { fill, type Columns, type Copy } from "./import-shared";
 
@@ -32,7 +33,6 @@ export interface PreviewStepProps {
 /** Step 2: the columns we found, the first lines as they will be recorded, and the import button. */
 export function PreviewStep({ preview, columns, dateFormat, busy, blocked, locale, copy, movementCopy, bankCopy, onColumns, onDateFormat, onImport }: PreviewStepProps) {
   const headers = preview.headers;
-  const signed = (pence: number) => fill(pence < 0 ? movementCopy.amountOut : movementCopy.amountIn, { amount: formatMoney(Math.abs(pence)) });
   const skipped = preview.counts.skipped.zero + preview.counts.skipped.notSterling + preview.counts.skipped.notCompleted;
   const rejected = preview.rejected ?? [];
   // The columns are asked about only when they were not found, or something in the file does not fit them.
@@ -95,7 +95,7 @@ export function PreviewStep({ preview, columns, dateFormat, busy, blocked, local
                 <li className={styles.row} key={row.line}>
                   <div className={styles.rowHead}>
                     <strong className={styles.rowTitle}>{row.description || copy.noDescription}</strong>
-                    <span className={styles.amount}>{signed(row.amountPence)}</span>
+                    <span className={styles.amount}><SignedAmount pence={row.amountPence} copy={movementCopy} /></span>
                   </div>
                   <p className={styles.rowMeta}>{formatDate(row.date, locale)}</p>
                   <div className={styles.badges}><Badge tone={row.outcome === "new" ? "positive" : "neutral"}>{copy.outcomes[row.outcome]}</Badge></div>

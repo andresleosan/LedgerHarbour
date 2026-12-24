@@ -4,7 +4,14 @@
 .focusTarget:focus { outline: none; }
 .moreRow { display: flex; flex-wrap: wrap; align-items: center; gap: var(--lh-space-3); }
 
+/* The two ways to add money, side by side also on a phone. */
+.headActions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--lh-space-2); width: 100%; }
+.headActions > :global(.lh-button) { padding-inline: var(--lh-space-2); }
+.upload { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
+.upload a { display: inline-flex; align-items: center; min-height: var(--lh-target); color: var(--lh-brand-strong); font-weight: 600; }
+
 /* The accounts with their balance: each one filters the list. */
+.balances { min-width: 0; }
 .accounts { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--lh-space-2); }
 .account { display: grid; gap: var(--lh-space-1); min-height: var(--lh-target); padding: var(--lh-space-2) var(--lh-space-4); border: 1px solid var(--lh-border); border-radius: var(--lh-radius-md); background: var(--lh-surface); color: var(--lh-ink); cursor: pointer; font: inherit; font-size: var(--lh-text-sm); text-align: start; overflow-wrap: anywhere; }
 .account strong { font-size: var(--lh-text-lg); font-variant-numeric: tabular-nums; }
@@ -30,13 +37,23 @@
 .place { font-size: var(--lh-text-sm); overflow-wrap: anywhere; }
 .missing { white-space: nowrap; color: var(--lh-warning-ink); font-weight: 600; }
 .amount { font-weight: 700; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
+.signed { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .in { color: var(--lh-brand-strong); }
 .detail { display: grid; gap: var(--lh-space-3); padding: var(--lh-space-3) var(--lh-space-4) var(--lh-space-4); background: var(--lh-surface-sunken); }
+@media (min-width: 640px) {
+  .headActions { width: auto; grid-template-columns: repeat(2, auto); }
+  .headActions > :global(.lh-button) { padding-inline: var(--lh-space-4); }
+}
+@media (max-width: 639.98px) {
+  /* One row that slides; it reaches the edges of the screen, so what is cut off shows there is more. */
+  .accounts { display: flex; overflow-x: auto; margin-inline: calc(-1 * var(--lh-space-4)); padding: var(--lh-space-1) var(--lh-space-4); scroll-padding-inline: var(--lh-space-4); scroll-snap-type: x proximity; }
+  .account { flex: none; min-width: 8.5rem; max-width: 14rem; scroll-snap-align: start; }
+}
 @media (min-width: 760px) {
   .rowButton { grid-template-areas: none; grid-template-columns: 6.5rem minmax(0, 2fr) minmax(0, 1.2fr) minmax(0, 1.2fr) 9rem; }
 }
 @media (max-width: 759.98px) {
-  .rowButton { grid-template-areas: "what what amount" "date place from"; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--lh-space-2); }
+  .rowButton { grid-template-areas: "what what amount" "date place from"; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--lh-space-2); row-gap: 0; padding-block: var(--lh-space-2); }
   .what { grid-area: what; }
   .date { grid-area: date; }
   .place { grid-area: place; }

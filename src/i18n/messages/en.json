@@ -746,7 +746,9 @@
     "deleteBody": "{description}, {amount}. This cannot be undone.",
     "deleteBodyTransfer": "{description}, {amount}. This cannot be undone. Both sides are removed.",
     "noCategory": "No category",
-    "byHand": "Added by hand"
+    "byHand": "Added by hand",
+    "paidSomething": "Paid for something?",
+    "paidLink": "Upload the invoice or receipt"
   },
   "statementImport": {
     "link": "Import statement",
