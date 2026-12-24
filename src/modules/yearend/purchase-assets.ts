@@ -4,8 +4,9 @@ import type { InvoiceRepository } from "../invoices/invoice-service";
 import type { InvoiceId } from "../invoices/ocr-provider";
 import type { BusinessId } from "../tenancy/types";
 import type { EventHandler } from "../registry/contract";
-import { createAsset } from "./assets";
-import type { YearEndDeps } from "./deps";
+import { penceRuleAt } from "../rules";
+import { createAsset, disposeAsset } from "./assets";
+import { nowIso, type YearEndDeps } from "./deps";
 
 export interface PurchaseAssetDeps {
   invoices: Pick<InvoiceRepository, "findById">;
@@ -41,9 +42,35 @@ export async function registerPurchaseAssets(deps: PurchaseAssetDeps, businessId
   return created;
 }
 
+/**
+ * The invoice of an asset was voided: it was never bought. Records are kept, so the asset is not deleted: it leaves the register
+ * at its cost on the day it entered, with no depreciation, and no allowance is left on it. When the year it was bought in is
+ * approved its allowance is already given: it leaves today instead, which gives it back in the open year, where the void itself is.
+ */
+export async function removePurchaseAssets(deps: PurchaseAssetDeps, businessId: BusinessId, invoiceId: string): Promise<void> {
+  const invoice = await deps.invoices.findById(invoiceId as InvoiceId);
+  if (!invoice || invoice.businessId !== businessId || !invoice.voidedAt) return;
+  const yearEnd = deps.yearEnd();
+  const assets = (await yearEnd.repository.listAssets(businessId)).filter((asset) => asset.sourceInvoiceId === invoice.id);
+  if (assets.length === 0) return;
+  const today = nowIso(yearEnd).slice(0, 10);
+  const years = await yearEnd.money.listYears(businessId);
+  for (const asset of assets) {
+    for (const year of years) await yearEnd.ledger.voidSource(businessId, "depreciation", `${year.id}:${asset.id}`, await yearEnd.ledger.isLocked(businessId, year.endDate) ? today : year.endDate);
+    for (const event of await yearEnd.repository.listAssetEvents(businessId, asset.id)) if (event.eventType === "depreciation") await yearEnd.repository.saveAssetEvent({ ...event, amountPence: 0 });
+    if (asset.disposedOn !== null) continue;
+    const bought = years.find((year) => year.startDate <= asset.acquiredOn && asset.acquiredOn <= year.endDate);
+    const approved = bought !== undefined && await yearEnd.ledger.isLocked(businessId, bought.endDate);
+    // A car's own pool holds its cost up to the cap; in a year still open it needs no pool of its own.
+    const pooled = approved && asset.isCar ? Math.min(asset.costPence, await penceRuleAt("tax.car_cost_cap", bought.endDate)) : asset.costPence;
+    await yearEnd.repository.saveAsset({ ...asset, depreciationRatePercent: null, ...(approved ? {} : { isCar: false, privateUsePercent: 0 }) });
+    await disposeAsset(yearEnd, businessId, asset.id, { date: approved ? today : asset.acquiredOn, proceedsPence: pooled });
+  }
+}
+
 export function createPurchaseAssetHandler(deps: () => Promise<PurchaseAssetDeps> | PurchaseAssetDeps): EventHandler {
   return async (event) => {
-    if (event.kind !== "invoice_approved") return;
-    await registerPurchaseAssets(await deps(), event.businessId, event.invoiceId);
+    if (event.kind === "invoice_approved") await registerPurchaseAssets(await deps(), event.businessId, event.invoiceId);
+    if (event.kind === "invoice_voided") await removePurchaseAssets(await deps(), event.businessId, event.invoiceId);
   };
 }

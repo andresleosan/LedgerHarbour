@@ -9,7 +9,7 @@ import { buildSyntheticTemplate, SYNTHETIC_HEADINGS } from "../fixtures/workbook
 import { XLSX } from "./books";
 import { pinDate } from "./harness";
 import { balances, bill, closeLab, GST_ALL_YEAR, lab, movementCalled, movements, plainLab, purchase, review, statement, type Lab } from "./guard-lab";
-import { approvePack, buildGstPack, issueSale } from "./s2-flows";
+import { approvePack, buildGstPack, enterPurchase, issueSale } from "./s2-flows";
 
 let l: Lab | undefined;
 vi.setConfig({ testTimeout: 60_000 });
@@ -297,4 +297,44 @@ it("a stock count put right after the next year began opens the next year too", 
   await count(next.id, 50_000);
   expect((await count(l.books.yearId, 30_000)).status).toBe(200);
   expect(await balances(l, "2027-01-01")).toMatchObject({ stock: 50_000, "cos.opening_stock": 30_000, "cos.closing_stock": -80_000 });
+});
+
+it("voiding the invoice of an asset takes the asset, its depreciation and its allowance away", async () => {
+  l = await lab("S1");
+  const { invoiceId } = await enterPurchase(l.w, l.books, bill("OVEN", "2026-03-20", 500_000), 0);
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { coding: [{ headingId: l.books.headings["Stock bought"], amount: "5000.00", gstTreatment: "zero_rated", isAsset: true }] });
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment: { status: "unpaid" } });
+  const year = (body: unknown) => l!.w.ok("POST", `${l!.w.base}/year-end/${l!.books.yearId}`, body);
+  const bridge = async () => (await l!.w.ok<{ assets: Array<{ asset: { id: string } }>; taxBridge: { taxableProfitPence: number } }>("GET", `${l!.w.base}/year-end/${l!.books.yearId}`));
+  // Income, so that there is a profit for the allowance to come off.
+  await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-03-21", lines: [{ description: "Work", netPence: 1_000_000, treatment: "standard" }] });
+  const [{ asset }] = (await bridge()).assets;
+  await l.w.persistence.yearEndRepository.saveAsset({ ...(await l.w.persistence.yearEndRepository.findAsset(l.w.businessId as never, asset.id))!, depreciationRatePercent: 20 });
+  await year({ action: "depreciation" });
+  await year({ action: "allowances" });
+  expect(await balances(l)).toHaveProperty(["expense.depreciation"]);
+  expect((await bridge()).taxBridge.taxableProfitPence).toBeLessThan(1_000_000);
+  await l.w.ok("POST", `/api/invoices/${invoiceId}/void`, {});
+  expect(await balances(l)).toEqual({ trade_debtors: 1_000_000, "income.sales": -1_000_000 });
+  await year({ action: "allowances" });
+  const after = await bridge();
+  expect([after.assets, after.taxBridge.taxableProfitPence]).toEqual([[], 1_000_000]);
+});
+
+it("an asset whose invoice is voided after its year was approved gives the allowance back in the open year", async () => {
+  l = await lab("S1", "2027-01-20T10:00:00Z");
+  const { invoiceId } = await enterPurchase(l.w, l.books, bill("OVEN", "2026-03-20", 500_000), 0);
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { coding: [{ headingId: l.books.headings["Stock bought"], amount: "5000.00", gstTreatment: "zero_rated", isAsset: true }] });
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment: { status: "unpaid" } });
+  await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-03-21", lines: [{ description: "Work", netPence: 1_000_000, treatment: "standard" }] });
+  interface Year { checks: Array<{ key: string; status: string }>; taxBridge: { taxableProfitPence: number } }
+  const path = (yearId: string) => `${l!.w.base}/year-end/${yearId}`;
+  const { checks, taxBridge } = await l.w.ok<Year>("GET", path(l.books.yearId));
+  await l.w.ok("POST", path(l.books.yearId), { action: "approve", notes: Object.fromEntries(checks.filter((check) => check.status === "open").map((check) => [check.key, "fine"])) });
+  await l.w.ok("PATCH", `${l.w.base}/financial-years/${l.books.yearId}`, { status: "closed" });
+  const next = await l.w.ok<{ id: string }>("POST", `${l.w.base}/financial-years`, { startDate: "2027-01-01", endDate: "2027-12-31" });
+  await l.w.ok("POST", `/api/invoices/${invoiceId}/void`, {});
+  const given = 1_000_000 - taxBridge.taxableProfitPence;
+  expect(given).toBeGreaterThan(0);
+  expect((await l.w.ok<Year>("GET", path(next.id))).taxBridge.taxableProfitPence).toBe(given);
 });
