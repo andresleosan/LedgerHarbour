@@ -415,7 +415,7 @@ function onlyMeasured(): Paper[] {
   list.push({
     id: "blind-final-notice", photos: ["clean"],
     draws: [grid({ supplier: "Saltmarsh Print Works", address: "Unit 2, Invented Quay, FX8 1CC", title: "FINAL NOTICE", customer: "Osmeric Thripp Trading", heads: [["Invoice No", "SP-1550"], ["Invoice Date", "30/07/2026"], ["Due Date", "29/08/2026"], ["Now overdue", "33 days"]], columns: ["Details", "", "", "Amount"], items: [item("Unpaid balance of invoice SP-1550", null, 26775)], totals: [["Total outstanding", gbp(26775)]], foot: ["Unless we receive payment within 7 days this debt will be passed to a collection agency.", "Sort code 99-10-73   Account 00050505 (invented)"] })],
-    fields: { ...NO_FIELDS, supplier: "Saltmarsh Print Works", invoiceNumber: "SP-1550", invoiceDate: "30/07/2026", total: "267.75", currencyReference: "GBP" }, gstNumber: null, lines: [{ description: "Unpaid balance of invoice SP-1550", quantity: null, net: "267.75", gst: null }], paper: CLAIM, alsoRight: { invoiceNumber: [""] }, rowsAreNotGoods: true, mustWait: "a reminder is about an invoice already sent",
+    fields: { ...NO_FIELDS, supplier: "Saltmarsh Print Works", invoiceNumber: "SP-1550", invoiceDate: "30/07/2026", total: "267.75", currencyReference: "GBP" }, gstNumber: null, lines: [{ description: "Unpaid balance of invoice SP-1550", quantity: null, net: "267.75", gst: null }], paper: CLAIM, alsoRight: { invoiceNumber: [""], dueDate: ["29/08/2026"] }, rowsAreNotGoods: true, mustWait: "a reminder is about an invoice already sent",
   });
   {
     const items = [item("Conference stand, 6 m2", 1, 96000), item("Furniture pack", 1, 18000)];
