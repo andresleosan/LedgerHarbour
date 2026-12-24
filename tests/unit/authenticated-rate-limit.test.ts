@@ -95,10 +95,12 @@ describe("authenticated endpoint rate limit", () => {
   });
 
   it("maps rate-limit failures to generic HTTP responses", async () => {
-    limit.mockResolvedValueOnce({ success: false, remaining: 0, resetAt: 1234 });
+    const resetAt = Date.now() + 42_000;
+    limit.mockResolvedValueOnce({ success: false, remaining: 0, resetAt });
     const limited = await authenticatedRateLimitResponse("upload", new Request("http://localhost"), identity);
     expect(limited?.status).toBe(429);
-    await expect(limited?.json()).resolves.toEqual({ error: { code: "RATE_LIMITED", message: "Too many requests." } });
+    await expect(limited?.json()).resolves.toEqual({ error: { code: "RATE_LIMITED", message: "Too many requests.", retryAfterSeconds: 42, resetAt: new Date(resetAt).toISOString() } });
+    expect(limited?.headers.get("retry-after")).toBe("42");
 
     limit.mockRejectedValueOnce(new Error("upstream secret"));
     const unavailable = await authenticatedRateLimitResponse("ocr-process", new Request("http://localhost"), identity);

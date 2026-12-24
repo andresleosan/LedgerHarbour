@@ -5,7 +5,7 @@ import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { startStatementReading } from "../../../../../modules/bank/statement-pdf";
 import { MAX_UPLOAD_REQUEST_BODY_BYTES, MAX_UPLOAD_SIZE_BYTES, UploadValidationError, UPLOAD_ERROR_CODES, validateUpload } from "../../../../../modules/documents/file-validation";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
-import { enforceAuthenticatedRateLimit } from "../../../../../modules/security/authenticated-rate-limit";
+import { enforceAuthenticatedRateLimit, rateLimitedResponse } from "../../../../../modules/security/authenticated-rate-limit";
 import { AuthenticatedRateLimitError } from "../../../../../modules/security/rate-limit-errors";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { statementPdfDependencies, statementPdfErrorResponse } from "./support";
@@ -25,7 +25,7 @@ export async function POST(request: Request, context: RouteContext) {
   try {
     await enforceAuthenticatedRateLimit("upload", identity.providerUserId, request.headers);
   } catch (error) {
-    if (error instanceof AuthenticatedRateLimitError) return requestError("RATE_LIMITED", 429);
+    if (error instanceof AuthenticatedRateLimitError) return rateLimitedResponse(error.resetAt);
     return requestError("RATE_LIMIT_UNAVAILABLE", 503);
   }
   const length = request.headers.get("content-length")?.trim() ?? "";

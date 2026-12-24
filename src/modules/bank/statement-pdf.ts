@@ -238,7 +238,7 @@ export async function startStatementReading(businessId: BusinessId, upload: Vali
     });
     return viewWithMatch(context, dependencies, again);
   }
-  if (!(await (dependencies.readLimiter ?? createStatementReadingRateLimiter()).limit(context.businessId)).success) throw new BankError(BANK_ERROR_CODES.READING_LIMIT);
+  if (!(await (dependencies.readLimiter ?? createStatementReadingRateLimiter(queue !== null)).limit(context.businessId)).success) throw new BankError(BANK_ERROR_CODES.READING_LIMIT);
 
   // The same bytes uploaded before (a reading that failed or was discarded) keep their document.
   const documents = documentsOf(dependencies);
