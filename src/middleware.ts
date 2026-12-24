@@ -24,9 +24,11 @@ export function middleware(request: NextRequest) {
     // for by itself (`sec-fetch-dest` says so) already goes with its own.
     if (request.method === "GET" && request.headers.get("sec-fetch-dest") === "document" && !path.startsWith("/api/") && !path.startsWith("/__/")
       && !request.nextUrl.searchParams.has("locale") && request.cookies.get(LANGUAGE_COOKIE)?.value === "es") {
-      const chosen = request.nextUrl.clone();
-      chosen.searchParams.set("locale", "es");
-      return NextResponse.redirect(chosen);
+      // Behind a proxy `nextUrl` carries this server's own host, which the visitor cannot open: the address is the one they used.
+      const first = (name: string) => request.headers.get(name)?.split(",", 1)[0].trim();
+      const query = new URLSearchParams(request.nextUrl.searchParams);
+      query.set("locale", "es");
+      return NextResponse.redirect(`${first("x-forwarded-proto") ?? request.nextUrl.protocol.replace(":", "")}://${first("x-forwarded-host") ?? first("host") ?? request.nextUrl.host}${path}?${query}`);
     }
     // The root layout reads the language from this header; whatever the client sent is overwritten.
     const headers = new Headers(request.headers);

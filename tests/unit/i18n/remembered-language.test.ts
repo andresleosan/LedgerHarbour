@@ -12,6 +12,10 @@ describe("the language somebody chose", () => {
     expect(open("/business/b1/invoices?status=unpaid")).toBe("https://app.example/business/b1/invoices?status=unpaid&locale=es");
   });
 
+  it("sends the visitor to the address they used, not to the server behind the proxy", () => {
+    expect(open("/login", { host: "10.0.0.7:8080", "x-forwarded-host": "app.public.example", "x-forwarded-proto": "https" })).toBe("https://app.public.example/login?locale=es");
+  });
+
   it("never wins over the address, nor touches what a page asks for", () => {
     expect(open("/login?locale=en")).toBeNull();
     expect(open("/", { cookie: "lh-language=en" })).toBeNull();
