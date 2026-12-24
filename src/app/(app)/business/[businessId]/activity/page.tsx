@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { use, useEffect, useState } from "react";
 
@@ -13,6 +14,8 @@ import { formatDate } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
 import { Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, PageHeader, Select } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
+
+import { totalText } from "../invoices/_components/invoice-text";
 
 const CAP = 200;
 const JERSEY_DAY = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" });
@@ -59,7 +62,7 @@ export default function ActivityPage({ params }: { params: Promise<{ businessId:
     const last = days[days.length - 1];
     const above = last?.day === day ? last.entries[last.entries.length - 1] : undefined;
     // A run of entries that all say the same is one row with its count: approving fifty invoices is one thing to read.
-    if (above && !entry.automatic && !above.automatic && above.label === entry.label && above.actor === entry.actor) above.count += 1;
+    if (above && !entry.automatic && !above.automatic && above.label === entry.label && above.subject?.path === entry.subject?.path && above.actor === entry.actor) above.count += 1;
     else if (last?.day === day) last.entries.push({ ...entry, count: 1 });
     else days.push({ day, entries: [{ ...entry, count: 1 }] });
   }
@@ -89,7 +92,7 @@ export default function ActivityPage({ params }: { params: Promise<{ businessId:
               <ul className={`lh-card ${styles.entries}`}>
                 {group.entries.map((entry) => (
                   <li className={styles.entry} key={entry.id} data-testid="activity-entry" data-category={entry.category} data-automatic={entry.automatic ? "true" : undefined}>
-                    <p className={styles.entryTitle}>{entry.count > 1 ? t(locale, "activity.times", { label: entry.label.replace(/\.$/, ""), count: entry.count }) : entry.label}{entry.automatic ? <> <Badge tone="neutral">{t(locale, "activity.automatic")}</Badge></> : null}</p>
+                    <p className={styles.entryTitle}>{entry.count > 1 ? t(locale, "activity.times", { label: entry.label.replace(/\.$/, ""), count: entry.count }) : entry.label}{entry.subject ? <> <Link className={styles.inlineLink} href={localeHref(`/business/${businessId}${entry.subject.path}`, locale)}>{[entry.subject.name, totalText(entry.subject)].filter(Boolean).join(", ")}</Link></> : null}{entry.automatic ? <> <Badge tone="neutral">{t(locale, "activity.automatic")}</Badge></> : null}</p>
                     <p className={styles.entryMeta}>{entry.actor} · <time dateTime={entry.at}>{timeOf(entry.at)}</time></p>
                   </li>
                 ))}
