@@ -5,11 +5,12 @@ import { useEffect, useRef, useState } from "react";
 const hasFiles = (transfer: DataTransfer | null) => Boolean(transfer?.types.includes("Files"));
 
 /** Files dropped anywhere on the page, or a picture pasted into it. Returns whether some are being dragged over it now. */
-export function usePageFiles(onFiles: (files: File[]) => void, pastedName: string): boolean {
+export function usePageFiles(onFiles: (files: File[]) => void, pastedName: string, enabled = true): boolean {
   const [dragging, setDragging] = useState(false);
   const latest = useRef({ onFiles, pastedName });
   useEffect(() => { latest.current = { onFiles, pastedName }; });
   useEffect(() => {
+    if (!enabled) return undefined;
     // Entering a child leaves its parent: the files are gone when every element entered has been left.
     let depth = 0;
     const set = (next: number) => { depth = Math.max(0, next); setDragging(depth > 0); };
@@ -41,6 +42,6 @@ export function usePageFiles(onFiles: (files: File[]) => void, pastedName: strin
       window.removeEventListener("drop", drop);
       window.removeEventListener("paste", paste);
     };
-  }, []);
+  }, [enabled]);
   return dragging;
 }

@@ -30,9 +30,11 @@ export default function Sidebar({ state }: { state: ShellState }) {
       <nav className="shell-sidebar-nav" aria-label={copy.workspace}>
         {activeBusiness ? (
           <>
-            <Link className="lh-button lh-button-primary lh-button-full shell-upload" data-nav-key={UPLOAD_ITEM.key} href={state.hrefFor(`/business/${activeBusiness.id}${UPLOAD_ITEM.href}`)} aria-current={state.businessPath === UPLOAD_ITEM.href ? "page" : undefined}>
-              <NavIcon className="shell-nav-icon" name={UPLOAD_ITEM.icon} />{UPLOAD_ITEM.label[state.locale]}
-            </Link>
+            {state.canEdit ? (
+              <Link className="lh-button lh-button-primary lh-button-full shell-upload" data-nav-key={UPLOAD_ITEM.key} href={state.hrefFor(`/business/${activeBusiness.id}${UPLOAD_ITEM.href}`)} aria-current={state.businessPath === UPLOAD_ITEM.href ? "page" : undefined}>
+                <NavIcon className="shell-nav-icon" name={UPLOAD_ITEM.icon} />{UPLOAD_ITEM.label[state.locale]}
+              </Link>
+            ) : null}
             {list(sections.filter((section) => section.id !== "settings"))}
             <div className="shell-sidebar-foot">{list(sections.filter((section) => section.id === "settings"))}</div>
           </>

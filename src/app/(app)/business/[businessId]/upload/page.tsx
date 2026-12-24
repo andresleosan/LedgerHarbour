@@ -3,8 +3,9 @@
 import { use, useEffect, useRef, useState } from "react";
 
 import { messages } from "@/i18n/config";
+import { useCanEdit } from "@/ui/shell/viewer-context";
 import { useUrlLocale } from "@/ui/useUrlLocale";
-import { Button, Field, PageHeader, Select, TextInput } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, Field, PageHeader, Select, TextInput } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
 import { useIsWide } from "../_money/useIsWide";
@@ -20,7 +21,8 @@ const ACCEPTED_FILES = ".pdf,.jpg,.jpeg,.jfif,.png,.heic,.heif,.tif,.tiff,applic
 
 export default function UploadPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = use(params);
-  const { locale } = useUrlLocale();
+  const { locale, hrefFor } = useUrlLocale();
+  const canEdit = useCanEdit();
   const wide = useIsWide();
   const cameraInput = useRef<HTMLInputElement>(null);
   const filesInput = useRef<HTMLInputElement>(null);
@@ -55,12 +57,19 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
     input.value = "";
     add(files, other);
   };
-  const dragging = usePageFiles(add, messages[locale].capture.queue.pasted);
+  const dragging = usePageFiles(add, messages[locale].capture.queue.pasted, canEdit);
 
   // Files picked before hydration never reached onChange; queue them once React is attached.
   useEffect(() => {
     for (const input of [cameraInput.current, filesInput.current]) if (input?.files?.length) take(input);
   }, []);
+
+  if (!canEdit) return (
+    <div className={`${styles.page} ${styles.narrow}`}>
+      <PageHeader title={copy.title} />
+      <EmptyState title={upload.readOnlyTitle} body={upload.readOnlyBody} action={<ButtonLink variant="secondary" href={`${hrefFor(`/business/${businessId}/documents`)}`}>{copy.seeDocuments}</ButtonLink>} />
+    </div>
+  );
 
   return (
     <div className={`${styles.page} ${styles.narrow}`}>

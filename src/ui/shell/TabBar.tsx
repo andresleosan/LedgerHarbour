@@ -22,10 +22,10 @@ export default function TabBar({ state, moreOpen, onOpenMore }: TabBarProps) {
   const tabs = activeBusiness
     ? sections.filter((section) => TAB_SECTIONS.includes(section.id)).map((section) => ({ key: section.id as string, icon: section.icon, label: section.label, href: section.href, current: state.place?.section.id === section.id }))
     : ACCOUNT_NAV_ITEMS.slice(0, 1).map((item) => ({ ...item, current: state.pathname === item.href }));
-  if (activeBusiness) tabs.splice(2, 0, { ...UPLOAD_ITEM, current: state.businessPath === UPLOAD_ITEM.href });
+  if (activeBusiness && state.canEdit) tabs.splice(2, 0, { ...UPLOAD_ITEM, current: state.businessPath === UPLOAD_ITEM.href });
   const onTab = tabs.some((tab) => tab.current);
   return (
-    <nav className="shell-tabbar" aria-label={copy.workspace} data-count={activeBusiness ? undefined : 2}>
+    <nav className="shell-tabbar" aria-label={copy.workspace} data-count={tabs.length + 1}>
       {tabs.map((tab) => (
         <Link key={tab.key} className="shell-tab" data-nav-key={tab.key} href={state.hrefFor(`${base}${tab.href}`)} aria-current={tab.current ? "page" : undefined}>
           <span className="shell-tab-icon"><NavIcon name={tab.icon} /></span>

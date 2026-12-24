@@ -14,6 +14,7 @@ import type { WatchWarning } from "@/modules/profile/watch";
 import { formatDate, formatMoney } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
 import { Badge, Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, TextInput, useToast } from "@/ui/primitives";
+import { useCanEdit } from "@/ui/shell/viewer-context";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "./compact.module.css";
@@ -48,7 +49,8 @@ type RowProps = {
   overdue: boolean;
   onDraft: (changes: Partial<Draft>) => void;
   onToggle: (open: boolean) => void;
-  onSave: () => void;
+  /** Missing for who only reads: the row then has no form. */
+  onSave?: () => void;
 };
 
 /** One deadline in one row: what, when and its state. Opened, it holds the guide and the form that changes the state. */
@@ -82,7 +84,7 @@ function PeriodRow({ period, today, locale, copy, draft, opened, saving, error, 
               <p className={styles.muted}>{fill(copy.calendar.window, { start: formatDate(period.periodStart, locale), end: formatDate(period.periodEnd, locale) })}</p>
             )}
             <DeadlineGuide kind={period.kind} title={title} locale={locale} />
-            <form className={styles.stack} onSubmit={(event) => { event.preventDefault(); onSave(); }}>
+            {onSave ? <form className={styles.stack} onSubmit={(event) => { event.preventDefault(); onSave(); }}>
               <div className={styles.bar}>
                 <Field label={copy.calendar.update}>
                   {(control) => (
@@ -108,7 +110,7 @@ function PeriodRow({ period, today, locale, copy, draft, opened, saving, error, 
                 </Button>
               </div>
               {error && <Notice tone="error" title={copy.calendar.saveErrorTitle}>{error}</Notice>}
-            </form>
+            </form> : null}
           </div>
         ) : null}
       </details>
@@ -119,6 +121,7 @@ function PeriodRow({ period, today, locale, copy, draft, opened, saving, error, 
 export default function CalendarPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = use(params);
   const { locale } = useUrlLocale();
+  const canEdit = useCanEdit();
   const toast = useToast();
   const copy = messages[locale].profile;
   const common = messages[locale].experience.common;
@@ -227,7 +230,7 @@ export default function CalendarPage({ params }: { params: Promise<{ businessId:
             overdue={!finished && period.dueDate < today}
             onDraft={(changes) => setDraft(period, today, changes)}
             onToggle={(open) => setOpened((current) => (current[period.id] === open ? current : { ...current, [period.id]: open }))}
-            onSave={() => void save(period, today)}
+            onSave={canEdit ? () => void save(period, today) : undefined}
           />
         );
       })}
@@ -289,11 +292,11 @@ export default function CalendarPage({ params }: { params: Promise<{ businessId:
           ) : null}
           <div className={styles.tight}>
             {remindError && <Notice tone="error">{remindError}</Notice>}
-            <div className="lh-actions">
+            {canEdit ? <div className="lh-actions">
               <Button variant="secondary" busy={reminding} busyLabel={copy.calendar.reminding} aria-describedby="calendar-remind-hint" onClick={() => void remind()}>{copy.calendar.remind}</Button>
               <ButtonLink href={profile} variant="quiet">{copy.calendar.profileLink}</ButtonLink>
-            </div>
-            <p className={styles.muted} id="calendar-remind-hint">{copy.calendar.remindHint}</p>
+            </div> : null}
+            {canEdit ? <p className={styles.muted} id="calendar-remind-hint">{copy.calendar.remindHint}</p> : null}
             <p className={styles.muted}>{copy.calendar.official}</p>
           </div>
         </div>

@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import { messages, type SupportedLocale } from "@/i18n/config";
 import { getCurrentIdentity } from "@/modules/auth/session";
-import { ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
+import { ButtonLink, EmptyState, Notice, PageHeader, SearchableRows } from "@/ui/primitives";
 import { RowChevron } from "@/ui/RowChevron";
 
 import styles from "../_money/money.module.css";
@@ -28,11 +28,10 @@ export default async function ContactsPage({ params, searchParams }: { params: P
       {loaded === null ? (
         <Notice tone="error" action={<ButtonLink variant="secondary" href={`/business/${businessId}/contacts?${query}`}>{copy.contacts.tryAgain}</ButtonLink>}>{copy.contacts.loadError}</Notice>
       ) : suppliers.length === 0 ? (
-        <EmptyState title={copy.contacts.emptyTitle} body={copy.contacts.emptyBody} action={<ButtonLink variant="primary" href={`/business/${businessId}/upload?${query}`}>{copy.contacts.upload}</ButtonLink>} />
+        <EmptyState title={copy.contacts.emptyTitle} body={copy.contacts.emptyBody} action={canEdit ? <ButtonLink variant="primary" href={`/business/${businessId}/upload?${query}`}>{copy.contacts.upload}</ButtonLink> : undefined} />
       ) : (
         <>
-          <ul className={rowStyles.list} aria-label={copy.contacts.title}>
-            {suppliers.map((supplier) => (
+          <SearchableRows className={rowStyles.list} label={copy.contacts.title} searchLabel={copy.contacts.search} rows={suppliers.map((supplier) => ({ id: supplier.contact.id, text: `${supplier.contact.name} ${supplierLine(supplier, locale)}`, row: (
               <li className={rowStyles.row} key={supplier.contact.id} data-testid="supplier-row">
                 <div className={rowStyles.main}>
                   <Link className={rowStyles.name} href={`/business/${businessId}/contacts/${encodeURIComponent(supplier.contact.id)}?${query}`}>{supplier.contact.name}</Link>
@@ -40,8 +39,7 @@ export default async function ContactsPage({ params, searchParams }: { params: P
                 </div>
                 <RowChevron />
               </li>
-            ))}
-          </ul>
+            ) }))} />
           {canEdit && suppliers.length > 1 && <ContactMerge businessId={businessId} contacts={suppliers.map(({ contact }) => ({ id: contact.id, name: contact.name }))} copy={copy.contacts} />}
         </>
       )}

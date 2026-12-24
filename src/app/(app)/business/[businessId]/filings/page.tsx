@@ -16,6 +16,8 @@ import {
   Select, Textarea, TextInput, focusFirstInvalid, useToast,
 } from "@/ui/primitives";
 import { RowChevron } from "@/ui/RowChevron";
+import { ReadOnlyFields } from "@/ui/shell/ReadOnlyFields";
+import { useCanEdit } from "@/ui/shell/viewer-context";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import compact from "../calendar/compact.module.css";
@@ -369,6 +371,7 @@ function Distributions({ ctx }: { ctx: Ctx }) {
 export default function FilingsPage({ params }: { params: Promise<{ businessId: string }> }) {
   const { businessId } = use(params);
   const { locale, hrefFor } = useUrlLocale();
+  const canEdit = useCanEdit();
   const toast = useToast();
   const copy: Copy = messages[locale].filings;
   const api = `/api/businesses/${businessId}/filings`;
@@ -540,7 +543,7 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
     const name = `${kindLabel(row.kind)}, ${periodText(periodParts(row))}`;
     return (
       <div className={compact.side}>
-        {!row.pack || row.pack.status === "invalid" ? (
+        {canEdit && (!row.pack || row.pack.status === "invalid") ? (
           <Button variant="secondary" busy={busy === key} busyLabel={copy.pack.building} disabled={busy !== "" && busy !== key} aria-label={busy === key ? undefined : `${copy.rows.prepare}: ${name}`} onClick={() => void prepare(row.kind, row.periodKey, key)}>{copy.rows.prepare}</Button>
         ) : null}
         {row.pack ? <RowChevron /> : null}
@@ -684,8 +687,8 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
         ) : null}
         {!confirming && packError ? <Notice tone="error">{packError}</Notice> : null}
         <div className="lh-actions">
-          {pack.status === "draft" ? <Button variant="primary" disabled={busy !== ""} onClick={() => { setPackError(""); setConfirming(true); }}>{copy.pack.approve}</Button> : null}
-          {pack.status !== "approved" ? <Button variant="secondary" busy={busy === `${pack.kind}:${pack.periodKey}`} busyLabel={copy.pack.building} disabled={busy !== "" && busy !== `${pack.kind}:${pack.periodKey}`} onClick={() => void prepare(pack.kind, pack.periodKey, "pack")}>{copy.pack.rebuild}</Button> : null}
+          {canEdit && pack.status === "draft" ? <Button variant="primary" disabled={busy !== ""} onClick={() => { setPackError(""); setConfirming(true); }}>{copy.pack.approve}</Button> : null}
+          {canEdit && pack.status !== "approved" ? <Button variant="secondary" busy={busy === `${pack.kind}:${pack.periodKey}`} busyLabel={copy.pack.building} disabled={busy !== "" && busy !== `${pack.kind}:${pack.periodKey}`} onClick={() => void prepare(pack.kind, pack.periodKey, "pack")}>{copy.pack.rebuild}</Button> : null}
           {pack.status === "approved" ? <p className={compact.muted}>{copy.pack.approvedNote}</p> : null}
         </div>
         <div className="lh-actions">
@@ -744,9 +747,9 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
           <div className={`lh-card ${compact.folds}`}>
             <Fold id="inputs" title={copy.inputs.title}>
               <p className={compact.muted}>{copy.inputs.intro}</p>
-              {withYear(<InputsEditor ctx={ctx} />)}
+              {withYear(<ReadOnlyFields><InputsEditor ctx={ctx} /></ReadOnlyFields>)}
             </Fold>
-            {hasShareholders ? <Fold id="distributions" title={copy.distributions.title}><Distributions ctx={ctx} /></Fold> : null}
+            {hasShareholders ? <Fold id="distributions" title={copy.distributions.title}><ReadOnlyFields><Distributions ctx={ctx} /></ReadOnlyFields></Fold> : null}
             <Fold id="handoff" title={copy.handoff.title}>
               <p className={compact.muted}>{copy.handoff.intro}</p>
               {withYear(

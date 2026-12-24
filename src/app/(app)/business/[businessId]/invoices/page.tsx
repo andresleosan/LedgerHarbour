@@ -7,7 +7,7 @@ import type { BusinessId } from "@/modules/tenancy/types";
 import { getPersistenceContext } from "@/modules/persistence/repository-factory";
 import { BusinessLifecycleError, LIFECYCLE_ERROR_CODES } from "@/modules/tenancy/business-lifecycle-service";
 import { AUTHORIZATION_ERROR_CODES, AuthorizationError } from "@/modules/permissions/authorize";
-import { Badge, ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
+import { Badge, ButtonLink, EmptyState, Notice, PageHeader, SearchableRows } from "@/ui/primitives";
 import { listDocuments } from "@/modules/documents/document-list-service";
 import { failureFromSummary, invoicesUseReader, type InvoiceReadingFailure } from "@/modules/invoices/invoice-reading";
 import { invoiceReviewDependencies } from "@/modules/invoices/invoice-route-support";
@@ -103,11 +103,12 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
     else if (visible.length > 0) {
       const persistence = getPersistenceContext();
       const headings = new Map((await persistence.headingRepository.listByBusinessId(businessId as BusinessId)).map((heading) => [heading.id, heading.displayName]));
-      for (const invoice of visible) {
+      // Asked for together: one after another, a list of hundreds waits for each answer in turn.
+      await Promise.all(visible.map(async (invoice) => {
         const lines = await persistence.invoiceCodingRepository.list(businessId as BusinessId, invoice.id);
         const name = lines.map((line) => headings.get(line.headingId)).filter(Boolean).join(", ");
         if (name) categories.set(invoice.id, name);
-      }
+      }));
     }
   }
 
@@ -150,8 +151,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
             />
           ) : null}
           {visible.length > 0 ? (
-            <ul className={rowStyles.list} aria-label={copy.listTitle}>
-              {visible.map((invoice) => (
+            <SearchableRows key={filter} className={rowStyles.list} label={copy.listTitle} searchLabel={copy.search} rows={visible.map((invoice) => ({ id: invoice.id, text: [invoice.supplier, invoice.invoiceNumber, totalText(invoice), dateText(invoice.invoiceDate, locale), categories.get(invoice.id)].filter(Boolean).join(" "), row: (
                 <li className={rowStyles.row} key={invoice.id} data-testid="invoice-row">
                   <div className={rowStyles.main}>
                     <Link className={rowStyles.name} href={`/business/${businessId}/invoices/${invoice.id}?${preservedQuery.toString()}${unread(invoice) ? "&mode=manual" : ""}`}>{rowTitle(invoice)}<span className="sr-only"> {unread(invoice) ? captureCopy.list.fillByHand : copy.openReview}</span></Link>
@@ -168,8 +168,7 @@ export default async function InvoicesPage({ params, searchParams }: { params: P
                   </div>
                   <RowArrow />
                 </li>
-              ))}
-            </ul>
+              ) }))} />
           ) : null}
         </>
       )}

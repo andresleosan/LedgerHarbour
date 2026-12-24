@@ -11,7 +11,7 @@ import { PurchasesError } from "@/modules/purchases/repository";
 import type { BusinessId } from "@/modules/tenancy/types";
 import { formatDate, formatDateTime } from "@/ui/format";
 import { labelFrom } from "@/ui/labels/human-label";
-import { ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitives";
+import { ButtonLink, EmptyState, Notice, PageHeader, SearchableRows } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
 import compact from "../calendar/compact.module.css";
@@ -63,17 +63,16 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
     <div className={styles.page}>
       <PageHeader
         title={copy.title}
-        actions={!loadError && !empty ? <ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink> : undefined}
+        actions={canEdit && !loadError && !empty ? <ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink> : undefined}
       />
       {loadError ? (
         <Notice tone="error" action={<ButtonLink variant="secondary" href={`/business/${businessId}/documents?${query}`}>{copy.tryAgain}</ButtonLink>}>{copy.loadError}</Notice>
       ) : empty ? (
-        <EmptyState title={copy.empty} body={copy.emptyBody} action={<ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink>} />
+        <EmptyState title={copy.empty} body={copy.emptyBody} action={canEdit ? <ButtonLink variant="primary" href={uploadHref}>{copy.upload}</ButtonLink> : undefined} />
       ) : (
         <>
           {documents.length > 0 && (
-            <ul className={rowStyles.list} aria-label={copy.title}>
-              {documents.map((document) => (
+            <SearchableRows className={rowStyles.list} label={copy.title} searchLabel={copy.search} rows={documents.map((document) => ({ id: document.id, text: [document.supplier, document.originalFileName, totalText(document), document.discarded ? messages[locale].invoices.badgeDiscarded : statusLabel[document.status], formatDate(document.createdAt, locale)].join(" "), row: (
                 <li className={rowStyles.row} key={document.id} data-testid="document-row">
                   <div className={rowStyles.main}>
                     {document.invoiceId
@@ -95,8 +94,7 @@ export default async function DocumentsPage({ params, searchParams }: { params: 
                     {canEdit && !document.discarded && document.status !== "approved" && document.status !== "processing" ? <RefileDocument businessId={businessId} documentId={document.id} fileName={document.originalFileName} /> : null}
                   </DocumentMore>
                 </li>
-              ))}
-            </ul>
+              ) }))} />
           )}
           {others.length > 0 && (
             <section className="lh-card" id="other-papers" aria-labelledby="other-papers-title">

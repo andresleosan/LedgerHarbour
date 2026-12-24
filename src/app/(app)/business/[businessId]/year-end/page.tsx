@@ -20,6 +20,7 @@ import {
 } from "@/ui/primitives";
 import { labelFrom } from "@/ui/labels/human-label";
 import { RowChevron } from "@/ui/RowChevron";
+import { ReadOnlyFields } from "@/ui/shell/ReadOnlyFields";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import compact from "../calendar/compact.module.css";
@@ -436,6 +437,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
       {!approved && data.snapshot ? <Notice tone="warning">{copy.status.invalid}</Notice> : null}
       {approved ? <Notice tone="info">{copy.status.locked}</Notice> : null}
 
+      <ReadOnlyFields>
       <div className={`${compact.stack} ${yearLoading ? compact.busy : ""}`} aria-busy={yearLoading}>
         {steps.length > 0 && !approved ? (
           <section className={`lh-card ${compact.tight}`} id="checks" aria-labelledby="checks-title">
@@ -753,6 +755,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
           )}
         </section>
       </div>
+      </ReadOnlyFields>
 
       <ConfirmDialog
         open={approveOpen}

@@ -15,5 +15,7 @@ export interface ShellState {
   place: NavPlace | null;
   /** What waits in "To review"; null while it is not known. */
   pending: number | null;
+  /** Whether the person may change this business's books: who only reads is not offered Upload. */
+  canEdit: boolean;
   platformAdmin: boolean;
 }
