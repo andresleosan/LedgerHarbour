@@ -15,13 +15,13 @@ describe("an amount typed key by key", () => {
     expect(typeInto(text, { dotThousands: true })).toBe("1234.56");
   });
 
-  it.each([["1,200", "1200"], ["12,5", "12.5"], ["1,234,567.80", "1234567.80"], ["1.234.567,8", "1234567.8"], ["12.345", "12.34"], ["abc", ""]])("%s is %s", (text, amount) => {
+  it.each([["1,200", "1200"], ["12,5", "12.5"], ["1,234,567.80", "1234567.80"], ["1.234.567,8", "1234567.8"], ["12.345", "12.345"], ["abc", ""]])("%s is %s", (text, amount) => {
     expect(typeInto(text)).toBe(amount);
   });
 
-  it("reads a lone point with three digits as thousands only for someone who writes in Spanish", () => {
+  it("reads a lone point with three digits as thousands only for someone who writes in Spanish, and never cuts it for the rest", () => {
     expect(typeInto("1.234", { dotThousands: true })).toBe("1234");
     expect(typeInto("1.23", { dotThousands: true })).toBe("1.23");
-    expect(typeInto("1.234")).toBe("1.23");
+    expect(typeInto("1.234")).toBe("1.234");
   });
 });

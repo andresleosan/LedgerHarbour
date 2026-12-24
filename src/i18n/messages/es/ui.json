@@ -115,7 +115,8 @@
     "clear": "Empezar de nuevo"
   },
   "amount": {
-    "sign": "Sentido del importe"
+    "sign": "Sentido del importe",
+    "unclear": "Hay más de dos cifras después de la coma o el punto. Escribe los peniques con dos (12,34) o los miles completos (12.345)."
   },
   "confirm": {
     "typePhrase": "Escribe {phrase} para confirmar"

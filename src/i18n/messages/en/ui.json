@@ -115,7 +115,8 @@
     "clear": "Start again"
   },
   "amount": {
-    "sign": "Direction of the amount"
+    "sign": "Direction of the amount",
+    "unclear": "There are more than two figures after the point. Write the pence with two (12.34) or the thousands with a comma (12,345)."
   },
   "confirm": {
     "typePhrase": "Type {phrase} to confirm"
