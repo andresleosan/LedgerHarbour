@@ -95,6 +95,8 @@
     "kept": "Kept in Documents",
     "duplicate": "You already had it",
     "seeIt": "See it",
+    "discarded": "You had discarded it",
+    "recover": "Bring it back",
     "twice": "It is in this list twice",
     "statementReading": "Bank statement. Reading…",
     "statementReady": "Statement ready to check",
@@ -429,7 +431,8 @@
     "currency": "Use three letters, like EUR",
     "offline": "No connection. We keep it on this phone and send it when you are back",
     "sentLater": "What was kept on this phone has been sent",
-    "category": "Choose a category"
+    "category": "Choose a category",
+    "currencyNotKept": "The app does not keep that currency. Choose pounds and type the amounts in pounds"
   },
   "check": {
     "title": "Check and approve",

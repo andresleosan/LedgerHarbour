@@ -19,7 +19,7 @@ const MAX_LOST = 5;
 const SIGNING_OUT = "lh:signing-out";
 
 /** A paper of the business that is this same file (POST /documents/check, or a refused duplicate). */
-export interface ExistingPaper { documentId: string; invoiceId: string | null; statementReadingId: string | null; checksum?: string; uploadedAt?: string; replaceable?: boolean }
+export interface ExistingPaper { documentId: string; invoiceId: string | null; statementReadingId: string | null; checksum?: string; uploadedAt?: string; replaceable?: boolean; /** The owner threw its invoice away: it can be brought back. */ discarded?: boolean }
 export interface PaperError { code: string; pages?: number; maxPages?: number }
 /** What an invoice just read says: `pending` while it waits for the owner. */
 export interface PaperInvoice { id: string; supplier: string | null; total: string | null; currencyReference: string | null; pending: PendingInvoice | null }
@@ -72,7 +72,7 @@ const isInLine = (paper: Paper) => paper.step === "waiting" || paper.step === "s
 export const isLeaving = (paper: Paper) => isInLine(paper) && !paper.documentId;
 export const isMoving = (paper: Paper) => isInLine(paper) || isReadingOn(paper) || isStatementOn(paper);
 /** Nothing is left to do with it. */
-export const isSettled = (paper: Paper) => paper.step === "kept" || paper.step === "duplicate" || (paper.step === "statement" && paper.statement?.status === "confirmed")
+export const isSettled = (paper: Paper) => paper.step === "kept" || (paper.step === "duplicate" && !paper.existing?.discarded) || (paper.step === "statement" && paper.statement?.status === "confirmed")
   || (paper.step === "reading" && paper.reading?.state === "ready" && (paper.reading.autoApproved || (Boolean(paper.invoice) && !paper.invoice!.pending)));
 
 const post = (body: unknown): RequestInit => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -222,12 +222,14 @@ export class PaperQueue {
   async asInvoice(key: string): Promise<void> {
     const paper = this.find(key);
     if (!paper) return;
-    if (!paper.documentId) { this.update(key, { step: "waiting", asInvoice: true, statement: undefined }); void this.prepare(); return; }
+    // The one there was, when what was dropped again is the same file.
+    const documentId = paper.documentId ?? paper.existing?.documentId;
+    if (!documentId) { this.update(key, { step: "waiting", asInvoice: true, statement: undefined }); void this.prepare(); return; }
     await this.act(key, async () => {
-      const response = await fetch(`/api/documents/${paper.documentId}/as-invoice`, post({}));
+      const response = await fetch(`/api/documents/${documentId}/as-invoice`, post({}));
       if (!response.ok) return false;
       const { reading } = await response.json() as { reading?: InvoiceReadingView };
-      this.update(key, { step: "reading", statement: undefined, reading, asInvoice: true });
+      this.update(key, { step: "reading", documentId, existing: undefined, statement: undefined, reading, asInvoice: true });
       return true;
     });
   }

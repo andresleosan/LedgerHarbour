@@ -214,7 +214,7 @@
     "leftToAssign": "Left to assign: £{amount}",
     "codingNoHeadings": "Your accountant's workbook has no category you can use yet.",
     "codingSetupLink": "Go to Settings: Accounts template",
-    "currencyNotChosen": "The paper is not in pounds: choose the currency before approving.",
+    "currencyNotChosen": "This paper is not in pounds. Choose the currency and type the amounts in pounds.",
     "codingRequired": "Choose a category and save it before approving. If you split the invoice, the amounts must add up to the total.",
     "codingMismatch": "The amounts must add up to the invoice total.",
     "codingLeftError": "Assign the whole total before saving: left to assign must be £0.00.",

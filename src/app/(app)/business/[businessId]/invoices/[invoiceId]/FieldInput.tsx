@@ -26,12 +26,14 @@ export interface FieldInputProps {
   disabled?: boolean;
   /** What is asked, for the controls that carry their own name (the currencies). */
   question?: string;
+  /** Only the currencies the app keeps, with no other to type. */
+  keptOnly?: boolean;
 }
 
 const CURRENCIES = ["GBP", "EUR", "USD"] as const;
 
 /** The right control for one invoice detail: the right keyboard, its shortcuts and its one-tap answers. */
-export function FieldInput({ paper, field, value, onChange, id, values, invoiceId, suppliers = [], "aria-describedby": describedBy, "aria-invalid": invalid, "aria-labelledby": labelledBy, enterKeyHint = "next", disabled, question }: FieldInputProps) {
+export function FieldInput({ paper, field, value, onChange, id, values, invoiceId, suppliers = [], "aria-describedby": describedBy, "aria-invalid": invalid, "aria-labelledby": labelledBy, enterKeyHint = "next", disabled, question, keptOnly }: FieldInputProps) {
   const { capture } = useCaptureText();
   const shared = { id, "aria-describedby": describedBy, "aria-invalid": invalid, "aria-labelledby": labelledBy, disabled };
 
@@ -79,7 +81,7 @@ export function FieldInput({ paper, field, value, onChange, id, values, invoiceI
           columns={2}
           value={choice}
           disabled={disabled}
-          options={[...CURRENCIES.map((code) => ({ value: code, label: capture.currency[code] })), { value: "other", label: capture.currency.other }]}
+          options={[...CURRENCIES.map((code) => ({ value: code as string, label: capture.currency[code] })), ...(keptOnly && choice !== "other" ? [] : [{ value: "other", label: capture.currency.other }])]}
           onChange={(next) => onChange(next === "other" ? (known ? "" : value) : next)}
           after={{
             other: (

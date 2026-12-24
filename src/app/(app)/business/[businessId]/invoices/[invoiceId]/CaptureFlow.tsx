@@ -321,6 +321,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     const result = await send(chosen ? { ...(values.total === "" && !("total" in trimmed) ? { total: "", subtotal: "", taxAmount: "" } : {}), ...trimmed, currencyChosen: true } : trimmed);
     if ("code" in result) {
       if (result.code === "NETWORK_ERROR") { keepOffline(trimmed); return null; }
+      if (result.code === "INVOICE_REPOSITORY_CONFLICT" && trimmed.currencyReference && !["GBP", "EUR", "USD"].includes(trimmed.currencyReference)) return capture.errors.currencyNotKept;
       return fillText(capture.review.saveError, { field: Object.keys(trimmed).map(label).join(", ") }) + ` ${failureText(result.code)}`;
     }
     applySaved(result.invoice, Object.keys(trimmed) as FieldKey[]);
@@ -525,7 +526,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     let left = false;
     try {
       const result = await approvePaper(
-        { invoiceId, fields, currencyChosen: foreignTotal !== null, taxAmount: current("taxAmount"), kind, headingId: split ? null : headingId, storedLine: payload.coding[0], payment },
+        { invoiceId, fields, currencyChosen: foreignTotal !== null || Boolean(drafts.currencyReference?.trim()), taxAmount: current("taxAmount"), kind, headingId: split ? null : headingId, storedLine: payload.coding[0], payment },
         (saved) => applySaved(saved, Object.keys(fields) as FieldKey[]),
       );
       if ("code" in result) { failApproval(result.code); return; }
@@ -561,7 +562,8 @@ export function CaptureFlow(props: CaptureFlowProps) {
   const failApproval = (code: string) => {
     const coding = codingMessageFor(code, copy) ?? gstMessageFor(code, gstCopy);
     const paymentMessage = paymentMessageFor(code, copy);
-    if (coding) { setCodingError(coding); focusAfter.current = "[data-block='category'] h2"; } else if (paymentMessage) { setPaymentError(paymentMessage); setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; } else setFlowError(failureText(code));
+    // The server knows the paper is not in pounds and this screen did not when it opened: the currency is asked now.
+    if (code === "CURRENCY_NOT_CHOSEN") { setFlowError(failureText(code)); setOpen("currencyReference"); setDrafts((all) => ({ ...all, currencyReference: "" })); focusAfter.current = "[data-detail='currencyReference'] input"; } else if (coding) { setCodingError(coding); focusAfter.current = "[data-block='category'] h2"; } else if (paymentMessage) { setPaymentError(paymentMessage); setOpen("payment"); focusAfter.current = "[data-block='payment'] h2"; } else setFlowError(failureText(code));
   };
 
   const discard = async () => {
@@ -828,7 +830,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
           hint={field === "total" && foreignTotal && asked ? fillText(capture.currency.paperSays, { amount: foreignTotal }) : asked ? warningText(field) : undefined} error={editing ? stepError : undefined}>
           {(control) => (
             <FieldInput
-              paper={paper} field={field} value={drafts[field] ?? values[field]} values={{ ...values, ...drafts }} invoiceId={invoiceId} suppliers={suppliers} enterKeyHint="done" question={title}
+              paper={paper} field={field} value={drafts[field] ?? values[field]} values={{ ...values, ...drafts }} invoiceId={invoiceId} suppliers={suppliers} enterKeyHint="done" question={title} keptOnly={foreignTotal !== null}
               onChange={(value) => { setDrafts((all) => ({ ...all, [field]: value })); setOpen(field); setStepError(null); }}
               id={control.id} aria-describedby={control["aria-describedby"]} aria-invalid={control["aria-invalid"]}
             />

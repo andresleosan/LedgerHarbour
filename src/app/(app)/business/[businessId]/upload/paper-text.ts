@@ -49,7 +49,7 @@ export function stateOf(paper: Paper, texts: Texts, locale: string): { text: str
     case "waiting": return { text: queue.waiting };
     case "sending": return { text: paper.documentId ? reader.reading : queue.uploading };
     case "kept": return { text: queue.kept };
-    case "duplicate": return { text: paper.existing ? queue.duplicate : queue.twice };
+    case "duplicate": return paper.existing?.discarded ? { text: queue.discarded, tone: "doubt" } : { text: paper.existing ? queue.duplicate : queue.twice };
     case "refused": return { text: errorText(paper.error, paper.file?.size ?? 0, texts.documents, locale), tone: "bad" };
     case "statement": {
       const status = paper.statement?.status;
@@ -93,7 +93,7 @@ export function summaryOf(papers: readonly Paper[], hold: Hold | null, queue: Te
     const off = papers.filter(isMoving).every((paper) => paper.reading?.state === "queued" && !paper.reading.readerOnline);
     return { text: off ? queue.readerOff : say(queue.reading, queue.readingOne, moving), progress, review };
   }
-  const had = papers.filter((paper) => paper.step === "duplicate").length;
+  const had = papers.filter((paper, index) => paper.step === "duplicate" && groups[index] === "done").length;
   const part = (n: number, some: string, one = some) => (n > 0 ? [fill(n === 1 ? one : some, { n })] : []);
   return {
     text: [...part(count("help"), queue.stuck, queue.stuckOne), ...part(review.length, queue.toReview), ...part(count("done") - had, queue.saved, queue.savedOne), ...part(had, queue.had, queue.hadOne)].join(" · "),

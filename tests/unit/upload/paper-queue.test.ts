@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PaperQueue, UPLOADS_AT_ONCE, type Paper } from "@/app/(app)/business/[businessId]/upload/paper-queue";
+import { groupOf } from "@/app/(app)/business/[businessId]/upload/paper-text";
 import { fingerprintOf, fitWithin } from "@/app/(app)/business/[businessId]/upload/upload-file";
 
 // Invented files. The server is a table of answers: what is checked is what the browser sends, and when.
@@ -159,6 +160,20 @@ describe("the papers a browser sends", () => {
     const again = new PaperQueue("b1", { remember: true });
     expect(again.getState().papers.map(({ documentId, step, name }) => [documentId, step, name])).toEqual([["doc-1", "reading", ""], ["doc-2", "statement", ""]]);
     queue.stop(); again.stop();
+  });
+
+  it("brings back the one that was discarded, without sending the file", async () => {
+    duplicates = (checksums) => [{ checksum: checksums[0], documentId: "doc-old", invoiceId: "i-old", statementReadingId: null, replaceable: false, discarded: true }];
+    const queue = new PaperQueue("b1");
+    queue.add([file("thrown.pdf")]);
+    await until(all(queue, "duplicate"));
+    expect(groupOf(queue.getState().papers[0])).toBe("help");
+    const real = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => (url === "/api/documents/doc-old/as-invoice" ? answer({ reading: view("queued") }) : real(url, init)));
+    await queue.asInvoice(queue.getState().papers[0].key);
+    expect(queue.getState().papers[0]).toMatchObject({ step: "reading", documentId: "doc-old", existing: undefined });
+    expect(calls.filter((call) => call.body instanceof FormData)).toHaveLength(0);
+    queue.stop();
   });
 
   it("works with a server that does not send the paper to be read by itself", async () => {

@@ -1,7 +1,8 @@
-import type { APIRequestContext, Page } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 import { inventedJpeg } from "../../unit/worker/jpeg-fixture";
 import { expect, test } from "../fixtures";
+import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { ceiling, upTo } from "../helpers/ceilings";
 import { signIn } from "../helpers/session";
@@ -262,47 +263,122 @@ test("a total read in two ways is asked once: one tap picks it and the invoice i
   expect(approved.invoice).toMatchObject({ reviewState: "approved", total: "126.00" });
 });
 
-test("a paper in francs is never pounds by default: the owner says the currency and the total paid", async ({ page, request, browserWithDiagnostics: browser }) => {
-  test.setTimeout(upTo(ceiling.s300, ceiling.s180));
+/** Sends a photo from the upload page, already open, and reads it as this; its row, once read. */
+async function sendAndRead(page: Page, pc: ReturnType<typeof reader>, name: string, comment: string, fields: Partial<Record<keyof typeof reading.fields, string | null>>) {
+  await uploadPhoto(page, name, comment);
+  const item = page.getByRole("listitem").filter({ hasText: name });
+  await expect(item).toContainText("En cola", firstCompile);
+  const job = await pc.claim(["invoice_read"]);
+  expect((await pc.result(job!.id, { ...reading, warnings: [], fields: { ...reading.fields, subtotal: null, taxAmount: null, ...fields } })).status()).toBe(200);
+  await expect(item.getByRole("link")).toBeVisible(firstCompile);
+  return item;
+}
+
+test("a paper in francs is never pounds by default, alone or with the rest: the owner says the currency; Jersey pounds need one tap", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s360, ceiling.s180));
   const suffix = Date.now().toString();
   const pc = reader(request);
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, `invoice-francs-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Francos ${suffix}`);
-  await page.goto(`/business/${businessId}/invoices?locale=es`);
+  const list = `/business/${businessId}/invoices?locale=es&status=needs_review`;
+  await page.goto(list);
   await api(page, `/api/businesses/${businessId}/headings/standard`, "POST", { locale: "es" });
   await pc.present();
   await page.goto(`/business/${businessId}/upload?locale=es`);
   await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
-  await uploadPhoto(page, "francos.jpg", `francs ${suffix}`);
-  const item = page.getByRole("listitem").filter({ hasText: "francos.jpg" });
-  await expect(item).toContainText("En cola", firstCompile);
-  const job = await pc.claim(["invoice_read"]);
-  expect((await pc.result(job!.id, { ...reading, fields: { ...reading.fields, total: "1000.00", subtotal: null, taxAmount: null, currencyReference: "CHF" } })).status()).toBe(200);
-  await expect(item).toContainText("1000.00 CHF · Revisa la moneda", firstCompile);
-  await expect(item).not.toContainText("£");
+  const chooseCategory = async () => {
+    await page.getByRole("button", { name: /^(Otra…|Elige una categoría)$/ }).click(firstCompile);
+    await page.getByRole("dialog").getByRole("listitem").first().getByRole("button").click();
+    await expect(page.getByTestId("chosen-category")).toBeVisible();
+  };
+  const idOf = async (link: Locator) => (await link.getAttribute("href"))!.match(/invoices\/([^?&/]+)/)![1];
+  const stored = async (id: string) => (await api<{ invoice: Record<string, string | null> }>(page, `/api/invoices/${id}/review`)).invoice;
 
-  // The list has no way to approve it, alone or with the rest.
-  await page.goto(`/business/${businessId}/invoices?locale=es`);
-  const row = page.getByTestId("invoice-row");
-  await expect(row).toContainText("Revisa la moneda", firstCompile);
+  const jersey = await sendAndRead(page, pc, "jersey-1.jpg", `jep 1 ${suffix}`, { invoiceNumber: "J-1", total: "11.00", currencyReference: "JEP" });
+  await expect(jersey).toContainText("£11.00");
+  const firstId = await idOf(jersey.getByRole("link"));
+  for (const n of [2, 3, 4]) await sendAndRead(page, pc, `jersey-${n}.jpg`, `jep ${n} ${suffix}`, { invoiceNumber: `J-${n}`, total: `1${n}.00`, currencyReference: "JEP" });
+  const francs = await sendAndRead(page, pc, "francos.jpg", `francs ${suffix}`, { invoiceNumber: "F-1", total: "1000.00", currencyReference: "CHF" });
+  await expect(francs).toContainText("1000.00 CHF · Revisa la moneda");
+  await expect(francs).not.toContainText("£");
+  const francsId = await idOf(francs.getByRole("link"));
+
+  // The first one of the supplier teaches its category. Jersey pounds are pounds: nothing asks for the currency.
+  await page.goto(`/business/${businessId}/invoices/${firstId}?locale=es`);
+  await chooseCategory();
+  await expect(page.getByText("¿En qué moneda pagaste?")).toHaveCount(0);
+  await page.getByRole("button", { name: "Aprobar", exact: true }).click();
+  await expect(page).not.toHaveURL(new RegExp(firstId), firstCompile);
+  expect(await stored(firstId)).toMatchObject({ reviewState: "approved", currencyReference: "GBP", total: "11.00" });
+
+  // From the list, one tap approves one in Jersey pounds, and the rest go together; the one in francs has no button and is not among them.
+  await page.goto(list);
+  const rows = page.getByTestId("invoice-row");
+  const francsRow = rows.filter({ hasText: "1000.00 CHF" });
+  await expect(rows).toHaveCount(4, firstCompile);
+  await expect(francsRow).toContainText("Revisa la moneda");
+  await expect(francsRow.getByRole("button")).toHaveCount(0);
+  await rows.filter({ hasText: "£12.00" }).getByRole("button", { name: /^Aprobar/ }).click();
+  await expect(rows).toHaveCount(3, firstCompile);
+  await page.getByRole("button", { name: "Aprobar las 2 listas" }).click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Aprobar las 2 listas" }).click();
+  await expect(rows).toHaveCount(1, firstCompile);
+  await expect(francsRow).toBeVisible();
   await expect(page.getByRole("button", { name: /^Aprobar/ })).toHaveCount(0);
-  await row.getByRole("link").click();
 
-  await expect(page.getByRole("group", { name: "¿En qué moneda pagaste?" }).or(page.getByText("¿En qué moneda pagaste?")).first()).toBeVisible(firstCompile);
+  // What an older tab would send, pounds by default, is refused by the server.
+  const byDefault = await browserApiRequest(page, `/api/invoices/${francsId}/review`, { method: "PATCH", data: { supplier: "Invented Quay Stationers", invoiceDate: "2026-11-18", total: "1000.00", currencyReference: "GBP", kind: "invoice" } });
+  expect(byDefault.status, byDefault.body).toBe(200);
+  const refused = await relayRefusal(page, francsId);
+  expect(refused).toEqual({ status: 409, code: "CURRENCY_NOT_CHOSEN" });
+
+  await francsRow.getByRole("link").click();
+  const currency = page.getByRole("group", { name: "¿En qué moneda pagaste?" });
+  await expect(currency).toBeVisible(firstCompile);
+  await expect(currency.getByRole("radio")).toHaveCount(3);
+  await expect(currency.getByRole("radio", { checked: true })).toHaveCount(0);
   await expect(page.getByText("El papel pone 1000.00 CHF, en otra moneda. Escribe aquí el total en libras: la app no convierte")).toBeVisible();
   await page.getByRole("button", { name: "Aprobar", exact: true }).click();
   await expect(page.locator("#main").getByRole("alert").first()).toContainText("Falta: moneda, total");
-  await page.getByRole("radio", { name: /GBP|Libras/ }).check();
+  await currency.getByRole("radio", { name: /GBP/ }).check();
   await page.getByLabel("¿Cuál es el total?").fill("880.00");
-  await page.getByRole("button", { name: /^(Otra…|Elige una categoría)$/ }).click();
-  await page.getByRole("dialog").getByRole("listitem").first().getByRole("button").click();
-  await expect(page.getByTestId("chosen-category")).toBeVisible();
   await page.getByRole("button", { name: "Aprobar", exact: true }).click();
   await expect(page.getByTestId("capture-done")).toBeVisible(firstCompile);
-  const invoiceId = new URL(page.url()).pathname.split("/").pop()!;
-  const approved = await api<{ invoice: Record<string, string | null> }>(page, `/api/invoices/${invoiceId}/review`);
-  expect(approved.invoice).toMatchObject({ reviewState: "approved", total: "880.00", currencyReference: "GBP" });
+  expect(await stored(francsId)).toMatchObject({ reviewState: "approved", total: "880.00", currencyReference: "GBP" });
+});
+
+/** Asks to approve and returns the refusal. Said by the page's own fetch, an error would be logged on the console. */
+async function relayRefusal(page: Page, invoiceId: string) {
+  const answer = await browserApiRequest(page, `/api/invoices/${invoiceId}/review`, { method: "PATCH", data: { action: "approve", payment: { status: "unpaid" } } });
+  return { status: answer.status, code: (JSON.parse(answer.body) as { error: { code: string } }).error.code };
+}
+
+test("a file whose invoice was discarded says so when it is dropped again, and one tap brings it back", async ({ page, request, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s300, ceiling.s180));
+  const suffix = Date.now().toString();
+  const pc = reader(request);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `invoice-back-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Recuperada ${suffix}`);
+  await pc.present();
+  await page.goto(`/business/${businessId}/upload?locale=es`);
+  await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
+  const item = await sendAndRead(page, pc, "tirada.jpg", `back ${suffix}`, {});
+  await item.getByRole("link").click();
+  await page.getByRole("button", { name: "Descartar", exact: true }).click(firstCompile);
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Descartar" }).click();
+  await expect(page.getByTestId("capture-done")).toBeVisible(firstCompile);
+
+  await page.goto(`/business/${businessId}/upload?locale=es`);
+  await expect(page.getByRole("button", { name: "Elegir archivos" })).toBeVisible(firstCompile);
+  await uploadPhoto(page, "otra-vez.jpg", `back ${suffix}`);
+  const again = page.getByTestId("paper-row").filter({ hasText: "otra-vez.jpg" });
+  await expect(again).toContainText("La habías descartado", firstCompile);
+  await expectNoHorizontalOverflow(page);
+  await again.getByRole("button", { name: /^Recuperar/ }).click();
+  await expect(again).toHaveAttribute("data-group", "review", firstCompile);
+  await expect(again.getByRole("link", { name: /Revisar esta factura$/ })).toBeVisible();
 });
 
 test("twelve papers at once: three travel at a time, one question follows them all, and a limit is waited out with no button", async ({ page, request, browserWithDiagnostics: browser }) => {

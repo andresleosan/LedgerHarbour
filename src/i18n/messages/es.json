@@ -214,7 +214,7 @@
     "leftToAssign": "Falta asignar: £{amount}",
     "codingNoHeadings": "El libro de tu contable aún no tiene categorías que puedas usar.",
     "codingSetupLink": "Ir a Ajustes: Plantilla de cuentas",
-    "currencyNotChosen": "El papel no está en libras: elige la moneda antes de aprobar.",
+    "currencyNotChosen": "El papel no está en libras. Elige la moneda y escribe los importes en libras.",
     "codingRequired": "Elige una categoría y guárdala antes de aprobar. Si repartes la factura, los importes deben sumar el total.",
     "codingMismatch": "Los importes deben sumar el total de la factura.",
     "codingLeftError": "Asigna todo el total antes de guardar: lo que falta por asignar debe ser £0.00.",

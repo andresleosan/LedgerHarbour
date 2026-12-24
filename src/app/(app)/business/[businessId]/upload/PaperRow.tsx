@@ -50,7 +50,7 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
   const open: { href: string; cue: string; says?: string } | null =
     paper.step === "reading" && view?.state === "ready" && view.invoiceId ? (group === "review" ? { href: invoiceHref(view.invoiceId), cue: reader.review, says: texts.documents.reviewOne } : { href: invoiceHref(view.invoiceId), cue: reader.open })
       : paper.step === "statement" && paper.statement ? (["ready", "confirmed"].includes(paper.statement.status) ? { href: statementHref(importHref, paper.statement.id), cue: words.seeStatement } : null)
-        : paper.step === "duplicate" && existing ? { href: existing.invoiceId ? invoiceHref(existing.invoiceId) : existing.statementReadingId ? statementHref(importHref, existing.statementReadingId) : hrefFor(`/business/${businessId}/documents`), cue: words.seeIt }
+        : paper.step === "duplicate" && existing && !existing.discarded ? { href: existing.invoiceId ? invoiceHref(existing.invoiceId) : existing.statementReadingId ? statementHref(importHref, existing.statementReadingId) : hrefFor(`/business/${businessId}/documents`), cue: words.seeIt }
           : paper.step === "kept" ? { href: `${hrefFor(`/business/${businessId}/documents`)}#other-papers`, cue: words.seeIt, says: texts.documents.seeDocuments } : null;
 
   const leave = () => { setMenu(false); onGone?.(); };
@@ -78,6 +78,8 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
     if (needsAnotherFile(paper.error) && onChooseAnother) actions.push(press(words.chooseAnother, () => { queue?.remove(paper.key); onChooseAnother(); }));
     else actions.push(press(texts.documents.tryAgain, () => void queue?.retry(paper.key)));
     actions.push(<Button key="remove" variant="quiet" disabled={!queue} onClick={() => { queue?.remove(paper.key); onGone?.(); }}>{words.remove}{hint}</Button>);
+  } else if (paper.step === "duplicate" && existing?.discarded) {
+    actions.push(press(words.recover, () => void queue?.asInvoice(paper.key)), <Button key="remove" variant="quiet" disabled={!queue} onClick={() => { queue?.remove(paper.key); onGone?.(); }}>{words.remove}{hint}</Button>);
   } else if (paper.step === "statement" && !paper.statement) {
     actions.push(<ButtonLink key="import" variant="secondary" href={importHref}>{words.importStatement}{hint}</ButtonLink>, press(upload.isInvoice, () => void queue?.asInvoice(paper.key)));
   } else if (paper.step === "statement" && group === "help") {

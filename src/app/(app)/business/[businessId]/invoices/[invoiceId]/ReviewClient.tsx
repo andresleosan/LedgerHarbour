@@ -53,6 +53,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const [snapshot, setSnapshot] = useState("");
   const [codingError, setCodingError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** The server refused to approve without knowing which currency the paper goes in. */
+  const currencyAsked = useRef(false);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [invalidTick, setInvalidTick] = useState(0);
   // The initial load keeps the error code, so its message follows a later language change.
@@ -214,7 +216,13 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     const codingMessage = codingMessageFor(code, copy);
     const paymentMessage = paymentMessageFor(code, copy);
     const gstMessage = gstMessageFor(code, gstCopy);
-    if (codingMessage) setCodingError(codingMessage);
+    if (code === "CURRENCY_NOT_CHOSEN") {
+      currencyAsked.current = true;
+      setFieldErrors({ currencyReference: messageForError(code, copy) });
+      setValues((all) => ({ ...all, currencyReference: "" }));
+      setPaymentStep(null);
+      requestAnimationFrame(() => document.querySelector<HTMLElement>("[aria-invalid='true']")?.focus());
+    } else if (codingMessage) setCodingError(codingMessage);
     else if (gstMessage) setCodingError(gstMessage);
     else if (paymentMessage && paymentStep !== null) setPaymentError(paymentMessage);
     else setError(paymentMessage ?? messageForError(code, copy));
@@ -226,7 +234,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     const coding = codingPayload();
     if (coding === null) return null;
     const sent = current;
-    const currencyChosen = (values.currencyReference ?? "").trim() !== "" && mustChooseCurrency(payload?.warnings, payload?.invoice.confidenceData?.currencyReference);
+    const currencyChosen = (values.currencyReference ?? "").trim() !== "" && (currencyAsked.current || mustChooseCurrency(payload?.warnings, payload?.invoice.confidenceData?.currencyReference));
     setBusy("save");
     try {
       const response = await fetch(`/api/invoices/${invoiceId}/review`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...values, kind, ...(coding === undefined ? {} : { coding }), ...(currencyChosen ? { currencyChosen } : {}) }) });

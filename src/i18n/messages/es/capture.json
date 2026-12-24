@@ -95,6 +95,8 @@
     "kept": "Guardado en Documentos",
     "duplicate": "Ya la tenías",
     "seeIt": "Verla",
+    "discarded": "La habías descartado",
+    "recover": "Recuperar",
     "twice": "Está dos veces en esta lista",
     "statementReading": "Extracto del banco. Leyendo…",
     "statementReady": "Extracto listo para comprobar",
@@ -429,7 +431,8 @@
     "currency": "Usa tres letras, como EUR",
     "offline": "No hay conexión. Lo guardamos en este teléfono y lo enviamos al volver",
     "sentLater": "Ya se envió lo que estaba guardado en este teléfono",
-    "category": "Elige una categoría"
+    "category": "Elige una categoría",
+    "currencyNotKept": "La app no lleva esa moneda. Elige libras y escribe los importes en libras"
   },
   "check": {
     "title": "Revisa y aprueba",
