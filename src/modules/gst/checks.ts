@@ -1,3 +1,4 @@
+import { liveEntries } from "../ledger/live-entries";
 import { CONTROL } from "../ledger/standard-chart";
 import type { CloseCheck } from "../registry/contract";
 import { rateRuleAt, RuleMissingError } from "../rules/rules";
@@ -14,6 +15,8 @@ export interface GstBlocker {
 export interface GstChecks {
   /** Nothing in `blockers` is open: the owner may approve the return. */
   canApprove: boolean;
+  /** Nothing at all is recorded in the period: a return of zeros may be right, or the period may not be in the app. */
+  empty: boolean;
   blockers: GstBlocker[];
   warnings: string[];
   /** The previous period's boxes, so the screen can set the two side by side (GST-5); null when there is nothing to compare with. */
@@ -66,7 +69,9 @@ export async function gstChecks(
   const previousBoxes = profile.gst.registered && (await profiles.profileAt(businessId, previous.to)).gst.registered
     ? await boxesWithRules(businessId, previous, deps)
     : null;
-  return { canApprove: blockers.length === 0, blockers, warnings: scan.warnings, previousBoxes };
+  const entries = await ledger.listEntries(businessId, period);
+  const empty = scan.boxes.every((pence) => pence === 0) && liveEntries(entries).every((entry) => entry.sourceKind === "opening_position");
+  return { canApprove: blockers.length === 0, empty, blockers, warnings: scan.warnings, previousBoxes };
 }
 
 /** The boxes of a period, or null when the app has no rates for its dates: without them there is nothing to compare with. */

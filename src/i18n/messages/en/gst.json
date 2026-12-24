@@ -59,6 +59,8 @@
   },
   "review": {
     "ready": "Ready",
+    "empty": "No data",
+    "emptyHint": "Nothing is recorded for these dates. If you sold or bought anything, add it before you file a return of zeros.",
     "readyHint": "Nothing in your books is stopping it. Look over the figures and prepare the sheet to file it.",
     "blockers": {
       "uncoded_lines": "Some money in this period has no category yet.",

@@ -238,7 +238,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     return (
       <div className={compact.tight}>
         <p>{pending.length === 0
-          ? <Badge tone="positive">{copy.review.ready}</Badge>
+          ? <Badge tone={checks.empty ? "neutral" : "positive"}>{checks.empty ? copy.review.empty : copy.review.ready}</Badge>
           : <Badge tone="warning">{fill(plural(copy.review.pending, pending.length), { count: pending.length })}</Badge>}</p>
         {pending.length > 0 ? (
           <ul className={compact.rows}>
@@ -259,8 +259,8 @@ export default function GstClient({ businessId, access }: { businessId: string; 
           </ul>
         ) : (
           <div className={compact.row}>
-            <p className={compact.main}>{copy.review.readyHint}</p>
-            <div className={compact.side}><ButtonLink variant="primary" href={pageHref("/filings")}>{copy.review.prepare}</ButtonLink></div>
+            <p className={compact.main}>{checks.empty ? copy.review.emptyHint : copy.review.readyHint}</p>
+            <div className={compact.side}><ButtonLink variant={checks.empty ? "secondary" : "primary"} href={pageHref("/filings")}>{copy.review.prepare}</ButtonLink></div>
           </div>
         )}
         {warnings.length > 0 && (

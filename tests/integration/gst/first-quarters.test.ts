@@ -1,4 +1,4 @@
-/** What the GST screen and «Preparar» say of a business registered since 2025, whose rules the app only has from 2026. */
+/** What the GST screen and «Preparar» say of a business registered since 2025, whose rules the app only has from 2026, and of a quarter with nothing in it. */
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../../src/modules/auth/session", async (original) => ({ ...(await original<object>()), getCurrentIdentity: async () => ((globalThis as { __acceptance?: { identity?: unknown } }).__acceptance?.identity ?? null) }));
@@ -54,6 +54,11 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("the first quarters of
     expect(third.settlement).toEqual({ kind: "payable", amountPence: 800 });
     expect(third.return.unpaidReversalPence).toBe(800);
     expect((await quarter("2026-04-01", "2026-06-30")).body.return.unpaidReversalPence).toBe(0);
+  }, 120_000);
+
+  it("does not call ready a quarter with nothing in it", async () => {
+    expect((await quarter("2026-04-01", "2026-06-30")).body.checks).toMatchObject({ empty: true, canApprove: true });
+    expect((await quarter("2026-01-01", "2026-03-31")).body.checks.empty).toBe(false);
   }, 120_000);
 
   it("says what a bank that adds up still needs, and what one that does not", async () => {

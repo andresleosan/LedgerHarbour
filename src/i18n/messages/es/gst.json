@@ -59,6 +59,8 @@
   },
   "review": {
     "ready": "Lista",
+    "empty": "Sin datos",
+    "emptyHint": "No hay nada anotado en estas fechas. Si vendiste o compraste algo, añádelo antes de presentar una declaración a cero.",
     "readyHint": "Nada en tus libros lo impide. Repasa las cifras y prepara la hoja para presentarla.",
     "blockers": {
       "uncoded_lines": "Hay dinero de este periodo que todavía no tiene categoría.",
