@@ -7,7 +7,8 @@ vi.mock("../../src/modules/persistence/repository-factory", async (original) => 
 });
 import { buildSyntheticTemplate, SYNTHETIC_HEADINGS } from "../fixtures/workbook/synthetic-template";
 import { XLSX } from "./books";
-import { balances, bill, closeLab, lab, movementCalled, movements, purchase, review, statement, type Lab } from "./guard-lab";
+import { balances, bill, closeLab, GST_ALL_YEAR, lab, movementCalled, movements, plainLab, purchase, review, statement, type Lab } from "./guard-lab";
+import { issueSale } from "./s2-flows";
 
 let l: Lab | undefined;
 vi.setConfig({ testTimeout: 60_000 });
@@ -91,4 +92,47 @@ it("a category in use that changes its name in the workbook is asked about once"
   expect((await headingRows(l)).find((heading) => heading.id === l!.books.headings["Phone"])).toMatchObject({ displayName: "Phone and internet", blockedReason: "missing_from_template" });
   expect((await newWorkbook(l, SYNTHETIC_HEADINGS)).body).toMatchObject({ inserted: 0 });
   expect((await balances(l))["expense.office"]).toBe(10_000);
+});
+
+it("the GST paid to Revenue Jersey and a loan received have their own place", async () => {
+  l = await plainLab(GST_ALL_YEAR);
+  await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-02-21", lines: [{ description: "Work", netPence: 2_000_000, treatment: "standard" }] });
+  await statement(l, "2026-04-01", "2026-04-30", [
+    { date: "2026-04-20", narrative: "REVENUE JERSEY GST", amountPence: -100_000 },
+    { date: "2026-04-21", narrative: "HARBOUR LENDER LOAN", amountPence: 1_000_000 },
+    { date: "2026-04-22", narrative: "HARBOUR LENDER 2", amountPence: 50_000 },
+  ]);
+  const queue = await review(l);
+  const of = (narrative: string) => queue.lines.find((line) => line.narrative === narrative)!.movementId;
+  expect(queue.gst).toBe(true);
+  expect(queue.proposals[of("REVENUE JERSEY GST")]).toMatchObject({ choice: { kind: "gst" }, sure: true });
+  expect(queue.proposals[of("HARBOUR LENDER LOAN")]).toMatchObject({ choice: { kind: "loan_in", loanId: null, lender: "HARBOUR LENDER LOAN" } });
+  for (const narrative of ["REVENUE JERSEY GST", "HARBOUR LENDER LOAN"]) await l.w.ok("POST", `${l.w.base}/review/${of(narrative)}`, { choice: queue.proposals[of(narrative)].choice, proposal: "accepted" });
+  const loan = await l.w.ok<{ id: string }>("POST", `${l.w.base}/bank/loans`, { lender: "Second lender", principalPence: 50_000, drawnOn: "2026-04-20" });
+  const second = await review(l);
+  expect(second.proposals[of("HARBOUR LENDER 2")]).toMatchObject({ choice: { kind: "loan_in", loanId: loan.id }, label: "Second lender" });
+  await l.w.ok("POST", `${l.w.base}/review/${of("HARBOUR LENDER 2")}`, { choice: { kind: "loan_in", loanId: loan.id } });
+
+  const books = await balances(l);
+  expect(books["gst_control"] ?? 0).toBe(0);
+  expect(books["loans"]).toBe(-1_050_000);
+  expect(books["income.sales"]).toBe(-2_000_000);
+  expect(books[l.bankKey]).toBe(950_000);
+  expect((await review(l)).total).toBe(0);
+  const gst = await l.w.ok<{ return: { boxes: number[] } }>("GET", `${l.w.base}/gst/returns?from=2026-04-01&to=2026-06-30`);
+  expect(gst.return.boxes.every((box) => box === 0)).toBe(true);
+  expect((await l.w.ok<Array<{ lender: string; principalPence: number; outstandingPence: number }>>("GET", `${l.w.base}/bank/loans`)).map((row) => [row.lender, row.outstandingPence]).sort()).toEqual([["HARBOUR LENDER LOAN", 1_000_000], ["Second lender", 50_000]]);
+});
+
+it("a rule that filed the GST as a cost leaves the next GST payment for the person, and a business not registered is offered none", async () => {
+  l = await plainLab(GST_ALL_YEAR);
+  await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: "REVENUE JERSEY", headingId: l.books.headings["Other allowable expenses"] });
+  expect((await statement(l, "2026-07-01", "2026-07-31", [{ date: "2026-07-20", narrative: "REVENUE JERSEY GST", amountPence: -5_000 }])).body.codedByRules).toBe(0);
+  await closeLab(l);
+  l = await plainLab();
+  await statement(l, "2026-07-01", "2026-07-31", [{ date: "2026-07-20", narrative: "REVENUE JERSEY GST", amountPence: -5_000 }]);
+  const queue = await review(l);
+  expect(queue.gst).toBe(false);
+  expect(queue.proposals[queue.lines[0].movementId]).toBeUndefined();
+  expect((await l.w.call("POST", `${l.w.base}/review/${queue.lines[0].movementId}`, { choice: { kind: "gst" } })).status).toBe(400);
 });

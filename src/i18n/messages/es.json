@@ -755,6 +755,7 @@
     "deleteBody": "{description}, {amount}. No se puede deshacer.",
     "deleteBodyTransfer": "{description}, {amount}. No se puede deshacer. Se eliminan los dos lados.",
     "noCategory": "Sin categoría",
+    "matched": "Emparejada",
     "byHand": "Añadido a mano",
     "paidSomething": "¿Pagaste algo?",
     "paidLink": "Sube la factura o el ticket"
@@ -1193,6 +1194,8 @@
       "owner_in": "Dinero que pones tú",
       "owner_out": "Dinero que sacas para ti",
       "loan": "Devolución de un préstamo",
+      "gst": "Pago o devolución de GST",
+      "loan_in": "Préstamo recibido",
       "transfer": "Traspaso entre tus cuentas"
     },
     "interest": "Intereses de esta cuota",
@@ -1224,12 +1227,15 @@
     "transferCategory": "Categoría del traspaso",
     "transferCategoryHint": "La llevan los dos lados. Si esa cuenta no tiene una línea de este importe ese día, la app la añade allí.",
     "saveTransfer": "Guardar como traspaso",
+    "lender": "¿Quién lo presta?",
+    "saveLoan": "Guardar como préstamo",
     "transferLinked": "Colocada como traspaso con {account}.",
     "undoTransfer": "Deshacer el traspaso",
     "transferUndone": "Traspaso deshecho: la línea vuelve a Por revisar.",
     "showMore": "Mostrar más",
     "showing": "Mostrando {shown} de {total}",
     "errors": {
+      "lender": "Di quién lo presta.",
       "text": "Escribe qué es, en 200 caracteres como mucho.",
       "aiUnavailable": "Esta vez no hay propuesta. Elige a mano.",
       "aiTimeout": "El lector de tu ordenador tardó demasiado en contestar (más de 40 segundos). Vuelve a preguntar o elige a mano.",
@@ -1255,6 +1261,7 @@
     "unsure": "¿Es esto?",
     "basis": {
       "invoice": "Coincide con una factura pendiente",
+      "text": "Por lo que dice la línea",
       "rule": "Por una regla tuya",
       "history": "Como la última vez"
     },

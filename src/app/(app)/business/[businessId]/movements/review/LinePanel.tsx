@@ -12,7 +12,7 @@ import { Button, Field, Notice, Select, TextInput } from "@/ui/primitives";
 import { CategorySelect } from "../../_money/CategorySelect";
 import { fill } from "../movements-shared";
 import styles from "./pending-lines.module.css";
-import { choiceText, forMany, matchingHeadings, needsMore, signedPence, type LineGroup, type LineState, type ReviewCopy } from "./pending-lines-shared";
+import { choiceText, forMany, matchesText, matchingHeadings, needsMore, signedPence, type LineGroup, type LineState, type ReviewCopy } from "./pending-lines-shared";
 
 export interface LinePanelProps {
   id: string;
@@ -30,6 +30,8 @@ export interface LinePanelProps {
   /** The categories and accounts are still being read. */
   loading: boolean;
   aiEnabled: boolean;
+  /** The business settles GST with Revenue Jersey. */
+  gst: boolean;
   busy: boolean;
   disabled: boolean;
   /** What a screen reader hears after each button: which line it is. */
@@ -43,9 +45,11 @@ export interface LinePanelProps {
 }
 
 /** Every way to say what one line is: one field that finds a category or asks the AI, and the few things that are not a category. */
-export function LinePanel({ id, group, pending, state, patch, copy, locale, headings, accounts, transferHeading, loading, aiEnabled, busy, disabled, context, onApply, onConfirm, onPropose, onApart, onDelete }: LinePanelProps) {
+export function LinePanel({ id, group, pending, state, patch, copy, locale, headings, accounts, transferHeading, loading, aiEnabled, gst, busy, disabled, context, onApply, onConfirm, onPropose, onApart, onDelete }: LinePanelProps) {
   const [all, setAll] = useState(false);
   const [transfer, setTransfer] = useState(false);
+  // A loan received, chosen from the list: who lends it, called as the bank calls the line until the owner says otherwise.
+  const [lender, setLender] = useState<string | null>(null);
   // «Guardar como traspaso» was pressed with something missing: the field says so.
   const [missing, setMissing] = useState(false);
   const groupLabels = messages[locale].workbookSettings.groups;
@@ -68,13 +72,18 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
   const typed = state.text.trim() !== "";
   const found = typed || all ? matchingHeadings(headings, state.text, line.direction, groupLabels) : [];
   // Nothing typed: the usual answers. One tap on any of them files the line.
+  const control: { key: string; label: string; choice: ReviewChoice }[] = !(typed || all) || many ? [] : [
+    ...(gst ? [{ key: "gst", label: copy.kinds.gst, choice: { kind: "gst" as const } }] : []),
+    ...(pence > 0 ? [{ key: "loan_in", label: copy.kinds.loan_in, choice: { kind: "loan_in" as const, loanId: null } }] : []),
+  ].filter((option) => matchesText(option.label, state.text));
   const listed: { key: string; label: string; choice: ReviewChoice }[] = typed || all
-    ? found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category", headingId: heading.id } }))
+    ? [...found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category" as const, headingId: heading.id } })), ...control]
     : quick.map((answer) => (answer.kind === "heading"
       ? { key: answer.headingId, label: answer.label, choice: { kind: "category", headingId: answer.headingId } }
       : { key: `${answer.source}:${answer.itemId}`, label: `${copy.kinds.invoice}: ${answer.label}`, choice: { kind: "invoice", source: answer.source, itemId: answer.itemId } }));
+  const choose = (choice: ReviewChoice) => { if (choice.kind === "loan_in") setLender(line.narrative); else onApply(choice); };
   const submit = () => {
-    if (aiEnabled) { if (typed) onPropose(); } else if (typed && found.length === 1) onApply({ kind: "category", headingId: found[0].id });
+    if (aiEnabled) { if (typed) onPropose(); } else if (typed && listed.length === 1) choose(listed[0].choice);
   };
   const answer = (
     // Always in the page, so a screen reader announces the proposal when it arrives.
@@ -117,16 +126,24 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
         {!state.proposal && listed.length > 0 && (
           <div role="group" className={all || typed ? `${styles.options} ${styles.optionsLong}` : styles.options} aria-label={typed || all ? copy.categories : copy.quickAnswers}>
             {listed.map((option) => (
-              <button key={option.key} type="button" className={styles.option} disabled={disabled} onClick={() => onApply(option.choice)}>{option.label}</button>
+              <button key={option.key} type="button" className={styles.option} disabled={disabled} onClick={() => choose(option.choice)}>{option.label}</button>
             ))}
           </div>
         )}
-        <p className={typed && !state.proposal && !loading && found.length === 0 ? styles.muted : "sr-only"} role="status">
-          {!typed || state.proposal || loading ? "" : found.length === 0 ? copy.noMatch : fill(copy.matches, { count: found.length })}
+        <p className={typed && !state.proposal && !loading && listed.length === 0 ? styles.muted : "sr-only"} role="status">
+          {!typed || state.proposal || loading ? "" : listed.length === 0 ? copy.noMatch : fill(copy.matches, { count: listed.length })}
         </p>
         {!state.proposal && (typed ? aiEnabled && <div><Button type="submit" busy={busy} busyLabel={copy.proposing} disabled={disabled}>{copy.propose}{hidden}</Button></div>
           : !all && <div><Button variant="quiet" disabled={disabled || loading} onClick={() => setAll(true)}>{copy.allCategories}{hidden}</Button></div>)}
       </form>
+      {lender !== null && (
+        <form className={styles.fields} noValidate onSubmit={(event) => { event.preventDefault(); if (lender.trim()) onApply({ kind: "loan_in", loanId: null, lender: lender.trim() }); }}>
+          <Field label={copy.lender} error={lender.trim() ? undefined : copy.errors.lender}>
+            {(control) => <TextInput {...control} value={lender} maxLength={200} autoFocus autoComplete="off" disabled={disabled} onChange={(event) => setLender(event.target.value)} />}
+          </Field>
+          <div><Button variant="primary" type="submit" disabled={disabled}>{copy.saveLoan}{hidden}</Button></div>
+        </form>
+      )}
       {!pending && answer}
       <div className={styles.others}>
         <Button variant="quiet" disabled={disabled} onClick={() => onApply({ kind: pence < 0 ? "owner_out" : "owner_in" })}>{pence < 0 ? copy.ownerOut : copy.ownerIn}{hidden}</Button>

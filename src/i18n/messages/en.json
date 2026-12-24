@@ -755,6 +755,7 @@
     "deleteBody": "{description}, {amount}. This cannot be undone.",
     "deleteBodyTransfer": "{description}, {amount}. This cannot be undone. Both sides are removed.",
     "noCategory": "No category",
+    "matched": "Matched",
     "byHand": "Added by hand",
     "paidSomething": "Paid for something?",
     "paidLink": "Upload the invoice or receipt"
@@ -1193,6 +1194,8 @@
       "owner_in": "Money you put in",
       "owner_out": "Money you took out",
       "loan": "Loan repayment",
+      "gst": "GST paid or refunded",
+      "loan_in": "Loan received",
       "transfer": "Transfer between your accounts"
     },
     "interest": "Interest in this payment",
@@ -1224,12 +1227,15 @@
     "transferCategory": "Category of the transfer",
     "transferCategoryHint": "Both sides take it. If that account has no line of this amount that day, the app adds it there.",
     "saveTransfer": "Save as a transfer",
+    "lender": "Who lends it?",
+    "saveLoan": "Save as a loan",
     "transferLinked": "Filed as a transfer with {account}.",
     "undoTransfer": "Undo the transfer",
     "transferUndone": "Transfer undone: the line is back in To review.",
     "showMore": "Show more",
     "showing": "Showing {shown} of {total}",
     "errors": {
+      "lender": "Say who lends it.",
       "text": "Write what it is, in up to 200 characters.",
       "aiUnavailable": "No suggestion this time. Choose by hand.",
       "aiTimeout": "The reader on your computer took too long to answer (over 40 seconds). Ask again or choose by hand.",
@@ -1255,6 +1261,7 @@
     "unsure": "Is this right?",
     "basis": {
       "invoice": "Matches an unpaid invoice",
+      "text": "From what the line says",
       "rule": "From one of your rules",
       "history": "Same as last time"
     },

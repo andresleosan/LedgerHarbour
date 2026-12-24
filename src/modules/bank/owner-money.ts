@@ -5,6 +5,7 @@ import { assertMovementDateOpen } from "../accounting/money-service";
 import { CONTROL } from "../ledger/standard-chart";
 import type { AccountKey } from "../ledger/contract";
 import { emit } from "../registry/contract";
+import { releaseControlLine } from "./control-lines";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, mapBankError, movementsInRange, penceOf, type BankDependencies } from "./context";
 
 /** Which way money must move for a kind: owner_in is money in, the other two are money out. */
@@ -12,13 +13,14 @@ const DIRECTION: Record<Exclude<MovementKind, "ordinary">, 1 | -1> = { owner_in:
 
 /**
  * Marks a statement line as money the owner put in, money the owner took out, or a loan repayment (BNK-4, BNK-5).
- * Such a line needs no heading, so any heading or rule code it had is cleared. `ordinary` puts it back in the tray.
+ * Such a line needs no heading, so any heading or rule code it had is cleared. `ordinary` puts it back in the tray, as it does a
+ * line settled as GST or as a loan received.
  */
 export async function setMovementKind(businessId: BusinessId, movementId: string, kind: MovementKind, actor: OnboardingActor, dependencies: BankDependencies = {}): Promise<Movement> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   let saved: Movement;
   try {
-    saved = await context.money.transaction(async () => {
+    saved = await context.money.transaction(() => context.bank.transaction(async () => {
       if (!MOVEMENT_KINDS.includes(kind)) throw new BankError(BANK_ERROR_CODES.INVALID_KIND);
       const current = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
       if (!current || current.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
@@ -29,12 +31,12 @@ export async function setMovementKind(businessId: BusinessId, movementId: string
       if (kind !== "ordinary" && Math.sign(penceOf(current)) !== DIRECTION[kind]) throw new BankError(BANK_ERROR_CODES.INVALID_KIND);
       if (kind !== "ordinary" && (await context.bank.listAllocationsForMovement(context.businessId, current.id)).length > 0) throw new BankError(BANK_ERROR_CODES.MOVEMENT_ALLOCATED);
       const next: Movement = { ...current, updatedAt: new Date().toISOString() };
-      if (kind === "ordinary") delete next.kind;
+      if (kind === "ordinary") { delete next.kind; await releaseControlLine(context, current.id); }
       else Object.assign(next, { kind, headingId: null, codedByRuleId: null });
       const updated = await context.money.updateMovement(next, context.businessId);
       await appendAudit(context, { type: "movement_kind_set", entityId: updated.id, metadata: { kind } });
       return updated;
-    });
+    }));
   } catch (error) {
     throw mapBankError(error);
   }

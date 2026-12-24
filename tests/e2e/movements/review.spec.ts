@@ -290,3 +290,46 @@ test("several equal lines answered together that fail half-way: what was filed c
   const waiting = async () => (await api<{ total: number }>(page, `${base}/review`, "GET", undefined)).total;
   expect(await waiting()).toBe(3);
 });
+
+test("GST and a loan received are in the list of choices, one tap and one name away", async ({ page, browserWithDiagnostics: browser }) => {
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `review-gst-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `GST y préstamo ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco", kind: "bank", locale: "es" });
+  await api(page, `${base}/profile`, "PUT", { answers: [["legal_form", "sole_trader"], ["gst_registered", "true"], ["gst_scheme", "invoice"], ["gst_frequency", "quarterly"]].map(([key, value]) => ({ key, value, effectiveFrom: `${year}-01-01` })) });
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n${year}-03-14,REVENUE JERSEY GST,-100.00\n${year}-03-15,PAGO 7781,-40.00\n${year}-03-16,HARBOUR FINANCE,5000.00\n` });
+  await page.reload();
+  const row = (text: string) => page.getByTestId("review-line").filter({ hasText: text });
+
+  // What the line plainly says is proposed: one tap.
+  await expect(row("REVENUE JERSEY GST").getByTestId("review-answer")).toContainText("Pago o devolución de GST", firstCompile);
+  await row("REVENUE JERSEY GST").getByRole("button", { name: /^Confirmar/ }).click();
+  await expect(page.getByTestId("review-filed").filter({ hasText: "REVENUE JERSEY GST" })).toContainText("Pago o devolución de GST");
+
+  // Anything else has it in the list only, never as a button of its own.
+  await row("PAGO 7781").getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
+  await expect(row("PAGO 7781").getByRole("button", { name: "Pago o devolución de GST" })).toHaveCount(0);
+  await row("PAGO 7781").getByRole("button", { name: /^Ver todas las categorías/ }).click();
+  await expect(row("PAGO 7781").getByRole("button", { name: "Préstamo recibido" })).toHaveCount(0);
+  await row("PAGO 7781").getByRole("button", { name: "Pago o devolución de GST" }).click();
+  const filed = page.getByTestId("review-filed").filter({ hasText: "PAGO 7781" });
+  await filed.getByRole("button", { name: /^Deshacer/ }).click();
+  await expect(row("PAGO 7781")).toBeVisible();
+
+  await row("HARBOUR FINANCE").getByRole("button", { name: /^(Elegir|Otra cosa)/ }).click();
+  await row("HARBOUR FINANCE").getByLabel("¿Qué es?").fill("prestamo");
+  await row("HARBOUR FINANCE").getByRole("button", { name: "Préstamo recibido" }).click();
+  await expect(row("HARBOUR FINANCE").getByLabel("¿Quién lo presta?")).toHaveValue("HARBOUR FINANCE");
+  await expectNoHorizontalOverflow(page);
+  await row("HARBOUR FINANCE").getByRole("button", { name: /^Guardar como préstamo/ }).click();
+  await expect(page.getByTestId("review-filed").filter({ hasText: "HARBOUR FINANCE" })).toContainText("Préstamo recibido");
+  expect(await api<{ lender: string; outstandingPence: number }[]>(page, `${base}/bank/loans`, "GET", undefined)).toMatchObject([{ lender: "HARBOUR FINANCE", outstandingPence: 500_000 }]);
+
+  await page.goto(`/business/${businessId}/movements?locale=es`);
+  await expect(page.getByRole("button", { name: /HARBOUR FINANCE.*Préstamo recibido/ })).toBeVisible(firstCompile);
+});

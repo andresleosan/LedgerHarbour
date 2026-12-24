@@ -523,7 +523,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
         )}
         {isOpen && canEdit && (
           <LinePanel id={`line-${id}`} group={group} pending={more ? proposal : null} state={state} patch={(change) => patch(id, change)} copy={copy} locale={locale}
-            headings={headings} accounts={accounts} transferHeading={transferHeading} loading={!optionsRead} aiEnabled={queue!.aiEnabled} busy={busy === id} disabled={disabled} context={context}
+            headings={headings} accounts={accounts} transferHeading={transferHeading} loading={!optionsRead} aiEnabled={queue!.aiEnabled} gst={queue!.gst ?? false} busy={busy === id} disabled={disabled} context={context}
             onApply={(choice) => void apply(group, choice, { proposal: proposal || state.proposal ? "changed" : null })}
             onConfirm={(chosen) => confirmOne(group, chosen)} onPropose={() => void propose(id)}
             onApart={() => { const key = queue?.alike?.[id]; if (key) setApart((current) => new Set([...current, key])); show(null); }} onDelete={() => void remove(group)} />

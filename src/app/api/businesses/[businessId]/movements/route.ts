@@ -26,7 +26,13 @@ export async function GET(request: Request, context: RouteContext) {
   const yearId = query.get("yearId");
   if (!yearId) return invalidMoneyRequest();
   try {
-    return NextResponse.json(await listMovements((await context.params).businessId as BusinessId, { yearId, accountId: query.get("accountId") ?? undefined }, actor, moneyDependencies()));
+    const businessId = (await context.params).businessId as BusinessId;
+    const deps = moneyDependencies();
+    const movements = await listMovements(businessId, { yearId, accountId: query.get("accountId") ?? undefined }, actor, deps);
+    // What a line with no category settles, so the list does not say it still needs one.
+    const settles = new Map<string, { source: string; pence: number }>();
+    for (const { movementId, source, amountPence } of await deps.bank.listAllocations(businessId)) settles.set(movementId, { source, pence: (settles.get(movementId)?.pence ?? 0) + amountPence });
+    return NextResponse.json(movements.map((movement) => (settles.has(movement.id) ? { ...movement, settles: settles.get(movement.id) } : movement)));
   } catch (error) { return moneyErrorResponse(error); }
 }
 

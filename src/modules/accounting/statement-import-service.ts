@@ -2,13 +2,15 @@ import { createHash } from "node:crypto";
 
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
-import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository } from "./heading-service";
+import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository, type HeadingGroup } from "./heading-service";
 import { formatPence, parsePounds } from "./money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type Movement } from "./money-repository";
 import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
+import type { ProfileReader } from "../profile/contract";
 import { emit, type OpenItem, type OpenItemSource } from "../registry/contract";
 import { BankError } from "../bank/context";
+import { plainlyControl, settlesGst } from "../bank/control-lines";
 import { mayPayOpenItem, openItemsOf } from "../bank/open-item-doubt";
 import { onlyReaderDecided } from "../bank/reader-filed";
 import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
@@ -90,7 +92,7 @@ export interface StatementImportSteps {
 }
 
 /** The statement import also reads and writes the bank repository (periods and rules), and asks what is still open. */
-export type StatementDependencies = MoneyDependencies & { bank?: BankRepository; sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[] };
+export type StatementDependencies = MoneyDependencies & { bank?: BankRepository; profile?: ProfileReader; sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[] };
 
 export type StatementOutcome = "new" | "already_imported" | "already_recorded";
 
@@ -168,10 +170,11 @@ async function authorize(businessId: unknown, actor: OnboardingActor, dependenci
     headings: dependencies.headings ?? resolveDefaultHeadingRepository(),
     ledger: dependencies.ledger ?? resolveDefaultLedgerStore(),
     bank: dependencies.bank ?? resolveDefaultBankRepository(),
-  } satisfies MovementWriteContext & { bank: BankRepository };
+    profile: dependencies.profile,
+  } satisfies StatementContext;
 }
 
-type StatementContext = MovementWriteContext & { bank: BankRepository };
+type StatementContext = MovementWriteContext & { bank: BankRepository; profile?: ProfileReader };
 
 async function guard<T>(operation: () => Promise<T>): Promise<T> {
   try {
@@ -341,8 +344,19 @@ function statementPeriodOf(input: StatementImportInput, parsed: ParsedStatement)
   return { start, end, openingPence: given?.openingPence ?? null, closingPence: given?.closingPence ?? null };
 }
 
-/** The first active rule (highest priority first) whose conditions the line meets and whose heading can still be used. */
-async function ruleFor(context: StatementContext, rules: CodingRule[], accountId: string, row: { description: string; amountPence: number }): Promise<CodingRule | null> {
+const EVERYDAY: readonly HeadingGroup[] = ["income", "cost_of_sales", "expenses"];
+/** Whether the line says it is the GST the business settles, or a loan coming in. */
+async function saysControl(context: StatementContext, row: { date: string; description: string; amountPence: number }): Promise<boolean> {
+  const says = plainlyControl(row.description, row.amountPence);
+  return says === "loan_in" || (says === "gst" && context.profile !== undefined && await settlesGst(context.profile, context.businessId, row.date));
+}
+
+/**
+ * The first active rule (highest priority first) whose conditions the line meets and whose heading can still be used. None for
+ * a line that says it is GST or a loan when the rule would make it income or a cost: before those had a place of their own,
+ * the nearest category was all there was, and it kept a rule.
+ */
+async function ruleFor(context: StatementContext, rules: CodingRule[], accountId: string, row: { date: string; description: string; amountPence: number }): Promise<CodingRule | null> {
   const text = normaliseDescription(row.description);
   for (const rule of rules) {
     if (!rule.isActive || rule.headingId === null) continue;
@@ -351,7 +365,7 @@ async function ruleFor(context: StatementContext, rules: CodingRule[], accountId
     if (rule.direction === "out" && row.amountPence >= 0) continue;
     if (rule.moneyAccountId !== null && rule.moneyAccountId !== accountId) continue;
     const heading = await context.headings.findById(rule.headingId, context.businessId);
-    if (heading?.isActive && heading.blockedReason === null) return rule;
+    if (heading?.isActive && heading.blockedReason === null) return EVERYDAY.includes(heading.group) && await saysControl(context, row) ? null : rule;
   }
   return null;
 }
@@ -430,7 +444,9 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
       const inputs = [];
       for (const row of fresh) {
         const matching = await ruleFor(context, rules, account.id, row);
-        const rule = matching && !mayPayOpenItem({ movementDate: row.date, amount: formatPence(row.amountPence), narrative: row.description }, await openItems()) ? matching : null;
+        // Only what this line could pay: money out pays what the business owes, money in what it is owed.
+        const payable = matching ? (await openItems()).filter((item) => Math.sign(item.outstandingPence) === Math.sign(row.amountPence)) : [];
+        const rule = matching && !mayPayOpenItem({ movementDate: row.date, amount: formatPence(row.amountPence), narrative: row.description }, payable) ? matching : null;
         if (rule) codedByRules += 1;
         inputs.push({
           accountId: account.id,

@@ -5,6 +5,7 @@ import { LedgerError } from "../ledger/contract";
 import { ExportError } from "./export-service";
 import { MONEY_ERROR_CODES, MoneyError, type MoneyErrorCode } from "./money-repository";
 import type { BankRepository } from "../bank/repository";
+import type { ProfileReader } from "../profile/contract";
 import type { MoneyDependencies } from "./money-service";
 
 const NOT_FOUND = new Set<MoneyErrorCode>([
@@ -49,8 +50,8 @@ export async function readJson(request: Request): Promise<{ ok: true; body: unkn
   }
 }
 
-/** The statement import also reads and writes the bank rows (periods, rules), so the runtime repository travels with the money ones. */
-export function moneyDependencies(): MoneyDependencies & { bank: BankRepository } {
+/** The statement import also reads and writes the bank rows (periods, rules) and asks the profile about GST, so they travel with the money ones. */
+export function moneyDependencies(): MoneyDependencies & { bank: BankRepository; profile: ProfileReader } {
   const persistence = getPersistenceContext();
   return {
     tenancyRepository: persistence.tenancyRepository,
@@ -59,6 +60,7 @@ export function moneyDependencies(): MoneyDependencies & { bank: BankRepository 
     templates: persistence.templateRepository,
     ledger: persistence.ledgerStore,
     bank: persistence.bankRepository,
+    profile: persistence.profileReader,
   };
 }
 

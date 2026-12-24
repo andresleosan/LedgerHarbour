@@ -72,5 +72,5 @@ export async function movementCalled(l: Lab, narrative: string): Promise<Movemen
   return found[0];
 }
 
-export interface Review { total: number; lines: Array<{ movementId: string; narrative: string; amountPence: number }>; proposals: Record<string, { choice: { kind: string }; label: string; basis: string }>; mayPay: string[] }
+export interface Review { total: number; lines: Array<{ movementId: string; narrative: string; amountPence: number }>; proposals: Record<string, { choice: { kind: string }; label: string; basis: string; sure: boolean }>; mayPay: string[]; gst?: boolean }
 export const review = (l: Lab) => l.w.ok<Review>("GET", `${l.w.base}/review?yearId=${l.books.yearId}`);
