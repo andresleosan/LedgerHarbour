@@ -287,3 +287,14 @@ it("card refunds take their GST off the return, as the card sales put it on", as
   await l.w.ok("POST", `${l.w.base}/sales/settlements`, { date: "2026-08-08", provider: "CardCo", grossPence: 210_000, feesPence: 0, refundsPence: 42_000 });
   expect((await boxes()).map((pence, index) => pence - before[index])).toEqual([-41_000, -21_000, -20_000, 0, 0, -1_000, 0, -1_000]);
 });
+
+it("a stock count put right after the next year began opens the next year too", async () => {
+  l = await lab("S1", "2027-01-20T10:00:00Z");
+  const count = (yearId: string, closingPence: number) => l!.w.call<{ error?: { code: string } }>("POST", `${l!.w.base}/year-end/${yearId}`, { action: "stock", closingPence });
+  await count(l.books.yearId, 100_000);
+  await l.w.ok("PATCH", `${l.w.base}/financial-years/${l.books.yearId}`, { status: "closed" });
+  const next = await l.w.ok<{ id: string }>("POST", `${l.w.base}/financial-years`, { startDate: "2027-01-01", endDate: "2027-12-31" });
+  await count(next.id, 50_000);
+  expect((await count(l.books.yearId, 30_000)).status).toBe(200);
+  expect(await balances(l, "2027-01-01")).toMatchObject({ stock: 50_000, "cos.opening_stock": 30_000, "cos.closing_stock": -80_000 });
+});
