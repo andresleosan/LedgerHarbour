@@ -272,3 +272,18 @@ it("a card report uploaded twice adds nothing, and a changed row is told instead
   const byHand = await l.w.call<{ error: { code: string } }>("POST", `${l.w.base}/sales/settlements`, { date: "2026-03-06", provider: "CardCo", reference: "PO-9", grossPence: 7_000, feesPence: 100 });
   expect([byHand.status, byHand.body.error.code]).toEqual([409, "SETTLEMENT_RECORDED"]);
 });
+
+it("card refunds take their GST off the return, as the card sales put it on", async () => {
+  l = await lab("S2");
+  const boxes = async () => (await gstView(l!, "2026-07-01", "2026-09-30")).return.boxes;
+  await l.w.ok("POST", `${l.w.base}/sales/takings`, { date: "2026-08-05", rows: [{ method: "card", grossPence: 105_000 }] });
+  const { id } = await l.w.ok<{ id: string }>("POST", `${l.w.base}/sales/settlements`, { date: "2026-08-06", provider: "CardCo", grossPence: 105_000, feesPence: 0, refundsPence: 21_000 });
+  expect(await boxes()).toEqual([80_000, 0, 80_000, 0, 0, 4_000, 0, 4_000]);
+  expect(await balances(l)).toMatchObject({ card_clearing: 84_000, gst_control: -4_000, "income.refunds": 20_000 });
+  await l.w.ok("POST", `${l.w.base}/sales/settlements/${id}/void`, {});
+  // A shop that also sells zero-rated goods by card: the refund is of each kind in the same share.
+  await l.w.ok("POST", `${l.w.base}/sales/takings`, { date: "2026-08-07", rows: [{ method: "card", grossPence: 105_000, gstTreatment: "zero_rated" }] });
+  const before = await boxes();
+  await l.w.ok("POST", `${l.w.base}/sales/settlements`, { date: "2026-08-08", provider: "CardCo", grossPence: 210_000, feesPence: 0, refundsPence: 42_000 });
+  expect((await boxes()).map((pence, index) => pence - before[index])).toEqual([-41_000, -21_000, -20_000, 0, 0, -1_000, 0, -1_000]);
+});

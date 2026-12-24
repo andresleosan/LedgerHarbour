@@ -6,7 +6,9 @@ import { parsePounds } from "../accounting/money";
 import { assertPeriodOpen } from "../ledger/contract";
 import { audit, authorize, boundedText, isoDate, optionalClientKey, positivePence, todayOf, type SalesDependencies } from "./context";
 import { createOnce, idFromClientKey, refuseSavedBefore } from "../shared/client-key";
-import { settlementLines } from "./posting";
+import { splitGst, type GstTreatment } from "../gst/contract";
+import { roundedShare } from "../gst/return";
+import { settlementLines, type RefundPart } from "./posting";
 import { SalesError, type Settlement } from "./types";
 
 export interface RecordSettlementInput {
@@ -20,6 +22,38 @@ export interface RecordSettlementInput {
   grossPence: number;
   feesPence?: number;
   refundsPence?: number;
+}
+
+/** How far back the card sales say what a refund was of. */
+const REFUND_DAYS = 92;
+
+/**
+ * The GST of a payout's refunds. The report says how much was given back, not of what: it is what the card takings of the last
+ * three months were, in their own shares, and standard when there are none.
+ */
+async function refundParts(businessId: BusinessId, date: string, refundsPence: number, deps: SalesDependencies): Promise<RefundPart[]> {
+  const profile = await deps.profile.profileAt(businessId, date);
+  if (refundsPence === 0 || !profile.gst.registered) return [];
+  const from = new Date(Date.parse(`${date}T00:00:00Z`) - REFUND_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const sold = new Map<GstTreatment, number>();
+  for (const taking of await deps.sales.listTakings(businessId)) {
+    if (taking.method !== "card" || taking.voidedAt || taking.kind === "tip" || taking.kind === "deposit" || taking.takingDate < from || taking.takingDate > date) continue;
+    const treatment = taking.gstTreatment ?? "standard";
+    sold.set(treatment, (sold.get(treatment) ?? 0) + taking.grossPence);
+  }
+  if (sold.size === 0) sold.set("standard", 1);
+  const parts: RefundPart[] = [];
+  let [left, leftSold] = [refundsPence, [...sold.values()].reduce((total, pence) => total + pence, 0)];
+  for (const [treatment, pence] of sold) {
+    // Of what is left, so the parts add up to the refunds to the penny.
+    const grossPence = roundedShare(left, pence, leftSold);
+    left -= grossPence;
+    leftSold -= pence;
+    if (grossPence === 0) continue;
+    const { gstPence } = await splitGst({ profile, date, treatment, grossPence });
+    parts.push({ treatment, netPence: grossPence - gstPence, gstPence });
+  }
+  return parts;
 }
 
 type Figures = { date: string; grossPence: number; feesPence?: number; refundsPence?: number };
@@ -57,10 +91,11 @@ export async function recordSettlement(businessId: BusinessId, input: RecordSett
     if (existing) return existing;
   }
   await assertPeriodOpen(deps.ledger, businessId, date);
+  const refunds = await refundParts(businessId, date, refundsPence, deps);
   return createOnce(findRepeated, () => deps.sales.transaction(async () => {
     const saved = await deps.sales.createSettlement({ id, businessId, settlementDate: date, provider, reference, grossPence, feesPence, refundsPence, payoutPence, voidedAt: null, createdBy: context.actorId, createdAt: new Date().toISOString() });
     if (feesPence + refundsPence > 0) {
-      await deps.ledger.post({ businessId, sourceKind: "settlement", sourceId: saved.id, date, narrative: `${provider} payout${reference ? ` ${reference}` : ""}`, lines: settlementLines(saved) });
+      await deps.ledger.post({ businessId, sourceKind: "settlement", sourceId: saved.id, date, narrative: `${provider} payout${reference ? ` ${reference}` : ""}`, lines: settlementLines(saved, refunds) });
     }
     await audit(deps, context, { type: "settlement_recorded", entityId: saved.id, metadata: { provider, payoutPence } });
     return saved;

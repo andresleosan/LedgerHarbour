@@ -49,7 +49,7 @@ export type Rng = ReturnType<typeof rng>;
 interface Purchase { id: string; kind: "invoice" | "credit_note"; gross: number; gst: number; date: string; state: "approved" | "void"; payment: "unpaid" | "paid" | "private"; paidPence: number; paidOn: string | null }
 interface Sale { id: string; gross: number; net: number; gst: number; date: string; credited: number; creditedGst: number; void: boolean }
 interface Taking { id: string; gross: number; gst: number; void: boolean; movementId: string | null; method: string }
-interface Payout { id: string; payout: number; fees: number; refunds: number; void: boolean }
+interface Payout { id: string; payout: number; fees: number; refunds: number; gst: number; void: boolean }
 interface Moved { id: string; pence: number; from: "bank" | "cash"; live: boolean }
 interface Pay { id: string; period: string; net: number; itis: number; contributions: number; state: "draft" | "posted" | "void" }
 interface Line { id: string; narrative: string; pence: number; date: string; account: "bank" | "cash"; state: "waiting" | "category" | "owner" | "allocated" | "deleted" | "loan"; loan?: { id: string; capital: number }; gst: number; items: Array<{ source: string; id: string; pence: number }>; statement: boolean }
@@ -267,7 +267,7 @@ export class Machine {
       const answer = await this.call("POST", `${this.base}/sales/settlements`, body);
       if (answer.status >= 300) return `refused ${answer.status}`;
       await this.call("POST", `${this.base}/sales/settlements`, body);
-      this.payouts.push({ id: String(answer.body.id), payout: grossPence - feesPence - refundsPence, fees: feesPence, refunds: refundsPence, void: false });
+      this.payouts.push({ id: String(answer.body.id), payout: grossPence - feesPence - refundsPence, fees: feesPence, refunds: refundsPence, gst: this.gstOf(refundsPence, date), void: false });
       return `${grossPence} fees ${feesPence} refunds ${refundsPence} on ${date}, sent twice`;
     }],
     [1, "void payout", async () => {
@@ -380,7 +380,7 @@ export class Machine {
     same("income tax owed", books.itis_payable ?? 0, -posted.reduce((sum, p) => sum + p.itis, 0) + paidFor("itis_payment"));
     same("contributions owed", books.social_security_payable ?? 0, -posted.reduce((sum, p) => sum + p.contributions, 0) + paidFor("contributions_payment"));
     if (this.registered) {
-      const output = takings.reduce((sum, t) => sum + t.gst, 0) + openSales.reduce((sum, s) => sum + s.gst - s.creditedGst, 0) + live.reduce((sum, line) => sum + (line.gst > 0 ? line.gst : 0), 0);
+      const output = takings.reduce((sum, t) => sum + t.gst, 0) - payouts.reduce((sum, s) => sum + s.gst, 0) + openSales.reduce((sum, s) => sum + s.gst - s.creditedGst, 0) + live.reduce((sum, line) => sum + (line.gst > 0 ? line.gst : 0), 0);
       const input = approved.reduce((sum, p) => sum + signed(p) * p.gst, 0) - live.reduce((sum, line) => sum + (line.gst < 0 ? line.gst : 0), 0);
       same("GST account", books.gst_control ?? 0, input - output);
     }
