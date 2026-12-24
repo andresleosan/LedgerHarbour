@@ -12,6 +12,7 @@ import { normalizeContactName } from "../../../src/modules/purchases/repository"
 import { READER_AUTO_ACCEPT_KEY } from "../../../src/modules/worker/auto-accept";
 import type { InvoiceReading } from "../../../src/modules/worker/contract";
 import { autoInvoicePayload, autoInvoiceSubject, proposalInputOf } from "../../../src/modules/worker/auto-proposal";
+import { createAutoClassifyRateLimiter } from "../../../src/modules/security/rate-limit";
 import { createMemoryWorkerJobStore, createWorkerQueue, type WorkerJob } from "../../../src/modules/worker/queue";
 import { WorkerStatementAi } from "../../../src/modules/ai/worker-statement-ai";
 import { purchasesFixture, type PurchasesFixture } from "../../helpers/synthetic/purchases";
@@ -324,6 +325,16 @@ describe("an invoice read by the local reader, with the business's auto-accept",
       // The screen that still asks gets it at once, without the reader.
       const ai = { proposeForLine: async () => { throw new Error("asked again"); } } as unknown as WorkerStatementAi;
       expect(await suggestInvoiceCategory(invoice.id, "es", f.ownerId, { ...f.deps, ai })).toEqual({ headingId: f.headings.fuel });
+    });
+
+    it("asks for it apart from the questions of the bank's lines", async () => {
+      const w = await waiting();
+      const bank = createAutoClassifyRateLimiter();
+      expect(await bank.limit(w.f.businessId)).toMatchObject({ success: true, remaining: 299 });
+      for (let count = 0; count < 300; count += 1) await bank.limit(w.f.businessId);
+      // The bank's are used up, and the next invoice still gets its own.
+      const next = await w.settle(reading({ supplier: "Another Invented Supplier", invoiceNumber: "INV-9" }));
+      expect(await w.queue.activeFor("line_proposal", autoInvoiceSubject(next.id))).not.toBeNull();
     });
 
     it("never touches what the owner chose or approved meanwhile", async () => {

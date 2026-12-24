@@ -206,6 +206,18 @@ export function createAutoClassifyRateLimiter(): RateLimiter {
   return createConfiguredRateLimiter(AUTO_CLASSIFY_RATE_LIMIT);
 }
 
+// LH-082: a category asked for each invoice that waits, at most as many as papers may be stored in a day. Its own count, so a
+// big batch of invoices never uses up the bank lines'.
+const INVOICE_CATEGORY_RATE_LIMIT: RateLimitDefinition = {
+  keyPrefix: "business-invoice-category",
+  maxRequests: 400,
+  windowMs: 24 * 60 * 60 * 1000,
+};
+
+export function createInvoiceCategoryRateLimiter(): RateLimiter {
+  return createConfiguredRateLimiter(INVOICE_CATEGORY_RATE_LIMIT);
+}
+
 // LH-080: at most 10 statement reads per business in 24 hours, every attempt counted. Kept in PostgreSQL in production.
 const STATEMENT_READING_RATE_LIMIT: RateLimitDefinition = {
   keyPrefix: "business-statement-reading",

@@ -198,7 +198,7 @@ export type InvoiceSettleDependencies = Omit<InvoiceReadingDependencies, "storag
     classifier?: WorkerStatementAi | null;
     /** The books' accounts behind the categories (see ownerJudges in ../bank/auto-classify.ts). */
     chart?: Pick<ChartReader, "listAccounts" | "accountForHeading">;
-    /** Caps the questions asked by themselves per business; the default is the imported lines' own. */
+    /** Caps the questions asked by themselves to enter an invoice, per business; the default is the imported lines' own. */
     autoLimiter?: RateLimiter;
   };
 
@@ -317,8 +317,9 @@ async function askInvoiceCategory(invoice: Invoice, reading: InvoiceReading, upl
   const question = categoryQuestion(invoice, reading.lines, headings, onlyPropose ? PURCHASE_GROUPS : COST_GROUPS, "es");
   if (!question) return false;
   const asked = await classifier.inputFor(question.request, { businessId: invoice.businessId });
-  const { createAutoClassifyRateLimiter } = await import("../security/rate-limit");
-  if (!(await (dependencies.autoLimiter ?? createAutoClassifyRateLimiter()).limit(invoice.businessId)).success) return false;
+  const { createAutoClassifyRateLimiter, createInvoiceCategoryRateLimiter } = await import("../security/rate-limit");
+  const limiter = onlyPropose ? createInvoiceCategoryRateLimiter() : dependencies.autoLimiter ?? createAutoClassifyRateLimiter();
+  if (!(await limiter.limit(invoice.businessId)).success) return false;
   const payload: AutoInvoicePayload = { input: asked, invoice: {
     invoiceId: invoice.id, actorId: uploaderId, updatedAt: invoice.updatedAt, reading, categories: question.categories, ...(onlyPropose ? { onlyPropose } : {}),
   } };
