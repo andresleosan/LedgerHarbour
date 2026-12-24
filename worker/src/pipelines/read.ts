@@ -1544,8 +1544,8 @@ export function inheritDates(
     page.lines.forEach((line, i) => {
       const at = rows.findIndex((_, r) => r > last && prints(r, line.amount) && (!line.balance.trim() || prints(r, line.balance)));
       const between = sure && at >= 0 ? rows.slice(last + 1, at + 1) : null;
-      sure = at >= 0;
-      if (at >= 0) last = at;
+      // A row that is not found is one of those up to the next that is, and they are looked at with it.
+      if (at >= 0) [last, sure] = [at, true];
       if (line.date.trim()) return void (above = line.date);
       const isOther = (text: string) => {
         const { dates, monthDays } = pageEvidence(text, mark);

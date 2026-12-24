@@ -8,7 +8,7 @@ import { loadPdf } from "../src/documents/pdf.ts";
 import type { DocumentInterpreter } from "../src/egress/documents.ts";
 import { generateFixtures } from "../src/fixtures/generate.ts";
 import { balanceBreaks } from "../src/pipelines/balances.ts";
-import { forTheApp, readDocument } from "../src/pipelines/read.ts";
+import { forTheApp, inheritDates, readDocument } from "../src/pipelines/read.ts";
 import {
   findPeriod,
   readLayoutPage,
@@ -471,6 +471,11 @@ it("a day printed on the row above the amount is not covered with the day before
   const first = ["06/09/2026   FICT CAFE", "card payment   -5.00   95.00"];
   expect(await read(heading, ...first, "19/09/2026   FICT RAIL", "card payment   -6.00   89.00")).toEqual({ dates: ["2026-09-06", ""], flagged: [1], proven: false });
   expect(await read(heading, ...first, "FICT RAIL", "card payment   -6.00   89.00")).toEqual({ dates: ["2026-09-06", "2026-09-06"], flagged: [], proven: true });
+  // A row that is not found does not cast doubt on the next one: those in between are looked at with it.
+  const lines = [line("06/09/2026", "FICT CAFE", "-5.00", "95.00"), line("", "FICT RAIL TO 0.00", "1,486.65", "1,581.65"), line("", "FICT RAIL", "-4.00", "1,577.65")];
+  const glued = [heading, ...first, "FICT RAIL TO 0.001,486.65   1,581.65", "FICT RAIL   -4.00   1,577.65"].join("\n");
+  expect(inheritDates([{ page: 1, openingBalance: "", closingBalance: "", lines }], new Map([[1, glued]]), new Set(), ".")).toEqual([{ page: 1, line: 1 }]);
+  expect(lines.map(({ date }) => date)).toEqual(["06/09/2026", "06/09/2026", "06/09/2026"]);
   // Another day among its words may be its own.
   expect(await read(heading, ...first, "FICT RAIL ON 04 SEP", "card payment   -6.00   89.00")).toEqual({ dates: ["2026-09-06", "2026-09-06"], flagged: [1], proven: false });
 });
