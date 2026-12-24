@@ -7,6 +7,7 @@ export function createNextConfig(nodeEnv: string | undefined = process.env.NODE_
     ...(nodeEnv === "development" || nodeEnv === "test"
       ? { allowedDevOrigins: [PLAYWRIGHT_DEV_ORIGIN] }
       : {}),
+    poweredByHeader: false,
     ...(process.env.LEDGERHARBOUR_STANDALONE === "1" && { output: "standalone" }),
     // pdfkit reads its font files from disk at load time, so it must not be bundled.
     serverExternalPackages: ["pdfkit"],
@@ -27,7 +28,13 @@ export function createNextConfig(nodeEnv: string | undefined = process.env.NODE_
             { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
             { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=()" },
             { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'" },
+            ...(nodeEnv === "production" ? [{ key: "Strict-Transport-Security", value: "max-age=31536000" }] : []),
           ],
+        },
+        {
+          // Every answer of the API belongs to one person: no browser or proxy keeps a copy. A route may say it in its own words.
+          source: "/api/:path*",
+          headers: [{ key: "Cache-Control", value: "private, no-store" }],
         },
       ];
     },
