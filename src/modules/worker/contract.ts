@@ -40,6 +40,8 @@ export const INVOICE_WARNING_CODES = [
   "sum_mismatch",
   "readers_disagree",
   "too_many_lines",
+  /** More than one invoice in the file; only one of them is in the reading. Optional: see OPTIONAL_WARNING_CODES. */
+  "several_invoices",
 ] as const;
 /** What an invoice_read paper is, and what the paper itself shows about its payment. "unsure" is never a guess. */
 export const PAPER_KINDS = ["invoice", "receipt", "credit_note", "other", "unsure"] as const;
@@ -58,6 +60,12 @@ export const STATEMENT_WARNING_CODES = [
  */
 export const READER_ACCEPTS_HEADER = "X-Reader-Accepts";
 export const OPTIONAL_OUTPUT_FIELDS = ["agreement", "checks", "paper", "independentReading", "textEvidence", "crossCheck"] as const;
+/**
+ * Warning codes added later, announced in the same header. To an app that does not name one, the reader sends in its place
+ * "readers_disagree" of the whole document: it also leaves the paper for the person.
+ */
+export const OPTIONAL_WARNING_CODES = ["several_invoices"] as const satisfies readonly (typeof INVOICE_WARNING_CODES)[number][];
+export type OptionalWarningCode = (typeof OPTIONAL_WARNING_CODES)[number];
 export type OptionalOutputField = (typeof OPTIONAL_OUTPUT_FIELDS)[number];
 /**
  * Optional things this reader can take in a job, named in this header of every

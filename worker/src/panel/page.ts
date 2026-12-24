@@ -180,13 +180,22 @@ const JS = String.raw`
     probe: ["el modelo no respondió bien a la prueba", "Elige otro modelo."],
     slow: ["el modelo va demasiado lento con la memoria libre que hay", "Cierra otros programas que usen la tarjeta gráfica, o elige un modelo más pequeño."],
     unload: ["no se pudo descargar el modelo anterior de la tarjeta", "Sal del lector desde el icono junto al reloj y vuelve a abrirlo."],
-    engine: ["no se pudo arrancar el motor local", "Puede faltar un archivo o haberlo bloqueado Windows. Busca los modelos otra vez."]
+    engine: ["no se pudo arrancar el motor local", "Puede faltar un archivo o haberlo bloqueado Windows. Busca los modelos otra vez."],
+    documents_denied: ["Windows no deja abrir documentos: el antivirus o una norma del equipo lo impide", "Permite el programa del lector en el antivirus."],
+    documents_missing: ["Windows no deja abrir documentos: falta un archivo del lector", "Vuelve a instalar el lector."],
+    documents_ended: ["Windows no deja abrir documentos: el proceso que los abre se cierra antes de tiempo", "Revisa el antivirus o vuelve a instalar el lector."]
+  };
+  var NOTICES = {
+    missing: "falta un archivo en este PC. El lector sigue con lo que pueda cargar. Descárgalo otra vez.",
+    changed: "su archivo no es el que se usaba. Se prueba antes de usarse. Si no lo has actualizado tú, descárgalo otra vez.",
+    tested: "su archivo no es el que se usaba. La prueba de carga fue bien. Revisa sus primeras lecturas."
   };
   var WARNINGS = {
     not_in_document: "No aparece así en el documento",
     sum_mismatch: "No cuadra con los otros importes",
     readers_disagree: "Las dos lecturas no coinciden",
     too_many_lines: "Hay más líneas de las que se pueden leer",
+    several_invoices: "Hay más de una factura en el archivo",
     balance_mismatch: "El saldo no cuadra aquí"
   };
   var PAPERS = { invoice: "Factura", receipt: "Recibo", credit_note: "Nota de abono", other: "Otro documento (albarán, presupuesto…)", unsure: "No está claro" };
@@ -342,7 +351,8 @@ const JS = String.raw`
       return look(KINDS, job.kind, { now: "trabajando" }).now + (job.page && job.pages ? ", página " + job.page + " de " + job.pages : "");
     });
     var paused = status.paused ? "en pausa, no toma trabajos nuevos" : "";
-    if (jobs.length) return jobs.join("; ") + (paused ? " (" + paused + ")" : "") + ".";
+    var held = engine.reason ? ", esperando porque " + look(REASONS, engine.reason, ["el motor no está listo"])[0] : "";
+    if (jobs.length) return jobs.join("; ") + held + (paused ? " (" + paused + ")" : "") + ".";
     if (paused) return paused + ".";
     if (app.ok === false) return "sin conexión con LedgerHarbour" + (app.lastContactAt ? " desde el " + when(app.lastContactAt) : "") + ". Se sigue intentando.";
     if (engine.reason) return "esperando, porque " + look(REASONS, engine.reason, ["el motor no está listo"])[0] + ".";
@@ -350,8 +360,16 @@ const JS = String.raw`
     if (engine.state !== "ready") return "ningún trabajo en marcha. El modelo no está cargado.";
     return "ningún trabajo en marcha. El lector está listo.";
   }
+  // Changed files are told everywhere until they have been tested; after that, only next to the models.
+  function drawNotices(status) {
+    var texts = arr(status.models).map(obj).filter(function (model) { return model.state !== "tested" || view === "models"; }).map(function (model) {
+      return name(str(model.name)) + ": " + look(NOTICES, model.state, "ha cambiado.") + (model.at ? " Cambió el " + when(model.at) + "." : "");
+    });
+    say($("model-notice-text"), texts.join(" "));
+    $("model-notice").hidden = !texts.length;
+  }
   function refreshStatus() {
-    return call("api/status").then(function (status) { say($("now"), capital(nowText(status))); }, function () {
+    return call("api/status").then(function (status) { say($("now"), capital(nowText(status))); drawNotices(status); }, function () {
       if (misses >= 2) say($("now"), "No se sabe: el lector no responde.");
     });
   }
@@ -915,7 +933,8 @@ const HTML = String.raw`<a id="skip" class="skip" href="#main">Ir al contenido</
   <div class="brand">LedgerHarbour <span>· Lector de este PC</span></div>
   <nav aria-label="Secciones"><a id="nav-history" href="#/historial">Historial</a><a id="nav-models" href="#/modelos">Modelos</a><a id="nav-audit" href="#/auditoria">Auditoría</a></nav>
 </div></header>
-<div class="wrap"><div id="lost" class="notice error" role="alert" hidden><div><strong>El lector no responde.</strong> Puede que se haya cerrado o reiniciado. Abre esta página otra vez desde el icono de LedgerHarbour, junto al reloj: «Historial y modelos…».</div></div></div>
+<div class="wrap"><div id="lost" class="notice error" role="alert" hidden><div><strong>El lector no responde.</strong> Puede que se haya cerrado o reiniciado. Abre esta página otra vez desde el icono de LedgerHarbour, junto al reloj: «Historial y modelos…».</div></div>
+<div id="model-notice" class="notice warning" role="status" hidden><div id="model-notice-text"></div></div></div>
 <main id="main" class="wrap" tabindex="-1">
   <div id="history" class="view" hidden>
     <div class="head">

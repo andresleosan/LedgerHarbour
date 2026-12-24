@@ -157,6 +157,7 @@
     "sum_mismatch_total": "El total no coincide con subtotal + GST",
     "readers_disagree": "Las dos lecturas dieron respuestas distintas",
     "too_many_lines": "El papel tiene más líneas de las que podemos leer",
+    "several_invoices": "Parece que hay más de una factura en este archivo: súbelas por separado",
     "document": "El lector dejó una nota sobre este papel: revisa todos los datos",
     "lines": "Las líneas del papel no suman el total",
     "balance_mismatch": "Aquí el saldo no cuadra",

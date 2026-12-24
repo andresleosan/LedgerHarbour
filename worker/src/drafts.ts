@@ -52,6 +52,8 @@ function powershell(script: string, input: string): Promise<string> {
         ? resolve(Buffer.concat(out).toString("utf8").trim())
         : reject(new Error("DPAPI call failed")),
     );
+    // One that is ended before it reads (an antivirus) must not take the reader with it.
+    child.stdin.on("error", () => undefined);
     child.stdin.end(input);
   });
 }

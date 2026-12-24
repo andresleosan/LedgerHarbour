@@ -75,3 +75,27 @@ it("an outer abort reaches the work", async () => {
   );
   expect(await done).toBe(true);
 });
+it("after a sleep longer than the lease, asks before going on and before taking the work for good", async () => {
+  let ours = true;
+  const c = client(async () => ours);
+  let clock = 0;
+  const options = { now: () => clock + Date.now() };
+  const kept = withLease(c, "job-1", extras, async () => {
+    clock += 3 * 3600_000;
+    return "read";
+  }, options);
+  expect(await kept).toBe("read");
+  expect(c.heartbeat).toHaveBeenCalledTimes(1);
+  ours = false;
+  const given = withLease(c, "job-2", extras, async () => {
+    clock += 3 * 3600_000;
+    return "read";
+  }, options);
+  await expect(given).rejects.toBeInstanceOf(LeaseLostError);
+  // In the middle of the work: within seconds of waking up, not at the next beat.
+  const middle = withLease(c, "job-3", extras, (ctx) => new Promise((_, reject) => ctx.signal.addEventListener("abort", () => reject(ctx.signal.reason))), options);
+  const check = expect(middle).rejects.toBeInstanceOf(LeaseLostError);
+  clock += 3 * 3600_000;
+  await vi.advanceTimersByTimeAsync(5_000);
+  await check;
+});

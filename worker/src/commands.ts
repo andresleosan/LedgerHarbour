@@ -2,10 +2,9 @@
 // reads the arguments, builds the real pieces and calls these.
 // Nothing here prints document content to a log, nor the token anywhere.
 import { createHash, randomBytes as cryptoRandomBytes } from "node:crypto";
-import { execFile } from "node:child_process";
-import { userInfo } from "node:os";
+import { homedir, userInfo } from "node:os";
 import * as fsp from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative } from "node:path";
 import { ContractMismatchError, ServerError, type ServerClient } from "./api-client.ts";
 import type { DocumentInput, InvoiceReading, StatementReadingOutput, WorkerJobKind } from "./contract.ts";
 import {
@@ -17,6 +16,7 @@ import {
   type DraftOptions,
 } from "./drafts.ts";
 import type { AuditLog } from "./audit/trail.ts";
+import { documentsReason, type DocumentsReason } from "./documents/check.ts";
 import { createAuditView } from "./audit/view.ts";
 import { readTwice } from "./double/read-twice.ts";
 import { LOCAL_MODEL, PROGRAM, recorded } from "./double/steps.ts";
@@ -27,8 +27,10 @@ import { CODEX, createDocumentInterpreter, type FindSensitive } from "./egress/d
 import { RESPONDER_PROBLEM_ES, type CodexResponder, type ResponderProblem } from "./egress/codex-responder.ts";
 import { appDataDir } from "./egress/config.ts";
 import { runLoop } from "./loop.ts";
+import type { ModelNotice, ModelWatch } from "./model/fingerprints.ts";
 import type { ModelSwitch } from "./model/model-switch.ts";
 import { RuntimeError, type LocalRuntime, type RuntimeFailure } from "./model/runtime.ts";
+import { runProgram } from "./programs.ts";
 import { startPanel, type Panel } from "./panel/server.ts";
 import type { HistoryStore } from "./panel/types.ts";
 import { createProposalPipeline } from "./pipelines/proposal.ts";
@@ -90,13 +92,54 @@ function icaclsRestrict(path: string): Promise<boolean> {
   const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe");
   const user = userInfo().username;
   return new Promise((resolve) =>
-    execFile(
+    runProgram(
       system,
       [path, "/inheritance:r", "/grant:r", `${user}:F`],
       { windowsHide: true, timeout: 20_000 },
       (error) => resolve(!error),
     ),
   );
+}
+/** Everyone, any signed-in account and the Users group, by the numbers that are the same in every language. */
+const OTHERS = /\bS-1-(?:1-0|5-11|5-32-545)\b/;
+export const closeDataFolderDeps = {
+  windows: process.platform === "win32",
+  home: homedir(),
+  grants: (path: string) =>
+    new Promise<string>((done) =>
+      runProgram(
+        join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+        ["-NoProfile", "-NonInteractive", "-Command", "(Get-Acl -LiteralPath $env:LH_FOLDER).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }"],
+        { windowsHide: true, timeout: 20_000, env: { ...process.env, LH_FOLDER: path } },
+        (_error, out) => done(out),
+      ),
+    ),
+  close: (path: string) =>
+    new Promise<boolean>((done) =>
+      runProgram(
+        join(process.env.SystemRoot ?? "C:\\Windows", "System32", "icacls.exe"),
+        [path, "/inheritance:r", "/grant:r", `${userInfo().username}:(OI)(CI)F`, "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"],
+        { windowsHide: true, timeout: 20_000 },
+        (error) => done(!error),
+      ),
+    ),
+};
+/**
+ * The data folder is only for this Windows user. Under the user's own folder Windows sees to that. Elsewhere (another
+ * disk) every account of the PC can usually read it: a new folder is closed to them, and an old one, which may hold
+ * other things, is only told about.
+ */
+export async function closeDataFolder(
+  dir: string,
+  io: Io,
+  deps = closeDataFolderDeps,
+): Promise<void> {
+  const inside = relative(deps.home, dir);
+  if (!deps.windows || (!inside.startsWith("..") && !isAbsolute(inside))) return;
+  const made = await fsp.mkdir(dir, { recursive: true, mode: 0o700 });
+  if (made !== undefined && (await deps.close(dir))) return;
+  if (OTHERS.test(await deps.grants(dir)))
+    io.err("Aviso: otras cuentas de este PC pueden abrir la carpeta de datos del lector. Ponla dentro de tu carpeta de usuario o quítales el permiso.");
 }
 export const defaultTokenDeps: TokenDeps = {
   randomBytes: cryptoRandomBytes,
@@ -205,8 +248,13 @@ export const REASON_ES: Record<RuntimeFailure, string> = {
   unload: "no se pudo descargar el modelo",
   engine: "no se pudo arrancar el motor local (falta el programa o el modelo, o Windows lo bloqueó)",
 };
+export const DOCUMENTS_ES: Record<DocumentsReason, string> = {
+  documents_denied: "Windows no deja abrir documentos: el antivirus o una norma del equipo impide arrancar el proceso que los abre. Permite el programa del lector; se prueba solo cada 2 minutos",
+  documents_missing: "Windows no deja abrir documentos: falta un archivo del lector o el antivirus lo ha retirado. Vuelve a instalar el lector; se prueba solo cada 2 minutos",
+  documents_ended: "Windows no deja abrir documentos: el proceso que los abre se cierra antes de tiempo (el antivirus, o un archivo dañado del lector). Se prueba solo cada 2 minutos",
+};
 const reasonEs = (reason: string | null) =>
-  reason ? (REASON_ES[reason as RuntimeFailure] ?? reason) : null;
+  reason ? (REASON_ES[reason as RuntimeFailure] ?? DOCUMENTS_ES[reason as DocumentsReason] ?? reason) : null;
 const KIND_ES: Record<WorkerJobKind, string> = {
   line_proposal: "propuesta de línea",
   invoice_read: "factura",
@@ -214,6 +262,12 @@ const KIND_ES: Record<WorkerJobKind, string> = {
 };
 const ENGINE_ES = { stopped: "parado", starting: "arrancando", ready: "listo" } as const;
 const DEVICE_ES = { gpu: "tarjeta gráfica", gpu_partial: "tarjeta gráfica (parcial)", cpu: "CPU" } as const;
+
+const NOTICE_ES: Record<ModelNotice["state"], string> = {
+  missing: "falta un archivo; el lector seguirá con lo que pueda cargar",
+  changed: "el archivo no es el que se usaba; pasa la prueba de carga antes de usarse",
+  tested: "el archivo no es el que se usaba; la prueba de carga fue bien, revisa sus primeras lecturas",
+};
 
 function ago(iso: string, now: number) {
   const s = Math.max(0, Math.round((now - Date.parse(iso)) / 1000));
@@ -237,6 +291,7 @@ export function formatStatus(status: ReaderStatus | null, running: boolean, now:
     (status.engine.device ? ` en ${DEVICE_ES[status.engine.device]}` : "");
   out.push(engine);
   if (status.engine.reason) out.push(`  Esperando: ${reasonEs(status.engine.reason)}`);
+  for (const { name, state, at } of status.models ?? []) out.push(`  Aviso, ${name}: ${NOTICE_ES[state]}${at ? ` (cambió ${ago(at, now)})` : ""}`);
   out.push(
     status.app.lastContactAt
       ? `Último contacto con la app: ${ago(status.app.lastContactAt, now)}, ` +
@@ -473,7 +528,13 @@ export interface RunDeps {
   independent?: IndependentReader | null;
   /** The small local model that pairs the two readings of an invoice; without it only code does. */
   matcher?: Matcher | null;
+  /** Notices when the files of the engine or the models are not the ones that were in use. */
+  watch?: ModelWatch | null;
+  /** Told how many jobs are in hand each time it changes. */
+  onWorking?(jobs: number): void;
   client: ServerClient;
+  /** Whether this PC lets documents be opened: null, or the code of what went wrong. */
+  documents?: (signal: AbortSignal) => Promise<string | null>;
   egress: EgressBoundary;
   log: Logger;
   io: Io;
@@ -494,6 +555,8 @@ export interface RunDeps {
   /** How often `run` looks for a stop request (the `stop` command). */
   stopCheckEveryMs?: number;
 }
+/** How often the files of the models are looked at; they are only read when their size or date change. */
+const MODEL_FILES_EVERY_MS = 5 * 60_000;
 const DAY_MS = 24 * 3600_000;
 /** Longest the reader waits at the end for the last job to reach the history. */
 const HISTORY_WAIT_MS = 15_000;
@@ -525,6 +588,8 @@ export async function runReader(d: RunDeps): Promise<number> {
   else d.signal.addEventListener("abort", () => stopping.abort(), { once: true });
   await requestStop(config.dataDir, false).catch(() => undefined);
   const iso = () => new Date(now()).toISOString();
+  let documentsBlocked: DocumentsReason | null = null;
+  const engine = () => ({ state: runtime.state(), reason: documentsBlocked ?? runtime.reason(), device: runtime.device() });
   const status: ReaderStatus = {
     schema: "lh-reader-status/1",
     pid,
@@ -532,12 +597,16 @@ export async function runReader(d: RunDeps): Promise<number> {
     updatedAt: iso(),
     stoppedAt: null,
     paused: isPausedSync(config.dataDir),
-    engine: { state: runtime.state(), reason: runtime.reason(), device: runtime.device() },
+    engine: engine(),
     app: { lastContactAt: null, ok: null, failure: null },
     jobs: [],
     privacy: { mode: config.egress.mode, approval: config.egress.approval },
     external: { awaitingApproval: 0, sent: 0 },
     responder: { kind: config.egress.responder.kind, problem: null },
+  };
+  const notices = () => {
+    const found = d.watch?.notices() ?? [];
+    return found.length ? found : undefined;
   };
   let writing = false;
   const refresh = async () => {
@@ -546,10 +615,11 @@ export async function runReader(d: RunDeps): Promise<number> {
     try {
       status.updatedAt = iso();
       status.paused = isPausedSync(config.dataDir);
-      status.engine = { state: runtime.state(), reason: runtime.reason(), device: runtime.device() };
+      status.engine = engine();
       status.external = await egress.counts().catch(() => status.external);
       status.responder = { kind: config.egress.responder.kind, problem: responder?.problem() ?? null };
       status.audit = d.audit?.problem() ?? undefined;
+      status.models = notices();
       await writeStatus(config.dataDir, status);
     } catch {
       log.warn("status_write_failed");
@@ -602,9 +672,10 @@ export async function runReader(d: RunDeps): Promise<number> {
         backend: {
           status: () => ({
             paused: isPausedSync(config.dataDir),
-            engine: { state: runtime.state(), reason: runtime.reason() },
+            engine: { state: runtime.state(), reason: documentsBlocked ?? runtime.reason() },
             app: { lastContactAt: status.app.lastContactAt, ok: status.app.ok },
             jobs: status.jobs,
+            models: notices(),
           }),
           history,
           models: d.models,
@@ -671,6 +742,10 @@ export async function runReader(d: RunDeps): Promise<number> {
           d.respondEveryMs ?? 5_000,
         ),
       );
+    if (d.watch) {
+      void d.watch.check();
+      timers.push(setInterval(() => void d.watch!.check(), MODEL_FILES_EVERY_MS));
+    }
     for (const timer of timers) timer.unref?.();
     const pipelines = createPipelines({
       egress,
@@ -684,6 +759,7 @@ export async function runReader(d: RunDeps): Promise<number> {
       onJob(kind) {
         const entry: ReaderStatus["jobs"][number] = { kind, page: null, pages: null };
         status.jobs.push(entry);
+        d.onWorking?.(status.jobs.length);
         void refresh();
         return {
           step(page, pages) {
@@ -692,6 +768,7 @@ export async function runReader(d: RunDeps): Promise<number> {
           },
           done() {
             status.jobs = status.jobs.filter((job) => job !== entry);
+            d.onWorking?.(status.jobs.length);
             void refresh();
           },
         };
@@ -713,9 +790,17 @@ export async function runReader(d: RunDeps): Promise<number> {
             .finally(() => saving.delete(saved));
           saving.add(saved);
         },
+        documents: d.documents && {
+          check: d.documents,
+          told(code) {
+            documentsBlocked = code === null ? null : documentsReason(code);
+            void refresh();
+          },
+        },
         isPaused: () => isPausedSync(config.dataDir),
         sleep: d.sleep ?? ((ms) => new Promise((done) => setTimeout(done, ms))),
         now,
+        random: Math.random,
       },
       signal,
     );
@@ -723,6 +808,7 @@ export async function runReader(d: RunDeps): Promise<number> {
   } finally {
     for (const timer of timers) clearInterval(timer);
     await panel?.close();
+    await d.watch?.stop();
     // Kills a running Codex invocation; nothing new starts.
     d.responder?.stop();
     try {

@@ -137,7 +137,7 @@ it("a perfect simulated reading passes, every figure is marked simulated", async
   for (const line of text.split("\n").filter((l) => l.includes("[medido]"))) expect(line).toMatch(/\btable\b/);
 }, 60000);
 
-it("an unrecognised statement layout measures the model, not the balances parser", async () => {
+it("one signed amount column is read from the text; an unrecognised statement layout measures the model", async () => {
   const entries = pick("statement-A", "statement-C");
   // The model gets the first description of every page wrong.
   const tweak = (_e: FixtureEntry | null, call: string, answer: unknown) => {
@@ -149,11 +149,10 @@ it("an unrecognised statement layout measures the model, not the balances parser
     deps(entries, {}, tweak),
   );
   const [a, b] = report.documents;
-  // Layout A is rebuilt from the PDF text: the model's mistake never reaches the result.
-  expect(a.measures).toBe("model+parser");
-  expect(a.parserChangedFields).toBe(3);
+  // Layout A is read from the PDF text: the model is not asked for its movements.
+  expect(a.measures).toBe("parser");
   expect(a.counts.silent).toBe(0);
-  // Layout C (one signed amount column) is not recognised: what the model said is what gets scored.
+  // Layout C (every date cut in two rows) is not recognised: what the model said is what gets scored.
   expect(b.measures).toBe("model");
   expect(b.parserChangedFields).toBe(0);
   expect(b.counts.silent).toBe(1);

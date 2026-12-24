@@ -6,6 +6,8 @@ import {
   detectDecimalMark,
   pageEvidence,
   parseAmount,
+  parseDate,
+  parseMonthDay,
   sameValue,
   type DecimalMark,
 } from "./evidence.ts";
@@ -71,7 +73,9 @@ function amountOrNull(value: string, mark: DecimalMark = ".") {
  * Running balance in integer pence. Returns where it stops tying: the line
  * whose printed balance differs, or null for the page's closing balance.
  * After a break the printed balance is taken as the new start, so each break
- * is reported once. Newest-first pages that tie in that order are accepted.
+ * is reported once. Newest-first pages that tie in that order are accepted,
+ * unless their dates go up, or nothing but that order says so: two equal
+ * payments out also tie backwards, as payments in.
  */
 export function balanceBreaks(
   page: StatementPart["pages"][number],
@@ -98,13 +102,49 @@ export function balanceBreaks(
   if (!breaks.length || [...balances, ...amounts].some((v) => v === null) || amounts.length < 2)
     return breaks;
   const n = amounts.length;
+  const [first, last] = [page.lines[0].date, page.lines[n - 1].date].map((date) => parseDate(date) ?? parseMonthDay(date));
+  const newestFirst = first && last && first.length === last.length && first !== last ? first > last : opening !== null || closing !== null;
   const reversed =
+    newestFirst &&
     amounts.every(
       (amount, i) => i === n - 1 || balances[i + 1]! + amount! === balances[i],
     ) &&
     (opening === null || balances[n - 1]! - amounts[n - 1]! === opening) &&
     (closing === null || balances[0] === closing);
   return reversed ? [] : breaks;
+}
+
+/**
+ * The movements whose sign no printed balance checks, on a page that ties: those before the first balance known, and those
+ * after the last one. `before` is the balance the page before it closed with, for a page that prints none at the top.
+ */
+export function uncheckedSigns(page: StatementPart["pages"][number], before = "", mark: DecimalMark = "."): number[] {
+  const value = (text: string) => amountOrNull(text, mark);
+  const [opening, closing] = [value(page.openingBalance), value(page.closingBalance)];
+  const walk = (order: number[]) => {
+    let known = opening ?? null;
+    let waiting: number[] = [];
+    const unchecked: number[] = [];
+    const reach = (balance: bigint) => {
+      const sum = waiting.reduce((total, i) => total + (value(page.lines[i].amount) ?? 0n), 0n);
+      const from = known ?? value(before);
+      if (from === null || from + sum !== balance) unchecked.push(...waiting);
+      known = balance;
+      waiting = [];
+    };
+    for (const i of order) {
+      waiting.push(i);
+      const balance = value(page.lines[i].balance);
+      if (balance !== null) reach(balance);
+    }
+    if (closing !== null) reach(closing);
+    return [...unchecked, ...waiting].sort((a, b) => a - b);
+  };
+  const order = page.lines.map((_, i) => i);
+  const forward = walk(order);
+  // Newest first, each balance is the one after its movement all the same.
+  const backward = balanceBreaks(page, true, mark).length ? forward : walk(order.reverse());
+  return backward.length < forward.length ? backward : forward;
 }
 
 /**

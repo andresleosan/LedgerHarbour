@@ -5,6 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import {
+  closeDataFolder,
+  closeDataFolderDeps,
   formatStatus,
   modelChecks,
   pauseCommand,
@@ -23,7 +25,7 @@ let root: string;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "lh-cmd-"));
 });
-afterEach(() => rm(root, { recursive: true, force: true }));
+afterEach(() => rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
 
 function capture() {
   const out: string[] = [];
@@ -55,6 +57,33 @@ it("token refuses to replace an existing file unless asked to rotate", async () 
   expect(await tokenCommand(file, true, io, deps)).toBe(0);
   expect((await readFile(file, "utf8")).trim()).toBe(Buffer.alloc(32, 9).toString("base64url"));
   expect(out).toHaveLength(1);
+});
+
+it("a data folder outside the user's own is closed to other accounts when it is new, and told about when it is not", async () => {
+  const { io, err } = capture();
+  const closed: string[] = [];
+  const deps = { windows: true, home: join(root, "user"), grants: async () => "S-1-5-18\r\nS-1-5-32-545\r\n", close: async (path: string) => closed.push(path) > 0 };
+  await closeDataFolder(join(root, "user", "data"), io, deps);
+  expect([closed, err]).toEqual([[], []]);
+  const dir = join(root, "disk", "data");
+  await closeDataFolder(dir, io, deps);
+  expect([closed, err]).toEqual([[dir], []]);
+  await closeDataFolder(dir, io, deps);
+  expect(closed).toHaveLength(1);
+  expect(err.join()).toContain("otras cuentas");
+  await closeDataFolder(dir, io, { ...deps, grants: async () => "S-1-5-18\r\nS-1-5-21-1-2-3-1001\r\n" });
+  expect(err).toHaveLength(1);
+});
+it.skipIf(process.platform !== "win32")("really closes it on Windows", async () => {
+  const { io, err } = capture();
+  const dir = join(root, "closed");
+  const { execFileSync } = await import("node:child_process");
+  // As if the user's folder were somewhere else.
+  await closeDataFolder(dir, io, { ...closeDataFolderDeps, home: join(root, "user") });
+  await writeFile(join(dir, "x"), "x");
+  expect(err).toEqual([]);
+  const list = execFileSync("icacls", [join(dir, "x")], { encoding: "latin1" });
+  expect(list).not.toMatch(/Users:|Usuarios:|Everyone|Todos|Authenticated|autenticados/i);
 });
 
 it("pause and resume create and remove the flag", async () => {
@@ -118,6 +147,12 @@ const status: ReaderStatus = {
   external: { awaitingApproval: 2, sent: 1 },
 };
 
+it("status tells when a model's file is another one", () => {
+  const now = Date.parse("2026-12-21T10:05:00.000Z");
+  const text = formatStatus({ ...status, models: [{ name: "Invented", state: "changed", at: "2026-12-21T10:00:00.000Z" }, { name: "Other", state: "missing", at: null }] }, true, now);
+  expect(text).toContain("Aviso, Invented: el archivo no es el que se usaba; pasa la prueba de carga antes de usarse (cambió hace 5 min)");
+  expect(text).toContain("Aviso, Other: falta un archivo");
+});
 it("status explains a busy card, the page in progress and the privacy mode", async () => {
   const text = formatStatus(status, true, Date.parse("2026-12-21T10:05:01.000Z"));
   expect(text).toContain("En marcha: sí (proceso 4242");

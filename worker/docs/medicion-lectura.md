@@ -425,6 +425,9 @@ llamada (cabecera), filas iguales a la verdad, 0 avisos, periodo
 
 ### Lo que sigue dependiendo del modelo
 
+> Desde el 24-12-2026 una sola columna de importe con signo se lee por posiciones cuando los saldos prueban cada signo, y
+> el presupuesto de 45 s por página se cambió por un tope de tokens (el resultado dependía de la velocidad del momento).
+
 - Extractos con **una sola columna de importe con signo** («Amount»), con
   importes «DR/CR» en la misma columna, o con la cabecera partida en dos filas:
   siguen yendo al modelo página a página (con el presupuesto de 45 s; una

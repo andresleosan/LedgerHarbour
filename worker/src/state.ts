@@ -60,6 +60,10 @@ export const readerStatusSchema = z.strictObject({
       problem: z.string().max(40).nullable(),
     })
     .optional(),
+  /** Modelos (o el motor) cuyos archivos faltan o ya no son los que se usaban. Falta si todo sigue igual. */
+  models: z
+    .array(z.strictObject({ name: z.string().max(80), state: z.enum(["missing", "changed", "tested"]), at: z.iso.datetime().nullable() }))
+    .optional(),
   /** Anotaciones de la auditoría que esperan en memoria porque no se pudieron escribir. Falta si todo va bien. */
   audit: z.strictObject({ waiting: z.int().nonnegative(), reason: z.enum(["write", "ledger"]) }).optional(),
 });

@@ -11,6 +11,7 @@ import {
 import type { ServerClient } from "../src/api-client.ts";
 import { runLoop } from "../src/loop.ts";
 import { createLlmClient } from "../src/model/llm-client.ts";
+import { readerLlm } from "../src/main.ts";
 import type { LlamaServerConfig, LogFields, ManagedRuntimeConfig } from "../src/types.ts";
 
 // Built with this platform's path rules, like the runtime builds them, so the suite also runs on Linux.
@@ -57,6 +58,10 @@ interface Machine {
   processes?: Map<number, { path: string; startedMs: number }>;
   /** PID files already in the folder. */
   pidFiles?: Record<string, string>;
+  /** What the engine says of its own speed in each answer, in order; the last one repeats. Null: it does not say. */
+  speeds?: (number | null)[];
+  /** Pids of servers that answer /health and nothing else. */
+  mute?: Set<number>;
   /** Our server ignores being killed by its handle (only a kill by id ends it). */
   stubborn?: boolean;
 }
@@ -165,8 +170,10 @@ function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}
     chats.push({ url: String(url), body: JSON.parse(String(init?.body)), auth: headers.get("authorization") });
     if (!target) throw new Error("refused");
     if (headers.get("authorization") !== "Bearer " + KEY) return new Response("{}", { status: 401 });
+    if (machine.mute?.has([...running].find(([, r]) => r === target)![0])) return new Response("{}", { status: 500 });
     clock += 2000;
-    return new Response(JSON.stringify({ usage: { completion_tokens: 40 }, choices: [{ message: { content: "1 2 3" } }] }));
+    const speed = machine.speeds && machine.speeds.length > 1 ? machine.speeds.shift() : machine.speeds?.[0];
+    return new Response(JSON.stringify({ ...(speed ? { timings: { predicted_per_second: speed } } : {}), usage: { completion_tokens: 40 }, choices: [{ message: { content: "1 2 3" } }] }));
   }) as typeof fetch;
   const runtime = createLlamaServerRuntime(
     { ...base, ...config },
@@ -196,13 +203,16 @@ function setup(machine: Machine = {}, config: Partial<ManagedRuntimeConfig> = {}
     },
     { probe: options.probe ?? false, reserveMb: options.reserveMb },
   );
-  return { runtime, starts, killedPids, chats, events, files, atExit, running, processes };
+  return { runtime, fetch: fetchFake, starts, killedPids, chats, events, files, atExit, running, processes };
 }
 const flag = (args: string[], name: string) => args[args.indexOf(name) + 1];
 
 it("places the model from the measured free memory, leaving the margin", () => {
-  // Measured on the target PC: 20.8 GB free → 37 layers of experts on the card.
-  expect(placeModel(20841, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 36 });
+  // Always one of a few steps: 36 would fit in the 20.8 GB measured on the target PC, and 32 in its 19.1 on another day.
+  for (const free of [20841, 19152, 17560]) expect(placeModel(free, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 28 });
+  expect(placeModel(17559, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 20 });
+  // Whole layers go as they fit: their number does not change the answer.
+  expect(placeModel(17559, { ...server, wholeLayers: true }, 7200)!.gpuLayers).toBe(27);
   expect(placeModel(40000, server, 7200)).toEqual({ device: "gpu", gpuLayers: 40 });
   expect(placeModel(12000, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 12 });
   expect(placeModel(7200, server, 7200)).toEqual({ device: "gpu_partial", gpuLayers: 0 });
@@ -219,7 +229,7 @@ it("starts its own server on loopback with explicit layers, a random key in the 
   expect(flag(args, "--host")).toBe("127.0.0.1");
   expect(flag(args, "--port")).toBe(String(port));
   expect(flag(args, "-ngl")).toBe("all");
-  expect(flag(args, "--n-cpu-moe")).toBe("4");
+  expect(flag(args, "--n-cpu-moe")).toBe("12");
   expect(flag(args, "-c")).toBe("16384");
   expect(flag(args, "-np")).toBe("1");
   expect(flag(args, "--fit")).toBe("off");
@@ -232,21 +242,42 @@ it("starts its own server on loopback with explicit layers, a random key in the 
   expect(s.chats).toHaveLength(1);
   expect(s.chats[0]).toMatchObject({ auth: "Bearer " + KEY, body: { max_tokens: 1, reasoning_effort: "none" } });
   expect(s.runtime.endpoint()).toEqual({ baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: KEY });
-  expect(s.events).toContainEqual(["info", "model_ready", expect.objectContaining({ gpuLayers: 36, status: "gpu_partial" })]);
+  expect(s.events).toContainEqual(["info", "model_ready", expect.objectContaining({ gpuLayers: 28, status: "gpu_partial" })]);
 });
 
 it("leaves room for a companion engine when it fits, and goes first when it does not", async () => {
-  const roomy = setup({ free: 20841 }, {}, { reserveMb: () => 2800 });
+  const roomy = setup({ free: 18000 }, {}, { reserveMb: () => 2800 });
   await roomy.runtime.ensureReady();
-  // (20841 - 2500 - 2800 - 4700) / 370
-  expect(flag(roomy.starts[0].args, "--n-cpu-moe")).toBe("11");
+  // (18000 - 2500 - 2800 - 4700) / 370 is 21: 20 of 40 on the card.
+  expect(flag(roomy.starts[0].args, "--n-cpu-moe")).toBe("20");
   expect(roomy.starts).toHaveLength(1);
   const busy = setup({ free: 8000 }, {}, { reserveMb: () => 2800 });
   await busy.runtime.ensureReady();
-  expect(flag(busy.starts[0].args, "--n-cpu-moe")).toBe("38");
-  const loaded = setup({ free: 20841 }, {}, { reserveMb: () => 0 });
+  expect(flag(busy.starts[0].args, "--n-cpu-moe")).toBe("40");
+  const loaded = setup({ free: 18000 }, {}, { reserveMb: () => 0 });
   await loaded.runtime.ensureReady();
-  expect(flag(loaded.starts[0].args, "--n-cpu-moe")).toBe("4");
+  expect(flag(loaded.starts[0].args, "--n-cpu-moe")).toBe("12");
+});
+
+it("a model of whole layers waits a moment for room for all of them, saying why, and then goes as it fits", async () => {
+  // 52 layers of 300 MB over a base of 2200, 700 to spare: whole from 18500.
+  const whole = { ...server, expertLayers: 52, vramBaseMb: 2200, vramPerLayerMb: 300, vramMarginMb: 700, wholeLayers: true };
+  const config = { llamaServer: whole, minFreeVramMb: 12300, args: [] };
+  // The memory of the model before comes back while it waits.
+  let reads = 0;
+  const said: (string | null)[] = [];
+  const s = setup({ get free() { said.push(s?.runtime.reason() ?? null); return reads++ < 8 ? 18000 : 19000; } }, config);
+  await s.runtime.ensureReady();
+  expect(said).toContain("vram");
+  expect(flag(s.starts[0].args, "-ngl")).toBe("all");
+  expect(s.runtime.reason()).toBeNull();
+  // Another program keeps it: slower, but read, and the next load does not wait again.
+  const held = setup({ free: 18000 }, config);
+  await held.runtime.ensureReady();
+  expect(flag(held.starts[0].args, "-ngl")).toBe("50");
+  await held.runtime.stop();
+  await held.runtime.ensureReady();
+  expect(held.events.filter(([, event]) => event === "runtime_waiting")).toEqual([["warn", "runtime_waiting", { failure: "vram", freeVramMb: 18000 }]]);
 });
 
 it("a small model runs whole on the card or not at all", async () => {
@@ -340,12 +371,11 @@ it("an engine Windows will not run, or that runs out of card memory, says so", a
 });
 
 it("when the margin is not really left, starts once more with fewer layers", async () => {
-  const s = setup({ free: 20841, extraUse: 1500 });
+  const s = setup({ free: 17600, extraUse: 1500 });
   await s.runtime.ensureReady();
   expect(s.starts).toHaveLength(2);
-  expect(flag(s.starts[0].args, "--n-cpu-moe")).toBe("4");
-  const second = Number(flag(s.starts[1].args, "--n-cpu-moe"));
-  expect(second).toBeGreaterThan(4);
+  expect(flag(s.starts[0].args, "--n-cpu-moe")).toBe("12");
+  expect(flag(s.starts[1].args, "--n-cpu-moe")).toBe("20");
   // The first server is gone before the second starts: never two at once.
   expect(s.running.size).toBe(1);
   expect(s.events.some(([, e]) => e === "margin_short")).toBe(true);
@@ -428,6 +458,85 @@ it("starts once for two callers and measures speed when asked", async () => {
   // 40 tokens in 2 s: 20 tok/s is under the minimum, so it waits with the reason and leaves nothing running.
   expect(s.runtime.reason()).toBe("slow");
   expect(s.running.size).toBe(0);
+});
+
+it("measures with the engine's own count, and twice before calling it slow", async () => {
+  // By the clock every answer would be 20 tokens a second; the first measured token of a load is not the one that counts.
+  const s = setup({ free: 20841, speeds: [48, 48.24] }, { minTokensPerSecond: 30 }, { probe: true });
+  await s.runtime.ensureReady();
+  expect(s.runtime.tokensPerSecond()).toBe(48.2);
+  const hiccup = setup({ free: 20841, speeds: [1.1, 1.1, 51] }, { minTokensPerSecond: 5 }, { probe: true });
+  await hiccup.runtime.ensureReady();
+  expect(hiccup.runtime.tokensPerSecond()).toBe(51);
+  expect(hiccup.starts).toHaveLength(1);
+  const slow = setup({ free: 20841, speeds: [1.1] }, { minTokensPerSecond: 5 }, { probe: true });
+  await expect(slow.runtime.ensureReady()).rejects.toMatchObject({ reason: "slow" });
+  expect(slow.chats).toHaveLength(3);
+});
+
+it("a load that fails is tried once more, but not when there is no room or it already took long", async () => {
+  const s = setup({ free: 20841, modes: ["blocked", "ok"] });
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+  expect(s.running.size).toBe(1);
+  expect(s.events).toContainEqual(["warn", "load_retry", { failure: "engine" }]);
+  const bad = setup({ free: 20841, modes: ["oom"] });
+  await expect(bad.runtime.ensureReady()).rejects.toMatchObject({ reason: "vram" });
+  expect(bad.starts).toHaveLength(2);
+  const hung = setup({ free: 20841, modes: ["never_healthy"] }, { startTimeoutSeconds: 120 });
+  await expect(hung.runtime.ensureReady()).rejects.toMatchObject({ reason: "load" });
+  expect(hung.starts).toHaveLength(1);
+});
+
+it("an engine that says it is well and answers nothing is started again before the next job", async () => {
+  const mute = new Set<number>();
+  const s = setup({ free: 20841, mute });
+  await s.runtime.ensureReady();
+  mute.add(s.starts[0].pid);
+  const ask = () =>
+    readerLlm({ baseUrl: "http://127.0.0.1:1234/v1", model: "reader", images: true, extraBody: {}, thinkingLowBody: {} }, s.runtime, s.fetch).completeJson({
+      system: "s", user: "u", schema: {}, parse: { parse: (v) => v }, maxTokens: 5,
+    });
+  await expect(ask()).rejects.toMatchObject({ reason: "model_unavailable" });
+  // One more try in the same job; after a second failure in a row it is not asked again.
+  expect(s.runtime.state()).toBe("ready");
+  await expect(ask()).rejects.toMatchObject({ reason: "model_unavailable" });
+  expect(s.runtime.state()).toBe("stopped");
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+  expect(s.running.size).toBe(1);
+  expect(s.runtime.state()).toBe("ready");
+  expect(s.events).toContainEqual(["warn", "engine_restarted", undefined]);
+  // An answer that is not what was asked for is an answer: the engine stays.
+  await expect(ask()).rejects.toMatchObject({ reason: "invalid_answer" });
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+});
+
+it("after a sleep it is asked for a token, and started again only when it gives none", async () => {
+  const mute = new Set<number>();
+  const s = setup({ free: 20841, mute });
+  await s.runtime.ensureReady();
+  s.runtime.doubt!("check");
+  await s.runtime.ensureReady();
+  expect([s.starts.length, s.chats.length]).toEqual([1, 2]);
+  await s.runtime.ensureReady();
+  expect(s.chats).toHaveLength(2);
+  mute.add(s.starts[0].pid);
+  s.runtime.doubt!("check");
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
+});
+
+it("an engine whose files are others is started again whatever it answers meanwhile", async () => {
+  const s = setup({ free: 20841 });
+  await s.runtime.ensureReady();
+  s.runtime.doubt!("reload");
+  s.runtime.doubt!(null);
+  expect(s.runtime.state()).toBe("ready");
+  await s.runtime.ensureReady();
+  await s.runtime.ensureReady();
+  expect(s.starts).toHaveLength(2);
 });
 
 it("reads server output only as codes", () => {

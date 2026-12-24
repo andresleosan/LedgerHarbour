@@ -17,6 +17,9 @@
 // - Dates compare as YYYY-MM-DD. Accepted forms: 2025-12-12, 2025/12/12,
 //   12/12/25, 12-12-2025, 12.12.2025 (always day first), 12 Dec 2025,
 //   12th December 2025, 12-Dec-25, Dec 12, 2025. Two-digit years are 20YY.
+//   Also with the month in French, Spanish or Portuguese ("3 de septiembre de
+//   2026"), always with its year. A value may carry the day of the week before
+//   it or the time after it ("Friday 4 September 2026", "14/09/2026 17:42").
 //   A page date printed without a year (12 Dec, 12/12) matches any value with
 //   that day and month; a full printed date never matches another year.
 // - Identifiers (invoice, GST and account numbers) compare in upper case
@@ -30,6 +33,13 @@ const MONTHS: Record<string, number> = {
 };
 const MONTH =
   "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)(?![a-z])";
+/** The months of the other languages of the island's suppliers. Only with a year: "3 out" is not a date in English. */
+const OTHER_MONTHS: [RegExp, number][] = [
+  [/^(?:jan|ene)/, 1], [/^f[eé][vb]/, 2], [/^mar/, 3], [/^a[vb]r/, 4], [/^ma[iy]/, 5], [/^ju(?:in|n)/, 6],
+  [/^ju(?:il|l)/, 7], [/^a(?:go|o[uû])/, 8], [/^set|^sep/, 9], [/^o(?:ct|ut)/, 10], [/^nov/, 11], [/^d[eéi][cz]/, 12],
+];
+const OTHER_MONTH =
+  "(janvier|janv|janeiro|enero|ene|f[eé]vrier|f[eé]vr|febrero|fevereiro|fev|mars|marzo|mar[cç]o|avril|avr|abril|abr|mai|mayo|maio|juin|junio|junho|juillet|juil|julio|julho|ao[uû]t|agosto|ago|septembre|septiembre|setiembre|setembro|set|octobre|octubre|outubro|out|novembre|noviembre|novembro|d[eé]cembre|diciembre|dezembro|d[eé]c|dic|dez)(?![a-zà-ÿ])";
 const ORD = "(?:st|nd|rd|th)?";
 const YEAR_END = "(?!\\d|[.,]\\d)";
 const DASHES = /[-\u2010-\u2015\u2212]/g;
@@ -49,8 +59,13 @@ const DATE_PATTERNS: { source: string; build(m: RegExpExecArray): DateParts }[] 
     },
     {
       source:
-        "(?<![\\da-z])(\\d{1,2})" + ORD + "[\\s\\-/.]*" + MONTH + "\\.?,?[\\s\\-/.]*(\\d{4}|\\d{2})" + YEAR_END,
+        "(?<![\\da-z])(\\d{1,2})" + ORD + "[\\s\\-/.]*" + MONTH + "\\.?,?[\\s\\-/.]*['’]?(\\d{4}|\\d{2})" + YEAR_END,
       build: (m) => ({ y: year(m[3]), m: month(m[2]), d: +m[1] }),
+    },
+    {
+      source:
+        "(?<![\\da-z])(\\d{1,2})(?:er|º|°)?[\\s\\-/.]*(?:de\\s+)?" + OTHER_MONTH + "\\.?,?[\\s\\-/.]*(?:del?\\s+)?(\\d{4})" + YEAR_END,
+      build: (m) => ({ y: +m[3], m: OTHER_MONTHS.find(([name]) => name.test(m[2].toLowerCase()))![1], d: +m[1] }),
     },
     {
       source: "(?<![a-z])" + MONTH + "\\.?\\s*(\\d{1,2})" + ORD + ",?\\s*(\\d{4})(?!\\d)",
@@ -97,16 +112,20 @@ function scan(
     }
 }
 
+const WEEKDAY =
+  /^(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|lun(?:di|es)?|mar(?:di|tes)|mercredi|mi[eé]rcoles|jeudi|jueves|vendredi|viernes|samedi|s[aá]bado|dimanche|domingo|(?:segunda|ter[cç]a|quarta|quinta|sexta)(?:-feira)?)\.?,?\s+(?=\d)/i;
+const TIME = /(?:,?\s+(?:at\s+|a las\s+|à\s+)?|T)\d{1,2}[:h.]\d{2}(?:[:.]\d{2}(?:\.\d+)?)?\s*(?:[ap]\.?m\.?|hrs?|h|Z)?$/i;
 /** A date written in any accepted form as YYYY-MM-DD, or null. */
 export function parseDate(value: string): string | null {
-  const text = value.trim();
+  const text = value.trim().replace(WEEKDAY, "").replace(TIME, "");
   for (const p of DATE_PATTERNS) {
     const m = new RegExp("^(?:" + p.source + ")\\.?$", "i").exec(text);
     if (m) return iso(p.build(m));
   }
   return null;
 }
-function parseMonthDay(value: string): string | null {
+/** The same for one without its year, as MM-DD. */
+export function parseMonthDay(value: string): string | null {
   const text = value.trim();
   for (const p of YEARLESS_PATTERNS) {
     const m = new RegExp("^(?:" + p.source + ")\\.?$", "i").exec(text);
@@ -364,17 +383,67 @@ export function sameValue(kind: ValueKind, a: unknown, b: unknown, mark: Decimal
 // ---------------------------------------------------------------- currency
 
 // Codes in capitals only, and no bare "euro": "Euro cylinder" or "CAD drawings" are things people sell in pounds.
-const FOREIGN_CODE =
+const FOREIGN_CODE_KNOWN =
   /(?<![A-Za-z])(?:USD|EUR|AUD|NZD|CHF|JPY|CNY|SEK|NOK|DKK|PLN|AED|ZAR|SGD|HKD|INR)(?![A-Za-z])|(?<![A-Za-z])(?:CAD|TRY) ?\d|\d ?(?:CAD|TRY)(?![A-Za-z])|\b(?:[Tt]otal|TOTAL|[Cc]urrency|CURRENCY)[ :(]*CAD\b/;
 // "S77.00" is how a reader of images writes a "$" it did not make out.
 const FOREIGN_SIGN = /[€¥$]|(?<![A-Za-z0-9])S\d[\d,]*\.\d{2}(?!\d)|\b(?:us |american |australian |canadian )?dollars?\b|\beuros\b|\d ?euro\b/i;
 const STERLING = /£|\bGBP\b|\bJEP\b|\bGGP\b|sterling|\bpounds?\b/i;
+
+/** Every code there is (Jersey, Guernsey and Man print their own pounds). */
+const CODES = new Set([...Intl.supportedValuesOf("currency"), "JEP", "GGP", "IMP"]);
+/** The other codes are also words ("ALL", "TOP"): in a text they only count stuck to an amount. */
+const OTHER_CODE = (() => {
+  const codes = [...CODES].filter((code) => !["GBP", "JEP", "GGP", "IMP"].includes(code)).join("|");
+  return new RegExp(`(?<![A-Za-z])(?:${codes}) ?\\d[\\d.,' ]*[.,]\\d{2}(?!\\d)|\\d[.,]\\d{2} ?(?:${codes})(?![A-Za-z])`);
+})();
+const FOREIGN_CODE = { test: (printed: string) => FOREIGN_CODE_KNOWN.test(printed) || OTHER_CODE.test(printed) };
+/** Dollars with their country: "US$", "R$". */
+const DOLLARS: Record<string, string> = { US: "USD", A: "AUD", AU: "AUD", NZ: "NZD", C: "CAD", CA: "CAD", S: "SGD", HK: "HKD", R: "BRL", MX: "MXN" };
+/** What some countries print instead of a code. */
+const LOCAL_NAME = /(?<![\p{L}])(?:kr|k\u010d|z\u0142|ft|lei|fr|rs|rm)(?![\p{L}])\.?/iu;
+/** Another field copied in its place, or a way of saying there is none. */
+const NO_CURRENCY = /\b(?:total|gst|vat|iva|tax|net|amount|invoice|date|due|no|not|none|null|unknown)\b|n\/a/i;
+/**
+ * What a reader answered as the currency, as its code: "£", "£138.80" and "Pounds" are GBP. A "$" alone stays "$" (it may
+ * be of several countries), and what is not known here goes as it was read: the app stops anything that is not pounds, and
+ * takes nothing at all for pounds. Null when it names none: a bare amount, or another field copied in its place.
+ */
+export function currencyCode(value: string | null | undefined): string | null {
+  const text = value?.trim() ?? "";
+  const code = /(?<![A-Za-z])[A-Za-z]{3}(?![A-Za-z])/g;
+  const words = [...text.matchAll(code)].map(([word]) => word);
+  const named = new Set(words.filter((word) => word === word.toUpperCase() || text.length === 3).map((word) => word.toUpperCase()).filter((word) => CODES.has(word)));
+  if (named.size === 1) return [...named][0];
+  if (named.size > 1) return text.slice(0, 40);
+  if (/£|\bpounds?\b|\bsterling\b/i.test(text)) return "GBP";
+  if (/€|\beuros?\b/i.test(text)) return "EUR";
+  if (text.includes("$")) return DOLLARS[/(?<![A-Za-z])([A-Za-z]{1,2}) ?\$/.exec(text)?.[1].toUpperCase() ?? ""] ?? "$";
+  const sign = /\p{Sc}/u.exec(text)?.[0] ?? LOCAL_NAME.exec(text)?.[0];
+  if (sign) return sign;
+  return /\p{L}/u.test(text) && !/\d/.test(text) && !NO_CURRENCY.test(text) ? text.slice(0, 40) : null;
+}
+/** How the app understands a printed date: day first with figures, or YYYY-MM-DD. */
+const APP_DATE = /^(?:\d{4}-\d{2}-\d{2}|(\d{1,2})([/.-])\d{1,2}\2(?:\d{2}|\d{4}))$/;
+/** A date as the app takes it: as printed when it understands that, else as YYYY-MM-DD ("5 Sep 2026" reached it as no date at all). Null when nobody can tell. */
+export function dateForTheApp(value: string): string | null {
+  const day = parseDate(value);
+  return day && (APP_DATE.test(value.trim()) ? value.trim() : day);
+}
+
+/** Whether two answers name the same currency; a "$" is any of the dollars. */
+export function sameCurrency(a: string, b: string): boolean {
+  const [x, y] = [currencyCode(a), currencyCode(b)];
+  if (x === null || y === null) return normaliseIdentifier(a) === normaliseIdentifier(b);
+  const dollars = (code: string) => code === "$" || /^(?:USD|AUD|NZD|CAD|SGD|HKD)$/.test(code);
+  return x === y || ((x === "$" || y === "$") && dollars(x) && dollars(y));
+}
 
 /**
  * Whether the paper was read as sterling although its own printed text shows another currency. The second model says
  * nothing of the currency and a "$" read as "£" passes every sum, so this alone keeps the invoice from counting as proven.
  */
 export function currencyDenied(reference: string | null | undefined, printed: string): boolean {
-  if (!reference || !STERLING.test(reference)) return false;
-  return FOREIGN_CODE.test(printed) || FOREIGN_SIGN.test(printed);
+  return !!reference && STERLING.test(reference) && foreignPrinted(printed);
 }
+/** Whether a text prints a currency that is not pounds. */
+export const foreignPrinted = (printed: string) => FOREIGN_CODE.test(printed) || FOREIGN_SIGN.test(printed);

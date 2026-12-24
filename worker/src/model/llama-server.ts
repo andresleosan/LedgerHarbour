@@ -7,12 +7,13 @@
 // Here the reader measures the free memory, decides how much of the model goes
 // to the card, leaves a margin, checks the margin after loading, and owns the
 // process: nothing else can stop, reuse or reach it.
-import { execFile, spawn } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import * as fsp from "node:fs/promises";
 import { createServer } from "node:net";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { runProgram } from "../programs.ts";
 import type {
   LlamaServerConfig,
   Logger,
@@ -92,6 +93,16 @@ const HEALTH_REQUEST_MS = 3_000;
 const READY_PING_MS = 120_000;
 const STOP_WAIT_MS = 10_000;
 const SLOW_COOLDOWN_MS = 5 * 60_000;
+/** An engine in doubt that takes longer than this to give one token is started again. */
+const CHECK_MS = 20_000;
+/** A load that failed is tried once more after a moment, unless it took so long that nobody would wait for another. */
+const RETRY_WAIT_MS = 2_000;
+const RETRY_WITHIN_MS = 60_000;
+const RETRIED: readonly RuntimeFailure[] = ["load", "engine", "probe", "vram"];
+/** How long a model of whole layers waits for room for all of them, and how long it goes without waiting after that. */
+const WHOLE_WAIT_MS = 20_000;
+const WHOLE_POLL_MS = 2_000;
+const WHOLE_RETRY_MS = 10 * 60_000;
 /** Attempts with a new port when the chosen one was taken in the meantime. */
 const PORT_ATTEMPTS = 3;
 /** Creation times compare within this tolerance (CIM rounds; uptime is approximate). */
@@ -122,33 +133,46 @@ export interface Placement {
   gpuLayers: number;
 }
 /**
+ * Parts of the experts that go to the card when they do not all fit: always one of these, not as many as fit. The same
+ * photo is read otherwise with another number of layers (measured: 3 of 4 blurred or dark ones), and the free memory
+ * changes with every window that is open. Of the 40 layers of the usual model, 28, 20, 12 or none.
+ */
+const EXPERT_SHARES = [0.7, 0.5, 0.3, 0];
+/**
  * How much of the model goes to the card, from the measured free memory:
  * everything but the margin, at `vramBaseMb` plus `vramPerLayerMb` for each
- * layer of experts. Null when even the base does not fit.
+ * layer of experts, down to the next of EXPERT_SHARES. Null when even the base
+ * does not fit. Whole layers are not rounded: their number changes the time
+ * and not the answer (measured: 45 of 45 alike).
  */
 export function placeModel(
   free: number,
-  server: Pick<LlamaServerConfig, "vramMarginMb" | "vramBaseMb" | "vramPerLayerMb" | "expertLayers">,
+  server: Pick<LlamaServerConfig, "vramMarginMb" | "vramBaseMb" | "vramPerLayerMb" | "expertLayers" | "wholeLayers">,
   minFreeVramMb: number,
 ): Placement | null {
   const budget = free - server.vramMarginMb;
   if (free < minFreeVramMb || budget < server.vramBaseMb) return null;
-  const gpuLayers = Math.max(
-    0,
-    Math.min(server.expertLayers, Math.floor((budget - server.vramBaseMb) / server.vramPerLayerMb)),
-  );
+  const fit = Math.max(0, Math.min(server.expertLayers, Math.floor((budget - server.vramBaseMb) / server.vramPerLayerMb)));
+  const gpuLayers = server.wholeLayers ? fit : stepDown(fit, server.expertLayers);
   return { device: gpuLayers >= server.expertLayers ? "gpu" : "gpu_partial", gpuLayers };
+}
+
+function stepDown(fit: number, layers: number) {
+  if (fit >= layers) return layers;
+  return EXPERT_SHARES.map((share) => Math.floor(layers * share)).find((step) => step <= fit) ?? 0;
 }
 
 /** Real process and file helpers for Windows (they also work elsewhere for tests by hand). */
 export function realLlamaDeps(pidDir: string, exec: Exec, powershell: string): LlamaDeps {
   return {
     start(file, args, env, onLine) {
-      const child = spawn(file, args, {
-        windowsHide: true,
-        stdio: ["ignore", "pipe", "pipe"],
-        env,
-      });
+      let child;
+      try {
+        child = spawn(file, args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"], env });
+      } catch {
+        // Windows refused on the spot (EPERM): the same as one that ends at once.
+        return { pid: undefined, exited: Promise.resolve(-1), kill: () => undefined };
+      }
       for (const stream of [child.stdout, child.stderr]) {
         let rest = "";
         stream.setEncoding("utf8");
@@ -277,6 +301,7 @@ export function createLlamaServerRuntime(
   let device: RuntimeDevice | null = null;
   let speed: number | null = null;
   let slowUntil = 0;
+  let noWaitUntil = 0;
   let pending: Promise<void> | null = null;
   let lastFree: number | null = null;
   let orphansChecked = false;
@@ -448,8 +473,8 @@ export function createLlamaServerRuntime(
       await response.body?.cancel().catch(() => undefined);
       throw new Error("status " + response.status);
     }
-    const answer = (await response.json()) as { usage?: { completion_tokens?: unknown }; tokens_predicted?: unknown };
-    return own ? { usage: { completion_tokens: answer.tokens_predicted } } : answer;
+    const answer = (await response.json()) as { usage?: { completion_tokens?: unknown }; tokens_predicted?: unknown; timings?: { predicted_per_second?: unknown } };
+    return { tokens: own ? answer.tokens_predicted : answer.usage?.completion_tokens, perSecond: answer.timings?.predicted_per_second };
   }
   async function healthy(port: number) {
     try {
@@ -479,6 +504,9 @@ export function createLlamaServerRuntime(
     });
     return record.startedMs;
   }
+  /** What was said by doubt(), and how many requests in a row failed. */
+  let doubted: "check" | "restart" | "reload" | null = null;
+  let failedRequests = 0;
   let childStarted: number | null = null;
   /** Ends our server, if any, and checks it is gone. */
   async function kill() {
@@ -548,19 +576,26 @@ export function createLlamaServerRuntime(
     }
   }
 
-  async function probe() {
+  /** Tokens a second while it writes, as the engine itself counts them; by the clock when it does not say. */
+  async function measure() {
     const started = deps.now();
-    let tokens: unknown;
+    let answer: Awaited<ReturnType<typeof chat>>;
     try {
-      tokens = (
-        await chat(64, "Count from 1 to 40, separated by spaces.", config.startTimeoutSeconds * 1000)
-      ).usage?.completion_tokens;
+      answer = await chat(64, "Count from 1 to 40, separated by spaces.", config.startTimeoutSeconds * 1000);
     } catch {
       throw new RuntimeError("probe");
     }
-    const seconds = Math.max(0.001, (deps.now() - started) / 1000);
-    if (typeof tokens !== "number" || tokens <= 0) return;
-    speed = Math.round((tokens / seconds) * 10) / 10;
+    const { tokens, perSecond } = answer;
+    if (typeof tokens !== "number" || tokens <= 0) return null;
+    const speed = typeof perSecond === "number" && Number.isFinite(perSecond) && perSecond > 0 ? perSecond : tokens / Math.max(0.001, (deps.now() - started) / 1000);
+    return Math.round(speed * 10) / 10;
+  }
+  async function probe() {
+    let measured = await measure();
+    // One slow answer can be the PC being busy at that moment: five minutes with one reader less need two.
+    if (measured !== null && measured < config.minTokensPerSecond) measured = Math.max(measured, (await measure()) ?? 0);
+    if (measured === null) return;
+    speed = measured;
     if (speed < config.minTokensPerSecond) {
       deps.log.warn("slow_model", { tokensPerSecond: speed });
       slowUntil = deps.now() + SLOW_COOLDOWN_MS;
@@ -587,16 +622,68 @@ export function createLlamaServerRuntime(
     throw new RuntimeError(free === null ? "vram_unknown" : "vram");
   }
 
+  /** The engine that is loaded can go on: it is there, it says so and nothing puts it in doubt. */
+  async function wellLoaded() {
+    if (!child || child.exit !== undefined || !(await healthy(child.port))) return deps.log.warn("model_gone"), false;
+    if (doubted === "check")
+      try {
+        await chat(1, "Say OK.", CHECK_MS);
+        doubted = null;
+      } catch {
+        doubted = "restart";
+      }
+    if (doubted === null) return true;
+    // It says it is well, but a reading failed or it gives no token: only a new process mends that.
+    deps.log.warn("engine_restarted");
+    return false;
+  }
+
+  /**
+   * The second reader is 3 to 6 times slower with a few layers off the card (measured), and what is missing is often the
+   * memory the first one is still giving back: it is waited for a moment, saying why. The answer is the same either way,
+   * so after that it is loaded as it fits; and not waited for again for a while, when another program holds the memory.
+   */
+  async function chooseWhole(): Promise<Placement> {
+    lastFree = await freeVramMb();
+    if (!server!.wholeLayers || lastFree === null || options.reserveMb?.() || deps.now() < noWaitUntil) return choose(lastFree);
+    const short = () => placeModel(lastFree!, server!, 0)?.device !== "gpu";
+    const until = deps.now() + WHOLE_WAIT_MS;
+    while (short() && deps.now() < until) {
+      setFailure("vram");
+      await deps.sleep(WHOLE_POLL_MS);
+      lastFree = (await freeVramMb()) ?? lastFree;
+    }
+    if (short()) noWaitUntil = deps.now() + WHOLE_RETRY_MS;
+    return choose(lastFree);
+  }
+
   async function start() {
     if (state === "ready") {
-      if (child && child.exit === undefined && (await healthy(child.port))) return;
-      deps.log.warn("model_gone");
-      await kill();
+      if (await wellLoaded()) return;
+      if (!(await kill())) throw new RuntimeError("unload");
       state = "stopped";
       device = null;
     }
     if (deps.now() < slowUntil) throw new RuntimeError("slow");
+    const started = deps.now();
+    for (let attempt = 1; ; attempt++)
+      try {
+        launched = false;
+        return await load();
+      } catch (error) {
+        const reason = error instanceof RuntimeError ? error.reason : null;
+        // With no room on the card, or no file, nothing was started: trying again at once would change nothing.
+        if (attempt > 1 || !launched || !reason || !RETRIED.includes(reason) || child || deps.now() - started > RETRY_WITHIN_MS) throw error;
+        deps.log.warn("load_retry", { failure: reason });
+        await deps.sleep(RETRY_WAIT_MS);
+      }
+  }
+  /** The last load got as far as starting the engine. */
+  let launched = false;
+  async function load() {
     state = "starting";
+    doubted = null;
+    failedRequests = 0;
     try {
       if (!orphansChecked) {
         orphansChecked = true;
@@ -604,17 +691,18 @@ export function createLlamaServerRuntime(
       }
       if (!(await llama.exists(executable)) || !(await llama.exists(model)) || (role.images && mmproj && !(await llama.exists(mmproj))))
         throw new RuntimeError("engine");
-      lastFree = await freeVramMb();
-      let place = choose(lastFree);
+      let place = await chooseWhole();
       const started = deps.now();
       const deadline = started + config.startTimeoutSeconds * 1000;
+      launched = true;
       await launch(place, deadline);
       let after = place.device === "cpu" ? null : await freeVramMb();
       // The margin is measured, not assumed: if the card has less free than
       // promised, fewer layers go to the card and the server starts once more.
       if (after !== null && after < margin && place.device !== "cpu" && server!.expertLayers > 0) {
         const short = margin - after;
-        const fewer = Math.max(0, place.gpuLayers - Math.ceil(short / server!.vramPerLayerMb) - 1);
+        const fit = Math.max(0, place.gpuLayers - Math.ceil(short / server!.vramPerLayerMb) - 1);
+        const fewer = server!.wholeLayers ? fit : stepDown(fit, server!.expertLayers);
         deps.log.warn("margin_short", { freeVramMb: after, gpuLayers: fewer });
         if (!(await kill())) throw new RuntimeError("unload");
         lastFree = await freeVramMb();
@@ -645,7 +733,15 @@ export function createLlamaServerRuntime(
 
   return {
     identifier: role.model,
-    state: () => state,
+    // After two failed requests in a row it is not asked again until it has been started anew.
+    state: () => (state === "ready" && failedRequests > 1 ? "stopped" : state),
+    doubt(how) {
+      if (state !== "ready") return;
+      if (how === "reload") doubted = how;
+      if (doubted === "reload") return;
+      failedRequests = how === "restart" ? failedRequests + 1 : how === null ? 0 : failedRequests;
+      if (how === null || doubted !== "restart") doubted = how;
+    },
     reason: () => failure,
     device: () => device,
     tokensPerSecond: () => speed,
@@ -688,10 +784,10 @@ export function llamaServerVersion(server: LlamaServerConfig): Promise<string | 
   const executable = expandHome(server.executable);
   const path = [...server.libraryDirs.map((d) => expandHome(d)), dirname(executable), process.env.PATH ?? ""].join(";");
   return new Promise((done) =>
-    execFile(
+    runProgram(
       executable,
       ["--version"],
-      { windowsHide: true, timeout: 20_000, encoding: "utf8", env: { ...process.env, PATH: path } },
+      { windowsHide: true, timeout: 20_000, env: { ...process.env, PATH: path } },
       (error, stdout, stderr) => {
         const text = `${stdout}\n${stderr}`;
         const match = /version:\s*([\w.+-]+)(?:\s*\(build \d+, commit (\w+)\))?/i.exec(text);

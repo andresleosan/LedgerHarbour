@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { z } from "zod";
 import { dayStart } from "../audit/day.ts";
 import { WORKER_JOB_KINDS } from "../contract.ts";
+import { nodeEgressFs, writeAtomic } from "../egress/fs.ts";
 import type { Logger } from "../types.ts";
 import { PAGE_CSP, PAGE_HTML } from "./page.ts";
 import type { ChooseError, HistoryQuery, PanelBackend } from "./types.ts";
@@ -16,15 +17,18 @@ import type { ChooseError, HistoryQuery, PanelBackend } from "./types.ts";
 /** Written in dataDir while the page is served, so the tray can open it. */
 export const PANEL_FILE = "panel.json";
 const MAX_BODY_BYTES = 4096;
+/** A key that has opened the page still does for this long: a browser may ask twice. After that it is worth nothing. */
+const USED_KEY_MS = 60_000;
 
 export interface PanelOptions {
   backend: PanelBackend;
   dataDir: string;
   log: Logger;
+  now?: () => number;
 }
 export interface Panel {
-  /** Opening address. It carries the secret: never log it. */
-  url: string;
+  /** Opening address, new after each use: the browser writes it down in its history. It carries the secret: never log it. */
+  readonly url: string;
   close(): Promise<void>;
 }
 
@@ -167,12 +171,14 @@ function routes({ status, history, models, audit }: PanelBackend): Record<string
  * Serves the page on 127.0.0.1, on a free port. Rejects when it cannot start:
  * the reader works without it, so the caller only has to note the failure.
  */
-export async function startPanel({ backend, dataDir, log }: PanelOptions): Promise<Panel> {
+export async function startPanel({ backend, dataDir, log, now = Date.now }: PanelOptions): Promise<Panel> {
   const file = join(dataDir, PANEL_FILE);
   // Left by a reader that did not end well: its address no longer means anything.
   await fsp.rm(file, { force: true });
 
-  const secret = randomBytes(32).toString("base64url");
+  let secret = randomBytes(32).toString("base64url");
+  let used: { secret: string; until: number } | null = null;
+  let changing: Promise<void> | null = null;
   const session = randomBytes(32).toString("base64url");
   // Cookies are shared by every port of 127.0.0.1. With an unguessable path the
   // browser never sends this one to another local server; it is not a credential.
@@ -221,7 +227,9 @@ export async function startPanel({ backend, dataDir, log }: PanelOptions): Promi
 
     if (url.pathname === "/" && request.method === "GET") {
       const key = url.searchParams.get("k");
-      if (key === null || !same(key, secret)) return forbid(response);
+      const current = key !== null && same(key, secret);
+      if (key === null || !(current || (used && now() < used.until && same(key, used.secret)))) return forbid(response);
+      if (current) await changeKey();
       return send(response, 303, "text/plain", "", {
         Location: base,
         "Set-Cookie": `${cookieName}=${session}; Path=${base}; HttpOnly; SameSite=Strict`,
@@ -287,32 +295,61 @@ export async function startPanel({ backend, dataDir, log }: PanelOptions): Promi
   host = "127.0.0.1:" + port;
   origin = "http://" + host;
   cookieName = "lh_panel_" + port;
-  const url = `${origin}/?k=${secret}`;
-  const body = JSON.stringify({ schema: "lh-reader-panel/1", pid: process.pid, url }) + "\n";
+  const urlOf = (key: string) => `${origin}/?k=${key}`;
+  const bodyOf = (key: string) => JSON.stringify({ schema: "lh-reader-panel/1", pid: process.pid, url: urlOf(key) }) + "\n";
+  const temp = file + "." + process.pid + ".tmp";
+  async function write(key: string) {
+    try {
+      await writeAtomic(nodeEgressFs, temp, file, bodyOf(key));
+    } catch (error) {
+      await fsp.rm(temp, { force: true }).catch(() => {});
+      throw error;
+    }
+  }
+  /** The next opening needs another key, already written for the tray. If it cannot be written, this one stays. */
+  function changeKey() {
+    if (closing) return;
+    changing ??= anotherKey().finally(() => {
+      changing = null;
+    });
+    return changing;
+  }
+  async function anotherKey() {
+    const next = randomBytes(32).toString("base64url");
+    try {
+      // Only our own file: a later reader may have written its address already.
+      if ((await fsp.readFile(file, "utf8")) !== bodyOf(secret)) return;
+      await write(next);
+      used = { secret, until: now() + USED_KEY_MS };
+      secret = next;
+    } catch {
+      log.warn("panel_key_not_changed");
+    }
+  }
 
   const stop = () =>
     new Promise<void>((resolve) => {
       server.close(() => resolve());
       server.closeAllConnections();
     });
-  const temp = file + "." + process.pid + ".tmp";
   try {
     await fsp.mkdir(dataDir, { recursive: true, mode: 0o700 });
-    await fsp.writeFile(temp, body, { mode: 0o600 });
-    await fsp.rename(temp, file);
+    await write(secret);
   } catch (error) {
-    await fsp.rm(temp, { force: true }).catch(() => {});
     await stop();
     throw error;
   }
 
   let closing: Promise<void> | undefined;
   return {
-    url,
+    get url() {
+      return urlOf(secret);
+    },
     close: () =>
       (closing ??= (async () => {
+        await changing;
         // Only our own file: a later reader may have written its address already.
-        if ((await fsp.readFile(file, "utf8").catch(() => "")) === body)
+        if ((await fsp.readFile(file, "utf8").catch(() => "")) === bodyOf(secret))
           await fsp.rm(file, { force: true }).catch(() => log.warn("panel_file_left"));
         await stop();
       })()),

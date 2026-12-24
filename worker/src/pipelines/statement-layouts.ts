@@ -1,5 +1,6 @@
 // Deterministic reading of bank statement pages whose movements sit in a table
-// with separate money-out and money-in columns (and usually a balance column).
+// with separate money-out and money-in columns (and usually a balance column),
+// or with one column of signed amounts and a balance that proves the signs.
 //
 // The columns are found from the page's own header row ("Date | Details |
 // Paid out | Paid in | Balance", with the usual variants) and from where each
@@ -28,6 +29,7 @@
 // afterwards from what was read.
 
 import type { TextCell, TextRow } from "../types.ts";
+import { balanceBreaks, uncheckedSigns } from "./balances.ts";
 
 export interface LayoutLine {
   date: string;
@@ -66,6 +68,11 @@ export interface StatementLayout {
    */
   held: ("break" | "unknown" | null)[];
   /**
+   * One entry per page given; the movements of a single column of amounts
+   * whose sign no printed balance checks: the owner has to look at them.
+   */
+  unchecked: number[][];
+  /**
    * One entry per page given; for a page read here whose first movements
    * took the date of a day printed on an earlier page: which page (index in
    * the pages given) printed it, and how many movements at the top took it.
@@ -79,7 +86,7 @@ export interface StatementLayout {
   headerText: string;
 }
 
-type Column = "date" | "details" | "out" | "in" | "balance";
+type Column = "date" | "details" | "out" | "in" | "amount" | "balance";
 interface Header {
   row: number;
   at: Partial<Record<Column, TextCell>>;
@@ -98,6 +105,7 @@ const HEADER_NAMES: Record<Column, RegExp> = {
   details: /^(?:payment )?(?:type and )?(?:details|description|particulars|narrative|transactions?|transaction (?:details|description)|payment details)$/,
   out: /^(?:paid out|money out|payments? out|amount out|debits?|withdrawn|withdrawals?|out)$/,
   in: /^(?:paid in|money in|payments? in|amount in|credits?|deposits?|received|in)$/,
+  amount: /^(?:transaction )?amount$/,
   balance: /^(?:running )?balance$/,
 };
 
@@ -119,16 +127,13 @@ function findHeader(rows: TextRow[]): Header | null {
           break;
         }
     }
-    if (
-      at.date &&
-      at.out &&
-      at.in &&
-      at.out !== at.in &&
-      at.date.x < at.out.x &&
-      at.date.x < at.in.x &&
-      (!at.details || at.details.x > at.date.x)
-    )
+    if (!at.date || (at.details && at.details.x <= at.date.x)) continue;
+    if (at.out && at.in && at.out !== at.in && at.date.x < at.out.x && at.date.x < at.in.x) {
+      delete at.amount;
       return { row, at };
+    }
+    // One column with signs: only beside a balance, which has to prove them (see signsTie).
+    if (!at.out && !at.in && at.amount && at.balance && at.date.x < at.amount.x && at.amount.x < at.balance.x) return { row, at };
   }
   return null;
 }
@@ -136,7 +141,7 @@ function findHeader(rows: TextRow[]): Header | null {
 // ---------------------------------------------------------------- values
 
 const MONEY =
-  /^(\()?(-|\u2212)?\s?£?\s?((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})(\))?(?:\s*(CR|DR|OD|D|-))?$/i;
+  /^(\()?([-+\u2212])?\s?(?:£|GBP)?\s?([-+\u2212])?((?:\d{1,3}(?:,\d{3})+|\d+)\.\d{2})(\))?(?:\s*(CR|DR|OD|D|-))?$/i;
 const MARKER = /^(?:CR|DR|OD|D|-)$/i;
 
 interface Money {
@@ -147,11 +152,12 @@ interface Money {
 }
 export function readMoney(text: string, marker = ""): Money | null {
   const m = MONEY.exec(text.trim());
-  if (!m || Boolean(m[1]) !== Boolean(m[4])) return null;
-  const suffix = (m[5] ?? marker).toUpperCase();
-  const negative = Boolean(m[1] || m[2]) || ["DR", "OD", "D", "-"].includes(suffix);
-  const pence = BigInt(m[3].replace(/[,.]/g, ""));
-  return { digits: m[3], negative, pence: negative ? -pence : pence };
+  if (!m || Boolean(m[1]) !== Boolean(m[5]) || (m[2] && m[3])) return null;
+  const suffix = (m[6] ?? marker).toUpperCase();
+  const sign = m[2] ?? m[3];
+  const negative = Boolean(m[1] || (sign && sign !== "+")) || ["DR", "OD", "D", "-"].includes(suffix);
+  const pence = BigInt(m[4].replace(/[,.]/g, ""));
+  return { digits: m[4], negative, pence: negative ? -pence : pence };
 }
 const signed = (money: Money) => (money.negative ? "-" : "") + money.digits;
 
@@ -208,13 +214,15 @@ interface PageRead {
   inherited: number;
   /** Whether the page prints a date of its own. */
   printed: boolean;
+  /** Its amounts are in one column, where only their sign tells money in from money out. */
+  signs: boolean;
 }
 
 function readPage(rows: TextRow[], carriedDate: string): PageRead | null {
   const header = findHeader(rows);
   if (!header) return null;
   const { at } = header;
-  const money = (["out", "in", "balance"] as const).filter((c) => at[c]);
+  const money = (["out", "in", "amount", "balance"] as const).filter((c) => at[c]);
   const moneyStart = Math.min(...money.map((c) => at[c]!.x));
   const detailsStart = at.details?.x ?? at.date!.right + 2;
   const page: LayoutPage = { openingBalance: "", closingBalance: "", lines: [] };
@@ -222,7 +230,10 @@ function readPage(rows: TextRow[], carriedDate: string): PageRead | null {
   let printed = false;
   let inherited = 0;
   let pending: string[] = [];
-  const done = (): PageRead => ({ page: withOpening(page, rows.slice(0, header.row)), lastDate: date, inherited, printed });
+  const done = (): PageRead | null => {
+    withOpening(page, rows.slice(0, header.row));
+    return at.amount && !signsTie(page) ? null : { page, lastDate: date, inherited, printed, signs: !!at.amount };
+  };
   const columnOf = (cell: TextCell) => {
     // An amount belongs to the money column it overlaps most, or else the nearest.
     let best: (typeof money)[number] = money[0];
@@ -310,7 +321,7 @@ function readPage(rows: TextRow[], carriedDate: string): PageRead | null {
       page.lines.push({
         date,
         description: pending.join(" ").replace(/\s+/g, " ").trim(),
-        amount: (flow.column === "out" ? "-" : "") + digits,
+        amount: flow.column === "amount" ? signed(flow.money) : (flow.column === "out" ? "-" : "") + digits,
         balance: balances.length ? signed(balances[0].money) : "",
       });
       pending = [];
@@ -322,6 +333,28 @@ function readPage(rows: TextRow[], carriedDate: string): PageRead | null {
   }
   // No closing row: rows after the last amount (a footer) are not movements.
   return page.lines.length || page.openingBalance ? done() : null;
+}
+
+/** The last day in the date column of a table; "" when there is no table, or it prints none. */
+function lastDatePrinted(rows: TextRow[]): string {
+  const header = findHeader(rows);
+  if (!header) return "";
+  const details = header.at.details?.x ?? header.at.date!.right + 2;
+  let last = "";
+  for (const { cells } of rows.slice(header.row + 1)) {
+    if (CLOSING.test(norm(cells.map((c) => c.text).join(" ")))) break;
+    const day = cells[0] && cells[0].x < details - 1 ? DAY_DATE.exec(cells[0].text.trim())?.[1] : undefined;
+    if (day && dateParts(day)) last = day;
+  }
+  return last;
+}
+
+/**
+ * In a single column of amounts the sign is all there is to tell money in from money out, and some banks print none: the
+ * page is only understood when its balances tie (see `unchecked` for the movements that no balance reaches).
+ */
+function signsTie(page: LayoutPage) {
+  return page.lines.length > (page.openingBalance ? 0 : 1) && page.lines.some((line) => line.balance) && !balanceBreaks({ page: 1, ...page }).length;
 }
 
 /** Some layouts print the opening balance above the column headings. */
@@ -483,13 +516,19 @@ export function readStatementLayout(
   // Where the carried day was printed: the page whose evidence holds its date.
   let carried = "";
   let printedOn = -1;
+  let closed = "";
+  const unchecked: StatementLayout["unchecked"] = [];
   const carriedFrom: StatementLayout["carried"] = [];
   const read = pages.map((p, i) => {
     const found = p.rows ? readPage(p.rows, carried) : null;
     carriedFrom.push(found?.inherited && printedOn >= 0 ? { from: printedOn, lines: found.inherited } : null);
-    if (found?.printed) printedOn = i;
+    // A page left to the model still says in which day it ends.
+    const lastDate = found ? found.lastDate : lastDatePrinted(p.rows ?? []);
+    if (found ? found.printed : lastDate) printedOn = i;
     else if (!found) printedOn = -1;
-    carried = found?.lastDate ?? "";
+    carried = lastDate;
+    unchecked.push(found?.signs ? uncheckedSigns({ page: 1, ...found.page }, closed) : []);
+    closed = found ? found.page.closingBalance || found.page.lines.at(-1)?.balance || "" : "";
     return found?.page ?? null;
   });
   if (!read.some(Boolean)) return null;
@@ -511,6 +550,7 @@ export function readStatementLayout(
   return {
     pages: read,
     ...pagesWithoutTable(pages, read, summary),
+    unchecked,
     carried: carriedFrom,
     periodStart: period?.start ?? "",
     periodEnd: period?.end ?? "",

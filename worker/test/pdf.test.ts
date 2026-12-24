@@ -29,14 +29,18 @@ it("preserves row and column order and renders a page without text", async () =>
   const png = Buffer.from(await second.render());
   expect(png.subarray(0, 8).toString("hex")).toBe("89504e470d0a1a0a");
   expect(Math.max(png.readUInt32BE(16), png.readUInt32BE(20))).toBe(IMAGE_LONG_SIDE);
-  // A large photo is scaled to the same long side; a small or undecodable one is kept.
+  // A large photo is scaled to the same long side; a small one is drawn again at its size, once.
   const { createCanvas } = await import("@napi-rs/canvas");
   const big = new Uint8Array(createCanvas(1500, 2100).toBuffer("image/jpeg", 80));
   const { loadImage } = await import("@napi-rs/canvas");
   const fitted = await loadImage(Buffer.from(await fitImage(big)));
   expect([fitted.width, fitted.height]).toEqual([1000, IMAGE_LONG_SIDE]);
   const small = new Uint8Array(createCanvas(300, 400).toBuffer("image/jpeg", 80));
-  expect(await fitImage(small)).toBe(small);
+  const again = await fitImage(small);
+  expect(again).not.toBe(small);
+  const same = await loadImage(Buffer.from(again));
+  expect([same.width, same.height]).toEqual([300, 400]);
+  expect(await fitImage(again)).toBe(again);
   const junk = new Uint8Array([255, 216, 255, 217]);
   expect(await fitImage(junk)).toBe(junk);
 });

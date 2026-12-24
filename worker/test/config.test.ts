@@ -28,7 +28,12 @@ it("loads the example config with its llama-server runtime, LM Studio kept as th
     lmstudio: { quantization: "IQ3_S" },
     llamaServer: { contextLength: 32768, expertLayers: 40, vramBaseMb: 5100, vramPerLayerMb: 370, vramMarginMb: 2500 },
   });
-  expect(example.roles.reader.requestTimeoutSeconds).toBe(600);
+  expect(example.roles.reader.requestTimeoutSeconds).toBe(180);
+  // Three minutes unless the owner's file says something else.
+  const reader = { ...raw.roles.reader };
+  delete reader.requestTimeoutSeconds;
+  withFile({ ...raw, roles: { reader } }, (path) => expect(loadConfig(path).roles.reader.requestTimeoutSeconds).toBe(180));
+  withFile({ ...raw, roles: { reader: { ...reader, requestTimeoutSeconds: 600 } } }, (path) => expect(loadConfig(path).roles.reader.requestTimeoutSeconds).toBe(600));
   // A config without "engine" keeps working as before: LM Studio.
   const runtime: Record<string, unknown> = { ...raw.runtime };
   delete runtime.engine;

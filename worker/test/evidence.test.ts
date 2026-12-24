@@ -4,6 +4,7 @@ import {
   canonicalAmount,
   currencyDenied,
   detectDecimalMark,
+  dateForTheApp,
   dateInEvidence,
   identifierInEvidence,
   isoDate,
@@ -71,6 +72,15 @@ describe("dates", () => {
     expect(parseDate("13/13/2025")).toBeNull();
     expect(parseDate("soon")).toBeNull();
   });
+});
+
+it.each([
+  ["1er septembre 2026", "2026-09-01"], ["3 de septiembre de 2026", "2026-09-03"], ["12 dez 2026", "2026-12-12"], ["5 de março de 2026", "2026-03-05"], ["2 août 2026", "2026-08-02"],
+  ["Friday 4 September 2026", "2026-09-04"], ["mardi 2 juin 2026", "2026-06-02"], ["14/09/2026 17:42", "2026-09-14"], ["4 Sep '26", "2026-09-04"],
+  // What the app understands stays as printed.
+  ["14/09/2026", "14/09/2026"], ["04/27/2026", null], ["30 days", null], ["3 out 12.50", null],
+])("the app gets %s as %s", (printed, day) => {
+  expect(dateForTheApp(printed)).toBe(day);
 });
 
 describe("evidence on the page", () => {

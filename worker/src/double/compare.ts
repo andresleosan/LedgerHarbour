@@ -1,5 +1,5 @@
 import type { InvoiceReading, InvoiceWarning } from "../contract.ts";
-import { currencyDenied, inEvidence, normaliseIdentifier, pageEvidence, parseAmount, parseDate, sameValue, type DecimalMark, type ValueKind } from "../pipelines/evidence.ts";
+import { currencyCode, currencyDenied, dateForTheApp, inEvidence, normaliseIdentifier, pageEvidence, parseAmount, parseDate, sameCurrency, sameValue, type DecimalMark, type ValueKind } from "../pipelines/evidence.ts";
 import { nameInWords } from "../pipelines/independent.ts";
 import {
   FIELD_KIND,
@@ -60,13 +60,12 @@ export interface Merged {
 
 const LINE_KEYS = Object.keys(LINE_KIND) as LineKey[];
 const HEADER_KEYS = Object.keys(FIELD_KIND) as FieldKey[];
-/** Without these the invoice cannot be entered: only they are worth another change of model. */
+/** Without these the invoice cannot be entered: they are asked again before the rest. */
 export const ESSENTIAL: readonly Key[] = ["supplier", "invoiceDate", "total"];
 
 const blank = (value: Value | undefined) => value === null || value === undefined || !String(value).trim();
 const letters = (value: string) => value.normalize("NFKD").replace(/\p{M}/gu, "").toUpperCase().replace(/[^\p{L}\p{N}]+/gu, "");
 const digits = (value: string) => value.replace(/\D+/g, "");
-const sterling = (value: string) => (/^(?:£|GBP|gbp|£ ?GBP|GBP ?£|pounds?(?: sterling)?|sterling)$/i.test(value.trim()) ? "GBP" : value);
 
 /** Whether two readings of one field say the same. What means the same in the books is the same: no tax and a tax of nothing, no quantity and one. */
 export function same(key: Key, a: Value, b: Value, mark: DecimalMark): boolean {
@@ -78,7 +77,7 @@ export function same(key: Key, a: Value, b: Value, mark: DecimalMark): boolean {
   if (key === "quantity") return Number(a ?? 1) === Number(b ?? 1);
   if (blank(a) || blank(b)) return blank(a) && blank(b);
   const [x, y] = [String(a), String(b)];
-  if (key === "currencyReference") return sameValue(kind, sterling(x), sterling(y), mark);
+  if (key === "currencyReference") return sameCurrency(x, y);
   if (key === "supplierGstNumber") {
     const bare = (v: string) => normaliseIdentifier(v).replace(/^[A-Z]{2}(?=\d)/, "");
     return bare(x) === bare(y);
@@ -86,7 +85,7 @@ export function same(key: Key, a: Value, b: Value, mark: DecimalMark): boolean {
   return sameValue(kind, x, y, mark) || (kind === "text" && !!letters(x) && letters(x) === letters(y));
 }
 
-/** The option most eyes saw, then one that is printed at all, then the first reader's. */
+/** The option most eyes saw, then one that is printed at all, then the main reader's (see readBoth: always the same one). */
 function likeliest(options: Option[]) {
   const rank = (o: Option) => o.eyes.size * 2 + (blank(o.value) ? 0 : 1);
   return options.reduce((best, option, i) => (rank(option) > rank(options[best]) ? i : best), 0);
@@ -98,6 +97,8 @@ function cellOf(key: Key, votes: { value: Value; block: Block | undefined; voice
     const seen = options.find((o) => same(key, o.value, own, mark));
     const eyes = voice.eyes(block);
     if (seen) {
+      // "$" says less than the code another one read.
+      if (key === "currencyReference" && seen.value === "$") seen.value = own;
       seen.readers.push(voice.reader);
       seen.eyes.add(eyes);
     } else options.push({ value: own, block, readers: [voice.reader], eyes: new Set([eyes]) });
@@ -202,6 +203,13 @@ function settle(cell: Cell, at: number) {
   cell.chosen = at;
   cell.settled = true;
 }
+/**
+ * The same when what decides is not the printed text. "Not printed" wins only over values that something kept already says
+ * (`repeats`: a total copied as the subtotal): any other value read stays in doubt, because nothing read may be lost in silence.
+ */
+function settleUnlessLost(cell: Cell, at: number, repeats: (value: string) => boolean = () => false) {
+  if (cell.options[at].value !== null || cell.options.every((o) => o.value === null || repeats(String(o.value)))) settle(cell, at);
+}
 
 // ------------------------------------------------------------------- tests
 
@@ -215,7 +223,7 @@ function printed(cell: Cell, value: Value, text: string, mark: DecimalMark): boo
 function onlyPrinted(cell: Cell, text: string, mark: DecimalMark): number | null {
   // Pounds printed, and no other currency: whoever read pounds is right.
   if (cell.key === "currencyReference" && /£|\bGBP\b/.test(text) && !currencyDenied("GBP", text)) {
-    const pounds = cell.options.findIndex((o) => o.value !== null && sterling(String(o.value)) === "GBP");
+    const pounds = cell.options.findIndex((o) => o.value !== null && currencyCode(String(o.value)) === "GBP");
     return pounds < 0 ? null : pounds;
   }
   const seen = cell.options.map((o) => printed(cell, o.value, text, mark));
@@ -244,6 +252,9 @@ export function backByCopy(m: Merged, text: string, eyes: string) {
 /** A narrow answer about a field backs the value it repeats. A new value, or "not printed", backs none. */
 export function backByAnswer(m: Merged, cell: Cell, answer: string, eyes: string) {
   if (!answer.trim()) return;
+  // Asked for a subtotal that only one of them saw, a model answers with the total: that proves no subtotal is printed.
+  const repeatsTotal = cell.key === "subtotal" && cell.options.some((o) => o.value === null) && blank(textOf(m.header.taxAmount));
+  if (repeatsTotal && same("total", answer, textOf(m.header.total), m.mark)) return;
   const value = cell.kind === "number" ? Number(answer) : answer;
   if (typeof value === "number" && !Number.isFinite(value)) return;
   cell.options.find((o) => o.value !== null && same(cell.key, o.value, value, m.mark))?.eyes.add(eyes);
@@ -259,15 +270,17 @@ export function settleByMajority(m: Merged, blurred = false) {
     const sizes = cell.options.map((o) => (blurred ? [...o.eyes].filter((eyes) => cell.options.every((other) => other === o || !other.eyes.has(eyes))) : [...o.eyes]).length);
     const size = Math.max(...sizes);
     const best = sizes.indexOf(size);
-    if (size >= 2 && sizes.every((other, i) => i === best || other < size)) settle(cell, best);
-    else cell.chosen = likeliest(cell.options);
+    if (size >= 2 && sizes.every((other, i) => i === best || other < size)) settleUnlessLost(cell, best);
+    if (!cell.settled) cell.chosen = likeliest(cell.options);
   }
 }
 
 /** More combinations than these prove nothing: one could tie by chance. */
 const MAX_COMBINATIONS = 256;
-/** Tries every combination of what is open; a field is settled when every combination that holds has the same value in it. */
-function settleByTrying(cells: Cell[], holds: () => boolean) {
+/**
+ * Tries every combination of what is open; a field is settled when every combination that holds has the same value in it.
+ */
+function settleByTrying(cells: Cell[], holds: () => boolean, repeats?: (value: string) => boolean) {
   const open = cells.filter((cell) => !cell.settled);
   if (!open.length || open.reduce((n, cell) => n * cell.options.length, 1) > MAX_COMBINATIONS) return;
   const before = open.map((cell) => cell.chosen);
@@ -285,7 +298,8 @@ function settleByTrying(cells: Cell[], holds: () => boolean) {
   go(0);
   open.forEach((cell, i) => {
     cell.chosen = before[i];
-    if (good[i].size === 1) settle(cell, [...good[i]][0]);
+    const [only] = good[i];
+    if (good[i].size === 1) settleUnlessLost(cell, only, repeats);
   });
 }
 const totalsOf = (m: Merged) => ({ subtotal: textOf(m.header.subtotal), taxAmount: textOf(m.header.taxAmount), total: textOf(m.header.total) });
@@ -294,15 +308,14 @@ const totalsOf = (m: Merged) => ({ subtotal: textOf(m.header.subtotal), taxAmoun
 export function settleBySums(m: Merged) {
   const totals = TOTAL_FIELDS.map((key) => m.header[key]);
   const nets = () => m.rows.map((row) => ({ net: textOf(row.cells.net) }));
-  settleByTrying([...totals, ...m.rows.map((row) => row.cells.net)], () => {
-    const fields = totalsOf(m);
-    return invoiceSumsChecked(fields, nets(), m.mark) && !invoiceSumWarnings(fields, nets(), m.mark).length;
-  });
+  const { total } = m.header;
+  const repeatsTotal = (value: string) => total.settled && same("total", value, textOf(total), m.mark);
+  settleByTrying([...totals, ...m.rows.map((row) => row.cells.net)], () => invoiceSumsChecked(totalsOf(m), nets(), m.mark) && !invoiceSumWarnings(totalsOf(m), nets(), m.mark).length, repeatsTotal);
+  // "Not printed" stands until a sum contradicts it: a total copied as the subtotal always ties with itself.
   settleByTrying(totals, () => {
     const fields = totalsOf(m);
-    const amounts = [fields.subtotal, fields.total, ...(blank(fields.taxAmount) ? [] : [fields.taxAmount])];
-    return amounts.every((v) => !blank(v) && parseAmount(v!, m.mark) !== null) && !invoiceSumWarnings(fields, [], m.mark).length;
-  });
+    return Object.values(fields).every((v) => blank(v) || parseAmount(v!, m.mark) !== null) && !invoiceSumWarnings(fields, [], m.mark).length;
+  }, repeatsTotal);
 }
 /**
  * The tax of the lines, one reader's whole column against the other's: line by line, one of them alone would tie by
@@ -328,7 +341,7 @@ export function settleLineTax(m: Merged, readers: readonly number[]) {
   if (!right) return;
   for (const cell of open) {
     const at = cell.options.findIndex((o) => o.readers.includes(right.reader));
-    if (at >= 0) settle(cell, at);
+    if (at >= 0) settleUnlessLost(cell, at, (value) => parseAmount(value, m.mark) === tax);
   }
 }
 /** A date that exists, and no invoice due before it was issued. */
@@ -419,7 +432,10 @@ export function doubts(m: Merged): { warnings: InvoiceWarning[]; choices: NonNul
     ],
     choices: open.map(({ field, cell }) => ({
       field,
-      values: cell.options.map((o) => ({ value: String(o.value ?? "").slice(0, 300), readers: o.readers })),
+      values: cell.options.map((o) => {
+        const value = String(o.value ?? "");
+        return { value: ((cell.kind === "date" && dateForTheApp(value)) || value).slice(0, 300), readers: o.readers };
+      }),
     })),
   };
 }

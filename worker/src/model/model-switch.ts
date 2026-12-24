@@ -4,7 +4,7 @@
 // goes through one queue: the old engine is gone before the new one starts.
 // Choosing only writes down a wish; engines move between jobs, when the loop
 // calls ensureReady() or prepare().
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { readFile, mkdir } from "node:fs/promises";
 import { z } from "zod";
 import { WORKER_JOB_KINDS, type WorkerJobKind } from "../contract.ts";
@@ -13,6 +13,8 @@ import type { ChooseError, ModelChooser, ModelTest, ModelsView } from "../panel/
 import type { ReaderPair, ReaderRole } from "../double/types.ts";
 import { LlmError, type LlmClient, type Logger, type ReaderConfig, type RoleConfig } from "../types.ts";
 import { configuredModel, scanCatalog, type CatalogModel, type ModelSettings } from "./catalog.ts";
+import { partsOf } from "./fingerprints.ts";
+import { expandHome } from "./llama-server.ts";
 import { RuntimeError, type LocalRuntime, type RuntimeFailure } from "./runtime.ts";
 
 export const MODELS_FILE = "modelos.json";
@@ -97,6 +99,10 @@ export interface ModelSwitch extends LocalRuntime, ModelChooser {
    * and the first one is the model chosen for that kind at this moment.
    */
   readersFor(kind: WorkerJobKind): ReaderPair | null;
+  /** The models in use, or waiting to be, with all their files: what has to be the same as yesterday. */
+  inUse(): { name: string; files: string[] }[];
+  /** This file is another one now: whoever uses it goes through its test again before it reads anything. */
+  changed(file: string): void;
   /** Kinds that can start with the second reader, while it is still on the card: claiming one saves a change of model. */
   secondCanStart(): WorkerJobKind[];
 }
@@ -109,6 +115,8 @@ export interface ModelSwitchOptions {
   makeLlm(role: RoleConfig, runtime: LocalRuntime): LlmClient;
   log: Logger;
   now?: () => number;
+  /** Told about the files of each model that has just loaded and answered. */
+  onLoaded?(files: string[]): void;
   /** Lists the models; the default looks in the usual folders. */
   scan?: () => Promise<CatalogModel[]>;
 }
@@ -130,6 +138,12 @@ function orAbort<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
     if (signal.aborted) stop();
   });
 }
+/** Every file of a model. */
+function filesOf({ runtime, roles }: ModelSettings): string[] {
+  const server = runtime.llamaServer;
+  if (!server) return [];
+  return [...partsOf(expandHome(server.model)), ...(server.mmproj && roles.reader.images ? [expandHome(server.mmproj)] : [])];
+}
 const reasonOf = (error: unknown): RuntimeFailure => (error instanceof RuntimeError ? error.reason : "server");
 
 /** LM Studio, or an engine somebody else runs: one model for everything, as always. */
@@ -143,6 +157,7 @@ function singleRuntime({ config, makeRuntime, makeLlm }: ModelSwitchOptions): Mo
     state: () => runtime.state(),
     reason: () => runtime.reason(),
     device: () => runtime.device(),
+    doubt: (how) => runtime.doubt?.(how),
     tokensPerSecond: () => runtime.tokensPerSecond(),
     endpoint: () => runtime.endpoint(),
     ensureReady: () => runtime.ensureReady(),
@@ -155,6 +170,8 @@ function singleRuntime({ config, makeRuntime, makeLlm }: ModelSwitchOptions): Mo
     readyKinds: (kinds) => [...kinds],
     readersFor: () => null,
     secondCanStart: () => [],
+    inUse: () => [],
+    changed: () => undefined,
     view: async () => ({
       models: [
         { id: model.id, name: model.name, source: model.source, sizeMb: model.sizeMb, images: model.images, isDefault: true, test: { state: "none" } },
@@ -333,6 +350,7 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
           tests.set(model.id, { state: "ok", at: new Date(now()).toISOString(), tokensPerSecond: own.tokensPerSecond() });
           void save();
         }
+        options.onLoaded?.(filesOf(model.settings));
         if (change) log.info("model_switched", { status: model.id, ms: now() - started });
       }
     } finally {
@@ -510,8 +528,10 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
   return {
     identifier: mainRuntime.identifier,
     state: () => (moving ? "starting" : (engine?.runtime.state() ?? "stopped")),
-    reason: () => failure,
+    // While an engine starts, what it is waiting for.
+    reason: () => failure ?? (moving ? (engine?.runtime.reason() ?? null) : null),
     device: () => (moving ? null : (engine?.runtime.device() ?? null)),
+    doubt: (how) => engine?.runtime.doubt?.(how),
     tokensPerSecond: () => engine?.runtime.tokensPerSecond() ?? null,
     endpoint: () => (engine?.runtime ?? mainRuntime).endpoint(),
 
@@ -580,6 +600,22 @@ function managedSwitch(options: ModelSwitchOptions): ModelSwitch {
     readersFor,
     secondCanStart: () =>
       second && onCard(second) && config.kinds.includes("invoice_read") && !resting.has(target("invoice_read").id) ? ["invoice_read"] : [],
+
+    inUse() {
+      const used = [main(), second, ...config.kinds.flatMap((kind) => [chosen(kind), pending(kind)])].filter((model) => model !== null);
+      return [...new Set(used)].map((model) => ({ name: model.name, files: filesOf(model.settings) }));
+    },
+    changed(file) {
+      const holds = (model: CatalogModel) => filesOf(model.settings).some((own) => resolve(own) === resolve(file));
+      for (const { id, isDefault } of models.filter(holds)) {
+        tests.delete(id);
+        retries.delete(id);
+        if (isDefault) continue;
+        for (const [kind, choice] of choices) if (choice.modelId === id) choices.set(kind, { modelId: null, pendingModelId: choice.pendingModelId ?? id });
+      }
+      if (engine && holds(engine.model)) engine.runtime.doubt?.("reload");
+      void save();
+    },
 
     async view(): Promise<ModelsView> {
       await open();

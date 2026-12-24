@@ -13,8 +13,11 @@ import {
   systemMemorySampler,
   type BenchLlm,
 } from "./bench.ts";
+import { formatConsistency, llamaServers, loadClock, loadReport, measureConsistency, saveReport } from "./consistency.ts";
 import {
+  closeDataFolder,
   consoleIo,
+  createPipelines,
   decideCommand,
   defaultDraftsDir,
   egressLogCommand,
@@ -29,12 +32,15 @@ import {
   stopCommand,
   tokenCommand,
   waitForEngine,
+  DOCUMENTS_ES,
   REASON_ES,
   type Io,
 } from "./commands.ts";
 import { loadConfig, readToken } from "./config.ts";
 import { defaultDiagnoseDeps, diagnose, formatDiagnosis } from "./diagnose.ts";
+import { checkDocuments, documentsReason } from "./documents/check.ts";
 import { loadPdf } from "./documents/pdf.ts";
+import { SandboxError } from "./documents/sandbox.ts";
 import { DpapiUnavailableError } from "./drafts.ts";
 import { auditCheckCommand, auditCommand, auditDir } from "./audit/commands.ts";
 import { createAuditTrail } from "./audit/trail.ts";
@@ -43,12 +49,14 @@ import { createEgressBoundary } from "./egress/boundary.ts";
 import { createCodexResponder, RESPONDER_PROBLEM_ES, resolveCodexCommand, type CodexConfig } from "./egress/codex-responder.ts";
 import { respondOnce } from "./egress/simulated-responder.ts";
 import { defaultFixturesDir, generateFixtures, loadFixtures } from "./fixtures/generate.ts";
+import { generateHardFixtures } from "./fixtures/hard.ts";
 import { createLogger } from "./log.ts";
 import { createLlmClient } from "./model/llm-client.ts";
 import { createOcrReader } from "./model/ocr-client.ts";
 import { createMatcher, type ManagedMatcher } from "./double/matcher.ts";
 import type { IndependentReader } from "./pipelines/independent.ts";
-import { createLlamaServerRuntime, llamaServerVersion, realLlamaDeps } from "./model/llama-server.ts";
+import { createModelWatch, modelFileName, partsOf, type WatchedModel } from "./model/fingerprints.ts";
+import { createLlamaServerRuntime, expandHome, llamaServerVersion, realLlamaDeps } from "./model/llama-server.ts";
 import type { ModelSettings } from "./model/catalog.ts";
 import { createModelSwitch, type ModelSwitch } from "./model/model-switch.ts";
 import { createRuntime, defaultTools, execHidden, launchHidden, RuntimeError, type LocalRuntime } from "./model/runtime.ts";
@@ -58,6 +66,7 @@ import { acquireLock, AlreadyRunningError, HISTORY_DIR, isPausedSync, isStopRequ
 import {
   LlmError,
   UnreadableDocumentError,
+  type LlmClient,
   type Logger,
   type ManagedRuntimeConfig,
   type ReaderConfig,
@@ -100,6 +109,11 @@ En este equipo, sin la app:
   bench <config.json> [carpeta] [--simulado] [--salida informe.json] [--solo id,id]
                                     Mide la lectura con los documentos inventados
                                     (--solo: solo esos documentos, por id o prefijo).
+  constancia <config.json> <carpeta> --salida informe.json [--repeticiones 3] [--solo id,id] [--categorias] [--minutos 7] [--respuestas archivo]
+                                    Lee varias veces los documentos inventados (también los difíciles y sus fotos) con los
+                                    mismos pasos que «run» y dice qué cambia, qué está mal sin aviso y qué entraría solo.
+                                    Solo en modo local. Suelta la tarjeta cada --minutos y no empieza con otro motor en ella.
+                                    Con el mismo --salida sigue donde se quedó.
   windows                           Menú de Lector.cmd.
 
 Más detalles en README.md y docs/intercambio.md.`;
@@ -207,6 +221,7 @@ export function makeEngines(
     },
     { probe: false },
   );
+  const copyText = createOcrReader(() => ocr.ensureReady(), () => ocr.endpoint());
   return {
     runtimeFor(settings) {
       const runtime = make(settings, log, {
@@ -221,7 +236,7 @@ export function makeEngines(
         },
       };
     },
-    independent: createOcrReader(() => ocr.ensureReady(), () => ocr.endpoint()),
+    independent: { readText: (image, signal) => doubting(ocr, () => copyText.readText(image, signal)) },
   };
 }
 
@@ -337,8 +352,21 @@ const STOP_FAILED_ES = (runtime: ManagedRuntimeConfig) =>
     : "Comprueba la memoria en LM Studio: el modelo se descargará tras su límite de inactividad.";
 
 /** The reader's model client, talking to wherever (and with whatever key) the runtime runs now. */
-export function readerLlm(role: RoleConfig, runtime: Pick<LocalRuntime, "identifier" | "endpoint">) {
-  return createLlmClient({ ...role, model: runtime.identifier }, fetch, () => runtime.endpoint());
+export function readerLlm(role: RoleConfig, runtime: Pick<LocalRuntime, "identifier" | "endpoint" | "doubt">, fetchImpl: typeof fetch = fetch): LlmClient {
+  const llm = createLlmClient({ ...role, model: runtime.identifier }, fetchImpl, () => runtime.endpoint());
+  return { supportsImages: llm.supportsImages, completeJson: (request) => doubting(runtime, () => llm.completeJson(request)) };
+}
+/** An engine that does not answer a request is started again before the next job, even if it says it is well. */
+async function doubting<T>(runtime: Pick<LocalRuntime, "doubt">, ask: () => Promise<T>): Promise<T> {
+  try {
+    const answer = await ask();
+    runtime.doubt?.(null);
+    return answer;
+  } catch (error) {
+    // Any other failure is an answer all the same: refused, cut off, not what was asked for.
+    if (error instanceof LlmError) runtime.doubt?.(error.reason === "model_unavailable" ? "restart" : null);
+    throw error;
+  }
 }
 
 /** Aborts on Ctrl+C (or the task closing); a second Ctrl+C ends at once. */
@@ -376,7 +404,18 @@ export function readerResponder(
   });
 }
 
-const modelFileName = (path: string) => path.split(/[\\/]/).pop()!.replace(/(-0+1-of-\d+)?\.gguf$/i, "");
+/** The engine and the models that the configuration names besides the ones in use, which the owner may change. */
+export function watchedFiles(config: Pick<ReaderConfig, "runtime" | "independentReader" | "matcher">): WatchedModel[] {
+  const main = config.runtime.manage && config.runtime.engine === "llama-server" ? config.runtime.llamaServer : undefined;
+  if (!main) return [];
+  const { independentReader: ocr, matcher } = config;
+  const engines = [main.executable, ocr?.executable, matcher?.executable].filter((path) => path !== undefined).map((path) => expandHome(path));
+  return [
+    { name: "Motor local (llama-server)", files: [...new Set(engines)] },
+    ...(ocr ? [{ name: modelFileName(ocr.model), files: [...partsOf(expandHome(ocr.model)), expandHome(ocr.mmproj)] }] : []),
+    ...(matcher ? [{ name: modelFileName(matcher.model), files: partsOf(expandHome(matcher.model)) }] : []),
+  ];
+}
 /** Names, without folders, of every model file in the configuration and of those chosen for each kind of job. */
 export function auditModels(config: object, chosen: readonly string[] = []) {
   const files: string[] = [];
@@ -400,13 +439,35 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
     io.err("No hay un token válido en el archivo configurado. Créalo con «token <config.json>».");
     return 1;
   }
+  await closeDataFolder(config.dataDir, io);
   const log = readerLogger(config.dataDir);
-  const { runtimeFor, independent } = makeEngines(config, log);
-  const matcher = makeMatcher(config, log);
+  const others = watchedFiles(config);
+  /** The small models say in the log that they are ready: then their files have loaded and answered. */
+  const telling: Logger = {
+    warn: log.warn,
+    info(event, fields) {
+      log.info(event, fields);
+      const model = event === "matcher_model_ready" ? config.matcher?.model : event === "independent_model_ready" ? config.independentReader?.model : undefined;
+      if (model) watch.loaded(others.find(({ name }) => name === modelFileName(model))?.files ?? []);
+    },
+  };
+  const { runtimeFor, independent } = makeEngines(config, telling);
+  const matcher = makeMatcher(config, telling);
+  const watch = createModelWatch({
+    dataDir: config.dataDir,
+    models: () => [...others, ...models.inUse()],
+    log,
+    busy: () => working > 0 || models.state() === "starting",
+    onChange: (file) => models.changed(file),
+  });
+  /** Jobs in hand: meanwhile the disk is theirs. */
+  let working = 0;
   const models = withMatcher(
     createModelSwitch({
       config,
       log,
+      // The engine has just run too, whichever model it was for.
+      onLoaded: (files) => watch.loaded([...files, ...(others[0]?.files ?? [])]),
       makeRuntime: runtimeFor,
       makeLlm: readerLlm,
       second: secondSettings(config),
@@ -417,7 +478,7 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
     dir: join(config.dataDir, HISTORY_DIR),
     logFile: join(config.dataDir, LOG_FILE),
   });
-  const client = createServerClient(config, token);
+  const client = createServerClient(config, token, fetch, { random: Math.random });
   const audit = createAuditTrail({
     dir: auditDir(config),
     egress: config.egress,
@@ -440,7 +501,10 @@ export async function runCommand(configPath: string, io: Io = consoleIo) {
       audit,
       independent,
       matcher,
+      watch,
+      onWorking: (jobs) => void (working = jobs),
       client,
+      documents: checkDocuments,
       egress,
       log,
       io,
@@ -556,6 +620,58 @@ export async function benchCommand(
     io.err("Informe JSON escrito.");
   }
   return report.verdict === "pass" ? 0 : 1;
+}
+
+/** How long the card is left free between two batches of `constancia`, for the reader that really works on this PC. */
+const REST_MS = 45_000;
+/** Reads the invented papers several times with the pipeline of `run` and says what is not constant (consistency.ts). */
+export async function consistencyCommand(
+  configPath: string,
+  dir: string,
+  flags: { out: string; repeats: number; only: string[] | null; lines: boolean; minutes: number; answers: string | null },
+  io: Io = consoleIo,
+) {
+  const config = loadConfig(configPath);
+  if (config.egress.mode !== "local") {
+    io.err("«constancia» solo mide en local: pon egress.mode «local» en una copia de la configuración.");
+    return 2;
+  }
+  const corpus = await loadFixtures(dir).catch(() => (io.err("Generando los documentos inventados…"), generateHardFixtures({ outDir: dir })));
+  const entries = corpus.entries.filter((e) => !flags.only || flags.only.some((id) => e.id === id || e.id.startsWith(id + ".") || (id.endsWith("*") && e.id.startsWith(id.slice(0, -1)))));
+  const clock = loadClock(readerLogger(config.dataDir, () => undefined));
+  const { runtimeFor, independent } = makeEngines(config, clock.log);
+  const matcher = makeMatcher(config, clock.log);
+  const models = withMatcher(createModelSwitch({ config, log: clock.log, makeRuntime: runtimeFor, makeLlm: readerLlm, second: secondSettings(config) }), matcher);
+  const pipelines = createPipelines({ egress: createEgressBoundary(config.egress), log: clock.log, independent, matcher });
+  const stop = interruptible(io);
+  stop.signal.addEventListener("abort", () => void models.stop().finally(() => process.exit(130)), { once: true });
+  try {
+    const report = await measureConsistency(
+      { entries, dir, repeats: flags.repeats, lines: flags.lines, batchMs: flags.minutes * 60_000, restMs: REST_MS, before: await loadReport(flags.out) },
+      {
+        models,
+        pipelines,
+        clock,
+        readBytes: (path) => fsp.readFile(path),
+        async mayStart() {
+          // Ours are gone by now: whatever is left belongs to someone else, who goes first.
+          for (let told = false; (await llamaServers()).length; told = true) {
+            if (!told) io.err("Hay otro motor local en marcha: se espera a que termine.");
+            await new Promise((done) => setTimeout(done, 15_000));
+          }
+        },
+        save: (report) => saveReport(flags.out, report),
+        say: (line) => io.err(line),
+        ...(flags.answers
+          ? { keep: (id, repeat, call, answer) => appendFileSync(flags.answers!, JSON.stringify({ id, repeat, by: call.by, asked: call.asked, answer }) + "\n") }
+          : {}),
+      },
+    );
+    io.out(formatConsistency(report, corpus.entries));
+    return 0;
+  } finally {
+    stop.dispose();
+  }
 }
 
 /** Spanish line about the configured responder, for check-config. Never content. */
@@ -680,6 +796,7 @@ export async function simulateResponderCommand(configPath: string, once: boolean
   }
 }
 
+const CPU_REQUEST_SECONDS = 900;
 /** Reads one document on this PC into an encrypted draft, waiting while the card is busy. */
 export async function readCommand(
   kind: "invoice_read" | "statement_read",
@@ -697,14 +814,17 @@ export async function readCommand(
   const log = readerLogger(null, (line) => {
     if (line.includes('"cpu_mode"')) io.err("La tarjeta gráfica está ocupada: se usa la CPU, como elegiste. Será más lento.");
   });
-  const runtime = makeRuntime(config, log, { allowCpu: options.allowCpu ?? false, probe: false });
+  const allowCpu = options.allowCpu ?? false;
+  const runtime = makeRuntime(config, log, { allowCpu, probe: false });
+  // Without the card a page can take minutes and be going well.
+  const role = allowCpu ? { ...config.roles.reader, requestTimeoutSeconds: Math.max(CPU_REQUEST_SECONDS, config.roles.reader.requestTimeoutSeconds ?? 0) } : config.roles.reader;
   io.err("Preparando el modelo local. Puede tardar varios minutos.");
   await waitForEngine(runtime, io);
   try {
     const path = await readToDraft({
       kind,
       file,
-      llm: readerLlm(config.roles.reader, runtime),
+      llm: readerLlm(role, runtime),
       draftsDir: folder ?? defaultDraftsDir(),
       draft: { ttlMs: config.egress.draftTtlMs },
     });
@@ -718,6 +838,7 @@ export async function readCommand(
 
 function describeError(command: string, error: unknown) {
   if (error instanceof LlmError) return "Fallo del lector local: " + error.reason;
+  if (error instanceof SandboxError) return DOCUMENTS_ES[documentsReason(error.code)] + ".";
   if (error instanceof RuntimeError) return "El motor local no está listo: " + REASON_ES[error.reason] + ".";
   if (error instanceof DpapiUnavailableError) return "Los borradores cifrados necesitan Windows (DPAPI).";
   if (error instanceof UnreadableDocumentError || command === "inspect") return "Documento ilegible o fuera de límites";
@@ -732,12 +853,18 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
   const positional: string[] = [];
   let out: string | null = null;
   let solo: string | null = null;
+  let answers: string | null = null;
+  const numbers: Record<string, number> = { "--repeticiones": 3, "--minutos": 7 };
   const values: Record<string, string | null> = { "--desde": null, "--hasta": null, "--csv": null, "--json": null };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--salida") {
       out = argv[++i] ?? null;
     } else if (argv[i] === "--solo") {
       solo = argv[++i] ?? null;
+    } else if (argv[i] === "--respuestas") {
+      answers = argv[++i] ?? null;
+    } else if (argv[i] in numbers) {
+      numbers[argv[i]] = Number(argv[++i]);
     } else if (argv[i] in values) {
       // Without its value it would silently list everything.
       const next = argv[i + 1];
@@ -842,6 +969,17 @@ export async function main(argv: string[], io: Io = consoleIo): Promise<number> 
             { simulated: flags.has("--simulado"), out, only: solo ? solo.split(",").filter(Boolean) : null },
             io,
           );
+        break;
+      case "constancia":
+        if (a && b && out && only(["--salida", "--solo", "--categorias", "--repeticiones", "--minutos", "--respuestas"], 3) && Object.values(numbers).every((n) => n >= 1 && n <= 60))
+          return await consistencyCommand(a, b, {
+            out,
+            repeats: Math.floor(numbers["--repeticiones"]),
+            only: solo ? solo.split(",").filter(Boolean) : null,
+            lines: flags.has("--categorias"),
+            minutes: numbers["--minutos"],
+            answers,
+          }, io);
         break;
       case "windows":
         if (only([], 1)) return await (await import("./windows.ts")).windowsMenu(io);

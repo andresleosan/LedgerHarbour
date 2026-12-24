@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { InvoiceReading, StatementReadingOutput } from "../contract.ts";
 import { degradeToJpeg, renderFirstPage } from "./images.ts";
+import type { PhotoEffect } from "./photo.ts";
 
 export const FIXTURE_SEED = 20260820;
 /**
@@ -34,8 +35,8 @@ export const PROPOSAL_OPTIONS = [
 ] as const;
 export type ProposalOptionId = (typeof PROPOSAL_OPTIONS)[number]["id"];
 
-export type StatementLayout = "A" | "B" | "C" | "D" | "E";
-export type FixtureVariant = "pdf" | "jpeg-clean" | "jpeg-degraded";
+export type StatementLayout = "A" | "B" | "C" | "D" | "E" | "F";
+export type FixtureVariant = "pdf" | "jpeg-clean" | "jpeg-degraded" | `photo-${PhotoEffect}`;
 export interface LineLabel {
   /** From 1, as in the reading. */
   page: number;
@@ -55,6 +56,8 @@ interface FixtureBase {
   pages: number;
   /** Warning codes a careful reader is expected to raise. */
   expectedWarnings: string[];
+  /** Hard documents only: why the app must never file this paper by itself, however well it was read. */
+  mustWait?: string;
 }
 export interface StatementFixture extends FixtureBase {
   kind: "statement_read";
@@ -66,7 +69,8 @@ export interface StatementFixture extends FixtureBase {
 }
 export interface InvoiceFixture extends FixtureBase {
   kind: "invoice_read";
-  layout: "simple" | "gst" | "long" | "receipt";
+  /** simple, gst, long or receipt; a hard document's own name (see hard.ts). */
+  layout: string;
   /** May hold more lines than the contract allows; see expectedWarnings. */
   expected: InvoiceReading;
 }
@@ -89,7 +93,7 @@ export function defaultFixturesDir() {
   return join(tmpdir(), "lh-reader-fixtures");
 }
 
-function prng(seed: number) {
+export function prng(seed: number) {
   let a = seed >>> 0;
   const next = () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -135,7 +139,7 @@ const PAYEES: { text: string; category: Category; optionId: ProposalOptionId; in
 ];
 
 const FIXED_DATE = new Date(Date.UTC(2026, 7, 20, 12, 0, 0));
-async function makePdf(
+export async function makePdf(
   size: [number, number],
   pages: ((doc: PDFKit.PDFDocument) => void)[],
 ) {
@@ -166,7 +170,7 @@ async function makePdf(
   await done;
   return Buffer.concat(chunks);
 }
-const put = (doc: PDFKit.PDFDocument, text: string, x: number, y: number) =>
+export const put = (doc: PDFKit.PDFDocument, text: string, x: number, y: number) =>
   doc.text(text, x, y, { lineBreak: false });
 
 // ---------- statements ----------
@@ -201,7 +205,7 @@ function movements(rng: Rng, count: number, start: number, firstDay: number) {
   return list;
 }
 
-const BANKS: Record<StatementLayout, string> = {
+const BANKS: Record<Exclude<StatementLayout, "F">, string> = {
   A: "Gullhaven Fictional Bank (TEST)",
   B: "Banco Inventado Gaviota (TEST)",
   C: "Kestrelmoor Imaginary Savings (TEST)",
@@ -211,7 +215,7 @@ const BANKS: Record<StatementLayout, string> = {
 
 async function statement(
   rng: Rng,
-  layout: StatementLayout,
+  layout: Exclude<StatementLayout, "F">,
   pageCount: number,
   month: number,
 ): Promise<{ bytes: Buffer; expected: StatementReadingOutput; labels: LineLabel[] }> {
@@ -642,7 +646,7 @@ const ITEMS = [
 
 async function invoice(
   rng: Rng,
-  layout: InvoiceFixture["layout"],
+  layout: "simple" | "gst" | "long" | "receipt",
 ): Promise<{ bytes: Buffer; expected: InvoiceReading; pages: number }> {
   const receipt = layout === "receipt";
   const withGst = layout !== "simple";
@@ -784,7 +788,7 @@ export async function generateFixtures(
     entries.push(entry);
   };
   const pdfs = new Map<string, Buffer>();
-  const plan: [StatementLayout, number][] = [
+  const plan: [Exclude<StatementLayout, "F">, number][] = [
     ["A", 3],
     ["B", 1],
     ["C", 1],
