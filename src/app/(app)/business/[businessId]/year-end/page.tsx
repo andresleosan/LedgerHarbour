@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { use, useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
@@ -23,12 +24,12 @@ import compact from "../calendar/compact.module.css";
 import { Fold, goToSection } from "../calendar/Fold";
 import { FigureLink } from "../gst/FigureLink";
 
-import { CHECK_FIX, checkFixLabel, checkName, checkTodo, openSteps } from "./checks";
+import { CHECK_FIX, checkFixLabel, checkName, openSteps, stepTodo } from "./checks";
 import styles from "./year-end.module.css";
 
 type Overview = {
   year: { id: string; startDate: string; endDate: string };
-  checks: Array<{ key: string; status: "done" | "open" | "not_applicable"; detail: string; es: string }>;
+  checks: Array<{ key: string; status: "done" | "open" | "not_applicable"; detail: string; es: string; fix?: string }>;
   unpaid: YearEndUnpaid;
   stock: StockPosition;
   taxBridge: TaxBridge;
@@ -61,8 +62,12 @@ function percentOf(text: string): number | null {
   return Number.isFinite(value) && value >= 0 && value <= 100 ? value : Number.NaN;
 }
 
-function JumpLink({ id, children }: { id: string; children: ReactNode }) {
-  return <a className="lh-button lh-button-secondary" href={`#${id}`} onClick={(event) => { event.preventDefault(); goToSection(id); }}>{children}</a>;
+function JumpLink({ id, className, children }: { id: string; className: string; children: ReactNode }) {
+  return <a className={className} href={`#${id}`} onClick={(event) => { event.preventDefault(); goToSection(id); }}>{children}</a>;
+}
+
+function Chevron() {
+  return <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
 export default function YearEndPage({ params }: { params: Promise<{ businessId: string }> }) {
@@ -429,18 +434,20 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
               {steps.map((step) => {
                 const fix = CHECK_FIX[step.key];
                 const fixLabel = checkFixLabel(step.key, locale);
-                const todo = checkTodo(step.key, locale);
-                const note = notes[step.key] ?? "";
+                const todo = stepTodo(step, locale) ?? checkName(step.checks[0].key, locale);
+                const note = notes[step.checks[0].key] ?? "";
                 const names = step.checks.map((check) => checkName(check.key, locale)).join(", ");
                 const more = moreKey === step.key;
+                const words = <><span className={compact.main}>{todo}</span><span className="sr-only">. {fixLabel}</span><Chevron /></>;
                 return (
                   <li key={step.key} id={`check-${step.key}`} data-checks={step.checks.map((check) => check.key).join(" ")}>
-                    <div className={compact.row}>
-                      <p className={compact.main}>{todo ?? checkName(step.key, locale)}</p>
-                      <div className={compact.side}>
-                        <Button variant="quiet" aria-expanded={more} aria-controls={`more-${step.key}`} onClick={() => setMoreKey(more ? null : step.key)}>{note.trim() ? copy.checks.moreNoted : copy.checks.more}<span className="sr-only">: {names}</span></Button>
-                        {fix && fixLabel ? (fix.anchor ? <JumpLink id={fix.href.slice(1)}>{fixLabel}</JumpLink> : <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}${fix.href}`)}>{fixLabel}</ButtonLink>) : null}
-                      </div>
+                    <div className={`${compact.row} ${styles.step}`}>
+                      {fix && fixLabel
+                        ? fix.anchor
+                          ? <JumpLink id={fix.href.slice(1)} className={styles.stepLink}>{words}</JumpLink>
+                          : <Link className={styles.stepLink} href={hrefFor(`/business/${businessId}${fix.href}`)}>{words}</Link>
+                        : <p className={compact.main}>{todo}</p>}
+                      <Button variant="quiet" aria-expanded={more} aria-controls={`more-${step.key}`} onClick={() => setMoreKey(more ? null : step.key)}>{note.trim() ? copy.checks.moreNoted : copy.checks.more}<span className="sr-only">: {names}</span></Button>
                     </div>
                     <div className={styles.moreBody} id={`more-${step.key}`} hidden={!more}>
                       {step.checks.map((check) => <p className={compact.muted} key={check.key}><strong>{checkName(check.key, locale)}.</strong> {humanizeServerText(locale === "es" ? check.es : check.detail, locale)}</p>)}

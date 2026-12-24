@@ -14,12 +14,12 @@ describe("year-end check labels", () => {
   });
 
   for (const locale of LOCALES) {
-    it(`${locale}: names, todo lines and fixes cover exactly the registry keys`, () => {
+    it(`${locale}: names, todo lines and fixes cover the registry keys and the other ways out`, () => {
       const copy = messages[locale].yearend.checks;
       expect(Object.keys(copy.names).sort()).toEqual(KEYS);
-      expect(Object.keys(copy.todo).sort()).toEqual(KEYS);
-      expect(Object.keys(copy.fix).sort()).toEqual(KEYS);
-      expect(Object.keys(CHECK_FIX).sort()).toEqual(KEYS);
+      expect(Object.keys(copy.todo).sort()).toEqual([...KEYS, "bank", "books_behind", "link_headings"].sort());
+      expect(Object.keys(copy.fix).sort()).toEqual([...KEYS, "link_headings"].sort());
+      expect(Object.keys(CHECK_FIX).sort()).toEqual([...KEYS, "link_headings"].sort());
     });
 
     it(`${locale}: every check name reads as words, never the key or the unknown text`, () => {

@@ -22,7 +22,8 @@ const STEP_PAGE: Record<string, string> = {
   bank_reconciled: "/bank",
   loans_split: "/bank",
   payroll_tied: "/payroll",
-  suspense_nil: "/movements",
+  suspense_nil: "/movements/review",
+  link_headings: "/settings/chart",
 };
 
 function currentMonth(): string {
@@ -94,12 +95,15 @@ export default function MonthlyPage({ params }: { params: Promise<{ businessId: 
                   <section className={`lh-card ${styles.compactCard}`} aria-labelledby="monthly-open">
                     <h2 className={styles.cardTitle} id="monthly-open">{open.length === 1 ? t(locale, "monthly.openTitleOne") : t(locale, "monthly.openTitle", { count: open.length })}</h2>
                     <ul className={styles.rows}>
-                      {open.map((step) => (
+                      {open.map((step) => {
+                        const fix = step.fix ?? step.key;
+                        return (
                         <li className={styles.taskRow} key={step.key} data-testid="monthly-step" data-status={step.status} data-step={step.key}>
                           <h3 className={`${styles.taskTitle} ${styles.taskText}`}>{said(step)}</h3>
-                          {STEP_PAGE[step.key] ? <div className={styles.taskActions}><ButtonLink href={localeHref(`/business/${businessId}${STEP_PAGE[step.key]}`, locale)}>{labelFrom(actions, step.key, actions.other)}<span className="sr-only">: {said(step)}</span></ButtonLink></div> : null}
+                          {STEP_PAGE[fix] ? <div className={styles.taskActions}><ButtonLink href={localeHref(`/business/${businessId}${STEP_PAGE[fix]}`, locale)}>{labelFrom(actions, fix, actions.other)}<span className="sr-only">: {said(step)}</span></ButtonLink></div> : null}
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   </section>
                 )}

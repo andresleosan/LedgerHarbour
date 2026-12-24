@@ -57,12 +57,15 @@ export interface AllocationWriter {
 }
 
 /** A year or a GST period. */
+/** The lines of the accountant's workbook have to be linked to a category, or the books brought up to date after linking them. */
+export type CheckFix = "link_headings" | "books_behind";
+
 export interface CloseCheck {
   key: string;
   run(
     businessId: BusinessId,
     range: { from: string; to: string },
-  ): Promise<{ status: "done" | "open" | "not_applicable"; detail: string; /** The same sentence in Spanish. */ es: string }>;
+  ): Promise<{ status: "done" | "open" | "not_applicable"; detail: string; /** The same sentence in Spanish. */ es: string; /** What solves it, when it is not what the key says. */ fix?: CheckFix }>;
 }
 export interface InboxItem {
   id: string;

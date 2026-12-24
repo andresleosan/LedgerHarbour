@@ -1,4 +1,6 @@
+import { CONTROL } from "../ledger/standard-chart";
 import { profitAndLoss } from "../reports";
+import type { CheckFix } from "../registry/contract";
 import type { ObligationPeriodView, SetupState } from "../profile/service";
 import { getSetupState, listObligationPeriodsFor } from "../profile/service";
 import type { BusinessId, UserId } from "../tenancy/types";
@@ -11,7 +13,8 @@ export interface Dashboard {
   today: string;
   /** What the bank accounts hold today, from the books. */
   bankBalancePence: number;
-  profit: { from: string; to: string; pence: number };
+  /** `incomplete` says why the figure is known to be short: money the books hold outside every category. */
+  profit: { from: string; to: string; pence: number; incomplete: { detail: string; es: string; fix?: CheckFix } | null };
   /** Not done until the owner says what kind of business it is; no deadline is listed on an assumption. */
   setup: Pick<SetupState, "done" | "dates">;
   nextObligations: Array<Pick<ObligationPeriodView, "kind" | "periodKey" | "dueDate" | "status">>;
@@ -45,6 +48,9 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
   const range = await profitRange(businessId, today, deps);
   const profit = (await profitAndLoss(businessId, range, { comparative: false, monthly: false }, deps.reports)).netProfit.current.pence;
 
+  const sorted = (balances.get(CONTROL.suspense) ?? 0) === 0 ? undefined : await (await deps.closeChecks()).find((check) => check.key === "suspense_nil")?.run(businessId, range);
+  const incomplete = sorted?.status === "open" ? { detail: sorted.detail, es: sorted.es, ...(sorted.fix ? { fix: sorted.fix } : {}) } : null;
+
   const { done, dates } = await getSetupState(businessId, actorId, deps.profileDependencies);
   const periods = done ? await listObligationPeriodsFor(businessId, actorId, { from: today, to: addDays(today, LOOK_AHEAD_DAYS) }, deps.profileDependencies) : [];
   const nextObligations = periods
@@ -62,7 +68,7 @@ export async function loadDashboard(businessId: BusinessId, actorId: UserId, dep
   return {
     today,
     bankBalancePence,
-    profit: { ...range, pence: profit },
+    profit: { ...range, pence: profit, incomplete },
     setup: { done, dates },
     nextObligations,
     setAside,

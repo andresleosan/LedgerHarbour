@@ -3,10 +3,11 @@ import { humanLabel, labelFrom } from "@/ui/labels/human-label";
 
 /**
  * Where an open check is fixed. `anchor` means the target is a section of this page ("#stock"); the others are
- * paths under the business that go through `hrefFor`. The keys are exactly the keys of `registry.closeChecks`.
+ * paths under the business that go through `hrefFor`. The keys are those of `registry.closeChecks`, and the `fix` a check can answer instead.
  */
 export const CHECK_FIX: Record<string, { href: string; anchor: boolean }> = {
   suspense_nil: { href: "/movements/review", anchor: false },
+  link_headings: { href: "/settings/chart", anchor: false },
   ledger_in_step: { href: "/ledger", anchor: false },
   bank_covered: { href: "/bank", anchor: false },
   bank_reconciled: { href: "/bank", anchor: false },
@@ -38,18 +39,24 @@ export function checkFixLabel(key: string, locale: SupportedLocale): string | nu
   return labelFrom(fix, key, "") || null;
 }
 
-/** Checks settled together: one confirmation closes the three unpaid lists, and sorting the lines closes both checks on money with no category. */
-const TOGETHER: readonly (readonly string[])[] = [["unpaid_suppliers_confirmed", "unpaid_customers_confirmed", "unpaid_lists_confirmed"], ["suspense_nil", "tray_empty"]];
+/** Checks settled together: one confirmation closes the three unpaid lists, sorting the lines closes both checks on money with no category, and the statements are one page. */
+const BANK = ["bank_covered", "bank_reconciled", "loans_split"] as const;
+const TOGETHER: readonly (readonly string[])[] = [["unpaid_suppliers_confirmed", "unpaid_customers_confirmed", "unpaid_lists_confirmed"], ["suspense_nil", "tray_empty"], BANK];
 
-/** The open checks as things to do: those settled together are one step, under the first of them. */
-export function openSteps<C extends { key: string; status: string }>(checks: readonly C[]): Array<{ key: string; checks: C[] }> {
+/** The open checks as things to do: those settled together are one step, under the first of them. A check with a fix of its own stands alone. */
+export function openSteps<C extends { key: string; status: string; fix?: string }>(checks: readonly C[]): Array<{ key: string; checks: C[] }> {
   const steps: Array<{ key: string; checks: C[] }> = [];
   for (const check of checks) {
     if (check.status !== "open") continue;
-    const group = TOGETHER.find((keys) => keys.includes(check.key));
+    const group = check.fix ? undefined : TOGETHER.find((keys) => keys.includes(check.key));
     const same = group && steps.find((step) => group.includes(step.key));
     if (same) same.checks.push(check);
-    else steps.push({ key: check.key, checks: [check] });
+    else steps.push({ key: check.fix ?? check.key, checks: [check] });
   }
   return steps;
+}
+
+/** What a step asks for: several bank checks are one errand, told once. */
+export function stepTodo(step: { key: string; checks: readonly unknown[] }, locale: SupportedLocale): string | null {
+  return step.checks.length > 1 && (BANK as readonly string[]).includes(step.key) ? messages[locale].yearend.checks.todo.bank : checkTodo(step.key, locale);
 }

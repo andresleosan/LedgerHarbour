@@ -38,7 +38,7 @@ describe("the dashboard sections (REP-7)", () => {
   const dashboard: Dashboard = {
     today: "2026-12-07",
     bankBalancePence: 380_000,
-    profit: { from: "2026-01-01", to: "2026-12-07", pence: 388_000 },
+    profit: { from: "2026-01-01", to: "2026-12-07", pence: 388_000, incomplete: null },
     setup: { done: true, dates: "known" },
     nextObligations: [{ kind: "gst_return", periodKey: "2026-Q4", dueDate: "2027-01-31", status: "not_started" }, { kind: "personal_return", periodKey: "2026", dueDate: "2027-07-31", status: "not_started" }, { kind: "class2_contribution", periodKey: "2027-01", dueDate: "2027-01-15", status: "not_started" }],
     setAside: { totalPence: 48_500, parts: [{ key: "class2", pence: 48_500 }], assumptions: [{ key: "class2", excluded: false, params: { standard: "12.5", upper: "2.5" }, sourceUrl: "https://www.gov.je/class2" }, { key: "income_tax_not_included", excluded: true, params: {}, sourceUrl: null }, { key: "left_out", excluded: true, params: {}, sourceUrl: null }] },
@@ -64,6 +64,15 @@ describe("the dashboard sections (REP-7)", () => {
     const plain = text(renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, profit: { ...dashboard.profit, pence: -55_219 } }, businessId: "b1", locale: "en" })));
     expect(plain).toContain("Loss this year £552.19");
     expect(plain).not.toMatch(/£-|-£/);
+  });
+
+  it("says beside the profit that it is incomplete, why, and where that is put right", () => {
+    const render = (fix?: "link_headings" | "books_behind") => renderToStaticMarkup(createElement(DashboardSections, { dashboard: { ...dashboard, profit: { ...dashboard.profit, incomplete: { detail: "The cause.", es: "La causa.", ...(fix ? { fix } : {}) } } }, businessId: "b1", locale: "es" }));
+    expect(text(render("link_headings"))).toContain("Beneficio de este año Incompleto");
+    expect(render("link_headings")).toContain('La causa.</span> <a');
+    expect(render("link_headings")).toContain('href="/business/b1/settings/chart?locale=es"');
+    expect(render()).toContain('href="/business/b1/movements/review?locale=es"');
+    expect(render("books_behind")).not.toContain("/movements/review");
   });
 
   it("never says nothing is due when the app does not know the dates", () => {
