@@ -1048,6 +1048,9 @@ export async function checkInvoice(
     if (numberDenied(sheets, fields.invoiceNumber)) warnings.push({ field: "invoiceNumber", code: "readers_disagree" });
     if (dateDenied(sheets, fields.invoiceDate)) warnings.push({ field: "invoiceDate", code: "readers_disagree" });
     if (supplierIsCustomer(sheets, fields.supplier)) warnings.push({ field: "supplier", code: "readers_disagree" });
+    // A photo has no text to look for the tax in. Who prints a tax number charges tax, or says it is nothing: with neither
+    // read, the foot of the paper may be out of the picture, and the lines would tie with what is seen.
+    if (paper.kind === "invoice" && supplierGstNumber?.trim() && !fields.taxAmount?.trim() && blocks.some(({ text }) => text === null)) warnings.push({ field: "taxAmount", code: "not_in_document" });
   }
   // More lines than the contract keeps, a list that stopped at the limit short of the subtotal, or a file without all the
   // pages it counts: any way the owner must know lines are missing.

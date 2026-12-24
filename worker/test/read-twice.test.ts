@@ -226,6 +226,16 @@ it("the result is the same whichever model the card had, also in hybrid mode", a
   }
 });
 
+it("a photo of a supplier with a tax number and no tax waits: its foot may be out of the picture", async () => {
+  const cut = (taxAmount: string, supplierGstNumber = "0036611") => ({ reads: { ...invoice({ subtotal: "", taxAmount, total: "100.00" }), supplierGstNumber } });
+  const said = async (model: Model, file = photo()) => (await setup({ first: model, second: model }).read(file)).warnings;
+  expect(await said(cut(""))).toEqual([{ field: "taxAmount", code: "not_in_document" }]);
+  expect(await said(cut("", ""))).toEqual([]);
+  expect(await said(cut("0.00"))).toEqual([]);
+  // The text of a PDF shows whether there is any.
+  expect(await said(cut(""), await pdf([...ROWS.slice(0, 5), "Total   £100.00", "GST No 0036611"]))).toEqual([]);
+});
+
 it("two papers in one photo are said, whatever they are and whoever sees them", async () => {
   const sees = (papers: number | undefined, paperKind = "receipt") => ({ reads: { ...invoice(), paperKind, ...(papers === undefined ? {} : { papers }) } });
   const said = async (first: Model, second: Model, file = photo()) => (await setup({ first, second }).read(file)).warnings;
