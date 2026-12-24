@@ -30,7 +30,7 @@ test("lists uploaded documents with their status and actions on desktop, mobile 
   await owner.goto(`/business/${businessId}/documents?locale=en`);
   await expect(owner.getByRole("heading", { name: "Documents", level: 1 })).toBeVisible();
   await expect(owner.getByText("No documents yet.")).toBeVisible();
-  await expect(owner.getByRole("main").getByRole("link", { name: "Upload an invoice" }).last()).toHaveAttribute("href", `/business/${businessId}/upload?locale=en`);
+  await expect(owner.getByRole("main").getByRole("link", { name: "Upload", exact: true }).last()).toHaveAttribute("href", `/business/${businessId}/upload?locale=en`);
 
   const read = pdf("read-invoice.pdf", "documents-list-read");
   const readUpload = await uploadThroughApi(owner, businessId, read);

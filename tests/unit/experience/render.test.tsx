@@ -106,7 +106,7 @@ describe("the dashboard sections (REP-7)", () => {
   it("reads in Spanish too, with the same figures", () => {
     const plain = text(renderToStaticMarkup(createElement(DashboardSections, { dashboard, businessId: "b1", locale: "es" })));
     expect(plain).toContain("En el banco £3,800.00");
-    expect(plain).toContain("Tienes 6 cosas por revisar 2 facturas y recibos · 3 líneas del banco · 1 fecha o aviso");
+    expect(plain).toContain("Tienes 6 cosas por revisar 2 facturas y tickets · 3 líneas del banco · 1 fecha o aviso");
     expect(plain).toContain("Este mes la app registró sola 4 papeles y 1 línea del banco.");
     expect(plain).toContain("Para apartar Estimación");
   });

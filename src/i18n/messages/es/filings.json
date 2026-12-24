@@ -124,7 +124,7 @@
   "inputs": {
     "title": "Lo que piden las hojas",
     "intro": "Datos que no están en tus libros, como quién firma. Se escriben una vez al año.",
-    "year": "Año financiero",
+    "year": "Año",
     "form": "Qué escribir",
     "save": "Guardar",
     "saving": "Guardando...",
@@ -216,7 +216,7 @@
   "handoff": {
     "title": "Todo para tu contable",
     "intro": "Un solo archivo con todo el año: saldos, apuntes, documentos y cálculos.",
-    "year": "Año financiero",
+    "year": "Año",
     "download": "Descargar el archivo"
   },
   "errors": {
@@ -237,10 +237,10 @@
   "notFoundTitle": "Negocio no encontrado",
   "loadingRows": "Cargando tus declaraciones…",
   "loadErrorTitle": "No se pudieron cargar las declaraciones",
-  "noYearTitle": "Todavía no hay ejercicio",
-  "noYearBody": "Crea el ejercicio y añade primero tus cuentas de banco y de caja.",
-  "noYearLink": "Cuentas y ejercicio",
-  "backHome": "Volver al inicio",
+  "noYearTitle": "Todavía no hay año",
+  "noYearBody": "Crea el año y añade primero tus cuentas de banco y efectivo.",
+  "noYearLink": "Banco y año",
+  "backHome": "Ir a Inicio",
   "retry": "Reintentar",
-  "yearsError": "No se pudieron cargar tus ejercicios."
+  "yearsError": "No se pudieron cargar tus años."
 }

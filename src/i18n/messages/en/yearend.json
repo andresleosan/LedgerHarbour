@@ -6,7 +6,7 @@
   "loading": "Loading the year-end questions…",
   "loadError": "The year-end questions could not be loaded. Try again.",
   "forbidden": "You do not have access to the year end for this business.",
-  "year": "Financial year",
+  "year": "Year",
   "status": {
     "approved": "Approved and locked on {date}.",
     "invalid": "This year was reopened. The earlier approval and any filing built on it no longer stand.",
@@ -56,10 +56,10 @@
     "fix": {
       "suspense_nil": "Sort those payments",
       "ledger_in_step": "Open your books",
-      "bank_covered": "Go to Bank and cash",
-      "bank_reconciled": "Go to Bank and cash",
+      "bank_covered": "Go to Accounts and statements",
+      "bank_reconciled": "Go to Accounts and statements",
       "tray_empty": "Give them a category",
-      "loans_split": "Go to Bank and cash",
+      "loans_split": "Go to Accounts and statements",
       "unpaid_suppliers_confirmed": "Check the lists",
       "unpaid_customers_confirmed": "Check the lists",
       "unpaid_lists_confirmed": "Check the lists",
@@ -218,8 +218,8 @@
   },
   "noYearTitle": "There is no financial year yet",
   "noYearBody": "Create the year and add your bank and cash accounts first.",
-  "noYearLink": "Accounts and year",
-  "backHome": "Back to home",
+  "noYearLink": "Bank and year",
+  "backHome": "Go to Home",
   "retry": "Try again",
   "loadErrorTitle": "The year end could not be loaded",
   "fields": {

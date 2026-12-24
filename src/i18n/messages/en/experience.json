@@ -15,7 +15,7 @@
     "loadErrorBody": "Nothing was lost. Check your connection and try again.",
     "forbiddenTitle": "You cannot open this",
     "forbiddenBody": "Your role in this business does not include this page. Ask the owner if you need it.",
-    "toHome": "Back to Home"
+    "toHome": "Go to Home"
   },
   "inbox": {
     "title": "To review",

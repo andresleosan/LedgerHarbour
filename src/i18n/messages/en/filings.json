@@ -124,7 +124,7 @@
   "inputs": {
     "title": "What the sheets ask you for",
     "intro": "Figures that are not in your books, such as who signs. You enter them once a year.",
-    "year": "Financial year",
+    "year": "Year",
     "form": "What to enter",
     "save": "Save",
     "saving": "Saving...",
@@ -216,7 +216,7 @@
   "handoff": {
     "title": "Everything for your accountant",
     "intro": "One file with the whole year: balances, entries, documents and workings.",
-    "year": "Financial year",
+    "year": "Year",
     "download": "Download the archive"
   },
   "errors": {
@@ -239,8 +239,8 @@
   "loadErrorTitle": "The returns could not be loaded",
   "noYearTitle": "There is no financial year yet",
   "noYearBody": "Create the year and add your bank and cash accounts first.",
-  "noYearLink": "Accounts and year",
-  "backHome": "Back to home",
+  "noYearLink": "Bank and year",
+  "backHome": "Go to Home",
   "retry": "Try again",
   "yearsError": "Your financial years could not be loaded."
 }

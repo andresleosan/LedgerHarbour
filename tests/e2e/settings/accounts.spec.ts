@@ -43,11 +43,11 @@ test("owner sets up the financial year and the money accounts that fill the acco
   const businessId = await createApprovedBusiness(browser, page, `Accounts Books ${suffix}`);
 
   await page.goto(`/business/${businessId}/profile?locale=en`);
-  await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Accounts" }).click();
+  await page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Bank and year" }).click();
   await expect(page).toHaveURL(`/business/${businessId}/settings/accounts?locale=en`, firstCompile);
-  await expect(page.getByRole("heading", { level: 1, name: "Money accounts and year" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Bank and year" })).toBeVisible();
 
-  const yearSection = page.getByRole("region", { name: "Financial year", exact: true });
+  const yearSection = page.getByRole("region", { name: "Year", exact: true });
   const accountsSection = page.getByRole("region", { name: "Bank and cash accounts", exact: true });
   /** The rare actions of a year or an account are behind its More button. */
   const more = async (item: Locator, action: string) => {
@@ -225,11 +225,11 @@ test("owner sets up the financial year and the money accounts that fill the acco
   await expectNoHorizontalOverflow(page);
 
   await page.goto(`/business/${businessId}/settings/accounts?locale=es`);
-  await expect(page.getByRole("heading", { level: 1, name: "Cuentas de dinero y ejercicio" })).toBeVisible();
-  const ejercicio = page.getByRole("region", { name: "Ejercicio contable" });
-  await expect(ejercicio).toContainText("Abierto", firstCompile);
-  await ejercicio.getByRole("button", { name: /^Más acciones/ }).click();
-  await expect(page.getByRole("dialog").getByRole("button", { name: "Cerrar ejercicio" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Banco y año" })).toBeVisible();
+  const anio = page.getByRole("region", { name: "Año", exact: true });
+  await expect(anio).toContainText("Abierto", firstCompile);
+  await anio.getByRole("button", { name: /^Más acciones/ }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Cerrar año" })).toBeVisible();
   await page.keyboard.press("Escape");
   const cuentas = page.getByRole("region", { name: "Cuentas de banco y efectivo", exact: true });
   await expect(cuentas.getByRole("listitem").filter({ hasText: "Barclays" })).toContainText("Banco · hoja Current Account");

@@ -402,8 +402,8 @@ test("invoice detail: three closed disclosures that close each other, a write-of
   const disclosures = page.locator('details[name="invoice-action"]');
   await expect(disclosures).toHaveCount(3);
   await expect(page.locator('details[name="invoice-action"][open]')).toHaveCount(0);
-  await expect(page.getByText("An invoice becomes paid when you match the money to it on the Bank and cash page.")).toBeVisible();
-  await expect(page.getByRole("link", { name: "Open Bank and cash" })).toHaveAttribute("href", /\/bank\?locale=en$/);
+  await expect(page.getByText("An invoice becomes paid when you match the money to it in Bank › Accounts and statements.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Open Accounts and statements" })).toHaveAttribute("href", /\/bank\?locale=en$/);
   await expect(page.getByRole("link", { name: /^Open the PDF/ })).toHaveAttribute("target", "_blank");
 
   await page.locator("summary", { hasText: "I sent this by mistake" }).click();

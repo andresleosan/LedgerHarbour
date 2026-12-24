@@ -116,7 +116,7 @@ for (const width of WIDTHS) {
         await page.route(new RegExp(`/api/businesses/[^/]+/(${path === "calendar" ? "obligations" : path})(\\?.*)?$`), (route) => route.request().method() === "GET" ? route.fulfill({ status: 403, contentType: "application/json", body: "{}" }) : route.continue());
         await page.goto(`/business/${id}/${path}?locale=en`, { timeout: 90_000 });
         await expect(page.locator("#main")).toContainText("You cannot open this", first);
-        await expect(page.locator("#main").getByRole("link", { name: "Back to Home" })).toHaveAttribute("href", `/business/${id}?locale=en`);
+        await expect(page.locator("#main").getByRole("link", { name: "Go to Home" })).toHaveAttribute("href", `/business/${id}?locale=en`);
         await page.unrouteAll();
       }
       await close();

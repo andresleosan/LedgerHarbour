@@ -60,7 +60,7 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
   await page.goto(`/business/${businessId}/year?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "For your accountant" })).toBeVisible(firstCompile);
   await expect(page.getByText("There is no financial year yet")).toBeVisible(firstCompile);
-  await expect(page.getByRole("link", { name: "Accounts and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
+  await expect(page.getByRole("link", { name: "Bank and year" })).toHaveAttribute("href", `/business/${businessId}/settings/accounts?locale=en`);
   await expect(page.getByRole("link", { name: "Download workbook" })).toHaveCount(0);
 
   // Set-up through the API: template, open year, a bank and a cash account, a handful of movements.
@@ -86,7 +86,7 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
   await expect(workbook).toContainText("Current Account: 5 of 30 rows used");
   await expect(workbook).toContainText("Cash Float: 2 of 20 rows used");
   await expect(workbook.getByRole("link", { name: "Download closing notes for your accountant" })).toHaveAttribute("href", `${base}/financial-years/${openYear.id}/annex`);
-  await expect(page.getByLabel("Financial year")).toHaveValue(openYear.id);
+  await expect(page.getByLabel("Year", { exact: true })).toHaveValue(openYear.id);
 
   expect(await accountRow(page, "Accounts", "Barclays")).toEqual(["Opening balance: £1,000.00", "Money in: £125.10", "Money out: £237.75", "Closing balance: £887.35"]);
   expect(await accountRow(page, "Accounts", "Petty cash")).toEqual(["Opening balance: £0.00", "Money in: £200.00", "Money out: £45.00", "Closing balance: £155.00"]);
@@ -135,7 +135,7 @@ test("owner sees the year's figures to the penny and downloads the filled workbo
   const libro = page.getByRole("region", { name: "Tu libro de cuentas" });
   await expect(libro.getByRole("heading", { name: "Todavía no se puede descargar el libro" })).toBeVisible(firstCompile);
   await expect(libro).toContainText("1 movimiento usa una categoría que el libro de tu contable ya no acepta.");
-  await expect(libro).toContainText("La hoja Cash Float tiene sitio para 2 filas y este ejercicio tiene 3. Pide a tu contable que añada filas al libro.");
+  await expect(libro).toContainText("La hoja Cash Float tiene sitio para 2 filas y este año tiene 3. Pide a tu contable que añada filas al libro.");
   expect(await accountRow(page, "Cuentas", "Barclays")).toEqual(["Saldo inicial: £1,000.00", "Entradas: £125.10", "Salidas: £237.75", "Saldo final: £887.35"]);
   await expectNoHorizontalOverflow(page);
 });

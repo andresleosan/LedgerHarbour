@@ -62,7 +62,7 @@
       "reached": "Tus ventas han llegado al límite de tu régimen de GST."
     },
     "accountant_guidance": {
-      "reached": "Tu facturación supera el nivel a partir del cual la oficina de impuestos sugiere contar con un contador."
+      "reached": "Tu facturación supera el nivel a partir del cual la oficina de impuestos sugiere contar con un contable."
     },
     "large_retailer": {
       "approaching": "Tu facturación minorista está cerca del nivel en que una empresa se considera gran minorista.",
@@ -70,7 +70,7 @@
     },
     "actions": {
       "continue": "Seguir usando esta app como hasta ahora",
-      "export_handoff_pack": "Exportar un paquete para mi contador",
+      "export_handoff_pack": "Exportar un paquete para mi contable",
       "review_registration": "Leer la guía oficial de GST en gov.je"
     },
     "current": "Ventas de los últimos 12 meses",
@@ -136,7 +136,7 @@
     "profileCode": "Tu perfil",
     "supported": "La app puede preparar tus presentaciones.",
     "unsupportedTitle": "La app no puede preparar estas presentaciones",
-    "unsupportedHelp": "Aun así puedes llevar las cuentas aquí y exportar un paquete para tu contador.",
+    "unsupportedHelp": "Aun así puedes llevar las cuentas aquí y exportar un paquete para tu contable.",
     "codes": {
       "S1": "Autónomo, sin registro en GST",
       "S2": "Autónomo registrado en GST",
@@ -187,7 +187,7 @@
       "reminder_lead_days": "Avísame con tantos días de antelación",
       "business_name_renewal_date": "Fecha de renovación del nombre comercial",
       "business_licence_renewal_date": "Fecha de renovación de la licencia",
-      "yearEnd": "Cierre del ejercicio"
+      "yearEnd": "Cierre del año"
     },
     "options": {
       "legal_form": {

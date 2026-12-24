@@ -139,7 +139,7 @@ test("changing the year keeps the page in place; an approved year is locked unti
 
   await page.goto(`/business/${businessId}/year-end?locale=en`);
   await expect(page.getByRole("heading", { level: 1, name: "Year end" })).toBeVisible(firstCompile);
-  const picker = page.getByLabel("Financial year");
+  const picker = page.getByLabel("Year", { exact: true });
   await expect(picker).toHaveValue(current.id);
   await picker.selectOption(earlier.id);
   // While the other year loads the heading and the picker stay in the page.
