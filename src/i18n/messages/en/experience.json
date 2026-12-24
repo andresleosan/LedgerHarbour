@@ -187,6 +187,7 @@
       "review_proposal_accepted": "A bank line was filed as proposed.",
       "invoice_reading_checked": "An invoice detail that was read in two ways was checked.",
       "invoice_discarded": "An invoice was discarded before approving it.",
+      "invoice_restored": "A discarded invoice was brought back to review.",
       "invoice_voided": "An invoice was cancelled.",
       "invoice_payment_changed": "The payment on an invoice changed.",
       "invoice_created_manually": "An invoice was typed in.",

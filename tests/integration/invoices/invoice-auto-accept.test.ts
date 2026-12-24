@@ -12,6 +12,7 @@ import { normalizeContactName } from "../../../src/modules/purchases/repository"
 import { READER_AUTO_ACCEPT_KEY } from "../../../src/modules/worker/auto-accept";
 import type { InvoiceReading } from "../../../src/modules/worker/contract";
 import { autoInvoicePayload, autoInvoiceSubject, proposalInputOf } from "../../../src/modules/worker/auto-proposal";
+import { createAutoClassifyRateLimiter } from "../../../src/modules/security/rate-limit";
 import { createMemoryWorkerJobStore, createWorkerQueue, type WorkerJob } from "../../../src/modules/worker/queue";
 import { WorkerStatementAi } from "../../../src/modules/ai/worker-statement-ai";
 import { purchasesFixture, type PurchasesFixture } from "../../helpers/synthetic/purchases";
@@ -324,6 +325,36 @@ describe("an invoice read by the local reader, with the business's auto-accept",
       // The screen that still asks gets it at once, without the reader.
       const ai = { proposeForLine: async () => { throw new Error("asked again"); } } as unknown as WorkerStatementAi;
       expect(await suggestInvoiceCategory(invoice.id, "es", f.ownerId, { ...f.deps, ai })).toEqual({ headingId: f.headings.fuel });
+    });
+
+    it("asks for it apart from the questions of the bank's lines", async () => {
+      const w = await waiting();
+      const bank = createAutoClassifyRateLimiter();
+      expect(await bank.limit(w.f.businessId)).toMatchObject({ success: true, remaining: 299 });
+      for (let count = 0; count < 300; count += 1) await bank.limit(w.f.businessId);
+      // The bank's are used up, and the next invoice still gets its own.
+      const next = await w.settle(reading({ supplier: "Another Invented Supplier", invoiceNumber: "INV-9" }));
+      expect(await w.queue.activeFor("line_proposal", autoInvoiceSubject(next.id))).not.toBeNull();
+    });
+
+    it("says it is the one used with the supplier only when a person approved it", async () => {
+      const { f, invoice, review, settle } = await waiting();
+      const { travel, fuel } = { travel: Object.values(f.headings).find((id) => id !== f.headings.fuel)!, fuel: f.headings.fuel };
+      const filed = async (number: string, headingId: string, changes: Partial<Invoice>) => {
+        const other = await settle(reading({ invoiceNumber: number }));
+        await f.context.invoiceCodingRepository.replace(f.businessId, other.id, [{ headingId, amount: "100.00" }], new Date().toISOString());
+        await f.context.invoiceRepository.updateIfUnchanged({ ...other, ...changes, updatedAt: new Date(Date.now() + 1000).toISOString() }, other.reviewState, other.updatedAt);
+      };
+      // One still waiting, and one the reader entered by itself.
+      await filed("INV-3", fuel, {});
+      expect(await review()).toMatchObject({ suggestedHeadingId: fuel, suggestedBy: "reader" });
+      await filed("INV-4", fuel, { reviewState: "approved", approvedBy: "reader" });
+      expect(await review()).toMatchObject({ suggestedHeadingId: fuel, suggestedBy: "reader" });
+      // The person's word comes before a later one of the reader's.
+      await filed("INV-5", travel, { reviewState: "approved" });
+      await filed("INV-6", fuel, { reviewState: "approved", approvedBy: "reader" });
+      expect(await review()).toMatchObject({ suggestedHeadingId: travel, suggestedBy: "supplier" });
+      expect(invoice.reviewState).not.toBe("approved");
     });
 
     it("never touches what the owner chose or approved meanwhile", async () => {

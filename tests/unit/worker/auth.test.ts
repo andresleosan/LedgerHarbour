@@ -57,11 +57,14 @@ describe("workerAccess", () => {
 
   it("takes the old and the new token while it is being changed, and nothing else (LH-082)", () => {
     const next = randomBytes(32).toString("base64url");
-    const both = { ...env, WORKER_TOKEN_SHA256: `${env.WORKER_TOKEN_SHA256},${createHash("sha256").update(next).digest("hex")}` };
-    const access = (given: string, by = both) => workerAccess(request({ host, authorization: `Bearer ${given}` }), by);
+    const both = { ...env, WORKER_TOKEN_SHA256_NEXT: createHash("sha256").update(next).digest("hex") };
+    const access = (given: string, by: Record<string, string> = both) => workerAccess(request({ host, authorization: `Bearer ${given}` }), by);
     expect([access(token), access(next), access(randomBytes(32).toString("base64url"))]).toEqual(["ok", "ok", "denied"]);
     expect(workerConfigured(both)).toBe(true);
-    for (const wrong of [`${env.WORKER_TOKEN_SHA256},`, `${both.WORKER_TOKEN_SHA256},${"a".repeat(64)}`]) expect(access(token, { ...env, WORKER_TOKEN_SHA256: wrong })).toBe("off");
+    expect(access(next, env)).toBe("denied");
+    // A version of the app that knows only the first variable still starts, because it holds one hash and nothing else.
+    expect(both.WORKER_TOKEN_SHA256).toMatch(/^[0-9a-f]{64}$/);
+    for (const wrong of [{ ...both, WORKER_TOKEN_SHA256_NEXT: "abc" }, { ...env, WORKER_TOKEN_SHA256: `${env.WORKER_TOKEN_SHA256},${"a".repeat(64)}` }]) expect(access(token, wrong)).toBe("off");
   });
 
   it("answers 404 when off and 401 when denied, never cached and without the token", async () => {

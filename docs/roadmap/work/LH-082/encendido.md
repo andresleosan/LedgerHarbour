@@ -75,7 +75,8 @@ En `production.env` de la VPS, nunca en el repositorio. La comprobación de prod
 
 | Variable | Valor | Para qué |
 |---|---|---|
-| `WORKER_TOKEN_SHA256` | La huella del paso 6.4: 64 caracteres hexadecimales en minúsculas. Para cambiar de token sin parar el lector: poner la vieja y la nueva separadas por una coma, cambiar el token en el PC y quitar la vieja. | Abre las rutas del lector a quien traiga el token. La app nunca ve el token. |
+| `WORKER_TOKEN_SHA256` | La huella del paso 6.4: 64 caracteres hexadecimales en minúsculas. Una sola: con dos, una versión anterior de la app no arranca. | Abre las rutas del lector a quien traiga el token. La app nunca ve el token. |
+| `WORKER_TOKEN_SHA256_NEXT` | Solo mientras se cambia de token sin parar el lector: poner aquí la huella nueva y reiniciar la app, cambiar el token en el PC, pasar la huella nueva a `WORKER_TOKEN_SHA256` y quitar esta. | Las rutas aceptan los dos tokens mientras dura el cambio. |
 | `WORKER_HOST` | El host exacto por el que llega el lector, p. ej. `reader.example.ts.net` (con `:puerto` si no es el de por defecto), en minúsculas. | Las rutas solo responden a peticiones que entran por ese host. |
 | `STATEMENT_READER` | `worker` | Extractos en PDF y propuestas de «Por revisar» por el lector. Excluye `vertex`: uno u otro, nunca los dos. |
 | `OCR_PROVIDER` | `worker` | Facturas por la cola del lector; si el lector lleva más de 24 horas sin dar señal al subir, lee Tesseract. |
@@ -103,5 +104,7 @@ A 390 px y a 1280 px, con el lector apagado, en cola y leyendo: «Importar extra
 `lh-reader bench` con documentos reales autorizados por el operador, en el PC y sin que salgan de él. La tabla va a la ficha. Con ella se decide si se mantiene el modelo, si hace falta un segundo lector y si las facturas pueden pedir menos revisión (hoy toda lectura local lleva confianza 0,79 y pide revisión humana).
 
 ## Cómo se apaga
+
+**Antes de volver a una versión anterior de la app**, mirar `production.env`: `WORKER_TOKEN_SHA256` tiene que llevar una sola huella (sin comas), y tiene que ser la del token que el PC usa ahora. Si se estaba cambiando de token y el PC ya lleva el nuevo, pasar la huella de `WORKER_TOKEN_SHA256_NEXT` a `WORKER_TOKEN_SHA256` primero: una versión anterior no mira `WORKER_TOKEN_SHA256_NEXT`, así que arranca igual, pero rechazaría al lector.
 
 Quitar `STATEMENT_READER=worker` y `OCR_PROVIDER=worker` (o volver a `local-tesseract`) y reiniciar la app: las facturas vuelven a Tesseract y los extractos en PDF se ocultan como antes. Quitar además `WORKER_TOKEN_SHA256` y `WORKER_HOST` cierra las rutas (404). En el PC, `lh-reader pause` deja de tomar trabajo y descarga el modelo; `scripts\windows\desinstalar.ps1` quita lo instalado (el token, los borradores y el registro de salida se quedan salvo con `-BorrarTodo`). Las tablas `worker_jobs` y `worker_readers` pueden quedarse: con todos los trabajos terminados, `payload` está vacío y `result` se vacía en dos minutos, así que solo quedan identificadores, tiempos y códigos.

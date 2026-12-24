@@ -7,7 +7,11 @@ function fromHex(hex: string): string {
   return decoder.decode(bytes);
 }
 
+/** What an escape or windows-1252 draws as another character. */
+const NEEDS_DECODING = /[\\\x80-\x9f]/;
+
 function fromLiteral(literal: string): string {
+  if (!NEEDS_DECODING.test(literal)) return literal;
   const bytes: number[] = [];
   for (let index = 0; index < literal.length; index += 1) {
     const char = literal[index];
@@ -29,10 +33,11 @@ function fromLiteral(literal: string): string {
 }
 
 /** The text of one operand of TJ (an array of hex and literal strings) as it is drawn. */
-function fromArray(items: string): string {
+function fromArray(items: string, until: number): string {
   let text = "";
   for (const piece of items.matchAll(/<([0-9a-fA-F\s]*)>|\(((?:[^()\\]|\\.)*)\)/g)) {
     text += piece[1] !== undefined ? fromHex(piece[1].replace(/\s/g, "")) : fromLiteral(piece[2]);
+    if (performance.now() > until) break;
   }
   return text;
 }
@@ -49,7 +54,7 @@ function closingAt(block: string, from: number, close: string, reopen?: string):
 const SHOWS = { "[": /\s*TJ/y, "(": /\s*Tj/y };
 
 /** The text-showing operations of one BT…ET block, in one pass: it never looks twice at the same stretch. */
-function shownIn(block: string): string[] {
+function shownIn(block: string, until: number): string[] {
   const lines: string[] = [];
   let arraysOver = false;
   for (let at = 0; at < block.length; at += 1) {
@@ -68,8 +73,9 @@ function shownIn(block: string): string[] {
     }
     const shows = SHOWS[open];
     shows.lastIndex = end + 1;
-    if (shows.test(block)) lines.push(open === "[" ? fromArray(block.slice(at + 1, end)) : fromLiteral(block.slice(at + 1, end)));
+    if (shows.test(block)) lines.push(open === "[" ? fromArray(block.slice(at + 1, end), until) : fromLiteral(block.slice(at + 1, end)));
     at = end;
+    if (performance.now() > until) break;
   }
   return lines;
 }
@@ -77,16 +83,17 @@ function shownIn(block: string): string[] {
 /**
  * The text of a PDF made by `renderPdf`, one line per text-showing operation, in drawing order.
  * It reads uncompressed content streams only. Besides the tests, which check what a document says, the upload uses it on
- * files anybody sends, so its time grows with the size of the file and no faster.
+ * files anybody sends, so its time grows with the size of the file and no faster, and `until` (of `performance.now()`)
+ * stops it with what it has found.
  */
-export function extractPdfText(pdf: Uint8Array): string {
+export function extractPdfText(pdf: Uint8Array, until = Number.POSITIVE_INFINITY): string {
   const source = Buffer.from(pdf.buffer, pdf.byteOffset, pdf.byteLength).toString("latin1");
   const lines: string[] = [];
   const begin = /BT\r?\n/g;
-  for (let found = begin.exec(source); found; found = begin.exec(source)) {
+  for (let found = begin.exec(source); found && performance.now() <= until; found = begin.exec(source)) {
     const end = source.indexOf("\nET", begin.lastIndex);
     if (end === -1) break;
-    for (const line of shownIn(source.slice(begin.lastIndex, end))) lines.push(line);
+    for (const line of shownIn(source.slice(begin.lastIndex, end), until)) lines.push(line);
     begin.lastIndex = end + 3;
   }
   return lines.join("\n");

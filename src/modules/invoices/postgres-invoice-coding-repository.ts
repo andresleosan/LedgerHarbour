@@ -80,10 +80,11 @@ export function createPostgresInvoiceCodingRepository(database: Database): Invoi
       }
     },
 
-    async findSupplierHeadingId(businessId, supplier, excludeInvoiceId) {
+    async findSupplierHeading(businessId, supplier, excludeInvoiceId) {
       const db = databaseForOperation(database);
       try {
-        const [row] = await db.select({ headingId: sql<string>`min(${invoiceCodings.headingId})` }).from(invoices)
+        const byPerson = sql<boolean>`(${invoices.reviewState} = 'approved' and coalesce(${invoices.confidenceData}->>'approvedBy', '') <> 'reader')`;
+        const [row] = await db.select({ headingId: sql<string>`min(${invoiceCodings.headingId})`, approvedByPerson: byPerson }).from(invoices)
           .innerJoin(invoiceCodings, and(eq(invoiceCodings.businessId, invoices.businessId), eq(invoiceCodings.invoiceId, invoices.id)))
           .where(and(
             eq(invoices.businessId, businessId),
@@ -93,9 +94,9 @@ export function createPostgresInvoiceCodingRepository(database: Database): Invoi
           ))
           .groupBy(invoices.id, invoices.updatedAt)
           .having(sql`count(*) = 1`)
-          .orderBy(desc(invoices.updatedAt), desc(invoices.id))
+          .orderBy(desc(byPerson), desc(invoices.updatedAt), desc(invoices.id))
           .limit(1);
-        return row?.headingId ?? null;
+        return row ?? null;
       } catch (error) {
         return preserveOrMap(error);
       }

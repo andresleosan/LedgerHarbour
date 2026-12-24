@@ -374,7 +374,11 @@ async function replaceUpload(repository: DocumentRepository, failed: Document, u
   const replaced = await repository.replaceFailedUpload!(failed.id, { privateObjectKey, originalFileName, originalMimeType, originalSizeBytes });
   if (!replaced) throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
   await resetReading(failed.id, actorId, jobs);
-  return replaced;
+  if (!upload.documentType || !upload.documentYear) return replaced;
+  // Sent now as another kind of paper: it is kept as that.
+  const filed = await repository.setDocumentType?.(failed.id, upload.documentType, upload.documentYear);
+  if (!filed) throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
+  return filed;
 }
 
 async function failedDocumentWithChecksum(repository: DocumentRepository, businessId: BusinessId, checksum: string): Promise<Document | null> {

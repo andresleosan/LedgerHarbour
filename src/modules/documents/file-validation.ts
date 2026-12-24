@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { crc32 } from "node:zlib";
 
 export const MAX_UPLOAD_SIZE_BYTES = 10 * 1024 * 1024;
 export const MAX_UPLOAD_REQUEST_BODY_BYTES = MAX_UPLOAD_SIZE_BYTES + 64 * 1024;
@@ -72,21 +73,11 @@ function readU32(data: Uint8Array, offset: number, littleEndian: boolean): numbe
   return ((data[offset] << 24) | (data[offset + 1] << 16) | (data[offset + 2] << 8) | data[offset + 3]) >>> 0;
 }
 
-function crc32(data: Uint8Array): number {
-  let crc = 0xffffffff;
-  for (const byte of data) {
-    crc ^= byte;
-    for (let bit = 0; bit < 8; bit += 1) crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function concatenate(left: Uint8Array, right: Uint8Array): Uint8Array {
-  const result = new Uint8Array(left.length + right.length);
-  result.set(left);
-  result.set(right, left.length);
-  return result;
-}
+/** More pieces than any program writes (a PNG of 10 MB has some thousands, a HEIC some tens): only a crafted file has them. */
+const MAX_PNG_CHUNKS = 100_000;
+const MAX_HEIC_BOXES = 1_000;
+/** The kinds a HEIC says it is compatible with: some ten. */
+const MAX_HEIC_BRANDS = 64;
 
 /** Where a PDF may begin and end: some programs write a few lines before the header and after the last mark, and readers allow it. */
 const PDF_HEADER_WITHIN = 1024;
@@ -151,15 +142,15 @@ function hasPngStructure(data: Uint8Array): boolean {
   let offset = 8;
   let hasHeader = false;
   let hasData = false;
-  while (offset + 12 <= data.length) {
+  for (let chunks = 0; offset + 12 <= data.length && chunks < MAX_PNG_CHUNKS; chunks += 1) {
     const length = readU32(data, offset, false);
     const typeStart = offset + 4;
     const chunkEnd = offset + 12 + length;
     if (chunkEnd > data.length) return false;
     const type = String.fromCharCode(...data.slice(typeStart, typeStart + 4));
-    const chunkData = data.slice(typeStart + 4, typeStart + 4 + length);
+    const chunkData = data.subarray(typeStart + 4, typeStart + 4 + length);
     const expectedCrc = readU32(data, typeStart + 4 + length, false);
-    if (crc32(concatenate(data.slice(typeStart, typeStart + 4), chunkData)) !== expectedCrc) return false;
+    if (crc32(data.subarray(typeStart, typeStart + 4 + length)) !== expectedCrc) return false;
     if (type === "IHDR") {
       if (hasHeader || length !== 13 || readU32(chunkData, 0, false) === 0 || readU32(chunkData, 4, false) === 0) return false;
       hasHeader = true;
@@ -199,7 +190,7 @@ function hasHeicStructure(data: Uint8Array): boolean {
   let hasFileType = false;
   let hasMeta = false;
   let hasMediaData = false;
-  while (offset + 8 <= data.length) {
+  for (let boxes = 0; offset + 8 <= data.length && boxes < MAX_HEIC_BOXES; boxes += 1) {
     const size = readU32(data, offset, false);
     const type = String.fromCharCode(...data.slice(offset + 4, offset + 8));
     const end = size === 0 ? data.length : offset + size;
@@ -208,7 +199,8 @@ function hasHeicStructure(data: Uint8Array): boolean {
       if (type !== "ftyp" || end - offset < 16) return false;
       const majorBrand = String.fromCharCode(...data.slice(offset + 8, offset + 12));
       let hasCompatibleBrand = false;
-      for (let brandOffset = offset + 16; brandOffset + 4 <= end; brandOffset += 4) {
+      const brandsEnd = Math.min(end, offset + 16 + MAX_HEIC_BRANDS * 4);
+      for (let brandOffset = offset + 16; brandOffset + 4 <= brandsEnd; brandOffset += 4) {
         if (brands.includes(String.fromCharCode(...data.slice(brandOffset, brandOffset + 4)))) hasCompatibleBrand = true;
       }
       hasFileType = brands.includes(majorBrand) || hasCompatibleBrand;

@@ -154,6 +154,16 @@ describe("worker queue", () => {
     expect(t.ends).toEqual([{ ok: false, failure: "attempts" }]);
   });
 
+  it("does not make a person who asks wait for a PC in trouble: only what nobody waits for is left for later", async () => {
+    const t = setup();
+    await t.enqueue("line_proposal", "line-1");
+    for (let attempt = 1; attempt <= 3; attempt += 1) await t.queue.fail((await t.claim())!.id, "reader-1", "model_unavailable");
+    expect(t.ends).toEqual([{ ok: false, failure: "attempts" }]);
+    await t.enqueue("line_proposal", "auto:line-2");
+    await t.queue.fail((await t.claim())!.id, "reader-1", "model_unavailable");
+    expect(await t.claim()).toBeNull();
+  });
+
   it("refused and unreadable are final", async () => {
     const t = setup();
     const refused = await t.enqueue();

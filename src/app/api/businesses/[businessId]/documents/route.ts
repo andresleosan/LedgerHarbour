@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import type { AuthIdentity } from "../../../../../modules/auth/auth-provider";
 import { authorizeBank, BankError } from "../../../../../modules/bank/context";
-import { startStatementReading } from "../../../../../modules/bank/statement-pdf";
+import { discardStatementReading, startStatementReading } from "../../../../../modules/bank/statement-pdf";
 import {
   asDocumentError,
   BusinessDailyLimitError,
@@ -19,14 +19,15 @@ import { purchasesErrorResponse } from "../../../../../modules/purchases/route-s
 import { listOtherDocuments } from "../../../../../modules/purchases/purchases-service";
 import { listDocuments } from "../../../../../modules/documents/document-list-service";
 import { MAX_UPLOAD_REQUEST_BODY_BYTES, MAX_UPLOAD_SIZE_BYTES, UploadValidationError, UPLOAD_ERROR_CODES, validateUpload, type ValidatedUpload } from "../../../../../modules/documents/file-validation";
-import { existingPapers } from "../../../../../modules/documents/existing-papers";
+import { discardedInvoice, existingPapers } from "../../../../../modules/documents/existing-papers";
 import { requireReadable, UnreadableUploadError } from "../../../../../modules/documents/upload-checks";
+import type { DocumentId } from "../../../../../modules/invoices/ocr-provider";
 import { invoicesUseReader } from "../../../../../modules/invoices/invoice-reading";
 import { invoiceReadingDependencies } from "../../../../../modules/invoices/reading-route-support";
-import { refileDocument } from "../../../../../modules/invoices/refile-document";
+import { refileAsInvoice, refileDocument } from "../../../../../modules/invoices/refile-document";
 import { startUploadedReading } from "../../../../../modules/invoices/uploaded-invoice";
 import { createBusinessUploadRateLimiter } from "../../../../../modules/security/rate-limit";
-import { statementPdfDependencies } from "../statement-readings/support";
+import { refileDependencies, statementPdfDependencies } from "../statement-readings/support";
 import { isBankStatementPdf } from "../../../../../modules/documents/statement-detect";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { getPersistenceContext } from "../../../../../modules/persistence/repository-factory";
@@ -66,23 +67,33 @@ function requestLengthError(status: 411 | 413): NextResponse {
 
 /**
  * LH-082: a bank statement is stored as one and starts being read here. When nobody can read it as a statement it says why, and
- * nothing was stored. An earlier upload of the same file as a purchase that could not be read becomes the statement it is.
+ * nothing was stored or changed. An earlier upload of the same file as a purchase that could not be read, or whose invoice was
+ * discarded, becomes the statement it is once its reading has started.
  */
 async function startStatement(businessId: BusinessId, upload: ValidatedUpload, identity: AuthIdentity): Promise<NextResponse> {
-  const { documentRepository, statementReadingRepository, transaction } = getPersistenceContext();
+  const { documentRepository, invoiceRepository, statementReadingRepository } = getPersistenceContext();
   const dependencies = statementPdfDependencies();
   // Before looking at anything the business has: what is already there is only told to who may see it.
   await authorizeBank(businessId, identity, dependencies, "edit_finance").catch((error: unknown) => {
     throw error instanceof BankError ? new DocumentError(DOCUMENT_ERROR_CODES.BUSINESS_ACCESS_DENIED) : error;
   });
   const before = await documentRepository.findByChecksum?.(businessId, upload.checksum) ?? null;
-  if (before && before.documentType !== "bank_statement") {
-    if (before.documentType !== undefined || before.status !== "failed") throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
-    await refileDocument(before.id, { type: "bank_statement", year: new Date().getUTCFullYear() }, identity, { ...invoiceReadingDependencies(), transaction });
+  const purchase = before && before.documentType !== "bank_statement" ? before : null;
+  if (purchase && (purchase.documentType !== undefined || (purchase.status !== "failed" && !discardedInvoice(await invoiceRepository.findByDocumentId(purchase.id as DocumentId))))) {
+    throw new DocumentError(DOCUMENT_ERROR_CODES.DUPLICATE_CHECKSUM);
   }
   const alreadyThere = await statementReadingRepository.findLiveByHash(businessId, upload.checksum) !== null;
   try {
     const statement = await startStatementReading(businessId, upload, identity, dependencies);
+    if (purchase) {
+      try {
+        await refileDocument(purchase.id, { type: "bank_statement", year: new Date().getUTCFullYear() }, identity, refileDependencies());
+      } catch (error) {
+        // Somebody took it for something else meanwhile: it stays as they left it.
+        if (!alreadyThere) await discardStatementReading(businessId, statement.id, identity, dependencies).catch(() => undefined);
+        throw error;
+      }
+    }
     const document = await documentRepository.findByChecksum?.(businessId, upload.checksum);
     if (!document) throw new DocumentError(DOCUMENT_ERROR_CODES.STORAGE_FAILURE);
     return NextResponse.json({ looksLike: "bank_statement", document: toSafeDocument(document), statement, alreadyThere }, { status: 201 });
@@ -92,6 +103,13 @@ async function startStatement(businessId: BusinessId, upload: ValidatedUpload, i
     const reason = code === "READER_OFF" || code === "READING_LIMIT" || code === "PDF_PAGES" ? code : "UNAVAILABLE";
     return NextResponse.json({ looksLike: "bank_statement", statement: null, reason });
   }
+}
+
+/** The same file kept as a statement that nobody is reading becomes the invoice the owner says it is; null while it has a reading. */
+async function statementToInvoice(businessId: BusinessId, checksum: string, identity: AuthIdentity) {
+  const { documentRepository, statementReadingRepository } = getPersistenceContext();
+  const [kept, live] = await Promise.all([documentRepository.findByChecksum?.(businessId, checksum), statementReadingRepository.findLiveByHash(businessId, checksum)]);
+  return kept && !live ? refileAsInvoice(kept.id, identity, refileDependencies()) : null;
 }
 
 /** The paper a duplicate upload repeats, to take the owner to it; nothing when it cannot be told. */
@@ -144,13 +162,17 @@ export async function POST(request: Request, context: RouteContext) {
     const upload = validateUpload({ name: value.name, mimeType: value.type, sizeBytes: value.size, data });
     checksum = upload.checksum;
     // Asked by the upload screen, unless the owner has said it is an invoice. "start": stored as a statement and read; "1": only said.
-    const detect = form.get("asInvoice") === "1" ? null : form.get("detectStatement");
-    if (!other && (detect === "1" || detect === "start") && await isBankStatementPdf(upload)) {
+    const asInvoice = form.get("asInvoice") === "1";
+    const detect = asInvoice ? null : form.get("detectStatement");
+    const persistence = getPersistenceContext();
+    // Kept as a statement already, perhaps because a person said so: it is one, whatever its text looks like.
+    const keptAsStatement = !other && (await persistence.documentRepository.findByChecksum?.(businessId as BusinessId, upload.checksum))?.documentType === "bank_statement";
+    if (!other && ((detect === "start" && keptAsStatement) || ((detect === "1" || detect === "start") && await isBankStatementPdf(upload)))) {
       return detect === "1" ? NextResponse.json({ looksLike: "bank_statement" }) : await startStatement(businessId as BusinessId, upload, identity);
     }
     if (!other) await requireReadable(upload, invoicesUseReader());
-    const persistence = getPersistenceContext();
-    const document = await createDocument({ businessId: businessId as BusinessId, upload, other }, identity, {
+    const refiled = asInvoice && keptAsStatement ? await statementToInvoice(businessId as BusinessId, upload.checksum, identity) : null;
+    const document = refiled ?? await createDocument({ businessId: businessId as BusinessId, upload, other }, identity, {
       tenancyRepository: persistence.tenancyRepository,
       documentRepository: persistence.documentRepository,
       storage: persistence.storage,

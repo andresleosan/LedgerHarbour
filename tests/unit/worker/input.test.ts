@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { imageMagickCommand, isPassThroughJpeg, PASS_THROUGH_MAX_PIXELS, WorkerInputError, workerCanPrepare, workerInput, workerInputType, type WorkerInputSources } from "../../../src/modules/worker/input";
 import { countPdfPages } from "../../../src/modules/documents/pdf-pages";
@@ -22,7 +22,7 @@ function job(kind: WorkerJob["kind"], subjectId: string, businessId = "biz-a"): 
 
 function sources(overrides: { readingStatus?: string; documentBusiness?: string; mimeType?: string; photo?: Uint8Array; checksum?: string } = {}): WorkerInputSources {
   const stored = overrides.mimeType?.startsWith("image/") ? overrides.photo ?? png : pdf;
-  const checksum = overrides.checksum ?? createHash("sha256").update(stored).digest("hex");
+  const checksum = overrides.checksum === undefined ? createHash("sha256").update(stored).digest("hex") : overrides.checksum;
   return {
     reading: async (businessId, id) => (businessId === "biz-a" && id === "reading-1" ? { documentId: "doc-1", status: (overrides.readingStatus ?? "reading") as never } : null),
     document: async (id) => (id === "doc-1" ? { businessId: (overrides.documentBusiness ?? "biz-a") as never, privateObjectKey: "key-1", originalMimeType: overrides.mimeType ?? "application/pdf", checksum } : null),
@@ -62,6 +62,13 @@ describe("workerInput", () => {
     expect(text(file.bytes)).toContain("/MediaBox [0 0 842 631.5]");
     expect(await workerInputType(job("statement_read", "reading-1"), given)).toBe("application/pdf");
     expect((await workerInput(job("statement_read", "reading-1"), given, fakeJpeg, converter(false))).bytes).toEqual(file.bytes);
+  });
+
+  it("hands over as it is a paper from before fingerprints were kept, and says so (LH-082)", async () => {
+    const said = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    for (const checksum of ["", null as unknown as string]) expect((await workerInput(job("invoice_read", "doc-1"), sources({ checksum }))).bytes).toEqual(pdf);
+    expect(said).toHaveBeenCalledWith("stored document has no fingerprint", expect.any(String));
+    said.mockRestore();
   });
 
   it("never hands over something other than what was uploaded (LH-082)", async () => {

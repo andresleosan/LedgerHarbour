@@ -187,6 +187,7 @@
       "review_proposal_accepted": "Se colocó una línea del banco según la propuesta.",
       "invoice_reading_checked": "Se comprobó un dato de una factura que se había leído de dos formas.",
       "invoice_discarded": "Se descartó una factura antes de aprobarla.",
+      "invoice_restored": "Se recuperó para revisar una factura descartada.",
       "invoice_voided": "Se anuló una factura.",
       "invoice_payment_changed": "Cambió el pago de una factura.",
       "invoice_created_manually": "Se escribió una factura a mano.",

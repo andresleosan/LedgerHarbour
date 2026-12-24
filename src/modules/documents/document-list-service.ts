@@ -5,6 +5,7 @@ import { requireBusinessOperational } from "../tenancy/business-lifecycle-servic
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId } from "../tenancy/types";
+import { discardedInvoice } from "./existing-papers";
 import { mapBoundaryError, toSafeDocument, type DocumentRepository, type SafeDocumentDto } from "./document-service";
 
 export interface DocumentListItem extends SafeDocumentDto {
@@ -49,7 +50,7 @@ export async function listDocuments(businessId: BusinessId, actor: OnboardingAct
       ...toSafeDocument(document),
       invoiceId: invoice?.id ?? null,
       canRetry: (document.status === "failed" || document.status === "uploaded") && !invoice && (jobOf.get(document.id)?.retryCount ?? 0) < MAX_RETRY_COUNT,
-      discarded: Boolean(invoice?.voidedAt) && invoice?.reviewState !== "approved",
+      discarded: discardedInvoice(invoice),
     };
   });
 }
