@@ -29,7 +29,7 @@
 
 /* Fields */
 /* start: beside a taller field (a hint, an error) the box keeps its own height and place. */
-.lh-field { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--lh-space-2); min-width: 0; }
+.lh-field { display: grid; align-content: start; gap: var(--lh-space-2); min-width: 0; }
 .lh-draft-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--lh-space-3); color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
 .lh-field-label { font-size: var(--lh-text-md); font-weight: 600; }
 .lh-field-hint { margin: 0; color: var(--lh-ink-muted); font-size: var(--lh-text-sm); }
@@ -39,6 +39,8 @@
 .lh-input::placeholder { color: var(--lh-ink-muted); opacity: 1; }
 .lh-input:disabled { border-color: var(--lh-border); background-color: var(--lh-surface-sunken); color: var(--lh-ink-muted); cursor: not-allowed; }
 .lh-input[aria-invalid="true"] { padding: 9px 11px; border-width: 2px; border-color: var(--lh-danger); }
+/* With big text a month is wider than a phone: it takes the width there is. */
+.lh-input[type="month"] { min-width: 0; }
 /* The iPhone draws an empty date as a low box with nothing in it, centres a full one and lets it grow past its column. */
 @supports (-webkit-touch-callout: none) {
   .lh-input:is([type="date"], [type="month"]) { min-width: 0; height: var(--lh-target); -webkit-appearance: none; appearance: none; }

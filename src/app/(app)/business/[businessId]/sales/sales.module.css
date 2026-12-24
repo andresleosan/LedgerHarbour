@@ -25,7 +25,8 @@
 .rowLink::after { content: ""; position: absolute; inset: 0; }
 .rowLink:focus-visible { outline: 0; }
 .rowLink:focus-visible::after { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
-.list tbody tr { position: relative; }
+/* The transform is for Safari, where a table row does not hold what is placed inside it: every row would open the last one. */
+.list tbody tr { position: relative; transform: translate(0); }
 .list tbody tr:has(.rowLink):hover { background: var(--lh-surface-sunken); }
 .pdf { position: relative; z-index: 1; }
 .noticeText { margin: 0; }
