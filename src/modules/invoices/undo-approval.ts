@@ -1,8 +1,10 @@
+import { bankFor } from "../bank/payment-lines";
+import type { BankRepository } from "../bank/repository";
 import { PURCHASE_SOURCE } from "../purchases/open-items";
 import { survivingContact, type PurchasesRepository } from "../purchases/repository";
 import { LedgerError } from "../ledger/contract";
 import type { ProfileRepository } from "../profile/repository";
-import { emit, type AllocationReader } from "../registry/contract";
+import { emit, type Allocation, type AllocationReader } from "../registry/contract";
 import { resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import type { UserId } from "../tenancy/types";
 import { requireBusinessCapability, resolveInvoiceDependencies } from "./invoice-payment-service";
@@ -40,28 +42,43 @@ export async function periodDone(invoice: Invoice, resolved: InvoiceTransactionD
   return null;
 }
 
+/**
+ * The approval itself may have joined the invoice to a payment already in the books (payInvoice in invoice-service.ts). Only
+ * that goes with it, and the movement is then as it was, in its category if it had one. Returns the movements let go, whose
+ * entries are posted again once all is saved.
+ */
+export async function leaveJoined(businessId: Invoice["businessId"], approval: BeforeApproval["approval"], parts: readonly Allocation[], bank: BankRepository): Promise<string[]> {
+  const own = parts.filter((part) => part.id === approval?.joined);
+  for (const part of own) await bank.deleteAllocation(businessId, part.id);
+  return own.map((part) => part.movementId);
+}
+
 /** Refuses when something already stands on this approval: what comes after is told by its own code, and voiding is still there. */
 async function refuseIfBuiltUpon(invoice: Invoice, approval: NonNullable<BeforeApproval["approval"]>, resolved: InvoiceTransactionDependencies, tenancy: OnboardingRepository, input: UndoApprovalDependencies): Promise<void> {
   const { businessId } = invoice;
   const refuse = (code: "UNDO_BANK" | "UNDO_PERIOD" | "UNDO_ASSET") => { throw new InvoiceError(INVOICE_ERROR_CODES[code]); };
   if (approval.asset) refuse("UNDO_ASSET");
 
-  if ((await input.allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id)).length > 0) refuse("UNDO_BANK");
+  if ((await input.allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id)).some((part) => part.id !== approval.joined)) refuse("UNDO_BANK");
   for (const movement of await resolved.money.listInvoiceMovements(businessId, invoice.id)) {
     if (movement.transferGroupId !== null || (await input.allocations.forMovement(businessId, movement.id)).length > 0) refuse("UNDO_BANK");
   }
   // A statement brought in since then took a payment already recorded for the bank's own line and stored nothing: without this
-  // payment that line would be in no book.
-  if (invoice.paymentStatus === "paid" && (await tenancy.listAuditEvents(businessId)).some((event) =>
+  // payment that line would be in no book. One paid by the bank's own line has none to lose.
+  if (invoice.paymentStatus === "paid" && !approval.joined && (await tenancy.listAuditEvents(businessId)).some((event) =>
     event.type === "statement_imported" && event.entityId === invoice.paidAccountId && event.createdAt >= approval.at && Number(event.metadata?.alreadyRecorded ?? 0) > 0)) refuse("UNDO_BANK");
 
   if (await periodDone(invoice, resolved, input.obligations)) refuse("UNDO_PERIOD");
 }
 
+/** What leaves the books with an approval: the payments it wrote, and the movements it had joined, which stay on their own. */
+export interface LeftWithIt { payments: string[]; released: string[] }
+
 /** Told once it is saved: the ledger takes out the invoice's entries and, one by one, those of the payments that went with it, whatever their date. */
-export async function tellOutOfBooks(invoice: Pick<Invoice, "id" | "businessId">, payments: readonly string[], actorId: UserId, tenancy: OnboardingRepository): Promise<void> {
+export async function tellOutOfBooks(invoice: Pick<Invoice, "id" | "businessId">, { payments, released }: LeftWithIt, actorId: UserId, tenancy: OnboardingRepository): Promise<void> {
   await emit({ kind: "invoice_approval_undone", businessId: invoice.businessId, invoiceId: invoice.id }, actorId, { tenancy });
   for (const movementId of payments) await emit({ kind: "movement_deleted", businessId: invoice.businessId, movementId }, actorId, { tenancy });
+  for (const movementId of released) await emit({ kind: "movement_allocated", businessId: invoice.businessId, movementId }, actorId, { tenancy });
 }
 
 /** The supplier forgets what only this approval taught it: a mistaken category would file its next invoices by itself. */
@@ -92,10 +109,12 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
   if (seen.reviewState !== "approved") return seen;
   const { purchases } = await resolvePurchases(input);
 
-  const undo = async (tenancy: OnboardingRepository): Promise<{ invoice: Invoice; undone: boolean; payments: string[] }> => {
+  const bank = await bankFor(resolved.money, resolved.bank);
+
+  const undo = async (tenancy: OnboardingRepository): Promise<{ invoice: Invoice; left: LeftWithIt | null }> => {
     const latest = await resolved.invoices.findById(invoiceId);
     if (!latest) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_NOT_FOUND);
-    if (latest.reviewState !== "approved") return { invoice: latest, undone: false, payments: [] };
+    if (latest.reviewState !== "approved") return { invoice: latest, left: null };
     if (latest.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_VOIDED);
     const before = latest.beforeApproval;
     const approval = before?.approval;
@@ -105,6 +124,7 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
 
     const payments = (await resolved.money.listInvoiceMovements(latest.businessId, latest.id)).map((movement) => movement.id);
     await writeInvoiceMovements(resolved, tenancy, actorId as UserId, latest, { status: "unpaid" });
+    const released = await leaveJoined(latest.businessId, approval, await input.allocations.forItem(latest.businessId, PURCHASE_SOURCE, latest.id), bank);
     if (purchases) await unlearn(latest, approval, resolved, purchases);
     // Never the same instant as the approval: that instant is what names it.
     const at = new Date(Math.max(Date.now(), Date.parse(approval.at) + 1)).toISOString();
@@ -116,11 +136,11 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
     if (purchases && before.lines) await purchases.replaceInvoiceLines(saved.businessId, saved.id, before.lines, at);
     if (!await resolved.documentRepository.setStatusIf(saved.documentId, "approved", approval.documentStatus)) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
     await tenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_approval_undone", entityId: saved.id });
-    return { invoice: saved, undone: true, payments };
+    return { invoice: saved, left: { payments, released } };
   };
 
-  // Money first, then invoice and tenancy: the lock order of the approval.
-  const { invoice, undone, payments } = await resolved.money.transaction(async () => {
+  // Money first, then bank, invoice and tenancy: the lock order of the approval.
+  const { invoice, left } = await resolved.money.transaction(async () => {
     await resolved.money.lockYears(seen.businessId);
     const told = async (tenancy: OnboardingRepository) => {
       try {
@@ -130,9 +150,11 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
         throw closed ? new InvoiceError(INVOICE_ERROR_CODES.UNDO_PERIOD) : error;
       }
     };
-    if (resolved.transaction) return resolved.transaction(told);
-    return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(told));
+    return bank.transaction(() => {
+      if (resolved.transaction) return resolved.transaction(told);
+      return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(told));
+    });
   });
-  if (undone) await tellOutOfBooks(invoice, payments, actorId as UserId, resolved.tenancyRepository);
+  if (left) await tellOutOfBooks(invoice, left, actorId as UserId, resolved.tenancyRepository);
   return invoice;
 }

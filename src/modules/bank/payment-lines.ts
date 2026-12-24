@@ -41,14 +41,16 @@ export async function paymentLines(data: BankData, businessId: BusinessId, query
 /**
  * Matches a movement with the invoice it pays, all of it, as confirming it in «Por revisar» does (./allocations.ts). That
  * moves its entry in the books, so its year and its period have to be open. Called inside the invoice's own transaction.
+ * The movement itself is not written, so without this allocation, whose id it returns, it is as it was.
  */
-export async function matchInvoicePayment(books: BankData & { ledger: LedgerStore }, businessId: BusinessId, invoice: { id: string; contactId?: string | null }, movement: Movement): Promise<void> {
+export async function matchInvoicePayment(books: BankData & { ledger: LedgerStore }, businessId: BusinessId, invoice: { id: string; contactId?: string | null }, movement: Movement): Promise<string> {
   if ((await books.money.findYear(movement.financialYearId, businessId))?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
   await assertPeriodOpen(books.ledger, businessId, movement.movementDate);
-  await books.bank.saveAllocation({
+  const { id } = await books.bank.saveAllocation({
     id: randomUUID(), businessId, movementId: movement.id, source: INVOICE_SOURCE, itemId: invoice.id, account: CONTROL.tradeCreditors, contactId: invoice.contactId ?? null,
     amountPence: penceOf(movement), date: movement.movementDate, createdAt: new Date().toISOString(),
   });
+  return id;
 }
 
 /** The bank rows that go with these money rows when nobody gave them: the runtime's own, or the shared memory ones for a test's own money. */

@@ -210,6 +210,8 @@ export interface BeforeApproval {
     taught: SupplierDefault[];
     /** The approval put an asset in the register. */
     asset?: true;
+    /** The allocation with which the approval joined it to a movement already in the books; one made later has another id. */
+    joined?: string;
   };
 }
 
@@ -1021,15 +1023,15 @@ export async function writeInvoiceMovements(
  * Records how an invoice was paid inside the caller's transaction: with the movement already in the books when that is the
  * payment, matched with it as from «Por revisar», else with movements of its own. The line keeps its category, which only
  * counts again if it is ever let go. Returns the payment as it stands, on the day the bank took it, and that movement:
- * its entry has to be posted again once this is saved.
+ * its entry has to be posted again once this is saved. `joined` is the allocation between them.
  */
-export async function payInvoice(resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId, invoice: Invoice, payment: InvoicePayment, options: { ask: boolean }): Promise<{ payment: InvoicePayment; matched: string | null }> {
+export async function payInvoice(resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId, invoice: Invoice, payment: InvoicePayment, options: { ask: boolean }): Promise<{ payment: InvoicePayment; matched: string | null; joined?: string }> {
   const books = { money: resolved.money, ledger: resolved.ledger, bank: await bankFor(resolved.money, resolved.bank) };
   const existing = await existingPayment(books, invoice, payment, options.ask);
   await writeInvoiceMovements(resolved, transactionTenancy, actorId, invoice, existing ? { status: "unpaid" } : payment);
   if (!existing) return { payment, matched: null };
-  await asInvoiceError(() => matchInvoicePayment(books, invoice.businessId, invoice, existing));
-  return { payment: { status: "paid", accountId: existing.moneyAccountId, paidOn: existing.movementDate, amountDebited: formatPence(Math.abs(parsePounds(existing.amount))), bankLine: existing.id }, matched: existing.id };
+  const joined = await asInvoiceError(() => matchInvoicePayment(books, invoice.businessId, invoice, existing));
+  return { payment: { status: "paid", accountId: existing.moneyAccountId, paidOn: existing.movementDate, amountDebited: formatPence(Math.abs(parsePounds(existing.amount))), bankLine: existing.id }, matched: existing.id, joined };
 }
 
 /** Payment audit metadata: ids only, never amounts or names. */
@@ -1101,19 +1103,19 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
       if (!document || document.businessId !== current.businessId) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
       const previousDocumentStatus = await resolved.documentRepository.getStatus(current.documentId);
       const at = new Date().toISOString();
-      const before: BeforeApproval = {
+      const before = {
         ...(current.beforeApproval ?? { reviewState: current.reviewState, confidenceData: current.confidenceData, coding: approvedCoding, ...(paperLines ? { lines: paperLines } : {}) }),
         approval: {
           at, documentStatus: previousDocumentStatus ?? document.status, supplierGstNumber: current.supplierGstNumber ?? null, taught,
           ...(approvedCoding.some((line) => line.isAsset) && current.kind !== "credit_note" ? { asset: true as const } : {}),
         },
-      };
-      const approving: Invoice = { ...current, beforeApproval: before, ...(gstEvidence ? { supplierGstNumber: gstEvidence } : {}), ...(auto ? { approvedBy: "reader" as const } : {}), reviewState: "approved", kind: current.kind ?? "invoice", voidedAt: current.voidedAt ?? null, updatedAt: at };
+      } satisfies BeforeApproval;
+      const approving: Invoice = { ...current, ...(gstEvidence ? { supplierGstNumber: gstEvidence } : {}), ...(auto ? { approvedBy: "reader" as const } : {}), reviewState: "approved", kind: current.kind ?? "invoice", voidedAt: current.voidedAt ?? null, updatedAt: at };
       try {
         // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
         const written = await payInvoice(resolved, transactionTenancy, actorId, approving, answer, { ask: !auto });
         matched = written.matched;
-        const saved = await resolved.invoices.updateIfUnchanged({ ...approving, ...paymentFields(written.payment) }, current.reviewState, current.updatedAt);
+        const saved = await resolved.invoices.updateIfUnchanged({ ...approving, beforeApproval: { ...before, approval: { ...before.approval, ...(written.joined ? { joined: written.joined } : {}) } }, ...paymentFields(written.payment) }, current.reviewState, current.updatedAt);
       if (!await setDocumentState(resolved.documentRepository, saved.documentId, "approved")) {
         throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
       }

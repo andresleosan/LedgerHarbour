@@ -7,6 +7,8 @@ vi.mock("../../../src/modules/persistence/repository-factory", async (original) 
   return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
 });
 
+// First, so that what tells an invoice about its payments reads this file's books in PostgreSQL too.
+import "../../../src/modules/registry";
 import type { Movement } from "../../../src/modules/accounting/money-repository";
 import type { Invoice } from "../../../src/modules/invoices/invoice-service";
 import type { InvoiceId } from "../../../src/modules/invoices/ocr-provider";
@@ -77,6 +79,51 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("a paper after its ban
     await balanced();
   });
 
+  // «Deshacer» and «Corregir» (../../../src/modules/invoices/undo-approval.ts, correct-invoice.ts).
+  it.each([["paid from the bank", "COSTLESS WHOLESALE", null], ["paid from the bank, whose line was a cost already", "CORNER SHOP", "Phone"], ["said not to be paid, and then which line it was", "TIDE PLUMBING", "Premises"]] as const)("undone or corrected, the line that the approval joined is as it was: %s", async (how, name, heading) => {
+    const line = lines[name];
+    if (heading && name !== "CORNER SHOP") await code(line, heading);
+    const asItWas = async () => ({ balances: await balancesOf(w), line: await w.persistence.moneyRepository.findMovement(line.id, w.businessId), joined: await w.persistence.bankRepository.listAllocationsForMovement(w.businessId, line.id), waiting: await waiting() });
+    const before = await asItWas();
+    const { profit } = await balanced();
+    const amount = line.amount.replace("-", "");
+    const invoice = await paper(w, { supplier: "Taken Back", date: line.movementDate, total: amount, headingId: books.headings["Stock bought"] });
+    const payment = how.startsWith("said") ? { status: "unpaid", bankLine: line.id } : paidFrom(books, line.movementDate, amount);
+    const approved = await approve(w, invoice.id, payment);
+    expect(approved.body.paymentStatus, approved.text).toBe("paid");
+    // The same statement brought in again finds the bank's own line, which stays whatever becomes of the invoice.
+    await w.ok("POST", `${w.base}/statement-imports`, { accountId: books.bankAccountId, csv: `Date,Description,Amount\n${line.movementDate},${name},${line.amount}\n` });
+
+    const undone = await w.call<Invoice>("POST", `/api/invoices/${invoice.id}/undo-approval`, { approvedAt: approved.body.updatedAt });
+    expect(undone.status, undone.text).toBe(200);
+    expect(await asItWas()).toEqual(before);
+    expect(await balanced()).toMatchObject({ profit });
+
+    const again = await approve(w, invoice.id, payment);
+    expect(again.body.paymentStatus, again.text).toBe("paid");
+    const corrected = await w.call<Invoice>("POST", `/api/invoices/${invoice.id}/correct`, { seen: again.body.updatedAt });
+    expect(corrected.status, corrected.text).toBe(200);
+    expect(await asItWas()).toEqual(before);
+    expect(await balanced()).toMatchObject({ profit });
+    // What was said about its payment is proposed again, on the day of the bank.
+    expect((await stored(invoice)).correctedFrom).toMatchObject({ paymentStatus: "paid", paidOn: line.movementDate });
+    if (heading && name !== "CORNER SHOP") await w.persistence.moneyRepository.updateMovement({ ...line, headingId: null, updatedAt: new Date().toISOString() }, w.businessId);
+  });
+
+  it("a line joined to it later is somebody else's decision: neither undoes it without being told", async () => {
+    const line = lines["COSTLESS WHOLESALE"];
+    const invoice = await paper(w, { supplier: "Costless", date: "2026-12-04", total: "96.45", headingId: books.headings["Stock bought"] });
+    const approved = await approve(w, invoice.id, paidFrom(books, "2026-12-04", "96.45"));
+    const join = (amountPence: number) => w.ok("POST", `${w.base}/bank/allocations`, { movementId: line.id, parts: [{ source: "purchase_invoice", itemId: invoice.id, amountPence }] });
+    await join(0);
+    await join(-9645);
+    expect((await w.call("POST", `/api/invoices/${invoice.id}/undo-approval`, { approvedAt: approved.body.updatedAt })).status).toBe(409);
+    const refused = await w.call<{ error?: { code: string } }>("POST", `/api/invoices/${invoice.id}/correct`, { seen: (await stored(invoice)).updatedAt });
+    expect([refused.status, refused.body.error?.code]).toEqual([409, "CORRECTION_BANK"]);
+    expect((await stored(invoice)).reviewState).toBe("approved");
+    await takeBack(invoice, line);
+  });
+
   it("asks which line it was when several fit, and takes the answer or a payment of its own", async () => {
     const pay = paidFrom(books, "2026-12-09", "77.00");
     const first = await paper(w, { supplier: "Old Mill", date: "2026-12-09", total: "77.00", headingId: books.headings["Stock bought"] });
@@ -108,9 +155,7 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("a paper after its ban
     expect(approved.body).toMatchObject({ paymentStatus: "paid", paidOn: "2026-12-12", amountDebited: "50.00" });
     expect(await balanced()).toMatchObject({ profit });
 
-    // The line goes: the invoice is owed, and its cost is still there once. (In PostgreSQL this file's stand-in for the
-    // runtime does not reach what tells an invoice about its payments.)
-    if (mode === "postgres") return takeBack(invoice, lines["TIDE PLUMBING"]);
+    // The line goes: the invoice is owed, and its cost is still there once.
     const { [`bank:${books.bankAccountId}`]: bank } = await balancesOf(w);
     await w.ok("DELETE", `${w.base}/statement-imports/tray/${lines["TIDE PLUMBING"].id}`);
     expect((await stored(invoice)).paymentStatus).toBe("unpaid");
