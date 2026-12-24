@@ -5,6 +5,7 @@ const poolEnds: Array<ReturnType<typeof vi.fn>> = [];
 vi.mock("pg", () => ({
   Pool: class MockPool {
     readonly end = vi.fn(async () => {});
+    readonly on = vi.fn();
 
     constructor() {
       poolEnds.push(this.end);

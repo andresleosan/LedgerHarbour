@@ -3,6 +3,7 @@ import { Pool } from "pg";
 import { sharedMemory } from "../shared/shared-memory";
 
 import { createDbClient, type Database } from "../../db/client";
+import { answerRepeatedReads } from "../../db/read-once";
 import { resolveDefaultCurrencyRepository } from "../accounting/currency-service";
 import { createPostgresCurrencyRepository } from "../accounting/postgres-currency-repository";
 import { resolveDefaultHeadingRepository, type HeadingRepository } from "../accounting/heading-service";
@@ -196,12 +197,17 @@ export function createPersistenceContext(input: PersistenceInput = {}): Persiste
     return postgresContext(input.database, undefined, storage);
   }
 
-  const pool = new Pool({ connectionString: databaseUrl });
+  // A new connection costs several journeys (network, encryption, password), so it outlives the ten seconds `pg` gives an idle
+  // one: the owner's next tap finds it open. The database may close it first, which is no reason to stop the app.
+  const pool = new Pool({ connectionString: databaseUrl, idleTimeoutMillis: 240_000, keepAlive: true });
+  pool.on("error", (error) => console.error("database connection", error.message));
   return postgresContext(createDbClient(pool), pool, storage);
 }
 
 function postgresContext(database: Database, pool: Pool | undefined, storage: StorageAdapter): PersistenceContext {
   let closed = false;
+  const client = pool ?? (database as { $client?: unknown }).$client;
+  if (typeof client === "object" && client !== null) answerRepeatedReads(client);
   const tenancyRepository = createPostgresOnboardingRepository(database);
   const moneyRepository = createPostgresMoneyRepository(database);
   const ledgerStore = createPostgresLedgerStore(database);
