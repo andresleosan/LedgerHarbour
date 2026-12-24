@@ -123,6 +123,10 @@ function mergeGst(lines: JournalLineInput[]): JournalLineInput[] {
   return merged;
 }
 
+/** The entry of a paper the owner paid is the invoice's id with this, and its narrative begins with that. */
+export const PAID_PRIVATELY = ":paid_privately";
+export const PAID_PERSONALLY = "Paid personally: ";
+
 /** An invoice the owner paid out of their own pocket: what the business owed the supplier is now owed to the owner. */
 export function paidPrivatelyEntry(input: { businessId: BusinessId; invoice: Invoice; coding: readonly InvoiceCodingLine[]; profile: ProfileAt }): PostingInput {
   const { businessId, invoice, coding, profile } = input;
@@ -133,9 +137,9 @@ export function paidPrivatelyEntry(input: { businessId: BusinessId; invoice: Inv
   return {
     businessId,
     sourceKind: "purchase_invoice",
-    sourceId: `${invoice.id}:paid_privately`,
+    sourceId: `${invoice.id}${PAID_PRIVATELY}`,
     date: invoice.invoiceDate,
-    narrative: narrativeOf(`Paid personally: ${[invoice.supplier, invoice.invoiceNumber].filter(Boolean).join(" ") || "Invoice"}`),
+    narrative: narrativeOf(`${PAID_PERSONALLY}${[invoice.supplier, invoice.invoiceNumber].filter(Boolean).join(" ") || "Invoice"}`),
     documentId: invoice.documentId,
     lines: [line(CONTROL.tradeCreditors, grossPence, creditNote ? "credit" : "debit", withContact(contactOf(invoice))), line(owner, grossPence, creditNote ? "debit" : "credit")],
   };

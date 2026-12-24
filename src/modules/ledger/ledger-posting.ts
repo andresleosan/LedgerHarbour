@@ -11,7 +11,7 @@ import { LedgerError, type Account, type PostingInput, type SourceKind } from ".
 import { runtimeLedgerDeps, type LedgerDeps } from "./ledger-deps";
 import { liveEntries } from "./live-entries";
 import { positionAccounts, positionWith } from "./opening-position-entry";
-import { contactOf, invoiceEntry, movementEntry, openingEntry, openingEquity, paidPrivatelyEntry, transferEntry, type HeadingResolver } from "./posting-rules";
+import { contactOf, invoiceEntry, movementEntry, openingEntry, openingEquity, PAID_PRIVATELY, paidPrivatelyEntry, transferEntry, type HeadingResolver } from "./posting-rules";
 
 export interface PostCount {
   /** Entries newly written. */
@@ -187,7 +187,7 @@ export async function reconcileInvoice(deps: LedgerDeps, businessId: BusinessId,
   if (!invoice || invoice.businessId !== businessId) return none();
   const result = none();
   const approved = invoice.reviewState === "approved" && !invoice.voidedAt && invoice.invoiceDate !== null;
-  const privateId = `${invoice.id}:paid_privately`;
+  const privateId = `${invoice.id}${PAID_PRIVATELY}`;
   if (!approved) {
     await voidSource(deps, businessId, "purchase_invoice", invoice.id);
     await voidSource(deps, businessId, "purchase_invoice", privateId);

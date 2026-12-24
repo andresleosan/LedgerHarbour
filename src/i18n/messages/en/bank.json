@@ -186,6 +186,7 @@
     "invalidRange": "Pick two dates, with the end on or after the start.",
     "empty": "Nothing between those dates.",
     "owner_put_in": "You put money in",
+    "owner_paid_paper": "You paid it with your own money",
     "owner_took_out": "You took money out",
     "show": "Show"
   },
