@@ -47,6 +47,22 @@ it("a payment already typed answers one bank line, not the next month's too", as
   expect((await balances(l))[l.bankKey]).toBe(-100_000);
 });
 
+it("an invoice of two categories, paid when it was approved, answers its bank line whole, and only that one", async () => {
+  l = await lab("S1");
+  const split = { ...bill("SPLIT", "2026-03-20", 0), codings: [{ heading: "Phone", grossPence: 6_000, treatment: "zero_rated" as const }, { heading: "Stock bought", grossPence: 4_000, treatment: "zero_rated" as const }] };
+  await purchase(l, split, { status: "paid", accountId: l.books.bankAccountId, paidOn: "2026-03-20", amountDebited: "100.00" });
+  expect(await movements(l)).toHaveLength(2);
+  // Another shop charged as much as one of its parts in the same days.
+  const file = [{ date: "2026-03-20", narrative: "PHONE SHOP", amountPence: -6_000 }, { date: "2026-03-21", narrative: "SUPPLIER SPLIT", amountPence: -10_000 }];
+  expect((await statement(l, "2026-03-20", "2026-03-21", file, { balances: false })).body).toMatchObject({ imported: 1, counts: { alreadyRecorded: 1 } });
+  expect((await balances(l))[l.bankKey]).toBe(-16_000);
+  // The next payment of that amount is another one, and the same lines again are not.
+  const later = [{ date: "2026-03-24", narrative: "SUPPLIER AGAIN", amountPence: -10_000 }];
+  expect((await statement(l, "2026-03-24", "2026-03-24", later, { balances: false })).body).toMatchObject({ imported: 1, counts: { alreadyRecorded: 0 } });
+  expect((await statement(l, "2026-03-20", "2026-03-24", [...file, ...later], { balances: false })).body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
+  expect((await balances(l))[l.bankKey]).toBe(-26_000);
+});
+
 interface HeadingRow { id: string; displayName: string; position: number; blockedReason: string | null }
 const headingRows = (of: Lab) => of.w.ok<HeadingRow[]>("GET", `${of.w.base}/headings`);
 async function newWorkbook(of: Lab, headings: typeof SYNTHETIC_HEADINGS, renames?: Record<string, number | null>) {

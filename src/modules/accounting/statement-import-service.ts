@@ -270,7 +270,17 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
 
   const existing = await allMovements(context, account.id);
   const imported = new Set(existing.filter((movement) => movement.origin === "statement").map((movement) => movement.sourceRef));
-  const candidates = existing.filter((movement) => movement.origin !== "statement").map((movement, order) => ({ movement, order, pence: parsePounds(movement.amount), answered: answeredLine(movement) }));
+  // One payment is one bank line: an invoice of several categories wrote a movement for each, and only all of them together answer it.
+  const payments = new Map<string, { movement: Movement; parts: Movement[]; order: number; pence: number; answered: ReturnType<typeof answeredLine> }>();
+  existing.filter((movement) => movement.origin !== "statement").forEach((movement, order) => {
+    const answered = answeredLine(movement);
+    const key = movement.sourceInvoiceId === null ? movement.id : JSON.stringify([movement.sourceInvoiceId, movement.movementDate, answered?.sourceRef ?? null]);
+    const payment = payments.get(key) ?? { movement, parts: [], order, pence: 0, answered };
+    payment.parts.push(movement);
+    payment.pence += parsePounds(movement.amount);
+    payments.set(key, payment);
+  });
+  const candidates = [...payments.values()];
   const taken = new Set<string>();
   const occurrences = new Map<string, number>();
   // A PDF's lines carry their own prefix, so each format can be matched against the other's (LH-080).
@@ -298,7 +308,7 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
     return left > 0;
   };
   const rows = keyed.map((row) => {
-    if (imported.has(row.sourceRef) || takeSameDay(row)) return { ...row, outcome: "already_imported" as StatementOutcome, answeredBy: null };
+    if (imported.has(row.sourceRef) || takeSameDay(row)) return { ...row, outcome: "already_imported" as StatementOutcome, answeredBy: [] as Movement[] };
     // The movement that answered this very line before; or, closest date first and then oldest created, one that answered none,
     // or only the other format's line of this same day.
     let best: (typeof candidates)[number] | null = null;
@@ -311,7 +321,7 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
       if (!best || distance < bestDistance || (distance === bestDistance && (candidate.movement.createdAt < best.movement.createdAt || (candidate.movement.createdAt === best.movement.createdAt && candidate.order < best.order)))) best = candidate;
     }
     if (best) taken.add(best.movement.id);
-    return { ...row, outcome: (best ? "already_recorded" : "new") as StatementOutcome, answeredBy: best && !best.answered ? best.movement : null };
+    return { ...row, outcome: (best ? "already_recorded" : "new") as StatementOutcome, answeredBy: best && !best.answered ? best.parts : [] };
   });
 
   const alsoIn = rows.some((row) => row.outcome === "new") ? await otherAccountWith(context, account.id, prefix, inOpenYear) : null;
@@ -511,7 +521,7 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
       const created = await createMovementsInTransaction(context, inputs);
       // Not a change of the movement: its version and its history stay as they were.
       for (const { answeredBy, date, sourceRef } of rows) {
-        if (answeredBy) await context.money.updateMovement({ ...answeredBy, sourceRef: `${answeredBy.sourceRef ? `${answeredBy.sourceRef} ` : ""}answered:${date}:${sourceRef}` }, context.businessId);
+        for (const movement of answeredBy) await context.money.updateMovement({ ...movement, sourceRef: `${movement.sourceRef ? `${movement.sourceRef} ` : ""}answered:${date}:${sourceRef}` }, context.businessId);
       }
       const waitingMovementIds = created.filter((movement) => movement.headingId === null).map((movement) => movement.id);
       const { zero, notSterling, notCompleted } = counts.skipped;
