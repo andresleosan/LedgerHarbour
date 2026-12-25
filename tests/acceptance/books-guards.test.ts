@@ -338,7 +338,7 @@ it("a stock count put right after the next year began opens the next year too", 
   expect(await balances(l, "2027-01-01")).toMatchObject({ stock: 50_000, "cos.opening_stock": 30_000, "cos.closing_stock": -80_000 });
 });
 
-it("voiding the invoice of an asset takes the asset, its depreciation and its allowance away", async () => {
+it("voiding the invoice of an asset takes the asset, its depreciation and its allowance away, and approving it again brings it back", async () => {
   l = await lab("S1");
   const { invoiceId } = await enterPurchase(l.w, l.books, bill("OVEN", "2026-03-20", 500_000), 0);
   await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { coding: [{ headingId: l.books.headings["Stock bought"], amount: "5000.00", gstTreatment: "zero_rated", isAsset: true }] });
@@ -358,6 +358,16 @@ it("voiding the invoice of an asset takes the asset, its depreciation and its al
   await year({ action: "allowances" });
   const after = await bridge();
   expect([after.assets, after.taxBridge.taxableProfitPence]).toEqual([[], 1_000_000]);
+  // Reviewed again, with another price: it is in the register as it is in the books.
+  const { updatedAt } = await l.w.ok<{ updatedAt: string }>("GET", `/api/invoices/${invoiceId}`);
+  await l.w.ok("POST", `/api/invoices/${invoiceId}/correct`, { seen: updatedAt });
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { subtotal: "4000.00", total: "4000.00", coding: [{ headingId: l.books.headings["Stock bought"], amount: "4000.00", gstTreatment: "zero_rated", isAsset: true }] });
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment: { status: "unpaid" } });
+  expect(await balances(l)).toMatchObject({ fixed_assets: 400_000 });
+  await year({ action: "allowances" });
+  const back = await l.w.ok<{ assets: Array<{ asset: { costPence: number } }>; taxBridge: { taxableProfitPence: number } }>("GET", `${l.w.base}/year-end/${l.books.yearId}`);
+  expect(back.assets.map((row) => row.asset.costPence)).toEqual([400_000]);
+  expect(back.taxBridge.taxableProfitPence).toBeLessThan(1_000_000);
 });
 
 it("an asset whose invoice is voided after its year was approved gives the allowance back in the open year", async () => {
