@@ -135,6 +135,12 @@
       "month": "Type the month as year and month, for example 2026-12.",
       "date": "Choose the pay date."
     },
+    "already": {
+      "title": "That month already has a pay run in your books",
+      "body": "It pays someone in this one: {amount} on {date}. Does this one correct it?",
+      "replace": "Yes, replace it",
+      "another": "No, it is another payment"
+    },
     "paid": {
       "title": "Is one of these the payment of this pay run?",
       "body": "The bank already paid wages this month and they are in your books. Tick the ones for this pay run, so they do not count twice.",

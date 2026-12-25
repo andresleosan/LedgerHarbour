@@ -528,3 +528,28 @@ it("the tax and the contributions of a pay run are paid from the bank as what th
   expect((await cancel()).status).toBe(200);
   expect(await balances(l)).toEqual({ [l.bankKey]: -(run.itisPence + contributions + 5_000), suspense: run.itisPence + contributions + 5_000 });
 });
+
+it("a month of pay calculated again and added again is asked about once, and a second pay is still possible", async () => {
+  l = await lab("E");
+  const first = await postedRun(l, ["500.00"]);
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-20", narrative: "WAGES P ONE", amountPence: -first.netPence }]);
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: (await movementCalled(l, "WAGES P ONE")).id, parts: [{ source: "net_pay", itemId: first.id, amountPence: first.netPence }] });
+  const before = await balances(l);
+  const draft = (line: object = {}) => l!.w.ok<{ id: string; primaryPence: number }>("POST", `${l!.w.base}/payroll/runs`, { period: "2026-03", runDate: "2026-03-25", lines: [{ employeeId: first.lines[0].employeeId, ...line }] });
+  const add = (id: string, body: object = {}) => l!.w.ok<{ id?: string; status?: string; already?: object }>("POST", `${l!.w.base}/payroll/runs/${id}/post`, body);
+  const again = await draft();
+  // On top of the other pay of the month its contributions are higher: it is worked out as a second pay until somebody says that it is not.
+  expect(again.primaryPence).toBeGreaterThan(first.primaryPence);
+  expect(await add(again.id)).toEqual({ already: { id: first.id, runDate: "2026-03-20", netPence: first.netPence } });
+  expect(await balances(l)).toEqual(before);
+  // It is that one: it takes its place, with its own payment still on it.
+  expect(await add(again.id, { replaces: first.id })).toMatchObject({ id: first.id, status: "posted" });
+  expect(await balances(l)).toEqual(before);
+  const { runs } = await l.w.ok<{ runs: Array<{ id: string; status: string }> }>("GET", `${l.w.base}/payroll/runs`);
+  expect(Object.fromEntries(runs.map((run) => [run.id, run.status]))).toEqual({ [first.id]: "posted", [again.id]: "void" });
+  // Or it is another pay, a bonus.
+  const bonus = await draft({ grossPence: 10_000 });
+  expect(await add(bonus.id)).toHaveProperty("already");
+  expect(await add(bonus.id, { replaces: null })).toMatchObject({ id: bonus.id, status: "posted" });
+  expect((await balances(l))["expense.wages"]).toBe(before["expense.wages"] + 10_000);
+});
