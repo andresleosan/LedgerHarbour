@@ -237,6 +237,33 @@ it("a line that pays an invoice is not taken from it to repay a loan", async () 
   expect(await balances(l)).toMatchObject({ loans: 8_000, trade_creditors: -10_000 });
 });
 
+it("the unpaid lists of the close tie with pay, its taxes and a loan still owed, and not when an invoice is missing", async () => {
+  l = await lab("E");
+  const { id: employeeId } = await l.w.ok<{ id: string }>("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const run = await l.w.ok<{ id: string }>("POST", `${l.w.base}/payroll/runs`, { period: "2026-12", runDate: "2026-12-15", lines: [{ employeeId }] });
+  await l.w.ok("POST", `${l.w.base}/payroll/runs/${run.id}/post`, {});
+  await l.w.ok("POST", `${l.w.base}/bank/loans`, { lender: "Island Credit", principalPence: 50_000, drawnOn: "2026-06-01" });
+  const invoiceId = await purchase(l, bill("DUE", "2026-12-10", 9_000));
+  // What a supplier gives back is in the same account of the books and in the other list.
+  const note = await enterPurchase(l.w, l.books, bill("BACK", "2026-12-11", 2_000), 0);
+  await l.w.ok("PATCH", `/api/invoices/${note.invoiceId}/review`, { kind: "credit_note" });
+  await l.w.ok("PATCH", `/api/invoices/${note.invoiceId}/review`, { action: "approve", payment: { status: "unpaid" } });
+  const path = `${l.w.base}/year-end/${l.books.yearId}`;
+  const close = async () => {
+    const { checks, unpaid } = await l!.w.ok<{ checks: Array<{ key: string; status: string; detail: string }>; unpaid: { creditors: { totalPence: number; listedPence: number; ledgerPence: number; ties: boolean } } }>("GET", path);
+    return { check: checks.find((check) => check.key === "unpaid_lists_confirmed")!, owed: unpaid.creditors };
+  };
+  await l.w.ok("POST", path, { action: "confirm_unpaid" });
+  const { check, owed } = await close();
+  expect(owed).toMatchObject({ listedPence: 7_000, ledgerPence: 7_000, ties: true });
+  expect(owed.totalPence).toBeGreaterThan(59_000);
+  expect(check.status).toBe("done");
+  // Its entry taken out of the books: the list has an invoice that they do not.
+  await l.w.persistence.ledgerStore.voidSource(l.w.businessId, "purchase_invoice", invoiceId, "2026-12-10");
+  const missing = await close();
+  expect(missing.check).toMatchObject({ status: "open", detail: expect.stringContaining("suppliers £70.00 listed against £-20.00") });
+});
+
 it("saying late that the business is registered points at what has no GST", async () => {
   l = await lab("S1");
   await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-08-21", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
