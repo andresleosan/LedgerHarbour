@@ -152,7 +152,7 @@ export async function movementId(w: World, yearId: string, narrative: string): P
   return found.id;
 }
 
-export interface OpenItem { source: string; id: string; reference: string | null; contactName: string | null; outstandingPence: number }
+export interface OpenItem { source: string; id: string; reference: string | null; date: string; contactName: string | null; outstandingPence: number }
 
 export async function openItems(w: World): Promise<OpenItem[]> {
   return w.ok<OpenItem[]>("GET", `${w.base}/bank/open-items`);

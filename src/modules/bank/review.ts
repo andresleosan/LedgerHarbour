@@ -13,7 +13,7 @@ import { confirmSuggestions } from "./confirm";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, movementsInRange, penceOf, type BankContext, type BankData, type BankDependencies } from "./context";
 import { listLoans, recordLoanRepayment } from "./loans";
 import { loanFits, loansToReceive, plainlyControl, recordGstSettlement, recordLoanReceived, settlesGst } from "./control-lines";
-import { isPayroll, mayPayOpenItem, openItemLabel, openItemsOf, payrollFits, payrollOfHeading } from "./open-item-doubt";
+import { isPayroll, mayPayOpenItem, openItemLabel, openItemsOf, payrollFits, payrollOfHeading, type PayrollSource } from "./open-item-doubt";
 import { setMovementKind } from "./owner-money";
 import type { CodingRule } from "./repository";
 import { readerFiled, standsAsReaderLeft } from "./reader-filed";
@@ -126,11 +126,24 @@ export interface ReviewQueue {
   alike?: Record<string, string>;
   /** Whether the business settles GST with Revenue Jersey, so the list of choices has it. */
   gst?: boolean;
+  /** What pay runs in the books are still owed (the staff, the tax, the contributions), for the list of choices of a line out. */
+  payroll?: PayrollOwed[];
   aiEnabled: boolean;
   /** Whether this person may file lines. */
   canEdit?: boolean;
   /** LH-082: whether the local reader is on now, so what it is still to classify will not take long. */
   readerOnline?: boolean;
+}
+
+export interface PayrollOwed {
+  source: string;
+  itemId: string;
+  /** The month of the pay run, as 2026-12. */
+  month: string;
+  /** The day it was to be paid. */
+  date: string;
+  /** What is left to pay, above zero. */
+  owedPence: number;
 }
 
 export interface KeptRule {
@@ -159,6 +172,13 @@ async function waitingLine(context: BankContext, movementId: unknown): Promise<M
   if (line.origin !== "statement" || line.headingId !== null || (line.kind ?? "ordinary") !== "ordinary" || allocated) throw new BankError(BANK_ERROR_CODES.LINE_NOT_WAITING);
   return line;
 }
+
+/** What the AI is told each payment of a pay run is; the owner reads it in their own language. */
+const PAYROLL_OPTION: Record<PayrollSource, (month: string) => string> = {
+  net_pay: (month) => `Payment of the staff's wages of ${month}, in the books as a pay run already`,
+  itis_payment: (month) => `Income tax (ITIS) taken off the staff's wages of ${month}, paid to Revenue Jersey`,
+  contributions_payment: (month) => `Social security contributions of the staff for ${month}, paid to the authority`,
+};
 
 export interface ReviewTarget {
   option: LineOption;
@@ -201,10 +221,10 @@ async function targetsFor(context: BankContext, line: Movement, actor: Onboardin
   for (const suggestion of await suggestForMovement(context.businessId, line.id, dependencies)) {
     if (suggestion.type !== "match" || !suggestion.source || !suggestion.itemId) continue;
     const item = (await sources.find((source) => source.source === suggestion.source)?.list(context.businessId))?.find((candidate) => candidate.id === suggestion.itemId);
-    const payroll = item !== undefined && isPayroll(item.source);
-    const name = payroll ? openItemLabel(item) : item?.contactName ?? "";
+    const payroll = item && isPayroll(item.source) ? PAYROLL_OPTION[item.source] : null;
+    const name = item && payroll ? openItemLabel(item) : item?.contactName ?? "";
     invoices += 1;
-    targets.push({ option: { id: `i${invoices}`, kind: "invoice", label: payroll ? `Payment of the staff's wages of ${name}, in the books as a pay run already` : `Unpaid item from ${name} for £${formatPence(left)}` }, choice: { kind: "invoice", source: suggestion.source, itemId: suggestion.itemId }, label: name });
+    targets.push({ option: { id: `i${invoices}`, kind: "invoice", label: payroll?.(name) ?? `Unpaid item from ${name} for £${formatPence(left)}` }, choice: { kind: "invoice", source: suggestion.source, itemId: suggestion.itemId }, label: name });
   }
 
   if (left < Math.abs(pence)) return targets;
@@ -307,7 +327,7 @@ export async function proposeForLine(businessId: BusinessId, movementId: string,
   }
   let target = targets.find((candidate) => candidate.option.id === answer.optionId);
   if (!target) throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);
-  const pay = target.choice.kind === "category" && !(await partlyPlaced(context, line)) ? await payrollPaidAs(context, line, target.choice.headingId, await openItemsOf(context.businessId, await openItemSources(context)), dependencies) : null;
+  const pay = target.choice.kind === "category" && !(await partlyPlaced(context, line)) ? await payrollPaidAs(context, { ...line, narrative: `${line.narrative} ${text}` }, target.choice.headingId, await openItemsOf(context.businessId, await openItemSources(context)), dependencies) : null;
   if (pay) target = { ...target, ...pay };
   const ruleText = target.choice.kind === "category" && line.narrative !== STATEMENT_DEFAULT_NARRATIVE ? acceptedRuleText(answer.ruleText, line.narrative) : null;
   return {
@@ -665,6 +685,7 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
   }
   return { lines: questions, total, proposals, alike, byRule, byReader: byReader.slice(0, RULE_LINES_SHOWN), classifying, tooBig, mayPay,
     gst: await settlesGst(context.profile, context.businessId, new Date().toISOString().slice(0, 10)),
+    payroll: openItems.filter((item) => isPayroll(item.source) && item.outstandingPence < 0).map((item) => ({ source: item.source, itemId: item.id, month: openItemLabel(item), date: item.date, owedPence: -item.outstandingPence })),
     aiEnabled: dependencies.aiEnabled ?? Boolean(dependencies.ai),
     canEdit: await authorizeBank(businessId, actor, dependencies, "edit_finance").then(() => true, () => false),
     readerOnline: classifying.length > 0 && await dependencies.workerQueue!.online(),

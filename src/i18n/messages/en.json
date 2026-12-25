@@ -1228,7 +1228,14 @@
       "transfer": "Transfer between your accounts"
     },
     "payroll": {
-      "net_pay": "Staff pay for {month}"
+      "net_pay": "Staff pay for {month}",
+      "itis_payment": "Income tax (ITIS) on staff pay for {month}",
+      "contributions_payment": "Social security on staff pay for {month}"
+    },
+    "payrollWords": {
+      "net_pay": "wages salaries pay run payroll employees",
+      "itis_payment": "Revenue Jersey payroll taxes employees",
+      "contributions_payment": "contributions payroll employees"
     },
     "interest": "Interest in this payment",
     "interestHint": "Leave it empty if you do not know: what is still owed goes to the loan and the rest is interest.",

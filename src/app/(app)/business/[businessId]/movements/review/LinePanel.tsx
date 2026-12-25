@@ -6,13 +6,13 @@ import type { SupportedLocale } from "@/i18n/config";
 import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import type { MoneyAccount } from "@/modules/accounting/money-repository";
-import type { LineProposalView, ReviewChoice, ReviewProposal } from "@/modules/bank/review";
+import type { LineProposalView, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
 import { Button, Field, Notice, Select, TextInput } from "@/ui/primitives";
 
 import { CategorySelect } from "../../_money/CategorySelect";
 import { fill } from "../movements-shared";
 import styles from "./pending-lines.module.css";
-import { choiceText, forMany, matchesText, matchingHeadings, needsMore, signedPence, type LineGroup, type LineState, type ReviewCopy } from "./pending-lines-shared";
+import { choiceText, forMany, matchesText, matchingHeadings, needsMore, payrollOptions, signedPence, type LineGroup, type LineState, type ReviewCopy } from "./pending-lines-shared";
 
 export interface LinePanelProps {
   id: string;
@@ -32,6 +32,8 @@ export interface LinePanelProps {
   aiEnabled: boolean;
   /** The business settles GST with Revenue Jersey. */
   gst: boolean;
+  /** What pay runs in the books are still owed. */
+  payroll: NonNullable<ReviewQueue["payroll"]>;
   busy: boolean;
   disabled: boolean;
   /** What a screen reader hears after each button: which line it is. */
@@ -45,7 +47,7 @@ export interface LinePanelProps {
 }
 
 /** Every way to say what one line is: one field that finds a category or asks the AI, and the few things that are not a category. */
-export function LinePanel({ id, group, pending, state, patch, copy, locale, headings, accounts, transferHeading, loading, aiEnabled, gst, busy, disabled, context, onApply, onConfirm, onPropose, onApart, onDelete }: LinePanelProps) {
+export function LinePanel({ id, group, pending, state, patch, copy, locale, headings, accounts, transferHeading, loading, aiEnabled, gst, payroll, busy, disabled, context, onApply, onConfirm, onPropose, onApart, onDelete }: LinePanelProps) {
   const [all, setAll] = useState(false);
   const [transfer, setTransfer] = useState(false);
   // A loan received, chosen from the list: who lends it, called as the bank calls the line until the owner says otherwise.
@@ -62,9 +64,9 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
   const transferChoice = state.transferHeading || (transferHeading && headings.some((heading) => heading.id === transferHeading) ? transferHeading : "");
   const hidden = <span className="sr-only"> {context}</span>;
   const proposal: Pick<ReviewProposal, "choice" | "label" | "ruleText"> & Partial<ReviewProposal> | null = state.proposal ?? (pending ? { choice: pending.choice, label: pending.label, ruleText: pending.ruleText } : null);
-  const isProposed = (choice: { headingId?: string; itemId?: string }) => group.proposal !== null
-    && ((group.proposal.choice.kind === "category" && group.proposal.choice.headingId === choice.headingId) || (group.proposal.choice.kind === "invoice" && group.proposal.choice.itemId === choice.itemId));
-  const quick = line.answers.filter((answer) => (answer.kind === "heading" || !many) && !isProposed(answer.kind === "heading" ? { headingId: answer.headingId } : { itemId: answer.itemId }));
+  const isProposed = (choice: { headingId?: string; source?: string; itemId?: string }) => group.proposal !== null
+    && ((group.proposal.choice.kind === "category" && group.proposal.choice.headingId === choice.headingId) || (group.proposal.choice.kind === "invoice" && group.proposal.choice.source === choice.source && group.proposal.choice.itemId === choice.itemId));
+  const quick = line.answers.filter((answer) => (answer.kind === "heading" || !many) && !isProposed(answer.kind === "heading" ? { headingId: answer.headingId } : { source: answer.source, itemId: answer.itemId }));
 
   const transferCategory = (
     <Field label={copy.transferCategory} hint={copy.transferCategoryHint} error={missing && !transferChoice ? copy.chooseCategory : undefined}>
@@ -79,7 +81,8 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
     ...(pence > 0 ? [{ key: "loan_in", label: copy.kinds.loan_in, choice: { kind: "loan_in" as const, loanId: null } }] : []),
   ].filter((option) => matchesText(option.label, state.text));
   const listed: { key: string; label: string; choice: ReviewChoice }[] = typed || all
-    ? [...found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category" as const, headingId: heading.id } })), ...control]
+    // The pay of a run comes before the categories: filed under one of them it would count twice.
+    ? [...(many ? [] : payrollOptions(payroll, line, state.text, copy, locale)), ...found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category" as const, headingId: heading.id } })), ...control]
     : quick.map((answer) => (answer.kind === "heading"
       ? { key: answer.headingId, label: answer.label, choice: { kind: "category", headingId: answer.headingId } }
       : { key: `${answer.source}:${answer.itemId}`, label: choiceText({ kind: "invoice", source: answer.source, itemId: answer.itemId }, answer.label, copy, locale), choice: { kind: "invoice", source: answer.source, itemId: answer.itemId } }));

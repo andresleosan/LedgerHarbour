@@ -3,7 +3,7 @@ import { everydayOrder, foldText, headingMatches } from "@/modules/accounting/he
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 import type { LineProposalView, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
 import type { StatementQuestion } from "@/modules/experience/questions";
-import { formatMonth } from "@/ui/format";
+import { formatMoney, formatMonth } from "@/ui/format";
 
 import { fill } from "../movements-shared";
 
@@ -32,10 +32,13 @@ export function groupLines(queue: Pick<ReviewQueue, "lines" | "proposals" | "ali
 
 export const signedPence = (line: Pick<StatementQuestion, "direction" | "amountPence">) => (line.direction === "out" ? -line.amountPence : line.amountPence);
 
+/** Whether it is something a pay run is owed: the staff, the tax or the contributions. */
+export const paysStaff = (source: string, copy: Pick<ReviewCopy, "payroll">): source is keyof ReviewCopy["payroll"] => source in copy.payroll;
+
 /** What the line would be, in words: the category by its name, what a pay run is owed by its month, anything else by its kind. */
 export function choiceText(choice: ReviewChoice, label: string, copy: ReviewCopy, locale: SupportedLocale): string {
   if (choice.kind === "category") return label;
-  if (choice.kind === "invoice" && choice.source in copy.payroll) return fill(copy.payroll[choice.source as keyof ReviewCopy["payroll"]], { month: formatMonth(label, locale) });
+  if (choice.kind === "invoice" && paysStaff(choice.source, copy) && label) return fill(copy.payroll[choice.source], { month: formatMonth(label, locale) });
   return label ? `${copy.kinds[choice.kind]}: ${label}` : copy.kinds[choice.kind];
 }
 
@@ -45,8 +48,8 @@ export const needsMore = (choice: ReviewChoice): boolean => choice.kind === "tra
 /** Only these may be answered for several lines at once. */
 export const forMany = (choice: ReviewChoice): boolean => choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out";
 
-/** What a tap filed and the API can really take back, with its own audit entry: a category, money of the owner's, GST or a loan received. */
-export const undoable = (choice: ReviewChoice): boolean => choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out" || choice.kind === "gst" || choice.kind === "loan_in";
+/** What a tap filed and the API can really take back, with its own audit entry: a category, money of the owner's, GST, a loan received or what a pay run was owed. */
+export const undoable = (choice: ReviewChoice, copy: Pick<ReviewCopy, "payroll">): boolean => (choice.kind === "invoice" && paysStaff(choice.source, copy)) || choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out" || choice.kind === "gst" || choice.kind === "loan_in";
 
 /** A line filed on this visit, still shown where it was: `before` is the row that came after it. */
 export interface FiledGroup { group: LineGroup; before: string | null; place: string; choice: ReviewChoice; movementIds: string[]; ruleId: string | null; rulesBefore: ReadonlySet<string> | null }
@@ -74,6 +77,22 @@ export function matchingHeadings(headings: readonly AccountHeading[], text: stri
   const usual = everydayOrder(headings);
   const order = direction === "out" ? OUT : IN;
   return order.flatMap((group) => usual.filter((heading) => heading.group === group && headingMatches(heading, text, groupLabels[group])));
+}
+
+/** How many payments of pay runs the list offers: the ones nearest the line's day. */
+const PAYROLL_SHOWN = 6;
+const day = (date: string) => Date.parse(date) / 86_400_000;
+
+/** What pay runs are still owed that has what was typed (all of it with nothing typed), for a line out: the likeliest months first. */
+export function payrollOptions(owed: NonNullable<ReviewQueue["payroll"]>, line: Pick<StatementQuestion, "direction" | "date">, text: string, copy: ReviewCopy, locale: SupportedLocale): { key: string; label: string; choice: ReviewChoice }[] {
+  if (line.direction === "in") return [];
+  return [...owed].sort((left, right) => Math.abs(day(left.date) - day(line.date)) - Math.abs(day(right.date) - day(line.date)))
+    .map(({ source, itemId, month, owedPence }) => {
+      const choice: ReviewChoice = { kind: "invoice", source, itemId };
+      return { key: `${source}:${itemId}`, label: `${choiceText(choice, month, copy, locale)} · ${formatMoney(owedPence)}`, words: paysStaff(source, copy) ? copy.payrollWords[source] : "", choice };
+    })
+    .filter(({ label, words }) => matchesText(`${label} ${words}`, text)).slice(0, PAYROLL_SHOWN)
+    .map(({ key, label, choice }) => ({ key, label, choice }));
 }
 
 /** Whether something that is not a category has what was typed, or belongs in the whole list. */

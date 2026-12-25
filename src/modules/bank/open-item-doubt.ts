@@ -44,28 +44,37 @@ export function namesContact(narrative: string, contactName: string | null): boo
 }
 
 /** What a pay run in the books still has to be paid (../payroll/registration.ts): the sources of its open items. */
-export const PAYROLL_SOURCES = ["net_pay"] as const;
+export const PAYROLL_SOURCES = ["net_pay", "itis_payment", "contributions_payment"] as const;
 export type PayrollSource = (typeof PAYROLL_SOURCES)[number];
 export const isPayroll = (source: string): source is PayrollSource => (PAYROLL_SOURCES as readonly string[]).includes(source);
 
 const COMPANY = /\b(ltd|limited|llp|plc|inc)\b/;
 /** Words for what staff take home. «Payroll» is not one: it is in the lines of whoever sells the software. */
 const WAGES = /\b(wages?|salary|salaries|nominas?|sueldos?|salarios?)\b/;
+/** The income tax taken off the staff's pay. «Revenue Jersey» alone may be GST or the owner's own tax: then the amount says it. */
+const ITIS = /\bitis\b|\b(tax|impuestos?)\b.*\b(wages|salaries|staff|nominas?|sueldos?|empleados?)\b/;
+const CONTRIBUTIONS = /\b(social|soc) ?sec(urity)?\b|\bseguridad social\b|\bcotizaci(on|ones)\b/;
+/** The owner's own contributions. */
+const OWN_CONTRIBUTIONS = /\bclass ?2\b/;
+/** The office that takes the GST, the income tax and the contributions: never somebody of the staff. */
+const TAX_OFFICE = /\b(revenue jersey|treasury)\b/;
 
 /** Which of those payments a line says it is; null when it does not say. */
 export function plainlyPayroll(narrative: string): PayrollSource | null {
   const text = folded(narrative);
-  return WAGES.test(text) && !COMPANY.test(text) ? "net_pay" : null;
+  if (COMPANY.test(text) || OWN_CONTRIBUTIONS.test(text)) return null;
+  return ITIS.test(text) ? "itis_payment" : CONTRIBUTIONS.test(text) ? "contributions_payment" : WAGES.test(text) ? "net_pay" : null;
 }
 
 /** Which payment of a pay run a category stands for, "other" for any other category, and null with no category. */
 export type FiledAs = PayrollSource | "other" | null;
 export async function payrollOfHeading(businessId: BusinessId, headingId: string | null, chart: Pick<ChartReader, "accountForHeading"> | undefined): Promise<FiledAs> {
   if (headingId === null) return null;
-  return (await chart?.accountForHeading(businessId, headingId)) === SYSTEM.wages ? "net_pay" : "other";
+  const account = await chart?.accountForHeading(businessId, headingId);
+  return account === SYSTEM.wages ? "net_pay" : account === SYSTEM.employerContributions ? "contributions_payment" : "other";
 }
 
-/** A payment of a pay run that a line may be. `exact`: of its amount to the penny. `kind`: of the kind the line is, whatever the amount. */
+/** A payment of a pay run (its staff, the tax or the contributions) that a line may be. `exact`: of its amount to the penny. `kind`: of the kind the line is, whatever the amount. */
 export interface PayrollFit<Item extends OpenItem> { item: Item; exact: boolean; kind: boolean }
 
 /**
@@ -76,8 +85,10 @@ export interface PayrollFit<Item extends OpenItem> { item: Item; exact: boolean;
 export function payrollFits<Item extends OpenItem>(line: Pick<Movement, "movementDate" | "amount" | "narrative">, items: readonly Item[], filedAs: FiledAs = null): PayrollFit<Item>[] {
   const pence = penceOf(line);
   if (pence >= 0 || plainlyControl(line.narrative, pence) !== null) return [];
+  // What the line says of the tax or the contributions says more than a category, which had to do before they had a place of their own:
+  // what goes to the tax office as wages is the tax taken off them.
   const says = plainlyPayroll(line.narrative);
-  const kind = filedAs ?? says;
+  const kind = says !== null && says !== "net_pay" ? says : filedAs === "net_pay" && TAX_OFFICE.test(folded(line.narrative)) ? "itis_payment" : filedAs ?? says;
   const late = (item: OpenItem) => daysBetween(item.date, line.movementDate);
   // Nobody is paid for a month before it begins: the same wages of the month before are of another run.
   const begins = (item: OpenItem) => [`${openItemLabel(item)}-01`, item.date].sort()[0];
@@ -93,7 +104,7 @@ export const openItemLabel = (item: OpenItem): string => (isPayroll(item.source)
 
 /**
  * Whether a bank line may pay, or be paid by, something the business still has open: by its amount and date, by who it names, or
- * as the pay of a run in the books when it is wages or would be filed as such (`filedAs`).
+ * as the pay of a run in the books, its tax or its contributions, when it is that or would be filed as such (`filedAs`).
  */
 export function mayPayOpenItem(line: Pick<Movement, "movementDate" | "amount" | "narrative">, items: readonly OpenItem[], filedAs: FiledAs = null): boolean {
   const pence = penceOf(line);

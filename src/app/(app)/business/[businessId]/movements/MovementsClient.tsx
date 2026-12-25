@@ -19,9 +19,10 @@ import { MovementForm } from "./MovementForm";
 import local from "./movements.module.css";
 import { SignedAmount, signedText } from "./SignedAmount";
 import { FIELD_FOR, PAGE, emptyForm, errorFor, fill, typedPence, usable, defaultDate, type Edit, type Errors, type Form } from "./movements-shared";
+import { paysStaff } from "./review/pending-lines-shared";
 
 /** A line of the list; `settles` is what one with no category pays: an invoice, the GST, a loan received. */
-type Movement = StoredMovement & { settles?: { source: string; pence: number } };
+type Movement = StoredMovement & { settles?: { source: string; pence: number; items: Array<{ source: string; itemId: string }> } };
 
 const NO_ERRORS: Errors = {};
 type Focus = { to: "row"; id: string } | { to: "heading" } | { to: "add" };
@@ -217,7 +218,10 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   // A statement line already sorted goes back to «Por revisar», where it gets its new category.
   const recode = async (movement: Movement) => {
     setBusy(movement.id); setRowErrors({});
-    const result = movement.settles ? await send(`${api}/bank/movements/${movement.id}/kind`, "PATCH", { kind: "ordinary" }) : await send(`${api}/statement-imports/tray/${movement.id}`, "PATCH", { headingId: null });
+    // What it paid of a pay run is owed again. Wages filed as a cost before they paid one wait too: that cost would count beside the run's.
+    const staff = movement.settles?.items.filter(({ source }) => paysStaff(source, messages[locale].review)) ?? [];
+    const off = staff.length > 0 ? await send(`${api}/bank/allocations`, "POST", { movementId: movement.id, parts: staff.map((item) => ({ ...item, amountPence: 0 })) }) : null;
+    const result = off && (!off.ok || movement.headingId === null) ? off : movement.settles && !off ? await send(`${api}/bank/movements/${movement.id}/kind`, "PATCH", { kind: "ordinary" }) : await send(`${api}/statement-imports/tray/${movement.id}`, "PATCH", { headingId: null });
     if (result.ok) { router.push(hrefFor(`/business/${businessId}/movements/review`)); return; }
     setRowErrors({ [movement.id]: errorFor(result.code, copy) });
     setBusy(null);
@@ -300,7 +304,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const waiting = isWaiting(movement);
     const undoable = fromStatement(movement) && !readOnly;
     const editable = movement.origin === "manual" && !undoable && !readOnly;
-    const recodable = movement.origin === "statement" && movement.transferGroupId === null && (movement.headingId !== null || movement.settles?.source === "gst" || movement.settles?.source === "loan_received") && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
+    const recodable = movement.origin === "statement" && movement.transferGroupId === null && (movement.headingId !== null || movement.settles?.source === "gst" || movement.settles?.source === "loan_received" || (movement.settles !== undefined && paysStaff(movement.settles.source, messages[locale].review))) && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
     const isOpen = open === movement.id;
     const source = movement.origin === "manual" ? null : copy.origins[movement.origin];
     const deleteButton: ReactNode = <Button variant="danger" disabled={busy !== null} onClick={() => void remove(movement)}>{copy.delete}{context}</Button>;

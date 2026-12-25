@@ -489,3 +489,42 @@ it("wages that reach the bank after their pay run is in the books pay it, one pe
   // With no run waiting to be paid, the rule files wages as always.
   expect((await statement(l, "2026-05-01", "2026-05-31", [{ date: "2026-05-20", narrative: "WAGES CASUAL", amountPence: -5_000 }], { balances: false })).body.codedByRules).toBe(1);
 });
+
+it("the tax and the contributions of a pay run are paid from the bank as what they are, and the run cannot be cancelled under them", async () => {
+  l = await lab("E");
+  for (const text of ["REVENUE JERSEY", "SOCIAL SECURITY"]) await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: text, headingId: l.books.headings["Staff costs"] });
+  const run = await postedRun(l, ["900.00", "700.00"]);
+  const contributions = run.primaryPence + run.secondaryPence;
+  const imported = await statement(l, "2026-04-01", "2026-04-30", [
+    { date: "2026-04-10", narrative: "REVENUE JERSEY ITIS", amountPence: -(run.itisPence - 100) },
+    { date: "2026-04-11", narrative: "REVENUE JERSEY", amountPence: -100 },
+    { date: "2026-04-12", narrative: "SOCIAL SECURITY JSY", amountPence: -contributions },
+    { date: "2026-04-13", narrative: "TAX OFFICE", amountPence: -5_000 },
+  ]);
+  expect(imported.body).toMatchObject({ imported: 4, codedByRules: 0 });
+  const before = await balances(l);
+  const id = async (narrative: string) => (await movementCalled(l!, narrative)).id;
+  const choice = (source: string) => ({ kind: "invoice", source, itemId: "2026-03" });
+  const first = await review(l);
+  expect(first.proposals[await id("REVENUE JERSEY ITIS")]).toMatchObject({ choice: choice("itis_payment"), label: "2026-03", sure: false });
+  expect(first.proposals[await id("SOCIAL SECURITY JSY")]).toMatchObject({ choice: choice("contributions_payment"), sure: true });
+  expect(first.proposals[await id("TAX OFFICE")]).toBeUndefined();
+  expect(first.payroll).toEqual(expect.arrayContaining([{ source: "itis_payment", itemId: "2026-03", month: "2026-03", date: "2026-03-20", owedPence: run.itisPence }]));
+  for (const [narrative, source] of [["REVENUE JERSEY ITIS", "itis_payment"], ["SOCIAL SECURITY JSY", "contributions_payment"]]) expect((await answerWith(l, await id(narrative), choice(source))).status).toBe(200);
+  // What is left of the tax is now the other line's amount.
+  expect((await review(l)).proposals[await id("REVENUE JERSEY")]).toMatchObject({ choice: choice("itis_payment"), sure: true });
+  expect((await answerWith(l, await id("REVENUE JERSEY"), choice("itis_payment"))).status).toBe(200);
+  const paid = await balances(l);
+  expect([paid.itis_payable ?? 0, paid.social_security_payable ?? 0]).toEqual([0, 0]);
+  expect([paid["expense.wages"], paid["expense.employer_contributions"]]).toEqual([run.grossPence, before["expense.employer_contributions"]]);
+
+  const cancel = () => l!.w.call<{ error?: { code: string } }>("POST", `${l!.w.base}/payroll/runs/${run.id}/void`, {});
+  expect((await cancel()).body.error?.code).toBe("PAY_RUN_HAS_PAYMENTS");
+  // Undone from Movements, where the refusal sends: the lines wait again and the run can be cancelled.
+  for (const movement of await l.w.ok<Array<{ id: string; settles?: { items: Array<{ source: string; itemId: string }> } }>>("GET", `${l.w.base}/movements?yearId=${l.books.yearId}`)) {
+    if (movement.settles) await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: movement.id, parts: movement.settles.items.map((item) => ({ ...item, amountPence: 0 })) });
+  }
+  expect((await review(l)).total).toBe(4);
+  expect((await cancel()).status).toBe(200);
+  expect(await balances(l)).toEqual({ [l.bankKey]: -(run.itisPence + contributions + 5_000), suspense: run.itisPence + contributions + 5_000 });
+});
