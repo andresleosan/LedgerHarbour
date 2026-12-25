@@ -104,7 +104,7 @@ export interface LoanRepayment {
 
 /**
  * Splits a repayment line into the loan's capital and its interest (BNK-5). The two parts must add up to the line.
- * Doing it again for the same line replaces the earlier split.
+ * Doing it again for the same line replaces the earlier split. A line that already pays something else is refused.
  */
 export async function recordLoanRepayment(businessId: BusinessId, movementId: string, split: LoanRepayment, actor: OnboardingActor, dependencies: BankDependencies = {}): Promise<{ movement: Movement; capitalPence: number; interestPence: number }> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
@@ -124,7 +124,9 @@ export async function recordLoanRepayment(businessId: BusinessId, movementId: st
       const loan = typeof split.loanId === "string" ? await context.bank.findLoan(context.businessId, split.loanId) : null;
       if (!loan) throw new BankError(BANK_ERROR_CODES.LOAN_NOT_FOUND);
 
-      for (const row of await context.bank.listAllocationsForMovement(context.businessId, current.id)) await context.bank.deleteAllocation(context.businessId, row.id);
+      const before = await context.bank.listAllocationsForMovement(context.businessId, current.id);
+      if (before.some((row) => row.source !== LOAN_SOURCE)) throw new BankError(BANK_ERROR_CODES.MOVEMENT_ALLOCATED);
+      for (const row of before) await context.bank.deleteAllocation(context.businessId, row.id);
       const repaid = (await capitalRepaid(context, context.businessId, loan.id)).totalPence;
       if (capitalPence > loan.principalPence - repaid) throw new BankError(BANK_ERROR_CODES.SPLIT_MISMATCH);
 

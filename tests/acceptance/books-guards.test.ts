@@ -220,6 +220,23 @@ it("a line is the owner's own money or the payment of an invoice, whoever says i
   expect((await balances(l)).trade_creditors ?? 0).toBe(owed);
 });
 
+it("a line that pays an invoice is not taken from it to repay a loan", async () => {
+  l = await lab("S1");
+  const invoiceId = await purchase(l, bill("LOAN", "2026-03-20", 10_000));
+  const loan = await l.w.ok<{ id: string }>("POST", `${l.w.base}/bank/loans`, { lender: "Island Credit", principalPence: 50_000, drawnOn: "2026-01-02" });
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-25", narrative: "PAYS", amountPence: -10_000 }]);
+  const movementId = (await movementCalled(l, "PAYS")).id;
+  const repay = (capitalPence: number) => l!.w.call("POST", `${l!.w.base}/bank/loans/repayments`, { movementId, loanId: loan.id, capitalPence, interestPence: 10_000 - capitalPence });
+  const paid = (amountPence: number) => l!.w.ok("POST", `${l!.w.base}/bank/allocations`, { movementId, parts: [{ source: "purchase_invoice", itemId: invoiceId, amountPence }] });
+  await paid(10_000);
+  expect(await repay(10_000)).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_ALLOCATED" } } });
+  expect(await balances(l)).toEqual({ [l.bankKey]: -10_000, "cos.purchases": 10_000 });
+  // Let go of, it can be; and its split can be put right.
+  await paid(0);
+  for (const capital of [10_000, 8_000]) expect((await repay(capital)).status).toBe(200);
+  expect(await balances(l)).toMatchObject({ loans: 8_000, trade_creditors: -10_000 });
+});
+
 it("saying late that the business is registered points at what has no GST", async () => {
   l = await lab("S1");
   await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-08-21", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
