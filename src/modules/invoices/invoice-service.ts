@@ -37,7 +37,6 @@ import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit } from "../registry/contract";
 import { resolveInvoiceCodingRepository, supplierKey, type InvoiceCodingLine, type InvoiceCodingRepository } from "./invoice-coding-repository";
 import { invoiceNarrative, shareDebit } from "./payment-shares";
-import type { BankRepository } from "../bank/repository";
 import type { GstTreatment } from "../gst/contract";
 import { createDefaultProfileReader, type ProfileReader } from "../profile/contract";
 import { isInPounds } from "./reader-paper";

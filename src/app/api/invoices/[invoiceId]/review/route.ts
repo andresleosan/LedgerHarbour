@@ -86,7 +86,6 @@ export async function PATCH(request: Request, context: RouteContext) {
       headings: persistence.headingRepository,
       money: persistence.moneyRepository,
       ledger: persistence.ledgerStore,
-      bank: persistence.bankRepository,
       purchases: persistence.purchasesRepository,
       profileReader: persistence.profileReader,
     };
