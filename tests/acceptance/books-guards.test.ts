@@ -389,6 +389,20 @@ it("a customer who pays too much: the line waits for the rest, and only for it",
   expect((await review(l)).total).toBe(0);
 });
 
+it("a collection taken off its sale leaves the whole line waiting, not filed where only its rest was", async () => {
+  l = await lab("S2");
+  const sale = await issueSale(l.w, { key: "S", customer: "Quay Cafe", date: "2026-08-10", lines: [{ description: "Work", netPence: 10_000, treatment: "standard" }] });
+  await statement(l, "2026-08-01", "2026-08-31", [{ date: "2026-08-20", narrative: "QUAY CAFE", amountPence: 15_750 }]);
+  const { id } = await movementCalled(l, "QUAY CAFE");
+  const collected = (amountPence: number) => l!.w.ok("POST", `${l!.w.base}/bank/allocations`, { movementId: id, parts: [{ source: "sales_invoice", itemId: sale.id, amountPence }] });
+  await collected(10_500);
+  await l.w.ok("POST", `${l.w.base}/review/${id}`, { choice: { kind: "category", headingId: l.books.headings["Sales"] } });
+  expect(await balances(l)).toEqual({ [l.bankKey]: 15_750, "income.sales": -15_000, gst_control: -750 });
+  await collected(0);
+  expect(await balances(l)).toEqual({ [l.bankKey]: 15_750, trade_debtors: 10_500, "income.sales": -10_000, gst_control: -500, suspense: -15_750 });
+  expect((await review(l)).lines).toMatchObject([{ movementId: id, amountPence: 15_750 }]);
+});
+
 it("a movement, a transfer or an adjustment sent again after a lost answer is not entered twice", async () => {
   l = await lab("S1");
   const { base } = l.w;

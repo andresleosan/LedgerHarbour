@@ -162,6 +162,40 @@ describe("saying how an invoice was paid when a bank line paid it", () => {
   });
 });
 
+describe("letting go of a bank line that has a category", () => {
+  const file = (id: string) => l.w.ok("POST", `${l.w.base}/review/${id}`, { choice: { kind: "category", headingId: l.books.headings["Phone"] }, keepRule: false });
+  /** «Soltar la línea y corregir», and approved again with the payment it proposes. */
+  const corrected = async (invoiceId: string) => {
+    const { body: { updatedAt } } = await l.w.call<{ updatedAt: string }>("GET", `/api/invoices/${invoiceId}`);
+    const back = await l.w.ok<{ correctedFrom: { paymentStatus: string } }>("POST", `/api/invoices/${invoiceId}/correct`, { seen: updatedAt, releaseBank: true });
+    expect(back.correctedFrom.paymentStatus).toBe("unpaid");
+    return approve(l, invoiceId, { status: "unpaid" });
+  };
+
+  it("leaves all of it waiting when the category was only for the rest", async () => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("PART", "2026-08-20", 10_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-08-25", narrative: "CARD SHOP", amountPence: -15_000 }]);
+    await match(l, lines["CARD SHOP"], invoiceId, 10_000);
+    await file(lines["CARD SHOP"]);
+    expect(await books(l)).toEqual({ bank: -15_000, "cos.purchases": 10_000, "expense.office": 5_000 });
+    expect((await corrected(invoiceId)).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -15_000, "cos.purchases": 10_000, trade_creditors: -10_000, suspense: 15_000 });
+    expect(await waiting(l)).toEqual([lines["CARD SHOP"]]);
+  });
+
+  it("leaves them all waiting when several paid it, so that no cost is there twice", async () => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("TWO", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-03-25", narrative: "PART ONE", amountPence: -6_000 }, { date: "2026-03-28", narrative: "PART TWO", amountPence: -4_000 }]);
+    for (const [name, pence] of [["PART ONE", 6_000], ["PART TWO", 4_000]] as const) { await file(lines[name]); await match(l, lines[name], invoiceId, pence); }
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000 });
+    expect((await corrected(invoiceId)).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000, trade_creditors: -10_000, suspense: 10_000 });
+    expect((await waiting(l)).sort()).toEqual(Object.values(lines).sort());
+  });
+});
+
 describe("a payment somebody typed", () => {
   it("is still found when its invoice comes, after the statement brought its own line", async () => {
     l = await openLab("S1");

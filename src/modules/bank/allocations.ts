@@ -123,6 +123,14 @@ async function loadMovement(resolved: Resolved, businessId: BusinessId, movement
   return movement;
 }
 
+/** Whether these rows of the line are all of it and all that paid their item: only then is the category it may have the whole line's. */
+async function paidAllAlone(resolved: Resolved, source: OpenItemSource | undefined, businessId: BusinessId, pence: number, rows: StoredAllocation[]): Promise<boolean> {
+  const [{ movementId, source: name, itemId }] = rows;
+  if (rows.reduce((sum, row) => sum + Math.abs(row.amountPence), 0) !== Math.abs(pence)) return false;
+  if ((await liveAllocations(resolved.money, businessId, await resolved.bank.listAllocationsForItem(businessId, name, itemId))).some((row) => row.movementId !== movementId)) return false;
+  return !(await source?.list(businessId))?.some((item) => item.id === itemId);
+}
+
 export function createAllocationWriter(bank?: BankRepository, dependencies: Omit<AllocationDependencies, "bank"> = {}): AllocationWriter {
   return {
     async allocate(businessId, movementId, parts, actorId) {
@@ -143,6 +151,7 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
         let committed = existing.filter((row) => !replaced.has(`${row.source}\u0000${row.itemId}`)).reduce((sum, row) => sum + Math.abs(row.amountPence), 0);
         const stored: StoredAllocation[] = [];
         const lists = new Map<string, OpenItem[]>();
+        let waits = false;
         for (const part of parts) {
           if (typeof part?.source !== "string" || typeof part.itemId !== "string" || !part.source || !part.itemId) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
           if (!Number.isSafeInteger(part.amountPence)) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
@@ -150,6 +159,9 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
           const magnitude = Math.abs(part.amountPence);
           if (magnitude === 0) {
             // Removing a part: the allocation goes and its source is told the smaller total.
+            if (previous.length > 0 && movement.origin === "statement" && movement.headingId !== null) {
+              waits ||= !(await paidAllAlone(resolved, sources.find((candidate) => candidate.source === part.source), businessId, pence, previous));
+            }
             for (const row of previous) {
               await resolved.bank.deleteAllocation(businessId, row.id);
               touched.set(`${row.source}\u0000${row.itemId}`, { source: row.source, itemId: row.itemId, account: row.account });
@@ -177,6 +189,9 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
           touched.set(`${part.source}\u0000${part.itemId}`, { source: part.source, itemId: part.itemId, account });
         }
         for (const { source, itemId, account } of touched.values()) await notifySource(resolved, sources, businessId, source, itemId, account);
+        // Its category was only for what the item left of it, or one of several lines: kept, it would take in silence what is let go. All of it waits.
+        const line = waits ? await resolved.money.lockMovement(movementId, businessId) : null;
+        if (line && line.deletedAt === null) await resolved.money.updateMovement({ ...line, headingId: null, codedByRuleId: null, updatedAt: new Date().toISOString() }, businessId);
         return stored;
       });
 
