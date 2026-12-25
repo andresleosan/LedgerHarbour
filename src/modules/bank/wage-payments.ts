@@ -98,5 +98,6 @@ export function wagePayments(persistence: PersistenceContext): WagePayments {
     join: (businessId, run, movementIds, actorId) => join(books, businessId, run, movementIds, actorId),
     trim: (businessId, run, actorId) => trim(books, businessId, run, actorId),
     release: (businessId, payRunId, actorId) => release(books, businessId, payRunId, actorId),
+    settling: (businessId, operation) => money.transaction(() => bank.settling(businessId, operation)),
   };
 }

@@ -569,3 +569,27 @@ it("a payroll summary corrected to less after the bank paid it leaves what was p
   expect([after["expense.wages"], after.wages_payable ?? 0, after[l.bankKey]]).toEqual([90_000, 0, -85_000]);
   expect((await review(l)).lines.map((line) => [line.movementId, line.amountPence])).toEqual(expect.arrayContaining([[pay, 5_000], [rest, 5_000]]));
 });
+
+it("a pay run cancelled while somebody matches its payment is left owing nothing", async () => {
+  l = await lab("E");
+  const run = await postedRun(l, ["900.00"]);
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-20", narrative: "WAGES P ONE", amountPence: -run.netPence }]);
+  const movementId = (await movementCalled(l, "WAGES P ONE")).id;
+  // The match comes in once the cancelling has looked at what paid the run, and has time to finish if nothing holds it.
+  const { ledgerStore } = l.w.persistence;
+  const voidSource = ledgerStore.voidSource.bind(ledgerStore);
+  let looked!: () => void;
+  const looking = new Promise<void>((resolve) => { looked = resolve; });
+  vi.spyOn(ledgerStore, "voidSource").mockImplementationOnce(async (...asked) => {
+    looked();
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    return voidSource(...asked);
+  });
+  const cancelling = l.w.call("POST", `${l.w.base}/payroll/runs/${run.id}/void`, {});
+  await looking;
+  const matching = l.w.call("POST", `${l.w.base}/bank/allocations`, { movementId, parts: [{ source: "net_pay", itemId: run.id, amountPence: run.netPence }] });
+  expect((await cancelling).status).toBe(200);
+  expect((await matching).status).toBe(404); // the run it would pay is no more
+  expect((await balances(l)).wages_payable ?? 0).toBe(0);
+  expect((await review(l)).lines.map((line) => line.movementId)).toEqual([movementId]);
+});
