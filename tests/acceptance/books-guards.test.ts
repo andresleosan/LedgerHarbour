@@ -553,3 +553,19 @@ it("a month of pay calculated again and added again is asked about once, and a s
   expect(await add(bonus.id, { replaces: null })).toMatchObject({ id: bonus.id, status: "posted" });
   expect((await balances(l))["expense.wages"]).toBe(before["expense.wages"] + 10_000);
 });
+
+it("a payroll summary corrected to less after the bank paid it leaves what was paid over to be answered", async () => {
+  l = await lab("E");
+  await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const send = (gross: string, net: string, replaces?: string) => l!.w.ok<{ id: string }>("POST", `${l!.w.base}/payroll/imports`, { period: "2026-03", runDate: "2026-03-31", csv: `employee,gross,itis,primary,secondary,net\nAlex Invented,${gross},100.00,50.00,60.00,${net}\n`, ...(replaces ? { replaces } : {}) });
+  const run = await send("1000.00", "850.00");
+  await statement(l, "2026-03-01", "2026-04-30", [{ date: "2026-03-31", narrative: "ALEX PAY", amountPence: -80_000 }, { date: "2026-04-02", narrative: "ALEX REST", amountPence: -5_000 }]);
+  const [pay, rest] = [(await movementCalled(l, "ALEX PAY")).id, (await movementCalled(l, "ALEX REST")).id];
+  for (const [movementId, amountPence] of [[pay, 80_000], [rest, 5_000]] as const) await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId, parts: [{ source: "net_pay", itemId: run.id, amountPence }] });
+  expect((await review(l)).total).toBe(0);
+  // £100 less: the last payment is free again, and so is £50 of the one before.
+  await send("900.00", "750.00", run.id);
+  const after = await balances(l);
+  expect([after["expense.wages"], after.wages_payable ?? 0, after[l.bankKey]]).toEqual([90_000, 0, -85_000]);
+  expect((await review(l)).lines.map((line) => [line.movementId, line.amountPence])).toEqual(expect.arrayContaining([[pay, 5_000], [rest, 5_000]]));
+});

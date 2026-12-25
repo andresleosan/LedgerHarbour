@@ -447,6 +447,7 @@ async function postRun(context: Context, run: PayRun, paidBy: string[] | undefin
   const posted = await context.payroll.savePayRun({ ...run, status: "posted", postedAt: run.postedAt ?? new Date().toISOString() });
   await audit(context, "payroll_run_posted", posted.id, { period: posted.period, source: posted.source, ...(payments.length > 0 ? { movementIds: payments } : {}) });
   if (context.wages && payments.length > 0) await context.wages.join(context.businessId, posted, payments, context.actorId);
+  await context.wages?.trim(context.businessId, posted, context.actorId);
   return posted;
 }
 
