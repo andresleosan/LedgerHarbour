@@ -1,5 +1,5 @@
 import type { messages } from "@/i18n/config";
-import { everydayOrder, headingMatches } from "@/modules/accounting/heading-search";
+import { everydayOrder, foldText, headingMatches } from "@/modules/accounting/heading-search";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 import type { LineProposalView, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
 import type { StatementQuestion } from "@/modules/experience/questions";
@@ -73,7 +73,7 @@ export function matchingHeadings(headings: readonly AccountHeading[], text: stri
 }
 
 /** Whether something that is not a category has what was typed, or belongs in the whole list. */
-export const matchesText = (label: string, text: string): boolean => fold(label).includes(fold(text.trim()));
+export const matchesText = (label: string, text: string): boolean => foldText(label).includes(foldText(text.trim()));
 
 export function reviewErrorText(code: string | undefined, copy: ReviewCopy): string {
   switch (code) {
