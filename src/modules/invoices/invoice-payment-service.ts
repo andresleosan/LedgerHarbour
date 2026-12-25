@@ -136,34 +136,42 @@ async function changeApproved(
   return saved;
 }
 
-/** Takes the bank lines off the invoice, all of them back to review: in the category one may have had, nobody would look at it again. Gives the lines. */
-async function sendLinesBack(invoice: Invoice, resolved: InvoiceTransactionDependencies, bank: BankRepository): Promise<string[]> {
+/**
+ * Takes the bank lines off the invoice, all of them back to review: in the category one may have had, nobody would look at it again.
+ * A payment somebody `typed` cannot wait there: it keeps its category, where it counts again.
+ */
+async function sendLinesBack(invoice: Invoice, resolved: InvoiceTransactionDependencies, bank: BankRepository): Promise<{ lines: string[]; typed?: string }> {
   const lines = await releaseItemAllocations(invoice.businessId, PURCHASE_SOURCE, invoice.id, { bank, money: resolved.money, ledger: resolved.ledger });
+  let typed: string | undefined;
   for (const movementId of lines) {
     const line = await resolved.money.findMovement(movementId, invoice.businessId);
-    if (line?.headingId) await resolved.money.updateMovement({ ...line, headingId: null, codedByRuleId: null, updatedAt: new Date().toISOString() }, invoice.businessId);
+    if (line?.origin === "manual") typed ??= line.id;
+    else if (line?.headingId) await resolved.money.updateMovement({ ...line, headingId: null, codedByRuleId: null, updatedAt: new Date().toISOString() }, invoice.businessId);
   }
-  return lines;
+  return { lines, typed };
 }
 
 /**
  * Changes how an approved invoice was paid: its movements are replaced (paid) or removed (not paid,
  * paid privately) atomically, or matched with the payment already in the books. Movements of a closed year are never touched.
  * One that a bank line paid, all or in part, was paid that way: any other payment would count twice. Saying it is not paid
- * takes the line off it, back to review.
+ * takes the line off it, back to review; a payment somebody typed would count beside the invoice, so it is asked about first.
  */
 export async function changeInvoicePayment(invoiceId: InvoiceId, actor: OnboardingActor, payment: unknown, input: InvoiceDependencies = {}): Promise<Invoice> {
   const answer = normalizePayment(payment);
   const moved = new Set<string>();
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
     const bank = await bankFor(resolved.money, resolved.bank);
+    let typed: string | undefined;
     if (answer.status === "unpaid") {
-      for (const movementId of await sendLinesBack(current, resolved, bank)) moved.add(movementId);
+      const back = await sendLinesBack(current, resolved, bank);
+      for (const movementId of back.lines) moved.add(movementId);
+      typed = back.typed;
     } else if (await paidByBankLines(current, { money: resolved.money, bank }) > 0) throw new InvoiceError(INVOICE_ERROR_CODES.PAID_BY_BANK_LINE);
     // The owner's own payment is entered on the invoice's date; one from an account, on the day it was paid.
     if (answer.status === "paid_privately") await requireDateOpen(resolved.ledger, current);
     // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
-    const written = await payInvoice(resolved, transactionTenancy, actorId, current, answer, { ask: moved.size === 0 });
+    const written = await payInvoice(resolved, transactionTenancy, actorId, typed ? { ...current, leftLine: typed } : current, answer, { ask: moved.size === 0 || typed !== undefined });
     if (written.matched) moved.add(written.matched);
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(written.payment), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(written.payment) });
@@ -179,7 +187,7 @@ export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, 
     const at = new Date().toISOString();
     const leftLine = await linePayingAll(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
     await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
-    for (const movementId of await sendLinesBack(current, resolved, bank)) moved.add(movementId);
+    for (const movementId of (await sendLinesBack(current, resolved, bank)).lines) moved.add(movementId);
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...(leftLine ? { leftLine } : {}), voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_voided", entityId: saved.id });
     return saved;

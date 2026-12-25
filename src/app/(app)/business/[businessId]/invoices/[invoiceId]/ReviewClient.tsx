@@ -370,16 +370,24 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     setFlowApproved(false); setFlowDiscarded(false); setPayload(null); setPaymentStep(null); setRefusal(null); setReloadKey((key) => key + 1);
   };
 
-  /** «Not paid», when a bank line paid it: the line goes back to «Por revisar» and the invoice waits for its payment again. */
+  /** «Not paid», when a bank line paid it: the line goes back to «Por revisar» and the invoice waits for its payment again. One the owner typed stays in the books, so the server asks whose it is. */
   const takeBankPaymentOff = async () => {
     if (!await confirm({ title: copy.bankPaymentOffTitle, body: copy.bankPaymentOffBody, confirmLabel: copy.bankPaymentOff, cancelLabel: copy.cancel })) return;
     setBusy("payment"); setError(null); setPaymentError(null);
     try {
-      const response = await fetch(`/api/invoices/${invoiceId}/payment`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "unpaid" }) });
-      const result = await response.json() as Invoice & ApiError;
+      const send = (answer: Payment) => fetch(`/api/invoices/${invoiceId}/payment`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(answer) });
+      let response = await send({ status: "unpaid" });
+      let result = await response.json() as Invoice & ApiError;
+      const typed = !response.ok && result.lines !== undefined;
+      if (!response.ok && result.lines) {
+        const bankLine = await askBankLine(result.lines, { status: "unpaid" });
+        if (bankLine === null) return;
+        response = await send({ status: "unpaid", bankLine });
+        result = await response.json() as Invoice & ApiError;
+      }
       if (!response.ok) { showFailure(result.error?.code); return; }
-      setPayload((previous) => previous && { ...previous, invoice: result, payment: { bankLinesPence: 0 } });
-      toast.show({ message: copy.bankPaymentOffDone });
+      setPayload((previous) => previous && { ...previous, invoice: result, ...(result.paymentStatus === "paid" ? {} : { payment: { bankLinesPence: 0 } }) });
+      toast.show({ message: typed ? copy.paymentSaved : copy.bankPaymentOffDone });
       focusAfterRender.current = "change";
     } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
   };

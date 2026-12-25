@@ -175,6 +175,22 @@ describe("a payment somebody typed", () => {
     expect((await approve(l, invoiceId, { status: "unpaid", bankLine: id })).status).toBe(200);
     expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000 });
   });
+
+  it.each(["bankAccountId", "cashAccountId"] as const)("is asked about when it is taken off its invoice, where it would count again on its own (%s)", async (account) => {
+    l = await openLab("S1");
+    const accountId = l.books[account];
+    const { id } = await typed({ accountId, narrative: "Quay Repairs" });
+    const { invoiceId } = await buy(l, paper("FIX", "2026-03-20", 10_000, { supplier: "Quay Repairs" }), { ...fromBank(l, "2026-03-20", "100.00"), accountId }, 0);
+    const joined = await books(l);
+    expect(joined).toMatchObject({ "cos.purchases": 10_000 });
+    const asked = await pay(invoiceId, { status: "unpaid" });
+    expect([asked.status, asked.body.error?.code, asked.body.lines?.map((line) => line.id)]).toEqual([409, "PAYMENT_LINE_CHOICE", [id]]);
+    expect((await pay(invoiceId, { status: "unpaid", bankLine: id })).body.paymentStatus).toBe("paid");
+    expect(await books(l)).toEqual(joined);
+    // Two costs, because the owner says that they are: the one typed, and the invoice still owed.
+    expect((await pay(invoiceId, { status: "unpaid", bankLine: "none" })).body.paymentStatus).toBe("unpaid");
+    expect(await books(l)).toEqual({ ...joined, "expense.office": 10_000, trade_creditors: -10_000 });
+  });
 });
 
 describe("an invoice paid before its own date", () => {
