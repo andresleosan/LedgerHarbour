@@ -86,7 +86,7 @@
     "owedToYou": "Money customers owe you",
     "none": "Nothing.",
     "total": "Total",
-    "mismatch": "These lists show {listed} but your books hold {books}. An invoice settled after the year end may be missing from the list.",
+    "mismatch": "The invoices in this list add up to {listed}, but your books hold {books}. An invoice settled after the year end may be missing from the list.",
     "confirm": "These lists are right",
     "who": "Who",
     "reference": "Reference",

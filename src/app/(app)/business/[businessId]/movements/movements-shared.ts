@@ -16,6 +16,7 @@ export const PAGE = 50;
 // A refusal the server explains about one control is shown next to that control.
 export const FIELD_FOR: Record<string, FieldName> = {
   INVALID_AMOUNT: "amount",
+  MOVEMENT_PAYS: "amount",
   MOVEMENT_OUTSIDE_OPEN_YEAR: "date",
   HEADING_NOT_FOUND: "headingId",
   HEADING_NOT_USABLE: "headingId",

@@ -19,9 +19,11 @@ export interface UnpaidItem {
 export interface UnpaidSide {
   items: UnpaidItem[];
   totalPence: number;
+  /** What is listed of the control account: supplier invoices, or sales, less their credit notes, which are on the other side. Pay, taxes, loans and takings have accounts of their own. */
+  listedPence: number;
   /** What the books hold on the control account on the date. */
   ledgerPence: number;
-  /** False when the books and the list differ. */
+  /** False when the books and the list differ for that account. */
   ties: boolean;
 }
 
@@ -45,7 +47,7 @@ async function allocationsFor(deps: YearEndDeps, businessId: BusinessId, source:
 /**
  * YE-1. What was unpaid on `asOf`, from the open item sources. An item shows what was left on that day, with whatever has
  * been paid since: an invoice paid in January was owed on 31 December, all of it or the part paid then.
- * Each side is tied to the control account of the books.
+ * The invoices of each side are tied to their control account of the books.
  */
 export async function unpaidAt(deps: YearEndDeps, businessId: BusinessId, asOf: string): Promise<YearEndUnpaid> {
   const creditors: UnpaidItem[] = [];
@@ -61,14 +63,16 @@ export async function unpaidAt(deps: YearEndDeps, businessId: BusinessId, asOf: 
     }
   }
   const balances = await deps.ledger.balances(businessId, { to: asOf });
-  const side = (items: UnpaidItem[], ledgerPence: number): UnpaidSide => {
-    const totalPence = items.reduce((sum, item) => sum + item.owedPence, 0);
-    return { items: items.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)), totalPence, ledgerPence, ties: totalPence === ledgerPence };
+  const sum = (items: UnpaidItem[]) => items.reduce((total, item) => total + item.owedPence, 0);
+  const side = (items: UnpaidItem[], other: UnpaidItem[], account: AccountKey, ledgerPence: number): UnpaidSide => {
+    const ofAccount = (item: UnpaidItem) => item.account === account;
+    const listedPence = sum(items.filter(ofAccount)) - sum(other.filter(ofAccount));
+    return { items: items.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id)), totalPence: sum(items), listedPence, ledgerPence, ties: listedPence === ledgerPence };
   };
   return {
     asOf,
-    creditors: side(creditors, 0 - (balances.get(CONTROL.tradeCreditors) ?? 0)),
-    debtors: side(debtors, balances.get(CONTROL.tradeDebtors) ?? 0),
+    creditors: side(creditors, debtors, CONTROL.tradeCreditors, 0 - (balances.get(CONTROL.tradeCreditors) ?? 0)),
+    debtors: side(debtors, creditors, CONTROL.tradeDebtors, balances.get(CONTROL.tradeDebtors) ?? 0),
   };
 }
 

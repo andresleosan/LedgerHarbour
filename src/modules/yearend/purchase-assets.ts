@@ -21,7 +21,8 @@ export const purchaseAssetId = (invoiceId: string, index: number): string => `in
 /**
  * YE-4: a purchase line the owner marked as an asset (`is_asset` on the coding) enters the asset register when the
  * invoice is approved, at its cost without the GST on it, dated the invoice date. The owner gives the depreciation rate
- * later. An asset already in the register is left as the owner has it.
+ * later. An asset already in the register is left as the owner has it; one that left it with its voided invoice, at its cost on the
+ * day it entered (removePurchaseAssets), comes back with it.
  */
 export async function registerPurchaseAssets(deps: PurchaseAssetDeps, businessId: BusinessId, invoiceId: string): Promise<number> {
   const invoice = await deps.invoices.findById(invoiceId as InvoiceId);
@@ -33,9 +34,11 @@ export async function registerPurchaseAssets(deps: PurchaseAssetDeps, businessId
   for (const [index, line] of coding.entries()) {
     if (!line.isAsset) continue;
     const id = purchaseAssetId(invoice.id, index);
-    if (await yearEnd.repository.findAsset(businessId, id)) continue;
+    const known = await yearEnd.repository.findAsset(businessId, id);
+    if (known && (known.disposedOn !== known.acquiredOn || known.disposalProceedsPence !== known.costPence)) continue;
     const costPence = parsePounds(line.amount) - (line.gstAmount === undefined ? 0 : parsePounds(line.gstAmount));
     if (costPence <= 0) continue;
+    if (known) await yearEnd.repository.saveAsset({ ...known, disposedOn: null, disposalProceedsPence: null });
     const description = [invoice.supplier, invoice.invoiceNumber].filter(Boolean).join(" ").trim().slice(0, 200) || "Purchased asset";
     await createAsset(yearEnd, businessId, { id, description, acquiredOn: invoice.invoiceDate, costPence, sourceInvoiceId: invoice.id });
     created += 1;

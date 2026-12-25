@@ -23,7 +23,8 @@ export async function setMovementKind(businessId: BusinessId, movementId: string
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   let saved: Movement;
   try {
-    saved = await context.money.transaction(() => context.bank.transaction(async () => {
+    // In the turn of whoever matches lines: the line is read once the one before has saved.
+    saved = await context.money.transaction(() => context.bank.settling(context.businessId, async () => {
       if (!MOVEMENT_KINDS.includes(kind)) throw new BankError(BANK_ERROR_CODES.INVALID_KIND);
       const current = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
       if (!current || current.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);

@@ -18,6 +18,9 @@ vi.setConfig({ testTimeout: 60_000 });
 afterEach(async () => { vi.restoreAllMocks(); await closeLab(l); });
 
 const owed = async () => (await openItems(l.w)).map((item) => item.outstandingPence);
+/** A payment of £100 somebody typed, filed under Phone. */
+const typed = (over: Record<string, unknown> = {}) => l.w.ok<{ id: string }>("POST", `${l.w.base}/movements`, { accountId: l.books.bankAccountId, date: "2026-03-20", narrative: "Typed payment", headingId: l.books.headings["Phone"], amount: "-100.00", ...over });
+const pay = (invoiceId: string, payment: Record<string, unknown>) => l.w.call<{ error?: { code?: string }; lines?: Array<{ id: string }>; paymentStatus?: string }>("PATCH", `/api/invoices/${invoiceId}/payment`, payment);
 
 describe("an invoice paid in parts", () => {
   it("owes what is left after each payment, and no line may pay more than that", async () => {
@@ -135,8 +138,54 @@ describe("voiding an invoice a bank line paid", () => {
   });
 });
 
+describe("a payment said with its invoice, whose bank line came since", () => {
+  it.each([["corrected and approved again"], ["its payment saved again on the bank's day"]])("answers that line and not the next month's: %s", async (how) => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("RENT", "2026-03-30", 50_000, { heading: "Premises" }), fromBank(l, "2026-03-30", "500.00"), 0);
+    await statement(l, [{ date: "2026-03-31", narrative: "RENT MARCH", amountPence: -50_000 }]);
+    expect(await books(l)).toEqual({ bank: -50_000, "expense.premises": 50_000 });
+    if (how.startsWith("corrected")) {
+      const { body: { updatedAt } } = await l.w.call<{ updatedAt: string }>("GET", `/api/invoices/${invoiceId}`);
+      await l.w.ok("POST", `/api/invoices/${invoiceId}/correct`, { seen: updatedAt });
+      expect((await approve(l, invoiceId, fromBank(l, "2026-03-30", "500.00"))).status).toBe(200);
+    } else expect((await pay(invoiceId, fromBank(l, "2026-03-31", "500.00"))).status).toBe(200);
+    const lines = await statement(l, [{ date: "2026-04-03", narrative: "RENT APRIL", amountPence: -50_000 }]);
+    expect(await books(l)).toEqual({ bank: -100_000, "expense.premises": 50_000, suspense: 50_000 });
+    expect(await waiting(l)).toEqual([lines["RENT APRIL"]]);
+  });
+});
+
+describe("saving again the payment an invoice already has", () => {
+  it("does not take another supplier's equal line for it", async () => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("MINE", "2026-03-20", 10_000), fromBank(l, "2026-03-20", "100.00"), 0);
+    const lines = await statement(l, [{ date: "2026-03-21", narrative: "MINE LTD", amountPence: -10_000 }, { date: "2026-03-23", narrative: "SUPPLIER MINE AND OTHERS", amountPence: -10_000 }]);
+    expect(await waiting(l)).toEqual([lines["SUPPLIER MINE AND OTHERS"]]);
+    for (const paidOn of ["2026-03-20", "2026-03-21"]) {
+      expect((await pay(invoiceId, fromBank(l, paidOn, "100.00"))).status).toBe(200);
+      expect(await books(l)).toEqual({ bank: -20_000, "cos.purchases": 10_000, suspense: 10_000 });
+      expect(await waiting(l)).toEqual([lines["SUPPLIER MINE AND OTHERS"]]);
+    }
+  });
+});
+
+describe("reviewing again a voided invoice that several bank lines paid", () => {
+  it("proposes it as not paid: no payment is written beside the bank's own", async () => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("TWO", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-03-25", narrative: "PART ONE", amountPence: -6_000 }, { date: "2026-03-28", narrative: "PART TWO", amountPence: -4_000 }]);
+    await match(l, lines["PART ONE"], invoiceId, 6_000);
+    await match(l, lines["PART TWO"], invoiceId, 4_000);
+    await l.w.ok("POST", `/api/invoices/${invoiceId}/void`, {});
+    const { body: { updatedAt } } = await l.w.call<{ updatedAt: string }>("GET", `/api/invoices/${invoiceId}`);
+    const { correctedFrom } = await l.w.ok<{ correctedFrom: unknown }>("POST", `/api/invoices/${invoiceId}/correct`, { seen: updatedAt });
+    expect(correctedFrom).toEqual({ paymentStatus: "unpaid", paidAccountId: null, paidOn: null, amountDebited: null });
+    expect((await approve(l, invoiceId, { status: "unpaid" })).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000, trade_creditors: -10_000, suspense: 10_000 });
+  });
+});
+
 describe("saying how an invoice was paid when a bank line paid it", () => {
-  const pay = (invoiceId: string, payment: Record<string, unknown>) => l.w.call<{ error?: { code?: string } }>("PATCH", `/api/invoices/${invoiceId}/payment`, payment);
   const review = async (invoiceId: string) => (await l.w.ok<{ payment: { status: string; bankLinesPence: number } }>("GET", `/api/invoices/${invoiceId}/review`)).payment;
 
   it.each([["all of it", 10_000], ["a part", 6_000]])("is refused for %s, and «not paid» sends the line back to review", async (_, pence) => {
@@ -156,6 +205,82 @@ describe("saying how an invoice was paid when a bank line paid it", () => {
     expect(await owed()).toEqual([-10_000]);
     expect(await books(l)).toEqual({ bank: -pence, suspense: pence, trade_creditors: -10_000, "cos.purchases": 10_000 });
     expect((await pay(bill.invoiceId, { status: "paid_privately" })).status).toBe(200);
+  });
+});
+
+describe("letting go of a bank line that has a category", () => {
+  const file = (id: string) => l.w.ok("POST", `${l.w.base}/review/${id}`, { choice: { kind: "category", headingId: l.books.headings["Phone"] }, keepRule: false });
+  /** «Soltar la línea y corregir», and approved again with the payment it proposes. */
+  const corrected = async (invoiceId: string) => {
+    const { body: { updatedAt } } = await l.w.call<{ updatedAt: string }>("GET", `/api/invoices/${invoiceId}`);
+    const back = await l.w.ok<{ correctedFrom: { paymentStatus: string } }>("POST", `/api/invoices/${invoiceId}/correct`, { seen: updatedAt, releaseBank: true });
+    expect(back.correctedFrom.paymentStatus).toBe("unpaid");
+    return approve(l, invoiceId, { status: "unpaid" });
+  };
+
+  it("leaves all of it waiting when the category was only for the rest", async () => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("PART", "2026-08-20", 10_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-08-25", narrative: "CARD SHOP", amountPence: -15_000 }]);
+    await match(l, lines["CARD SHOP"], invoiceId, 10_000);
+    await file(lines["CARD SHOP"]);
+    expect(await books(l)).toEqual({ bank: -15_000, "cos.purchases": 10_000, "expense.office": 5_000 });
+    expect((await corrected(invoiceId)).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -15_000, "cos.purchases": 10_000, trade_creditors: -10_000, suspense: 15_000 });
+    expect(await waiting(l)).toEqual([lines["CARD SHOP"]]);
+  });
+
+  it("leaves them all waiting when several paid it, so that no cost is there twice", async () => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("TWO", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-03-25", narrative: "PART ONE", amountPence: -6_000 }, { date: "2026-03-28", narrative: "PART TWO", amountPence: -4_000 }]);
+    for (const [name, pence] of [["PART ONE", 6_000], ["PART TWO", 4_000]] as const) { await file(lines[name]); await match(l, lines[name], invoiceId, pence); }
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000 });
+    expect((await corrected(invoiceId)).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000, trade_creditors: -10_000, suspense: 10_000 });
+    expect((await waiting(l)).sort()).toEqual(Object.values(lines).sort());
+  });
+});
+
+describe("a payment somebody typed", () => {
+  it("is still found when its invoice comes, after the statement brought its own line", async () => {
+    l = await openLab("S1");
+    const { id } = await typed();
+    await statement(l, [{ date: "2026-03-21", narrative: "SUPPLIER LATE", amountPence: -10_000 }]);
+    const { invoiceId } = await enterPurchase(l.w, l.books, paper("LATE", "2026-03-20", 10_000), 0);
+    for (const payment of [fromBank(l, "2026-03-20", "100.00"), { status: "unpaid" }]) {
+      const asked = await approve(l, invoiceId, payment);
+      expect([asked.status, asked.body.error?.code]).toEqual([409, "PAYMENT_LINE_CHOICE"]);
+    }
+    expect((await approve(l, invoiceId, { status: "unpaid", bankLine: id })).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000 });
+  });
+
+  it("keeps its amount while it pays an invoice, and says so; anything else of it can change", async () => {
+    l = await openLab("S1");
+    const { id } = await typed({ narrative: "Quay Repairs" });
+    await buy(l, paper("FIX", "2026-03-20", 10_000, { supplier: "Quay Repairs", heading: "Phone" }), fromBank(l, "2026-03-20", "100.00"), 0);
+    const change = (changes: object) => l.w.call<{ error?: { code?: string } }>("PATCH", `${l.w.base}/movements/${id}`, changes);
+    expect(await change({ amount: "-90.00" })).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_PAYS" } } });
+    expect((await change({ amount: "-100.00", narrative: "Quay Repairs, till", date: "2026-03-21" })).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -10_000, "expense.office": 10_000 });
+    expect(await owed()).toEqual([]);
+  });
+
+  it.each(["bankAccountId", "cashAccountId"] as const)("is asked about when it is taken off its invoice, where it would count again on its own (%s)", async (account) => {
+    l = await openLab("S1");
+    const accountId = l.books[account];
+    const { id } = await typed({ accountId, narrative: "Quay Repairs" });
+    const { invoiceId } = await buy(l, paper("FIX", "2026-03-20", 10_000, { supplier: "Quay Repairs" }), { ...fromBank(l, "2026-03-20", "100.00"), accountId }, 0);
+    const joined = await books(l);
+    expect(joined).toMatchObject({ "cos.purchases": 10_000 });
+    const asked = await pay(invoiceId, { status: "unpaid" });
+    expect([asked.status, asked.body.error?.code, asked.body.lines?.map((line) => line.id)]).toEqual([409, "PAYMENT_LINE_CHOICE", [id]]);
+    expect((await pay(invoiceId, { status: "unpaid", bankLine: id })).body.paymentStatus).toBe("paid");
+    expect(await books(l)).toEqual(joined);
+    // Two costs, because the owner says that they are: the one typed, and the invoice still owed.
+    expect((await pay(invoiceId, { status: "unpaid", bankLine: "none" })).body.paymentStatus).toBe("unpaid");
+    expect(await books(l)).toEqual({ ...joined, "expense.office": 10_000, trade_creditors: -10_000 });
   });
 });
 
@@ -195,6 +320,40 @@ describe("what was unpaid at the end of a year that is closed later", () => {
     expect(unpaid.debtors).toMatchObject({ items: [{ owedPence: 5_000 }], ties: true });
     const notes = await l.w.ok<{ unpaidInvoices: Array<{ total: string }> }>("GET", `${l.w.base}/financial-years/${l.books.yearId}/annex?format=json`);
     expect(notes.unpaidInvoices.map((invoice) => invoice.total)).toEqual(["100.00", "50.00", "70.00"]);
+  });
+});
+
+describe("a year closed and not approved yet", () => {
+  const closeYear = () => l.w.ok("PATCH", `${l.w.base}/financial-years/${l.books.yearId}`, { status: "closed" });
+  const CLOSED = { status: 409, body: { error: { code: "FINANCIAL_YEAR_CLOSED" } } };
+
+  it("keeps what paid an invoice, and the invoice", async () => {
+    l = await openLab("S1", "2027-01-20T10:00:00Z");
+    const paid = await buy(l, paper("DEC", "2026-12-10", 10_000), { status: "unpaid" }, 0);
+    const mine = await buy(l, paper("MINE", "2026-12-11", 3_000), { status: "paid_privately" }, 0);
+    const due = await buy(l, paper("DUE", "2026-12-12", 2_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-12-15", narrative: "PAYS", amountPence: -10_000 }]);
+    await match(l, lines.PAYS, paid.invoiceId, 10_000);
+    await closeYear();
+    const before = await books(l);
+    for (const { invoiceId } of [paid, mine, due]) expect(await l.w.call("POST", `/api/invoices/${invoiceId}/void`, {})).toMatchObject(CLOSED);
+    for (const { invoiceId } of [paid, mine]) expect(await pay(invoiceId, { status: "unpaid" })).toMatchObject(CLOSED);
+    expect(await books(l)).toEqual(before);
+    expect(await owed()).toEqual([-2_000]);
+  });
+
+  it("keeps a line where it was: letting go of what it paid would move its result", async () => {
+    l = await openLab("S1", "2027-01-20T10:00:00Z");
+    const sale = await issueSale(l.w, { key: "S", customer: "Quay Cafe", date: "2026-12-10", lines: [{ description: "Work", netPence: 10_000, treatment: "standard" }] });
+    const lines = await statement(l, [{ date: "2026-12-15", narrative: "QUAY CAFE", amountPence: 15_000 }]);
+    await match(l, lines["QUAY CAFE"], sale.id, 10_000, "sales_invoice");
+    await l.w.ok("POST", `${l.w.base}/review/${lines["QUAY CAFE"]}`, { choice: { kind: "category", headingId: l.books.headings["Sundry income"] }, keepRule: false });
+    await closeYear();
+    const before = await books(l);
+    expect(before).toEqual({ bank: 15_000, "income.sales": -10_000, "income.other": -5_000 });
+    expect(await match(l, lines["QUAY CAFE"], sale.id, 0, "sales_invoice")).toMatchObject(CLOSED);
+    expect(await books(l)).toEqual(before);
+    expect(await owed()).toEqual([]);
   });
 });
 

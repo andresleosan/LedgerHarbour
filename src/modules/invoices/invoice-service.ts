@@ -996,12 +996,12 @@ async function existingPayment(books: { money: MoneyRepository; bank: BankReposi
   if (payment.status === "paid_privately" || payment.bankLine === "none") return null;
   const paid = payment.status === "paid";
   const near = paid ? payment.paidOn : invoice.invoiceDate;
-  if (!near || (!paid && (invoice.total === null || !isInPounds(invoice.currencyReference)))) return null;
-  const found = await paymentLines(books, invoice.businessId, {
+  if (!near) return null;
+  const found = !paid && (invoice.total === null || !isInPounds(invoice.currencyReference)) ? [] : await paymentLines(books, invoice.businessId, {
     pence: signOf(invoice) * parsePounds(paid ? payment.amountDebited : invoice.total!), ...(paid ? { accountId: payment.accountId } : { filed: true }),
     from: addDays(near, -(paid ? PAYMENT_MATCH_DAYS : PAID_EARLY_DAYS)), to: addDays(near, paid ? PAYMENT_MATCH_DAYS : PAID_LATE_DAYS),
   });
-  const before = found.length === 0 ? await lineBefore(books, invoice, payment) : [];
+  const before = found.some((movement) => movement.id === invoice.leftLine) ? [] : await lineBefore(books, invoice, payment);
   if (payment.bankLine !== undefined) {
     const chosen = [...found, ...before].find((movement) => movement.id === payment.bankLine);
     if (!chosen) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
@@ -1010,11 +1010,10 @@ async function existingPayment(books: { money: MoneyRepository; bank: BankReposi
   const [its, ...others] = paid ? found.filter((movement) => movement.id === invoice.leftLine || namesContact(movement.narrative, invoice.supplier)) : [];
   // Two payments that say the same on the same day are one as good as the other.
   if (its && others.every((movement) => movement.movementDate === its.movementDate && movement.narrative === its.narrative && movement.headingId === its.headingId)) return its;
-  if (before.length > 0 && ask) throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, before.map((movement) => ({ ...lineChoice(movement), paidBefore: true })));
-  if (found.length === 0 || !ask) return null;
+  if (found.length + before.length === 0 || !ask) return null;
   const away = (movement: Movement) => Math.abs(Date.parse(movement.movementDate) - Date.parse(near));
   const nearest = [...found].sort((left, right) => away(left) - away(right)).slice(0, MAX_LINE_CHOICES);
-  throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, found.filter((movement) => nearest.includes(movement)).map(lineChoice));
+  throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, [...before.map((movement) => ({ ...lineChoice(movement), paidBefore: true as const })), ...found.filter((movement) => nearest.includes(movement)).map(lineChoice)]);
 }
 
 const lineChoice = (movement: Movement): PaymentLineChoice => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount, accountId: movement.moneyAccountId });

@@ -48,13 +48,13 @@ export function rng(seed: number) {
 }
 export type Rng = ReturnType<typeof rng>;
 
-interface Purchase { id: string; kind: "invoice" | "credit_note"; gross: number; gst: number; date: string; state: "approved" | "void" | "review"; approvedAt: string; /** The line its last approval joined it to. */ joined?: string; /** The line that paid all of it when it was taken back to review. */ left?: string; payment: "unpaid" | "paid" | "private"; paidPence: number; paidOn: string | null }
+interface Purchase { id: string; kind: "invoice" | "credit_note"; gross: number; gst: number; date: string; state: "approved" | "void" | "review"; approvedAt: string; /** The line its last approval joined it to. */ joined?: string; /** The line that paid all of it when it was taken back to review. */ left?: string; /** The bank had paid it when it left the books, and not by one line alone. */ byLines?: boolean; payment: "unpaid" | "paid" | "private"; paidPence: number; paidOn: string | null }
 interface Sale { id: string; gross: number; net: number; gst: number; date: string; credited: number; creditedGst: number; void: boolean }
 interface Taking { id: string; gross: number; gst: number; void: boolean; movementId: string | null; method: string }
 interface Payout { id: string; payout: number; fees: number; refunds: number; gst: number; void: boolean }
 interface Moved { id: string; pence: number; from: "bank" | "cash"; live: boolean }
 interface Pay { id: string; period: string; net: number; itis: number; contributions: number; state: "draft" | "posted" | "void" }
-interface Line { id: string; narrative: string; pence: number; date: string; account: "bank" | "cash"; state: "waiting" | "category" | "owner" | "allocated" | "deleted" | "loan"; loan?: { id: string; capital: number }; gst: number; items: Array<{ source: string; id: string; pence: number }>; statement: boolean; /** The GST of the category it had when a paper joined it: it goes back to that one. */ filed?: number }
+interface Line { id: string; narrative: string; pence: number; date: string; account: "bank" | "cash"; state: "waiting" | "category" | "owner" | "allocated" | "deleted" | "loan"; loan?: { id: string; capital: number }; gst: number; items: Array<{ source: string; id: string; pence: number }>; statement: boolean; /** The GST of the category it had when a paper joined it: it goes back to that one. */ filed?: number; /** What its items leave of it has a category, with this GST in `gst`. */ rest?: boolean }
 
 export class Machine {
   readonly log: string[] = [];
@@ -103,7 +103,7 @@ export class Machine {
       return `${credit ? "credit note" : "invoice"} ${gross} on ${date} ${how}${how === "paid" ? ` on ${paidOn}` : ""}`;
     }],
     [5, "paper of a bank line", async () => {
-      const lines = this.lines.filter((line) => line.statement && line.pence <= -100 && (line.state === "waiting" || line.state === "category") && !this.isLocked(line.date));
+      const lines = this.lines.filter((line) => line.account === "bank" && line.pence <= -100 && (line.state === "waiting" || line.state === "category") && !this.isLocked(line.date));
       if (lines.length === 0) return null;
       const line = this.r.pick(lines); const key = this.id(); const gross = -line.pence; const gst = this.gstOf(gross, line.date);
       const { invoiceId } = await enterPurchase(this.l.w, this.l.books, { key: `${key}-${Date.now()}`, supplier: "Pier Supplies", invoiceNumber: key, date: line.date, codings: [{ heading: this.r.pick(["Stock bought", "Phone"]), grossPence: gross, treatment: "standard" }] }, gst);
@@ -120,9 +120,15 @@ export class Machine {
       if (live.length === 0) return null;
       const p = this.r.pick(live); const how = this.r.pick(["unpaid", "paid", "private"] as const);
       const paidOn = this.r.chance(0.7) ? this.laterThan(p.date) : this.day();
-      const line = how === "paid" && this.allocatedTo("purchase_invoice", p.id) === 0 ? this.paymentLine(p.kind, p.gross, paidOn) : undefined;
+      // The payment it wrote itself, saved again, is still that one.
+      const same = p.payment === "paid" && p.paidOn === paidOn;
+      const line = how === "paid" && !same && this.allocatedTo("purchase_invoice", p.id) === 0 ? this.paymentLine(p.kind, p.gross, paidOn) : undefined;
+      const typed = this.lines.some((one) => !one.statement && one.items.some((item) => item.id === p.id));
       const payment = how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (p.gross / 100).toFixed(2) };
-      const answer = await this.sayingIts(line, (extra) => this.call("PATCH", `/api/invoices/${p.id}/payment`, { ...payment, ...extra }));
+      const pay = (extra: object) => this.call("PATCH", `/api/invoices/${p.id}/payment`, { ...payment, ...extra });
+      let answer = await this.sayingIts(line, pay);
+      // Typed by hand it cannot wait: it would count beside the invoice, so it is asked about before it is let go.
+      if (how === "unpaid" && typed) { if (answer.status < 300) return "FAIL: a typed payment let go in silence"; answer = await pay({ bankLine: "none" }); }
       if (answer.status >= 300) return `refused ${answer.status}`;
       // Taken off it, a line waits again, even one that had a category: its cost would count beside the invoice's.
       if (how === "unpaid") this.setFree(p.id, true);
@@ -139,9 +145,11 @@ export class Machine {
       if (live.length === 0) return null;
       const p = this.r.pick(live); const answer = await this.call("POST", `/api/invoices/${p.id}/void`, {});
       if (answer.status >= 300) return `refused ${answer.status}`;
-      p.left = this.payingAll(p); this.setFree(p.id, true);
+      this.leave(p); this.setFree(p.id, true);
       p.state = "void"; p.paidPence = 0; p.payment = "unpaid";
-      return `${p.gross} of ${p.date}`;
+      if (!p.byLines) return `${p.gross} of ${p.date}`;
+      await this.check();
+      return (await this.correct(p, false)) >= 300 ? "FAIL: a voided one could not be reviewed again" : await this.takenBack(p) ?? `${p.gross} of ${p.date}, which several lines paid, and reviewed again`;
     }],
     [4, "approval undone", async () => {
       const live = this.purchases.filter((p) => p.state === "approved"); if (live.length === 0) return null;
@@ -156,14 +164,15 @@ export class Machine {
       const p = this.r.pick(mine); const matched = this.allocatedTo("purchase_invoice", p.id) > 0; const releaseBank = this.r.chance(0.6);
       if (await this.correct(p, releaseBank) >= 300) return p.joined && !this.isLocked(p.date) && !this.isLocked(this.lines.find((line) => line.id === p.joined)!.date) ? "FAIL: refused for the line its own approval joined" : "refused";
       if (matched && !p.joined && !releaseBank && p.state === "approved") return "FAIL: corrected with a bank line on it";
-      this.backInReview(p); return `${p.gross} of ${p.date}${matched ? ", its bank line let go" : ""}`;
+      return await this.takenBack(p) ?? `${p.gross} of ${p.date}${matched ? ", its bank line let go" : ""}`;
     }],
     [5, "approved again", async () => {
       const waiting = this.purchases.filter((p) => p.state === "review"); if (waiting.length === 0) return null;
       const p = this.r.pick(waiting); const gross = this.r.chance(0.5) ? this.r.int(100, 24_000) : p.gross; const gst = this.gstOf(gross, p.date);
       const reviewed = await reviewPurchase(this.l.w, this.l.books, p.id, { key: p.id, supplier: "Quay Foods", invoiceNumber: this.id(), date: p.date, codings: [{ heading: this.r.pick(["Stock bought", "Phone"]), grossPence: gross, treatment: "standard" }] }, gst);
       if (reviewed.status >= 300) return `FAIL: ${reviewed.status} ${reviewed.text.slice(0, 200)}`;
-      const early = this.r.chance(0.5); const paid = this.r.chance(0.5); const paidOn = this.r.chance(0.4) ? p.date : early ? this.day(Number(p.date.slice(5, 7))) : this.laterThan(p.date);
+      // What several bank lines paid is not paid again: they wait, and it is approved as it is proposed.
+      const early = this.r.chance(0.5); const paid = !p.byLines && this.r.chance(0.5); const paidOn = this.r.chance(0.4) ? p.date : early ? this.day(Number(p.date.slice(5, 7))) : this.laterThan(p.date);
       const payment = paid ? { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (gross / 100).toFixed(2) } : { status: "unpaid" };
       const approveWith = (extra: object) => this.call("PATCH", `/api/invoices/${p.id}/review`, { action: "approve", payment: { ...payment, ...extra } });
       let answer = await approveWith({});
@@ -230,7 +239,16 @@ export class Machine {
       // Every amount is different, so a line can only be taken for the payment it is.
       const amounts = new Set(this.lines.filter((line) => line.state !== "deleted").map((line) => Math.abs(line.pence)).concat(this.purchases.map((p) => p.gross)));
       const add = (amountPence: number, text: string) => { if (amounts.has(Math.abs(amountPence))) return; amounts.add(Math.abs(amountPence)); rows.push({ date: this.day(month), narrative: `${text} ${this.id()}`, amountPence }); };
-      for (const item of items) if (this.r.chance(0.4)) { const full = item.outstandingPence; const part = this.r.chance(0.25) && Math.abs(full) > 2 ? Math.sign(full) * this.r.int(1, Math.abs(full) - 1) : full; const pay = Math.round(part + (this.r.chance(0.1) ? Math.sign(full) * 50 : 0)); amounts.delete(Math.abs(pay)); add(pay, "PAY"); }
+      const halves: Array<{ narrative: string; itemId: string }> = [];
+      for (const item of items) if (this.r.chance(0.4)) {
+        const full = item.outstandingPence;
+        if (item.source === "purchase_invoice" && Math.abs(full) > 1_000 && this.r.chance(0.25)) {
+          const first = Math.sign(full) * this.r.int(100, Math.abs(full) - 100);
+          for (const pence of [first, full - first]) { const at = rows.length; add(pence, "PART"); if (rows.length > at) halves.push({ narrative: rows[at].narrative, itemId: item.id }); }
+          continue;
+        }
+        const part = this.r.chance(0.25) && Math.abs(full) > 2 ? Math.sign(full) * this.r.int(1, Math.abs(full) - 1) : full; const pay = Math.round(part + (this.r.chance(0.1) ? Math.sign(full) * 50 : 0)); amounts.delete(Math.abs(pay)); add(pay, "PAY");
+      }
       for (let index = this.r.int(0, 4); index > 0; index -= 1) add(this.r.chance(0.7) ? -this.r.int(100, 9_000) : this.r.int(100, 9_000), "MISC");
       rows.sort((left, right) => left.date.localeCompare(right.date));
       const from = `2026-${String(month).padStart(2, "0")}-01`; const to = new Date(Date.UTC(2026, month, 0)).toISOString().slice(0, 10);
@@ -241,7 +259,13 @@ export class Machine {
       const saved = await listed(this.l);
       for (const row of rows) this.lines.push({ id: saved.find((movement) => movement.narrative === row.narrative)!.id, narrative: row.narrative, pence: row.amountPence, date: row.date, account: "bank", state: "waiting", gst: 0, items: [], statement: true });
       if (this.r.chance(0.5)) { const again = await importCsv(this.l, from, to, rows, this.balance - rows.reduce((sum, row) => sum + row.amountPence, 0)); if (again.body.imported !== 0 && rows.length > 0) return `FAIL: the same file again imported ${String(again.body.imported)}`; }
-      return `month ${month}: ${rows.map((row) => row.amountPence).join(" ")}`;
+      for (const { narrative, itemId } of halves) {
+        const line = this.lines.find((one) => one.narrative === narrative)!; const pence = Math.abs(line.pence);
+        const matched = await this.call("POST", `${this.base}/bank/allocations`, { movementId: line.id, parts: [{ source: "purchase_invoice", itemId, amountPence: pence }] });
+        if (matched.status >= 300) return `FAIL: ${matched.status} matching a part of an invoice`;
+        line.state = "allocated"; line.items = [{ source: "purchase_invoice", id: itemId, pence }];
+      }
+      return `month ${month}: ${rows.map((row) => row.amountPence).join(" ")}${halves.length > 0 ? `, ${halves.length} of them parts of an invoice` : ""}`;
     }],
     [12, "allocate", async () => {
       const waiting = this.lines.filter((line) => line.state === "waiting"); if (waiting.length === 0) return null;
@@ -271,6 +295,14 @@ export class Machine {
       if (answer.status >= 300) return `refused ${answer.status}`;
       line.state = "category"; line.gst = this.gstOf(Math.abs(line.pence), line.date) * Math.sign(line.pence); return `${line.pence} as ${heading}`;
     }],
+    [3, "category to the rest", async () => {
+      const left = (line: Line) => Math.abs(line.pence) - line.items.reduce((sum, item) => sum + item.pence, 0);
+      const mine = this.lines.filter((line) => line.statement && line.state === "allocated" && !line.rest && left(line) > 0); if (mine.length === 0) return null;
+      const line = this.r.pick(mine); const heading = line.pence < 0 ? "Phone" : "Sundry income";
+      const answer = await this.call("POST", `${this.base}/review/${line.id}`, { choice: { kind: "category", headingId: this.l.books.headings[heading] }, ruleText: null, keepRule: false });
+      if (answer.status >= 300) return `refused ${answer.status}`;
+      line.rest = true; line.gst = this.gstOf(left(line), line.date) * Math.sign(line.pence); return `${left(line)} of ${line.pence} as ${heading}`;
+    }],
     [2, "category taken off", async () => {
       const done = this.lines.filter((line) => line.state === "category" && line.statement); if (done.length === 0) return null;
       const line = this.r.pick(done); const answer = await this.call("PATCH", `${this.base}/statement-imports/tray/${line.id}`, { headingId: null });
@@ -291,17 +323,17 @@ export class Machine {
     }],
     [4, "typed movement", async () => {
       const date = this.day(); const pence = this.r.chance(0.7) ? -this.r.int(100, 9_000) : this.r.int(100, 9_000); const account = this.r.pick(["cash", "bank"] as const); const narrative = `TYPED ${this.id()}`;
-      if (account === "bank") return null;
-      const answer = await this.call("POST", `${this.base}/movements`, { accountId: this.l.books.cashAccountId, date, narrative, headingId: this.l.books.headings[pence < 0 ? "Phone" : "Sales"], amount: (pence / 100).toFixed(2) });
+      const answer = await this.call("POST", `${this.base}/movements`, { accountId: account === "bank" ? this.l.books.bankAccountId : this.l.books.cashAccountId, date, narrative, headingId: this.l.books.headings[pence < 0 ? "Phone" : "Sales"], amount: (pence / 100).toFixed(2) });
       if (answer.status >= 300) return `refused ${answer.status}`;
       this.lines.push({ id: String(answer.body.id), narrative, pence, date, account, state: "category", gst: this.gstOf(Math.abs(pence), date) * Math.sign(pence), items: [], statement: false });
-      return `${pence} on ${date}`;
+      return `${pence} on ${date}, ${account}`;
     }],
     [3, "typed movement changed", async () => {
-      const mine = this.lines.filter((line) => !line.statement && line.state === "category"); if (mine.length === 0) return null;
+      const mine = this.lines.filter((line) => !line.statement && (line.state === "category" || line.state === "allocated")); if (mine.length === 0) return null;
       const line = this.r.pick(mine); const date = this.day(); const pence = Math.sign(line.pence) * this.r.int(100, 9_000);
       const answer = await this.call("PATCH", `${this.base}/movements/${line.id}`, { date, amount: (pence / 100).toFixed(2) });
       if (answer.status >= 300) return `refused ${answer.status}`;
+      if (line.state === "allocated") return `FAIL: ${line.pence} became ${pence}, and it is the payment of something`;
       line.date = date; line.pence = pence; line.gst = this.gstOf(Math.abs(pence), date) * Math.sign(pence); return `now ${pence} on ${date}`;
     }],
     [3, "takings", async () => {
@@ -391,9 +423,23 @@ export class Machine {
   /** Out of the books, with nothing of the bank on it. */
   private backInReview(p: Purchase): void {
     // Voided before, it let go of its line then.
-    if (p.state !== "void") p.left = this.payingAll(p);
+    if (p.state !== "void") this.leave(p);
     Object.assign(p, { state: "review", joined: undefined, payment: "unpaid", paidPence: 0, paidOn: null });
     this.setFree(p.id);
+  }
+
+  /** How the bank had paid it, when it leaves the books. */
+  private leave(p: Purchase): void {
+    p.left = this.payingAll(p);
+    const lines = this.lines.filter((one) => one.items.some((item) => item.id === p.id));
+    p.byLines = lines.length > 1 || (lines.length === 1 && (Math.abs(lines[0].pence) !== p.gross || this.allocatedTo("purchase_invoice", p.id) !== p.gross));
+  }
+
+  /** Corrected: back in review, and proposed as it was paid. The bank's own lines are no payment to write again. */
+  private async takenBack(p: Purchase): Promise<string | null> {
+    this.backInReview(p);
+    const { body } = await this.call("GET", `/api/invoices/${p.id}`);
+    return p.byLines && (body.correctedFrom as { paymentStatus?: string } | undefined)?.paymentStatus !== "unpaid" ? "FAIL: proposed as paid once more, beside the lines that paid it" : null;
   }
 
   /** The one line that by itself paid all of it. */
@@ -418,7 +464,8 @@ export class Machine {
     for (const line of this.lines) {
       if (!line.items.some((item) => item.id === id)) continue;
       line.items = line.items.filter((item) => item.id !== id);
-      if (asked) delete line.filed;
+      if (asked && line.statement) delete line.filed;
+      if (line.rest) { line.rest = undefined; line.gst = 0; }
       if (line.items.length === 0) this.letGo(line);
     }
   }
@@ -432,7 +479,7 @@ export class Machine {
   /** Paying nothing: waiting again, or in the category it had. */
   private letGo(line: Line): void {
     for (const p of this.purchases) if (p.joined === line.id) p.joined = undefined;
-    line.items = []; line.state = line.filed === undefined ? "waiting" : "category"; line.gst = line.filed ?? 0; delete line.filed;
+    line.items = []; line.rest = undefined; line.state = line.filed === undefined ? "waiting" : "category"; line.gst = line.filed ?? 0; delete line.filed;
   }
 
   private laterThan(date: string): string {
@@ -479,7 +526,7 @@ export class Machine {
     same("owed to suppliers", books.trade_creditors ?? 0, -approved.reduce((sum, p) => sum + signed(p) * owed(p), 0));
     const openSales = this.sales.filter((s) => !s.void);
     same("owed by customers", books.trade_debtors ?? 0, openSales.reduce((sum, s) => sum + s.gross - s.credited - this.allocatedTo("sales_invoice", s.id), 0));
-    const loose = live.reduce((sum, line) => sum + (line.state === "waiting" ? line.pence : line.state === "allocated" ? line.pence - Math.sign(line.pence) * line.items.reduce((total, item) => total + item.pence, 0) : 0), 0);
+    const loose = live.reduce((sum, line) => sum + (line.state === "waiting" ? line.pence : line.state === "allocated" && !line.rest ? line.pence - Math.sign(line.pence) * line.items.reduce((total, item) => total + item.pence, 0) : 0), 0);
     same("not yet sorted", books.suspense ?? 0, -loose);
     const owner = live.filter((line) => line.state === "owner").reduce((sum, line) => sum + line.pence, 0) + approved.filter((p) => p.payment === "private").reduce((sum, p) => sum + signed(p) * p.gross, 0);
     same("owner", (books.owner_capital ?? 0) + (books.owner_drawings ?? 0), -owner);

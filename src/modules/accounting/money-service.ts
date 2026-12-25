@@ -7,6 +7,8 @@ import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository
 import { LedgerError, assertPeriodOpen, type LedgerStore } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit, type DomainEvent } from "../registry/contract";
+import { bankFor } from "../bank/payment-lines";
+import type { BankRepository } from "../bank/repository";
 import { formatPence, parsePounds } from "./money";
 import { openingYearOf, openingsOf } from "./openings";
 import {
@@ -15,6 +17,7 @@ import {
   MOVEMENT_KINDS,
   MOVEMENT_ORIGINS,
   MoneyError,
+  isTakingsCash,
   resolveDefaultMoneyRepository,
   type FinancialYear,
   type MoneyAccount,
@@ -34,6 +37,8 @@ export interface MoneyDependencies {
   templates?: TemplateRepository;
   /** The ledger whose period locks guard every write; the runtime ledger when absent. */
   ledger?: LedgerStore;
+  /** What each movement pays; the rows that go with `money` when absent (bankFor in ../bank/payment-lines.ts). */
+  bank?: BankRepository;
 }
 
 export interface MoneyAccountWithOpening extends MoneyAccount {
@@ -458,11 +463,20 @@ export async function removeInvoiceMovements(context: MovementWriteContext, invo
   return current.length;
 }
 
-/** Internal: replaces the invoice's live movements with `rows` (origin forced to invoice). */
-export async function replaceInvoiceMovements(context: MovementWriteContext, invoiceId: string, rows: Omit<InternalMovementInput, "origin" | "sourceInvoiceId">[]): Promise<Movement[]> {
+/**
+ * Internal: replaces the invoice's live movements with `rows` (origin forced to invoice). A bank line that an earlier payment of the
+ * same account and amount answered (`sourceRef`) is answered by the one in its place: the next equal line is another payment.
+ */
+export async function replaceInvoiceMovements(context: MovementWriteContext, invoiceId: string, rows: Omit<InternalMovementInput, "origin" | "sourceInvoiceId" | "sourceRef">[]): Promise<Movement[]> {
   await removeInvoiceMovements(context, invoiceId);
   if (!Array.isArray(rows)) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
-  return createMovementsInTransaction(context, rows.map((row) => ({ ...row, origin: "invoice", sourceInvoiceId: invoiceId })));
+  const answered = rows.length === 0 ? [] : (await context.money.listInvoiceMovements(context.businessId, invoiceId, true)).filter((movement) => movement.sourceRef !== null);
+  const free = new Map(answered.map((movement) => [JSON.stringify([movement.sourceRef, movement.moneyAccountId, movement.amount]), movement]));
+  return createMovementsInTransaction(context, rows.map((row) => {
+    const [key, replaced] = [...free].find(([, movement]) => movement.moneyAccountId === row.accountId && movement.amount === amount(row.amount, false)) ?? [];
+    if (key) free.delete(key);
+    return { ...row, sourceRef: replaced?.sourceRef ?? null, origin: "invoice", sourceInvoiceId: invoiceId };
+  }));
 }
 
 async function findManualMovement(context: MovementWriteContext, movementId: string): Promise<Movement> {
@@ -520,8 +534,11 @@ export async function updateMovement(businessId: BusinessId, movementId: string,
   if (typeof changes !== "object" || changes === null || !Object.keys(changes).some((key) => editable.includes(key))) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
   let updated: Movement;
   try {
-    updated = await context.money.transaction(async () => {
+    const bank = await bankFor(context.money, dependencies.bank);
+    updated = await context.money.transaction(() => bank.settling(context.businessId, async () => {
       const current = await findManualMovement(context, movementId);
+      // The day's takings would keep their own amount beside it, and the sale would be there twice.
+      if (isTakingsCash(current)) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_FROM_TAKINGS);
       const fields = await resolveRow(context, {
         accountId: changes.accountId ?? current.moneyAccountId,
         date: changes.date ?? current.movementDate,
@@ -530,10 +547,14 @@ export async function updateMovement(businessId: BusinessId, movementId: string,
         amount: changes.amount ?? current.amount,
         origin: "manual",
       });
+      // With another amount it would no longer pay what it pays, and would count again in its category beside it.
+      if (fields.amount !== current.amount && (await bank.listAllocationsForMovement(context.businessId, current.id)).length > 0) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_PAYS);
+      // The line of a statement it answered is still answered by it, unless it is moved to another account.
+      if (fields.moneyAccountId === current.moneyAccountId) fields.sourceRef = current.sourceRef;
       const saved = await context.money.updateMovement({ ...current, ...fields, updatedAt: new Date().toISOString() }, context.businessId);
       await appendAudit(context, movementAudit("movement_updated", saved));
       return saved;
-    });
+    }));
   } catch (error) {
     throw mapBoundaryError(error);
   }

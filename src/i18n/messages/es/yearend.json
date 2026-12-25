@@ -86,7 +86,7 @@
     "owedToYou": "Dinero que te deben los clientes",
     "none": "Nada.",
     "total": "Total",
-    "mismatch": "Estas listas suman {listed} pero tus cuentas tienen {books}. Puede faltar una factura saldada después del cierre.",
+    "mismatch": "Las facturas de esta lista suman {listed}, pero tus cuentas tienen {books}. Puede faltar una factura saldada después del cierre.",
     "confirm": "Estas listas son correctas",
     "who": "Quién",
     "reference": "Referencia",

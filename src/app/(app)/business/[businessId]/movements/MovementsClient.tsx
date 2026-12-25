@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { messages } from "@/i18n/config";
+import { withLocale } from "@/i18n/locale";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { formatPence, parsePounds, sumPence } from "@/modules/accounting/money";
 import type { FinancialYear, Movement as StoredMovement } from "@/modules/accounting/money-repository";
@@ -299,7 +300,9 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const context = <span className="sr-only"> {movement.narrative}, {amount}</span>;
     const waiting = isWaiting(movement);
     const undoable = fromStatement(movement) && !readOnly;
-    const editable = movement.origin === "manual" && !undoable && !readOnly;
+    // The cash of a day's takings is put right with them: here it can only be deleted, which cancelling them asks for.
+    const fromTakings = movement.sourceRef?.startsWith("takings:") ?? false;
+    const editable = movement.origin === "manual" && !undoable && !readOnly && !fromTakings;
     const recodable = movement.origin === "statement" && movement.transferGroupId === null && (movement.headingId !== null || movement.settles?.source === "gst" || movement.settles?.source === "loan_received") && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
     const isOpen = open === movement.id;
     const source = movement.origin === "manual" ? null : copy.origins[movement.origin];
@@ -322,6 +325,15 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
             ) : (
               <>
                 <p className={styles.muted}>{[accountName(movement.moneyAccountId), source ?? copy.byHand].join(" · ")}</p>
+                {fromTakings && !readOnly && (
+                  <>
+                    <p className={styles.line}>{copy.errors.MOVEMENT_FROM_TAKINGS}</p>
+                    <div className="lh-row-actions">
+                      {deleteButton}
+                      <ButtonLink href={withLocale(`/business/${businessId}/sales`, "tab=takings", locale)}>{copy.openTakings}{context}</ButtonLink>
+                    </div>
+                  </>
+                )}
                 {(undoable || (movement.origin === "invoice" && movement.sourceInvoiceId) || (waiting && !readOnly) || recodable) && (
                   <div className="lh-row-actions">
                     {undoable && <Button disabled={busy !== null} onClick={() => void remove(movement)}>{copy.undoTransfer}{context}</Button>}

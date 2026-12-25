@@ -33,11 +33,12 @@ it("a saved rule leaves the payment of a waiting invoice for the person", async 
   expect(next.body).toMatchObject({ imported: 1, codedByRules: 1 });
 });
 
-it("a payment already typed answers one bank line, not the next month's too", async () => {
+it.each([["as it was typed", false], ["put right in between", true]])("a payment already typed answers one bank line, not the next month's too: %s", async (_, changed) => {
   l = await lab("S1");
-  await l.w.ok("POST", `${l.w.base}/movements`, { accountId: l.books.bankAccountId, date: "2026-03-30", narrative: "Rent typed", headingId: l.books.headings["Premises"], amount: "-500.00" });
+  const { id } = await l.w.ok<{ id: string }>("POST", `${l.w.base}/movements`, { accountId: l.books.bankAccountId, date: "2026-03-30", narrative: "Rent typed", headingId: l.books.headings["Premises"], amount: "-500.00" });
   const march = [{ date: "2026-03-31", narrative: "RENT MARCH", amountPence: -50_000 }];
   expect((await statement(l, "2026-03-01", "2026-03-31", march)).body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
+  if (changed) await l.w.ok("PATCH", `${l.w.base}/movements/${id}`, { headingId: l.books.headings["Phone"], date: "2026-03-29" });
   const april = await statement(l, "2026-04-01", "2026-04-30", [{ date: "2026-04-03", narrative: "RENT APRIL", amountPence: -50_000 }], { balances: false });
   expect(april.body).toMatchObject({ imported: 1, counts: { alreadyRecorded: 0 } });
   // March again, in a file that also covers April: nothing goes in twice.
@@ -188,6 +189,81 @@ it("a day's takings cut half-way are finished when they are sent again", async (
   expect(await balances(l)).toEqual({ [l.cashKey]: 24_000, "income.sales": -24_000 });
 });
 
+it("the cash of a day's takings is not changed from the movements, only taken out to cancel them", async () => {
+  l = await lab("S2");
+  const [taking] = await l.w.ok<Array<{ id: string; movementId: string }>>("POST", `${l.w.base}/sales/takings`, { date: "2026-08-10", cashAccountId: l.books.cashAccountId, headingId: l.books.headings.Sales, rows: [{ method: "cash", grossPence: 12_600 }] });
+  const before = await balances(l);
+  expect(before).toEqual({ [l.cashKey]: 12_600, "income.sales": -12_000, gst_control: -600 });
+  for (const changes of [{ amount: "105.00" }, { headingId: l.books.headings["Sundry income"] }]) {
+    expect(await l.w.call("PATCH", `${l.w.base}/movements/${taking.movementId}`, changes)).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_FROM_TAKINGS" } } });
+  }
+  expect(await balances(l)).toEqual(before);
+  await l.w.ok("DELETE", `${l.w.base}/movements/${taking.movementId}`);
+  await l.w.ok("POST", `${l.w.base}/sales/takings/${taking.id}/void`, {});
+  expect(await balances(l)).toEqual({});
+});
+
+it("a line is the owner's own money or the payment of an invoice, whoever says it first", async () => {
+  l = await lab("S1");
+  const of = l;
+  const invoiceId = await purchase(l, bill("OWN", "2026-03-20", 10_000));
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-25", narrative: "PAYS", amountPence: -10_000 }]);
+  const { id } = await movementCalled(l, "PAYS");
+  const owner = () => of.w.call("PATCH", `${of.w.base}/bank/movements/${id}/kind`, { kind: "owner_out" });
+  const pays = (amountPence = 10_000) => of.w.call("POST", `${of.w.base}/bank/allocations`, { movementId: id, parts: [{ source: "purchase_invoice", itemId: invoiceId, amountPence }] });
+  expect([(await owner()).status, (await pays()).status]).toEqual([200, 400]);
+  expect(await balances(l)).toEqual({ [l.bankKey]: -10_000, "cos.purchases": 10_000, trade_creditors: -10_000, owner_drawings: 10_000 });
+  await l.w.ok("PATCH", `${l.w.base}/bank/movements/${id}/kind`, { kind: "ordinary" });
+  // At once, only one of them is told that it was done.
+  expect((await Promise.all([pays(), owner()])).filter((answer) => answer.status === 200)).toHaveLength(1);
+  const owed = (await l.w.ok<Array<{ outstandingPence: number }>>("GET", `${l.w.base}/bank/open-items`)).reduce((sum, item) => sum + item.outstandingPence, 0);
+  expect((await balances(l)).trade_creditors ?? 0).toBe(owed);
+});
+
+it("a line that pays an invoice is not taken from it to repay a loan", async () => {
+  l = await lab("S1");
+  const invoiceId = await purchase(l, bill("LOAN", "2026-03-20", 10_000));
+  const loan = await l.w.ok<{ id: string }>("POST", `${l.w.base}/bank/loans`, { lender: "Island Credit", principalPence: 50_000, drawnOn: "2026-01-02" });
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-25", narrative: "PAYS", amountPence: -10_000 }]);
+  const movementId = (await movementCalled(l, "PAYS")).id;
+  const repay = (capitalPence: number) => l!.w.call("POST", `${l!.w.base}/bank/loans/repayments`, { movementId, loanId: loan.id, capitalPence, interestPence: 10_000 - capitalPence });
+  const paid = (amountPence: number) => l!.w.ok("POST", `${l!.w.base}/bank/allocations`, { movementId, parts: [{ source: "purchase_invoice", itemId: invoiceId, amountPence }] });
+  await paid(10_000);
+  expect(await repay(10_000)).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_ALLOCATED" } } });
+  expect(await balances(l)).toEqual({ [l.bankKey]: -10_000, "cos.purchases": 10_000 });
+  // Let go of, it can be; and its split can be put right.
+  await paid(0);
+  for (const capital of [10_000, 8_000]) expect((await repay(capital)).status).toBe(200);
+  expect(await balances(l)).toMatchObject({ loans: 8_000, trade_creditors: -10_000 });
+});
+
+it("the unpaid lists of the close tie with pay, its taxes and a loan still owed, and not when an invoice is missing", async () => {
+  l = await lab("E");
+  const { id: employeeId } = await l.w.ok<{ id: string }>("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const run = await l.w.ok<{ id: string }>("POST", `${l.w.base}/payroll/runs`, { period: "2026-12", runDate: "2026-12-15", lines: [{ employeeId }] });
+  await l.w.ok("POST", `${l.w.base}/payroll/runs/${run.id}/post`, {});
+  await l.w.ok("POST", `${l.w.base}/bank/loans`, { lender: "Island Credit", principalPence: 50_000, drawnOn: "2026-06-01" });
+  const invoiceId = await purchase(l, bill("DUE", "2026-12-10", 9_000));
+  // What a supplier gives back is in the same account of the books and in the other list.
+  const note = await enterPurchase(l.w, l.books, bill("BACK", "2026-12-11", 2_000), 0);
+  await l.w.ok("PATCH", `/api/invoices/${note.invoiceId}/review`, { kind: "credit_note" });
+  await l.w.ok("PATCH", `/api/invoices/${note.invoiceId}/review`, { action: "approve", payment: { status: "unpaid" } });
+  const path = `${l.w.base}/year-end/${l.books.yearId}`;
+  const close = async () => {
+    const { checks, unpaid } = await l!.w.ok<{ checks: Array<{ key: string; status: string; detail: string }>; unpaid: { creditors: { totalPence: number; listedPence: number; ledgerPence: number; ties: boolean } } }>("GET", path);
+    return { check: checks.find((check) => check.key === "unpaid_lists_confirmed")!, owed: unpaid.creditors };
+  };
+  await l.w.ok("POST", path, { action: "confirm_unpaid" });
+  const { check, owed } = await close();
+  expect(owed).toMatchObject({ listedPence: 7_000, ledgerPence: 7_000, ties: true });
+  expect(owed.totalPence).toBeGreaterThan(59_000);
+  expect(check.status).toBe("done");
+  // Its entry taken out of the books: the list has an invoice that they do not.
+  await l.w.persistence.ledgerStore.voidSource(l.w.businessId, "purchase_invoice", invoiceId, "2026-12-10");
+  const missing = await close();
+  expect(missing.check).toMatchObject({ status: "open", detail: expect.stringContaining("suppliers £70.00 listed against £-20.00") });
+});
+
 it("saying late that the business is registered points at what has no GST", async () => {
   l = await lab("S1");
   await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-08-21", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
@@ -323,7 +399,7 @@ it("a stock count put right after the next year began opens the next year too", 
   expect(await balances(l, "2027-01-01")).toMatchObject({ stock: 50_000, "cos.opening_stock": 30_000, "cos.closing_stock": -80_000 });
 });
 
-it("voiding the invoice of an asset takes the asset, its depreciation and its allowance away", async () => {
+it("voiding the invoice of an asset takes the asset, its depreciation and its allowance away, and approving it again brings it back", async () => {
   l = await lab("S1");
   const { invoiceId } = await enterPurchase(l.w, l.books, bill("OVEN", "2026-03-20", 500_000), 0);
   await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { coding: [{ headingId: l.books.headings["Stock bought"], amount: "5000.00", gstTreatment: "zero_rated", isAsset: true }] });
@@ -343,6 +419,16 @@ it("voiding the invoice of an asset takes the asset, its depreciation and its al
   await year({ action: "allowances" });
   const after = await bridge();
   expect([after.assets, after.taxBridge.taxableProfitPence]).toEqual([[], 1_000_000]);
+  // Reviewed again, with another price: it is in the register as it is in the books.
+  const { updatedAt } = await l.w.ok<{ updatedAt: string }>("GET", `/api/invoices/${invoiceId}`);
+  await l.w.ok("POST", `/api/invoices/${invoiceId}/correct`, { seen: updatedAt });
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { subtotal: "4000.00", total: "4000.00", coding: [{ headingId: l.books.headings["Stock bought"], amount: "4000.00", gstTreatment: "zero_rated", isAsset: true }] });
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment: { status: "unpaid" } });
+  expect(await balances(l)).toMatchObject({ fixed_assets: 400_000 });
+  await year({ action: "allowances" });
+  const back = await l.w.ok<{ assets: Array<{ asset: { costPence: number } }>; taxBridge: { taxableProfitPence: number } }>("GET", `${l.w.base}/year-end/${l.books.yearId}`);
+  expect(back.assets.map((row) => row.asset.costPence)).toEqual([400_000]);
+  expect(back.taxBridge.taxableProfitPence).toBeLessThan(1_000_000);
 });
 
 it("an asset whose invoice is voided after its year was approved gives the allowance back in the open year", async () => {
@@ -387,6 +473,20 @@ it("a customer who pays too much: the line waits for the rest, and only for it",
   expect((await answer({ kind: "category", headingId: l.books.headings["Sales"] })).body).toMatchObject({ rule: null });
   expect(await balances(l)).toEqual({ [l.bankKey]: 7_500, trade_debtors: 2_500, "income.sales": -10_000 });
   expect((await review(l)).total).toBe(0);
+});
+
+it("a collection taken off its sale leaves the whole line waiting, not filed where only its rest was", async () => {
+  l = await lab("S2");
+  const sale = await issueSale(l.w, { key: "S", customer: "Quay Cafe", date: "2026-08-10", lines: [{ description: "Work", netPence: 10_000, treatment: "standard" }] });
+  await statement(l, "2026-08-01", "2026-08-31", [{ date: "2026-08-20", narrative: "QUAY CAFE", amountPence: 15_750 }]);
+  const { id } = await movementCalled(l, "QUAY CAFE");
+  const collected = (amountPence: number) => l!.w.ok("POST", `${l!.w.base}/bank/allocations`, { movementId: id, parts: [{ source: "sales_invoice", itemId: sale.id, amountPence }] });
+  await collected(10_500);
+  await l.w.ok("POST", `${l.w.base}/review/${id}`, { choice: { kind: "category", headingId: l.books.headings["Sales"] } });
+  expect(await balances(l)).toEqual({ [l.bankKey]: 15_750, "income.sales": -15_000, gst_control: -750 });
+  await collected(0);
+  expect(await balances(l)).toEqual({ [l.bankKey]: 15_750, trade_debtors: 10_500, "income.sales": -10_000, gst_control: -500, suspense: -15_750 });
+  expect((await review(l)).lines).toMatchObject([{ movementId: id, amountPence: 15_750 }]);
 });
 
 it("a movement, a transfer or an adjustment sent again after a lost answer is not entered twice", async () => {

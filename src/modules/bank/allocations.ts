@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { parsePounds } from "../accounting/money";
-import { resolveDefaultMoneyRepository, type MoneyRepository, type Movement } from "../accounting/money-repository";
+import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type MoneyRepository, type Movement } from "../accounting/money-repository";
 import { assertPeriodOpen, type AccountKey, type LedgerStore } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit, type Allocation, type AllocationReader, type AllocationWriter, type EventHandler, type OpenItem, type OpenItemSource } from "../registry/contract";
@@ -123,6 +123,22 @@ async function loadMovement(resolved: Resolved, businessId: BusinessId, movement
   return movement;
 }
 
+/** What a movement pays decides what its year says: once closed it stays, until the year is opened again. */
+async function assertYearOpen(money: MoneyRepository, businessId: BusinessId, movement: Movement | null): Promise<void> {
+  if (movement && (await money.findYear(movement.financialYearId, businessId))?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
+}
+
+/** Whether these rows of the line are all of it and all that paid their item: only then is the category it may have the whole line's. */
+async function paidAllAlone(resolved: Resolved, source: OpenItemSource | undefined, businessId: BusinessId, pence: number, rows: StoredAllocation[]): Promise<boolean> {
+  const [{ movementId, source: name, itemId }] = rows;
+  if (rows.reduce((sum, row) => sum + Math.abs(row.amountPence), 0) !== Math.abs(pence)) return false;
+  if ((await liveAllocations(resolved.money, businessId, await resolved.bank.listAllocationsForItem(businessId, name, itemId))).some((row) => row.movementId !== movementId)) return false;
+  return !(await source?.list(businessId))?.some((item) => item.id === itemId);
+}
+
+/** The history of a line that waits again without the category it had, written with that change. */
+export const categoryTakenOff = (line: Movement) => ({ type: "movement_updated", entityId: line.id, metadata: { financialYearId: line.financialYearId, moneyAccountId: line.moneyAccountId } });
+
 export function createAllocationWriter(bank?: BankRepository, dependencies: Omit<AllocationDependencies, "bank"> = {}): AllocationWriter {
   return {
     async allocate(businessId, movementId, parts, actorId) {
@@ -134,15 +150,19 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
         const movement = await loadMovement(resolved, businessId, movementId);
         // The ledger posts a transfer from its two legs alone, so an item paid by one of them would never reach the books.
         // Removing a part that is already there stays possible.
-        if (movement.transferGroupId !== null && parts.some((part) => part?.amountPence !== 0)) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
+        // Nor one that is the owner's own money.
+        const elsewhere = movement.transferGroupId !== null || movement.kind === "owner_in" || movement.kind === "owner_out";
+        if (elsewhere && parts.some((part) => part?.amountPence !== 0)) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
         const pence = parsePounds(movement.amount);
         const sign = pence < 0 ? -1 : 1;
         await assertPeriodOpen(resolved.ledger, businessId, movement.movementDate);
+        await assertYearOpen(resolved.money, businessId, movement);
         const existing = await resolved.bank.listAllocationsForMovement(businessId, movementId);
         const replaced = new Set(parts.map((part) => `${part.source}\u0000${part.itemId}`));
         let committed = existing.filter((row) => !replaced.has(`${row.source}\u0000${row.itemId}`)).reduce((sum, row) => sum + Math.abs(row.amountPence), 0);
         const stored: StoredAllocation[] = [];
         const lists = new Map<string, OpenItem[]>();
+        let waits = false;
         for (const part of parts) {
           if (typeof part?.source !== "string" || typeof part.itemId !== "string" || !part.source || !part.itemId) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
           if (!Number.isSafeInteger(part.amountPence)) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
@@ -150,6 +170,9 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
           const magnitude = Math.abs(part.amountPence);
           if (magnitude === 0) {
             // Removing a part: the allocation goes and its source is told the smaller total.
+            if (previous.length > 0 && movement.origin === "statement" && movement.headingId !== null) {
+              waits ||= !(await paidAllAlone(resolved, sources.find((candidate) => candidate.source === part.source), businessId, pence, previous));
+            }
             for (const row of previous) {
               await resolved.bank.deleteAllocation(businessId, row.id);
               touched.set(`${row.source}\u0000${row.itemId}`, { source: row.source, itemId: row.itemId, account: row.account });
@@ -177,6 +200,12 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
           touched.set(`${part.source}\u0000${part.itemId}`, { source: part.source, itemId: part.itemId, account });
         }
         for (const { source, itemId, account } of touched.values()) await notifySource(resolved, sources, businessId, source, itemId, account);
+        // Its category was only for what the item left of it, or one of several lines: kept, it would take in silence what is let go. All of it waits.
+        const line = waits ? await resolved.money.lockMovement(movementId, businessId) : null;
+        if (line && line.deletedAt === null) {
+          await resolved.money.updateMovement({ ...line, headingId: null, codedByRuleId: null, updatedAt: new Date().toISOString() }, businessId);
+          await resolved.tenancy?.transaction((tenancy) => tenancy.appendAuditEvent({ businessId, actorId, ...categoryTakenOff(line) }));
+        }
         return stored;
       });
 
@@ -207,13 +236,16 @@ export async function releaseMovementAllocations(businessId: BusinessId, movemen
 /**
  * Takes an item off every bank line that paid it, inside the caller's transaction, because the item is no more (a voided
  * invoice). Gives those lines: the caller emits `movement_allocated` for each once it has saved, and what the item took of
- * them waits to be filed again. A line in a closed period refuses it all, as when its part is taken back by hand.
+ * them waits to be filed again. A line in a closed period or year refuses it all, as when its part is taken back by hand.
  */
 export async function releaseItemAllocations(businessId: BusinessId, source: string, itemId: string, dependencies: AllocationDependencies = {}): Promise<string[]> {
   const { bank, money, ledger } = resolve(dependencies);
   return bank.settling(businessId, async () => {
     const rows = await bank.listAllocationsForItem(businessId, source, itemId);
-    for (const row of await liveAllocations(money, businessId, rows)) await assertPeriodOpen(ledger, businessId, row.date);
+    for (const row of await liveAllocations(money, businessId, rows)) {
+      await assertPeriodOpen(ledger, businessId, row.date);
+      await assertYearOpen(money, businessId, await money.findMovement(row.movementId, businessId));
+    }
     for (const row of rows) await bank.deleteAllocation(businessId, row.id);
     return [...new Set(rows.map((row) => row.movementId))];
   });

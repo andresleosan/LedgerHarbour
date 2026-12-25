@@ -77,6 +77,8 @@ export const MONEY_ERROR_CODES = {
   MOVEMENT_NOT_FOUND: "MOVEMENT_NOT_FOUND",
   MOVEMENT_OUTSIDE_OPEN_YEAR: "MOVEMENT_OUTSIDE_OPEN_YEAR",
   MOVEMENT_ORIGIN_NOT_EDITABLE: "MOVEMENT_ORIGIN_NOT_EDITABLE",
+  MOVEMENT_PAYS: "MOVEMENT_PAYS",
+  MOVEMENT_FROM_TAKINGS: "MOVEMENT_FROM_TAKINGS",
   HEADING_NOT_FOUND: "HEADING_NOT_FOUND",
   HEADING_NOT_USABLE: "HEADING_NOT_USABLE",
   BUSINESS_ACCESS_DENIED: "BUSINESS_ACCESS_DENIED",
@@ -106,6 +108,8 @@ const messages: Record<MoneyErrorCode, string> = {
   MOVEMENT_NOT_FOUND: "Movement not found.",
   MOVEMENT_OUTSIDE_OPEN_YEAR: "The date is outside the open financial year.",
   MOVEMENT_ORIGIN_NOT_EDITABLE: "This movement is managed by its source and cannot be changed here.",
+  MOVEMENT_PAYS: "This movement pays something, so its amount cannot change. Take that payment off first.",
+  MOVEMENT_FROM_TAKINGS: "This is the cash of a day's takings: correct it there.",
   HEADING_NOT_FOUND: "Heading not found.",
   HEADING_NOT_USABLE: "This heading is inactive or blocked.",
   BUSINESS_ACCESS_DENIED: "Business access denied.",
@@ -155,9 +159,12 @@ export interface MoneyRepository {
   findMovement(id: string, businessId: BusinessId): Promise<Movement | null>;
   /** Live movements by date, then creation order. */
   listMovements(businessId: BusinessId, yearId: string, accountId?: string): Promise<Movement[]>;
-  /** Live movements of one invoice, in creation order. */
-  listInvoiceMovements(businessId: BusinessId, invoiceId: string): Promise<Movement[]>;
+  /** Live movements of one invoice, in creation order; with `deletedToo`, all it ever had. */
+  listInvoiceMovements(businessId: BusinessId, invoiceId: string, deletedToo?: boolean): Promise<Movement[]>;
 }
+
+/** Whether it is the cash of a day's takings, written with them (../sales/takings.ts). */
+export const isTakingsCash = (movement: Pick<Movement, "sourceRef">): boolean => movement.sourceRef?.startsWith("takings:") ?? false;
 
 export interface InMemoryMoneyRepository extends MoneyRepository {
   readonly years: Map<string, FinancialYear>;
@@ -320,9 +327,9 @@ class MemoryMoneyRepository implements InMemoryMoneyRepository {
     return this.findMovement(id, businessId);
   }
 
-  private live(filter: (movement: Movement) => boolean): Movement[] {
+  private live(filter: (movement: Movement) => boolean, deletedToo = false): Movement[] {
     return [...this.movements.values()]
-      .filter((movement) => movement.deletedAt === null && filter(movement))
+      .filter((movement) => (deletedToo || movement.deletedAt === null) && filter(movement))
       .sort((left, right) => left.movementDate.localeCompare(right.movementDate) || this.sequence.get(left.id)! - this.sequence.get(right.id)!)
       .map((movement) => ({ ...movement }));
   }
@@ -331,8 +338,8 @@ class MemoryMoneyRepository implements InMemoryMoneyRepository {
     return this.live((movement) => movement.businessId === businessId && movement.financialYearId === yearId && (accountId === undefined || movement.moneyAccountId === accountId));
   }
 
-  async listInvoiceMovements(businessId: BusinessId, invoiceId: string): Promise<Movement[]> {
-    return this.live((movement) => movement.businessId === businessId && movement.sourceInvoiceId === invoiceId)
+  async listInvoiceMovements(businessId: BusinessId, invoiceId: string, deletedToo = false): Promise<Movement[]> {
+    return this.live((movement) => movement.businessId === businessId && movement.sourceInvoiceId === invoiceId, deletedToo)
       .sort((left, right) => this.sequence.get(left.id)! - this.sequence.get(right.id)!);
   }
 }

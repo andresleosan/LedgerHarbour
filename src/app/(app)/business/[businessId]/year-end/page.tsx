@@ -409,7 +409,7 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
         ]}
       /></div>
       <p className={compact.strong}>{copy.unpaid.total} {figure(key === "owed" ? "yearend.unpaid_owed" : "yearend.unpaid_owed_to_you", side.totalPence, copy.unpaid[key])}</p>
-      {!side.ties ? <Notice tone="warning">{fill(copy.unpaid.mismatch, { listed: formatMoney(side.totalPence), books: formatMoney(side.ledgerPence) })}</Notice> : null}
+      {!side.ties ? <Notice tone="warning">{fill(copy.unpaid.mismatch, { listed: formatMoney(side.listedPence), books: formatMoney(side.ledgerPence) })}</Notice> : null}
     </div>
   );
 
