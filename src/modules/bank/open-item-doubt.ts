@@ -112,9 +112,14 @@ export function mayPayOpenItem(line: Pick<Movement, "movementDate" | "amount" | 
     || payrollFits(line, items, filedAs).length > 0;
 }
 
-/** Everything still open, of every source: invoices and bills, loans, takings and pay. */
+/**
+ * Everything still open, of every source: invoices and bills, loans, takings and pay. One source after another: asked at once
+ * inside a transaction, the tax and the contributions of a run went missing beside its pay.
+ */
 export async function openItemsOf(businessId: BusinessId, sources: readonly OpenItemSource[]): Promise<OpenItem[]> {
-  return (await Promise.all(sources.map((source) => source.list(businessId)))).flat();
+  const items: OpenItem[] = [];
+  for (const source of sources) items.push(...(await source.list(businessId)));
+  return items;
 }
 
 /**

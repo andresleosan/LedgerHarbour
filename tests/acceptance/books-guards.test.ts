@@ -593,3 +593,13 @@ it("a pay run cancelled while somebody matches its payment is left owing nothing
   expect((await balances(l)).wages_payable ?? 0).toBe(0);
   expect((await review(l)).lines.map((line) => line.movementId)).toEqual([movementId]);
 });
+
+it("the import sees all that a pay run is owed in PostgreSQL too, inside its one transaction", async () => {
+  l = await lab("E", undefined, "postgres");
+  for (const text of ["REVENUE JERSEY", "SOCIAL SECURITY"]) await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: text, headingId: l.books.headings["Staff costs"] });
+  const run = await postedRun(l, ["1900.00"]);
+  expect((await statement(l, "2026-04-01", "2026-04-30", [
+    { date: "2026-04-10", narrative: "REVENUE JERSEY ITIS", amountPence: -run.itisPence },
+    { date: "2026-04-12", narrative: "SOCIAL SECURITY JSY", amountPence: -(run.primaryPence + run.secondaryPence) },
+  ])).body).toMatchObject({ imported: 2, codedByRules: 0 });
+});
