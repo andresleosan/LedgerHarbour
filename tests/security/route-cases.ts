@@ -79,6 +79,7 @@ export const REQUESTS: Record<string, (c: Ctx) => Req> = {
   "GET payroll/employer-return": () => ({ query: "month=2026-02" }),
   "GET reports/entries": ({ drill }) => ({ query: `drill=${encodeURIComponent(drill)}` }),
   "GET reports/[report]": () => ({ query: YEAR }),
+  "GET sales/invoices/quote": () => ({ query: "date=2026-03-20&net=10000" }),
   "GET statement-imports/tray": ({ ids }) => ({ query: `yearId=${ids.yearId}` }),
   "GET join-requests": () => ({}),
   "GET readings": () => ({ query: "ids=unknown" }),

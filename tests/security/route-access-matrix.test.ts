@@ -168,6 +168,7 @@ const ACCESS: Record<Rule, string> = {
     POST […]/review/ask
     POST […]/review/confirm
     PATCH […]/review/rules/[ruleId]
+    GET […]/sales/invoices/quote
     POST […]/sales/invoices
     POST […]/sales/invoices/[invoiceId]/credit-notes
     POST […]/sales/invoices/[invoiceId]/relief
