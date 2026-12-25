@@ -78,6 +78,7 @@ export const MONEY_ERROR_CODES = {
   MOVEMENT_OUTSIDE_OPEN_YEAR: "MOVEMENT_OUTSIDE_OPEN_YEAR",
   MOVEMENT_ORIGIN_NOT_EDITABLE: "MOVEMENT_ORIGIN_NOT_EDITABLE",
   MOVEMENT_PAYS: "MOVEMENT_PAYS",
+  MOVEMENT_FROM_TAKINGS: "MOVEMENT_FROM_TAKINGS",
   HEADING_NOT_FOUND: "HEADING_NOT_FOUND",
   HEADING_NOT_USABLE: "HEADING_NOT_USABLE",
   BUSINESS_ACCESS_DENIED: "BUSINESS_ACCESS_DENIED",
@@ -108,6 +109,7 @@ const messages: Record<MoneyErrorCode, string> = {
   MOVEMENT_OUTSIDE_OPEN_YEAR: "The date is outside the open financial year.",
   MOVEMENT_ORIGIN_NOT_EDITABLE: "This movement is managed by its source and cannot be changed here.",
   MOVEMENT_PAYS: "This movement pays something, so its amount cannot change. Take that payment off first.",
+  MOVEMENT_FROM_TAKINGS: "This is the cash of a day's takings: correct it there.",
   HEADING_NOT_FOUND: "Heading not found.",
   HEADING_NOT_USABLE: "This heading is inactive or blocked.",
   BUSINESS_ACCESS_DENIED: "Business access denied.",
@@ -160,6 +162,9 @@ export interface MoneyRepository {
   /** Live movements of one invoice, in creation order; with `deletedToo`, all it ever had. */
   listInvoiceMovements(businessId: BusinessId, invoiceId: string, deletedToo?: boolean): Promise<Movement[]>;
 }
+
+/** Whether it is the cash of a day's takings, written with them (../sales/takings.ts). */
+export const isTakingsCash = (movement: Pick<Movement, "sourceRef">): boolean => movement.sourceRef?.startsWith("takings:") ?? false;
 
 export interface InMemoryMoneyRepository extends MoneyRepository {
   readonly years: Map<string, FinancialYear>;

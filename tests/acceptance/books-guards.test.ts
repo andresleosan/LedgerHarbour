@@ -189,6 +189,20 @@ it("a day's takings cut half-way are finished when they are sent again", async (
   expect(await balances(l)).toEqual({ [l.cashKey]: 24_000, "income.sales": -24_000 });
 });
 
+it("the cash of a day's takings is not changed from the movements, only taken out to cancel them", async () => {
+  l = await lab("S2");
+  const [taking] = await l.w.ok<Array<{ id: string; movementId: string }>>("POST", `${l.w.base}/sales/takings`, { date: "2026-08-10", cashAccountId: l.books.cashAccountId, headingId: l.books.headings.Sales, rows: [{ method: "cash", grossPence: 12_600 }] });
+  const before = await balances(l);
+  expect(before).toEqual({ [l.cashKey]: 12_600, "income.sales": -12_000, gst_control: -600 });
+  for (const changes of [{ amount: "105.00" }, { headingId: l.books.headings["Sundry income"] }]) {
+    expect(await l.w.call("PATCH", `${l.w.base}/movements/${taking.movementId}`, changes)).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_FROM_TAKINGS" } } });
+  }
+  expect(await balances(l)).toEqual(before);
+  await l.w.ok("DELETE", `${l.w.base}/movements/${taking.movementId}`);
+  await l.w.ok("POST", `${l.w.base}/sales/takings/${taking.id}/void`, {});
+  expect(await balances(l)).toEqual({});
+});
+
 it("saying late that the business is registered points at what has no GST", async () => {
   l = await lab("S1");
   await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-08-21", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });

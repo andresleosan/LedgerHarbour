@@ -17,6 +17,7 @@ import {
   MOVEMENT_KINDS,
   MOVEMENT_ORIGINS,
   MoneyError,
+  isTakingsCash,
   resolveDefaultMoneyRepository,
   type FinancialYear,
   type MoneyAccount,
@@ -536,6 +537,8 @@ export async function updateMovement(businessId: BusinessId, movementId: string,
     const bank = await bankFor(context.money, dependencies.bank);
     updated = await context.money.transaction(() => bank.settling(context.businessId, async () => {
       const current = await findManualMovement(context, movementId);
+      // The day's takings would keep their own amount beside it, and the sale would be there twice.
+      if (isTakingsCash(current)) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_FROM_TAKINGS);
       const fields = await resolveRow(context, {
         accountId: changes.accountId ?? current.moneyAccountId,
         date: changes.date ?? current.movementDate,
