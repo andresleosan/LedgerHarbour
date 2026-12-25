@@ -783,6 +783,13 @@
     "invoicePaid": "Pago de factura",
     "invoiceCollected": "Cobro de factura",
     "settles": "Salda algo pendiente",
+    "settled": {
+      "net_pay": "Pago de nómina",
+      "itis_payment": "Impuesto de la nómina",
+      "contributions_payment": "Seguridad social de la nómina",
+      "takings": "Cobro en caja",
+      "settlement": "Cobro con tarjeta"
+    },
     "byHand": "Añadido a mano",
     "paidSomething": "¿Pagaste algo?",
     "paidLink": "Sube la factura o el ticket"
@@ -1232,6 +1239,16 @@
       "gst": "Pago o devolución de GST",
       "loan_in": "Préstamo recibido",
       "transfer": "Traspaso entre tus cuentas"
+    },
+    "payroll": {
+      "net_pay": "Pago de la nómina de {month}",
+      "itis_payment": "Impuesto de la nómina de {month}",
+      "contributions_payment": "Seguridad social de la nómina de {month}"
+    },
+    "payrollWords": {
+      "net_pay": "sueldos salarios empleados",
+      "itis_payment": "ITIS renta hacienda Revenue Jersey empleados",
+      "contributions_payment": "cotizaciones contribuciones empleados"
     },
     "interest": "Intereses de esta cuota",
     "interestHint": "Déjalo vacío si no lo sabes: lo que queda por pagar va al préstamo y el resto son intereses.",

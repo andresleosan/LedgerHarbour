@@ -44,7 +44,7 @@ describe("open items", () => {
     for (const source of sources) expect(await source.list(business.id)).toEqual([]);
     await postPayRun(business.id, draft.id, owner, dependencies);
     const items = Object.fromEntries(await Promise.all(sources.map(async (source) => [source.source, await source.list(business.id)])));
-    expect(items.net_pay).toEqual([{ source: "net_pay", id: draft.id, account: "wages_payable", contactName: null, date: "2026-06-30", reference: "Pay run 2026-06", outstandingPence: -216000 }]);
+    expect(items.net_pay).toEqual([{ source: "net_pay", id: draft.id, account: "wages_payable", contactName: null, date: "2026-06-30", reference: "Pay run 2026-06", outstandingPence: -216000, partsPence: [216000] }]);
     expect(items.itis_payment).toMatchObject([{ id: "2026-06", account: "itis_payable", outstandingPence: -66000 }]);
     expect(items.contributions_payment).toMatchObject([{ id: "2026-06", account: "social_security_payable", outstandingPence: -37500 }]);
   });

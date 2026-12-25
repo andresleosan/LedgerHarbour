@@ -1,3 +1,4 @@
+import type { Settling } from "../shared/settling";
 import type { BusinessId, UserId } from "../tenancy/types";
 import type { PayRun } from "./repository";
 
@@ -10,6 +11,10 @@ export interface WagePayments {
   filed(businessId: BusinessId, run: Pick<PayRun, "period" | "runDate">): Promise<WageLine[]>;
   /** The payments the owner named become the payment of the run. */
   join(businessId: BusinessId, run: Pick<PayRun, "id" | "netPence">, movementIds: readonly string[], actorId: UserId): Promise<void>;
+  /** A run corrected to a smaller take-home pay lets go of what its payments have over, which waits to be answered. */
+  trim(businessId: BusinessId, run: Pick<PayRun, "id" | "netPence">, actorId: UserId): Promise<void>;
   /** A cancelled run is paid by nothing: each payment goes back to what it was filed as. */
   release(businessId: BusinessId, payRunId: string, actorId: UserId): Promise<void>;
+  /** The turn in which the bank's lines are matched: a run enters or leaves the books in it too, so neither misses the other. */
+  settling: Settling;
 }

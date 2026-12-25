@@ -14,7 +14,7 @@ import { WorkerJobConflictError, type WorkerJob, type WorkerJobOutcome } from ".
 import { linesToCode } from "./checks";
 import { authorizeBank, penceOf } from "./context";
 import { plainlyControl } from "./control-lines";
-import { mayPayOpenItem, openItemsOf } from "./open-item-doubt";
+import { mayPayOpenItem, openItemsOf, payrollOfHeading } from "./open-item-doubt";
 import { applyReaderCategory, openItemSources, partlyPlaced, reviewTargets, waitingReviewLine, type ReaderFiling, type ReviewDependencies } from "./review";
 
 /**
@@ -167,11 +167,12 @@ export async function settleAutoProposal(job: WorkerJob, outcome: WorkerJobOutco
     const headingId = Object.hasOwn(payload.auto.categories, output.optionId) ? payload.auto.categories[output.optionId] : undefined;
     if (!headingId || await ownerJudges(job.businessId as BusinessId, headingId, dependencies)) return false;
     const businessId = job.businessId as BusinessId;
+    const filedAs = await payrollOfHeading(businessId, headingId, dependencies.chart);
     await applyReaderCategory(businessId, payload.auto.movementId, headingId, {
       updatedAt: payload.auto.updatedAt, agreement: output.agreement,
-      // The open items too: an invoice may have been approved while the job waited.
+      // The open items too: an invoice may have been approved, or a pay run entered, while the job waited.
       stillAllowed: async (line) => (await businessAutoAccepts(businessId, dependencies.readerSettings))
-        && !mayPayOpenItem(line, await openItemsOf(businessId, await openItemSources(dependencies))),
+        && !mayPayOpenItem(line, await openItemsOf(businessId, await openItemSources(dependencies)), filedAs),
     }, payload.auto.actorId as UserId, dependencies);
     return true;
   } catch (error) {

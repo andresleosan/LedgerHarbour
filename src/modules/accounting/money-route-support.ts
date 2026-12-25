@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { getPersistenceContext } from "../persistence/repository-factory";
-import { LedgerError } from "../ledger/contract";
+import { LedgerError, type ChartReader } from "../ledger/contract";
 import { AlreadySavedError, CLIENT_KEY_PATTERN, MAX_PREVIOUS_KEYS } from "../shared/client-key";
 import { z } from "zod";
 import { ExportError } from "./export-service";
@@ -56,8 +56,8 @@ export async function readJson(request: Request): Promise<{ ok: true; body: unkn
   }
 }
 
-/** The statement import also reads and writes the bank rows (periods, rules) and asks the profile about GST, so they travel with the money ones. */
-export function moneyDependencies(): MoneyDependencies & { bank: BankRepository; profile: ProfileReader } {
+/** The statement import also reads and writes the bank rows (periods, rules) and asks the profile about GST and the chart about wages, so they travel with the money ones. */
+export function moneyDependencies(): MoneyDependencies & { bank: BankRepository; profile: ProfileReader; chart: ChartReader } {
   const persistence = getPersistenceContext();
   return {
     tenancyRepository: persistence.tenancyRepository,
@@ -67,6 +67,7 @@ export function moneyDependencies(): MoneyDependencies & { bank: BankRepository;
     ledger: persistence.ledgerStore,
     bank: persistence.bankRepository,
     profile: persistence.profileReader,
+    chart: persistence.chartReader,
   };
 }
 

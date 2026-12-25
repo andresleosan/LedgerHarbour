@@ -2,15 +2,15 @@
 import { vi } from "vitest";
 
 import { openBooks, type BookKind, type OpenBooks } from "./books";
-import { createWorld, pinDate, type World } from "./harness";
+import { createWorld, pinDate, type AcceptanceMode, type World } from "./harness";
 import { csvOf, enterPurchase, trialBalance, type PurchaseSpec, type StatementLine } from "./s2-flows";
 
 export interface Lab { w: World; books: OpenBooks; bankKey: string; cashKey: string }
 
 /** The acceptance books of a kind (a workbook, a bank account and a till). S2 is registered for GST from July 2026. */
-export async function lab(kind: BookKind, today = "2026-12-20T10:00:00Z"): Promise<Lab> {
+export async function lab(kind: BookKind, today = "2026-12-20T10:00:00Z", mode: AcceptanceMode = "memory"): Promise<Lab> {
   pinDate(today);
-  const w = await createWorld("memory", "guards");
+  const w = await createWorld(mode, "guards");
   const books = await openBooks(w, kind);
   if (kind === "S2") await w.ok("PUT", `${w.base}/profile`, { identifiers: { gstNumber: "G-GST-1", tin: "G-TIN-1" } });
   await w.ok("GET", `${w.base}/bank/open-items`);
@@ -72,5 +72,5 @@ export async function movementCalled(l: Lab, narrative: string): Promise<Movemen
   return found[0];
 }
 
-export interface Review { total: number; lines: Array<{ movementId: string; narrative: string; amountPence: number }>; proposals: Record<string, { choice: { kind: string }; label: string; basis: string; sure: boolean }>; mayPay: string[]; gst?: boolean }
+export interface Review { total: number; lines: Array<{ movementId: string; narrative: string; amountPence: number }>; proposals: Record<string, { choice: { kind: string }; label: string; basis: string; sure: boolean }>; mayPay: string[]; gst?: boolean; payroll?: Array<{ source: string; itemId: string; month: string; date: string; owedPence: number }> }
 export const review = (l: Lab) => l.w.ok<Review>("GET", `${l.w.base}/review?yearId=${l.books.yearId}`);

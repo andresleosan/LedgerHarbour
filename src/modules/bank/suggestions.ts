@@ -7,12 +7,16 @@ import { liveAllocations } from "./allocations";
 import { BANK_ERROR_CODES, BankError, daysBetween, movementsInRange, penceOf, resolveBankData, type BankDependencies } from "./context";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
 import { defaultOnboardingRepository } from "../tenancy/business-service";
+import { isPayroll, payrollFits, payrollOfHeading } from "./open-item-doubt";
 import { onlyReaderDecided, type OnlyReaderDecided } from "./reader-filed";
 import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-service";
 
 /** How far an item's date may sit from the line: up to this many days before it, or after it. Open items are matched on amount, name and these dates. */
 export const MATCH_DAYS_BEFORE = 90;
 export const MATCH_DAYS_AFTER = 7;
+
+/** The confidence of wages of another amount than the pay run's: above a rule, which would add the same cost again. */
+const LIKELY_PAY = 0.86;
 
 export interface Suggestion {
   type: "match" | "rule" | "category";
@@ -79,10 +83,11 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
   const matched = (await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).reduce((total, part) => total + Math.abs(part.amountPence), 0);
   const left = Math.sign(pence) * Math.max(0, Math.abs(pence) - matched);
 
+  const open: Array<OpenItem & { from: string }> = [];
+  let candidates: typeof open = [];
   if (left !== 0 && (movement.kind ?? "ordinary") === "ordinary") {
-    const open: Array<OpenItem & { from: string }> = [];
     for (const source of await sourcesOf(dependencies)) open.push(...(await source.list(businessId)).map((item) => ({ ...item, from: source.source })));
-    const candidates = itemsPaidBy({ ...movement, amount: formatPence(left) }, open);
+    candidates = itemsPaidBy({ ...movement, amount: formatPence(left) }, open);
     for (const { from: source, ...item } of candidates) {
       const alone = candidates.length === 1;
       found.push({
@@ -95,6 +100,8 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
     }
   }
 
+  /** The category a rule or the last line of the same name would give it. */
+  let known: string | null = null;
   if (movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary") {
     const heading = async (id: string) => (await (dependencies.headings ?? resolveDefaultHeadingRepository()).findById(id, businessId));
     const usable = async (id: string) => {
@@ -111,6 +118,7 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
       ruleHeading ??= target.id;
       found.push({ type: "rule", reason: `Your rule "${rule.descriptionContains}" codes this as ${target.displayName}`, confidence: 0.85, headingId: target.id, ruleId: rule.id });
     }
+    known = ruleHeading;
 
     if (text !== normalise(STATEMENT_DEFAULT_NARRATIVE)) {
       const history = dependencies.history ?? historyByText(await movementsInRange(data, businessId, { from: "0000-01-01", to: "9999-12-31" }));
@@ -121,7 +129,22 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
       const earlier = same.find((other) => !byReader?.(other));
       const target = earlier?.headingId ? await usable(earlier.headingId) : null;
       if (target && target.id !== ruleHeading) found.push({ type: "category", reason: `The last line called "${movement.narrative}" was coded as ${target.displayName}`, confidence: 0.6, headingId: target.id });
+      known ??= target?.id ?? null;
     }
+  }
+
+  // The pay of a run in the books, which names nobody. The words and the category are of the whole line, not of what is left of it.
+  const filedAs = matched === 0 && open.some((item) => isPayroll(item.source)) ? await payrollOfHeading(businessId, known, dependencies.chart) : null;
+  const fits = payrollFits({ ...movement, amount: formatPence(left), narrative: matched === 0 ? movement.narrative : "" }, open, filedAs).filter(({ item }) => !candidates.includes(item));
+  for (const [index, { item, exact, kind }] of fits.slice(0, 2).entries()) {
+    const likely = index === 0 && candidates.length === 0 && (kind || filedAs !== "other");
+    found.push({
+      type: "match",
+      reason: `${likely && exact ? "Looks like" : "Could be"} the payment of ${item.reference} for £${formatPence(Math.min(Math.abs(left), Math.abs(item.outstandingPence)))}`,
+      confidence: !likely ? 0.5 : exact ? 0.9 : LIKELY_PAY,
+      source: item.from,
+      itemId: item.id,
+    });
   }
   return found.sort((left, right) => right.confidence - left.confidence);
 }

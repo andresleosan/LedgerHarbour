@@ -84,6 +84,7 @@ export function createPayrollOpenItemSources(dependencies: PayrollRegistrationDe
           date: group.map((run) => run.runDate).sort().at(-1)!,
           reference: definition.reference(group[0]),
           outstandingPence: left,
+          ...(definition.perRun ? { partsPence: group[0].lines.map((line) => line.netPence) } : {}),
         });
       }
       return items.sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));

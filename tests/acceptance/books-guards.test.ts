@@ -542,3 +542,180 @@ it("a statement that is in another account already is not entered in this one wi
   // A file with a line of its own is another statement.
   expect((await statement(l, "2026-03-07", "2026-03-31", [{ date: "2026-03-07", narrative: "SHOP THREE", amountPence: -99 }], { accountId: second.id })).status).toBe(201);
 });
+
+it("the GST account says what the return says, however many times a line was corrected", async () => {
+  l = await lab("S2");
+  await statement(l, "2026-08-01", "2026-08-31", [{ date: "2026-08-05", narrative: "PAPER SHOP", amountPence: -21_000 }, { date: "2026-08-06", narrative: "WALK IN", amountPence: 42_000 }]);
+  const file = async (narrative: string, heading: string | null) => l!.w.ok("PATCH", `${l!.w.base}/statement-imports/tray/${(await movementCalled(l!, narrative)).id}`, { headingId: heading && l!.books.headings[heading] });
+  for (const [narrative, headings] of [["PAPER SHOP", ["Phone", null, "Premises"]], ["WALK IN", ["Sales", null, "Sales"]]] as const) for (const heading of headings) await file(narrative, heading);
+  const { report } = await l.w.ok<{ report: Record<"charged" | "reclaimed" | "owed", { pence: number }> }>("GET", `${l.w.base}/reports/gst?from=2026-07-01&to=2026-09-30`);
+  const { boxes } = (await gstView(l, "2026-07-01", "2026-09-30")).return;
+  expect(boxes.slice(5)).toEqual([2_000, 1_000, 1_000]);
+  expect([report.charged.pence, report.reclaimed.pence, report.owed.pence]).toEqual(boxes.slice(5));
+});
+
+/** A run of March for people on these salaries, in the books and not paid yet. */
+async function postedRun(of: Lab, salaries: string[], over: { period?: string; runDate?: string } = {}) {
+  const lines = [];
+  for (const [index, monthlySalary] of salaries.entries()) lines.push({ employeeId: (await of.w.ok<{ id: string }>("POST", `${of.w.base}/payroll/employees`, { fullName: `Person ${index + 1} Invented`, payBasis: "salary", monthlySalary })).id });
+  const run = await of.w.ok<{ id: string; grossPence: number; netPence: number; itisPence: number; primaryPence: number; secondaryPence: number; lines: Array<{ employeeId: string; netPence: number }> }>("POST", `${of.w.base}/payroll/runs`, { period: "2026-03", runDate: "2026-03-20", ...over, lines });
+  await of.w.ok("POST", `${of.w.base}/payroll/runs/${run.id}/post`, {});
+  return run;
+}
+const answerWith = (of: Lab, movementId: string, choice: unknown) => of.w.call("POST", `${of.w.base}/review/${movementId}`, { choice, proposal: "accepted" });
+
+it("wages that reach the bank after their pay run is in the books pay it, one person at a time, and are no second cost", async () => {
+  l = await lab("E");
+  await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: "WAGES", headingId: l.books.headings["Staff costs"] });
+  const run = await postedRun(l, ["900.00", "700.00"]);
+  const [first, second] = run.lines.map((line) => line.netPence);
+  // The same pay of the month before is of no run here: the rule files it.
+  expect((await statement(l, "2026-02-01", "2026-02-28", [{ date: "2026-02-26", narrative: "WAGES FEBRUARY", amountPence: -first }], { balances: false })).body.codedByRules).toBe(1);
+  const cost = run.grossPence + first;
+  const imported = await statement(l, "2026-03-01", "2026-03-31", [
+    { date: "2026-03-22", narrative: "WAGES P ONE", amountPence: -first },
+    { date: "2026-03-23", narrative: "P TWO", amountPence: -second },
+    { date: "2026-03-24", narrative: "SHOP", amountPence: -1_000 },
+  ], { balances: false });
+  expect(imported.body).toMatchObject({ imported: 3, codedByRules: 0 });
+  expect((await balances(l))["expense.wages"]).toBe(cost);
+  const queue = await review(l);
+  const id = async (narrative: string) => (await movementCalled(l!, narrative)).id;
+  const pay = { choice: { kind: "invoice", source: "net_pay", itemId: run.id }, label: "2026-03", sure: true };
+  expect(queue.proposals[await id("WAGES P ONE")]).toMatchObject(pay);
+  // The amount alone says it is one person's pay.
+  expect(queue.proposals[await id("P TWO")]).toMatchObject(pay);
+  expect(queue.proposals[await id("SHOP")]).toBeUndefined();
+  expect((await answerWith(l, await id("WAGES P ONE"), pay.choice)).status).toBe(200);
+  expect(await balances(l)).toMatchObject({ "expense.wages": cost, wages_payable: -second });
+  // It may still be something else, and nobody is told what each person is paid.
+  expect((await l.w.call("POST", `${l.w.base}/review/${await id("P TWO")}`, { choice: { kind: "category", headingId: l.books.headings["Phone"] }, keepRule: false })).status).toBe(200);
+  expect(await l.w.ok("GET", `${l.w.base}/bank/open-items`)).toEqual(expect.arrayContaining([expect.not.objectContaining({ partsPence: expect.anything() })]));
+  expect(JSON.stringify(await l.w.ok("GET", `${l.w.base}/bank/open-items`))).not.toContain("partsPence");
+
+  // More than what is left: the run takes its part and the rest waits for its own answer.
+  await statement(l, "2026-04-01", "2026-04-10", [{ date: "2026-04-01", narrative: "WAGES P TWO", amountPence: -(second + 2_500) }], { balances: false });
+  const late = await id("WAGES P TWO");
+  expect((await review(l)).proposals[late]).toMatchObject({ choice: pay.choice, sure: false });
+  expect((await answerWith(l, late, pay.choice)).status).toBe(200);
+  const after = await balances(l);
+  expect([after["expense.wages"], after.wages_payable ?? 0]).toEqual([cost, 0]);
+  expect((await review(l)).lines).toContainEqual(expect.objectContaining({ movementId: late, amountPence: 2_500, ofPence: second + 2_500 }));
+  expect((await answerWith(l, late, pay.choice)).status).toBe(400); // nothing of the run is left to pay
+  // With no run waiting to be paid, the rule files wages as always.
+  expect((await statement(l, "2026-05-01", "2026-05-31", [{ date: "2026-05-20", narrative: "WAGES CASUAL", amountPence: -5_000 }], { balances: false })).body.codedByRules).toBe(1);
+});
+
+it("the tax and the contributions of a pay run are paid from the bank as what they are, and the run cannot be cancelled under them", async () => {
+  l = await lab("E");
+  for (const text of ["REVENUE JERSEY", "SOCIAL SECURITY"]) await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: text, headingId: l.books.headings["Staff costs"] });
+  const run = await postedRun(l, ["900.00", "700.00"]);
+  const contributions = run.primaryPence + run.secondaryPence;
+  const imported = await statement(l, "2026-04-01", "2026-04-30", [
+    { date: "2026-04-10", narrative: "REVENUE JERSEY ITIS", amountPence: -(run.itisPence - 100) },
+    { date: "2026-04-11", narrative: "REVENUE JERSEY", amountPence: -100 },
+    { date: "2026-04-12", narrative: "SOCIAL SECURITY JSY", amountPence: -contributions },
+    { date: "2026-04-13", narrative: "TAX OFFICE", amountPence: -5_000 },
+  ]);
+  expect(imported.body).toMatchObject({ imported: 4, codedByRules: 0 });
+  const before = await balances(l);
+  const id = async (narrative: string) => (await movementCalled(l!, narrative)).id;
+  const choice = (source: string) => ({ kind: "invoice", source, itemId: "2026-03" });
+  const first = await review(l);
+  expect(first.proposals[await id("REVENUE JERSEY ITIS")]).toMatchObject({ choice: choice("itis_payment"), label: "2026-03", sure: false });
+  expect(first.proposals[await id("SOCIAL SECURITY JSY")]).toMatchObject({ choice: choice("contributions_payment"), sure: true });
+  expect(first.proposals[await id("TAX OFFICE")]).toBeUndefined();
+  expect(first.payroll).toEqual(expect.arrayContaining([{ source: "itis_payment", itemId: "2026-03", month: "2026-03", date: "2026-03-20", owedPence: run.itisPence }]));
+  for (const [narrative, source] of [["REVENUE JERSEY ITIS", "itis_payment"], ["SOCIAL SECURITY JSY", "contributions_payment"]]) expect((await answerWith(l, await id(narrative), choice(source))).status).toBe(200);
+  // What is left of the tax is now the other line's amount.
+  expect((await review(l)).proposals[await id("REVENUE JERSEY")]).toMatchObject({ choice: choice("itis_payment"), sure: true });
+  expect((await answerWith(l, await id("REVENUE JERSEY"), choice("itis_payment"))).status).toBe(200);
+  const paid = await balances(l);
+  expect([paid.itis_payable ?? 0, paid.social_security_payable ?? 0]).toEqual([0, 0]);
+  expect([paid["expense.wages"], paid["expense.employer_contributions"]]).toEqual([run.grossPence, before["expense.employer_contributions"]]);
+
+  const cancel = () => l!.w.call<{ error?: { code: string } }>("POST", `${l!.w.base}/payroll/runs/${run.id}/void`, {});
+  expect((await cancel()).body.error?.code).toBe("PAY_RUN_HAS_PAYMENTS");
+  // Undone from Movements, where the refusal sends: the lines wait again and the run can be cancelled.
+  for (const movement of await l.w.ok<Array<{ id: string; settles?: { items: Array<{ source: string; itemId: string }> } }>>("GET", `${l.w.base}/movements?yearId=${l.books.yearId}`)) {
+    if (movement.settles) await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: movement.id, parts: movement.settles.items.map((item) => ({ ...item, amountPence: 0 })) });
+  }
+  expect((await review(l)).total).toBe(4);
+  expect((await cancel()).status).toBe(200);
+  expect(await balances(l)).toEqual({ [l.bankKey]: -(run.itisPence + contributions + 5_000), suspense: run.itisPence + contributions + 5_000 });
+});
+
+it("a month of pay calculated again and added again is asked about once, and a second pay is still possible", async () => {
+  l = await lab("E");
+  const first = await postedRun(l, ["500.00"]);
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-20", narrative: "WAGES P ONE", amountPence: -first.netPence }]);
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: (await movementCalled(l, "WAGES P ONE")).id, parts: [{ source: "net_pay", itemId: first.id, amountPence: first.netPence }] });
+  const before = await balances(l);
+  const draft = (line: object = {}) => l!.w.ok<{ id: string; primaryPence: number }>("POST", `${l!.w.base}/payroll/runs`, { period: "2026-03", runDate: "2026-03-25", lines: [{ employeeId: first.lines[0].employeeId, ...line }] });
+  const add = (id: string, body: object = {}) => l!.w.ok<{ id?: string; status?: string; already?: object }>("POST", `${l!.w.base}/payroll/runs/${id}/post`, body);
+  const again = await draft();
+  // On top of the other pay of the month its contributions are higher: it is worked out as a second pay until somebody says that it is not.
+  expect(again.primaryPence).toBeGreaterThan(first.primaryPence);
+  expect(await add(again.id)).toEqual({ already: { id: first.id, runDate: "2026-03-20", netPence: first.netPence } });
+  expect(await balances(l)).toEqual(before);
+  // It is that one: it takes its place, with its own payment still on it.
+  expect(await add(again.id, { replaces: first.id })).toMatchObject({ id: first.id, status: "posted" });
+  expect(await balances(l)).toEqual(before);
+  const { runs } = await l.w.ok<{ runs: Array<{ id: string; status: string }> }>("GET", `${l.w.base}/payroll/runs`);
+  expect(Object.fromEntries(runs.map((run) => [run.id, run.status]))).toEqual({ [first.id]: "posted", [again.id]: "void" });
+  // Or it is another pay, a bonus.
+  const bonus = await draft({ grossPence: 10_000 });
+  expect(await add(bonus.id)).toHaveProperty("already");
+  expect(await add(bonus.id, { replaces: null })).toMatchObject({ id: bonus.id, status: "posted" });
+  expect((await balances(l))["expense.wages"]).toBe(before["expense.wages"] + 10_000);
+});
+
+it("a payroll summary corrected to less after the bank paid it leaves what was paid over to be answered", async () => {
+  l = await lab("E");
+  await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const send = (gross: string, net: string, replaces?: string) => l!.w.ok<{ id: string }>("POST", `${l!.w.base}/payroll/imports`, { period: "2026-03", runDate: "2026-03-31", csv: `employee,gross,itis,primary,secondary,net\nAlex Invented,${gross},100.00,50.00,60.00,${net}\n`, ...(replaces ? { replaces } : {}) });
+  const run = await send("1000.00", "850.00");
+  await statement(l, "2026-03-01", "2026-04-30", [{ date: "2026-03-31", narrative: "ALEX PAY", amountPence: -80_000 }, { date: "2026-04-02", narrative: "ALEX REST", amountPence: -5_000 }]);
+  const [pay, rest] = [(await movementCalled(l, "ALEX PAY")).id, (await movementCalled(l, "ALEX REST")).id];
+  for (const [movementId, amountPence] of [[pay, 80_000], [rest, 5_000]] as const) await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId, parts: [{ source: "net_pay", itemId: run.id, amountPence }] });
+  expect((await review(l)).total).toBe(0);
+  // £100 less: the last payment is free again, and so is £50 of the one before.
+  await send("900.00", "750.00", run.id);
+  const after = await balances(l);
+  expect([after["expense.wages"], after.wages_payable ?? 0, after[l.bankKey]]).toEqual([90_000, 0, -85_000]);
+  expect((await review(l)).lines.map((line) => [line.movementId, line.amountPence])).toEqual(expect.arrayContaining([[pay, 5_000], [rest, 5_000]]));
+});
+
+it("a pay run cancelled while somebody matches its payment is left owing nothing", async () => {
+  l = await lab("E");
+  const run = await postedRun(l, ["900.00"]);
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-20", narrative: "WAGES P ONE", amountPence: -run.netPence }]);
+  const movementId = (await movementCalled(l, "WAGES P ONE")).id;
+  // The match comes in once the cancelling has looked at what paid the run, and has time to finish if nothing holds it.
+  const { ledgerStore } = l.w.persistence;
+  const voidSource = ledgerStore.voidSource.bind(ledgerStore);
+  let looked!: () => void;
+  const looking = new Promise<void>((resolve) => { looked = resolve; });
+  vi.spyOn(ledgerStore, "voidSource").mockImplementationOnce(async (...asked) => {
+    looked();
+    await new Promise((resolve) => { setTimeout(resolve, 500); });
+    return voidSource(...asked);
+  });
+  const cancelling = l.w.call("POST", `${l.w.base}/payroll/runs/${run.id}/void`, {});
+  await looking;
+  const matching = l.w.call("POST", `${l.w.base}/bank/allocations`, { movementId, parts: [{ source: "net_pay", itemId: run.id, amountPence: run.netPence }] });
+  expect((await cancelling).status).toBe(200);
+  expect((await matching).status).toBe(404); // the run it would pay is no more
+  expect((await balances(l)).wages_payable ?? 0).toBe(0);
+  expect((await review(l)).lines.map((line) => line.movementId)).toEqual([movementId]);
+});
+
+it("the import sees all that a pay run is owed in PostgreSQL too, inside its one transaction", async () => {
+  l = await lab("E", undefined, "postgres");
+  for (const text of ["REVENUE JERSEY", "SOCIAL SECURITY"]) await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: text, headingId: l.books.headings["Staff costs"] });
+  const run = await postedRun(l, ["1900.00"]);
+  expect((await statement(l, "2026-04-01", "2026-04-30", [
+    { date: "2026-04-10", narrative: "REVENUE JERSEY ITIS", amountPence: -run.itisPence },
+    { date: "2026-04-12", narrative: "SOCIAL SECURITY JSY", amountPence: -(run.primaryPence + run.secondaryPence) },
+  ])).body).toMatchObject({ imported: 2, codedByRules: 0 });
+});

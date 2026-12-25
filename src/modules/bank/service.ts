@@ -27,7 +27,11 @@ export async function listOpenItems(businessId: BusinessId, actor: OnboardingAct
     const sources = await (context.sources ? context.sources() : import("../registry").then((module) => module.registry.openItemSources));
     // One source after another: several readers of one connection, or one transaction, can see each other's half-read rows.
     const items: OpenItem[] = [];
-    for (const source of sources) items.push(...(await source.list(context.businessId)));
+    for (const source of sources) for (const item of await source.list(context.businessId)) {
+      const shown = { ...item };
+      delete shown.partsPence;
+      items.push(shown);
+    }
     return items;
   });
 }

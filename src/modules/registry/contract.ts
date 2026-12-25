@@ -26,6 +26,8 @@ export interface OpenItem {
   date: string;
   reference: string | null;
   outstandingPence: number; // + expects money in, - money out
+  /** What each of its payments may be on its own, above zero: what every person of a pay run takes home. Staff data: it leaves the server in no answer. */
+  partsPence?: readonly number[];
 }
 export interface OpenItemSource {
   source: string;

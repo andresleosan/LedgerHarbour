@@ -31,8 +31,11 @@ export async function GET(request: Request, context: RouteContext) {
     const deps = moneyDependencies();
     const movements = await listMovements(businessId, { yearId, accountId: query.get("accountId") ?? undefined }, actor, deps);
     // What a line with no category settles, so the list does not say it still needs one.
-    const settles = new Map<string, { source: string; pence: number }>();
-    for (const { movementId, source, amountPence } of await deps.bank.listAllocations(businessId)) settles.set(movementId, { source, pence: (settles.get(movementId)?.pence ?? 0) + amountPence });
+    const settles = new Map<string, { source: string; pence: number; items: Array<{ source: string; itemId: string }> }>();
+    for (const { movementId, source, itemId, amountPence } of await deps.bank.listAllocations(businessId)) {
+      const before = settles.get(movementId);
+      settles.set(movementId, { source, pence: (before?.pence ?? 0) + amountPence, items: [...(before?.items ?? []), { source, itemId }] });
+    }
     return NextResponse.json(movements.map((movement) => (settles.has(movement.id) ? { ...movement, settles: settles.get(movement.id) } : movement)));
   } catch (error) { return moneyErrorResponse(error); }
 }

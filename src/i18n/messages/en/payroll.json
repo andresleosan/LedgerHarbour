@@ -16,7 +16,7 @@
     "opensNewTab": "opens in a new tab"
   },
   "errors": {
-    "paid": "The tax or contributions of that month are already paid from the bank. Undo that payment first in Money in and out.",
+    "paid": "The tax or contributions of that month are already paid from the bank. Undo that payment first in Movements: open it and choose “Change category”.",
     "importRow": "Line {row} of the summary could not be read, or its employee does not match exactly one of your employees.",
     "import": "The summary could not be read. Check the columns and that each employee appears once.",
     "ruleMissing": "The rates for that date are not in the app yet. Choose another pay date.",
@@ -134,6 +134,12 @@
       "hours": "Enter the hours worked, for example 160 or 37.5.",
       "month": "Type the month as year and month, for example 2026-12.",
       "date": "Choose the pay date."
+    },
+    "already": {
+      "title": "That month already has a pay run in your books",
+      "body": "It pays someone in this one: {amount} on {date}. Does this one correct it?",
+      "replace": "Yes, replace it",
+      "another": "No, it is another payment"
     },
     "paid": {
       "title": "Is one of these the payment of this pay run?",

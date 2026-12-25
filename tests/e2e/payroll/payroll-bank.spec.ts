@@ -1,0 +1,85 @@
+import type { Page } from "@playwright/test";
+
+import { expect, test } from "../fixtures";
+import { browserApiRequest } from "../helpers/browser-api";
+import { createApprovedBusiness } from "../helpers/business";
+import { signIn } from "../helpers/session";
+
+const firstCompile = { timeout: 90_000 };
+
+async function api<T>(page: Page, url: string, method: string, data?: unknown): Promise<T> {
+  const response = await browserApiRequest(page, url, { method, data });
+  expect(response.status, response.body).toBeLessThan(300);
+  return JSON.parse(response.body) as T;
+}
+
+// Invented people and amounts. The pay run goes into the books first and the bank's statement comes after it.
+test("the bank pays a run that is in the books: its staff, its tax and its contributions, and the run is not added twice", async ({ page, browserWithDiagnostics: browser, diagnostics }) => {
+  test.setTimeout(300_000);
+  // Cancelling the run is refused while its tax is paid.
+  diagnostics.allowConsoleError(/status of 409/, 2);
+  const suffix = Date.now().toString();
+  const year = new Date().getFullYear();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, `payroll-bank-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Nómina y banco ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
+  await api(page, `${base}/financial-years`, "POST", { startDate: `${year}-01-01`, endDate: `${year}-12-31` });
+  const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Banco", kind: "bank", locale: "es" });
+  await api(page, `${base}/profile`, "PUT", { answers: [["legal_form", "sole_trader"], ["employer", "true"]].map(([key, value]) => ({ key, value, effectiveFrom: `${year}-01-01` })) });
+  const people: string[] = [];
+  for (const [fullName, monthlySalary] of [["Marta Example", "900.00"], ["John Example", "700.00"]]) people.push((await api<{ id: string }>(page, `${base}/payroll/employees`, "POST", { fullName, payBasis: "salary", monthlySalary })).id);
+  const month = { period: `${year}-03`, runDate: `${year}-03-20`, lines: people.map((employeeId) => ({ employeeId })) };
+  const run = await api<{ id: string; itisPence: number; primaryPence: number; secondaryPence: number; lines: Array<{ netPence: number }> }>(page, `${base}/payroll/runs`, "POST", month);
+  await api(page, `${base}/payroll/runs/${run.id}/post`, "POST", {});
+  const out = (pence: number) => `-${(pence / 100).toFixed(2)}`;
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: ["Date,Description,Amount",
+    ...run.lines.map((line, index) => `${year}-03-22,WAGES ${["M EXAMPLE", "J EXAMPLE"][index]},${out(line.netPence)}`),
+    `${year}-04-10,REVENUE JERSEY ITIS,${out(run.itisPence)}`, `${year}-04-11,PAGO 9912,${out(run.primaryPence + run.secondaryPence - 1)}`].join("\n") });
+
+  await page.reload();
+  const row = (text: string) => page.getByTestId("review-line").filter({ hasText: text });
+  const filed = (text: string) => page.getByTestId("review-filed").filter({ hasText: text });
+  for (const [text, answer] of [["WAGES M EXAMPLE", `Pago de la nómina de marzo de ${year}`], ["REVENUE JERSEY ITIS", `Impuesto de la nómina de marzo de ${year}`]]) {
+    await expect(row(text).getByTestId("review-answer")).toContainText(answer, firstCompile);
+    await row(text).getByRole("button", { name: /^Confirmar/ }).click();
+    await expect(filed(text)).toContainText(answer);
+  }
+  // A tap by mistake goes back.
+  await filed("WAGES M EXAMPLE").getByRole("button", { name: /^Deshacer/ }).click();
+  await row("WAGES M EXAMPLE").getByRole("button", { name: /^Confirmar/ }).click();
+  // What nothing says what it is: found by the owner's own word for it.
+  await row("PAGO 9912").getByRole("button", { name: /^Elegir/ }).click();
+  await row("PAGO 9912").getByLabel("¿Qué es?").fill("cotizaciones");
+  await row("PAGO 9912").getByRole("button", { name: `Seguridad social de la nómina de marzo de ${year}` }).click();
+  await expect(filed("PAGO 9912")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+
+  await page.goto(`/business/${businessId}/movements?locale=es`);
+  await expect(page.getByRole("button", { name: /WAGES M EXAMPLE.*Pago de nómina/ })).toBeVisible(firstCompile);
+  await expect(page.getByRole("button", { name: /PAGO 9912.*Seguridad social de la nómina/ })).toBeVisible();
+
+  // Cancelling says where the payment is undone, and there it can be.
+  await page.goto(`/business/${businessId}/payroll?locale=es`);
+  await page.getByText("En tus libros", { exact: true }).click(firstCompile);
+  const cancel = async () => { await page.getByRole("button", { name: "Cancelar esta nómina" }).first().click(); await page.getByRole("dialog").getByRole("button", { name: "Cancelar esta nómina" }).click(); };
+  await cancel();
+  await expect(page.getByText(/Deshaz ese pago primero en Movimientos/)).toBeVisible();
+  await page.goto(`/business/${businessId}/movements?locale=es`);
+  await page.getByRole("button", { name: /PAGO 9912/ }).click(firstCompile);
+  await page.getByRole("button", { name: /^Cambiar categoría/ }).click();
+  await expect(row("PAGO 9912")).toBeVisible(firstCompile);
+
+  // The same month calculated and added again is asked about once.
+  await api(page, `${base}/payroll/runs`, "POST", month);
+  await page.goto(`/business/${businessId}/payroll?locale=es`);
+  await page.getByRole("button", { name: "Añadir a mis libros" }).first().click(firstCompile);
+  await page.getByRole("dialog").getByRole("button", { name: "Añadir a mis libros" }).click();
+  await expect(page.getByText("Ya hay una nómina de ese mes en tus libros")).toBeVisible();
+  await expect(page.getByRole("button", { name: "No, es otro pago" })).toBeVisible();
+  await page.getByRole("button", { name: "Sí, sustituirla" }).click();
+  await expect(page.getByText("Cancelada", { exact: true })).toBeVisible();
+  const { runs } = await api<{ runs: Array<{ id: string; status: string }> }>(page, `${base}/payroll/runs`, "GET");
+  expect(runs.map((one) => [one.id === run.id, one.status])).toEqual([[true, "posted"], [false, "void"]]);
+});

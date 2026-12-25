@@ -49,7 +49,7 @@
     "NOT_WRITTEN_OFF": "This invoice has not been written off.",
     "RELIEF_NOT_YET_ELIGIBLE": "It is too early to accept GST relief on this invoice. Try a later date.",
     "ALREADY_DONE": "That has already been done.",
-    "TAKING_HAS_CASH_MOVEMENT": "The cash from these takings is still listed under Money in and out. Delete it there first, then cancel the takings.",
+    "TAKING_HAS_CASH_MOVEMENT": "The cash from these takings is still listed under Movements. Delete it there first, then cancel the takings.",
     "INSUFFICIENT_CAPABILITY": "Your role does not allow changes to sales. Ask the business owner for edit access.",
     "BUSINESS_ACCESS_DENIED": "You do not have access to this business.",
     "PERIOD_LOCKED": "That period is locked, so the change cannot be made. Choose a date after the lock.",

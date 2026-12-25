@@ -16,10 +16,15 @@ export async function lab(mode: AcceptanceMode, gst: boolean): Promise<Lab> {
   const w = await createWorld(mode, "random-year");
   const books = await openBooks(w, gst ? "S2" : "S1");
   if (gst) await w.ok("PUT", `${w.base}/profile`, { identifiers: { gstNumber: "R-GST-1", tin: "R-TIN-1" } });
+  // Wages and what goes to the authorities have rules of their own, as in any business that paid them before it had pay runs: they must not file the cost of a run again.
+  for (const text of Object.values(SAID)) await w.ok("POST", `${w.base}/bank/rules`, { descriptionContains: text, headingId: books.headings["Staff costs"] });
   // Loads the registry through a bank route first: under the session and persistence mocks, PostgreSQL's open items need it (see s2-book.test.ts).
   await w.ok("GET", `${w.base}/bank/open-items`);
   return { w, books, bankKey: `bank:${books.bankAccountId}`, cashKey: `bank:${books.cashAccountId}` };
 }
+
+/** Whether a line of that day may be the pay of a run paid on the other: from the first day of its month to a year after. */
+const nearRun = (runDate: string, date: string) => date >= `${runDate.slice(0, 7)}-01` && Date.parse(date) - Date.parse(runDate) <= 365 * 86_400_000;
 
 /** The GST inside a gross amount at 5%. */
 const tax = (grossPence: number) => Math.round((grossPence * 5) / 105);
@@ -53,8 +58,11 @@ interface Sale { id: string; gross: number; net: number; gst: number; date: stri
 interface Taking { id: string; gross: number; gst: number; void: boolean; movementId: string | null; method: string }
 interface Payout { id: string; payout: number; fees: number; refunds: number; gst: number; void: boolean }
 interface Moved { id: string; pence: number; from: "bank" | "cash"; live: boolean }
-interface Pay { id: string; period: string; net: number; itis: number; contributions: number; state: "draft" | "posted" | "void" }
+interface Pay { id: string; period: string; gross: number; net: number; itis: number; contributions: number; state: "draft" | "posted" | "void" }
 interface Line { id: string; narrative: string; pence: number; date: string; account: "bank" | "cash"; state: "waiting" | "category" | "owner" | "allocated" | "deleted" | "loan"; loan?: { id: string; capital: number }; gst: number; items: Array<{ source: string; id: string; pence: number }>; statement: boolean; /** The GST of the category it had when a paper joined it: it goes back to that one. */ filed?: number; /** What its items leave of it has a category, with this GST in `gst`. */ rest?: boolean }
+
+/** What a pay run leaves to be paid, as the bank calls it. */
+const SAID: Record<string, string> = { net_pay: "WAGES", itis_payment: "REVENUE JERSEY ITIS", contributions_payment: "SOCIAL SECURITY JSY" };
 
 export class Machine {
   readonly log: string[] = [];
@@ -238,7 +246,7 @@ export class Machine {
       const rows: Array<{ date: string; narrative: string; amountPence: number }> = [];
       // Every amount is different, so a line can only be taken for the payment it is.
       const amounts = new Set(this.lines.filter((line) => line.state !== "deleted").map((line) => Math.abs(line.pence)).concat(this.purchases.map((p) => p.gross)));
-      const add = (amountPence: number, text: string) => { if (amounts.has(Math.abs(amountPence))) return; amounts.add(Math.abs(amountPence)); rows.push({ date: this.day(month), narrative: `${text} ${this.id()}`, amountPence }); };
+      const add = (amountPence: number, text: string | ((date: string) => string)) => { if (amounts.has(Math.abs(amountPence))) return; amounts.add(Math.abs(amountPence)); const date = this.day(month); rows.push({ date, narrative: `${typeof text === "string" ? text : text(date)} ${this.id()}`, amountPence }); };
       const halves: Array<{ narrative: string; itemId: string }> = [];
       for (const item of items) if (this.r.chance(0.4)) {
         const full = item.outstandingPence;
@@ -247,7 +255,7 @@ export class Machine {
           for (const pence of [first, full - first]) { const at = rows.length; add(pence, "PART"); if (rows.length > at) halves.push({ narrative: rows[at].narrative, itemId: item.id }); }
           continue;
         }
-        const part = this.r.chance(0.25) && Math.abs(full) > 2 ? Math.sign(full) * this.r.int(1, Math.abs(full) - 1) : full; const pay = Math.round(part + (this.r.chance(0.1) ? Math.sign(full) * 50 : 0)); amounts.delete(Math.abs(pay)); add(pay, "PAY");
+        const part = this.r.chance(0.25) && Math.abs(full) > 2 ? Math.sign(full) * this.r.int(1, Math.abs(full) - 1) : full; const pay = Math.round(part + (this.r.chance(0.1) ? Math.sign(full) * 50 : 0)); amounts.delete(Math.abs(pay)); add(pay, (date) => (nearRun(item.date, date) ? SAID[item.source] : undefined) ?? "PAY");
       }
       for (let index = this.r.int(0, 4); index > 0; index -= 1) add(this.r.chance(0.7) ? -this.r.int(100, 9_000) : this.r.int(100, 9_000), "MISC");
       rows.sort((left, right) => left.date.localeCompare(right.date));
@@ -281,6 +289,20 @@ export class Machine {
       if (answer.status >= 300) return `refused ${answer.status}`;
       line.state = "allocated"; line.items = parts.map((part) => ({ source: part.source, id: part.itemId, pence: part.amountPence }));
       return `${line.pence} to ${parts.map((part) => `${part.source} ${part.amountPence}`).join(" + ")}`;
+    }],
+    [6, "payroll as proposed", async () => {
+      const { proposals } = await this.l.w.ok<{ proposals: Record<string, { choice: { kind: string; source?: string; itemId?: string } }> }>("GET", `${this.base}/review?limit=200`);
+      const owed = (await openItems(this.l.w)).filter((item) => item.source in SAID);
+      for (const [source, text] of Object.entries(SAID)) for (const line of this.lines) if (line.state === "waiting" && line.narrative.startsWith(text) && owed.some((item) => item.source === source && nearRun(item.date, line.date)) && proposals[line.id]?.choice.source !== source) return `FAIL: ${line.narrative} of ${line.date} is not proposed as ${source}`;
+      const proposed = this.lines.filter((line) => (proposals[line.id]?.choice.source ?? "") in SAID); if (proposed.length === 0) return null;
+      const line = this.r.pick(proposed); const { choice } = proposals[line.id]; const item = owed.find((one) => one.source === choice.source && one.id === choice.itemId);
+      if (!item) return "FAIL: proposed as the pay of a run that is owed nothing";
+      const answer = await this.call("POST", `${this.base}/review/${line.id}`, { choice, proposal: "accepted" });
+      if (answer.status >= 300) return `refused ${answer.status}`;
+      const pence = Math.min(Math.abs(line.pence) - line.items.reduce((sum, part) => sum + part.pence, 0), Math.abs(item.outstandingPence));
+      const part = line.items.find((one) => one.source === item.source && one.id === item.id);
+      if (part) part.pence += pence; else line.items.push({ source: item.source, id: item.id, pence });
+      line.state = "allocated"; return `${line.pence} pays ${pence} of ${item.source}`;
     }],
     [3, "take allocation back", async () => {
       const done = this.lines.filter((line) => line.state === "allocated" && line.statement); if (done.length === 0) return null;
@@ -391,7 +413,7 @@ export class Machine {
       if (repaid + Math.abs(line.pence) - interest > loan.principal) return `FAIL: more capital repaid than borrowed`;
       line.state = "loan"; line.loan = { id: loan.id, capital: Math.abs(line.pence) - interest }; return `${line.pence}, interest ${interest}`;
     }],
-    [2, "pay run", async () => {
+    [8, "pay run", async () => {
       if (!this.employee) this.employee = (await this.l.w.ok<{ id: string }>("POST", `${this.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" })).id;
       const drafts = this.pays.filter((p) => p.state !== "void");
       if (drafts.length > 0 && this.r.chance(0.5)) {
@@ -402,8 +424,8 @@ export class Machine {
         p.state = act === "post" ? "posted" : "void"; return `${act} ${p.period}`;
       }
       const month = this.r.int(1, 12); const period = `2026-${String(month).padStart(2, "0")}`; if (this.pays.some((p) => p.period === period && p.state !== "void")) return null;
-      const run = await this.l.w.ok<{ id: string; netPence: number; itisPence: number; primaryPence: number; secondaryPence: number }>("POST", `${this.base}/payroll/runs`, { period, runDate: this.day(month), lines: [{ employeeId: this.employee }] });
-      this.pays.push({ id: run.id, period, net: run.netPence, itis: run.itisPence, contributions: run.primaryPence + run.secondaryPence, state: "draft" }); return `draft ${period}`;
+      const run = await this.l.w.ok<{ id: string; grossPence: number; netPence: number; itisPence: number; primaryPence: number; secondaryPence: number }>("POST", `${this.base}/payroll/runs`, { period, runDate: this.day(month), lines: [{ employeeId: this.employee }] });
+      this.pays.push({ id: run.id, period, gross: run.grossPence, net: run.netPence, itis: run.itisPence, contributions: run.primaryPence + run.secondaryPence, state: "draft" }); return `draft ${period}`;
     }],
     [2, "lock a month", async () => {
       const month = this.r.int(1, 11); const text = `2026-${String(month).padStart(2, "0")}`; const to = new Date(Date.UTC(2026, month, 0)).toISOString().slice(0, 10);
@@ -534,6 +556,7 @@ export class Machine {
     same("card clearing", books.card_clearing ?? 0, takings.reduce((sum, t) => sum + t.gross - this.allocatedTo("takings", t.id), 0) - payouts.reduce((sum, s) => sum + s.fees + s.refunds + this.allocatedTo("settlement", s.id), 0));
     same("loans", books.loans ?? 0, live.reduce((sum, line) => sum + (line.loan?.capital ?? 0), 0));
     const posted = this.pays.filter((p) => p.state === "posted");
+    same("wages", books["expense.wages"] ?? 0, posted.reduce((sum, p) => sum + p.gross, 0));
     same("pay owed", books.wages_payable ?? 0, -posted.reduce((sum, p) => sum + p.net, 0) + posted.reduce((sum, p) => sum + this.allocatedTo("net_pay", p.id), 0));
     const paidFor = (source: string) => this.lines.flatMap((line) => line.items).filter((item) => item.source === source).reduce((sum, item) => sum + item.pence, 0);
     same("income tax owed", books.itis_payable ?? 0, -posted.reduce((sum, p) => sum + p.itis, 0) + paidFor("itis_payment"));

@@ -260,6 +260,19 @@ describe("automatic classification of imported lines (LH-082)", () => {
     expect(await confirmTogether(s.w.businessId, [{ movementId: open, choice: { kind: "category", headingId: s.w.fuelId } }], s.w.identity, s.deps)).toEqual([{ movementId: open, ok: false, code: "INVALID_CHOICE" }]);
   });
 
+  it("proposes the pay of a run in the books, and files no wages, when the reader is sure that a line is wages", async () => {
+    const s = await setup();
+    s.deps.chart = { listAccounts: async () => standardChart("sole_trader"), accountForHeading: async () => SYSTEM.wages };
+    s.deps.sources = () => [fakeSource("net_pay", [bill({ source: "net_pay", id: "run-1", account: CONTROL.wagesPayable, contactName: null, reference: "Pay run 2026-02", outstandingPence: -115_200 })])];
+    const { imported } = await importAndQueue(s, ["2026-02-10", "M LOPEZ", "-640.00"]);
+    const [line] = imported.waitingMovementIds;
+    await answer(s, fuel, "table");
+    expect(await movementOf(s, line)).toMatchObject({ headingId: null });
+    const view = await reviewQueue(s.w.businessId, 25, s.w.identity, { ...s.deps, workerQueue: s.queue });
+    expect(view.proposals![line]).toMatchObject({ choice: { kind: "invoice", source: "net_pay", itemId: "run-1" }, label: "2026-02", sure: false, together: false });
+    expect(await confirmTogether(s.w.businessId, [{ movementId: line, choice: { kind: "category", headingId: s.w.fuelId } }], s.w.identity, s.deps)).toEqual([{ movementId: line, ok: false, code: "INVALID_CHOICE" }]);
+  });
+
   it.each<[string, Partial<OpenItem>]>([
     ["another amount from another supplier", { outstandingPence: -6231, contactName: "Quayside Plumbing" }],
     ["the same amount the other way round", { outstandingPence: 6230, contactName: "Quayside Plumbing" }],

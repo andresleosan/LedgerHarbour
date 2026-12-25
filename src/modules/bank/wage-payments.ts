@@ -8,7 +8,7 @@ import type { WagePayments } from "../payroll/wage-payments";
 import type { PersistenceContext } from "../persistence/repository-factory";
 import type { AllocationWriter } from "../registry/contract";
 import type { BusinessId, UserId } from "../tenancy/types";
-import { createAllocationWriter } from "./allocations";
+import { createAllocationWriter, liveAllocations } from "./allocations";
 
 /** The open item of a run's take-home pay (../payroll/registration.ts). */
 const NET_PAY = "net_pay";
@@ -64,6 +64,19 @@ async function join(books: WageBooks, businessId: BusinessId, run: Pick<PayRun, 
   }
 }
 
+/** What the payments of a run have over its take-home pay, once corrected to less, comes off them, the latest first. */
+async function trim(books: WageBooks, businessId: BusinessId, run: Pick<PayRun, "id" | "netPence">, actorId: UserId): Promise<void> {
+  const paid = (await liveAllocations(books.money, businessId, await books.bank.listAllocationsForItem(businessId, NET_PAY, run.id)))
+    .map(({ movementId, amountPence, date }) => ({ movementId, date, pence: Math.abs(amountPence) })).sort((left, right) => right.date.localeCompare(left.date));
+  let over = paid.reduce((sum, part) => sum + part.pence, 0) - run.netPence;
+  for (const { movementId, pence } of paid) {
+    if (over <= 0) return;
+    const off = Math.min(over, pence);
+    await books.allocations.allocate(businessId, movementId, [{ source: NET_PAY, itemId: run.id, amountPence: off - pence }], actorId);
+    over -= off;
+  }
+}
+
 /** A cancelled run is paid by nothing: each payment goes back to what it was filed as. */
 async function release(books: WageBooks, businessId: BusinessId, payRunId: string, actorId: UserId): Promise<void> {
   const paidBy = new Set((await books.bank.listAllocationsForItem(businessId, NET_PAY, payRunId)).map((allocation) => allocation.movementId));
@@ -85,6 +98,8 @@ export function wagePayments(persistence: PersistenceContext): WagePayments {
   return {
     filed: async (businessId, run) => (await filedAsWages(books, businessId, run)).map((movement) => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount })),
     join: (businessId, run, movementIds, actorId) => join(books, businessId, run, movementIds, actorId),
+    trim: (businessId, run, actorId) => trim(books, businessId, run, actorId),
     release: (businessId, payRunId, actorId) => release(books, businessId, payRunId, actorId),
+    settling: (businessId, operation) => money.transaction(() => bank.settling(businessId, operation)),
   };
 }

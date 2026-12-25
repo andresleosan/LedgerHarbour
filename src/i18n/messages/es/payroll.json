@@ -16,7 +16,7 @@
     "opensNewTab": "se abre en una pestaña nueva"
   },
   "errors": {
-    "paid": "El impuesto o las cotizaciones de ese mes ya están pagados desde el banco. Deshaz ese pago primero en Entradas y salidas.",
+    "paid": "El impuesto o las cotizaciones de ese mes ya están pagados desde el banco. Deshaz ese pago primero en Movimientos: ábrelo y elige «Cambiar categoría».",
     "importRow": "La línea {row} del resumen no se pudo leer, o su empleado no coincide exactamente con uno de los tuyos.",
     "import": "No se pudo leer el resumen. Revisa las columnas y que cada empleado aparezca una sola vez.",
     "ruleMissing": "Los tipos de esa fecha todavía no están en la app. Elige otra fecha de pago.",
@@ -134,6 +134,12 @@
       "hours": "Escribe las horas trabajadas, por ejemplo 160 o 37.5.",
       "month": "Escribe el mes como año y mes, por ejemplo 2026-12.",
       "date": "Elige la fecha de pago."
+    },
+    "already": {
+      "title": "Ya hay una nómina de ese mes en tus libros",
+      "body": "Paga a alguien de esta: {amount} el {date}. ¿Esta la corrige?",
+      "replace": "Sí, sustituirla",
+      "another": "No, es otro pago"
     },
     "paid": {
       "title": "¿Es alguno el pago de esta nómina?",
