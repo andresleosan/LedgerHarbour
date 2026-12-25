@@ -138,8 +138,23 @@ describe("voiding an invoice a bank line paid", () => {
   });
 });
 
+describe("reviewing again a voided invoice that several bank lines paid", () => {
+  it("proposes it as not paid: no payment is written beside the bank's own", async () => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("TWO", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-03-25", narrative: "PART ONE", amountPence: -6_000 }, { date: "2026-03-28", narrative: "PART TWO", amountPence: -4_000 }]);
+    await match(l, lines["PART ONE"], invoiceId, 6_000);
+    await match(l, lines["PART TWO"], invoiceId, 4_000);
+    await l.w.ok("POST", `/api/invoices/${invoiceId}/void`, {});
+    const { body: { updatedAt } } = await l.w.call<{ updatedAt: string }>("GET", `/api/invoices/${invoiceId}`);
+    const { correctedFrom } = await l.w.ok<{ correctedFrom: unknown }>("POST", `/api/invoices/${invoiceId}/correct`, { seen: updatedAt });
+    expect(correctedFrom).toEqual({ paymentStatus: "unpaid", paidAccountId: null, paidOn: null, amountDebited: null });
+    expect((await approve(l, invoiceId, { status: "unpaid" })).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000, trade_creditors: -10_000, suspense: 10_000 });
+  });
+});
+
 describe("saying how an invoice was paid when a bank line paid it", () => {
-  const pay = (invoiceId: string, payment: Record<string, unknown>) => l.w.call<{ error?: { code?: string } }>("PATCH", `/api/invoices/${invoiceId}/payment`, payment);
   const review = async (invoiceId: string) => (await l.w.ok<{ payment: { status: string; bankLinesPence: number } }>("GET", `/api/invoices/${invoiceId}/review`)).payment;
 
   it.each([["all of it", 10_000], ["a part", 6_000]])("is refused for %s, and «not paid» sends the line back to review", async (_, pence) => {

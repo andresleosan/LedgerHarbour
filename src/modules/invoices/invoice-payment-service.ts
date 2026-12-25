@@ -188,7 +188,9 @@ export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, 
     const leftLine = await linePayingAll(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
     await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
     for (const movementId of (await sendLinesBack(current, resolved, bank)).lines) moved.add(movementId);
-    const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...(leftLine ? { leftLine } : {}), voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
+    // Reviewed again, it is proposed as it was paid. With no single line to ask about, that would be a payment beside the bank's own: it is not paid.
+    const how = leftLine ? { leftLine } : moved.size > 0 ? paymentFields({ status: "unpaid" }) : {};
+    const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...how, voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_voided", entityId: saved.id });
     return saved;
   }, { allowVoided: true, emits: "invoice_voided", moved });
