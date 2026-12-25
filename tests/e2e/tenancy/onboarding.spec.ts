@@ -170,7 +170,8 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
     await page.evaluate(() => document.documentElement.clientWidth),
   );
 
-  await page.goto("/onboarding/join-business");
+  // With its language: the remembered one is added by a redirect, which Next.js sends to "localhost" when the address is 127.0.0.1.
+  await page.goto("/onboarding/join-business?locale=es");
   await page.getByRole("link", { name: "Español" }).click();
   await page.getByRole("button", { name: "Buscar negocios" }).click();
   await expect(page.getByText("Introduce un nombre de negocio para buscar.")).toBeVisible();
@@ -179,7 +180,7 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
     await page.evaluate(() => document.documentElement.clientWidth),
   );
 
-   await page.goto("/onboarding/create-business");
+   await page.goto("/onboarding/create-business?locale=es");
    await page.getByRole("link", { name: "Español" }).click();
    await page.keyboard.press("Shift+Tab");
    await expectVisibleFocusRing(page.getByRole("link", { name: "English" }));
@@ -215,7 +216,7 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
         expect(approval.status).toBe(200);
      }, "platform-admin-onboarding-mobile@example.com");
 
-   await page.goto("/onboarding/join-business");
+   await page.goto("/onboarding/join-business?locale=es");
    await page.getByRole("link", { name: "Español" }).click();
    await stubFetchFailure(page, "/join-requests?mine=true");
   await page.getByLabel("Buscar por nombre del negocio").fill("mobile harbour");
