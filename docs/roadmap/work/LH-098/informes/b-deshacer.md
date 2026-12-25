@@ -58,3 +58,59 @@ Desde `fe93624`, once commits. Nada subido ni publicado. **Sin migraciones.** Da
 2. **Corregir una factura que dio de alta un bien.** El bien no se corrige solo; al corregir se avisa. Anular tampoco lo quita.
 3. **Corregir una factura cuyo pago ya salió en un extracto.** Se permite, como anular. Mientras se corrige, ese pago falta en el banco; si luego se aprueba como «sin pagar», seguirá faltando.
 4. **Anular ya no es definitivo.** Cambié el texto: decía «No se puede deshacer» y ahora se puede revisar de nuevo.
+
+---
+
+# Entrega del 24/25-12-2026: con `b-dinero` y `mejora-ronda-b` unidas dentro
+
+Seguí en la VPS desde `c0fd0f5`. Sin migraciones, nada subido.
+
+## Qué cambia al unir `b-dinero`
+
+Si la aprobación unió la factura a una línea del banco, «Deshacer» y «Corregir» sueltan esa línea, que vuelve como estaba y con su categoría. Una línea unida después por alguien se sigue negando (`de4e7f2`).
+
+## Fallos encontrados y arreglados (cada uno visto fallar antes)
+
+| Fallo | Commit | Prueba |
+|---|---|---|
+| **Pago doble.** Una factura unida a su línea, deshecha o corregida, y aprobada con otro total u otra fecha: la línea ya no encajaba y se escribía un segundo pago al lado. Ahora pregunta «¿Es este su pago?» y enseña la línea | `1ee500c` | `paper-after-bank-line.test.ts`, `random-year`, `already-paid.spec.ts` |
+| **Libros sin mover.** Si alguien había reducido a mano la parte de la línea y su mes ya estaba cerrado, «Corregir» la soltaba igual. Ahora se niega por periodo cerrado | `1ee500c` | `paper-after-bank-line.test.ts` |
+| **«Pagada» que volvía como «sin pagar».** Tras «Deshacer» en la página del papel se perdía la respuesta del pago; un toque en «Aprobar» la metía como no pagada, sin avisar | `b1156a8` | `already-paid.spec.ts` |
+| Al corregir, una respuesta vieja guardada en la pestaña tapaba cómo se pagó de verdad | `b1156a8` | `already-paid.spec.ts` |
+| GST: al entrar en un periodo sin tipos, el teclado se quedaba sin foco | `098c339` | `gst-ui.spec.ts` |
+
+- `take-back.spec.ts`: apartar la dudosa es lo que la app debe hacer. El servidor la marca (`paper_payment_filed`), la lista la aparta y una prueba de unidad lo fija. Los pasos de la nota de crédito y de borrar el papel pasan; solo hubo que corregir la prueba.
+- El cambio de foco de `GstClient.tsx` está comprobado en el navegador: tras pasar de periodo, el foco vuelve a la flecha pulsada.
+- La prueba al azar comprueba ahora que se pregunta por la línea. Con el código anterior falla en 6 de 20 semillas.
+
+## Pruebas de esta entrega [demostrado]
+
+- Tipos y lint: limpios.
+- Unidades: 2.246 pasan.
+- Integración: facturas y documentos 316, banco 41, libros, nóminas y GST 113. Seguridad (con sus pruebas de informes): 249. Ninguna falla ni se omite. No hay carpeta de integración de informes; lo suyo está en unidades, seguridad y banco.
+- Prueba al azar en memoria: semillas 1-20 × 120 pasos y 200-260 × 150. En PostgreSQL de pruebas (PGlite): 1-8 × 60 y 9-16 × 100. Sin fallos.
+- Navegador: facturas y captura 21, repetidas al final; movimientos, dinero, nóminas, GST y puesta en marcha 195; lector solo 15. Todas pasan.
+
+## Qué no comprobé
+
+- Integración de compras, worker, ventas, inicio y cierre de año tras la unión; tampoco los demás libros de aceptación.
+- Dos conexiones a la vez en un PostgreSQL de verdad.
+- En navegador: «Soltar la línea y corregir» y los avisos de periodo cerrado o presentado.
+
+## Huecos que quedan [leído]
+
+- Si la factura escribió su propio pago y un extracto posterior lo dio por suyo, corregirla con otro total cambia ese pago: el banco dirá un importe y los libros otro. Es la decisión 3, también para el importe.
+- Si al volver a aprobar se elige una línea de otro importe que el total, la diferencia queda en la cuenta del proveedor y no sale en «Sin pagar». Ya pasaba al escribir a mano un pago distinto del total.
+- En Documentos, una nota de crédito sale en positivo; en Facturas, en negativo. Solo es la pantalla.
+
+## Para unir
+
+Simulado sin tocar nada, el 24-12 por la noche. Con `mejora-ronda-b` y `b-lector`, ningún choque.
+
+- **`b-compras`**: `ReviewClient.tsx`, `allocations.ts`, `gst/return.ts`, `invoice-payment-service.ts`, `invoice-service.ts` y `random-year`. Tres cosas que git no resuelve:
+  1. Su anular suelta la línea. Al unir tiene que guardar también `leftLine` (la línea que la pagaba entera), como hace `correct-invoice.ts`. Si no, «anular, revisar de nuevo y aprobar con otro total» vuelve a dejar un pago doble.
+  2. Los repartos del banco piden turno con `settling`. Deshacer, corregir y aprobar deben usarlo también al soltar o unir la línea.
+  3. `changeInvoicePayment`: allí se niega si una línea ya pagó la factura; aquí busca la línea y la une. Hacen falta las dos: primero negarse, después buscar.
+- **`urgente-cuentas`**: `ReviewClient.tsx`, `invoice-payment-service.ts`, `invoice-service.ts` y `random-year`.
+- **`b-libros`**: `random-year`, `LinePanel.tsx` y cinco archivos que aquí llegan con `b-dinero` (extracto y nóminas).
+- **`b-pantallas`**: estilos, `paper-text.ts`, `invoice-review-service.ts` y `CategoryPicker.tsx`.

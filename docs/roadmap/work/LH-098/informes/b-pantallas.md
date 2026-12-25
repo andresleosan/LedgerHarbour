@@ -45,12 +45,93 @@ Todo **[demostrado]**, salvo donde se dice:
 - E2E vecinas (platform, auth-onboarding, setup, year, filings, gst, money-in-out…): 324 pasan y 2 fallaron por la fecha de subida en Documentos. Ahora está en «Más»; repetidas y pasan.
 - `reader`: 14 pasan; la otra esperaba dos apuntes por línea, cambié la prueba y pasa.
 - Pruebas existentes adaptadas al cambio: destino tras entrar, aprobación de negocio, facturas de venta, declaraciones, avisos de Inicio, orden de categorías, `auto-accept`.
-- Sin hacer, porque se pidió parar: la pasada final de tipos, lint, unidades e integración sobre el último commit, y repetir juntas todas las e2e.
+- La pasada final de tipos, lint, unidades, integración y seguridad se hizo después, en la VPS: está al final de este informe. Falta repetir juntas todas las e2e, sobre la unión.
 
 ## Qué no comprobé
 
-- Ni Firebase, ni producción, ni el paso por el proxy real. La vuelta a la dirección pública del 16 está probada solo con cabeceras inventadas.
+- Ni Firebase, ni producción, ni el túnel real. La redirección del 16 se probó después con el código real de Pages y del Worker: está al final.
 - Las lecturas las daba un lector de mentira con papeles inventados.
 - No hay captura «antes» propia de 11, 18-movimientos ni 16-empleador: son las del informe del dueño.
 - La captura de Actividad a 1280 y la inglesa son de antes de poner el enlace en su propia línea.
 - Las pruebas nuevas de 8, 11 y 18 no las vi fallar con el código viejo: usan datos que antes no existían. La de 16 sí.
+
+---
+
+# Pasada final en la VPS (24 y 25-12-2026)
+
+Copia `/root/LedgerHarbour-ronda-b/pantallas`, rama `b-pantallas`. Último commit: `6b9ae755`. Hay dos commits nuevos y los dos cambian solo pruebas: el código de la app es el de `0a78e2c2`. Sin subir.
+
+## Pruebas
+
+Todo **[demostrado]**. Ninguna prueba omitida.
+
+| Qué | Resultado |
+|---|---|
+| Tipos y lint, sobre `6b9ae755` | pasan |
+| Unidades | 2251 pasan (214 archivos) |
+| Integración: `invoices`, `sales` | 202 pasan; en la primera vuelta falló 1 |
+| Integración: `documents`, `experience`, `accounting`, `filings` | 193 pasan |
+| Seguridad | 243 pasan y 6 fallaron, todas en un archivo. Corregido, ese archivo y otros dos pasan (58). La carpeta entera no se repitió |
+| Aceptación (no se pedía) | 152 pasan |
+
+## Fallos encontrados
+
+### 1. La ruta nueva del total no estaba en la tabla de permisos
+
+- `GET sales/invoices/quote` (hallazgo 11) no aparecía en `tests/security/route-access-matrix.test.ts`, la tabla que dice quién puede usar cada ruta. De ahí las 6 pruebas falladas.
+- La ruta ya estaba protegida: exige `edit_finance`, lo mismo que crear la factura. Faltaba declararlo.
+- Arreglo: está en la tabla con las de editar, y tiene una petición de ejemplo (`6b9ae755`). La tabla comprueba ahora que dueño y administradores entran, y que contable y lector reciben un 403. Permisos sin cambios.
+
+### 2. Una prueba de la factura repetida fallaba al azar
+
+- Es «shows a possible duplicate…», de `invoice-auto-accept.test.ts` (hallazgo 8).
+- Causa: la app avisa en la que llegó después. La prueba guarda las dos tan seguidas que pueden caer en el mismo milisegundo; entonces decide el identificador, que es al azar.
+- La app no falla: incluso con empate avisa en una sola de las dos, siempre la misma. **[leído]**
+- Arreglo: la prueba da a la primera una hora anterior (`ecd5009b`).
+- Repetida 100 veces: antes fallaba en 41; ahora, en ninguna. **[demostrado]**
+
+## La redirección de idioma
+
+**No encontré ningún fallo que arreglar; `src/middleware.ts` queda igual.**
+
+Cómo lo miré: el código de Pages y del Worker del repositorio (`docs/roadmap/work/LH-029/cloudflare/`) delante de la app compilada, con Next creyendo que escucha en `0.0.0.0` como en el contenedor, y un Chromium abriendo `https://ledgerharbour.pages.dev` apuntado a ese montaje. El túnel y el servicio VPC eran simulados.
+
+| Duda | Resultado |
+|---|---|
+| ¿Manda al host interno? | No, aunque el túnel cambie `Host` a `127.0.0.1:3199`: el Worker pone el host público en `x-forwarded-host`. **[demostrado]** Solo pasaría si el túnel quitara esa cabecera y además cambiara `Host`. En ese caso tampoco se podría entrar en la app (error 500). **[demostrado]** Y en producción se entra, según LH-029. **[leído]** |
+| ¿Hace un bucle? | No: 1 a 3 saltos, también con sesión abierta, sesión caducada, `/portfolio` sin sesión y `/login/`. **[demostrado]** |
+| ¿Acepta un host inventado? | Por Pages no: el Worker pisa la cabecera, y otro dominio recibe 404. Tampoco con `//evil.example`, `/\evil.example` ni `/%5Cevil.example`. **[demostrado]** Quien llegue directo al puerto del origen sí puede inventarlo, pero solo se redirige a sí mismo, y ese puerto solo escucha en la propia VPS. **[leído]** |
+| ¿Se guarda en caché? | No: es un 307 y Pages le pone `private, no-store`. Al pasar a inglés, la misma dirección sale en inglés. **[demostrado]** |
+| ¿Y si el túnel dijera `http`? | La redirección saldría con `http://`, pero Chromium la abre en `https://`. **[demostrado]** en Chromium; no probado en Safari ni Firefox. |
+
+### Qué comprobar tras publicar
+
+Desde cualquier terminal. Solo lee:
+
+```bash
+curl -sS -o /dev/null -D - -H 'Cookie: lh-language=es' -H 'Sec-Fetch-Dest: document' 'https://ledgerharbour.pages.dev/login?prueba=1' | grep -iE '^(HTTP|location|cache-control)'
+```
+
+Debe salir `307`, `location: https://ledgerharbour.pages.dev/login?prueba=1&locale=es` y `cache-control: private, no-store`.
+
+- Si `location` lleva `127.0.0.1`, `0.0.0.0` u otro host: volver a la versión anterior. Quien eligió español no puede abrir direcciones sin idioma.
+- Si empieza por `http://`: no corta el paso en Chromium, pero hay que revisar qué hace el túnel con `x-forwarded-proto`.
+
+Después, en el móvil: elegir Español, cerrar y abrir `https://ledgerharbour.pages.dev`. Debe salir en español y, con la sesión abierta, dentro del negocio.
+
+## Choques al unir
+
+Calculados con `git merge-tree` el 25-12 a las 00:32 UTC. **[demostrado]**
+
+- `b-compras` y `urgente-cuentas`: `invoice-review-service.ts`.
+- `b-deshacer`: `capture.module.css`, `paper-text.ts`, `home.module.css`, `invoice-review-service.ts`, `CategoryPicker.tsx`.
+- `b-libros`: `MovementsClient.tsx`, `ImportClient.tsx`, `api/…/movements/route.ts`, `en.json`, `es.json`, `bank/review.ts`, `bank/suggestions.ts`.
+- `b-lector`: ninguno.
+
+El delicado es `bank/review.ts` con `suggestions.ts`: ahí se decide qué líneas entran en «Confirmar N seguras».
+
+## Sin comprobar
+
+- El túnel y el servicio VPC reales: para eso es la orden de arriba.
+- Las nueve carpetas de navegador no se repitieron: no cambió código de la app. Solo corrió `tests/e2e/smoke` (2 de 2).
+- Las dos decisiones pendientes del dueño siguen abiertas: los importes grandes (18) y la cookie en el aviso de privacidad (16). No hay nuevas.

@@ -2,7 +2,7 @@
   "id": "LH-098",
   "titulo": "Segunda ronda: cifras fiables, volver atrás y pantallas que no confunden",
   "estado": "parcial",
-  "responsable": "desarrollo",
+  "responsable": "operador",
   "criterio": [
     "Ningún fallo grave de las dos críticas del 24-dic sigue vivo, o espera una decisión escrita del dueño.",
     "La prueba que inventa un año de operaciones pasa sin apartar ningún fallo ya arreglado.",
@@ -22,13 +22,14 @@
     "src/modules/gst/",
     "worker/src/"
   ],
-  "hecho": "Dos críticas desde cero (un mes como dueño de una cafetería y un ataque a las cuentas). Arreglado en ramas, sin publicar: accesibilidad, deshacer, corregir y borrar, cifras de dinero, compras y GST, extractos y ventas, pantallas y lector.",
-  "falta": "Las pasadas finales de cada rama, medir el lector con modelos reales, unirlo todo, revisarlo con ojos nuevos y publicarlo con el sí del dueño.",
-  "bloqueo": "",
-  "siguiente": "Seguir docs/roadmap/work/LH-098/RELEVO.md desde el paso 1.",
+  "hecho": "Construido, unido y probado en mejora-ronda-b, sin publicar: cifras de compras, GST, extractos, ventas, nóminas y cierres; deshacer, corregir y borrar; pantallas, accesibilidad y lector. Dos revisores que no escribieron el código encontraron 33 fallos: 26 arreglados, 7 en MEJORAS.md.",
+  "falta": "Publicarlo con el sí del dueño, comprobar producción y medir el lector nuevo con los modelos reales.",
+  "bloqueo": "Luis tiene que decir sí a publicar los seis arreglos urgentes, a publicar la ronda entera y, aparte, a medir e instalar el lector nuevo en su PC.",
+  "siguiente": "Con su sí, docs/roadmap/work/LH-098/RELEVO.md desde el paso 1.",
   "evidencia": [
     "2026-12-24 · Informes y relevo de cada rama en docs/roadmap/work/LH-098/.",
-    "2026-12-24 · Unión de accesibilidad y la primera entrega de deshacer: tipos y lint sin errores, 2.809 pruebas pasadas de 2.809."
+    "2026-12-24 · Unión de accesibilidad y la primera entrega de deshacer: tipos y lint sin errores, 2.809 pruebas pasadas de 2.809.",
+    "2026-12-25 · Unión completa en 8399a77c: tipos, lint y compilación limpios; 2.262 unidades, 1.005 de integración, 249 de seguridad, 234 de aceptación y 545 de navegador, sin fallos; 52 años al azar. Detalle en docs/roadmap/work/LH-098/informes/union.md."
   ],
-  "actualizado": "2026-12-24"
+  "actualizado": "2026-12-25"
 }
