@@ -53,7 +53,7 @@ export function plainlyControl(narrative: string, pence: number): "gst" | "loan_
 async function settleWhole(context: BankContext, movementId: string, target: (line: Movement, pence: number, now: string) => Promise<{ source: string; itemId: string; account: AccountKey }>, audit: string): Promise<Movement> {
   let line: Movement;
   try {
-    line = await context.money.transaction(() => context.bank.transaction(async () => {
+    line = await context.money.transaction(() => context.bank.settling(context.businessId, async () => {
       const current = await context.money.lockMovement(movementId, context.businessId);
       if (!current || current.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
       const allocated = await context.bank.listAllocationsForMovement(context.businessId, current.id);

@@ -150,7 +150,9 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
         const movement = await loadMovement(resolved, businessId, movementId);
         // The ledger posts a transfer from its two legs alone, so an item paid by one of them would never reach the books.
         // Removing a part that is already there stays possible.
-        if (movement.transferGroupId !== null && parts.some((part) => part?.amountPence !== 0)) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
+        // Nor one that is the owner's own money.
+        const elsewhere = movement.transferGroupId !== null || movement.kind === "owner_in" || movement.kind === "owner_out";
+        if (elsewhere && parts.some((part) => part?.amountPence !== 0)) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
         const pence = parsePounds(movement.amount);
         const sign = pence < 0 ? -1 : 1;
         await assertPeriodOpen(resolved.ledger, businessId, movement.movementDate);

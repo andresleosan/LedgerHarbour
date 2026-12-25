@@ -203,6 +203,23 @@ it("the cash of a day's takings is not changed from the movements, only taken ou
   expect(await balances(l)).toEqual({});
 });
 
+it("a line is the owner's own money or the payment of an invoice, whoever says it first", async () => {
+  l = await lab("S1");
+  const of = l;
+  const invoiceId = await purchase(l, bill("OWN", "2026-03-20", 10_000));
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-25", narrative: "PAYS", amountPence: -10_000 }]);
+  const { id } = await movementCalled(l, "PAYS");
+  const owner = () => of.w.call("PATCH", `${of.w.base}/bank/movements/${id}/kind`, { kind: "owner_out" });
+  const pays = (amountPence = 10_000) => of.w.call("POST", `${of.w.base}/bank/allocations`, { movementId: id, parts: [{ source: "purchase_invoice", itemId: invoiceId, amountPence }] });
+  expect([(await owner()).status, (await pays()).status]).toEqual([200, 400]);
+  expect(await balances(l)).toEqual({ [l.bankKey]: -10_000, "cos.purchases": 10_000, trade_creditors: -10_000, owner_drawings: 10_000 });
+  await l.w.ok("PATCH", `${l.w.base}/bank/movements/${id}/kind`, { kind: "ordinary" });
+  // At once, only one of them is told that it was done.
+  expect((await Promise.all([pays(), owner()])).filter((answer) => answer.status === 200)).toHaveLength(1);
+  const owed = (await l.w.ok<Array<{ outstandingPence: number }>>("GET", `${l.w.base}/bank/open-items`)).reduce((sum, item) => sum + item.outstandingPence, 0);
+  expect((await balances(l)).trade_creditors ?? 0).toBe(owed);
+});
+
 it("saying late that the business is registered points at what has no GST", async () => {
   l = await lab("S1");
   await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-08-21", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
