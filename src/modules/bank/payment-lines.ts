@@ -28,10 +28,10 @@ export interface PaymentLineQuery {
   filed?: boolean;
 }
 
-/** The movements that may be that payment and pay nothing else yet, by date. One an invoice wrote, a side of a transfer, the owner's own money, a loan or a day's takings are none. */
+/** The movements that may be that payment and pay nothing else yet, by date. One an invoice wrote, a side of a transfer, the owner's own money, a loan or a day's takings are none; one that already answered its line of a statement still is. */
 export async function paymentLines(data: BankData, businessId: BusinessId, query: PaymentLineQuery): Promise<Movement[]> {
   const fits = (await movementsInRange(data, businessId, query, query.accountId)).filter((movement) =>
-    movement.origin !== "invoice" && !(movement.origin === "manual" && movement.sourceRef !== null) && movement.transferGroupId === null && (movement.kind ?? "ordinary") === "ordinary"
+    movement.origin !== "invoice" && !movement.sourceRef?.startsWith("takings:") && movement.transferGroupId === null && (movement.kind ?? "ordinary") === "ordinary"
     && penceOf(movement) === query.pence && (!query.filed || movement.headingId !== null));
   const free: Movement[] = [];
   for (const movement of fits) if ((await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length === 0) free.push(movement);

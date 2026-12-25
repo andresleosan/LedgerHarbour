@@ -18,6 +18,9 @@ vi.setConfig({ testTimeout: 60_000 });
 afterEach(async () => { vi.restoreAllMocks(); await closeLab(l); });
 
 const owed = async () => (await openItems(l.w)).map((item) => item.outstandingPence);
+/** A payment of £100 somebody typed, filed under Phone. */
+const typed = (over: Record<string, unknown> = {}) => l.w.ok<{ id: string }>("POST", `${l.w.base}/movements`, { accountId: l.books.bankAccountId, date: "2026-03-20", narrative: "Typed payment", headingId: l.books.headings["Phone"], amount: "-100.00", ...over });
+const pay = (invoiceId: string, payment: Record<string, unknown>) => l.w.call<{ error?: { code?: string }; lines?: Array<{ id: string }>; paymentStatus?: string }>("PATCH", `/api/invoices/${invoiceId}/payment`, payment);
 
 describe("an invoice paid in parts", () => {
   it("owes what is left after each payment, and no line may pay more than that", async () => {
@@ -156,6 +159,21 @@ describe("saying how an invoice was paid when a bank line paid it", () => {
     expect(await owed()).toEqual([-10_000]);
     expect(await books(l)).toEqual({ bank: -pence, suspense: pence, trade_creditors: -10_000, "cos.purchases": 10_000 });
     expect((await pay(bill.invoiceId, { status: "paid_privately" })).status).toBe(200);
+  });
+});
+
+describe("a payment somebody typed", () => {
+  it("is still found when its invoice comes, after the statement brought its own line", async () => {
+    l = await openLab("S1");
+    const { id } = await typed();
+    await statement(l, [{ date: "2026-03-21", narrative: "SUPPLIER LATE", amountPence: -10_000 }]);
+    const { invoiceId } = await enterPurchase(l.w, l.books, paper("LATE", "2026-03-20", 10_000), 0);
+    for (const payment of [fromBank(l, "2026-03-20", "100.00"), { status: "unpaid" }]) {
+      const asked = await approve(l, invoiceId, payment);
+      expect([asked.status, asked.body.error?.code]).toEqual([409, "PAYMENT_LINE_CHOICE"]);
+    }
+    expect((await approve(l, invoiceId, { status: "unpaid", bankLine: id })).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000 });
   });
 });
 
