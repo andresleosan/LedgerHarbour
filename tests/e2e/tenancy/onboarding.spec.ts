@@ -235,7 +235,7 @@ test("keeps onboarding accessible and language switchable on mobile", async ({ p
   await expect(member.getByRole("status")).toContainText("Request submitted");
   await memberContext.close();
 
-  await page.goto(`/business/${businessId}/members`);
+  await page.goto(`/business/${businessId}/members?locale=en`);
    // On a phone the language switcher is in the More sheet.
    await (await hydrated(page.getByRole("button", { name: "More", exact: true }))).click();
    await page.getByRole("link", { name: "Español" }).click();
