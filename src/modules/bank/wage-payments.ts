@@ -1,5 +1,6 @@
 import { parsePounds } from "../accounting/money";
 import type { Movement } from "../accounting/money-repository";
+import { LedgerError } from "../ledger/contract";
 import { SYSTEM } from "../ledger/standard-chart";
 import { createPayrollOpenItemSources } from "../payroll/registration";
 import type { PayRun } from "../payroll/repository";
@@ -66,10 +67,11 @@ async function join(books: WageBooks, businessId: BusinessId, run: Pick<PayRun, 
 /** A cancelled run is paid by nothing: each payment goes back to what it was filed as. */
 async function release(books: WageBooks, businessId: BusinessId, payRunId: string, actorId: UserId): Promise<void> {
   const paidBy = new Set((await books.bank.listAllocationsForItem(businessId, NET_PAY, payRunId)).map((allocation) => allocation.movementId));
-  for (const movementId of paidBy) {
-    const movement = await books.money.findMovement(movementId, businessId);
-    if (movement?.deletedAt === null) await books.allocations.allocate(businessId, movementId, [{ source: NET_PAY, itemId: payRunId, amountPence: 0 }], actorId);
-  }
+  const open = new Set((await books.money.listYears(businessId)).filter((year) => year.status === "open").map((year) => year.id));
+  const payments = (await Promise.all([...paidBy].map((movementId) => books.money.findMovement(movementId, businessId)))).filter((movement) => movement?.deletedAt === null);
+  // All of them or none: one of a closed year stays as it is.
+  if (payments.some((movement) => !open.has(movement!.financialYearId))) throw new LedgerError("PERIOD_LOCKED");
+  for (const movement of payments) await books.allocations.allocate(businessId, movement!.id, [{ source: NET_PAY, itemId: payRunId, amountPence: 0 }], actorId);
 }
 
 /** The bank's side of a pay run: it matches payments that are already there, and writes none. */

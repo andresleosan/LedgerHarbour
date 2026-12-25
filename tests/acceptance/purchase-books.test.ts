@@ -323,6 +323,40 @@ describe("what was unpaid at the end of a year that is closed later", () => {
   });
 });
 
+describe("a year closed and not approved yet", () => {
+  const closeYear = () => l.w.ok("PATCH", `${l.w.base}/financial-years/${l.books.yearId}`, { status: "closed" });
+  const CLOSED = { status: 409, body: { error: { code: "FINANCIAL_YEAR_CLOSED" } } };
+
+  it("keeps what paid an invoice, and the invoice", async () => {
+    l = await openLab("S1", "2027-01-20T10:00:00Z");
+    const paid = await buy(l, paper("DEC", "2026-12-10", 10_000), { status: "unpaid" }, 0);
+    const mine = await buy(l, paper("MINE", "2026-12-11", 3_000), { status: "paid_privately" }, 0);
+    const due = await buy(l, paper("DUE", "2026-12-12", 2_000), { status: "unpaid" }, 0);
+    const lines = await statement(l, [{ date: "2026-12-15", narrative: "PAYS", amountPence: -10_000 }]);
+    await match(l, lines.PAYS, paid.invoiceId, 10_000);
+    await closeYear();
+    const before = await books(l);
+    for (const { invoiceId } of [paid, mine, due]) expect(await l.w.call("POST", `/api/invoices/${invoiceId}/void`, {})).toMatchObject(CLOSED);
+    for (const { invoiceId } of [paid, mine]) expect(await pay(invoiceId, { status: "unpaid" })).toMatchObject(CLOSED);
+    expect(await books(l)).toEqual(before);
+    expect(await owed()).toEqual([-2_000]);
+  });
+
+  it("keeps a line where it was: letting go of what it paid would move its result", async () => {
+    l = await openLab("S1", "2027-01-20T10:00:00Z");
+    const sale = await issueSale(l.w, { key: "S", customer: "Quay Cafe", date: "2026-12-10", lines: [{ description: "Work", netPence: 10_000, treatment: "standard" }] });
+    const lines = await statement(l, [{ date: "2026-12-15", narrative: "QUAY CAFE", amountPence: 15_000 }]);
+    await match(l, lines["QUAY CAFE"], sale.id, 10_000, "sales_invoice");
+    await l.w.ok("POST", `${l.w.base}/review/${lines["QUAY CAFE"]}`, { choice: { kind: "category", headingId: l.books.headings["Sundry income"] }, keepRule: false });
+    await closeYear();
+    const before = await books(l);
+    expect(before).toEqual({ bank: 15_000, "income.sales": -10_000, "income.other": -5_000 });
+    expect(await match(l, lines["QUAY CAFE"], sale.id, 0, "sales_invoice")).toMatchObject(CLOSED);
+    expect(await books(l)).toEqual(before);
+    expect(await owed()).toEqual([]);
+  });
+});
+
 describe("an invoice dated in a closed period", () => {
   const close = (month: string, last: number) => l.w.ok("POST", `${l.w.base}/ledger/locks`, { from: `${month}-01`, to: `${month}-${last}`, kind: "month", reason: "closed" });
 

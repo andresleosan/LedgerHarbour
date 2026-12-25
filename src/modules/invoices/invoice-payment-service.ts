@@ -8,6 +8,7 @@ import { resolveDefaultHeadingRepository } from "../accounting/heading-service";
 import { bankFor } from "../bank/payment-lines";
 import type { BankRepository } from "../bank/repository";
 import {
+  asInvoiceError,
   getInvoice,
   INVOICE_ERROR_CODES,
   InvoiceError,
@@ -26,7 +27,7 @@ import {
   type InvoiceTransactionDependencies,
   type PaymentStatus,
 } from "./invoice-service";
-import { createAllocationReader, releaseItemAllocations } from "../bank/allocations";
+import { categoryTakenOff, createAllocationReader, releaseItemAllocations } from "../bank/allocations";
 import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { resolveInvoiceCodingRepository } from "./invoice-coding-repository";
@@ -137,17 +138,26 @@ async function changeApproved(
   return saved;
 }
 
+/** What is entered on the invoice's own date stays while its year is closed. In one whose books are locked it does by itself: the change is entered today. */
+async function requireInvoiceYearOpen(resolved: InvoiceTransactionDependencies, { businessId, invoiceDate: date }: Invoice): Promise<void> {
+  if (date === null || await resolved.ledger.isLocked(businessId, date)) return;
+  if ((await resolved.money.listYears(businessId)).some((year) => year.status === "closed" && year.startDate <= date && date <= year.endDate)) throw new InvoiceError(INVOICE_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
+}
+
 /**
  * Takes the bank lines off the invoice, all of them back to review: in the category one may have had, nobody would look at it again.
  * A payment somebody `typed` cannot wait there: it keeps its category, where it counts again.
  */
-async function sendLinesBack(invoice: Invoice, resolved: InvoiceTransactionDependencies, bank: BankRepository): Promise<{ lines: string[]; typed?: string }> {
-  const lines = await releaseItemAllocations(invoice.businessId, PURCHASE_SOURCE, invoice.id, { bank, money: resolved.money, ledger: resolved.ledger });
+async function sendLinesBack(invoice: Invoice, resolved: InvoiceTransactionDependencies, bank: BankRepository, transactionTenancy: OnboardingRepository, actorId: UserId): Promise<{ lines: string[]; typed?: string }> {
+  const lines = await asInvoiceError(() => releaseItemAllocations(invoice.businessId, PURCHASE_SOURCE, invoice.id, { bank, money: resolved.money, ledger: resolved.ledger }));
   let typed: string | undefined;
   for (const movementId of lines) {
     const line = await resolved.money.findMovement(movementId, invoice.businessId);
     if (line?.origin === "manual") typed ??= line.id;
-    else if (line?.headingId) await resolved.money.updateMovement({ ...line, headingId: null, codedByRuleId: null, updatedAt: new Date().toISOString() }, invoice.businessId);
+    else if (line?.headingId) {
+      await resolved.money.updateMovement({ ...line, headingId: null, codedByRuleId: null, updatedAt: new Date().toISOString() }, invoice.businessId);
+      await transactionTenancy.appendAuditEvent({ businessId: invoice.businessId, actorId, ...categoryTakenOff(line) });
+    }
   }
   return { lines, typed };
 }
@@ -174,8 +184,9 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
     const bank = await bankFor(resolved.money, resolved.bank);
     let typed: string | undefined;
+    if (answer.status === "paid_privately" || current.paymentStatus === "paid_privately") await requireInvoiceYearOpen(resolved, current);
     if (answer.status === "unpaid") {
-      const back = await sendLinesBack(current, resolved, bank);
+      const back = await sendLinesBack(current, resolved, bank, transactionTenancy, actorId);
       for (const movementId of back.lines) moved.add(movementId);
       typed = back.typed;
     } else if (await paidByBankLines(current, { money: resolved.money, bank }) > 0) throw new InvoiceError(INVOICE_ERROR_CODES.PAID_BY_BANK_LINE);
@@ -197,9 +208,10 @@ export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, 
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
     const bank = await bankFor(resolved.money, resolved.bank);
     const at = new Date().toISOString();
+    await requireInvoiceYearOpen(resolved, current);
     const leftLine = await linePayingAll(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
     await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
-    for (const movementId of (await sendLinesBack(current, resolved, bank)).lines) moved.add(movementId);
+    for (const movementId of (await sendLinesBack(current, resolved, bank, transactionTenancy, actorId)).lines) moved.add(movementId);
     // Reviewed again, it is proposed as it was paid. With no single line to ask about, that would be a payment beside the bank's own: it is not paid.
     const how = leftLine ? { leftLine } : moved.size > 0 ? paymentFields({ status: "unpaid" }) : {};
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...how, voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
