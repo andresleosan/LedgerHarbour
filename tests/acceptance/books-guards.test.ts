@@ -426,3 +426,14 @@ it("a statement that is in another account already is not entered in this one wi
   // A file with a line of its own is another statement.
   expect((await statement(l, "2026-03-07", "2026-03-31", [{ date: "2026-03-07", narrative: "SHOP THREE", amountPence: -99 }], { accountId: second.id })).status).toBe(201);
 });
+
+it("the GST account says what the return says, however many times a line was corrected", async () => {
+  l = await lab("S2");
+  await statement(l, "2026-08-01", "2026-08-31", [{ date: "2026-08-05", narrative: "PAPER SHOP", amountPence: -21_000 }, { date: "2026-08-06", narrative: "WALK IN", amountPence: 42_000 }]);
+  const file = async (narrative: string, heading: string | null) => l!.w.ok("PATCH", `${l!.w.base}/statement-imports/tray/${(await movementCalled(l!, narrative)).id}`, { headingId: heading && l!.books.headings[heading] });
+  for (const [narrative, headings] of [["PAPER SHOP", ["Phone", null, "Premises"]], ["WALK IN", ["Sales", null, "Sales"]]] as const) for (const heading of headings) await file(narrative, heading);
+  const { report } = await l.w.ok<{ report: Record<"charged" | "reclaimed" | "owed", { pence: number }> }>("GET", `${l.w.base}/reports/gst?from=2026-07-01&to=2026-09-30`);
+  const { boxes } = (await gstView(l, "2026-07-01", "2026-09-30")).return;
+  expect(boxes.slice(5)).toEqual([2_000, 1_000, 1_000]);
+  expect([report.charged.pence, report.reclaimed.pence, report.owed.pence]).toEqual(boxes.slice(5));
+});

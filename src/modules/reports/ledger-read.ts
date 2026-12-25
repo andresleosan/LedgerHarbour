@@ -99,7 +99,8 @@ export function gstCategoryOf(entry: JournalEntry, line: { debitPence: number })
   if (entry.sourceKind === "movement" || entry.sourceKind === "transfer") {
     // A payment to or a refund from the tax office has only the bank and the GST account in it.
     if (entry.lines.every((candidate) => candidate.account === "gst_control" || candidate.account.startsWith(BANK_PREFIX))) return "paid";
-    return line.debitPence > 0 ? "reclaimed" : "charged";
+    // What takes an entry back counts where that entry did: a purchase taken back is less to reclaim, not one more sale.
+    return (line.debitPence > 0) === (entry.reversesEntryId === null) ? "reclaimed" : "charged";
   }
   return "adjusted";
 }
@@ -115,7 +116,7 @@ interface LineRef {
 export class LedgerIndex {
   private readonly byAccount = new Map<AccountKey, LineRef[]>();
   readonly entries: JournalEntry[];
-  /** Entries taken back on their own day, and what took them back: together they move no money. */
+  /** Entries taken back on their own day, and what took them back: together they move no money and carry no GST. */
   private readonly corrected = new Set<string>();
 
   constructor(entries: JournalEntry[]) {
@@ -150,7 +151,8 @@ export class LedgerIndex {
         const { entry } = ref;
         if (entry.date > drill.to || (drill.from && entry.date < drill.from)) continue;
         if (drill.opening && entry.date === drill.to && entry.sourceKind !== "opening_position") continue;
-        if (drill.side && (this.corrected.has(entry.id) || (entry.sourceKind === "opening_position" && entry.date === drill.from))) continue;
+        if ((drill.side || drill.gstCategory) && this.corrected.has(entry.id)) continue;
+        if (drill.side && entry.sourceKind === "opening_position" && entry.date === drill.from) continue;
         if (drill.sourceKinds && !drill.sourceKinds.includes(entry.sourceKind)) continue;
         if (drill.contactId !== undefined && ref.contactId !== drill.contactId) continue;
         if (drill.gstCategory && gstCategoryOf(entry, { debitPence: ref.debit }) !== drill.gstCategory) continue;

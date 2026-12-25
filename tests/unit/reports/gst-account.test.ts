@@ -34,6 +34,26 @@ describe("GST account", () => {
     }
   });
 
+  it("leaves out what was taken back, and shows it in the quarter it was taken back in when that is another one", async () => {
+    const ledger = createMemoryLedgerStore();
+    const line = (sourceId: string, date: string, pence: number) => post(ledger, date, pence < 0
+      ? [debit("expense.office", -pence * 20), debit("gst_control", -pence), credit(BANK, -pence * 21)]
+      : [debit(BANK, pence * 21), credit("income.sales", pence * 20), credit("gst_control", pence)], { sourceKind: "movement", sourceId });
+    await line("sale", "2026-04-10", 300);
+    await line("sale", "2026-04-10", 300); // entered again: the first one is taken back
+    await line("twice", "2026-05-10", -80);
+    await line("twice", "2026-05-10", -80);
+    await line("late", "2026-06-10", -70);
+    const q2 = { from: "2026-04-01", to: "2026-06-30" };
+    await ledger.lock(BUSINESS, { ...q2, kind: "gst_period", reason: "filed" }, "user-1" as never);
+    await ledger.voidSource(BUSINESS, "movement", "late", "2026-07-05");
+    const deps = reportDeps(ledger);
+    const figures = async (range: { from: string; to: string }) => { const { charged, reclaimed, owed } = await gstAccount(BUSINESS, range, deps); return [charged.pence, reclaimed.pence, owed.pence]; };
+    expect(await figures(q2)).toEqual([300, 150, 150]);
+    expect(await figures({ from: "2026-07-01", to: "2026-09-30" })).toEqual([0, -70, 220]);
+    expect((await gstAccount(BUSINESS, q2, deps)).charged.entryIds).toHaveLength(1);
+  });
+
   it("is empty for a business that never charged GST", async () => {
     const report = await gstAccount(BUSINESS, { from: "2026-01-01", to: "2026-03-31" }, reportDeps());
     expect([report.opening, report.charged, report.reclaimed, report.paid, report.adjustments, report.owed].map((figure) => figure.pence)).toEqual([0, 0, 0, 0, 0, 0]);
