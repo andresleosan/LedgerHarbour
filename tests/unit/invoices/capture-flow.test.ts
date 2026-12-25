@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  accountsFor, answerFromStored, automaticTreatment, importantNotes, manualSteps, paperWarnings, paperWarningTexts, paymentFrom, problemWith, proposedPayment, proposedSubtotal, questionsFor,
+  accountsFor, answerFromStored, automaticTreatment, importantNotes, likelySuppliers, manualSteps, paperWarnings, paperWarningTexts, paymentFrom, problemWith, proposedPayment, proposedSubtotal, questionsFor,
   rememberRecent, resumeIndex, warningText,
 } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/capture-shared";
 import type { MoneyAccount } from "@/app/(app)/business/[businessId]/invoices/[invoiceId]/review-shared";
@@ -171,5 +171,14 @@ describe("LH-082 payment answers", () => {
   it("keeps the categories used lately at the front, without repeats", () => {
     expect(rememberRecent(["a", "b", "c"], "b")).toEqual(["b", "a", "c"]);
     expect(rememberRecent(["a", "b", "c", "d", "e", "f"], "g")).toEqual(["g", "a", "b", "c", "d", "e"]);
+  });
+});
+
+describe("the suppliers offered for a name read badly", () => {
+  const contacts = [{ name: "Corner Hardware", filed: true }, { name: "Island Example Bank", filed: false }, { name: "Meadow L", filed: false }, { name: "Meadow Lane Dairy", filed: true }];
+
+  it("offers the ones alike, or with none alike the ones already filed", () => {
+    expect(likelySuppliers(contacts, "Meadow L")).toEqual(["Meadow Lane Dairy"]);
+    expect(likelySuppliers(contacts, null)).toEqual(["Corner Hardware", "Meadow Lane Dairy"]);
   });
 });

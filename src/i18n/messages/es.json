@@ -775,7 +775,9 @@
     "deleteBody": "{description}, {amount}. No se puede deshacer.",
     "deleteBodyTransfer": "{description}, {amount}. No se puede deshacer. Se eliminan los dos lados.",
     "noCategory": "Sin categoría",
-    "matched": "Emparejada",
+    "invoicePaid": "Pago de factura",
+    "invoiceCollected": "Cobro de factura",
+    "settles": "Salda algo pendiente",
     "byHand": "Añadido a mano",
     "paidSomething": "¿Pagaste algo?",
     "paidLink": "Sube la factura o el ticket"
@@ -970,7 +972,7 @@
     "requestsTitle": "Tus solicitudes",
     "requestWaiting": "En espera",
     "requestNotApproved": "No aprobada",
-    "requestPending": "LedgerHarbour la está revisando. No tienes que hacer nada.",
+    "requestPending": "LedgerHarbour la está revisando. Cuando la apruebe, entra o recarga esta página y se abrirá tu negocio.",
     "ownRequestRejected": "No se aprobó.",
     "noResultsTitle": "No hay ningún negocio con ese nombre",
     "resultsCount": "{count} negocios encontrados",
@@ -1007,7 +1009,7 @@
   },
   "yearSummary": {
     "title": "Para tu contable",
-    "description": "El libro de tu contable relleno con este año, y las cifras que lleva.",
+    "description": "Todo lo que necesita de este año, listo para descargar.",
     "yearLabel": "Año",
     "range": "{start} – {end}",
     "closedRange": "{start} – {end} (Cerrado)",
@@ -1217,7 +1219,7 @@
     "ruleWillKeep": "Al confirmar se guarda una regla: las próximas que contengan «{text}» irán a {heading}.",
     "kinds": {
       "category": "Categoría",
-      "invoice": "Pago de una factura pendiente",
+      "invoice": "Pago de factura",
       "owner_in": "Dinero que pones tú",
       "owner_out": "Dinero que sacas para ti",
       "loan": "Devolución de un préstamo",
@@ -1288,7 +1290,6 @@
     "proposed": "Respuesta propuesta",
     "unsure": "¿Es esto?",
     "basis": {
-      "invoice": "Coincide con una factura pendiente",
       "text": "Por lo que dice la línea",
       "rule": "Por una regla tuya",
       "history": "Como la última vez"

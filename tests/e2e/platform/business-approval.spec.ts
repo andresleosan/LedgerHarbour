@@ -66,14 +66,16 @@ test("submits a business request and requires platform approval before operation
   expect(approval.status).toBe(200);
   expect(approval.body.business.status).toBe("active");
 
+  // The page they waited on opens the business: nothing there invites them to ask for it again.
+  await requester.goto("/onboarding");
+  await expect(requester).toHaveURL(new RegExp(`/business/${businessId}`));
   await requester.close();
 
   const returningOwner = await browser.newPage();
   await signIn(returningOwner, ownerEmail);
   // The test adapter stays on /login. Enter the same continuation route as Google sign-in.
   await returningOwner.goto("/auth/continue");
-  await expect(returningOwner).toHaveURL(/\/portfolio(?:[?#]|$)/);
-  await expect(returningOwner.getByRole("heading", { name: businessName, exact: true })).toBeVisible();
+  await expect(returningOwner).toHaveURL(new RegExp(`/business/${businessId}`));
   await returningOwner.close();
   await admin.close();
 });

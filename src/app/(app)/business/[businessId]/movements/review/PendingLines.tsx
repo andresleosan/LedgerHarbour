@@ -377,6 +377,13 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
     const done = new Set<string>();
     for (const { movementId, choice } of lines) {
       try {
+        if (choice.kind === "invoice") {
+          // The payment comes off the invoice, which is owed again, and the line waits.
+          const off = await fetch(`${api}/bank/allocations`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ movementId, parts: [{ source: choice.source, itemId: choice.itemId, amountPence: 0 }] }) });
+          if (!off.ok) return { done, failure: reviewErrorText(await codeOf(off), copy) };
+          done.add(movementId);
+          continue;
+        }
         const [path, body] = choice.kind === "category" ? [`statement-imports/tray/${movementId}`, { headingId: null }] : [`bank/movements/${movementId}/kind`, { kind: "ordinary" }];
         const response = await fetch(`${api}/${path}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(body) });
         if (!response.ok) return { done, failure: reviewErrorText(await codeOf(response), copy) };
@@ -478,7 +485,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
     const disabled = busy !== null;
     // A loan shows its split, and a transfer its missing category, before anything is written.
     const more = proposal !== null && (proposal.choice.kind === "loan" || needsMore(proposal.choice));
-    const why = !proposal ? null : proposal.basis === "reader" ? null : copy.basis[proposal.basis];
+    const why = !proposal ? null : proposal.basis === "reader" || proposal.basis === "invoice" ? null : copy.basis[proposal.basis];
     const dates = many ? `${formatDate(group.lines.at(-1)!.date, locale)} – ${formatDate(line.date, locale)}` : formatDate(line.date, locale);
     const classifying = !proposal && group.lines.some((item) => queue?.classifying?.includes(item.movementId));
     const text = (

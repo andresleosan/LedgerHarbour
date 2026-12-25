@@ -39,7 +39,7 @@ describe("the dashboard sections (REP-7)", () => {
     today: "2026-12-07",
     bankBalancePence: 380_000,
     hasAccounts: true,
-    profit: { from: "2026-01-01", to: "2026-12-07", pence: 388_000, incomplete: null },
+    profit: { from: "2026-01-01", to: "2026-12-07", pence: 388_000, monthPence: 41_200, incomplete: null },
     setup: { done: true, dates: "known" },
     nextObligations: [{ kind: "gst_return", periodKey: "2026-Q4", dueDate: "2027-01-31", status: "not_started" }, { kind: "personal_return", periodKey: "2026", dueDate: "2027-07-31", status: "not_started" }, { kind: "class2_contribution", periodKey: "2027-01", dueDate: "2027-01-15", status: "not_started" }],
     setAside: { totalPence: 48_500, parts: [{ key: "class2", pence: 48_500 }], assumptions: [{ key: "class2", excluded: false, params: { standard: "12.5", upper: "2.5" }, sourceUrl: "https://www.gov.je/class2" }, { key: "income_tax_not_included", excluded: true, params: {}, sourceUrl: null }, { key: "left_out", excluded: true, params: {}, sourceUrl: null }] },

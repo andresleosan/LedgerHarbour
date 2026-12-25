@@ -48,7 +48,7 @@ describe("post-login destination", () => {
     })).resolves.toBe("/onboarding");
   });
 
-  it("routes the owner of an approved business to the portfolio", async () => {
+  it("opens the only business of an owner, and the list once another one waits", async () => {
     const tenancyRepository = createInMemoryOnboardingRepository();
     const platformRepository = createInMemoryPlatformRepository();
     const actor = identity("owner@example.com");
@@ -57,6 +57,10 @@ describe("post-login destination", () => {
     await createPlatformService({ tenancyRepository, platformRepository })
       .approveBusiness(created.id, "approver" as UserId, { serviceExpiresAt: testServiceExpiresAt(), reason: "Approved" });
 
+    await expect(resolvePostLoginDestination(actor, { tenancyRepository, platformRepository }))
+      .resolves.toBe(`/business/${created.id}`);
+
+    await createBusinessRequest({ name: "Second Co" }, actor, tenancyRepository);
     await expect(resolvePostLoginDestination(actor, { tenancyRepository, platformRepository }))
       .resolves.toBe("/portfolio");
   });

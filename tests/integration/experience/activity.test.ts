@@ -55,6 +55,19 @@ function describeActivity(mode: "memory" | "postgres") {
       return { tenancy, owner, ownerId, businessId: business.id };
     }
 
+    it("says which paper or bank line each entry is about, and one tap on a proposal is one row", async () => {
+      const { tenancy, ownerId, businessId } = await world();
+      for (const [type, entityId] of [["invoice_approved", "invoice-1"], ["statement_movement_coded", "line-1"], ["review_proposal_accepted", "line-1"], ["statement_movement_coded", "line-2"]]) await tenancy.appendAuditEvent({ businessId, actorId: ownerId, type, entityId });
+      const line = (id: string, narrative: string) => ({ id, narrative, amount: "-23.10" });
+      const papers = {
+        invoices: { listByBusinessId: async () => [{ id: "invoice-1", documentId: "document-1", supplier: "Old Mill Bakery", total: "105.00", currencyReference: "GBP" }] },
+        sales: { listInvoices: async () => [] },
+        money: { listYears: async () => [{ id: "year-1" }], listMovements: async () => [line("line-1", "TIDE PLUMBING"), line("line-2", "ACCOUNT FEE")] },
+      } as unknown as Parameters<typeof loadActivity>[5];
+      const about = (await loadActivity(businessId, ownerId, tenancy, "en", {}, papers)).flatMap((entry) => (entry.subject ? [`${entry.subject.name} ${entry.subject.path}`] : []));
+      expect(about.sort()).toEqual(["ACCOUNT FEE /movements", "Old Mill Bakery /invoices/invoice-1", "TIDE PLUMBING /movements"]);
+    });
+
     it("lists posting, approval, lock, unlock, rule, profile and export events with actor, time and a sentence, never the stored type", async () => {
       const { tenancy, ownerId, businessId } = await world();
       const types = ["sales_invoice_issued", "invoice_approved", "period_locked", "period_unlocked", "rule_register_changed", "profile_changed", "report_exported", "member_invited"];

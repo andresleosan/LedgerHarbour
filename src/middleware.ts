@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 
+import { LANGUAGE_COOKIE } from "./i18n/language-cookie";
 import { resolveLocale } from "./i18n/locale";
 import {
   assertProductionConfiguration,
@@ -18,6 +19,16 @@ export function middleware(request: NextRequest) {
         { error: { code: refusal.code, message: "The request was refused." } },
         { status: refusal.status, headers: { "Cache-Control": "no-store" } },
       );
+    }
+    // A page opened by an address that names no language comes in the one chosen before. Only whole pages: what a page asks
+    // for by itself (`sec-fetch-dest` says so) already goes with its own.
+    if (request.method === "GET" && request.headers.get("sec-fetch-dest") === "document" && !path.startsWith("/api/") && !path.startsWith("/__/")
+      && !request.nextUrl.searchParams.has("locale") && request.cookies.get(LANGUAGE_COOKIE)?.value === "es") {
+      // Behind a proxy `nextUrl` carries this server's own host, which the visitor cannot open: the address is the one they used.
+      const first = (name: string) => request.headers.get(name)?.split(",", 1)[0].trim();
+      const query = new URLSearchParams(request.nextUrl.searchParams);
+      query.set("locale", "es");
+      return NextResponse.redirect(`${first("x-forwarded-proto") ?? request.nextUrl.protocol.replace(":", "")}://${first("x-forwarded-host") ?? first("host") ?? request.nextUrl.host}${path}?${query}`);
     }
     // The root layout reads the language from this header; whatever the client sent is overwritten.
     const headers = new Headers(request.headers);

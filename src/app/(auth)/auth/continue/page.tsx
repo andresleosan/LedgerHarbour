@@ -2,13 +2,13 @@ import { redirect } from "next/navigation";
 
 import { resolveLocale, withLocale } from "../../../../i18n/locale";
 import { getCurrentIdentity } from "../../../../modules/auth/session";
-import { resolvePostLoginDestination } from "../../../../modules/auth/post-login-destination";
+import { resolvePostLoginDestination, type HomeDestination } from "../../../../modules/auth/post-login-destination";
 import { resolveNextPath } from "../../../../modules/auth/post-login-next";
 import { getPersistenceContext } from "../../../../modules/persistence/repository-factory";
 
 export const dynamic = "force-dynamic";
 
-export type PostLoginDestination = "/admin" | "/portfolio" | "/onboarding" | "/login";
+export type PostLoginDestination = "/admin" | HomeDestination | "/login";
 export type PostLoginSearchParams = Record<string, string | string[] | undefined>;
 
 function buildPostLoginRedirect(

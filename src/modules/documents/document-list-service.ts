@@ -1,6 +1,7 @@
 import { requireCapability } from "../permissions/authorize";
 import { resolveDefaultDocumentRepository, resolveDefaultInvoiceRepository, type InvoiceRepository } from "../invoices/invoice-service";
 import { MAX_RETRY_COUNT, resolveDefaultJobRepository, type JobRepository } from "../jobs/job-service";
+import { isIsoDate } from "../shared/iso-date";
 import { requireBusinessOperational } from "../tenancy/business-lifecycle-service";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
 import { createTenantContext } from "../tenancy/tenant-context";
@@ -16,8 +17,12 @@ export interface DocumentListItem extends SafeDocumentDto {
   currencyReference: string | null;
   /** It can be sent to be read: its reading failed with tries left, or it was stored and never sent. */
   canRetry: boolean;
+  /** The date printed on it, once read. */
+  paperDate: string | null;
   /** Read, and then thrown away by the owner. */
   discarded: boolean;
+  /** Approved, and cancelled afterwards: it is not in the books. */
+  voided: boolean;
 }
 
 export interface DocumentListDependencies {
@@ -57,7 +62,9 @@ export async function listDocuments(businessId: BusinessId, actor: OnboardingAct
       total: invoice?.total ?? null,
       currencyReference: invoice?.currencyReference ?? null,
       canRetry: (document.status === "failed" || document.status === "uploaded") && !invoice && (jobOf.get(document.id)?.retryCount ?? 0) < MAX_RETRY_COUNT,
+      paperDate: isIsoDate(invoice?.invoiceDate) ? invoice.invoiceDate : null,
       discarded: discardedInvoice(invoice),
+      voided: Boolean(invoice?.voidedAt) && invoice?.reviewState === "approved",
     };
   });
 }

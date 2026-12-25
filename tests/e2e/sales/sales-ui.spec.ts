@@ -250,7 +250,7 @@ test("create invoice: one key per invoice, the same key on a retry after a failu
   await page.getByLabel("Customer name").fill("Acme Bakery Ltd");
   await page.getByLabel("Description").first().fill("Sourdough, one week");
   await page.getByLabel("Amount before GST").first().fill("120.50");
-  await expect(page.getByText("Total before GST: £120.50")).toBeVisible();
+  await expect(page.getByText("Before GST £120.50 + GST £6.03 = £126.53")).toBeVisible();
   await page.getByRole("button", { name: "Create invoice" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Something went wrong and nothing was saved." })).toBeVisible();
   await page.getByRole("button", { name: "Create invoice" }).click();

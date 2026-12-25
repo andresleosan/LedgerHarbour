@@ -3,6 +3,11 @@ import { can } from "../permissions/authorize";
 import type { Capability } from "../permissions/capabilities";
 import type { OnboardingRepository } from "../tenancy/business-service";
 import type { BusinessId, UserId } from "../tenancy/types";
+import { formatPence } from "../accounting/money";
+import type { MoneyRepository } from "../accounting/money-repository";
+import type { InvoiceRepository } from "../invoices/invoice-service";
+import { formatSerial } from "../sales/invoices";
+import type { SalesRepository } from "../sales/repository";
 import { requireAccess } from "./access";
 import { t } from "./text";
 
@@ -37,6 +42,14 @@ export function capabilityForEvent(type: string): Capability | null {
   return null;
 }
 
+/** The invoice or bank line an entry is about: whose it is, for how much, and where it opens inside the business. */
+export interface ActivitySubject {
+  name: string;
+  total: string | null;
+  currencyReference: string | null;
+  path: string;
+}
+
 export interface ActivityEntry {
   id: string;
   at: string;
@@ -45,6 +58,7 @@ export interface ActivityEntry {
   category: ActivityCategory;
   /** A sentence for the owner; the stored type is never shown. */
   label: string;
+  subject?: ActivitySubject;
   /** LH-082 (AUT-4): entered by the reader by itself, in the name of whoever uploaded the paper. */
   automatic?: boolean;
 }
@@ -58,6 +72,28 @@ const READER_ENTERS_NOTHING: ReadonlySet<string> = new Set(["statement_read"]);
 
 const PAGE_SIZE = 200;
 
+export interface ActivityPapers {
+  invoices: Pick<InvoiceRepository, "listByBusinessId">;
+  sales: Pick<SalesRepository, "listInvoices">;
+  money: Pick<MoneyRepository, "listYears" | "listMovements">;
+}
+
+/** Every invoice and bank line by the ids an event may carry: its own, or its document's. */
+async function subjectsOf(businessId: BusinessId, papers: ActivityPapers): Promise<Map<string, ActivitySubject>> {
+  const [years, purchases, sales] = await Promise.all([papers.money.listYears(businessId), papers.invoices.listByBusinessId(businessId), papers.sales.listInvoices(businessId)]);
+  const subjects = new Map<string, ActivitySubject>();
+  for (const movement of (await Promise.all(years.map((year) => papers.money.listMovements(businessId, year.id)))).flat()) {
+    subjects.set(movement.id, { name: movement.narrative, total: movement.amount, currencyReference: null, path: "/movements" });
+  }
+  for (const invoice of purchases) {
+    if (!invoice.supplier) continue;
+    const subject = { name: invoice.supplier, total: invoice.total ?? null, currencyReference: invoice.currencyReference ?? null, path: `/invoices/${invoice.id}` };
+    subjects.set(invoice.id, subject).set(invoice.documentId, subject);
+  }
+  for (const invoice of sales) subjects.set(invoice.id, { name: `${invoice.customerName}, ${formatSerial(invoice)}`, total: formatPence(invoice.grossPence), currencyReference: null, path: `/sales/invoices/${invoice.id}` });
+  return subjects;
+}
+
 /** The business's audit events, newest first, with who and when. Types the messages know get their own sentence; the rest get their category's. */
 export async function loadActivity(
   businessId: BusinessId,
@@ -65,6 +101,7 @@ export async function loadActivity(
   tenancy: OnboardingRepository,
   locale: SupportedLocale,
   filter: ActivityFilter = {},
+  papers?: ActivityPapers,
 ): Promise<ActivityEntry[]> {
   const reader = await requireAccess(businessId, actorId, tenancy, "read_finance");
   const events = (await tenancy.listAuditEvents(businessId)).slice().sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.id.localeCompare(left.id));
@@ -80,8 +117,13 @@ export async function loadActivity(
     }
     return names.get(id)!;
   };
+  const subjects = papers ? await subjectsOf(businessId, papers) : null;
   const entries: ActivityEntry[] = [];
+  const accepted = new Map<string, number>();
   for (const event of events) {
+    // Accepting a proposal also files the line, and leaves both events: one tap is one row.
+    if (event.type === "review_proposal_accepted") accepted.set(event.entityId, Date.parse(event.createdAt));
+    else if (event.type === "statement_movement_coded" && Math.abs((accepted.get(event.entityId) ?? 0) - Date.parse(event.createdAt)) < 5000) continue;
     const needed = capabilityForEvent(event.type);
     if (needed && !can(reader.role, needed)) continue;
     const category = activityCategory(event.type);
@@ -89,12 +131,14 @@ export async function loadActivity(
     const specific = t(locale, `activity.types.${event.type}`);
     const byReader = event.metadata?.by === "reader";
     const actor = await nameOf(event.actorId);
+    const subject = event.entityId ? subjects?.get(event.entityId) : undefined;
     entries.push({
       id: event.id,
       at: event.createdAt,
       actor: !byReader ? actor : event.actorId === actorId ? t(locale, "activity.byReaderYou") : t(locale, "activity.byReader", { name: actor }),
       category,
       label: specific === `activity.types.${event.type}` ? t(locale, `activity.categories.${category}`) : specific,
+      ...(subject ? { subject } : {}),
       ...(byReader && !READER_ENTERS_NOTHING.has(event.type) ? { automatic: true } : {}),
     });
     if (entries.length >= PAGE_SIZE) break;

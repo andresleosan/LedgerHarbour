@@ -17,6 +17,7 @@ const bodySchema = z.object({
     movementId: id,
     choice: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("category"), headingId: id }).strict(),
+      z.object({ kind: z.literal("invoice"), source: id, itemId: id }).strict(),
       z.object({ kind: z.literal("owner_in") }).strict(),
       z.object({ kind: z.literal("owner_out") }).strict(),
     ]),

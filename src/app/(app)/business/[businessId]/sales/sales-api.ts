@@ -9,7 +9,7 @@ export type { InvoiceView, Settlement, Taking };
 export type SalesCopy = typeof messages.en.sales;
 export type ApiResult<T> = { ok: true; data: T } | { ok: false; status: number; code?: string; /** With ALREADY_SAVED: what an earlier try saved. */ saved?: unknown };
 
-export async function callApi<T>(url: string, method: "GET" | "POST" = "GET", body?: unknown): Promise<ApiResult<T>> {
+export async function callApi<T>(url: string, method: "GET" | "POST" | "PUT" = "GET", body?: unknown): Promise<ApiResult<T>> {
   try {
     const response = await fetch(url, body === undefined ? { method } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     if (response.ok) return { ok: true, data: (await response.json().catch(() => null)) as T };

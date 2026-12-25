@@ -26,6 +26,7 @@ type Movement = StoredMovement & { settles?: { source: string; pence: number } }
 const NO_ERRORS: Errors = {};
 type Focus = { to: "row"; id: string } | { to: "heading" } | { to: "add" };
 
+
 export function MovementsClient({ businessId, canEdit }: { businessId: string; canEdit: boolean }) {
   const { locale, hrefFor } = useUrlLocale();
   const router = useRouter();
@@ -268,7 +269,13 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     if (movement.transferGroupId) return copy.origins.transfer;
     if (movement.kind === "owner_in" || movement.kind === "owner_out") return kinds[movement.kind];
     if (movement.kind === "loan_repayment") return kinds.loan;
-    if (movement.settles && movement.headingId === null) return movement.settles.source === "gst" ? kinds.gst : movement.settles.source === "loan_received" ? kinds.loan_in : movement.settles.source.endsWith("_invoice") ? kinds.invoice : copy.matched;
+    // What the whole line paid says more than the category it may have had before.
+    const { settles } = movement;
+    if (settles && (movement.headingId === null || Math.abs(settles.pence) === Math.abs(parsePounds(movement.amount)))) {
+      if (settles.source === "gst") return kinds.gst;
+      if (settles.source === "loan_received") return kinds.loan_in;
+      return !settles.source.endsWith("_invoice") ? copy.settles : settles.pence < 0 ? copy.invoicePaid : copy.invoiceCollected;
+    }
     return headingName(movement.headingId) || (isWaiting(movement) ? copy.noCategory : "");
   };
 

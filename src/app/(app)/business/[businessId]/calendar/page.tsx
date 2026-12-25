@@ -130,7 +130,6 @@ export default function CalendarPage({ params }: { params: Promise<{ businessId:
   const api = `/api/businesses/${businessId}/obligations`;
   const dashboard = localeHref(`/business/${businessId}`, locale);
   const profile = localeHref(`/business/${businessId}/profile`, locale);
-  const filings = localeHref(`/business/${businessId}/filings`, locale);
   const [data, setData] = useState<Data | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "forbidden" | "error">("loading");
   const [reloading, setReloading] = useState(false);
@@ -261,7 +260,7 @@ export default function CalendarPage({ params }: { params: Promise<{ businessId:
                       {actions.map((action) => (
                         <li key={action}>
                           {actionLabels[action]}
-                          {action === "export_handoff_pack" && <> <Link href={filings}>{copy.watch.openFilings}</Link></>}
+                          {action === "export_handoff_pack" && <> <Link href={localeHref(`/business/${businessId}/year`, locale)}>{copy.watch.openYear}</Link></>}
                         </li>
                       ))}
                     </ul>

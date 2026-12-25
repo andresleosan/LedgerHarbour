@@ -118,14 +118,12 @@
     "showing": "{shown} de {total}"
   },
   "startBooks": {
-    "openYear": "Abrir tu año {year}",
     "bank": "Banco",
     "cash": "Efectivo",
     "nameHint": "El nombre de tu banco, por ejemplo",
     "cashHint": "Por ejemplo, Caja",
     "needsName": "Escribe un nombre para la cuenta",
     "withYear": "También abrimos tu año de cuentas: {range}. Puedes cambiarlo en Ajustes, Banco y año.",
-    "yearFirst": "Falta abrir tu año de cuentas: casi siempre va del 1 de enero al 31 de diciembre.",
     "accountFirst": "Añade la cuenta de banco o de efectivo del negocio y ya puedes empezar."
   },
   "field": {

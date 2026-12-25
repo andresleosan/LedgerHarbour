@@ -104,6 +104,7 @@
       "left_out": "Left out: long-term care contributions, payments on account you have already made and anything the app cannot see in your books."
     },
     "loss": "Loss this year",
+    "thisMonth": "This month: {amount}",
     "attentionPartial": "We could not check everything: there may be more.",
     "attentionUnknown": "Open “To review” and try again in a moment.",
     "seeCalendar": "See all dates",

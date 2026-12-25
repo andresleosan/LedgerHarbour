@@ -216,5 +216,25 @@ export function rememberRecent(list: readonly string[], id: string, max = 6): st
   return [id, ...list.filter((existing) => existing !== id)].slice(0, max);
 }
 
+const lettersOf = (text: string) => text.normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+const pairsOf = (text: string) => Array.from({ length: Math.max(0, text.length - 1) }, (_, at) => text.slice(at, at + 2));
+
+/** How alike two names are, from 0 to 1, by the pairs of letters they share: a blurred "Meadow L" is close to "Meadow Lane Dairy". */
+function likeness(left: string, right: string): number {
+  const [a, b] = [pairsOf(lettersOf(left)), pairsOf(lettersOf(right))];
+  if (a.length === 0 || b.length === 0) return 0;
+  const free = [...b];
+  const shared = a.filter((pair) => { const at = free.indexOf(pair); if (at === -1) return false; free.splice(at, 1); return true; }).length;
+  return (2 * shared) / (a.length + b.length);
+}
+const ALIKE = 0.4;
+
+/** The suppliers worth a tap: the ones whose name is like the one read, closest first; with none like it, or nothing read, the ones already filed. */
+export function likelySuppliers(contacts: readonly { name: string; filed: boolean }[], read: string | null): string[] {
+  const others = contacts.filter((contact) => contact.name.trim() !== "" && lettersOf(contact.name) !== lettersOf(read ?? ""));
+  const alike = others.map(({ name }) => ({ name, score: likeness(name, read ?? "") })).filter(({ score }) => score >= ALIKE).sort((left, right) => right.score - left.score);
+  return (alike.length > 0 ? alike : others.filter((contact) => contact.filed)).map(({ name }) => name);
+}
+
 export const isPaperParam = (value: string | null | undefined): value is InvoicePaper => value === "invoice" || value === "receipt";
 export { ISO_DAY };

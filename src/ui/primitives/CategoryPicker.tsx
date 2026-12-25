@@ -2,6 +2,7 @@
 
 import { useId, useMemo, useState, type ReactNode } from "react";
 
+import { everydayOrder, headingMatches } from "@/modules/accounting/heading-search";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 
 import { Button } from "./Button";
@@ -12,7 +13,7 @@ import { fillText, useCaptureText } from "./use-capture-text";
 import { useUiText } from "./use-ui-text";
 
 /** For a purchase: what it is almost always comes first. */
-const GROUPS: HeadingGroup[] = ["expenses", "cost_of_sales", "assets", "liabilities", "equity", "income"];
+const GROUPS: HeadingGroup[] = ["cost_of_sales", "expenses", "assets", "liabilities", "equity", "income"];
 const SHORTCUTS = 3;
 
 export interface CategoryPickerProps {
@@ -34,9 +35,6 @@ export interface CategoryPickerProps {
   /** Drawn at the end of the sheet, for the one that is not there ("+ Add category"). `close` shuts the sheet. */
   footer?(close: () => void): ReactNode;
 }
-
-/** Folds case and accents, so "cafe" finds "Café". */
-const fold = (text: string) => text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 /**
  * A category in one tap: the suggested one first, then the ones used lately, one line each; "Another…" opens a sheet with
@@ -62,8 +60,13 @@ export function CategoryPicker({ headings, groupLabels, value, onChange, suggest
     badge: id === suggestedId ? capture.bought.suggested : undefined,
   }));
 
-  const folded = fold(query.trim());
-  const matches = headings.filter((heading) => folded === "" || fold(heading.displayName).includes(folded) || fold(groupLabels[heading.group]).includes(folded));
+  const matches = everydayOrder(headings).filter((heading) => headingMatches(heading, query, groupLabels[heading.group]));
+  // The ones used lately go before the groups, and out of them; a search looks through everything alike.
+  const lately = query.trim() === "" ? recentIds.flatMap((id) => byId.get(id) ?? []) : [];
+  const sections = [
+    { key: "lately", title: capture.bought.lately, items: lately },
+    ...GROUPS.map((group) => ({ key: group, title: groupLabels[group], items: matches.filter((heading) => heading.group === group && !lately.includes(heading)) })),
+  ].filter(({ items }) => items.length > 0);
   const close = () => { setOpen(false); setQuery(""); };
   const choose = (id: string) => { onChange(id); close(); };
 
@@ -80,28 +83,24 @@ export function CategoryPicker({ headings, groupLabels, value, onChange, suggest
           <label className="lh-field-label" htmlFor={searchId}>{capture.bought.search}</label>
           <input id={searchId} className="lh-input" type="search" autoComplete="off" enterKeyHint="search" value={query} onChange={(event) => setQuery(event.target.value)} />
         </div>
-        <p className={folded !== "" && matches.length === 0 ? styles.pickerEmpty : "sr-only"} role="status">
-          {folded === "" ? "" : matches.length === 0 ? fillText(capture.bought.noMatch, { q: query.trim() }) : fillText(matches.length === 1 ? ui.search.foundOne : ui.search.found, { n: matches.length })}
+        <p className={query.trim() !== "" && matches.length === 0 ? styles.pickerEmpty : "sr-only"} role="status">
+          {query.trim() === "" ? "" : matches.length === 0 ? fillText(capture.bought.noMatch, { q: query.trim() }) : fillText(matches.length === 1 ? ui.search.foundOne : ui.search.found, { n: matches.length })}
         </p>
-        {GROUPS.map((group) => {
-          const items = matches.filter((heading) => heading.group === group);
-          if (items.length === 0) return null;
-          return (
-            <div key={group}>
-              <h3 className={styles.pickerGroupTitle} id={`${searchId}-${group}`}>{groupLabels[group]}</h3>
-              <ul className={styles.pickerGroup} aria-labelledby={`${searchId}-${group}`}>
-                {items.map((heading) => (
-                  <li key={heading.id}>
-                    <button type="button" className={styles.pickerOption} aria-pressed={heading.id === value} onClick={() => choose(heading.id)}>
-                      <span>{heading.displayName}</span>
-                      {heading.id === suggestedId ? <span className="lh-badge lh-badge-positive">{capture.bought.suggested}</span> : null}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
+        {sections.map(({ key, title, items }) => (
+          <div key={key}>
+            <h3 className={styles.pickerGroupTitle} id={`${searchId}-${key}`}>{title}</h3>
+            <ul className={styles.pickerGroup} aria-labelledby={`${searchId}-${key}`}>
+              {items.map((heading) => (
+                <li key={heading.id}>
+                  <button type="button" className={styles.pickerOption} aria-pressed={heading.id === value} onClick={() => choose(heading.id)}>
+                    <span>{heading.displayName}</span>
+                    {heading.id === suggestedId ? <span className="lh-badge lh-badge-positive">{capture.bought.suggested}</span> : null}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
         {footer?.(close)}
       </Sheet>
     </div>

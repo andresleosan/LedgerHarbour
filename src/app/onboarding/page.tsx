@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 
 import { messages } from "@/i18n/config";
 import { resolveLocale, withLocale } from "@/i18n/locale";
+import { businessDestination } from "@/modules/auth/post-login-destination";
 import { getCurrentIdentity } from "@/modules/auth/session";
 import { getPersistenceContext } from "@/modules/persistence/repository-factory";
 import { listOwnBusinessRequests } from "@/modules/tenancy/own-business-requests";
@@ -32,9 +34,11 @@ export default async function OnboardingPage({ searchParams }: { searchParams: P
   const hrefFor = (path: string) => withLocale(path, params, locale);
 
   const identity = await getCurrentIdentity();
-  const requests = identity
-    ? await listOwnBusinessRequests(identity, getPersistenceContext().tenancyRepository)
-    : [];
+  const { tenancyRepository } = getPersistenceContext();
+  // Who already has a business does not start here: a request approved while they waited opens on "Back to start" or a reload.
+  const destination = identity ? await businessDestination(identity, tenancyRepository) : "/onboarding";
+  if (destination !== "/onboarding") redirect(hrefFor(destination));
+  const requests = identity ? await listOwnBusinessRequests(identity, tenancyRepository) : [];
 
   return (
     <div className={styles.stack}>
