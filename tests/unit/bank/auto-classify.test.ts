@@ -260,6 +260,18 @@ describe("automatic classification of imported lines (LH-082)", () => {
     expect(await confirmTogether(s.w.businessId, [{ movementId: open, choice: { kind: "category", headingId: s.w.fuelId } }], s.w.identity, s.deps)).toEqual([{ movementId: open, ok: false, code: "INVALID_CHOICE" }]);
   });
 
+  it("leaves a line that names somebody with an unpaid invoice of another amount to the owner: the invoice, or what the reader says", async () => {
+    const s = await setup();
+    s.deps.sources = () => [fakeSource("purchase_invoice", [bill(), bill({ id: "bill-euros", abroad: true })])];
+    const { imported } = await importAndQueue(s, ["2026-02-10", "INVENTED ELECTRICITY", "-50.00"]);
+    await answer(s, fuel, "table");
+    const view = await reviewQueue(s.w.businessId, 25, s.w.identity, { ...s.deps, workerQueue: s.queue });
+    expect(view.proposals![imported.waitingMovementIds[0]]).toBeUndefined();
+    expect(view.lines[0].answers).toEqual([{ kind: "item", source: "purchase_invoice", itemId: "bill-1", label: "Invented Electricity Ltd: E-1" }, { kind: "heading", label: "Fuel", headingId: s.w.fuelId }]);
+    // One in another currency is paid on the invoice: the bank's pounds say nothing of what is left of its euros.
+    expect(view.owed!.map((item) => item.itemId)).toEqual(["bill-1"]);
+  });
+
   it("proposes the pay of a run in the books, and files no wages, when the reader is sure that a line is wages", async () => {
     const s = await setup();
     s.deps.chart = { listAccounts: async () => standardChart("sole_trader"), accountForHeading: async () => SYSTEM.wages };

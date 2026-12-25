@@ -7,13 +7,16 @@ import { liveAllocations } from "./allocations";
 import { BANK_ERROR_CODES, BankError, daysBetween, movementsInRange, penceOf, resolveBankData, type BankDependencies } from "./context";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
 import { defaultOnboardingRepository } from "../tenancy/business-service";
-import { isPayroll, payrollFits, payrollOfHeading } from "./open-item-doubt";
+import { goesFor, isInvoice, isPayroll, namesContact, payrollFits, payrollOfHeading } from "./open-item-doubt";
 import { onlyReaderDecided, type OnlyReaderDecided } from "./reader-filed";
 import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-service";
 
 /** How far an item's date may sit from the line: up to this many days before it, or after it. Open items are matched on amount, name and these dates. */
 export const MATCH_DAYS_BEFORE = 90;
 export const MATCH_DAYS_AFTER = 7;
+
+/** How many unpaid invoices of somebody a line names are offered for it, the nearest in time; the rest are in the whole list. */
+const NAMED_SHOWN = 2;
 
 /** The confidence of wages of another amount than the pay run's: above a rule, which would add the same cost again. */
 const LIKELY_PAY = 0.86;
@@ -95,6 +98,18 @@ export async function suggestForMovement(businessId: BusinessId, movementId: str
         reason: `${alone ? "Looks like" : "Could be"} the payment of ${item.reference ?? "an unpaid item"} from ${item.contactName} for £${formatPence(Math.abs(left))}${alone ? "" : "; more than one item fits"}`,
         confidence: alone ? 0.9 : 0.5,
         source,
+        itemId: item.id,
+      });
+    }
+    // Paid in parts, or several at once, no amount tells. It may be another purchase of theirs too: offered, never proposed.
+    const named = candidates.length > 0 ? [] : open.filter((item) => isInvoice(item.source) && goesFor(item, left) && namesContact(movement.narrative, item.contactName))
+      .sort((one, other) => Math.abs(daysBetween(one.date, movement.movementDate)) - Math.abs(daysBetween(other.date, movement.movementDate))).slice(0, NAMED_SHOWN);
+    for (const item of named) {
+      found.push({
+        type: "match",
+        reason: `Could be a payment of ${item.reference ?? "an unpaid item"} from ${item.contactName}, with £${formatPence(Math.abs(item.outstandingPence))} left to pay`,
+        confidence: 0.5,
+        source: item.from,
         itemId: item.id,
       });
     }

@@ -6,13 +6,13 @@ import type { SupportedLocale } from "@/i18n/config";
 import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import type { MoneyAccount } from "@/modules/accounting/money-repository";
-import type { LineProposalView, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
+import type { LineProposalView, OwedItem, ReviewChoice, ReviewProposal } from "@/modules/bank/review";
 import { Button, Field, Notice, Select, TextInput } from "@/ui/primitives";
 
 import { CategorySelect } from "../../_money/CategorySelect";
 import { fill } from "../movements-shared";
 import styles from "./pending-lines.module.css";
-import { choiceText, forMany, matchesText, matchingHeadings, needsMore, payrollOptions, signedPence, type LineGroup, type LineState, type ReviewCopy } from "./pending-lines-shared";
+import { choiceText, forMany, matchesText, matchingHeadings, needsMore, owedOption, owedOptions, paysStaff, signedPence, type LineGroup, type LineState, type PanelOption, type ReviewCopy } from "./pending-lines-shared";
 
 export interface LinePanelProps {
   id: string;
@@ -32,8 +32,8 @@ export interface LinePanelProps {
   aiEnabled: boolean;
   /** The business settles GST with Revenue Jersey. */
   gst: boolean;
-  /** What pay runs in the books are still owed. */
-  payroll: NonNullable<ReviewQueue["payroll"]>;
+  /** The unpaid invoices, and what pay runs in the books are still owed. */
+  owed: readonly OwedItem[];
   busy: boolean;
   disabled: boolean;
   /** What a screen reader hears after each button: which line it is. */
@@ -47,7 +47,7 @@ export interface LinePanelProps {
 }
 
 /** Every way to say what one line is: one field that finds a category or asks the AI, and the few things that are not a category. */
-export function LinePanel({ id, group, pending, state, patch, copy, locale, headings, accounts, transferHeading, loading, aiEnabled, gst, payroll, busy, disabled, context, onApply, onConfirm, onPropose, onApart, onDelete }: LinePanelProps) {
+export function LinePanel({ id, group, pending, state, patch, copy, locale, headings, accounts, transferHeading, loading, aiEnabled, gst, owed, busy, disabled, context, onApply, onConfirm, onPropose, onApart, onDelete }: LinePanelProps) {
   const [all, setAll] = useState(false);
   const [transfer, setTransfer] = useState(false);
   // A loan received, chosen from the list: who lends it, called as the bank calls the line until the owner says otherwise.
@@ -73,18 +73,21 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
       {(control) => <CategorySelect {...control} value={transferChoice} headings={headings} groupLabels={groupLabels} placeholder={copy.chooseCategory} disabled={disabled} onChange={(headingId) => patch({ transferHeading: headingId })} />}
     </Field>
   );
+  const owedItem = ({ source, itemId }: { source: string; itemId: string }) => owed.find((item) => item.source === source && item.itemId === itemId);
   const typed = state.text.trim() !== "";
   const found = typed || all ? matchingHeadings(headings, state.text, line.direction, groupLabels) : [];
   // Nothing typed: the usual answers. One tap on any of them files the line.
-  const control: { key: string; label: string; choice: ReviewChoice }[] = !(typed || all) || many || part ? [] : [
+  const control: PanelOption[] = !(typed || all) || many || part ? [] : [
     ...(gst ? [{ key: "gst", label: copy.kinds.gst, choice: { kind: "gst" as const } }] : []),
     ...(pence > 0 ? [{ key: "loan_in", label: copy.kinds.loan_in, choice: { kind: "loan_in" as const, loanId: null } }] : []),
   ].filter((option) => matchesText(option.label, state.text));
-  const listed: { key: string; label: string; choice: ReviewChoice }[] = typed || all
-    // The pay of a run comes before the categories: filed under one of them it would count twice.
-    ? [...(many ? [] : payrollOptions(payroll, line, state.text, copy, locale)), ...found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category" as const, headingId: heading.id } })), ...control]
+  const payable = many ? [] : owedOptions(owed, line, state.text, copy, locale);
+  const listed: PanelOption[] = typed || all
+    // An invoice or the pay of a run comes before the categories: filed under one of them it would count twice.
+    ? [...payable, ...found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category" as const, headingId: heading.id } })), ...control]
     : quick.map((answer) => (answer.kind === "heading"
       ? { key: answer.headingId, label: answer.label, choice: { kind: "category", headingId: answer.headingId } }
+      : owedItem(answer) ? owedOption(owedItem(answer)!, copy, locale)
       : { key: `${answer.source}:${answer.itemId}`, label: choiceText({ kind: "invoice", source: answer.source, itemId: answer.itemId }, answer.label, copy, locale), choice: { kind: "invoice", source: answer.source, itemId: answer.itemId } }));
   const choose = (choice: ReviewChoice) => { if (choice.kind === "loan_in") setLender(line.narrative); else onApply(choice); };
   const submit = () => {
@@ -139,7 +142,7 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
           {!typed || state.proposal || loading ? "" : listed.length === 0 ? copy.noMatch : fill(listed.length === 1 ? copy.matchesOne : copy.matches, { count: listed.length })}
         </p>
         {!state.proposal && (typed ? aiEnabled && <div><Button type="submit" busy={busy} busyLabel={copy.proposing} disabled={disabled}>{copy.propose}{hidden}</Button></div>
-          : !all && <div><Button variant="quiet" disabled={disabled || loading} onClick={() => setAll(true)}>{copy.allCategories}{hidden}</Button></div>)}
+          : !all && <div><Button variant="quiet" disabled={disabled || loading} onClick={() => setAll(true)}>{payable.some(({ choice }) => choice.kind === "invoice" && !paysStaff(choice.source, copy)) ? copy.allWithInvoices : copy.allCategories}{hidden}</Button></div>)}
       </form>
       {lender !== null && (
         <form className={styles.fields} noValidate onSubmit={(event) => { event.preventDefault(); if (lender.trim()) onApply({ kind: "loan_in", loanId: null, lender: lender.trim() }); }}>

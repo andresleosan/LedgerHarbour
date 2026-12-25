@@ -48,6 +48,12 @@ export const PAYROLL_SOURCES = ["net_pay", "itis_payment", "contributions_paymen
 export type PayrollSource = (typeof PAYROLL_SOURCES)[number];
 export const isPayroll = (source: string): source is PayrollSource => (PAYROLL_SOURCES as readonly string[]).includes(source);
 
+/** The unpaid invoices: a supplier's, one of the business's own, and those from before its books began (../yearend/opening-position.ts). */
+const INVOICE_SOURCES: readonly string[] = ["purchase_invoice", "sales_invoice", "opening_position"];
+export const isInvoice = (source: string): boolean => INVOICE_SOURCES.includes(source);
+/** Whether a line of that amount may pay all or part of the item, going the same way; one in another currency is paid on the invoice itself. */
+export const goesFor = (item: OpenItem, pence: number): boolean => !item.abroad && Math.sign(item.outstandingPence) === Math.sign(pence);
+
 const COMPANY = /\b(ltd|limited|llp|plc|inc)\b/;
 /** Words for what staff take home. «Payroll» is not one: it is in the lines of whoever sells the software. */
 const WAGES = /\b(wages?|salary|salaries|nominas?|sueldos?|salarios?)\b/;

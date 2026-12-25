@@ -2,7 +2,7 @@ import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-serv
 import type { HeadingGroup, HeadingRepository } from "../accounting/heading-service";
 import { leftToPlace, linesToCode } from "../bank/checks";
 import { movementsInRange, penceOf, type BankData, type BankDependencies } from "../bank/context";
-import { openItemLabel } from "../bank/open-item-doubt";
+import { isInvoice, openItemLabel } from "../bank/open-item-doubt";
 import { onlyReaderDecided } from "../bank/reader-filed";
 import { historyByText, suggestForMovement } from "../bank/suggestions";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
@@ -43,7 +43,10 @@ export interface QuestionDependencies {
   sources(): Promise<readonly OpenItemSource[]> | readonly OpenItemSource[];
 }
 
-const MAX_ANSWERS = 4;
+/** Whether it is an unpaid invoice. Among the answers and not the one proposed, it leaves the line for the owner to say: that, or another purchase. */
+export const paysInvoice = (answer: QuestionAnswer): boolean => answer.kind === "item" && isInvoice(answer.source);
+
+export const MAX_ANSWERS = 4;
 const OUT_GROUPS: readonly HeadingGroup[] = ["expenses", "cost_of_sales"];
 const IN_GROUPS: readonly HeadingGroup[] = ["income"];
 const WHOLE_HISTORY = { from: "0000-01-01", to: "9999-12-31" };
@@ -92,7 +95,9 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
       taken.add(headingId);
       answers.push({ kind: "heading", label: heading.displayName, headingId });
     };
-    for (const suggestion of await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, chart: deps.chart, sources: () => sources, tenancyRepository: deps.tenancy, byReaderOnly, history })) {
+    const suggestions = await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, chart: deps.chart, sources: () => sources, tenancyRepository: deps.tenancy, byReaderOnly, history });
+    // What it may pay comes before the categories: filed under one of them, the same cost would count twice.
+    for (const suggestion of [...suggestions.filter(({ type }) => type === "match"), ...suggestions.filter(({ type }) => type !== "match")]) {
       if (suggestion.type === "match" && suggestion.source && suggestion.itemId && answers.length < MAX_ANSWERS) {
         const item = await itemOf(suggestion.source, suggestion.itemId);
         const answer: QuestionAnswer = { kind: "item", source: suggestion.source, itemId: suggestion.itemId, label: item ? openItemLabel(item) : suggestion.reason };
@@ -107,6 +112,7 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
         if (answer && !part && !(suggestion.type === "rule" && movement.updatedAt !== movement.createdAt)) suggested ??= { basis: suggestion.type === "rule" ? "rule" : "history", answer };
       }
     }
+    if (suggested?.basis !== "invoice" && answers.some(paysInvoice)) suggested = null;
     const groups = direction === "out" ? OUT_GROUPS : IN_GROUPS;
     for (const heading of mostUsed) if (groups.includes(heading.group)) addHeading(heading.id);
     questions.push({

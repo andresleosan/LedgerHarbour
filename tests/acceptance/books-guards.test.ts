@@ -638,7 +638,7 @@ it("the tax and the contributions of a pay run are paid from the bank as what th
   expect(first.proposals[await id("REVENUE JERSEY ITIS")]).toMatchObject({ choice: choice("itis_payment"), label: "2026-03", sure: false });
   expect(first.proposals[await id("SOCIAL SECURITY JSY")]).toMatchObject({ choice: choice("contributions_payment"), sure: true });
   expect(first.proposals[await id("TAX OFFICE")]).toBeUndefined();
-  expect(first.payroll).toEqual(expect.arrayContaining([{ source: "itis_payment", itemId: "2026-03", month: "2026-03", date: "2026-03-20", owedPence: run.itisPence }]));
+  expect(first.owed).toContainEqual({ source: "itis_payment", itemId: "2026-03", label: "2026-03", date: "2026-03-20", leftPence: -run.itisPence });
   for (const [narrative, source] of [["REVENUE JERSEY ITIS", "itis_payment"], ["SOCIAL SECURITY JSY", "contributions_payment"]]) expect((await answerWith(l, await id(narrative), choice(source))).status).toBe(200);
   // What is left of the tax is now the other line's amount.
   expect((await review(l)).proposals[await id("REVENUE JERSEY")]).toMatchObject({ choice: choice("itis_payment"), sure: true });
@@ -731,4 +731,47 @@ it("the import sees all that a pay run is owed in PostgreSQL too, inside its one
     { date: "2026-04-10", narrative: "REVENUE JERSEY ITIS", amountPence: -run.itisPence },
     { date: "2026-04-12", narrative: "SOCIAL SECURITY JSY", amountPence: -(run.primaryPence + run.secondaryPence) },
   ])).body).toMatchObject({ imported: 2, codedByRules: 0 });
+});
+
+it("an invoice paid in two parts from the review is one cost, and a sale collected in two is one sale", async () => {
+  l = await lab("S1");
+  for (const [text, heading] of [["HARBOUR COFFEE", "Stock bought"], ["QUAY CAFE", "Sales"]]) await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: text, headingId: l.books.headings[heading] });
+  const invoiceId = await purchase(l, bill("HCR-552", "2026-03-04", 30_000, { supplier: "Harbour Coffee Roasters" }));
+  const sale = await issueSale(l.w, { key: "SPLIT", customer: "Quay Cafe", date: "2026-03-05", lines: [{ description: "Work", netPence: 30_000, treatment: "standard" }] });
+  const owedBy = { purchase_invoice: { source: "purchase_invoice", itemId: invoiceId, label: "Harbour Coffee Roasters: N-HCR-552", date: "2026-03-04", leftPence: -30_000 }, sales_invoice: expect.objectContaining({ source: "sales_invoice", itemId: sale.id, leftPence: 30_000 }) };
+  await statement(l, "2026-03-01", "2026-03-31", [
+    { date: "2026-03-14", narrative: "HARBOUR COFFEE PART 1", amountPence: -20_000 },
+    { date: "2026-03-15", narrative: "QUAY CAFE PART 1", amountPence: 20_000 },
+    { date: "2026-03-20", narrative: "HARBOUR COFFEE PART 2", amountPence: -10_000 },
+    { date: "2026-03-21", narrative: "QUAY CAFE PART 2", amountPence: 15_000 },
+  ]);
+  const queue = await review(l);
+  expect(queue.owed).toEqual(expect.arrayContaining([owedBy.purchase_invoice, owedBy.sales_invoice]));
+  const called = (narrative: string) => queue.lines.find((line) => line.narrative === narrative)!;
+  for (const [narrative, itemId, heading] of [["HARBOUR COFFEE PART 1", invoiceId, "Stock bought"], ["QUAY CAFE PART 1", sale.id, "Sales"]]) {
+    // That invoice or another purchase of theirs: neither is marked, and both are a tap away.
+    expect(queue.proposals[called(narrative).movementId]).toBeUndefined();
+    expect(called(narrative).answers.slice(0, 2)).toEqual([expect.objectContaining({ kind: "item", itemId }), expect.objectContaining({ kind: "heading", headingId: l.books.headings[heading] })]);
+  }
+  const pay = async (narrative: string, source: string, itemId: string) => (await l!.w.call("POST", `${l!.w.base}/review/${called(narrative).movementId}`, { choice: { kind: "invoice", source, itemId } })).status;
+  expect(await pay("HARBOUR COFFEE PART 1", "sales_invoice", sale.id)).toBe(400); // money out collects nothing
+  expect(await pay("HARBOUR COFFEE PART 1", "purchase_invoice", invoiceId)).toBe(200);
+  expect(await balances(l)).toMatchObject({ "cos.purchases": 30_000, trade_creditors: -10_000 });
+  expect((await review(l)).owed).toContainEqual({ ...owedBy.purchase_invoice, leftPence: -10_000 });
+  expect([await pay("HARBOUR COFFEE PART 2", "purchase_invoice", invoiceId), await pay("QUAY CAFE PART 1", "sales_invoice", sale.id), await pay("QUAY CAFE PART 2", "sales_invoice", sale.id)]).toEqual([200, 200, 200]);
+  const after = await balances(l);
+  expect([after["cos.purchases"], after.trade_creditors ?? 0, after["income.sales"], after.trade_debtors ?? 0, after[l.bankKey]]).toEqual([30_000, 0, -30_000, 0, 5_000]);
+  // What the customer paid over what was left waits for its own answer.
+  expect((await review(l)).lines).toEqual([expect.objectContaining({ narrative: "QUAY CAFE PART 2", amountPence: 5_000, ofPence: 15_000 })]);
+});
+
+it("another purchase from a supplier with an unpaid invoice is still filed as one, and a line that names nobody may be given the invoice", async () => {
+  l = await lab("S1");
+  const invoiceId = await purchase(l, bill("OPEN", "2026-03-04", 30_000, { supplier: "Harbour Coffee Roasters" }));
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-14", narrative: "HARBOUR COFFEE SHOP", amountPence: -450 }, { date: "2026-03-16", narrative: "CARD 8841", amountPence: -5_000 }]);
+  const id = async (narrative: string) => (await movementCalled(l!, narrative)).id;
+  expect((await l.w.call("POST", `${l.w.base}/review/${await id("HARBOUR COFFEE SHOP")}`, { choice: { kind: "category", headingId: l.books.headings["Stock bought"] } })).status).toBe(200);
+  expect(await balances(l)).toMatchObject({ "cos.purchases": 30_450, trade_creditors: -30_000 });
+  expect((await l.w.call("POST", `${l.w.base}/review/${await id("CARD 8841")}`, { choice: { kind: "invoice", source: "purchase_invoice", itemId: invoiceId } })).status).toBe(200);
+  expect(await balances(l)).toEqual({ "cos.purchases": 30_450, trade_creditors: -25_000, [l.bankKey]: -5_450 });
 });

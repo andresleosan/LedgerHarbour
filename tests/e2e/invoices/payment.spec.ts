@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
+
 import type { Page } from "@playwright/test";
 
 import { buildSyntheticTemplate, SYNTHETIC_SHEETS } from "../../fixtures/workbook/synthetic-template";
-import { expect, test } from "../fixtures";
+import { expect, test, type DiagnosticBrowser } from "../fixtures";
 import { browserApiRequest } from "../helpers/browser-api";
 import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
@@ -11,6 +13,9 @@ import { ceiling, upTo } from "../helpers/ceilings";
 const XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 // The dev server compiles the routes and pages on first use.
 const firstCompile = { timeout: 90_000 };
+/** The words of the screen, which Playwright cannot import: the config reads them as JSON modules. */
+type Words = (typeof import("../../../src/i18n/config"))["messages"]["en"];
+const wordsOf = (file: string) => JSON.parse(readFileSync(new URL(`../../../src/i18n/messages/${file}.json`, import.meta.url), "utf8")) as Words;
 
 type Movement = { sourceInvoiceId: string | null; moneyAccountId: string; movementDate: string; narrative: string; headingId: string | null; amount: string };
 
@@ -184,20 +189,27 @@ test("owner says how each approved invoice was paid and its movement follows eve
   await expectNoHorizontalOverflow(page);
 });
 
-test("a payment a bank line made is taken off the invoice on its own screen, and the line waits again", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(upTo(ceiling.s150));
+/** A business whose only invoice, of £120 and dated 1 August 2026, is approved and not paid. */
+async function unpaidInvoice(browser: DiagnosticBrowser, page: Page, name: string) {
   const suffix = Date.now().toString();
-  await signIn(page, `bank-payment-${suffix}@example.com`);
-  const businessId = await createApprovedBusiness(browser, page, `Bank Payment Books ${suffix}`);
+  await signIn(page, `${name}-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Books ${name} ${suffix}`);
   const base = `/api/businesses/${businessId}`;
   await page.goto(`/business/${businessId}/invoices?locale=en`);
   const template = await browserApiRequest(page, `${base}/template`, { method: "POST", multipart: { file: { name: "accounts.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate() } } });
   expect(template.status, template.body).toBeLessThan(300);
   const year = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: "2026-04-06", endDate: "2027-04-05" });
   const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Main bank", kind: "bank", sheetName: SYNTHETIC_SHEETS.main });
-  await uploadInvoice(page, businessId, "bank-payment.pdf");
+  await uploadInvoice(page, businessId, `${name}.pdf`);
   const invoiceId = await reviewAndCode(page, businessId);
   await api(page, `/api/invoices/${invoiceId}/review`, "PATCH", { action: "approve", payment: { status: "unpaid" } });
+  const { invoice } = await api<{ invoice: { supplier: string; invoiceNumber: string } }>(page, `/api/invoices/${invoiceId}/review`);
+  return { businessId, base, year, bank, invoiceId, ...invoice };
+}
+
+test("a payment a bank line made is taken off the invoice on its own screen, and the line waits again", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s150));
+  const { businessId, base, year, bank, invoiceId } = await unpaidInvoice(browser, page, "bank-payment");
   await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: "Date,Description,Amount\n2026-08-05,PART OF IT,-50.00\n2026-08-06,ALL OF IT,-120.00\n" });
   const lines = await api<Array<{ id: string; narrative: string }>>(page, `${base}/movements?yearId=${year.id}`);
   const waiting = async () => (await api<{ lines: Array<{ narrative: string }> }>(page, `${base}/review`)).lines.map((line) => line.narrative).sort();
@@ -220,3 +232,46 @@ test("a payment a bank line made is taken off the invoice on its own screen, and
     expect(await waiting()).toEqual(["ALL OF IT", "PART OF IT"]);
   }
 });
+
+for (const [locale, width] of [["es", 390], ["en", 1280]] as const) {
+  const { review: copy, invoices: words } = wordsOf(locale);
+  const starts = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
+
+  test(`an invoice the bank paid in two parts is chosen in the review, by its supplier or from the whole list (${locale}, ${width})`, async ({ page, browserWithDiagnostics: browser }) => {
+    test.setTimeout(upTo(ceiling.s150));
+    const { businessId, base, bank, invoiceId, supplier, invoiceNumber } = await unpaidInvoice(browser, page, `two-parts-${locale}`);
+    await api(page, `${base}/bank/rules`, "POST", { descriptionContains: supplier, headingId: (await api<Array<{ id: string; displayName: string }>>(page, `${base}/headings`)).find((heading) => heading.displayName === "Premises")!.id });
+    await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: `Date,Description,Amount\n2026-08-05,${supplier} PART 1,-80.00\n2026-08-06,CARD 4410,-40.00\n` });
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/business/${businessId}/movements/review?locale=${locale}`);
+    const row = (text: string) => page.getByTestId("review-line").filter({ hasText: text });
+    const filed = (text: string) => page.getByTestId("review-filed").filter({ hasText: text });
+    const invoice = (left: string) => `${copy.kinds.invoice}: ${supplier}: ${invoiceNumber} · ${copy.left.replace("{amount}", left)}`;
+    // Its supplier has an invoice to pay: nothing is marked, and the invoice and the category of the rule are both a tap away.
+    await expect(row("PART 1")).toContainText(copy.mayPay, firstCompile);
+    await expect(row("PART 1").getByRole("button", { name: starts(copy.confirm) })).toHaveCount(0);
+    await row("PART 1").getByRole("button", { name: starts(copy.choose) }).click();
+    await expect(row("PART 1").getByRole("group", { name: copy.quickAnswers }).getByRole("button")).toHaveText([invoice("£120.00"), "Premises"]);
+    await row("PART 1").getByRole("button", { name: invoice("£120.00") }).click();
+    await expect(filed("PART 1")).toContainText(invoiceNumber);
+    // A tap by mistake goes back.
+    await filed("PART 1").getByRole("button", { name: starts(copy.undo) }).click();
+    await row("PART 1").getByRole("button", { name: starts(copy.choose) }).click();
+    await row("PART 1").getByRole("button", { name: invoice("£120.00") }).click();
+    await expect(filed("PART 1")).toBeVisible();
+    // The other line names nobody: the invoice is in the whole list, before the categories, and by its number.
+    await row("CARD 4410").getByRole("button", { name: starts(copy.choose) }).click();
+    await row("CARD 4410").getByRole("button", { name: starts(copy.allWithInvoices) }).click();
+    const first = row("CARD 4410").getByRole("group", { name: copy.categories }).getByRole("button").first();
+    await expect(first).toHaveText(invoice("£40.00"));
+    expect(await first.evaluate((option) => option.scrollHeight <= option.clientHeight), "what is left to pay is in sight").toBe(true);
+    await expectNoHorizontalOverflow(page);
+    await page.setViewportSize({ width, height: 844 });
+    await row("CARD 4410").getByRole("searchbox").fill(invoiceNumber);
+    await row("CARD 4410").getByRole("button", { name: invoice("£40.00") }).click();
+    await expect(filed("CARD 4410")).toBeVisible();
+    await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=${locale}`);
+    await expect(page.getByRole("button", { name: words.bankPaymentOff })).toBeVisible(firstCompile);
+    await expect(page.getByTestId("payment-summary")).toContainText("£120.00");
+  });
+}

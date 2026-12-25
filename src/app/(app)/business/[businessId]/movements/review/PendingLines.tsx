@@ -244,10 +244,10 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
       setRuleError(null);
       setLines((current) => { const next = { ...current }; delete next[id]; return next; });
       setOpen(null);
-      const owed = choice.kind === "invoice" ? queue?.payroll?.find((item) => item.source === choice.source && item.itemId === choice.itemId) : undefined;
-      // A line that paid more than the run was owed is still in the list for the rest.
-      if (undoable(choice, copy) && !(owed && owed.owedPence < group.lines[0].amountPence)) {
-        const place = choice.kind === "category" ? headingName : choiceText(choice, owed?.month ?? "", copy, locale);
+      const owed = choice.kind === "invoice" ? queue?.owed?.find((item) => item.source === choice.source && item.itemId === choice.itemId) : undefined;
+      // A line that paid more than was left to pay is still in the list for the rest.
+      if (undoable(choice) && !(owed && Math.abs(owed.leftPence) < group.lines[0].amountPence)) {
+        const place = choice.kind === "category" ? headingName : choiceText(choice, owed?.label ?? "", copy, locale);
         const next: FiledGroup = { group, before: failure ? targets[done.length].movementId : groups[at + 1]?.id ?? null, place, choice, movementIds: done, ruleId: rule?.id ?? null, rulesBefore: rulesOn.current };
         setFiled((current) => [...current.filter((item) => item.group.id !== id), next]);
         setAnnounced(fill(copy.filedAs, { line: titleOf(group), place }));
@@ -533,7 +533,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
         )}
         {isOpen && canEdit && (
           <LinePanel id={`line-${id}`} group={group} pending={more ? proposal : null} state={state} patch={(change) => patch(id, change)} copy={copy} locale={locale}
-            headings={headings} accounts={accounts} transferHeading={transferHeading} loading={!optionsRead} aiEnabled={queue!.aiEnabled} gst={queue!.gst ?? false} payroll={queue!.payroll ?? []} busy={busy === id} disabled={disabled} context={context}
+            headings={headings} accounts={accounts} transferHeading={transferHeading} loading={!optionsRead} aiEnabled={queue!.aiEnabled} gst={queue!.gst ?? false} owed={queue!.owed ?? []} busy={busy === id} disabled={disabled} context={context}
             onApply={(choice) => void apply(group, choice, { proposal: proposal || state.proposal ? "changed" : null })}
             onConfirm={(chosen) => confirmOne(group, chosen)} onPropose={() => void propose(id)}
             onApart={() => { const key = queue?.alike?.[id]; if (key) setApart((current) => new Set([...current, key])); show(null); }} onDelete={() => void remove(group)} />

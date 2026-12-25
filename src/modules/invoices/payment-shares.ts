@@ -24,12 +24,15 @@ export function shareDebit(linePence: readonly number[], debitedPence: number): 
 
 type Paid = Pick<Invoice, "currencyReference" | "paymentStatus" | "amountDebited">;
 
+/** Whether the paper is in another currency; one that does not say is in pounds. */
+export const isAbroad = (invoice: Pick<Invoice, "currencyReference">): boolean => !/^(gbp|£)?$/i.test((invoice.currencyReference ?? "").trim());
+
 /**
  * The pence that left the account for a paper in another currency, or null. Such a paper does not say what it costs in pounds:
  * only its payment does, and until there is one its figures stand as printed.
  */
 export function debitedAbroad(invoice: Paid): number | null {
-  if (invoice.paymentStatus !== "paid" || !invoice.amountDebited || /^(gbp|£)?$/i.test((invoice.currencyReference ?? "").trim())) return null;
+  if (invoice.paymentStatus !== "paid" || !invoice.amountDebited || !isAbroad(invoice)) return null;
   return parsePounds(invoice.amountDebited);
 }
 

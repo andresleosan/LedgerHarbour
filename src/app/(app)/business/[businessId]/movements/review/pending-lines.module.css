@@ -50,7 +50,7 @@
 .option:hover { background: var(--lh-brand-soft); }
 .option:focus-visible { outline: 3px solid var(--lh-focus); outline-offset: -3px; }
 .option:disabled { color: var(--lh-ink-muted); cursor: default; }
-.optionsLong { display: grid; gap: 0; max-height: 18rem; overflow-y: auto; border: 1px solid var(--lh-border-control); border-radius: var(--lh-radius-md); background: var(--lh-surface); }
+.optionsLong { display: grid; grid-auto-rows: max-content; gap: 0; max-height: 18rem; overflow-y: auto; border: 1px solid var(--lh-border-control); border-radius: var(--lh-radius-md); background: var(--lh-surface); }
 .optionsLong > .option { border: 0; border-top: 1px solid var(--lh-border); border-radius: 0; font-weight: 400; }
 .optionsLong > .option:first-child { border-top: 0; }
 .ask > div > :global(.lh-button-quiet) { padding-inline: 0; }

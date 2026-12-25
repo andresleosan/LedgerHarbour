@@ -1,7 +1,7 @@
 import type { messages, SupportedLocale } from "@/i18n/config";
 import { everydayOrder, foldText, headingMatches } from "@/modules/accounting/heading-search";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
-import type { LineProposalView, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
+import type { LineProposalView, OwedItem, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
 import type { StatementQuestion } from "@/modules/experience/questions";
 import { formatMoney, formatMonth } from "@/ui/format";
 
@@ -48,8 +48,8 @@ export const needsMore = (choice: ReviewChoice): boolean => choice.kind === "tra
 /** Only these may be answered for several lines at once. */
 export const forMany = (choice: ReviewChoice): boolean => choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out";
 
-/** What a tap filed and the API can really take back, with its own audit entry: a category, money of the owner's, GST, a loan received or what a pay run was owed. */
-export const undoable = (choice: ReviewChoice, copy: Pick<ReviewCopy, "payroll">): boolean => (choice.kind === "invoice" && paysStaff(choice.source, copy)) || choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out" || choice.kind === "gst" || choice.kind === "loan_in";
+/** What a tap filed and the API can really take back, with its own audit entry: all but the instalment of a loan and a transfer, which has its own way back. */
+export const undoable = (choice: ReviewChoice): boolean => choice.kind !== "loan" && choice.kind !== "transfer";
 
 /** A line filed on this visit, still shown where it was: `before` is the row that came after it. */
 export interface FiledGroup { group: LineGroup; before: string | null; place: string; choice: ReviewChoice; movementIds: string[]; ruleId: string | null; rulesBefore: ReadonlySet<string> | null }
@@ -79,20 +79,25 @@ export function matchingHeadings(headings: readonly AccountHeading[], text: stri
   return order.flatMap((group) => usual.filter((heading) => heading.group === group && headingMatches(heading, text, groupLabels[group])));
 }
 
-/** How many payments of pay runs the list offers: the ones nearest the line's day. */
-const PAYROLL_SHOWN = 6;
+/** How many invoices and payments of pay runs the list offers before something is typed: the ones nearest the line's day. */
+const OWED_SHOWN = 6;
 const day = (date: string) => Date.parse(date) / 86_400_000;
 
-/** What pay runs are still owed that has what was typed (all of it with nothing typed), for a line out: the likeliest months first. */
-export function payrollOptions(owed: NonNullable<ReviewQueue["payroll"]>, line: Pick<StatementQuestion, "direction" | "date">, text: string, copy: ReviewCopy, locale: SupportedLocale): { key: string; label: string; choice: ReviewChoice }[] {
-  if (line.direction === "in") return [];
-  return [...owed].sort((left, right) => Math.abs(day(left.date) - day(line.date)) - Math.abs(day(right.date) - day(line.date)))
-    .map(({ source, itemId, month, owedPence }) => {
-      const choice: ReviewChoice = { kind: "invoice", source, itemId };
-      return { key: `${source}:${itemId}`, label: `${choiceText(choice, month, copy, locale)} · ${formatMoney(owedPence)}`, words: paysStaff(source, copy) ? copy.payrollWords[source] : "", choice };
-    })
-    .filter(({ label, words }) => matchesText(`${label} ${words}`, text)).slice(0, PAYROLL_SHOWN)
-    .map(({ key, label, choice }) => ({ key, label, choice }));
+export interface PanelOption { key: string; label: string; choice: ReviewChoice }
+
+/** An unpaid invoice or what a pay run is owed as something to tap: what it is, and what is left of it. */
+export function owedOption({ source, itemId, label, leftPence }: OwedItem, copy: ReviewCopy, locale: SupportedLocale): PanelOption {
+  const choice: ReviewChoice = { kind: "invoice", source, itemId };
+  return { key: `${source}:${itemId}`, label: `${choiceText(choice, label, copy, locale)} · ${fill(copy.left, { amount: formatMoney(Math.abs(leftPence)) })}`, choice };
+}
+
+/** What the line may pay, or collect, that has what was typed: the nearest in time first. */
+export function owedOptions(owed: readonly OwedItem[], line: Pick<StatementQuestion, "direction" | "date">, text: string, copy: ReviewCopy, locale: SupportedLocale): PanelOption[] {
+  const found = owed.filter((item) => (item.leftPence < 0) === (line.direction === "out"))
+    .sort((left, right) => Math.abs(day(left.date) - day(line.date)) - Math.abs(day(right.date) - day(line.date)))
+    .map((item) => ({ option: owedOption(item, copy, locale), words: paysStaff(item.source, copy) ? copy.payrollWords[item.source] : "" }))
+    .filter(({ option, words }) => matchesText(`${option.label} ${words}`, text));
+  return (text.trim() ? found : found.slice(0, OWED_SHOWN)).map(({ option }) => option);
 }
 
 /** Whether something that is not a category has what was typed, or belongs in the whole list. */

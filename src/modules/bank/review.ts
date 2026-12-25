@@ -5,7 +5,7 @@ import { formatPence } from "../accounting/money";
 import { deleteTransfer, linkStatementTransfer, suggestTransferHeading, type Transfer } from "../accounting/money-service";
 import { STATEMENT_DEFAULT_NARRATIVE, codeStatementMovement, normaliseDescription } from "../accounting/statement-import-service";
 import { StatementAiUnavailableError, TOO_MANY_OPTIONS, type LineOption, type LineProposal, type StatementAi } from "../ai/statement-ai-contract";
-import { statementQuestions, type StatementQuestion } from "../experience/questions";
+import { MAX_ANSWERS, paysInvoice, statementQuestions, type StatementQuestion } from "../experience/questions";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
 import { createReviewAiRateLimiter, type RateLimiter } from "../security/rate-limit";
 import { leftToPlace, linesToCode } from "./checks";
@@ -13,7 +13,7 @@ import { confirmSuggestions } from "./confirm";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, movementsInRange, penceOf, type BankContext, type BankData, type BankDependencies } from "./context";
 import { listLoans, recordLoanRepayment } from "./loans";
 import { loanFits, loansToReceive, plainlyControl, recordGstSettlement, recordLoanReceived, settlesGst } from "./control-lines";
-import { isPayroll, mayPayOpenItem, openItemLabel, openItemsOf, payrollFits, payrollOfHeading, type PayrollSource } from "./open-item-doubt";
+import { isInvoice, isPayroll, mayPayOpenItem, openItemLabel, openItemsOf, payrollFits, payrollOfHeading, type PayrollSource } from "./open-item-doubt";
 import { setMovementKind } from "./owner-money";
 import type { CodingRule } from "./repository";
 import { readerFiled, standsAsReaderLeft } from "./reader-filed";
@@ -126,8 +126,8 @@ export interface ReviewQueue {
   alike?: Record<string, string>;
   /** Whether the business settles GST with Revenue Jersey, so the list of choices has it. */
   gst?: boolean;
-  /** What pay runs in the books are still owed (the staff, the tax, the contributions), for the list of choices of a line out. */
-  payroll?: PayrollOwed[];
+  /** What a line may be given to pay or collect by hand: the unpaid invoices, and what pay runs in the books are owed (the staff, the tax, the contributions). */
+  owed?: OwedItem[];
   aiEnabled: boolean;
   /** Whether this person may file lines. */
   canEdit?: boolean;
@@ -135,15 +135,15 @@ export interface ReviewQueue {
   readerOnline?: boolean;
 }
 
-export interface PayrollOwed {
+export interface OwedItem {
   source: string;
   itemId: string;
-  /** The month of the pay run, as 2026-12. */
-  month: string;
-  /** The day it was to be paid. */
+  /** The month of a pay run, as 2026-12, or whose invoice it is and its number. */
+  label: string;
+  /** The day of the invoice, or the one the staff was to be paid. */
   date: string;
-  /** What is left to pay, above zero. */
-  owedPence: number;
+  /** What is left of it: negative when money out pays it. */
+  leftPence: number;
 }
 
 export interface KeptRule {
@@ -389,8 +389,8 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
       break;
     }
     case "invoice": {
-      // Any pay run still owed may be chosen by hand; whether the line can pay it, and how much, is seen when it is matched.
-      const suggested = isPayroll(choice.source) || (await suggestForMovement(context.businessId, line.id, dependencies)).some((suggestion) => suggestion.type === "match" && suggestion.source === choice.source && suggestion.itemId === choice.itemId);
+      // Any unpaid invoice or pay run may be chosen by hand; whether the line can pay it, and how much, is seen when it is matched.
+      const suggested = isInvoice(choice.source) || isPayroll(choice.source) || (await suggestForMovement(context.businessId, line.id, dependencies)).some((suggestion) => suggestion.type === "match" && suggestion.source === choice.source && suggestion.itemId === choice.itemId);
       if (!suggested) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
       const [result] = await confirmSuggestions(context.businessId, [{ movementId: line.id, source: choice.source, itemId: choice.itemId }], actor, dependencies);
       if (!result?.ok) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
@@ -613,9 +613,17 @@ async function proposalsFor(context: BankContext, questions: readonly StatementQ
       continue;
     }
     const label = fromReader && fromReader.updatedAt === question.updatedAt ? labelOf(fromReader.choice, question) : null;
+    // The invoice of somebody the line names is still to pay: that or the category the reader says, the owner chooses.
+    const asks = label !== null && question.suggested?.basis !== "invoice" && question.answers.some(paysInvoice);
     const pay = fromReader?.choice.kind === "category" && label !== null && question.suggested?.basis !== "invoice" ? await payrollPaidAs(context, lineOf(question), fromReader.choice.headingId, openItems, dependencies) : null;
     if (pay) {
       proposals[question.movementId] = { choice: pay.choice, label: pay.label, basis: "invoice", reason: null, locale: null, ruleText: null, source: null, sure: pay.exact, together: false };
+    } else if (asks && (fromReader?.choice.kind === "category" || fromReader?.choice.kind === "invoice")) {
+      const { choice } = fromReader;
+      if (choice.kind === "category") {
+        const others = question.answers.filter((answer) => answer.kind === "heading" && answer.headingId !== choice.headingId);
+        question.answers = [...question.answers.filter((answer) => answer.kind === "item"), { kind: "heading" as const, label: label!, headingId: choice.headingId }, ...others].slice(0, MAX_ANSWERS);
+      }
     } else if (fromReader && label !== null && question.suggested?.basis !== "invoice") {
       // The transfer category may have been learned since the reader was asked.
       const choice: ReviewChoice = fromReader.choice.kind === "transfer" && !headings.has(fromReader.choice.headingId ?? "") ? { ...fromReader.choice, headingId: null } : fromReader.choice;
@@ -685,7 +693,7 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
   }
   return { lines: questions, total, proposals, alike, byRule, byReader: byReader.slice(0, RULE_LINES_SHOWN), classifying, tooBig, mayPay,
     gst: await settlesGst(context.profile, context.businessId, new Date().toISOString().slice(0, 10)),
-    payroll: openItems.filter((item) => isPayroll(item.source) && item.outstandingPence < 0).map((item) => ({ source: item.source, itemId: item.id, month: openItemLabel(item), date: item.date, owedPence: -item.outstandingPence })),
+    owed: openItems.filter((item) => (isInvoice(item.source) || isPayroll(item.source)) && !item.abroad).map((item) => ({ source: item.source, itemId: item.id, label: openItemLabel(item), date: item.date, leftPence: item.outstandingPence })),
     aiEnabled: dependencies.aiEnabled ?? Boolean(dependencies.ai),
     canEdit: await authorizeBank(businessId, actor, dependencies, "edit_finance").then(() => true, () => false),
     readerOnline: classifying.length > 0 && await dependencies.workerQueue!.online(),

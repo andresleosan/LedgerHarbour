@@ -1,7 +1,7 @@
 import { formatPence, parsePounds } from "../accounting/money";
 import type { MoneyRepository } from "../accounting/money-repository";
 import type { InvoiceRepository } from "../invoices/invoice-service";
-import { debitedAbroad } from "../invoices/payment-shares";
+import { debitedAbroad, isAbroad } from "../invoices/payment-shares";
 import { CONTROL } from "../ledger/standard-chart";
 import type { AllocationReader, CloseCheck, InboxItem, InboxSource, OpenItem, OpenItemSource } from "../registry/contract";
 import type { OnboardingRepository } from "../tenancy/business-service";
@@ -64,6 +64,7 @@ export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpen
           date,
           reference: invoice.invoiceNumber,
           outstandingPence: (invoice.kind ?? "invoice") === "credit_note" ? outstanding : -outstanding,
+          ...(isAbroad(invoice) ? { abroad: true } : {}),
         });
       }
       return items.sort((left, right) => left.date.localeCompare(right.date) || left.id.localeCompare(right.id));

@@ -28,6 +28,8 @@ export interface OpenItem {
   outstandingPence: number; // + expects money in, - money out
   /** What each of its payments may be on its own, above zero: what every person of a pay run takes home. Staff data: it leaves the server in no answer. */
   partsPence?: readonly number[];
+  /** What it says it owes is in another currency: only its payment, said on the invoice, tells how much in pounds. */
+  abroad?: true;
 }
 export interface OpenItemSource {
   source: string;
