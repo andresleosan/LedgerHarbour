@@ -778,6 +778,13 @@
     "invoicePaid": "Pago de factura",
     "invoiceCollected": "Cobro de factura",
     "settles": "Salda algo pendiente",
+    "settled": {
+      "net_pay": "Pago de nómina",
+      "itis_payment": "Impuesto de la nómina",
+      "contributions_payment": "Seguridad social de la nómina",
+      "takings": "Cobro en caja",
+      "settlement": "Cobro con tarjeta"
+    },
     "byHand": "Añadido a mano",
     "paidSomething": "¿Pagaste algo?",
     "paidLink": "Sube la factura o el ticket"

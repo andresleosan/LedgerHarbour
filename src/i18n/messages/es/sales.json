@@ -49,7 +49,7 @@
     "NOT_WRITTEN_OFF": "Esta factura no se ha dado de baja.",
     "RELIEF_NOT_YET_ELIGIBLE": "Todavía es pronto para aceptar el alivio de GST de esta factura. Prueba con una fecha posterior.",
     "ALREADY_DONE": "Eso ya está hecho.",
-    "TAKING_HAS_CASH_MOVEMENT": "El efectivo de estos cobros sigue en Entradas y salidas de dinero. Bórralo allí primero y luego anula los cobros.",
+    "TAKING_HAS_CASH_MOVEMENT": "El efectivo de estos cobros sigue en Movimientos. Bórralo allí primero y luego anula los cobros.",
     "INSUFFICIENT_CAPABILITY": "Tu rol no permite cambiar las ventas. Pide al propietario del negocio permiso para editar.",
     "BUSINESS_ACCESS_DENIED": "No tienes acceso a este negocio.",
     "PERIOD_LOCKED": "Ese periodo está cerrado, así que no se puede hacer el cambio. Elige una fecha posterior al cierre.",

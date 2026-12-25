@@ -16,7 +16,7 @@
     "opensNewTab": "se abre en una pestaña nueva"
   },
   "errors": {
-    "paid": "El impuesto o las cotizaciones de ese mes ya están pagados desde el banco. Deshaz ese pago primero en Entradas y salidas.",
+    "paid": "El impuesto o las cotizaciones de ese mes ya están pagados desde el banco. Deshaz ese pago primero en Movimientos: ábrelo y elige «Cambiar categoría».",
     "importRow": "La línea {row} del resumen no se pudo leer, o su empleado no coincide exactamente con uno de los tuyos.",
     "import": "No se pudo leer el resumen. Revisa las columnas y que cada empleado aparezca una sola vez.",
     "ruleMissing": "Los tipos de esa fecha todavía no están en la app. Elige otra fecha de pago.",

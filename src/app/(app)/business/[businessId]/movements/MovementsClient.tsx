@@ -278,6 +278,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     if (settles && (movement.headingId === null || Math.abs(settles.pence) === Math.abs(parsePounds(movement.amount)))) {
       if (settles.source === "gst") return kinds.gst;
       if (settles.source === "loan_received") return kinds.loan_in;
+      if (settles.source in copy.settled) return copy.settled[settles.source as keyof typeof copy.settled];
       return !settles.source.endsWith("_invoice") ? copy.settles : settles.pence < 0 ? copy.invoicePaid : copy.invoiceCollected;
     }
     return headingName(movement.headingId) || (isWaiting(movement) ? copy.noCategory : "");

@@ -778,6 +778,13 @@
     "invoicePaid": "Invoice paid",
     "invoiceCollected": "Invoice collected",
     "settles": "Settles something owed",
+    "settled": {
+      "net_pay": "Staff pay",
+      "itis_payment": "Income tax on staff pay",
+      "contributions_payment": "Social security on staff pay",
+      "takings": "Takings",
+      "settlement": "Card payout"
+    },
     "byHand": "Added by hand",
     "paidSomething": "Paid for something?",
     "paidLink": "Upload the invoice or receipt"

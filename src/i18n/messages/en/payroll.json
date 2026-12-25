@@ -16,7 +16,7 @@
     "opensNewTab": "opens in a new tab"
   },
   "errors": {
-    "paid": "The tax or contributions of that month are already paid from the bank. Undo that payment first in Money in and out.",
+    "paid": "The tax or contributions of that month are already paid from the bank. Undo that payment first in Movements: open it and choose “Change category”.",
     "importRow": "Line {row} of the summary could not be read, or its employee does not match exactly one of your employees.",
     "import": "The summary could not be read. Check the columns and that each employee appears once.",
     "ruleMissing": "The rates for that date are not in the app yet. Choose another pay date.",
