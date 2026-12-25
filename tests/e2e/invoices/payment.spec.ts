@@ -235,6 +235,7 @@ test("a payment a bank line made is taken off the invoice on its own screen, and
 
 for (const [locale, width] of [["es", 390], ["en", 1280]] as const) {
   const { review: copy, invoices: words } = wordsOf(locale);
+  const { bankLine } = wordsOf(`${locale}/capture`) as unknown as Words["capture"];
   const starts = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`);
 
   test(`an invoice the bank paid in two parts is chosen in the review, by its supplier or from the whole list (${locale}, ${width})`, async ({ page, browserWithDiagnostics: browser }) => {
@@ -273,5 +274,46 @@ for (const [locale, width] of [["es", 390], ["en", 1280]] as const) {
     await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=${locale}`);
     await expect(page.getByRole("button", { name: words.bankPaymentOff })).toBeVisible(firstCompile);
     await expect(page.getByTestId("payment-summary")).toContainText("£120.00");
+  });
+
+  test(`a payment typed by hand stays in Movements when it is taken off, and every notice says so (${locale}, ${width})`, async ({ page, browserWithDiagnostics: browser, diagnostics }) => {
+    // Marked as paid, the server asks which payment of the bank it was.
+    diagnostics.allowConsoleError(/status of 409/, 1);
+    test.setTimeout(upTo(ceiling.s150));
+    const { businessId, base, year, bank, invoiceId } = await unpaidInvoice(browser, page, `typed-${locale}`);
+    const headingId = (await api<Array<{ id: string; displayName: string }>>(page, `${base}/headings`)).find((heading) => heading.displayName === "Premises")!.id;
+    const { id } = await api<{ id: string }>(page, `${base}/movements`, "POST", { accountId: bank.id, date: "2026-08-03", narrative: "Typed payment", headingId, amount: "-120.00" });
+    await api(page, `${base}/bank/allocations`, "POST", { movementId: id, parts: [{ source: "purchase_invoice", itemId: invoiceId, amountPence: 12_000 }] });
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=${locale}`);
+    const ask = page.getByRole("dialog");
+    const told = async (button: string, body: string) => {
+      await page.getByRole("button", { name: button, exact: true }).click(firstCompile);
+      await expect(ask).toContainText(body);
+      await ask.getByRole("button", { name: words.cancel }).click();
+      await expect(ask).toHaveCount(0);
+    };
+    await told(words.voidInvoice, words.voidBodyTyped);
+    await told(words.correct, words.correctBodyTyped);
+    await page.getByRole("button", { name: words.bankPaymentOff }).click();
+    await expect(ask).toContainText(words.bankPaymentOffTyped);
+    await ask.getByRole("button", { name: words.bankPaymentOff }).click();
+    // Told once, not asked again whether it is its payment.
+    await expectToast(page, words.bankPaymentOffTypedDone);
+    await expect(ask).toHaveCount(0);
+    await expect(page.getByTestId("payment-summary")).toHaveText(words.paymentUnpaidSummary);
+    const typed = async () => (await api<Array<{ id: string; headingId: string | null; settles?: object }>>(page, `${base}/movements?yearId=${year.id}`)).filter((movement) => movement.id === id);
+    expect(await typed()).toEqual([expect.objectContaining({ headingId })]);
+    expect((await api<{ total: number }>(page, `${base}/review`)).total).toBe(0);
+    // Marked as paid again it is the same movement, so it is taken off and not changed.
+    await page.getByRole("button", { name: words.markAsPaid }).click();
+    await page.getByLabel(words.paymentAccount, { exact: true }).selectOption({ index: 1 });
+    await page.getByLabel(words.paymentDate).fill("2026-08-03");
+    await page.getByRole("button", { name: words.savePayment }).click();
+    await ask.getByRole("radio", { name: /Typed payment/ }).check();
+    await ask.getByRole("button", { name: bankLine.save, exact: true }).click();
+    await expectToast(page, words.paymentSaved);
+    await expect(page.getByRole("button", { name: words.bankPaymentOff })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
   });
 }

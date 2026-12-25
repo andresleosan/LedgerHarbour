@@ -498,6 +498,7 @@
     "noneOther": "None of these: it is another payment",
     "noneUnpaid": "No, it is still to be paid",
     "confirm": "Approve",
+    "save": "Save",
     "cancel": "Cancel",
     "choose": "Choose one"
   },

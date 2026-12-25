@@ -12,8 +12,8 @@ export type ReviewPayload = {
   coding: CodingLine[];
   suggestedHeadingId: string | null;
   kind: Kind;
-  /** `bankLinesPence`: what bank lines matched to it paid; absent from an older server. */
-  payment?: { bankLinesPence?: number };
+  /** `bankLinesPence`: what bank lines matched to it paid, and `typedPence` how much of it are movements typed by hand; absent from an older server. */
+  payment?: { bankLinesPence?: number; typedPence?: number };
   document: { originalFileName: string; originalMimeType: string };
   documentDownloadUrl: string;
   /** LH-082: the reader's open warnings, by field (`document`, `lines` or `lines[i].net` are about the whole paper). */

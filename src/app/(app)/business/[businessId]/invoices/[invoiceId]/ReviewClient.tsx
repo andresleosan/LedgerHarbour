@@ -317,6 +317,11 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     return { status: "paid", accountId, paidOn, amountDebited: formatPence(pence) };
   };
 
+  /** What of the bank pays it now: said to be paid, it may have been matched with a movement, and then it is not changed but taken off. */
+  const paymentNow = async (): Promise<ReviewPayload["payment"]> => {
+    try { const response = await fetch(`/api/invoices/${invoiceId}/review`); return response.ok ? (await response.json() as ReviewPayload).payment : undefined; } catch { return undefined; }
+  };
+
   const submitPayment = async () => {
     if (!payload || paymentStep === null) return;
     setError(null); setCodingError(null); setPaymentError(null);
@@ -337,7 +342,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
       let response = await send(payment);
       let result = await response.json() as Invoice & ApiError;
       if (!response.ok && result.lines) {
-        const bankLine = await askBankLine(result.lines, payment);
+        const bankLine = await askBankLine(result.lines, payment, !approving);
         if (bankLine === null) return;
         response = await send({ ...payment, bankLine } as Payment);
         result = await response.json() as Invoice & ApiError;
@@ -352,8 +357,9 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
         } else showFailure(result.error?.code);
         return;
       }
-      setPayload((previous) => previous && { ...previous, invoice: result });
-      if (approving) approvedToast(copy.approved, [approvedPaper(result, result.supplier ?? copy.rowTitleUnknown)], () => backInReview(result.id)); else toast.show({ message: copy.paymentSaved });
+      const paidNow = await paymentNow();
+      setPayload((previous) => previous && { ...previous, invoice: result, ...(paidNow ? { payment: paidNow } : {}) });
+      if (approving) approvedToast(copy.approved, [approvedPaper(result, result.supplier ?? copy.rowTitleUnknown)], () => backInReview(result.id)); else toast.show({ message: result.paymentStatus === "unpaid" ? copy.savedUnpaid : copy.paymentSaved });
       focusAfterRender.current = approving ? "heading" : "change";
       setPaymentStep(null);
     } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
@@ -370,24 +376,24 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
     setFlowApproved(false); setFlowDiscarded(false); setPayload(null); setPaymentStep(null); setRefusal(null); setReloadKey((key) => key + 1);
   };
 
-  /** «Not paid», when a bank line paid it: the line goes back to «Por revisar» and the invoice waits for its payment again. One the owner typed stays in the books, so the server asks whose it is. */
-  const takeBankPaymentOff = async () => {
-    if (!await confirm({ title: copy.bankPaymentOffTitle, body: copy.bankPaymentOffBody, confirmLabel: copy.bankPaymentOff, cancelLabel: copy.cancel })) return;
+  /** What happens to its payment, said before it does: a bank line goes back to «Por revisar», and one typed by hand stays in Movements and counts on its own. */
+  const forPayment = (bank: string, typed: string, typedPence = payload?.payment?.typedPence ?? 0) =>
+    typedPence === 0 ? bank : typedPence >= bankLinesPence ? typed : `${bank} ${copy.typedStays}`;
+
+  /** «Not paid», when a bank line paid it: the invoice waits for its payment again. The server asks about one typed by hand, which will count beside it: the person has just been told so and gone on. */
+  const takeBankPaymentOff = async (typedPence?: number) => {
+    if (!await confirm({ title: copy.bankPaymentOffTitle, body: forPayment(copy.bankPaymentOffBody, copy.bankPaymentOffTyped, typedPence), confirmLabel: copy.bankPaymentOff, cancelLabel: copy.cancel })) return;
     setBusy("payment"); setError(null); setPaymentError(null);
     try {
-      const send = (answer: Payment) => fetch(`/api/invoices/${invoiceId}/payment`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(answer) });
-      let response = await send({ status: "unpaid" });
-      let result = await response.json() as Invoice & ApiError;
-      const typed = !response.ok && result.lines !== undefined;
-      if (!response.ok && result.lines) {
-        const bankLine = await askBankLine(result.lines, { status: "unpaid" });
-        if (bankLine === null) return;
-        response = await send({ status: "unpaid", bankLine });
-        result = await response.json() as Invoice & ApiError;
-      }
+      const told = typedPence ?? payload?.payment?.typedPence ?? 0;
+      const answer: Payment = { status: "unpaid", ...(told > 0 ? { bankLine: "none" } : {}) };
+      const response = await fetch(`/api/invoices/${invoiceId}/payment`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(answer) });
+      const result = await response.json() as Invoice & ApiError;
+      // Paid by hand since this page was read: nobody was told yet that it stays.
+      if (!response.ok && result.lines) { setBusy(null); await takeBankPaymentOff(bankLinesPence); return; }
       if (!response.ok) { showFailure(result.error?.code); return; }
-      setPayload((previous) => previous && { ...previous, invoice: result, ...(result.paymentStatus === "paid" ? {} : { payment: { bankLinesPence: 0 } }) });
-      toast.show({ message: typed ? copy.paymentSaved : copy.bankPaymentOffDone });
+      setPayload((previous) => previous && { ...previous, invoice: result, payment: { bankLinesPence: 0 } });
+      toast.show({ message: forPayment(copy.bankPaymentOffDone, copy.bankPaymentOffTypedDone, told) });
       focusAfterRender.current = "change";
     } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
   };
@@ -399,7 +405,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   };
 
   const voidInvoice = async () => {
-    const confirmed = await confirm({ title: copy.voidTitle, body: bankLinesPence > 0 ? copy.voidBodyBank : copy.voidBody, confirmLabel: copy.voidInvoice, cancelLabel: copy.cancel, tone: "danger" });
+    const confirmed = await confirm({ title: copy.voidTitle, body: bankLinesPence > 0 ? forPayment(copy.voidBodyBank, copy.voidBodyTyped) : copy.voidBody, confirmLabel: copy.voidInvoice, cancelLabel: copy.cancel, tone: "danger" });
     if (!confirmed) return;
     setBusy("void"); setError(null); setPaymentError(null);
     try {
@@ -416,7 +422,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const correct = async (releaseBank = false) => {
     if (!payload) return;
     const asset = lines.some((line) => line.isAsset);
-    if (!voided && !releaseBank && !await confirm({ title: copy.correctTitle, body: [bankLinesPence > 0 ? copy.correctBodyBank : copy.correctBody, ...(asset ? [copy.correctAsset] : [])].join(" "), confirmLabel: copy.correct, cancelLabel: copy.cancel, tone: "default" })) return;
+    if (!voided && !releaseBank && !await confirm({ title: copy.correctTitle, body: [bankLinesPence > 0 ? forPayment(copy.correctBodyBank, copy.correctBodyTyped) : copy.correctBody, ...(asset ? [copy.correctAsset] : [])].join(" "), confirmLabel: copy.correct, cancelLabel: copy.cancel, tone: "default" })) return;
     setBusy("correct"); setError(null); setRefusal(null);
     try {
       const response = await fetch(`/api/invoices/${invoiceId}/correct`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seen: payload.invoice.updatedAt, ...(releaseBank ? { releaseBank: true } : {}) }) });
@@ -538,8 +544,8 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                 <>
                   <div><Button variant="secondary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.correct}</Button></div>
                   {refusal ? (
-                    <Notice tone="warning" action={refusal === "CORRECTION_BANK" ? <Button disabled={anyBusy} onClick={() => void correct(true)}>{copy.correctRelease}</Button> : undefined}>
-                      {refusal === "CORRECTION_BANK" ? copy.correctBank : refusal === "CORRECTION_FILED" ? copy.correctFiled : copy.correctClosed}
+                    <Notice tone="warning" action={refusal === "CORRECTION_BANK" ? <Button disabled={anyBusy} onClick={() => void correct(true)}>{forPayment(copy.correctRelease, copy.correctReleaseTyped)}</Button> : undefined}>
+                      {refusal === "CORRECTION_BANK" ? forPayment(copy.correctBank, copy.correctTyped) : refusal === "CORRECTION_FILED" ? copy.correctFiled : copy.correctClosed}
                     </Notice>
                   ) : null}
                 </>

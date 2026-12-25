@@ -194,7 +194,7 @@ describe("saying how an invoice was paid when a bank line paid it", () => {
     const lines = await statement(l, [{ date: "2026-03-25", narrative: "THE BANK", amountPence: -pence }]);
     await match(l, lines["THE BANK"], bill.invoiceId, pence);
     const before = await books(l);
-    expect(await review(bill.invoiceId)).toMatchObject({ status: pence === 10_000 ? "paid" : "unpaid", bankLinesPence: pence });
+    expect(await review(bill.invoiceId)).toMatchObject({ status: pence === 10_000 ? "paid" : "unpaid", bankLinesPence: pence, typedPence: 0 });
 
     for (const payment of [fromBank(l, "2026-03-25", "100.00"), { status: "paid_privately" }]) expect(await pay(bill.invoiceId, payment)).toMatchObject({ status: 409, body: { error: { code: "PAID_BY_BANK_LINE" } } });
     expect(await books(l)).toEqual(before);
@@ -274,6 +274,8 @@ describe("a payment somebody typed", () => {
     const { invoiceId } = await buy(l, paper("FIX", "2026-03-20", 10_000, { supplier: "Quay Repairs" }), { ...fromBank(l, "2026-03-20", "100.00"), accountId }, 0);
     const joined = await books(l);
     expect(joined).toMatchObject({ "cos.purchases": 10_000 });
+    // The screen says beforehand that this one stays in Movements, instead of promising a line to review.
+    expect((await l.w.ok<{ payment: object }>("GET", `/api/invoices/${invoiceId}/review`)).payment).toMatchObject({ bankLinesPence: 10_000, typedPence: 10_000 });
     const asked = await pay(invoiceId, { status: "unpaid" });
     expect([asked.status, asked.body.error?.code, asked.body.lines?.map((line) => line.id)]).toEqual([409, "PAYMENT_LINE_CHOICE", [id]]);
     expect((await pay(invoiceId, { status: "unpaid", bankLine: id })).body.paymentStatus).toBe("paid");

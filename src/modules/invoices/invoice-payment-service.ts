@@ -62,10 +62,22 @@ export function resolveInvoiceDependencies(input: InvoiceDependencies): InvoiceT
   };
 }
 
+const partsOf = async (invoice: Pick<Invoice, "businessId" | "id">, input: InvoiceDependencies): Promise<Allocation[]> =>
+  createAllocationReader(await bankFor(input.money, input.bank), input.money ?? resolveDefaultMoneyRepository()).forItem(invoice.businessId, PURCHASE_SOURCE, invoice.id);
+const penceIn = (parts: readonly Allocation[]): number => parts.reduce((sum, part) => sum + Math.abs(part.amountPence), 0);
+
 /** What bank lines matched to the invoice paid of it, in pence. */
 export async function paidByBankLines(invoice: Pick<Invoice, "businessId" | "id">, input: InvoiceDependencies): Promise<number> {
-  const rows = await createAllocationReader(await bankFor(input.money, input.bank), input.money ?? resolveDefaultMoneyRepository()).forItem(invoice.businessId, PURCHASE_SOURCE, invoice.id);
-  return rows.reduce((sum, row) => sum + Math.abs(row.amountPence), 0);
+  return penceIn(await partsOf(invoice, input));
+}
+
+/** The same for the screen, with how much of it are payments somebody typed: taken off, those stay in Movements and count again (sendLinesBack). */
+export async function bankPaymentsOf(invoice: Pick<Invoice, "businessId" | "id">, input: InvoiceDependencies): Promise<{ bankLinesPence: number; typedPence: number }> {
+  const money = input.money ?? resolveDefaultMoneyRepository();
+  const parts = await partsOf(invoice, input);
+  const typed: Allocation[] = [];
+  for (const part of parts) if ((await money.findMovement(part.movementId, invoice.businessId))?.origin === "manual") typed.push(part);
+  return { bankLinesPence: penceIn(parts), typedPence: penceIn(typed) };
 }
 
 /** The bank's line that by itself paid all of it, which its next approval asks about once it is let go (lineBefore in invoice-service.ts). */
