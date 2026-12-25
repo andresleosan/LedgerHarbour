@@ -1,8 +1,11 @@
 import { parsePounds } from "../accounting/money";
 import type { Movement } from "../accounting/money-repository";
+import type { ChartReader } from "../ledger/contract";
+import { SYSTEM } from "../ledger/standard-chart";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
 import { addDays, daysBetween, isIsoDate, penceOf, type BankData } from "./context";
+import { plainlyControl } from "./control-lines";
 import { paymentLines } from "./payment-lines";
 
 // LH-082 (AUT-4): the doubt that keeps the reader from counting one cost twice. A bank line filed under a category while the
@@ -23,7 +26,8 @@ const amountFits = (linePence: number, lineDate: string, owedPence: number, item
 /** Words that say nothing of who a contact is: on their own they are in the lines of anybody. */
 const GENERIC = new Set(("limited ltd llp plc inc company group holdings trading services service supplies supply solutions store stores shop shops online "
   + "jersey guernsey channel island islands international payment payments bank card direct debit credit transfer from with the and").split(" "));
-const wordsOf = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const folded = (text: string) => text.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase();
+const wordsOf = (text: string) => folded(text).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 
 /**
  * Whether a bank line seems to name a contact: its whole name, or one word of it that says who it is, cut short by the bank
@@ -39,10 +43,62 @@ export function namesContact(narrative: string, contactName: string | null): boo
     line.some((other) => other === word || (!GENERIC.has(other) && Math.min(word.length, other.length) >= 4 && (word.startsWith(other) || other.startsWith(word)))));
 }
 
-/** Whether a bank line may pay, or be paid by, something the business still has open: by its amount and date, or by who it names. */
-export function mayPayOpenItem(line: Pick<Movement, "movementDate" | "amount" | "narrative">, items: readonly OpenItem[]): boolean {
+/** What a pay run in the books still has to be paid (../payroll/registration.ts): the sources of its open items. */
+export const PAYROLL_SOURCES = ["net_pay"] as const;
+export type PayrollSource = (typeof PAYROLL_SOURCES)[number];
+export const isPayroll = (source: string): source is PayrollSource => (PAYROLL_SOURCES as readonly string[]).includes(source);
+
+const COMPANY = /\b(ltd|limited|llp|plc|inc)\b/;
+/** Words for what staff take home. «Payroll» is not one: it is in the lines of whoever sells the software. */
+const WAGES = /\b(wages?|salary|salaries|nominas?|sueldos?|salarios?)\b/;
+
+/** Which of those payments a line says it is; null when it does not say. */
+export function plainlyPayroll(narrative: string): PayrollSource | null {
+  const text = folded(narrative);
+  return WAGES.test(text) && !COMPANY.test(text) ? "net_pay" : null;
+}
+
+/** Which payment of a pay run a category stands for, "other" for any other category, and null with no category. */
+export type FiledAs = PayrollSource | "other" | null;
+export async function payrollOfHeading(businessId: BusinessId, headingId: string | null, chart: Pick<ChartReader, "accountForHeading"> | undefined): Promise<FiledAs> {
+  if (headingId === null) return null;
+  return (await chart?.accountForHeading(businessId, headingId)) === SYSTEM.wages ? "net_pay" : "other";
+}
+
+/** A payment of a pay run that a line may be. `exact`: of its amount to the penny. `kind`: of the kind the line is, whatever the amount. */
+export interface PayrollFit<Item extends OpenItem> { item: Item; exact: boolean; kind: boolean }
+
+/**
+ * The payments of pay runs in the books that a line out may be, the likeliest first. A run's cost is in the books already, so
+ * filed as wages the line would add it again. No contact names them: they are told by what the line would be filed as
+ * (`filedAs`) or says it is, for any amount, one person's pay or a part of it; and, saying nothing, by the exact amount.
+ */
+export function payrollFits<Item extends OpenItem>(line: Pick<Movement, "movementDate" | "amount" | "narrative">, items: readonly Item[], filedAs: FiledAs = null): PayrollFit<Item>[] {
   const pence = penceOf(line);
-  return items.some((item) => item.outstandingPence !== 0 && (amountFits(pence, line.movementDate, item.outstandingPence, item.date) || namesContact(line.narrative, item.contactName)));
+  if (pence >= 0 || plainlyControl(line.narrative, pence) !== null) return [];
+  const says = plainlyPayroll(line.narrative);
+  const kind = filedAs ?? says;
+  const late = (item: OpenItem) => daysBetween(item.date, line.movementDate);
+  // Nobody is paid for a month before it begins: the same wages of the month before are of another run.
+  const begins = (item: OpenItem) => [`${openItemLabel(item)}-01`, item.date].sort()[0];
+  return items
+    .filter((item) => isPayroll(item.source) && item.outstandingPence < 0 && line.movementDate >= begins(item) && late(item) <= PAID_LATE_DAYS)
+    .map((item) => ({ item, kind: item.source === kind, exact: item.outstandingPence === pence || (item.outstandingPence < pence && item.partsPence?.includes(-pence) === true) }))
+    .filter((fit) => fit.kind || (fit.exact && (says === null || fit.item.source === says)))
+    .sort((left, right) => Number(right.exact) - Number(left.exact) || Math.abs(late(left.item)) - Math.abs(late(right.item)));
+}
+
+/** What an open item is called: the month of a pay run, which the screen puts into words, or whose it is and its number. */
+export const openItemLabel = (item: OpenItem): string => (isPayroll(item.source) ? item.reference?.slice(-7) ?? "" : [item.contactName, item.reference].filter(Boolean).join(": "));
+
+/**
+ * Whether a bank line may pay, or be paid by, something the business still has open: by its amount and date, by who it names, or
+ * as the pay of a run in the books when it is wages or would be filed as such (`filedAs`).
+ */
+export function mayPayOpenItem(line: Pick<Movement, "movementDate" | "amount" | "narrative">, items: readonly OpenItem[], filedAs: FiledAs = null): boolean {
+  const pence = penceOf(line);
+  return items.some((item) => item.outstandingPence !== 0 && (amountFits(pence, line.movementDate, item.outstandingPence, item.date) || namesContact(line.narrative, item.contactName)))
+    || payrollFits(line, items, filedAs).length > 0;
 }
 
 /** Everything still open, of every source: invoices and bills, loans, takings and pay. */

@@ -3,7 +3,7 @@ import type { BusinessId, UserId } from "../tenancy/types";
 import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository, type HeadingRepository } from "../accounting/heading-service";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type MoneyRepository, type Movement } from "../accounting/money-repository";
 import { parsePounds } from "../accounting/money";
-import { LedgerError, type LedgerStore } from "../ledger/contract";
+import { LedgerError, type ChartReader, type LedgerStore } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import type { DocumentRepository } from "../documents/document-service";
 import { createDefaultProfileReader, type ProfileReader } from "../profile/contract";
@@ -85,6 +85,8 @@ export interface BankDependencies {
   bank?: BankRepository;
   documents?: Pick<DocumentRepository, "findById">;
   profile?: ProfileReader;
+  /** The account behind each category; without it nothing tells which ones are wages. */
+  chart?: Pick<ChartReader, "listAccounts" | "accountForHeading">;
   sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[];
 }
 

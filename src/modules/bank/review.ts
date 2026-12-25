@@ -13,7 +13,7 @@ import { confirmSuggestions } from "./confirm";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, movementsInRange, penceOf, type BankContext, type BankData, type BankDependencies } from "./context";
 import { listLoans, recordLoanRepayment } from "./loans";
 import { loanFits, loansToReceive, plainlyControl, recordGstSettlement, recordLoanReceived, settlesGst } from "./control-lines";
-import { mayPayOpenItem, openItemsOf } from "./open-item-doubt";
+import { isPayroll, mayPayOpenItem, openItemLabel, openItemsOf, payrollFits, payrollOfHeading } from "./open-item-doubt";
 import { setMovementKind } from "./owner-money";
 import type { CodingRule } from "./repository";
 import { readerFiled, standsAsReaderLeft } from "./reader-filed";
@@ -171,6 +171,12 @@ type Target = ReviewTarget;
 export const partlyPlaced = async (context: BankContext, line: Movement): Promise<boolean> => (await leftToPlace(context, context.businessId, line)) < Math.abs(penceOf(line));
 const TAKES_THE_REST: readonly ReviewChoice["kind"][] = ["category", "invoice"];
 
+/** The payment of a pay run that a line is when it would be filed under this category and the run is still owed; null for anything else. */
+async function payrollPaidAs(context: Pick<BankContext, "businessId">, line: Pick<Movement, "movementDate" | "amount" | "narrative">, headingId: string, items: readonly OpenItem[], dependencies: Pick<BankDependencies, "chart">): Promise<{ choice: ReviewChoice; label: string; exact: boolean } | null> {
+  const fit = payrollFits(line, items, await payrollOfHeading(context.businessId, headingId, dependencies.chart)).find(({ kind }) => kind);
+  return fit ? { choice: { kind: "invoice", source: fit.item.source, itemId: fit.item.id }, label: openItemLabel(fit.item), exact: fit.exact } : null;
+}
+
 /** A line still waiting in «Por revisar», or a refusal (LINE_NOT_WAITING, MOVEMENT_NOT_FOUND). */
 export async function waitingReviewLine(context: BankContext, movementId: string): Promise<Movement> {
   return guarded(() => waitingLine(context, movementId));
@@ -195,9 +201,10 @@ async function targetsFor(context: BankContext, line: Movement, actor: Onboardin
   for (const suggestion of await suggestForMovement(context.businessId, line.id, dependencies)) {
     if (suggestion.type !== "match" || !suggestion.source || !suggestion.itemId) continue;
     const item = (await sources.find((source) => source.source === suggestion.source)?.list(context.businessId))?.find((candidate) => candidate.id === suggestion.itemId);
-    const name = item?.contactName ?? "";
+    const payroll = item !== undefined && isPayroll(item.source);
+    const name = payroll ? openItemLabel(item) : item?.contactName ?? "";
     invoices += 1;
-    targets.push({ option: { id: `i${invoices}`, kind: "invoice", label: `Unpaid item from ${name} for £${formatPence(left)}` }, choice: { kind: "invoice", source: suggestion.source, itemId: suggestion.itemId }, label: name });
+    targets.push({ option: { id: `i${invoices}`, kind: "invoice", label: payroll ? `Payment of the staff's wages of ${name}, in the books as a pay run already` : `Unpaid item from ${name} for £${formatPence(left)}` }, choice: { kind: "invoice", source: suggestion.source, itemId: suggestion.itemId }, label: name });
   }
 
   if (left < Math.abs(pence)) return targets;
@@ -298,8 +305,10 @@ export async function proposeForLine(businessId: BusinessId, movementId: string,
     if (error.reason === TOO_MANY_OPTIONS) throw new BankError(BANK_ERROR_CODES.AI_TOO_MANY_OPTIONS);
     throw new BankError(error.reason === "expired" ? BANK_ERROR_CODES.AI_TIMEOUT : BANK_ERROR_CODES.AI_UNAVAILABLE);
   }
-  const target = targets.find((candidate) => candidate.option.id === answer.optionId);
+  let target = targets.find((candidate) => candidate.option.id === answer.optionId);
   if (!target) throw new BankError(BANK_ERROR_CODES.AI_UNAVAILABLE);
+  const pay = target.choice.kind === "category" && !(await partlyPlaced(context, line)) ? await payrollPaidAs(context, line, target.choice.headingId, await openItemsOf(context.businessId, await openItemSources(context)), dependencies) : null;
+  if (pay) target = { ...target, ...pay };
   const ruleText = target.choice.kind === "category" && line.narrative !== STATEMENT_DEFAULT_NARRATIVE ? acceptedRuleText(answer.ruleText, line.narrative) : null;
   return {
     choice: target.choice, label: target.label, reason: answer.reason, ruleText,
@@ -360,7 +369,8 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
       break;
     }
     case "invoice": {
-      const suggested = (await suggestForMovement(context.businessId, line.id, dependencies)).some((suggestion) => suggestion.type === "match" && suggestion.source === choice.source && suggestion.itemId === choice.itemId);
+      // Any pay run still owed may be chosen by hand; whether the line can pay it, and how much, is seen when it is matched.
+      const suggested = isPayroll(choice.source) || (await suggestForMovement(context.businessId, line.id, dependencies)).some((suggestion) => suggestion.type === "match" && suggestion.source === choice.source && suggestion.itemId === choice.itemId);
       if (!suggested) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
       const [result] = await confirmSuggestions(context.businessId, [{ movementId: line.id, source: choice.source, itemId: choice.itemId }], actor, dependencies);
       if (!result?.ok) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
@@ -431,7 +441,8 @@ export async function confirmTogether(businessId: BusinessId, lines: readonly { 
       if (choice.kind === "invoice") {
         const item = onlyItemPaidBy(line, openItems, waiting);
         if (item?.id !== choice.itemId || item.source !== choice.source) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
-      } else if (!TOGETHER_KINDS.includes(choice.kind) || Math.abs(penceOf(line)) > AUTO_CLASSIFY_MAX_PENCE || mayPayOpenItem(line, openItems)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      } else if (!TOGETHER_KINDS.includes(choice.kind) || Math.abs(penceOf(line)) > AUTO_CLASSIFY_MAX_PENCE
+        || mayPayOpenItem(line, openItems, choice.kind === "category" ? await payrollOfHeading(context.businessId, choice.headingId, dependencies.chart) : null)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
       await applyReviewChoice(context.businessId, movementId, { choice, proposal: "accepted", keepRule: false }, actor, dependencies);
       results.push({ movementId, ok: true });
     } catch (error) {
@@ -535,12 +546,14 @@ async function keptProposals(queue: WorkerQueue | null | undefined, businessId: 
   return kept;
 }
 
+const lineOf = (question: StatementQuestion): Pick<Movement, "movementDate" | "amount" | "narrative"> => ({ movementDate: question.date, amount: formatPence(question.direction === "out" ? -question.amountPence : question.amountPence), narrative: question.narrative });
+
 /**
  * The proposed answer of each line, checked again now: a category still usable, a loan still owed, an item that still fits.
- * An unpaid item with this very name and amount comes first (filed as a cost, it would count twice), then what the line
+ * An unpaid item with this very name and amount, or the pay of a run, comes first (filed as a cost, it would count twice), then what the line
  * plainly says (GST, a loan), then the reader's answer, then the owner's rules and history. A line none of them knows has no proposal.
  */
-async function proposalsFor(context: BankContext, questions: readonly StatementQuestion[], alone: ReadonlySet<string>, paysOne: ReadonlySet<string>, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<Record<string, LineProposalView>> {
+async function proposalsFor(context: BankContext, questions: readonly StatementQuestion[], openItems: readonly OpenItem[], alone: ReadonlySet<string>, paysOne: ReadonlySet<string>, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<Record<string, LineProposalView>> {
   const kept = await keptProposals(dependencies.workerQueue, context.businessId);
   const headings = new Map((await context.headings.listByBusinessId(context.businessId)).filter((heading) => heading.isActive && heading.blockedReason === null).map((heading) => [heading.id, heading.displayName]));
   const kinds = new Set([...kept.values()].map((value) => value.choice.kind));
@@ -580,7 +593,10 @@ async function proposalsFor(context: BankContext, questions: readonly StatementQ
       continue;
     }
     const label = fromReader && fromReader.updatedAt === question.updatedAt ? labelOf(fromReader.choice, question) : null;
-    if (fromReader && label !== null && question.suggested?.basis !== "invoice") {
+    const pay = fromReader?.choice.kind === "category" && label !== null && question.suggested?.basis !== "invoice" ? await payrollPaidAs(context, lineOf(question), fromReader.choice.headingId, openItems, dependencies) : null;
+    if (pay) {
+      proposals[question.movementId] = { choice: pay.choice, label: pay.label, basis: "invoice", reason: null, locale: null, ruleText: null, source: null, sure: pay.exact, together: false };
+    } else if (fromReader && label !== null && question.suggested?.basis !== "invoice") {
       // The transfer category may have been learned since the reader was asked.
       const choice: ReviewChoice = fromReader.choice.kind === "transfer" && !headings.has(fromReader.choice.headingId ?? "") ? { ...fromReader.choice, headingId: null } : fromReader.choice;
       proposals[question.movementId] = {
@@ -589,9 +605,9 @@ async function proposalsFor(context: BankContext, questions: readonly StatementQ
         source: fromReader.source, sure: fromReader.agreement !== "none", together: together(choice),
       };
     } else if (question.suggested) {
-      const { basis, answer } = question.suggested;
+      const { basis, answer, unsure } = question.suggested;
       const choice: ReviewChoice = answer.kind === "heading" ? { kind: "category", headingId: answer.headingId } : { kind: "invoice", source: answer.source, itemId: answer.itemId };
-      proposals[question.movementId] = { choice, label: answer.label, basis, reason: null, locale: null, ruleText: null, source: null, sure: true, together: together(choice) };
+      proposals[question.movementId] = { choice, label: answer.label, basis, reason: null, locale: null, ruleText: null, source: null, sure: !unsure, together: together(choice) };
     }
   }
   return proposals;
@@ -601,7 +617,7 @@ async function proposalsFor(context: BankContext, questions: readonly StatementQ
 export async function reviewQueue(businessId: BusinessId, limit: number, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<ReviewQueue> {
   const context = await authorizeBank(businessId, actor, dependencies, "read_finance");
   const data = { money: context.money, bank: context.bank };
-  const { questions, total } = await statementQuestions(context.businessId, { data, tenancy: context.tenancy, headings: context.headings, sources: () => openItemSources(context) }, limit);
+  const { questions, total } = await statementQuestions(context.businessId, { data, tenancy: context.tenancy, headings: context.headings, chart: dependencies.chart, sources: () => openItemSources(context) }, limit);
   const open = new Set((await context.money.listYears(context.businessId)).filter((year) => year.status === "open").map((year) => year.id));
   const rules = new Map((await context.bank.listRules(context.businessId)).map((rule) => [rule.id, rule]));
   const headings = new Map((await context.headings.listByBusinessId(context.businessId)).map((heading) => [heading.id, heading]));
@@ -636,10 +652,10 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
   const paysOne = new Set(waiting.filter((line) => shown.has(line.id) && onlyItemPaidBy(line, openItems, waiting)).map((line) => line.id));
   const tooBig = questions.filter((question) => question.amountPence > AUTO_CLASSIFY_MAX_PENCE && !paysOne.has(question.movementId)).map((question) => question.movementId);
   const mayPay = questions
-    .filter((question) => mayPayOpenItem({ movementDate: question.date, amount: formatPence(question.direction === "out" ? -question.amountPence : question.amountPence), narrative: question.narrative }, openItems))
+    .filter((question) => mayPayOpenItem(lineOf(question), openItems))
     .map((question) => question.movementId);
   const alone = new Set([...tooBig, ...mayPay, ...questions.filter((question) => question.ofPence !== undefined).map((question) => question.movementId)]);
-  const proposals = await proposalsFor(context, questions, alone, paysOne, actor, dependencies);
+  const proposals = await proposalsFor(context, questions, openItems, alone, paysOne, actor, dependencies);
   const alike: Record<string, string> = {};
   for (const question of questions) {
     // What is looked at one by one, or says nothing, stands on its own.

@@ -1227,6 +1227,9 @@
       "loan_in": "Loan received",
       "transfer": "Transfer between your accounts"
     },
+    "payroll": {
+      "net_pay": "Staff pay for {month}"
+    },
     "interest": "Interest in this payment",
     "interestHint": "Leave it empty if you do not know: what is still owed goes to the loan and the rest is interest.",
     "confirm": "Confirm",

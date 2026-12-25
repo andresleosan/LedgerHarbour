@@ -1,8 +1,11 @@
-import type { messages } from "@/i18n/config";
+import type { messages, SupportedLocale } from "@/i18n/config";
 import { everydayOrder, foldText, headingMatches } from "@/modules/accounting/heading-search";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 import type { LineProposalView, ReviewChoice, ReviewProposal, ReviewQueue } from "@/modules/bank/review";
 import type { StatementQuestion } from "@/modules/experience/questions";
+import { formatMonth } from "@/ui/format";
+
+import { fill } from "../movements-shared";
 
 export type ReviewCopy = (typeof messages)["en"]["review"];
 
@@ -29,9 +32,10 @@ export function groupLines(queue: Pick<ReviewQueue, "lines" | "proposals" | "ali
 
 export const signedPence = (line: Pick<StatementQuestion, "direction" | "amountPence">) => (line.direction === "out" ? -line.amountPence : line.amountPence);
 
-/** What the line would be, in words: the category by its name, anything else by its kind. */
-export function choiceText(choice: ReviewChoice, label: string, copy: ReviewCopy): string {
+/** What the line would be, in words: the category by its name, what a pay run is owed by its month, anything else by its kind. */
+export function choiceText(choice: ReviewChoice, label: string, copy: ReviewCopy, locale: SupportedLocale): string {
   if (choice.kind === "category") return label;
+  if (choice.kind === "invoice" && choice.source in copy.payroll) return fill(copy.payroll[choice.source as keyof ReviewCopy["payroll"]], { month: formatMonth(label, locale) });
   return label ? `${copy.kinds[choice.kind]}: ${label}` : copy.kinds[choice.kind];
 }
 

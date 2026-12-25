@@ -1,7 +1,8 @@
 import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-service";
 import type { HeadingGroup, HeadingRepository } from "../accounting/heading-service";
 import { leftToPlace, linesToCode } from "../bank/checks";
-import { movementsInRange, penceOf, type BankData } from "../bank/context";
+import { movementsInRange, penceOf, type BankData, type BankDependencies } from "../bank/context";
+import { openItemLabel } from "../bank/open-item-doubt";
 import { onlyReaderDecided } from "../bank/reader-filed";
 import { historyByText, suggestForMovement } from "../bank/suggestions";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
@@ -27,7 +28,7 @@ export interface StatementQuestion {
   narrative: string;
   answers: QuestionAnswer[];
   /** The answer the app's own records point to for this very line, and why; null when nothing does (the most used categories say nothing of it). */
-  suggested?: { basis: "invoice" | "rule" | "history"; answer: QuestionAnswer } | null;
+  suggested?: { basis: "invoice" | "rule" | "history"; answer: QuestionAnswer; /** The line is of that kind, and of another amount. */ unsure?: boolean } | null;
   /** The line's version, to tell whether an answer kept for it is still about it. */
   updatedAt?: string;
 }
@@ -37,6 +38,8 @@ export interface QuestionDependencies {
   /** LH-082: its audit tells which lines the reader filed by itself; those are not the owner's habits. */
   tenancy: OnboardingRepository;
   headings: HeadingRepository;
+  /** Which categories are wages; see BankDependencies. */
+  chart?: BankDependencies["chart"];
   sources(): Promise<readonly OpenItemSource[]> | readonly OpenItemSource[];
 }
 
@@ -89,13 +92,13 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
       taken.add(headingId);
       answers.push({ kind: "heading", label: heading.displayName, headingId });
     };
-    for (const suggestion of await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, sources: () => sources, tenancyRepository: deps.tenancy, byReaderOnly, history })) {
+    for (const suggestion of await suggestForMovement(businessId, movement.id, { money: deps.data.money, bank: deps.data.bank, headings: deps.headings, chart: deps.chart, sources: () => sources, tenancyRepository: deps.tenancy, byReaderOnly, history })) {
       if (suggestion.type === "match" && suggestion.source && suggestion.itemId && answers.length < MAX_ANSWERS) {
         const item = await itemOf(suggestion.source, suggestion.itemId);
-        const answer: QuestionAnswer = { kind: "item", source: suggestion.source, itemId: suggestion.itemId, label: item ? [item.contactName, item.reference].filter(Boolean).join(": ") : suggestion.reason };
+        const answer: QuestionAnswer = { kind: "item", source: suggestion.source, itemId: suggestion.itemId, label: item ? openItemLabel(item) : suggestion.reason };
         answers.push(answer);
         // Several items that fit equally point to none of them.
-        if (suggestion.confidence >= 0.9) suggested ??= { basis: "invoice", answer };
+        if (suggestion.confidence > 0.5) suggested ??= { basis: "invoice", answer, ...(suggestion.confidence < 0.9 ? { unsure: true } : {}) };
       } else if (suggestion.headingId) {
         addHeading(suggestion.headingId);
         const answer = answers.find((candidate) => candidate.kind === "heading" && candidate.headingId === suggestion.headingId);

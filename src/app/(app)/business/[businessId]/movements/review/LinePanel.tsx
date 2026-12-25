@@ -82,7 +82,7 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
     ? [...found.map((heading) => ({ key: heading.id, label: heading.displayName, choice: { kind: "category" as const, headingId: heading.id } })), ...control]
     : quick.map((answer) => (answer.kind === "heading"
       ? { key: answer.headingId, label: answer.label, choice: { kind: "category", headingId: answer.headingId } }
-      : { key: `${answer.source}:${answer.itemId}`, label: `${copy.kinds.invoice}: ${answer.label}`, choice: { kind: "invoice", source: answer.source, itemId: answer.itemId } }));
+      : { key: `${answer.source}:${answer.itemId}`, label: choiceText({ kind: "invoice", source: answer.source, itemId: answer.itemId }, answer.label, copy, locale), choice: { kind: "invoice", source: answer.source, itemId: answer.itemId } }));
   const choose = (choice: ReviewChoice) => { if (choice.kind === "loan_in") setLender(line.narrative); else onApply(choice); };
   const submit = () => {
     if (aiEnabled) { if (typed) onPropose(); } else if (typed && listed.length === 1) choose(listed[0].choice);
@@ -92,7 +92,7 @@ export function LinePanel({ id, group, pending, state, patch, copy, locale, head
     <div aria-live="polite">
       {proposal && (
         <div className={styles.proposal} data-testid="review-proposal">
-          <p><strong>{choiceText(proposal.choice, proposal.label, copy)}</strong></p>
+          <p><strong>{choiceText(proposal.choice, proposal.label, copy, locale)}</strong></p>
           {proposal.reason && <p className={styles.muted}>{proposal.reason}</p>}
           {proposal.source && <p className={styles.muted}>{copy.proposalSource[proposal.source]}</p>}
           {proposal.externalPending && (

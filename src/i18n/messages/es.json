@@ -1227,6 +1227,9 @@
       "loan_in": "Préstamo recibido",
       "transfer": "Traspaso entre tus cuentas"
     },
+    "payroll": {
+      "net_pay": "Pago de la nómina de {month}"
+    },
     "interest": "Intereses de esta cuota",
     "interestHint": "Déjalo vacío si no lo sabes: lo que queda por pagar va al préstamo y el resto son intereses.",
     "confirm": "Confirmar",

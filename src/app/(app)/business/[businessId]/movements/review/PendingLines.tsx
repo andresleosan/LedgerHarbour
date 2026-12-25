@@ -245,7 +245,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
       setLines((current) => { const next = { ...current }; delete next[id]; return next; });
       setOpen(null);
       if (undoable(choice)) {
-        const place = choice.kind === "category" ? headingName : choiceText(choice, "", copy);
+        const place = choice.kind === "category" ? headingName : choiceText(choice, "", copy, locale);
         const next: FiledGroup = { group, before: failure ? targets[done.length].movementId : groups[at + 1]?.id ?? null, place, choice, movementIds: done, ruleId: rule?.id ?? null, rulesBefore: rulesOn.current };
         setFiled((current) => [...current.filter((item) => item.group.id !== id), next]);
         setAnnounced(fill(copy.filedAs, { line: titleOf(group), place }));
@@ -290,7 +290,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
             <li key={group.id}>
               <span className={styles.main}>
                 <span className={styles.name}>{titleOf(group)}{group.lines.length > 1 && <span className={styles.count}>{fill(copy.alike, { count: group.lines.length })}</span>}</span>
-                <span>{choiceText(group.proposal!.choice, group.proposal!.label, copy)}</span>
+                <span>{choiceText(group.proposal!.choice, group.proposal!.label, copy, locale)}</span>
               </span>
               <span className={styles.amount}><SignedAmount pence={amountOf(group)} copy={movementCopy} /></span>
             </li>
@@ -518,7 +518,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
             </svg>
             <span className={styles.answerText}>
               {!proposal.sure && <><span className={styles.note}>{copy.unsure}</span> </>}
-              <strong><span className="sr-only">{copy.proposed}: </span>{choiceText(proposal.choice, proposal.label, copy)}</strong>
+              <strong><span className="sr-only">{copy.proposed}: </span>{choiceText(proposal.choice, proposal.label, copy, locale)}</strong>
               {why && <span className={styles.meta}> · {why}</span>}
             </span>
           </p>

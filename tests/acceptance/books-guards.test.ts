@@ -437,3 +437,55 @@ it("the GST account says what the return says, however many times a line was cor
   expect(boxes.slice(5)).toEqual([2_000, 1_000, 1_000]);
   expect([report.charged.pence, report.reclaimed.pence, report.owed.pence]).toEqual(boxes.slice(5));
 });
+
+/** A run of March for people on these salaries, in the books and not paid yet. */
+async function postedRun(of: Lab, salaries: string[], over: { period?: string; runDate?: string } = {}) {
+  const lines = [];
+  for (const [index, monthlySalary] of salaries.entries()) lines.push({ employeeId: (await of.w.ok<{ id: string }>("POST", `${of.w.base}/payroll/employees`, { fullName: `Person ${index + 1} Invented`, payBasis: "salary", monthlySalary })).id });
+  const run = await of.w.ok<{ id: string; grossPence: number; netPence: number; itisPence: number; primaryPence: number; secondaryPence: number; lines: Array<{ employeeId: string; netPence: number }> }>("POST", `${of.w.base}/payroll/runs`, { period: "2026-03", runDate: "2026-03-20", ...over, lines });
+  await of.w.ok("POST", `${of.w.base}/payroll/runs/${run.id}/post`, {});
+  return run;
+}
+const answerWith = (of: Lab, movementId: string, choice: unknown) => of.w.call("POST", `${of.w.base}/review/${movementId}`, { choice, proposal: "accepted" });
+
+it("wages that reach the bank after their pay run is in the books pay it, one person at a time, and are no second cost", async () => {
+  l = await lab("E");
+  await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: "WAGES", headingId: l.books.headings["Staff costs"] });
+  const run = await postedRun(l, ["900.00", "700.00"]);
+  const [first, second] = run.lines.map((line) => line.netPence);
+  // The same pay of the month before is of no run here: the rule files it.
+  expect((await statement(l, "2026-02-01", "2026-02-28", [{ date: "2026-02-26", narrative: "WAGES FEBRUARY", amountPence: -first }], { balances: false })).body.codedByRules).toBe(1);
+  const cost = run.grossPence + first;
+  const imported = await statement(l, "2026-03-01", "2026-03-31", [
+    { date: "2026-03-22", narrative: "WAGES P ONE", amountPence: -first },
+    { date: "2026-03-23", narrative: "P TWO", amountPence: -second },
+    { date: "2026-03-24", narrative: "SHOP", amountPence: -1_000 },
+  ], { balances: false });
+  expect(imported.body).toMatchObject({ imported: 3, codedByRules: 0 });
+  expect((await balances(l))["expense.wages"]).toBe(cost);
+  const queue = await review(l);
+  const id = async (narrative: string) => (await movementCalled(l!, narrative)).id;
+  const pay = { choice: { kind: "invoice", source: "net_pay", itemId: run.id }, label: "2026-03", sure: true };
+  expect(queue.proposals[await id("WAGES P ONE")]).toMatchObject(pay);
+  // The amount alone says it is one person's pay.
+  expect(queue.proposals[await id("P TWO")]).toMatchObject(pay);
+  expect(queue.proposals[await id("SHOP")]).toBeUndefined();
+  expect((await answerWith(l, await id("WAGES P ONE"), pay.choice)).status).toBe(200);
+  expect(await balances(l)).toMatchObject({ "expense.wages": cost, wages_payable: -second });
+  // It may still be something else, and nobody is told what each person is paid.
+  expect((await l.w.call("POST", `${l.w.base}/review/${await id("P TWO")}`, { choice: { kind: "category", headingId: l.books.headings["Phone"] }, keepRule: false })).status).toBe(200);
+  expect(await l.w.ok("GET", `${l.w.base}/bank/open-items`)).toEqual(expect.arrayContaining([expect.not.objectContaining({ partsPence: expect.anything() })]));
+  expect(JSON.stringify(await l.w.ok("GET", `${l.w.base}/bank/open-items`))).not.toContain("partsPence");
+
+  // More than what is left: the run takes its part and the rest waits for its own answer.
+  await statement(l, "2026-04-01", "2026-04-10", [{ date: "2026-04-01", narrative: "WAGES P TWO", amountPence: -(second + 2_500) }], { balances: false });
+  const late = await id("WAGES P TWO");
+  expect((await review(l)).proposals[late]).toMatchObject({ choice: pay.choice, sure: false });
+  expect((await answerWith(l, late, pay.choice)).status).toBe(200);
+  const after = await balances(l);
+  expect([after["expense.wages"], after.wages_payable ?? 0]).toEqual([cost, 0]);
+  expect((await review(l)).lines).toContainEqual(expect.objectContaining({ movementId: late, amountPence: 2_500, ofPence: second + 2_500 }));
+  expect((await answerWith(l, late, pay.choice)).status).toBe(400); // nothing of the run is left to pay
+  // With no run waiting to be paid, the rule files wages as always.
+  expect((await statement(l, "2026-05-01", "2026-05-31", [{ date: "2026-05-20", narrative: "WAGES CASUAL", amountPence: -5_000 }], { balances: false })).body.codedByRules).toBe(1);
+});

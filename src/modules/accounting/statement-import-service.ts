@@ -5,13 +5,13 @@ import type { BusinessId } from "../tenancy/types";
 import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository, type HeadingGroup } from "./heading-service";
 import { formatPence, parsePounds } from "./money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type Movement } from "./money-repository";
-import { LedgerError } from "../ledger/contract";
+import { LedgerError, type ChartReader } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import type { ProfileReader } from "../profile/contract";
 import { emit, type OpenItem, type OpenItemSource } from "../registry/contract";
 import { BankError } from "../bank/context";
 import { plainlyControl, settlesGst } from "../bank/control-lines";
-import { mayPayOpenItem, openItemsOf } from "../bank/open-item-doubt";
+import { mayPayOpenItem, openItemsOf, payrollOfHeading } from "../bank/open-item-doubt";
 import { followEarlierStatement } from "../bank/opening-from-statement";
 import { onlyReaderDecided } from "../bank/reader-filed";
 import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
@@ -96,7 +96,7 @@ export interface StatementImportSteps {
 }
 
 /** The statement import also reads and writes the bank repository (periods and rules), and asks what is still open. */
-export type StatementDependencies = MoneyDependencies & { bank?: BankRepository; profile?: ProfileReader; sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[] };
+export type StatementDependencies = MoneyDependencies & { bank?: BankRepository; profile?: ProfileReader; chart?: Pick<ChartReader, "accountForHeading">; sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[] };
 
 export type StatementOutcome = "new" | "already_imported" | "already_recorded";
 
@@ -478,7 +478,8 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
         const matching = await ruleFor(context, rules, account.id, row);
         // Only what this line could pay: money out pays what the business owes, money in what it is owed.
         const payable = matching ? (await openItems()).filter((item) => Math.sign(item.outstandingPence) === Math.sign(row.amountPence)) : [];
-        const rule = matching && !mayPayOpenItem({ movementDate: row.date, amount: formatPence(row.amountPence), narrative: row.description }, payable) ? matching : null;
+        const mayPay = payable.length > 0 && mayPayOpenItem({ movementDate: row.date, amount: formatPence(row.amountPence), narrative: row.description }, payable, await payrollOfHeading(context.businessId, matching!.headingId, dependencies.chart));
+        const rule = mayPay ? null : matching;
         if (rule) codedByRules += 1;
         inputs.push({
           accountId: account.id,
