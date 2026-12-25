@@ -40,8 +40,8 @@ export const needsMore = (choice: ReviewChoice): boolean => choice.kind === "tra
 /** Only these may be answered for several lines at once. */
 export const forMany = (choice: ReviewChoice): boolean => choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out";
 
-/** What a tap filed and the API can really take back, with its own audit entry: a category, or money of the owner's. */
-export const undoable = (choice: ReviewChoice): boolean => choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out";
+/** What a tap filed and the API can really take back, with its own audit entry: a category, money of the owner's, GST or a loan received. */
+export const undoable = (choice: ReviewChoice): boolean => choice.kind === "category" || choice.kind === "owner_in" || choice.kind === "owner_out" || choice.kind === "gst" || choice.kind === "loan_in";
 
 /** A line filed on this visit, still shown where it was: `before` is the row that came after it. */
 export interface FiledGroup { group: LineGroup; before: string | null; place: string; choice: ReviewChoice; movementIds: string[]; ruleId: string | null; rulesBefore: ReadonlySet<string> | null }
@@ -72,6 +72,9 @@ export function matchingHeadings(headings: readonly AccountHeading[], text: stri
   const order = direction === "out" ? OUT : IN;
   return order.flatMap((group) => headings.filter((heading) => heading.group === group && (fold(heading.displayName).includes(wanted) || fold(groupLabels[group]).includes(wanted))));
 }
+
+/** Whether something that is not a category has what was typed, or belongs in the whole list. */
+export const matchesText = (label: string, text: string): boolean => fold(label).includes(fold(text.trim()));
 
 export function reviewErrorText(code: string | undefined, copy: ReviewCopy): string {
   switch (code) {

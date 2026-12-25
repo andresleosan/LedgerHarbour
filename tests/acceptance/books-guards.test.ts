@@ -1,0 +1,428 @@
+/** What used to leave a wrong, lost or double entry in the books without a word, one test each (critique of 24-12-2026). */
+import { afterEach, expect, it, vi } from "vitest";
+vi.mock("../../src/modules/auth/session", async (original) => ({ ...(await original<object>()), getCurrentIdentity: async () => ((globalThis as { __acceptance?: { identity?: unknown } }).__acceptance?.identity ?? null) }));
+vi.mock("../../src/modules/persistence/repository-factory", async (original) => {
+  const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
+  return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
+});
+import { buildSyntheticTemplate, SYNTHETIC_HEADINGS } from "../fixtures/workbook/synthetic-template";
+import { XLSX } from "./books";
+import { pinDate } from "./harness";
+import { balances, bill, closeLab, GST_ALL_YEAR, lab, movementCalled, movements, plainLab, purchase, review, statement, type Lab } from "./guard-lab";
+import { approvePack, buildGstPack, csvOf, enterPurchase, issueSale } from "./s2-flows";
+
+let l: Lab | undefined;
+vi.setConfig({ testTimeout: 60_000 });
+afterEach(async () => { await closeLab(l); l = undefined; });
+
+it("a saved rule leaves the payment of a waiting invoice for the person", async () => {
+  l = await lab("S1");
+  await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: "HARBOUR STATIONERS", headingId: l.books.headings["Phone"] });
+  await purchase(l, bill("RULE", "2026-03-20", 10_000, { supplier: "Harbour Stationers", heading: "Phone" }));
+  const imported = await statement(l, "2026-03-01", "2026-03-31", [
+    { date: "2026-03-25", narrative: "HARBOUR STATIONERS", amountPence: -10_000 },
+  ]);
+  expect(imported.body).toMatchObject({ imported: 1, codedByRules: 0 });
+  expect((await balances(l))["expense.office"]).toBe(10_000);
+  const queue = await review(l);
+  expect(queue.lines).toHaveLength(1);
+  expect(queue.proposals[queue.lines[0].movementId].choice.kind).toBe("invoice");
+  // With nothing of theirs waiting, the rule files the line as always.
+  await l.w.ok("POST", `${l.w.base}/review/${queue.lines[0].movementId}`, { choice: queue.proposals[queue.lines[0].movementId].choice });
+  const next = await statement(l, "2026-04-01", "2026-04-30", [{ date: "2026-04-25", narrative: "HARBOUR STATIONERS", amountPence: -2_500 }], { openingPence: -10_000 });
+  expect(next.body).toMatchObject({ imported: 1, codedByRules: 1 });
+});
+
+it("a payment already typed answers one bank line, not the next month's too", async () => {
+  l = await lab("S1");
+  await l.w.ok("POST", `${l.w.base}/movements`, { accountId: l.books.bankAccountId, date: "2026-03-30", narrative: "Rent typed", headingId: l.books.headings["Premises"], amount: "-500.00" });
+  const march = [{ date: "2026-03-31", narrative: "RENT MARCH", amountPence: -50_000 }];
+  expect((await statement(l, "2026-03-01", "2026-03-31", march)).body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
+  const april = await statement(l, "2026-04-01", "2026-04-30", [{ date: "2026-04-03", narrative: "RENT APRIL", amountPence: -50_000 }], { balances: false });
+  expect(april.body).toMatchObject({ imported: 1, counts: { alreadyRecorded: 0 } });
+  // March again, in a file that also covers April: nothing goes in twice.
+  const both = await statement(l, "2026-03-01", "2026-04-30", [...march, { date: "2026-04-03", narrative: "RENT APRIL", amountPence: -50_000 }], { balances: false });
+  expect(both.body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
+  expect(await movements(l)).toHaveLength(2);
+  expect((await balances(l))[l.bankKey]).toBe(-100_000);
+});
+
+interface HeadingRow { id: string; displayName: string; position: number; blockedReason: string | null }
+const headingRows = (of: Lab) => of.w.ok<HeadingRow[]>("GET", `${of.w.base}/headings`);
+async function newWorkbook(of: Lab, headings: typeof SYNTHETIC_HEADINGS, renames?: Record<string, number | null>) {
+  const form = new FormData();
+  form.set("file", new File([new Uint8Array(await buildSyntheticTemplate({ headings }))], "accounts2.xlsx", { type: XLSX }));
+  if (renames) form.set("renames", JSON.stringify(renames));
+  return of.w.call<{ inserted: number; updated: number; missing: number; renamed?: { lost: Array<{ headingId: string; name: string; proposed: number | null }>; names: Array<{ position: number; name: string }> } }>("POST", `${of.w.base}/template`, undefined, { raw: form });
+}
+const spend = (of: Lab, narrative: string, headingId: string) => of.w.ok("POST", `${of.w.base}/movements`, { accountId: of.books.cashAccountId, date: "2026-03-30", narrative, headingId, amount: "-100.00" });
+
+it("a new workbook with a column more leaves every category where it was", async () => {
+  l = await lab("S1");
+  await spend(l, "Phone bill", l.books.headings["Phone"]);
+  const at = SYNTHETIC_HEADINGS.findIndex((heading) => heading.value === "Premises");
+  const wider = [...SYNTHETIC_HEADINGS.slice(0, at), { value: "Training", group: "expenses" as const }, ...SYNTHETIC_HEADINGS.slice(at)];
+  const imported = await newWorkbook(l, wider);
+  expect(imported.status).toBe(200);
+  expect(imported.body).toMatchObject({ inserted: 1, updated: 0, missing: 0 });
+  const after = await headingRows(l);
+  expect(after.find((heading) => heading.displayName === "Phone")?.id).toBe(l.books.headings["Phone"]);
+  expect((await movementCalled(l, "Phone bill")).headingId).toBe(l.books.headings["Phone"]);
+  await spend(l, "Phone bill 2", after.find((heading) => heading.displayName === "Phone")!.id);
+  expect((await balances(l))["expense.office"]).toBe(20_000);
+});
+
+it("a category in use that changes its name in the workbook is asked about once", async () => {
+  l = await lab("S1");
+  await spend(l, "Phone bill", l.books.headings["Phone"]);
+  const at = SYNTHETIC_HEADINGS.findIndex((heading) => heading.value === "Premises");
+  const renamed = [...SYNTHETIC_HEADINGS.slice(0, at), { value: "Training", group: "expenses" as const }, ...SYNTHETIC_HEADINGS.slice(at).map((heading) => (heading.value === "Phone" ? { ...heading, value: "Phone and internet" } : heading))];
+  const before = await headingRows(l);
+  const asked = await newWorkbook(l, renamed);
+  expect(asked.body.renamed).toMatchObject({ lost: [{ headingId: l.books.headings["Phone"], name: "Phone" }] });
+  expect(asked.body.renamed!.names.map((name) => name.name)).toEqual(["Training", "Phone and internet"]);
+  const proposed = asked.body.renamed!.lost[0].proposed;
+  expect(asked.body.renamed!.names.find((name) => name.position === proposed)?.name).toBe("Phone and internet");
+  expect(await headingRows(l)).toEqual(before); // nothing changed until somebody answers
+
+  expect((await newWorkbook(l, renamed, { [l.books.headings["Phone"]]: proposed })).body).toMatchObject({ inserted: 1, updated: 1 });
+  expect((await headingRows(l)).find((heading) => heading.id === l!.books.headings["Phone"])?.displayName).toBe("Phone and internet");
+  expect((await newWorkbook(l, renamed)).body).toMatchObject({ inserted: 0, updated: 0 }); // the same workbook again asks nothing
+  // «It is not there any more» leaves what was entered under the old name, and asks nothing the next time.
+  expect((await newWorkbook(l, SYNTHETIC_HEADINGS, { [l.books.headings["Phone"]]: null })).body).toMatchObject({ inserted: 1, missing: 2 });
+  expect((await headingRows(l)).find((heading) => heading.id === l!.books.headings["Phone"])).toMatchObject({ displayName: "Phone and internet", blockedReason: "missing_from_template" });
+  expect((await newWorkbook(l, SYNTHETIC_HEADINGS)).body).toMatchObject({ inserted: 0 });
+  expect((await balances(l))["expense.office"]).toBe(10_000);
+});
+
+it("the GST paid to Revenue Jersey and a loan received have their own place", async () => {
+  l = await plainLab(GST_ALL_YEAR);
+  await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-02-21", lines: [{ description: "Work", netPence: 2_000_000, treatment: "standard" }] });
+  await statement(l, "2026-04-01", "2026-04-30", [
+    { date: "2026-04-20", narrative: "REVENUE JERSEY GST", amountPence: -100_000 },
+    { date: "2026-04-21", narrative: "HARBOUR LENDER LOAN", amountPence: 1_000_000 },
+    { date: "2026-04-22", narrative: "HARBOUR LENDER 2", amountPence: 50_000 },
+  ]);
+  const queue = await review(l);
+  const of = (narrative: string) => queue.lines.find((line) => line.narrative === narrative)!.movementId;
+  expect(queue.gst).toBe(true);
+  expect(queue.proposals[of("REVENUE JERSEY GST")]).toMatchObject({ choice: { kind: "gst" }, sure: true });
+  expect(queue.proposals[of("HARBOUR LENDER LOAN")]).toMatchObject({ choice: { kind: "loan_in", loanId: null, lender: "HARBOUR LENDER LOAN" } });
+  for (const narrative of ["REVENUE JERSEY GST", "HARBOUR LENDER LOAN"]) await l.w.ok("POST", `${l.w.base}/review/${of(narrative)}`, { choice: queue.proposals[of(narrative)].choice, proposal: "accepted" });
+  const loan = await l.w.ok<{ id: string }>("POST", `${l.w.base}/bank/loans`, { lender: "Second lender", principalPence: 50_000, drawnOn: "2026-04-20" });
+  const second = await review(l);
+  expect(second.proposals[of("HARBOUR LENDER 2")]).toMatchObject({ choice: { kind: "loan_in", loanId: loan.id }, label: "Second lender" });
+  await l.w.ok("POST", `${l.w.base}/review/${of("HARBOUR LENDER 2")}`, { choice: { kind: "loan_in", loanId: loan.id } });
+
+  const books = await balances(l);
+  expect(books["gst_control"] ?? 0).toBe(0);
+  expect(books["loans"]).toBe(-1_050_000);
+  expect(books["income.sales"]).toBe(-2_000_000);
+  expect(books[l.bankKey]).toBe(950_000);
+  expect((await review(l)).total).toBe(0);
+  const gst = await l.w.ok<{ return: { boxes: number[] } }>("GET", `${l.w.base}/gst/returns?from=2026-04-01&to=2026-06-30`);
+  expect(gst.return.boxes.every((box) => box === 0)).toBe(true);
+  expect((await l.w.ok<Array<{ lender: string; principalPence: number; outstandingPence: number }>>("GET", `${l.w.base}/bank/loans`)).map((row) => [row.lender, row.outstandingPence]).sort()).toEqual([["HARBOUR LENDER LOAN", 1_000_000], ["Second lender", 50_000]]);
+});
+
+it("a rule that filed the GST as a cost leaves the next GST payment for the person, and a business not registered is offered none", async () => {
+  l = await plainLab(GST_ALL_YEAR);
+  await l.w.ok("POST", `${l.w.base}/bank/rules`, { descriptionContains: "REVENUE JERSEY", headingId: l.books.headings["Other allowable expenses"] });
+  expect((await statement(l, "2026-07-01", "2026-07-31", [{ date: "2026-07-20", narrative: "REVENUE JERSEY GST", amountPence: -5_000 }])).body.codedByRules).toBe(0);
+  await closeLab(l);
+  l = await plainLab();
+  await statement(l, "2026-07-01", "2026-07-31", [{ date: "2026-07-20", narrative: "REVENUE JERSEY GST", amountPence: -5_000 }]);
+  const queue = await review(l);
+  expect(queue.gst).toBe(false);
+  expect(queue.proposals[queue.lines[0].movementId]).toBeUndefined();
+  expect((await l.w.call("POST", `${l.w.base}/review/${queue.lines[0].movementId}`, { choice: { kind: "gst" } })).status).toBe(400);
+});
+
+interface GstView { return: { boxes: number[]; warnings: string[] }; filedChange: { period: { from: string; to: string }; corrections: Array<{ box: number; gstEffectPence: number }>; gstEffectPence: number } | null }
+const gstView = (of: Lab, from: string, to: string) => of.w.ok<GstView>("GET", `${of.w.base}/gst/returns?from=${from}&to=${to}`);
+const alerts = async (of: Lab, kind: string) => (await of.w.ok<{ items: Array<{ kind: string; href: string; es: { title: string; why: string } }> }>("GET", `${of.w.base}/inbox`)).items.filter((item) => item.kind === kind);
+
+it("a GST return already filed says when the books change, and carries the difference once", async () => {
+  l = await lab("S2");
+  const sale = (key: string, netPence: number) => issueSale(l!.w, { key, customer: "Cafe", date: "2026-09-10", lines: [{ description: "Work", netPence, treatment: "standard" }] });
+  await sale("BEFORE", 100_000);
+  const { pack } = await buildGstPack(l.w, "2026-Q3");
+  expect((await approvePack(l.w, pack.id)).status).toBe(200);
+  await l.w.ok("POST", `${l.w.base}/filings/packs/${pack.id}/filed`, { filedOn: "2026-10-20", reference: "Q3" });
+  expect(await alerts(l, "gst_filed_changed")).toEqual([]);
+
+  pinDate("2026-12-21T10:00:00Z");
+  await sale("LATE", 200_000);
+  await purchase(l, bill("LATEBUY", "2026-09-12", 21_000, { treatment: "standard" }), { status: "unpaid" }, 1_000);
+  const [alert] = await alerts(l, "gst_filed_changed");
+  expect(alert).toMatchObject({ href: `/business/${l.w.businessId}/gst?from=2026-07-01&to=2026-09-30`, es: { why: expect.stringContaining("£90.00 más de GST") } });
+  const { filedChange } = await gstView(l, "2026-07-01", "2026-09-30");
+  expect(filedChange).toMatchObject({ gstEffectPence: 9_000, corrections: [{ box: 6, gstEffectPence: 10_000 }, { box: 7, gstEffectPence: -1_000 }] });
+
+  const owed = (await balances(l))["gst_control"];
+  for (const { box, gstEffectPence } of filedChange!.corrections) {
+    await l.w.ok("POST", `${l.w.base}/gst/corrections`, { originalFrom: "2026-07-01", originalTo: "2026-09-30", description: "Added after filing", gstEffectPence, box, date: "2026-12-21", counterAccount: "gst_control" });
+  }
+  const now = await gstView(l, "2026-10-01", "2026-12-31");
+  expect(now.return.boxes.slice(5)).toEqual([10_000, 1_000, 9_000]);
+  expect(now.return.warnings.some((warning) => warning.includes("not marked"))).toBe(false);
+  expect((await balances(l))["gst_control"]).toBe(owed); // the books had it already
+  expect(await alerts(l, "gst_filed_changed")).toEqual([]);
+  expect((await gstView(l, "2026-07-01", "2026-09-30")).filedChange).toBeNull();
+});
+
+it("a day's takings cut half-way are finished when they are sent again", async () => {
+  l = await lab("S1");
+  const send = (clientKey: string, previousKeys?: string[]) => l!.w.call("POST", `${l!.w.base}/sales/takings`, { date: "2026-03-10", cashAccountId: l!.books.cashAccountId, headingId: l!.books.headings["Sales"], clientKey, ...(previousKeys ? { previousKeys } : {}), rows: [{ method: "cash", grossPence: 12_000 }] });
+  const cut = () => vi.spyOn(l!.w.persistence.bankRepository, "saveAllocation").mockRejectedValueOnce(new Error("cut"));
+  let spy = cut();
+  expect((await send("guard-takings-0001")).status).toBeGreaterThanOrEqual(500);
+  spy.mockRestore();
+  expect((await send("guard-takings-0001")).status).toBeLessThan(300);
+  expect(await balances(l)).toEqual({ [l.cashKey]: 12_000, "income.sales": -12_000 });
+  // Sent again under another key: it says it was saved, and that one is finished too.
+  spy = cut();
+  await send("guard-takings-0002");
+  spy.mockRestore();
+  expect((await send("guard-takings-0003", ["guard-takings-0002"])).status).toBe(409);
+  expect(await balances(l)).toEqual({ [l.cashKey]: 24_000, "income.sales": -24_000 });
+});
+
+it("saying late that the business is registered points at what has no GST", async () => {
+  l = await lab("S1");
+  await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-08-21", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
+  await issueSale(l.w, { key: "OLD", customer: "Cafe", date: "2026-06-21", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
+  await purchase(l, bill("P", "2026-08-20", 21_000, { treatment: "standard" }));
+  await l.w.ok("PUT", `${l.w.base}/profile`, { answers: GST_ALL_YEAR.map((answer) => ({ ...answer, effectiveFrom: "2026-07-01" })), identifiers: { gstNumber: "G-GST-3", tin: "G-TIN-3" } });
+  const [alert] = await alerts(l, "gst_entries_without");
+  expect(alert).toMatchObject({ href: `/business/${l.w.businessId}/gst?from=2026-07-01&to=2026-09-30`, es: { title: "1 venta y 1 compra o gasto no llevan GST" } });
+  const q3 = await l.w.ok<{ withoutGst: Array<{ side: string; date: string }> }>("GET", `${l.w.base}/gst/returns?from=2026-07-01&to=2026-09-30`);
+  expect(q3.withoutGst.map((entry) => [entry.side, entry.date])).toEqual([["purchase", "2026-08-20"], ["sale", "2026-08-21"]]);
+  // What is entered from now on carries its GST and is not in the list.
+  await issueSale(l.w, { key: "NEW", customer: "Cafe", date: "2026-08-22", lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
+  expect((await alerts(l, "gst_entries_without"))[0].es.title).toBe("1 venta y 1 compra o gasto no llevan GST");
+  // Nor is a sale entered afterwards that has none on purpose: its tax point is before the registration.
+  pinDate("2026-12-21T10:00:00Z");
+  await l.w.ok("POST", `${l.w.base}/sales/invoices`, { customerName: "Cafe", issueDate: "2026-07-05", taxPointDate: "2026-06-28", lines: [{ description: "Work", netPence: 100_000, gstTreatment: "standard" }] });
+  expect((await alerts(l, "gst_entries_without"))[0].es.title).toBe("1 venta y 1 compra o gasto no llevan GST");
+});
+
+it("changing a no to registered, from the same day, points at everything entered in between", async () => {
+  l = await plainLab([{ key: "gst_registered", value: "false", effectiveFrom: "2026-01-01" }], "2026-03-10T10:00:00Z");
+  pinDate("2026-12-20T10:00:00Z");
+  for (const [key, date] of [["FEB", "2026-02-20"], ["AUG", "2026-08-21"]]) await issueSale(l.w, { key, customer: "Cafe", date, lines: [{ description: "Work", netPence: 100_000, treatment: "standard" }] });
+  pinDate("2026-12-21T10:00:00Z");
+  await l.w.ok("PUT", `${l.w.base}/profile`, { answers: GST_ALL_YEAR, identifiers: { gstNumber: "G-GST-4", tin: "G-TIN-4" } });
+  expect((await alerts(l, "gst_entries_without"))[0]?.es.title).toBe("2 ventas no llevan GST");
+});
+
+it("takings and payroll tax already matched to the bank are not cancelled under the match, and pay is let go with its run", async () => {
+  l = await lab("E");
+  const [taking] = await l.w.ok<Array<{ id: string }>>("POST", `${l.w.base}/sales/takings`, { date: "2026-03-10", rows: [{ method: "transfer", grossPence: 12_000 }] });
+  const employee = await l.w.ok<{ id: string }>("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const run = await l.w.ok<{ id: string; netPence: number; itisPence: number }>("POST", `${l.w.base}/payroll/runs`, { period: "2026-03", runDate: "2026-03-31", lines: [{ employeeId: employee.id }] });
+  await l.w.ok("POST", `${l.w.base}/payroll/runs/${run.id}/post`, {});
+  await statement(l, "2026-03-01", "2026-04-30", [{ date: "2026-03-11", narrative: "SHOP DAY", amountPence: 12_000 }, { date: "2026-03-31", narrative: "ALEX PAY", amountPence: -run.netPence }, { date: "2026-04-10", narrative: "TAX PAY", amountPence: -run.itisPence }]);
+  const match = async (narrative: string, source: string, itemId: string, amountPence: number) => l!.w.ok("POST", `${l!.w.base}/bank/allocations`, { movementId: (await movementCalled(l!, narrative)).id, parts: [{ source, itemId, amountPence }] });
+  await match("SHOP DAY", "takings", taking.id, 12_000);
+  await match("TAX PAY", "itis_payment", "2026-03", run.itisPence);
+  const before = await balances(l);
+  const refused = async (path: string) => { const answer = await l!.w.call<{ error: { code: string } }>("POST", `${l!.w.base}/${path}/void`, {}); return [answer.status, answer.body.error?.code]; };
+  expect(await refused(`sales/takings/${taking.id}`)).toEqual([409, "INVOICE_HAS_RECEIPTS"]);
+  expect(await refused(`payroll/runs/${run.id}`)).toEqual([409, "PAY_RUN_HAS_PAYMENTS"]);
+  expect(await balances(l)).toEqual(before);
+  await match("ALEX PAY", "net_pay", run.id, run.netPence);
+  await match("TAX PAY", "itis_payment", "2026-03", 0);
+  expect((await l.w.call("POST", `${l.w.base}/payroll/runs/${run.id}/void`, {})).status).toBe(200);
+  // What paid them waits for an answer again: nobody is left owing it.
+  expect((await review(l)).lines.map((line) => line.movementId)).toContain((await movementCalled(l, "ALEX PAY")).id);
+  expect((await balances(l)).wages_payable ?? 0).toBe(0);
+});
+
+it("a payroll summary imported again, corrected, takes the place of the first one", async () => {
+  l = await lab("E");
+  for (const fullName of ["Alex Invented", "Sam Invented"]) await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName, payBasis: "salary", monthlySalary: "1900.00" });
+  const csv = (gross: string, net: string, name = "Alex Invented") => `employee,gross,itis,primary,secondary,net\n${name},${gross},100.00,50.00,60.00,${net}\n`;
+  interface Answer { id?: string; status?: string; already?: { id: string; runDate: string; netPence: number } }
+  const send = (text: string, over: { runDate?: string; replaces?: string | null } = {}) => l!.w.ok<Answer>("POST", `${l!.w.base}/payroll/imports`, { period: "2026-03", runDate: "2026-03-31", csv: text, ...over });
+  const wages = async () => (await balances(l!))["expense.wages"];
+  const first = await send(csv("1000.00", "850.00"));
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-31", narrative: "ALEX PAY", amountPence: -85_000 }]);
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: (await movementCalled(l, "ALEX PAY")).id, parts: [{ source: "net_pay", itemId: first.id, amountPence: 85_000 }] });
+
+  expect(await send(csv("1100.00", "950.00"))).toEqual({ already: { id: first.id, runDate: "2026-03-31", netPence: 85_000 } });
+  expect(await wages()).toBe(100_000);
+  // One tap: it takes the place of the first, and what the bank paid stays matched to it.
+  expect((await send(csv("1100.00", "950.00"), { replaces: first.id })).id).toBe(first.id);
+  expect(await wages()).toBe(110_000);
+  expect((await l.w.ok<Array<{ source: string; outstandingPence: number }>>("GET", `${l.w.base}/bank/open-items`)).find((item) => item.source === "net_pay")?.outstandingPence).toBe(-10_000);
+  expect((await send(csv("1100.00", "950.00"))).id).toBe(first.id); // the same file again
+  expect((await send(csv("200.00", "50.00"), { replaces: null })).status).toBe("posted"); // or it is another pay
+  expect(await wages()).toBe(130_000);
+  expect((await send(csv("300.00", "150.00", "Sam Invented"))).status).toBe("posted"); // somebody else: nothing to ask
+  expect(await wages()).toBe(160_000);
+});
+
+it("a payroll summary corrected is put right in the books at once, with wages of the month already in the bank", async () => {
+  l = await lab("E");
+  await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const send = (gross: string, net: string, replaces?: string) => l!.w.ok<{ id: string; status: string }>("POST", `${l!.w.base}/payroll/imports`, { period: "2026-03", runDate: "2026-03-31", csv: `employee,gross,itis,primary,secondary,net\nAlex Invented,${gross},100.00,50.00,60.00,${net}\n`, ...(replaces ? { replaces } : {}) });
+  const first = await send("1000.00", "850.00");
+  await l.w.ok("POST", `${l.w.base}/movements`, { accountId: l.books.bankAccountId, date: "2026-03-30", narrative: "Casual help", headingId: l.books.headings["Staff costs"], amount: "-70.00" });
+  expect(await send("1100.00", "950.00", first.id)).toMatchObject({ id: first.id, status: "posted" });
+  expect((await balances(l))["expense.wages"]).toBe(117_000);
+});
+
+it("a payroll summary cancelled by mistake can be imported again", async () => {
+  l = await lab("E");
+  await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const body = { period: "2026-03", runDate: "2026-03-31", csv: "employee,gross,itis,primary,secondary,net\nAlex Invented,1000.00,100.00,50.00,60.00,850.00\n" };
+  const run = await l.w.ok<{ id: string }>("POST", `${l.w.base}/payroll/imports`, body);
+  await l.w.ok("POST", `${l.w.base}/payroll/runs/${run.id}/void`, {});
+  expect((await l.w.ok<{ status: string }>("POST", `${l.w.base}/payroll/imports`, body)).status).toBe("posted");
+  expect((await balances(l))["expense.wages"]).toBe(100_000);
+});
+
+it("a card report uploaded twice adds nothing, and a changed row is told instead of added or lost", async () => {
+  l = await lab("S1");
+  const upload = (rows: string) => l!.w.ok<{ recorded: unknown[]; rejected: Array<{ line: number; reason: string }> }>("POST", `${l!.w.base}/sales/settlements/import`, { provider: "CardCo", csv: `date,gross,fees,reference\n${rows}` });
+  const fees = async () => (await balances(l!))["expense.payment_fees"];
+  // Two equal payouts of one day in one file are two.
+  const rows = "2026-03-05,100.00,2.00,\n2026-03-05,100.00,2.00,\n2026-03-06,50.00,1.00,PO-9\n";
+  for (let time = 0; time < 2; time += 1) expect(await upload(rows)).toMatchObject({ rejected: [] });
+  expect(await fees()).toBe(500);
+  expect((await upload("2026-03-05,100.00,3.00,\n2026-03-06,60.00,1.00,PO-9\n2026-03-07,10.00,0.50,\n")).rejected).toEqual([{ line: 2, reason: "recorded with other amounts" }, { line: 3, reason: "recorded with other amounts" }]);
+  expect(await fees()).toBe(550);
+  const byHand = await l.w.call<{ error: { code: string } }>("POST", `${l.w.base}/sales/settlements`, { date: "2026-03-06", provider: "CardCo", reference: "PO-9", grossPence: 7_000, feesPence: 100 });
+  expect([byHand.status, byHand.body.error.code]).toEqual([409, "SETTLEMENT_RECORDED"]);
+});
+
+it("card refunds take their GST off the return, as the card sales put it on", async () => {
+  l = await lab("S2");
+  const boxes = async () => (await gstView(l!, "2026-07-01", "2026-09-30")).return.boxes;
+  await l.w.ok("POST", `${l.w.base}/sales/takings`, { date: "2026-08-05", rows: [{ method: "card", grossPence: 105_000 }] });
+  const { id } = await l.w.ok<{ id: string }>("POST", `${l.w.base}/sales/settlements`, { date: "2026-08-06", provider: "CardCo", grossPence: 105_000, feesPence: 0, refundsPence: 21_000 });
+  expect(await boxes()).toEqual([80_000, 0, 80_000, 0, 0, 4_000, 0, 4_000]);
+  expect(await balances(l)).toMatchObject({ card_clearing: 84_000, gst_control: -4_000, "income.refunds": 20_000 });
+  await l.w.ok("POST", `${l.w.base}/sales/settlements/${id}/void`, {});
+  // A shop that also sells zero-rated goods by card: the refund is of each kind in the same share.
+  await l.w.ok("POST", `${l.w.base}/sales/takings`, { date: "2026-08-07", rows: [{ method: "card", grossPence: 105_000, gstTreatment: "zero_rated" }] });
+  const before = await boxes();
+  await l.w.ok("POST", `${l.w.base}/sales/settlements`, { date: "2026-08-08", provider: "CardCo", grossPence: 210_000, feesPence: 0, refundsPence: 42_000 });
+  expect((await boxes()).map((pence, index) => pence - before[index])).toEqual([-41_000, -21_000, -20_000, 0, 0, -1_000, 0, -1_000]);
+});
+
+it("a stock count put right after the next year began opens the next year too", async () => {
+  l = await lab("S1", "2027-01-20T10:00:00Z");
+  const count = (yearId: string, closingPence: number) => l!.w.call<{ error?: { code: string } }>("POST", `${l!.w.base}/year-end/${yearId}`, { action: "stock", closingPence });
+  await count(l.books.yearId, 100_000);
+  await l.w.ok("PATCH", `${l.w.base}/financial-years/${l.books.yearId}`, { status: "closed" });
+  const next = await l.w.ok<{ id: string }>("POST", `${l.w.base}/financial-years`, { startDate: "2027-01-01", endDate: "2027-12-31" });
+  await count(next.id, 50_000);
+  expect((await count(l.books.yearId, 30_000)).status).toBe(200);
+  expect(await balances(l, "2027-01-01")).toMatchObject({ stock: 50_000, "cos.opening_stock": 30_000, "cos.closing_stock": -80_000 });
+});
+
+it("voiding the invoice of an asset takes the asset, its depreciation and its allowance away", async () => {
+  l = await lab("S1");
+  const { invoiceId } = await enterPurchase(l.w, l.books, bill("OVEN", "2026-03-20", 500_000), 0);
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { coding: [{ headingId: l.books.headings["Stock bought"], amount: "5000.00", gstTreatment: "zero_rated", isAsset: true }] });
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment: { status: "unpaid" } });
+  const year = (body: unknown) => l!.w.ok("POST", `${l!.w.base}/year-end/${l!.books.yearId}`, body);
+  const bridge = async () => (await l!.w.ok<{ assets: Array<{ asset: { id: string } }>; taxBridge: { taxableProfitPence: number } }>("GET", `${l!.w.base}/year-end/${l!.books.yearId}`));
+  // Income, so that there is a profit for the allowance to come off.
+  await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-03-21", lines: [{ description: "Work", netPence: 1_000_000, treatment: "standard" }] });
+  const [{ asset }] = (await bridge()).assets;
+  await l.w.persistence.yearEndRepository.saveAsset({ ...(await l.w.persistence.yearEndRepository.findAsset(l.w.businessId as never, asset.id))!, depreciationRatePercent: 20 });
+  await year({ action: "depreciation" });
+  await year({ action: "allowances" });
+  expect(await balances(l)).toHaveProperty(["expense.depreciation"]);
+  expect((await bridge()).taxBridge.taxableProfitPence).toBeLessThan(1_000_000);
+  await l.w.ok("POST", `/api/invoices/${invoiceId}/void`, {});
+  expect(await balances(l)).toEqual({ trade_debtors: 1_000_000, "income.sales": -1_000_000 });
+  await year({ action: "allowances" });
+  const after = await bridge();
+  expect([after.assets, after.taxBridge.taxableProfitPence]).toEqual([[], 1_000_000]);
+});
+
+it("an asset whose invoice is voided after its year was approved gives the allowance back in the open year", async () => {
+  l = await lab("S1", "2027-01-20T10:00:00Z");
+  const { invoiceId } = await enterPurchase(l.w, l.books, bill("OVEN", "2026-03-20", 500_000), 0);
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { coding: [{ headingId: l.books.headings["Stock bought"], amount: "5000.00", gstTreatment: "zero_rated", isAsset: true }] });
+  await l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment: { status: "unpaid" } });
+  await issueSale(l.w, { key: "S", customer: "Cafe", date: "2026-03-21", lines: [{ description: "Work", netPence: 1_000_000, treatment: "standard" }] });
+  interface Year { checks: Array<{ key: string; status: string }>; taxBridge: { taxableProfitPence: number } }
+  const path = (yearId: string) => `${l!.w.base}/year-end/${yearId}`;
+  const { checks, taxBridge } = await l.w.ok<Year>("GET", path(l.books.yearId));
+  await l.w.ok("POST", path(l.books.yearId), { action: "approve", notes: Object.fromEntries(checks.filter((check) => check.status === "open").map((check) => [check.key, "fine"])) });
+  await l.w.ok("PATCH", `${l.w.base}/financial-years/${l.books.yearId}`, { status: "closed" });
+  const next = await l.w.ok<{ id: string }>("POST", `${l.w.base}/financial-years`, { startDate: "2027-01-01", endDate: "2027-12-31" });
+  await l.w.ok("POST", `/api/invoices/${invoiceId}/void`, {});
+  const given = 1_000_000 - taxBridge.taxableProfitPence;
+  expect(given).toBeGreaterThan(0);
+  expect((await l.w.ok<Year>("GET", path(next.id))).taxBridge.taxableProfitPence).toBe(given);
+});
+
+it("a customer who pays too much: the line waits for the rest, and only for it", async () => {
+  l = await lab("S1");
+  const sale = (key: string, date: string, netPence: number) => issueSale(l!.w, { key, customer: "Quay Cafe", date, lines: [{ description: "Work", netPence, treatment: "standard" }] });
+  const first = await sale("A", "2026-03-21", 5_000);
+  await statement(l, "2026-04-01", "2026-04-30", [{ date: "2026-04-05", narrative: "QUAY CAFE", amountPence: 7_500 }]);
+  const { id } = await movementCalled(l, "QUAY CAFE");
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: id, parts: [{ source: "sales_invoice", itemId: first.id, amountPence: 5_000 }] });
+  const waiting = await review(l);
+  expect(waiting.lines).toMatchObject([{ movementId: id, amountPence: 2_500, ofPence: 7_500 }]);
+  expect(waiting.proposals).toEqual({});
+  const answer = (choice: unknown) => l!.w.call<{ rule: unknown }>("POST", `${l!.w.base}/review/${id}`, { choice });
+  // What takes the whole line would undo the match.
+  expect((await answer({ kind: "owner_in" })).status).toBeGreaterThanOrEqual(400);
+  // The next sale of that very amount is proposed for the rest.
+  const second = await sale("B", "2026-04-02", 2_500);
+  expect((await review(l)).proposals[id]).toMatchObject({ choice: { kind: "invoice", itemId: second.id }, basis: "invoice" });
+  expect((await answer({ kind: "invoice", source: "sales_invoice", itemId: second.id })).status).toBe(200);
+  expect(await balances(l)).toEqual({ [l.bankKey]: 7_500, "income.sales": -7_500 });
+  expect((await review(l)).total).toBe(0);
+  // Or it is something else: only the rest goes there, and no rule is learned from it.
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: id, parts: [{ source: "sales_invoice", itemId: second.id, amountPence: 0 }] });
+  expect((await answer({ kind: "category", headingId: l.books.headings["Sales"] })).body).toMatchObject({ rule: null });
+  expect(await balances(l)).toEqual({ [l.bankKey]: 7_500, trade_debtors: 2_500, "income.sales": -10_000 });
+  expect((await review(l)).total).toBe(0);
+});
+
+it("a movement, a transfer or an adjustment sent again after a lost answer is not entered twice", async () => {
+  l = await lab("S1");
+  const { base } = l.w;
+  const bodies: Array<[string, Record<string, unknown>]> = [
+    [`${base}/movements`, { accountId: l.books.cashAccountId, date: "2026-03-30", narrative: "Stamps", headingId: l.books.headings["Phone"], amount: "-10.00" }],
+    [`${base}/transfers`, { fromAccountId: l.books.bankAccountId, toAccountId: l.books.cashAccountId, date: "2026-03-30", amount: "50.00", headingId: l.books.headings["Owner drawings"] }],
+    [`${base}/ledger/adjustments`, { kind: "off_bank", account: "expense.office", direction: "cost", date: "2026-03-30", amountPence: 700, explanation: "home phone" }],
+  ];
+  for (const [path, body] of bodies) {
+    const first = await l.w.ok<Record<string, unknown>>("POST", path, { clientKey: "guard-send-1", ...body });
+    expect(await l.w.ok("POST", path, { clientKey: "guard-send-1", ...body })).toEqual(first);
+    // Changed after the lost answer: it says that the first one was saved.
+    const changed = await l.w.call<{ error: { code: string } }>("POST", path, { clientKey: "guard-send-2", previousKeys: ["guard-send-1"], ...body });
+    expect([changed.status, changed.body.error.code]).toEqual([409, "ALREADY_SAVED"]);
+  }
+  const once = await balances(l);
+  expect(once).toMatchObject({ [l.bankKey]: -5_000, [l.cashKey]: 4_000, owner_capital: -700 });
+  // Another one, with its own key, is another one.
+  for (const [path, body] of bodies) await l.w.ok("POST", path, { clientKey: "guard-send-3", ...body });
+  expect(await balances(l)).toEqual(Object.fromEntries(Object.entries(once).map(([account, pence]) => [account, pence * 2])));
+});
+
+it("a statement that is in another account already is not entered in this one without asking", async () => {
+  l = await lab("S1");
+  const second = await l.w.ok<{ id: string }>("POST", `${l.w.base}/money-accounts`, { name: "Second bank", kind: "bank" });
+  const lines = [{ date: "2026-03-05", narrative: "SHOP ONE", amountPence: -1_234 }, { date: "2026-03-06", narrative: "SHOP TWO", amountPence: -4_321 }];
+  await statement(l, "2026-03-01", "2026-03-31", lines);
+  const file = { accountId: second.id, csv: csvOf(lines) };
+  expect((await l.w.ok<{ alsoIn: { id: string } | null }>("POST", `${l.w.base}/statement-imports/preview`, file)).alsoIn).toMatchObject({ id: l.books.bankAccountId });
+  const refused = await l.w.call<{ error: { code: string } }>("POST", `${l.w.base}/statement-imports`, file);
+  expect([refused.status, refused.body.error.code]).toEqual([422, "IN_ANOTHER_ACCOUNT"]);
+  expect(await movements(l)).toHaveLength(2);
+  // The owner says that it is of this account all the same.
+  expect((await l.w.ok<{ imported: number }>("POST", `${l.w.base}/statement-imports`, { ...file, inBoth: true })).imported).toBe(2);
+  // A file with a line of its own is another statement.
+  expect((await statement(l, "2026-03-07", "2026-03-31", [{ date: "2026-03-07", narrative: "SHOP THREE", amountPence: -99 }], { accountId: second.id })).status).toBe(201);
+});

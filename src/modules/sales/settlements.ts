@@ -6,7 +6,9 @@ import { parsePounds } from "../accounting/money";
 import { assertPeriodOpen } from "../ledger/contract";
 import { audit, authorize, boundedText, isoDate, optionalClientKey, positivePence, todayOf, type SalesDependencies } from "./context";
 import { createOnce, idFromClientKey, refuseSavedBefore } from "../shared/client-key";
-import { settlementLines } from "./posting";
+import { splitGst, type GstTreatment } from "../gst/contract";
+import { roundedShare } from "../gst/return";
+import { settlementLines, type RefundPart } from "./posting";
 import { SalesError, type Settlement } from "./types";
 
 export interface RecordSettlementInput {
@@ -22,11 +24,47 @@ export interface RecordSettlementInput {
   refundsPence?: number;
 }
 
+/** How far back the card sales say what a refund was of. */
+const REFUND_DAYS = 92;
+
+/**
+ * The GST of a payout's refunds. The report says how much was given back, not of what: it is what the card takings of the last
+ * three months were, in their own shares, and standard when there are none.
+ */
+async function refundParts(businessId: BusinessId, date: string, refundsPence: number, deps: SalesDependencies): Promise<RefundPart[]> {
+  const profile = await deps.profile.profileAt(businessId, date);
+  if (refundsPence === 0 || !profile.gst.registered) return [];
+  const from = new Date(Date.parse(`${date}T00:00:00Z`) - REFUND_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const sold = new Map<GstTreatment, number>();
+  for (const taking of await deps.sales.listTakings(businessId)) {
+    if (taking.method !== "card" || taking.voidedAt || taking.kind === "tip" || taking.kind === "deposit" || taking.takingDate < from || taking.takingDate > date) continue;
+    const treatment = taking.gstTreatment ?? "standard";
+    sold.set(treatment, (sold.get(treatment) ?? 0) + taking.grossPence);
+  }
+  if (sold.size === 0) sold.set("standard", 1);
+  const parts: RefundPart[] = [];
+  let [left, leftSold] = [refundsPence, [...sold.values()].reduce((total, pence) => total + pence, 0)];
+  for (const [treatment, pence] of sold) {
+    // Of what is left, so the parts add up to the refunds to the penny.
+    const grossPence = roundedShare(left, pence, leftSold);
+    left -= grossPence;
+    leftSold -= pence;
+    if (grossPence === 0) continue;
+    const { gstPence } = await splitGst({ profile, date, treatment, grossPence });
+    parts.push({ treatment, netPence: grossPence - gstPence, gstPence });
+  }
+  return parts;
+}
+
+type Figures = { date: string; grossPence: number; feesPence?: number; refundsPence?: number };
+const sameFigures = (stored: Settlement, row: Figures): boolean =>
+  stored.settlementDate === row.date && stored.grossPence === row.grossPence && stored.feesPence === (row.feesPence ?? 0) && stored.refundsPence === (row.refundsPence ?? 0);
+
 /**
  * A processor payout: the gross it covers, less fees, less refunds. The gross was cleared into the card account when the
  * takings were recorded; this clears the fees and refunds out of it, leaving the payout for the bank line to match.
  * A repeated request (same `clientKey`) returns the payout it made the first time.
- * A settlement with the same provider and reference is returned as it is, so a re-imported report adds nothing.
+ * A settlement with the same provider, reference and figures is returned as it is, so a re-imported report adds nothing.
  */
 export async function recordSettlement(businessId: BusinessId, input: RecordSettlementInput, actor: OnboardingActor, deps: SalesDependencies): Promise<Settlement> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
@@ -48,13 +86,16 @@ export async function recordSettlement(businessId: BusinessId, input: RecordSett
   if (payoutPence < 0) throw new SalesError("INVALID_SALES_REQUEST", "payout");
   if (reference) {
     const existing = await deps.sales.findSettlementByReference(businessId, provider, reference);
+    // The same payout is returned; the same reference with other amounts is a correction, and it must not look saved.
+    if (existing && !sameFigures(existing, { date, grossPence, feesPence, refundsPence })) throw new SalesError("SETTLEMENT_RECORDED");
     if (existing) return existing;
   }
   await assertPeriodOpen(deps.ledger, businessId, date);
+  const refunds = await refundParts(businessId, date, refundsPence, deps);
   return createOnce(findRepeated, () => deps.sales.transaction(async () => {
     const saved = await deps.sales.createSettlement({ id, businessId, settlementDate: date, provider, reference, grossPence, feesPence, refundsPence, payoutPence, voidedAt: null, createdBy: context.actorId, createdAt: new Date().toISOString() });
     if (feesPence + refundsPence > 0) {
-      await deps.ledger.post({ businessId, sourceKind: "settlement", sourceId: saved.id, date, narrative: `${provider} payout${reference ? ` ${reference}` : ""}`, lines: settlementLines(saved) });
+      await deps.ledger.post({ businessId, sourceKind: "settlement", sourceId: saved.id, date, narrative: `${provider} payout${reference ? ` ${reference}` : ""}`, lines: settlementLines(saved, refunds) });
     }
     await audit(deps, context, { type: "settlement_recorded", entityId: saved.id, metadata: { provider, payoutPence } });
     return saved;
@@ -135,17 +176,29 @@ export function parseSettlementCsv(text: string, provider: string): { rows: Pars
   return { rows, rejected };
 }
 
-/** Records every readable row of a payout report; rows already recorded are skipped by their reference. */
+/**
+ * Records every readable row of a payout report. A row already recorded is skipped: by its reference, or without one by its day
+ * and amounts (two equal payouts of one report are two). One recorded with other amounts is listed, not added beside it.
+ */
 export async function importSettlementCsv(businessId: BusinessId, input: { provider: string; csv: string }, actor: OnboardingActor, deps: SalesDependencies): Promise<{ recorded: Settlement[]; rejected: Array<{ line: number; reason: string }> }> {
   const provider = boundedText(input?.provider, "provider", 100)!;
   if (typeof input.csv !== "string" || input.csv.length > 1_000_000) throw new SalesError("INVALID_SALES_REQUEST", "csv");
   const parsed = parseSettlementCsv(input.csv, provider);
   const recorded: Settlement[] = [];
   const rejected = [...parsed.rejected];
+  const before = (await deps.sales.listSettlements(businessId)).filter((stored) => stored.provider === provider && stored.voidedAt === null);
+  const taken = new Set<string>();
   for (const row of parsed.rows) {
     try {
+      if (!row.reference) {
+        const ofDay = before.filter((stored) => stored.settlementDate === row.date && !taken.has(stored.id));
+        const same = ofDay.find((stored) => sameFigures(stored, row));
+        if (same) { taken.add(same.id); recorded.push(same); continue; }
+        if (ofDay.some((stored) => !parsed.rows.some((other) => sameFigures(stored, other)))) throw new SalesError("SETTLEMENT_RECORDED");
+      }
       recorded.push(await recordSettlement(businessId, row, actor, deps));
     } catch (error) {
+      if (error instanceof SalesError && error.code === "SETTLEMENT_RECORDED") { rejected.push({ line: row.line, reason: "recorded with other amounts" }); continue; }
       if (!(error instanceof SalesError) || error.code !== "INVALID_SALES_REQUEST") throw error;
       rejected.push({ line: row.line, reason: "amounts do not add up" });
     }

@@ -26,7 +26,8 @@ describe.each(MODES)("takings (%s)", (mode) => {
     const balances = await kit.ledger.balances(kit.businessId, { to: "2026-12-31" });
     expect(balances.get(CONTROL.cardClearing)).toBe(101062);
     expect(balances.get(SYSTEM.paymentFees)).toBe(1838);
-    expect(balances.get(SYSTEM.salesRefunds)).toBe(2100);
+    expect(balances.get(SYSTEM.salesRefunds)).toBe(2000);
+    expect(balances.get(CONTROL.gst)).toBe(-4900);
 
     const [, , settlementSource] = kit.sources;
     expect(await settlementSource.list(kit.businessId)).toMatchObject([{ id: settlement.id, account: CONTROL.cardClearing, outstandingPence: 101062 }]);

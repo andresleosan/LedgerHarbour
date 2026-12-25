@@ -8,11 +8,11 @@ import { StatementAiUnavailableError, TOO_MANY_OPTIONS, type LineOption, type Li
 import { statementQuestions, type StatementQuestion } from "../experience/questions";
 import type { OpenItemSource } from "../registry/contract";
 import { createReviewAiRateLimiter, type RateLimiter } from "../security/rate-limit";
-import { liveAllocations } from "./allocations";
-import { linesToCode } from "./checks";
+import { leftToPlace, linesToCode } from "./checks";
 import { confirmSuggestions } from "./confirm";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, movementsInRange, penceOf, type BankContext, type BankDependencies } from "./context";
 import { listLoans, recordLoanRepayment } from "./loans";
+import { loanFits, loansToReceive, plainlyControl, recordGstSettlement, recordLoanReceived, settlesGst } from "./control-lines";
 import { mayPayOpenItem, openItemsOf } from "./open-item-doubt";
 import { setMovementKind } from "./owner-money";
 import type { CodingRule } from "./repository";
@@ -37,6 +37,10 @@ export type ReviewChoice =
   | { kind: "owner_in" }
   | { kind: "owner_out" }
   | { kind: "loan"; loanId: string; interestPence?: number }
+  // GST paid to Revenue Jersey or refunded by it.
+  | { kind: "gst" }
+  // The money of a loan coming in: one already written down, or a new one from `lender`.
+  | { kind: "loan_in"; loanId: string | null; lender?: string }
   // A transfer with another of the owner's accounts; the heading both legs take, null in a proposal when none is known yet.
   | { kind: "transfer"; accountId: string; headingId: string | null };
 
@@ -69,8 +73,8 @@ export interface LineProposalView {
   choice: ReviewChoice;
   /** The category, contact, lender or account name; empty for owner money. */
   label: string;
-  /** Who proposes it: the reader, an unpaid item that fits, a rule of the owner's, or what was done with the same description before. */
-  basis: "reader" | "invoice" | "rule" | "history";
+  /** Who proposes it: the reader, an unpaid item that fits, what the line itself plainly says, a rule of the owner's, or what was done with the same description before. */
+  basis: "reader" | "invoice" | "text" | "rule" | "history";
   /** The reader's sentence and the language it is in; null for the others. */
   reason: string | null;
   locale: "en" | "es" | null;
@@ -120,6 +124,8 @@ export interface ReviewQueue {
   proposals?: Record<string, LineProposalView>;
   /** Shown lines with the same key say the same and are proposed the same: one row for all of them. */
   alike?: Record<string, string>;
+  /** Whether the business settles GST with Revenue Jersey, so the list of choices has it. */
+  gst?: boolean;
   aiEnabled: boolean;
   /** Whether this person may file lines. */
   canEdit?: boolean;
@@ -145,11 +151,11 @@ export function acceptedRuleText(text: unknown, description: string): string | n
 export const openItemSources = (context: Pick<BankContext, "sources">): Promise<readonly OpenItemSource[]> =>
   Promise.resolve(context.sources ? context.sources() : import("../registry").then((module) => module.registry.openItemSources));
 
-/** The same lines the tray and the close checks count: statement lines with no category, no kind and nothing allocated. */
+/** The same lines the tray and the close checks count: statement lines with no category and no kind, and something of them not matched. */
 async function waitingLine(context: BankContext, movementId: unknown): Promise<Movement> {
   const line = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
   if (!line || line.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
-  const allocated = (await liveAllocations(context.money, context.businessId, await context.bank.listAllocationsForMovement(context.businessId, line.id))).length > 0;
+  const allocated = (await leftToPlace(context, context.businessId, line)) === 0;
   if (line.origin !== "statement" || line.headingId !== null || (line.kind ?? "ordinary") !== "ordinary" || allocated) throw new BankError(BANK_ERROR_CODES.LINE_NOT_WAITING);
   return line;
 }
@@ -160,6 +166,10 @@ export interface ReviewTarget {
   label: string;
 }
 type Target = ReviewTarget;
+
+/** Whether part of the line is matched already: only a category or another item can take the rest without undoing that. */
+export const partlyPlaced = async (context: BankContext, line: Movement): Promise<boolean> => (await leftToPlace(context, context.businessId, line)) < Math.abs(penceOf(line));
+const TAKES_THE_REST: readonly ReviewChoice["kind"][] = ["category", "invoice"];
 
 /** A line still waiting in «Por revisar», or a refusal (LINE_NOT_WAITING, MOVEMENT_NOT_FOUND). */
 export async function waitingReviewLine(context: BankContext, movementId: string): Promise<Movement> {
@@ -174,6 +184,7 @@ export async function reviewTargets(context: BankContext, line: Movement, actor:
 /** The closed list for one line. The AI sees opaque ids and names only; the ids map back here and nowhere else. */
 async function targetsFor(context: BankContext, line: Movement, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<Target[]> {
   const pence = penceOf(line);
+  const left = await leftToPlace(context, context.businessId, line);
   const targets: Target[] = [];
   const headings = (await context.headings.listByBusinessId(context.businessId)).filter((heading) => heading.isActive && heading.blockedReason === null);
   headings.forEach((heading, index) => targets.push({ option: { id: `c${index + 1}`, kind: "category", label: `${heading.displayName} (${heading.group})` }, choice: { kind: "category", headingId: heading.id }, label: heading.displayName }));
@@ -186,8 +197,10 @@ async function targetsFor(context: BankContext, line: Movement, actor: Onboardin
     const item = (await sources.find((source) => source.source === suggestion.source)?.list(context.businessId))?.find((candidate) => candidate.id === suggestion.itemId);
     const name = item?.contactName ?? "";
     invoices += 1;
-    targets.push({ option: { id: `i${invoices}`, kind: "invoice", label: `Unpaid item from ${name} for £${formatPence(Math.abs(pence))}` }, choice: { kind: "invoice", source: suggestion.source, itemId: suggestion.itemId }, label: name });
+    targets.push({ option: { id: `i${invoices}`, kind: "invoice", label: `Unpaid item from ${name} for £${formatPence(left)}` }, choice: { kind: "invoice", source: suggestion.source, itemId: suggestion.itemId }, label: name });
   }
+
+  if (left < Math.abs(pence)) return targets;
 
   targets.push(pence > 0
     ? { option: { id: "owner", kind: "owner_in", label: "Money the owner put into the business" }, choice: { kind: "owner_in" }, label: "" }
@@ -197,11 +210,23 @@ async function targetsFor(context: BankContext, line: Movement, actor: Onboardin
       targets.push({ option: { id: `l${index + 1}`, kind: "loan", label: `Repayment of the loan from ${loan.lender}` }, choice: { kind: "loan", loanId: loan.id }, label: loan.lender });
     });
   }
+  // Installed readers know no kind for these two: to them they are categories, and only the id says which.
+  if (await settlesGst(context.profile, context.businessId, line.movementDate)) targets.push({ option: { id: "gst", kind: "category", label: pence < 0 ? "GST return paid to Revenue Jersey, the tax office (liabilities)" : "GST refund from Revenue Jersey, the tax office (liabilities)" }, choice: { kind: "gst" }, label: "" });
+  const received = await loanReceived(context, line);
+  if (pence > 0) targets.push({ option: { id: "loan_in", kind: "category", label: "Loan received: the money a lender or bank lends the business (liabilities)" }, choice: received.choice, label: received.label });
   const { headingId } = await suggestTransferHeading(context.businessId, actor, dependencies);
   (await context.money.listAccounts(context.businessId)).filter((account) => account.isActive && account.id !== line.moneyAccountId).forEach((account, index) => {
     targets.push({ option: { id: `t${index + 1}`, kind: "transfer", label: `${pence < 0 ? "Transfer to" : "Transfer from"} the owner's own account ${account.name}` }, choice: { kind: "transfer", accountId: account.id, headingId }, label: account.name });
   });
   return targets;
+}
+
+/** «Préstamo recibido» for a line: the loan written down for this amount, or a new one called as the bank calls the line. */
+async function loanReceived(context: BankContext, line: Pick<Movement, "movementDate" | "amount" | "narrative">, known?: Awaited<ReturnType<typeof loansToReceive>>): Promise<{ choice: ReviewChoice; label: string; written: boolean }> {
+  const fits = (known ?? await loansToReceive(context, context.businessId)).filter((loan) => loanFits(loan, { date: line.movementDate, pence: penceOf(line) }));
+  if (fits.length === 1) return { choice: { kind: "loan_in", loanId: fits[0].id }, label: fits[0].lender, written: true };
+  const lender = line.narrative === STATEMENT_DEFAULT_NARRATIVE ? "" : line.narrative;
+  return { choice: { kind: "loan_in", loanId: null, lender }, label: lender, written: false };
 }
 
 /**
@@ -216,7 +241,8 @@ async function transferCounterpart(context: BankContext, line: Movement, account
   const shift = (days: number) => new Date((day(line.movementDate) + days) * 86_400_000).toISOString().slice(0, 10);
   const opposite = (await movementsInRange(context, context.businessId, { from: shift(-TRANSFER_MATCH_DAYS), to: shift(TRANSFER_MATCH_DAYS) }, accountId))
     .filter((movement) => penceOf(movement) === -pence);
-  const waiting = new Set((await linesToCode(context, context.businessId, { from: line.movementDate, to: line.movementDate })).map((movement) => movement.id));
+  const waiting = new Set<string>();
+  for (const movement of await linesToCode(context, context.businessId, { from: line.movementDate, to: line.movementDate })) if (!(await partlyPlaced(context, movement))) waiting.add(movement.id);
   const sameDay = opposite
     .filter((movement) => waiting.has(movement.id) && movement.transferGroupId === null && movement.movementDate === line.movementDate && movement.financialYearId === line.financialYearId)
     .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
@@ -317,12 +343,15 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   const line = await guarded(() => waitingLine(context, movementId));
   const choice = application?.choice;
+  const part = await partlyPlaced(context, line);
+  if (part && choice && !TAKES_THE_REST.includes(choice.kind)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
   let rule: KeptRule | null = null;
   let transferGroupId: string | null = null;
   switch (choice?.kind) {
     case "category": {
       // A line the bank gave no description keeps no rule: there is nothing in it to recognise the next one by.
-      const describable = line.narrative !== STATEMENT_DEFAULT_NARRATIVE;
+      // Nor does the rest of a line: the next one is not to be filed whole where only the rest of this one went.
+      const describable = !part && line.narrative !== STATEMENT_DEFAULT_NARRATIVE;
       const wanted = describable ? application.ruleText ?? null : null;
       const text = describable ? acceptedRuleText(wanted ?? line.narrative, line.narrative) : null;
       if (wanted !== null && text === null) throw new BankError(BANK_ERROR_CODES.INVALID_RULE);
@@ -354,6 +383,12 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
       await recordLoanRepayment(context.businessId, line.id, { loanId: choice.loanId, capitalPence: total - interestPence, interestPence }, actor, dependencies);
       break;
     }
+    case "gst":
+      await recordGstSettlement(context, line.id);
+      break;
+    case "loan_in":
+      await recordLoanReceived(context, line.id, choice);
+      break;
     case "transfer": {
       if (typeof choice.accountId !== "string" || typeof choice.headingId !== "string" || choice.accountId === line.moneyAccountId) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
       const account = await context.money.findAccount(choice.accountId, context.businessId);
@@ -391,7 +426,7 @@ export async function confirmTogether(businessId: BusinessId, lines: readonly { 
   for (const { movementId, choice } of lines) {
     try {
       const line = await guarded(() => waitingLine(context, movementId));
-      if (!TOGETHER_KINDS.includes(choice.kind) || Math.abs(penceOf(line)) > AUTO_CLASSIFY_MAX_PENCE || mayPayOpenItem(line, openItems)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      if (!TOGETHER_KINDS.includes(choice.kind) || Math.abs(penceOf(line)) > AUTO_CLASSIFY_MAX_PENCE || await partlyPlaced(context, line) || mayPayOpenItem(line, openItems)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
       await applyReviewChoice(context.businessId, movementId, { choice, proposal: "accepted", keepRule: false }, actor, dependencies);
       results.push({ movementId, ok: true });
     } catch (error) {
@@ -482,8 +517,8 @@ async function keptProposals(queue: WorkerQueue | null | undefined, businessId: 
 
 /**
  * The proposed answer of each line, checked again now: a category still usable, a loan still owed, an item that still fits.
- * An unpaid item with this very name and amount comes first (filed as a cost, it would count twice), then the reader's
- * answer, then the owner's rules and history. A line none of them knows has no proposal.
+ * An unpaid item with this very name and amount comes first (filed as a cost, it would count twice), then what the line
+ * plainly says (GST, a loan), then the reader's answer, then the owner's rules and history. A line none of them knows has no proposal.
  */
 async function proposalsFor(context: BankContext, questions: readonly StatementQuestion[], alone: ReadonlySet<string>, actor: OnboardingActor, dependencies: ReviewDependencies): Promise<Record<string, LineProposalView>> {
   const kept = await keptProposals(dependencies.workerQueue, context.businessId);
@@ -491,6 +526,15 @@ async function proposalsFor(context: BankContext, questions: readonly StatementQ
   const kinds = new Set([...kept.values()].map((value) => value.choice.kind));
   const loans = kinds.has("loan") ? new Map((await listLoans(context.businessId, actor, dependencies)).filter((loan) => loan.isActive && loan.outstandingPence > 0).map((loan) => [loan.id, loan.lender])) : new Map<string, string>();
   const accounts = kinds.has("transfer") ? new Map((await context.money.listAccounts(context.businessId)).filter((account) => account.isActive).map((account) => [account.id, account.name])) : new Map<string, string>();
+  const toReceive = questions.some((question) => question.direction === "in") ? await loansToReceive(context, context.businessId) : [];
+  /** GST or a loan coming in, when the line says so itself or a loan written down is waiting for this amount. */
+  const plain = async (question: StatementQuestion): Promise<Pick<LineProposalView, "choice" | "label"> | null> => {
+    const says = plainlyControl(question.narrative, question.direction === "out" ? -question.amountPence : question.amountPence);
+    if (says === "gst" && await settlesGst(context.profile, context.businessId, question.date)) return { choice: { kind: "gst" }, label: "" };
+    if (question.direction === "out" || says === "gst") return null;
+    const { choice, label, written } = await loanReceived(context, { movementDate: question.date, amount: formatPence(question.amountPence), narrative: question.narrative }, toReceive);
+    return says === "loan_in" || written ? { choice, label } : null;
+  };
   const labelOf = (choice: ReviewChoice, question: StatementQuestion): string | null => {
     switch (choice.kind) {
       case "category": return headings.get(choice.headingId) ?? null;
@@ -498,6 +542,8 @@ async function proposalsFor(context: BankContext, questions: readonly StatementQ
       case "owner_in": return question.direction === "in" ? "" : null;
       case "owner_out": return question.direction === "out" ? "" : null;
       case "loan": return question.direction === "out" ? loans.get(choice.loanId) ?? null : null;
+      case "gst": return "";
+      case "loan_in": return question.direction === "in" ? choice.lender ?? toReceive.find((loan) => loan.id === choice.loanId)?.lender ?? null : null;
       case "transfer": return choice.accountId === question.accountId ? null : accounts.get(choice.accountId) ?? null;
       default: return null;
     }
@@ -505,7 +551,14 @@ async function proposalsFor(context: BankContext, questions: readonly StatementQ
   const proposals: Record<string, LineProposalView> = {};
   for (const question of questions) {
     const together = (choice: ReviewChoice) => TOGETHER_KINDS.includes(choice.kind) && !alone.has(question.movementId);
-    const fromReader = kept.get(question.movementId);
+    // The reader was asked about the whole line, and so is what the line says of itself.
+    const part = question.ofPence !== undefined;
+    const fromReader = part ? undefined : kept.get(question.movementId);
+    const says = part || question.suggested?.basis === "invoice" ? null : await plain(question);
+    if (says) {
+      proposals[question.movementId] = { ...says, basis: "text", reason: null, locale: null, ruleText: null, source: null, sure: true, together: false };
+      continue;
+    }
     const label = fromReader && fromReader.updatedAt === question.updatedAt ? labelOf(fromReader.choice, question) : null;
     if (fromReader && label !== null && question.suggested?.basis !== "invoice") {
       // The transfer category may have been learned since the reader was asked.
@@ -562,7 +615,7 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
   const mayPay = questions
     .filter((question) => mayPayOpenItem({ movementDate: question.date, amount: formatPence(question.direction === "out" ? -question.amountPence : question.amountPence), narrative: question.narrative }, openItems))
     .map((question) => question.movementId);
-  const alone = new Set([...tooBig, ...mayPay]);
+  const alone = new Set([...tooBig, ...mayPay, ...questions.filter((question) => question.ofPence !== undefined).map((question) => question.movementId)]);
   const proposals = await proposalsFor(context, questions, alone, actor, dependencies);
   const alike: Record<string, string> = {};
   for (const question of questions) {
@@ -571,7 +624,9 @@ export async function reviewQueue(businessId: BusinessId, limit: number, actor: 
     if (!question.narrative || alone.has(question.movementId) || (proposal && !proposal.together)) continue;
     alike[question.movementId] = JSON.stringify([normaliseDescription(question.narrative), question.direction, question.accountId, proposal?.choice ?? null]);
   }
-  return { lines: questions, total, proposals, alike, byRule, byReader: byReader.slice(0, RULE_LINES_SHOWN), classifying, tooBig, mayPay, aiEnabled: dependencies.aiEnabled ?? Boolean(dependencies.ai),
+  return { lines: questions, total, proposals, alike, byRule, byReader: byReader.slice(0, RULE_LINES_SHOWN), classifying, tooBig, mayPay,
+    gst: await settlesGst(context.profile, context.businessId, new Date().toISOString().slice(0, 10)),
+    aiEnabled: dependencies.aiEnabled ?? Boolean(dependencies.ai),
     canEdit: await authorizeBank(businessId, actor, dependencies, "edit_finance").then(() => true, () => false),
     readerOnline: classifying.length > 0 && await dependencies.workerQueue!.online(),
   };

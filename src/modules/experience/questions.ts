@@ -1,6 +1,6 @@
 import { STATEMENT_DEFAULT_NARRATIVE } from "../accounting/statement-import-service";
 import type { HeadingGroup, HeadingRepository } from "../accounting/heading-service";
-import { linesToCode } from "../bank/checks";
+import { leftToPlace, linesToCode } from "../bank/checks";
 import { movementsInRange, penceOf, type BankData } from "../bank/context";
 import { onlyReaderDecided } from "../bank/reader-filed";
 import { historyByText, suggestForMovement } from "../bank/suggestions";
@@ -19,8 +19,10 @@ export interface StatementQuestion {
   accountId: string;
   date: string;
   direction: "in" | "out";
-  /** Always positive. */
+  /** Always positive; what is still to place, when part of the line is matched already. */
   amountPence: number;
+  /** The whole line, when part of it is matched already. */
+  ofPence?: number;
   /** What the bank printed for the line; empty when it printed nothing. */
   narrative: string;
   answers: QuestionAnswer[];
@@ -75,6 +77,8 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
   const questions: StatementQuestion[] = [];
   for (const movement of waiting.slice(0, limit)) {
     const pence = penceOf(movement);
+    const left = await leftToPlace(deps.data, businessId, movement);
+    const part = left < Math.abs(pence);
     const direction = pence < 0 ? "out" : "in";
     const answers: QuestionAnswer[] = [];
     const taken = new Set<string>();
@@ -96,7 +100,8 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
         addHeading(suggestion.headingId);
         const answer = answers.find((candidate) => candidate.kind === "heading" && candidate.headingId === suggestion.headingId);
         // A line somebody sent back was often filed by that very rule: it is not proposed again.
-        if (answer && !(suggestion.type === "rule" && movement.updatedAt !== movement.createdAt)) suggested ??= { basis: suggestion.type === "rule" ? "rule" : "history", answer };
+        // The category of whole lines says nothing of what is left of this one.
+        if (answer && !part && !(suggestion.type === "rule" && movement.updatedAt !== movement.createdAt)) suggested ??= { basis: suggestion.type === "rule" ? "rule" : "history", answer };
       }
     }
     const groups = direction === "out" ? OUT_GROUPS : IN_GROUPS;
@@ -106,7 +111,8 @@ export async function statementQuestions(businessId: BusinessId, deps: QuestionD
       accountId: movement.moneyAccountId,
       date: movement.movementDate,
       direction,
-      amountPence: Math.abs(pence),
+      amountPence: left,
+      ...(part ? { ofPence: Math.abs(pence) } : {}),
       narrative: movement.narrative === STATEMENT_DEFAULT_NARRATIVE ? "" : movement.narrative,
       answers,
       suggested,

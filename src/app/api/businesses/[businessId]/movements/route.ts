@@ -4,7 +4,7 @@ import { z } from "zod";
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { createMovement, listMovements } from "../../../../../modules/accounting/money-service";
 import { MOVEMENT_ORIGINS } from "../../../../../modules/accounting/money-repository";
-import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson } from "../../../../../modules/accounting/money-route-support";
+import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson, repeatableFields } from "../../../../../modules/accounting/money-route-support";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
@@ -17,6 +17,7 @@ const createSchema = z.object({
   headingId: z.string(),
   amount: z.string(),
   origin: z.enum(MOVEMENT_ORIGINS).optional(),
+  ...repeatableFields,
 }).strict();
 
 export async function GET(request: Request, context: RouteContext) {
@@ -26,7 +27,13 @@ export async function GET(request: Request, context: RouteContext) {
   const yearId = query.get("yearId");
   if (!yearId) return invalidMoneyRequest();
   try {
-    return NextResponse.json(await listMovements((await context.params).businessId as BusinessId, { yearId, accountId: query.get("accountId") ?? undefined }, actor, moneyDependencies()));
+    const businessId = (await context.params).businessId as BusinessId;
+    const deps = moneyDependencies();
+    const movements = await listMovements(businessId, { yearId, accountId: query.get("accountId") ?? undefined }, actor, deps);
+    // What a line with no category settles, so the list does not say it still needs one.
+    const settles = new Map<string, { source: string; pence: number }>();
+    for (const { movementId, source, amountPence } of await deps.bank.listAllocations(businessId)) settles.set(movementId, { source, pence: (settles.get(movementId)?.pence ?? 0) + amountPence });
+    return NextResponse.json(movements.map((movement) => (settles.has(movement.id) ? { ...movement, settles: settles.get(movement.id) } : movement)));
   } catch (error) { return moneyErrorResponse(error); }
 }
 

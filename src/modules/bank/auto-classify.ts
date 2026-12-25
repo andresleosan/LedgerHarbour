@@ -13,8 +13,9 @@ import type { LineProposalInput, LineProposalOutput } from "../worker/contract";
 import { WorkerJobConflictError, type WorkerJob, type WorkerJobOutcome } from "../worker/queue";
 import { linesToCode } from "./checks";
 import { authorizeBank, penceOf } from "./context";
+import { plainlyControl } from "./control-lines";
 import { mayPayOpenItem, openItemsOf } from "./open-item-doubt";
-import { applyReaderCategory, openItemSources, reviewTargets, waitingReviewLine, type ReaderFiling, type ReviewDependencies } from "./review";
+import { applyReaderCategory, openItemSources, partlyPlaced, reviewTargets, waitingReviewLine, type ReaderFiling, type ReviewDependencies } from "./review";
 
 /**
  * LH-082 (AUT-4), the third automatic path: every statement line left in «Por revisar» (no rule filed it) is put to the
@@ -83,6 +84,8 @@ export async function queueAutoClassification(businessId: BusinessId, movementId
     for (const movementId of movementIds.slice(0, AUTO_CLASSIFY_PER_IMPORT)) {
       try {
         const line = await waitingReviewLine(context, movementId);
+        // The rest of a line that was paid too much is the person's to say.
+        if (await partlyPlaced(context, line)) continue;
         const targets = await reviewTargets(context, line, actor, dependencies);
         // A business's first account comes before its categories: with none to choose, the question waits for askAboutWaitingLines.
         if (!targets.some((target) => target.choice.kind === "category")) continue;
@@ -97,8 +100,8 @@ export async function queueAutoClassification(businessId: BusinessId, movementId
         if (!(await limiter.limit(context.businessId)).success) break;
         const categories: Record<string, string> = {};
         for (const target of targets) if (target.choice.kind === "category") categories[target.option.id] = target.choice.headingId;
-        // A line somebody filed and sent back, or with an invoice it seems to pay, is the person's to decide.
-        const onlyPropose = line.updatedAt !== line.createdAt || targets.some((target) => target.choice.kind === "invoice");
+        // A line somebody filed and sent back, with an invoice it seems to pay, or that says it is GST or a loan, is the person's to decide.
+        const onlyPropose = line.updatedAt !== line.createdAt || plainlyControl(line.narrative, penceOf(line)) !== null || targets.some((target) => target.choice.kind === "invoice");
         const payload: AutoProposalPayload = { input, auto: {
           movementId: line.id, actorId: context.actorId, updatedAt: line.updatedAt, categories,
           choices: Object.fromEntries(targets.map((target) => [target.option.id, target.choice])), ...(onlyPropose ? { onlyPropose } : {}),

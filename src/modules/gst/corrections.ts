@@ -20,7 +20,10 @@ export interface CorrectionInput {
   box: 6 | 7;
   /** The day the correction is made; the return that holds it is the current return. */
   date: string;
-  /** Where the other side of the correction goes. Defaults to the suspense account so the owner must place it. */
+  /**
+   * Where the other side of the correction goes. Defaults to the suspense account so the owner must place it; the GST account
+   * itself when the books hold the GST already (an entry made after filing) and only the return is missing it.
+   */
   counterAccount?: AccountKey;
   /** Makes the request safe to repeat: the same key again returns the correction already recorded, with no second ledger entry. */
   clientKey?: string;
@@ -87,7 +90,9 @@ async function record(businessId: BusinessId, input: CorrectionInput, actorId: U
     });
   } else {
     const original = await scanGst(businessId, originalPeriod, deps);
-    const filedBoxPence = original.boxes[box - 1]!;
+    const inBooks = input.counterAccount === CONTROL.gst;
+    // The books already hold it: what was filed is the box without the correction.
+    const filedBoxPence = original.boxes[box - 1]! - (inBooks ? (box === 6 ? gstEffectPence : -gstEffectPence) : 0);
     adjustment = await deps.repository.add({
       id, businessId, originalPeriodFrom: originalPeriod.from, originalPeriodTo: originalPeriod.to, description, gstEffectPence, box,
       route: "revenue_jersey", carriedPeriodFrom: null, carriedPeriodTo: null, journalEntryId: null, clientKey: input.clientKey ?? null, createdBy: actorId,

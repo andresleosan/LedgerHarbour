@@ -489,6 +489,10 @@
     "fileLabel": "Libro del contable (.xlsx)",
     "uploading": "Leyendo el libro…",
     "uploaded": "Libro leído.",
+    "renamedTitle": "¿Cómo se llaman ahora?",
+    "renamedBody": "Has usado estas partidas y el libro nuevo no las trae con ese nombre.",
+    "renamedGone": "Ya no está en el libro",
+    "renamedContinue": "Continuar",
     "confirmReplace": "Los códigos que ya has usado se conservan y las partidas renombradas mantienen su nombre.",
     "sheetsRead": {
       "one": "1 hoja de cuenta leída:",
@@ -771,6 +775,7 @@
     "deleteBody": "{description}, {amount}. No se puede deshacer.",
     "deleteBodyTransfer": "{description}, {amount}. No se puede deshacer. Se eliminan los dos lados.",
     "noCategory": "Sin categoría",
+    "matched": "Emparejada",
     "byHand": "Añadido a mano",
     "paidSomething": "¿Pagaste algo?",
     "paidLink": "Sube la factura o el ticket"
@@ -846,7 +851,14 @@
       "nothing": "No hay líneas nuevas para importar."
     },
     "imported": "{count} líneas importadas.",
+    "alsoIn": {
+      "title": "Este extracto ya está en «{account}»",
+      "body": "Todos sus movimientos están allí. Importarlo aquí los contaría dos veces.",
+      "change": "Es de «{account}»",
+      "both": "Importar aquí también"
+    },
     "fileErrors": {
+      "IN_ANOTHER_ACCOUNT": "Ese extracto ya está en otra cuenta.",
       "TOO_LARGE": "Este archivo es demasiado grande. Descarga un periodo más corto: hasta 1 MB y 5.000 líneas.",
       "UPLOAD_REQUEST_TOO_LARGE": "Este archivo es demasiado grande. Descarga un periodo más corto: hasta 1 MB y 5.000 líneas.",
       "EMPTY_STATEMENT": "Este archivo está vacío.",
@@ -1209,6 +1221,8 @@
       "owner_in": "Dinero que pones tú",
       "owner_out": "Dinero que sacas para ti",
       "loan": "Devolución de un préstamo",
+      "gst": "Pago o devolución de GST",
+      "loan_in": "Préstamo recibido",
       "transfer": "Traspaso entre tus cuentas"
     },
     "interest": "Intereses de esta cuota",
@@ -1232,6 +1246,7 @@
     "undone": "De vuelta en Por revisar.",
     "byReader": "{heading}, por la IA",
     "classifying": "La IA lo está mirando…",
+    "rest": "falta este resto de {amount}",
     "tooBig": "Más de £1,000",
     "mayPay": "Puede pagar una factura pendiente",
     "transferTo": "¿A qué cuenta?",
@@ -1240,12 +1255,15 @@
     "transferCategory": "Categoría del traspaso",
     "transferCategoryHint": "La llevan los dos lados. Si esa cuenta no tiene una línea de este importe ese día, la app la añade allí.",
     "saveTransfer": "Guardar como traspaso",
+    "lender": "¿Quién lo presta?",
+    "saveLoan": "Guardar como préstamo",
     "transferLinked": "Colocada como traspaso con {account}.",
     "undoTransfer": "Deshacer el traspaso",
     "transferUndone": "Traspaso deshecho: la línea vuelve a Por revisar.",
     "showMore": "Mostrar más",
     "showing": "Mostrando {shown} de {total}",
     "errors": {
+      "lender": "Di quién lo presta.",
       "text": "Escribe qué es, en 200 caracteres como mucho.",
       "aiUnavailable": "Esta vez no hay propuesta. Elige a mano.",
       "aiTimeout": "El lector de tu ordenador tardó demasiado en contestar (más de 40 segundos). Vuelve a preguntar o elige a mano.",
@@ -1271,6 +1289,7 @@
     "unsure": "¿Es esto?",
     "basis": {
       "invoice": "Coincide con una factura pendiente",
+      "text": "Por lo que dice la línea",
       "rule": "Por una regla tuya",
       "history": "Como la última vez"
     },
@@ -1397,6 +1416,7 @@
       "READING_OUTSIDE_OPEN_YEAR": "Hay movimientos fuera del año abierto. Abre antes ese año.",
       "ACCOUNT_NUMBER_MISMATCH": "Esa cuenta tiene otro número, o el número del extracto es de otra cuenta.",
       "ACCOUNT_NOT_BANK": "Elige una cuenta de banco.",
+      "IN_ANOTHER_ACCOUNT": "Este extracto ya está en otra cuenta. Elige esa, o borra primero allí sus movimientos.",
       "LINES_OUTSIDE_PERIOD": "Hay movimientos con fechas fuera de las del extracto.",
       "INVALID_CORRECTION": "No se pudo guardar esa corrección."
     },

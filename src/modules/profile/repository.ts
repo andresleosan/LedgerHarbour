@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq, gte, lte } from "drizzle-orm";
+import { and, asc, eq, gte, lte, sql } from "drizzle-orm";
 
 import type { Database } from "../../db/client";
 import { businessProfiles, obligationPeriods, obligations, profileFacts, remindersSent } from "../../db/schema";
@@ -32,6 +32,7 @@ export interface StoredFact {
   value: string;
   effectiveFrom: string;
   answeredBy: UserId | null;
+  /** When this value was given: another answer for the same day starts it again. */
   createdAt: string;
 }
 
@@ -115,6 +116,7 @@ export function createMemoryProfileRepository(): ProfileRepository {
       const list = facts.get(input.businessId) ?? [];
       const existing = list.find((fact) => fact.key === input.key && fact.effectiveFrom === input.effectiveFrom);
       if (existing) {
+        if (existing.value !== input.value) existing.createdAt = new Date().toISOString();
         existing.value = input.value;
         existing.answeredBy = input.answeredBy;
         return structuredClone(existing);
@@ -256,7 +258,7 @@ export function createPostgresProfileRepository(database: Database): ProfileRepo
       const [row] = await db()
         .insert(profileFacts)
         .values({ businessId: input.businessId, key: input.key, value: input.value, effectiveFrom: input.effectiveFrom, answeredBy: input.answeredBy })
-        .onConflictDoUpdate({ target: [profileFacts.businessId, profileFacts.key, profileFacts.effectiveFrom], set: { value: input.value, answeredBy: input.answeredBy } })
+        .onConflictDoUpdate({ target: [profileFacts.businessId, profileFacts.key, profileFacts.effectiveFrom], set: { value: input.value, answeredBy: input.answeredBy, createdAt: sql`CASE WHEN ${profileFacts.value} = ${input.value} THEN ${profileFacts.createdAt} ELSE now() END` } })
         .returning();
       return mapFact(row);
     },

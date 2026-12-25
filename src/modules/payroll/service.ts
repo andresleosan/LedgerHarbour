@@ -5,6 +5,7 @@ import { z } from "zod";
 import { formatPence, parsePounds } from "../accounting/money";
 import { assertPeriodOpen, type LedgerStore } from "../ledger/contract";
 import type { Capability } from "../permissions/capabilities";
+import type { AllocationReader } from "../registry/contract";
 import { AuthorizationError, can, requireCapability } from "../permissions/authorize";
 import { renderPdf, type PdfBlock } from "../pdf/render";
 import { decryptIdentifier, encryptIdentifier, maskIdentifier } from "../security/identifier-crypto";
@@ -33,6 +34,8 @@ export interface PayrollDependencies {
   ledger?: LedgerStore;
   /** The bank's side, to find wages it already paid; the runtime one, or none when the other stores are given without it. */
   wages?: WagePayments;
+  /** What the bank lines paid; without it a posted run is cancelled unchecked, so the routes always give it. */
+  allocations?: AllocationReader;
   /** Today as an ISO date; the clock when absent. */
   today?: () => string;
   newId?: () => string;
@@ -44,6 +47,7 @@ interface Context {
   membership: Membership;
   tenancy: OnboardingRepository;
   payroll: PayrollRepository;
+  allocations: AllocationReader | null;
   ledger: LedgerStore;
   wages: WagePayments | null;
   today: () => string;
@@ -81,6 +85,7 @@ async function authorize(businessId: unknown, actor: OnboardingActor, dependenci
     payroll: dependencies.payroll ?? persistence!.payrollRepository,
     ledger: dependencies.ledger ?? persistence!.ledgerStore,
     wages: dependencies.wages ?? (persistence && (await import("../bank/wage-payments")).wagePayments(persistence)),
+    allocations: dependencies.allocations ?? persistence?.allocationReader ?? null,
     today: dependencies.today ?? (() => new Date().toISOString().slice(0, 10)),
     newId: dependencies.newId ?? randomUUID,
   };
@@ -455,13 +460,29 @@ export async function postPayRun(businessId: BusinessId, payRunId: string, actor
   return postRun(context, run, parsed.data.paidBy);
 }
 
+/**
+ * True when the month's tax or contributions were paid beyond what the other runs of the month owe. Cancelling the run then
+ * would leave that payment owed to nobody.
+ */
+async function hasPayments(context: Context, run: PayRun): Promise<boolean> {
+  const { allocations } = context;
+  if (!allocations) return false;
+  const paid = async (source: string) => (await allocations.forItem(context.businessId, source, run.period)).reduce((total, part) => total + Math.abs(part.amountPence), 0);
+  const others = (await context.payroll.listPayRuns(context.businessId, { period: run.period, status: "posted" })).filter((other) => other.id !== run.id);
+  return (await paid("itis_payment")) > others.reduce((total, other) => total + other.itisPence, 0)
+    || (await paid("contributions_payment")) > others.reduce((total, other) => total + other.primaryPence + other.secondaryPence, 0);
+}
+
 /** Reverses a posted run in the books (in the open period when its own is locked), lets go of what paid it and marks it void. */
 export async function voidPayRun(businessId: BusinessId, payRunId: string, actor: OnboardingActor, dependencies: PayrollDependencies = {}): Promise<PayRun> {
   const context = await authorize(businessId, actor, dependencies, "manage_payroll");
   const run = await context.payroll.getPayRun(context.businessId, payRunId);
   if (!run) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
   if (run.status === "void") return run;
-  if (run.status === "posted" && context.wages) await context.wages.release(context.businessId, run.id, context.actorId);
+  if (run.status === "posted") {
+    if (await hasPayments(context, run)) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_HAS_PAYMENTS);
+    await context.wages?.release(context.businessId, run.id, context.actorId);
+  }
   if (run.status === "posted") await context.ledger.voidSource(context.businessId, "pay_run", run.id, context.today());
   const voided = await context.payroll.savePayRun({ ...run, status: "void" });
   await audit(context, "payroll_run_voided", voided.id, { period: voided.period });
@@ -479,19 +500,23 @@ async function postUnlessPaid(context: Context, draft: PayRun): Promise<PayRun> 
 
 /**
  * Posts the monthly summary of a payroll run elsewhere. Nothing is calculated: the figures are the file's.
- * The same file for the same month is the same run. With wages of that month already paid by the bank it stays a draft, for
- * the owner to say which are its payment when they add it (postPayRun).
+ * The same file for the same month is the same run. Another file that pays someone an imported run of the month paid already may
+ * be that one corrected or a second pay: without `replaces` it is asked (`SUMMARY_EXISTS`). A run's id corrects that run, which
+ * keeps the payments matched to it; `null` adds another. With wages of that month already paid by the bank a new run stays a
+ * draft, for the owner to say which are its payment when they add it (postPayRun); one corrected was asked about before.
  */
-export async function importPayrollSummary(businessId: BusinessId, input: { period: string; runDate: string; csv: string }, actor: OnboardingActor, dependencies: PayrollDependencies = {}): Promise<PayRun> {
+export async function importPayrollSummary(businessId: BusinessId, input: { period: string; runDate: string; csv: string; replaces?: string | null }, actor: OnboardingActor, dependencies: PayrollDependencies = {}): Promise<PayRun> {
   const context = await authorize(businessId, actor, dependencies, "manage_payroll");
-  const header = z.object({ period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), runDate: isoDate, csv: z.string().min(1) }).strict().safeParse(input);
+  const header = z.object({ period: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/), runDate: isoDate, csv: z.string().min(1), replaces: z.string().min(1).max(100).nullish() }).strict().safeParse(input);
   if (!header.success) throw invalid();
   const rows = parseSummaryCsv(header.data.csv);
   const checksum = createHash("sha256").update(`${header.data.period}\n${header.data.csv.replace(/\r\n/g, "\n").trim()}`).digest("hex");
   const existing = await context.payroll.findImportedRun(context.businessId, checksum);
-  if (existing) return existing.status === "draft" ? postUnlessPaid(context, existing) : existing;
+  if (existing?.status === "draft") return postUnlessPaid(context, existing);
+  if (existing?.status === "posted" && existing.runDate === header.data.runDate) return existing;
   const employees = await context.payroll.listEmployees(context.businessId);
-  const runId = context.newId();
+  // The file of a cancelled run, or the same file with its pay date put right, is that run again.
+  const runId = header.data.replaces ?? existing?.id ?? context.newId();
   const lines: PayLine[] = rows.map((row, offset) => {
     const matches = employees.filter((employee) => employee.id === row.employee || employee.fullName === row.employee);
     if (matches.length !== 1) throw new PayrollError(PAYROLL_ERROR_CODES.IMPORT_INVALID, { row: offset + 2 });
@@ -512,6 +537,16 @@ export async function importPayrollSummary(businessId: BusinessId, input: { peri
     };
   });
   if (new Set(lines.map((line) => line.employeeId)).size !== lines.length) throw new PayrollError(PAYROLL_ERROR_CODES.IMPORT_INVALID);
+  const live = (await context.payroll.listPayRuns(context.businessId, { period: header.data.period })).filter((run) => run.source === "imported" && run.status !== "void");
+  const corrected = live.find((run) => run.id === runId) ?? null;
+  if (header.data.replaces && !corrected) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
+  const paid = new Set(lines.map((line) => line.employeeId));
+  const same = live.find((run) => run.id !== runId && run.lines.some((line) => paid.has(line.employeeId)));
+  if (same && header.data.replaces === undefined) throw new PayrollError(PAYROLL_ERROR_CODES.SUMMARY_EXISTS, { run: { id: same.id, runDate: same.runDate, netPence: same.netPence } });
+  // Both dates, before anything is written: the entry leaves the old one and enters the new one.
+  for (const date of new Set([header.data.runDate, ...(corrected ? [corrected.runDate] : [])])) await assertPeriodOpen(context.ledger, context.businessId, date);
+  // A cancelled run that holds this very file gives its mark to the run that takes it.
+  if (existing && existing.id !== runId) await context.payroll.savePayRun({ ...existing, importChecksum: null });
   const draft = await context.payroll.savePayRun({
     id: runId,
     businessId: context.businessId,
@@ -523,10 +558,11 @@ export async function importPayrollSummary(businessId: BusinessId, input: { peri
     ...totalsOf(lines),
     postedAt: null,
     createdBy: context.actorId,
-    createdAt: new Date().toISOString(),
+    createdAt: corrected?.createdAt ?? existing?.createdAt ?? new Date().toISOString(),
     lines,
   });
-  const posted = await postUnlessPaid(context, draft);
+  // A posted run being corrected is in the books already: left as a draft, its old figures would stay there.
+  const posted = corrected?.status === "posted" ? await postRun(context, draft, []) : await postUnlessPaid(context, draft);
   await audit(context, "payroll_summary_imported", posted.id, { period: posted.period, lineCount: lines.length });
   return posted;
 }

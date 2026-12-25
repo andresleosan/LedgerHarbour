@@ -1,4 +1,5 @@
 import { gstChecks } from "../../gst/checks";
+import { entriesWithoutGst } from "../../gst/missing-gst";
 import { annualAccountingDates, gstPeriodContaining, gstReturnDueDate } from "../../gst/periods";
 import { computeGstReturn, settlementOf } from "../../gst/return";
 import { ruleAt } from "../../rules";
@@ -34,6 +35,7 @@ export const gstReturnBuilder: PackBuilder = {
     const result = await computeGstReturn(businessId, period, deps.gst);
     const checks = await gstChecks(businessId, period, { ...deps.gst, closeChecks: await deps.yearEnd.closeChecks() });
     const settlement = settlementOf(result.boxes);
+    const withoutGst = await entriesWithoutGst(businessId, deps.gst, period);
     const dueDate = annual ? (await annualAccountingDates(period)).returnDue : await gstReturnDueDate(period.to);
 
     const ids = await readIdentifierText(context);
@@ -82,7 +84,8 @@ export const gstReturnBuilder: PackBuilder = {
       payByDate: payPence === null ? null : dueDate,
       payPence,
       financialYearId: null,
-      warnings: [...new Set([...result.warnings, ...checks.warnings])],
+      warnings: [...new Set([...result.warnings, ...checks.warnings,
+        ...(withoutGst.length > 0 ? [`${withoutGst.length} entries of this period were made before you said the business was registered, so they have no GST. Check them before you file.`] : [])])],
       blockers,
       identifiers: ids.mode,
     };

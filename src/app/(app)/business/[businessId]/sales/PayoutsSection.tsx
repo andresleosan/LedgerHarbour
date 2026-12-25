@@ -174,7 +174,7 @@ export function PayoutsSection({ copy, locale, businessId, canEdit, onForbidden 
     setBusy(null);
   };
 
-  const reasonText = (reason: string) => (reason === "date or amount could not be read" ? text.reasons.unreadable : reason === "amounts do not add up" ? text.reasons.mismatch : reason);
+  const reasonText = (reason: string) => (reason === "date or amount could not be read" ? text.reasons.unreadable : reason === "amounts do not add up" ? text.reasons.mismatch : reason === "recorded with other amounts" ? text.reasons.changed : reason);
   const recordedCount = importResult ? (Array.isArray(importResult.recorded) ? importResult.recorded.length : importResult.recorded) : 0;
   const sorted = newestFirst(settlements);
   const idle = busy === null;

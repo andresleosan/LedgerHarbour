@@ -1,3 +1,4 @@
+import type { FinancialYear } from "../accounting/money-repository";
 import type { PostingInput } from "../ledger/contract";
 import { CONTROL, SYSTEM } from "../ledger/standard-chart";
 import type { BusinessId, UserId } from "../tenancy/types";
@@ -23,23 +24,35 @@ async function postOrVoid(deps: YearEndDeps, input: Omit<PostingInput, "lines"> 
   else await deps.ledger.voidSource(input.businessId, input.sourceKind, input.sourceId, input.date);
 }
 
-/**
- * YE-3. The year-end count at cost becomes next year's opening stock. Opening stock is whatever stock the books held the day
- * before the year began (last year's count, or the opening position), so cost of goods sold follows from the ledger.
- */
-export async function enterClosingStock(deps: YearEndDeps, businessId: BusinessId, yearId: string, closingPence: number, actorId: UserId): Promise<StockPosition> {
-  requirePence(closingPence);
-  const year = await loadYear(deps, businessId, yearId);
-  await assertYearOpen(deps, businessId, year);
+/** Opening stock is whatever stock the books held the day before the year began. */
+async function postOpeningStock(deps: YearEndDeps, businessId: BusinessId, year: FinancialYear): Promise<number> {
   const openingPence = (await deps.ledger.balances(businessId, { to: dayBefore(year.startDate) })).get(CONTROL.stock) ?? 0;
-
   await postOrVoid(deps, {
-    businessId, sourceKind: "stock", sourceId: `${yearId}:opening`, date: year.startDate, narrative: "Opening stock",
+    businessId, sourceKind: "stock", sourceId: `${year.id}:opening`, date: year.startDate, narrative: "Opening stock",
     lines: openingPence > 0 ? [
       { account: SYSTEM.openingStock, debitPence: openingPence, creditPence: 0 },
       { account: CONTROL.stock, debitPence: 0, creditPence: openingPence },
     ] : null,
   });
+  return openingPence;
+}
+
+/**
+ * YE-3. The year-end count at cost becomes next year's opening stock. Opening stock is whatever stock the books held the day
+ * before the year began (last year's count, or the opening position), so cost of goods sold follows from the ledger. A count put right after the next
+ * year was counted opens that year again with the new figure.
+ */
+export async function enterClosingStock(deps: YearEndDeps, businessId: BusinessId, yearId: string, closingPence: number, actorId: UserId): Promise<StockPosition> {
+  requirePence(closingPence);
+  const year = await loadYear(deps, businessId, yearId);
+  await assertYearOpen(deps, businessId, year);
+  const next = (await deps.money.listYears(businessId)).filter((item) => item.startDate > year.endDate).sort((left, right) => left.startDate.localeCompare(right.startDate))[0];
+  const answered = next ? await deps.repository.getAnswer(businessId, next.id, "stock") : null;
+  const nextCount = answered?.invalidatedAt === null ? answered : null;
+  // Before anything is written: a next year already approved would keep the old opening stock.
+  if (next && nextCount) await assertYearOpen(deps, businessId, next);
+
+  const openingPence = await postOpeningStock(deps, businessId, year);
   await postOrVoid(deps, {
     businessId, sourceKind: "stock", sourceId: `${yearId}:closing`, date: year.endDate, narrative: "Closing stock count",
     lines: closingPence > 0 ? [
@@ -48,6 +61,10 @@ export async function enterClosingStock(deps: YearEndDeps, businessId: BusinessI
     ] : null,
   });
   await deps.repository.saveAnswer({ businessId, financialYearId: yearId, questionKey: "stock", answer: { closingPence, openingPence }, answeredBy: actorId });
+  if (next && nextCount) {
+    const reopened = await postOpeningStock(deps, businessId, next);
+    await deps.repository.saveAnswer({ businessId, financialYearId: next.id, questionKey: "stock", answer: { ...(nextCount.answer as { closingPence: number }), openingPence: reopened }, note: nextCount.note, sha256: nextCount.sha256, answeredBy: nextCount.answeredBy });
+  }
   return stockPosition(deps, businessId, yearId);
 }
 

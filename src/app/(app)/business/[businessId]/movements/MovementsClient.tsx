@@ -6,10 +6,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { messages } from "@/i18n/config";
 import type { AccountHeading } from "@/modules/accounting/heading-service";
 import { formatPence, parsePounds, sumPence } from "@/modules/accounting/money";
-import type { FinancialYear, Movement } from "@/modules/accounting/money-repository";
+import type { FinancialYear, Movement as StoredMovement } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import { formatDate, formatMoney, formatMonth } from "@/ui/format";
-import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, matchesSearch, Notice, PageHeader, SEARCH_FROM, SearchBox, Sheet, useAddressSearch, useConfirm, useToast } from "@/ui/primitives";
+import { Button, ButtonLink, EmptyState, ErrorState, LoadingState, matchesSearch, Notice, PageHeader, SEARCH_FROM, SearchBox, Sheet, useAddressSearch, useConfirm, useKeyedSave, useSendKey, useToast } from "@/ui/primitives";
 import { UseStandardCategories } from "@/ui/standard-categories/UseStandardCategories";
 import { AddAccountButton } from "@/ui/start-books/StartBooks";
 import { useUrlLocale } from "@/ui/useUrlLocale";
@@ -19,6 +19,9 @@ import { MovementForm } from "./MovementForm";
 import local from "./movements.module.css";
 import { SignedAmount, signedText } from "./SignedAmount";
 import { FIELD_FOR, PAGE, emptyForm, errorFor, fill, typedPence, usable, defaultDate, type Edit, type Errors, type Form } from "./movements-shared";
+
+/** A line of the list; `settles` is what one with no category pays: an invoice, the GST, a loan received. */
+type Movement = StoredMovement & { settles?: { source: string; pence: number } };
 
 const NO_ERRORS: Errors = {};
 type Focus = { to: "row"; id: string } | { to: "heading" } | { to: "add" };
@@ -116,15 +119,17 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     (found ?? listHeading.current)?.focus();
   }, [busy, edit, movements]);
 
-  const send = async (url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<{ ok: true } | { ok: false; code?: string }> => {
+  const sendKey = useSendKey(`movement:${businessId}`);
+  const keyedSave = useKeyedSave(sendKey);
+  const send = async (url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<{ ok: true } | { ok: false; status: number; code?: string; saved?: unknown }> => {
     try {
       const response = await fetch(url, body === undefined ? { method } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       if (response.ok) return { ok: true };
       if (response.status === 403) setForbidden(true);
-      const payload = await response.json().catch(() => ({})) as { error?: { code?: string } };
-      return { ok: false, code: payload.error?.code };
+      const payload = await response.json().catch(() => ({})) as { error?: { code?: string; saved?: unknown } };
+      return { ok: false, status: response.status, code: payload.error?.code, saved: payload.error?.saved };
     } catch {
-      return { ok: false };
+      return { ok: false, status: 0 };
     }
   };
 
@@ -161,7 +166,13 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const id = prefix === "edit" ? (transfer ? edit?.transferGroupId : edit?.movementId) : undefined;
     const url = `${api}/${transfer ? "transfers" : "movements"}${id ? `/${id}` : ""}`;
     setBusy(prefix); setErrors(null);
-    const result = await send(url, id ? "PATCH" : "POST", body);
+    // A new one carries its key: sent again after a lost answer, it is not entered twice.
+    const sent = id ? { result: await send(url, "PATCH", body) } : await keyedSave(body, (keyed) => send(url, "POST", keyed), (saved) => {
+      const movement = (saved as { to?: Movement }).to ?? saved as Movement;
+      return `${movement.narrative}, ${formatDate(movement.movementDate, locale)}, ${signed(movement.amount)}`;
+    });
+    const result = "kept" in sent ? { ok: true as const } : sent.result;
+    if (!id && result.ok) sendKey.done();
     if (!result.ok) {
       setErrors({ prefix, fields: { [FIELD_FOR[result.code ?? ""] ?? "form"]: errorFor(result.code, copy) } });
       setBusy(null);
@@ -205,7 +216,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   // A statement line already sorted goes back to «Por revisar», where it gets its new category.
   const recode = async (movement: Movement) => {
     setBusy(movement.id); setRowErrors({});
-    const result = await send(`${api}/statement-imports/tray/${movement.id}`, "PATCH", { headingId: null });
+    const result = movement.settles ? await send(`${api}/bank/movements/${movement.id}/kind`, "PATCH", { kind: "ordinary" }) : await send(`${api}/statement-imports/tray/${movement.id}`, "PATCH", { headingId: null });
     if (result.ok) { router.push(hrefFor(`/business/${businessId}/movements/review`)); return; }
     setRowErrors({ [movement.id]: errorFor(result.code, copy) });
     setBusy(null);
@@ -250,13 +261,14 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const ready = year !== null && activeAccounts.length > 0;
   const manyAccounts = accounts.length > 1;
 
-  const isWaiting = (movement: Movement) => movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary" && movement.transferGroupId === null;
+  const isWaiting = (movement: Movement) => !movement.settles && movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary" && movement.transferGroupId === null;
   /** Where the money went, in one or two words. */
   const placeOf = (movement: Movement): string => {
     const kinds = messages[locale].review.kinds;
     if (movement.transferGroupId) return copy.origins.transfer;
     if (movement.kind === "owner_in" || movement.kind === "owner_out") return kinds[movement.kind];
     if (movement.kind === "loan_repayment") return kinds.loan;
+    if (movement.settles && movement.headingId === null) return movement.settles.source === "gst" ? kinds.gst : movement.settles.source === "loan_received" ? kinds.loan_in : movement.settles.source.endsWith("_invoice") ? kinds.invoice : copy.matched;
     return headingName(movement.headingId) || (isWaiting(movement) ? copy.noCategory : "");
   };
 
@@ -281,7 +293,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const waiting = isWaiting(movement);
     const undoable = fromStatement(movement) && !readOnly;
     const editable = movement.origin === "manual" && !undoable && !readOnly;
-    const recodable = movement.origin === "statement" && movement.transferGroupId === null && movement.headingId !== null && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
+    const recodable = movement.origin === "statement" && movement.transferGroupId === null && (movement.headingId !== null || movement.settles?.source === "gst" || movement.settles?.source === "loan_received") && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
     const isOpen = open === movement.id;
     const source = movement.origin === "manual" ? null : copy.origins[movement.origin];
     const deleteButton: ReactNode = <Button variant="danger" disabled={busy !== null} onClick={() => void remove(movement)}>{copy.delete}{context}</Button>;

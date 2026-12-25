@@ -7,9 +7,11 @@ import { isClientKey } from "../shared/client-key";
 import { resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
 import { gstChecks, partialExemptionTest, type GstChecks, type PartialExemptionResult } from "./checks";
+import { filedChanges, type FiledChange } from "./filed-changes";
 import { GstCorrectionError, markCorrectionReported, recordCorrection, type CorrectionInput } from "./corrections";
 import { resolveGstDependencies, type GstDependencies } from "./deps";
 import { annualAccountingDates, gstPeriodContaining, gstReturnDueDate, type GstPeriod } from "./periods";
+import { entriesWithoutGst, type EntryWithoutGst } from "./missing-gst";
 import type { GstAdjustment } from "./repository";
 import { scanGst, settlementOf, type GstReturn, type ScanResult } from "./return";
 import { checkSchemeEligibility, type SchemeEligibility } from "./schemes";
@@ -81,6 +83,10 @@ export interface GstReturnView {
   checks: GstChecks;
   partialExemption: PartialExemptionResult;
   corrections: GstAdjustment[];
+  /** This return was filed and the books now say another GST; null when they agree or it is not filed. */
+  filedChange: FiledChange | null;
+  /** Entered in this period before the owner said the business was registered: they have no GST. */
+  withoutGst: EntryWithoutGst[];
 }
 
 /** One GST period for the owner screen. Without `from` and `to` it is the period that holds `today`. */
@@ -111,6 +117,8 @@ export async function getGstReturnView(
     checks,
     partialExemption: await partialExemptionTest(context.businessId, period, { ...deps, scan }),
     corrections: await deps.repository.list(context.businessId),
+    filedChange: (await filedChanges(context.businessId, overrides, period))[0] ?? null,
+    withoutGst: await entriesWithoutGst(context.businessId, overrides, period),
   };
 }
 

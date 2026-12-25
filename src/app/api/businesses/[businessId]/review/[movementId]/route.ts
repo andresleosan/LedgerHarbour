@@ -18,6 +18,8 @@ const choiceSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("owner_in") }).strict(),
   z.object({ kind: z.literal("owner_out") }).strict(),
   z.object({ kind: z.literal("loan"), loanId: id, interestPence: z.number().int().min(0).optional() }).strict(),
+  z.object({ kind: z.literal("gst") }).strict(),
+  z.object({ kind: z.literal("loan_in"), loanId: id.nullable(), lender: z.string().max(200).optional() }).strict(),
   z.object({ kind: z.literal("transfer"), accountId: id, headingId: id }).strict(),
 ]);
 const bodySchema = z.object({
@@ -27,7 +29,7 @@ const bodySchema = z.object({
   keepRule: z.boolean().optional(),
 }).strict();
 
-/** Files the line as the owner tapped: a category (keeping a rule), a suggested unpaid item, owner money, a loan repayment or a transfer. */
+/** Files the line as the owner tapped: a category (keeping a rule), a suggested unpaid item, owner money, a loan received or repaid, GST or a transfer. */
 export async function POST(request: Request, context: RouteContext) {
   const readOnly = await refuseReadOnlyMember(context);
   if (readOnly) return readOnly;

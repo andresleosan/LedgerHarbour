@@ -1,5 +1,6 @@
 import type { JournalLineInput, PostingInput } from "../ledger/contract";
 import { CONTROL, SYSTEM } from "../ledger/standard-chart";
+import type { GstTreatment } from "../gst/contract";
 import type { Settlement, SalesInvoice, Taking } from "./types";
 
 /** Posting lines for the sales events; the entries are the table in the Task 5 plan. */
@@ -47,10 +48,22 @@ export function takingsPosting(taking: Taking): PostingInput["lines"] {
   return lines;
 }
 
-export function settlementLines(settlement: Settlement): JournalLineInput[] {
+/** The part of the refunds that was sold under one treatment, with its GST apart. */
+export interface RefundPart {
+  treatment: GstTreatment;
+  netPence: number;
+  gstPence: number;
+}
+
+/** `refunds` says the GST of what was given back; none for a business that is not registered. */
+export function settlementLines(settlement: Settlement, refunds: RefundPart[] = []): JournalLineInput[] {
   const lines: JournalLineInput[] = [];
   if (settlement.feesPence > 0) lines.push({ account: SYSTEM.paymentFees, debitPence: settlement.feesPence, creditPence: 0, memo: `${settlement.provider} fees` });
-  if (settlement.refundsPence > 0) lines.push({ account: SYSTEM.salesRefunds, debitPence: settlement.refundsPence, creditPence: 0, memo: `${settlement.provider} refunds` });
+  const memo = `${settlement.provider} refunds`;
+  for (const { treatment, netPence } of refunds) lines.push({ account: SYSTEM.salesRefunds, debitPence: netPence, creditPence: 0, gstTreatment: treatment, gstSide: "sale", memo });
+  const gstPence = refunds.reduce((total, part) => total + part.gstPence, 0);
+  if (gstPence > 0) lines.push({ account: CONTROL.gst, debitPence: gstPence, creditPence: 0 });
+  if (settlement.refundsPence > 0 && refunds.length === 0) lines.push({ account: SYSTEM.salesRefunds, debitPence: settlement.refundsPence, creditPence: 0, memo });
   lines.push({ account: CONTROL.cardClearing, debitPence: 0, creditPence: settlement.feesPence + settlement.refundsPence });
   return lines;
 }

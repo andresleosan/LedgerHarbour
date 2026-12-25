@@ -489,6 +489,10 @@
     "fileLabel": "Accountant's workbook (.xlsx)",
     "uploading": "Reading the workbook…",
     "uploaded": "Workbook read.",
+    "renamedTitle": "What are they called now?",
+    "renamedBody": "You have used these headings and the new workbook does not have them under that name.",
+    "renamedGone": "No longer in the workbook",
+    "renamedContinue": "Continue",
     "confirmReplace": "Codes you have already used are kept, and renamed headings keep their names.",
     "sheetsRead": {
       "one": "1 account sheet read:",
@@ -771,6 +775,7 @@
     "deleteBody": "{description}, {amount}. This cannot be undone.",
     "deleteBodyTransfer": "{description}, {amount}. This cannot be undone. Both sides are removed.",
     "noCategory": "No category",
+    "matched": "Matched",
     "byHand": "Added by hand",
     "paidSomething": "Paid for something?",
     "paidLink": "Upload the invoice or receipt"
@@ -846,7 +851,14 @@
       "nothing": "There are no new lines to import."
     },
     "imported": "{count} lines imported.",
+    "alsoIn": {
+      "title": "This statement is already in “{account}”",
+      "body": "All its lines are there. Importing it here would count them twice.",
+      "change": "It is “{account}”",
+      "both": "Import it here too"
+    },
     "fileErrors": {
+      "IN_ANOTHER_ACCOUNT": "That statement is already in another account.",
       "TOO_LARGE": "This file is too big. Download a shorter period: up to 1 MB and 5,000 lines.",
       "UPLOAD_REQUEST_TOO_LARGE": "This file is too big. Download a shorter period: up to 1 MB and 5,000 lines.",
       "EMPTY_STATEMENT": "This file is empty.",
@@ -1209,6 +1221,8 @@
       "owner_in": "Money you put in",
       "owner_out": "Money you took out",
       "loan": "Loan repayment",
+      "gst": "GST paid or refunded",
+      "loan_in": "Loan received",
       "transfer": "Transfer between your accounts"
     },
     "interest": "Interest in this payment",
@@ -1232,6 +1246,7 @@
     "undone": "Back in To review.",
     "byReader": "{heading}, by the AI",
     "classifying": "The AI is looking at it…",
+    "rest": "this is what is left of {amount}",
     "tooBig": "Over £1,000",
     "mayPay": "It may pay an unpaid invoice",
     "transferTo": "To which account?",
@@ -1240,12 +1255,15 @@
     "transferCategory": "Category of the transfer",
     "transferCategoryHint": "Both sides take it. If that account has no line of this amount that day, the app adds it there.",
     "saveTransfer": "Save as a transfer",
+    "lender": "Who lends it?",
+    "saveLoan": "Save as a loan",
     "transferLinked": "Filed as a transfer with {account}.",
     "undoTransfer": "Undo the transfer",
     "transferUndone": "Transfer undone: the line is back in To review.",
     "showMore": "Show more",
     "showing": "Showing {shown} of {total}",
     "errors": {
+      "lender": "Say who lends it.",
       "text": "Write what it is, in up to 200 characters.",
       "aiUnavailable": "No suggestion this time. Choose by hand.",
       "aiTimeout": "The reader on your computer took too long to answer (over 40 seconds). Ask again or choose by hand.",
@@ -1271,6 +1289,7 @@
     "unsure": "Is this right?",
     "basis": {
       "invoice": "Matches an unpaid invoice",
+      "text": "From what the line says",
       "rule": "From one of your rules",
       "history": "Same as last time"
     },
@@ -1397,6 +1416,7 @@
       "READING_OUTSIDE_OPEN_YEAR": "Some lines fall outside the open financial year. Open that year first.",
       "ACCOUNT_NUMBER_MISMATCH": "That account has another number, or the statement's number belongs to another account.",
       "ACCOUNT_NOT_BANK": "Choose a bank account.",
+      "IN_ANOTHER_ACCOUNT": "This statement is already in another account. Choose that one, or delete its lines there first.",
       "LINES_OUTSIDE_PERIOD": "Some lines are dated outside the statement's dates.",
       "INVALID_CORRECTION": "That correction could not be saved."
     },

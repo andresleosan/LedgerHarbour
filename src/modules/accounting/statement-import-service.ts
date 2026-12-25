@@ -2,13 +2,16 @@ import { createHash } from "node:crypto";
 
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
-import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository } from "./heading-service";
+import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository, type HeadingGroup } from "./heading-service";
 import { formatPence, parsePounds } from "./money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type Movement } from "./money-repository";
 import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
-import { emit } from "../registry/contract";
+import type { ProfileReader } from "../profile/contract";
+import { emit, type OpenItem, type OpenItemSource } from "../registry/contract";
 import { BankError } from "../bank/context";
+import { plainlyControl, settlesGst } from "../bank/control-lines";
+import { mayPayOpenItem, openItemsOf } from "../bank/open-item-doubt";
 import { followEarlierStatement } from "../bank/opening-from-statement";
 import { onlyReaderDecided } from "../bank/reader-filed";
 import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
@@ -33,6 +36,7 @@ export const STATEMENT_IMPORT_ERROR_CODES = {
   LINES_OUTSIDE_PERIOD: "LINES_OUTSIDE_PERIOD",
   DATE_FORMAT_REQUIRED: "DATE_FORMAT_REQUIRED",
   STATEMENT_HAS_ERRORS: "STATEMENT_HAS_ERRORS",
+  IN_ANOTHER_ACCOUNT: "IN_ANOTHER_ACCOUNT",
 } as const;
 export type StatementImportErrorCode = (typeof STATEMENT_IMPORT_ERROR_CODES)[keyof typeof STATEMENT_IMPORT_ERROR_CODES];
 export type StatementLineError = { line: number; reason: StatementLineReason | "OUTSIDE_OPEN_YEAR" | "PERIOD_LOCKED" };
@@ -77,6 +81,8 @@ export interface StatementImportInput {
    * account has one of its day and amount from before, or an imported period covers its day. The reader's automatic confirmation uses it, so nobody has to be told what was left out.
    */
   wholeOrNothing?: boolean;
+  /** The owner has been told that the same lines are in another account, and wants them in this one too. */
+  inBoth?: boolean;
 }
 
 /** What a caller adds to the import's own transaction; a throw from either undoes the whole import. */
@@ -89,8 +95,8 @@ export interface StatementImportSteps {
   after?: (imported: Pick<StatementImportResult, "imported" | "rejected" | "statementPeriodId">) => Promise<void>;
 }
 
-/** The statement import also reads and writes the bank repository (periods and rules). */
-export type StatementDependencies = MoneyDependencies & { bank?: BankRepository };
+/** The statement import also reads and writes the bank repository (periods and rules), and asks what is still open. */
+export type StatementDependencies = MoneyDependencies & { bank?: BankRepository; profile?: ProfileReader; sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[] };
 
 export type StatementOutcome = "new" | "already_imported" | "already_recorded";
 
@@ -121,6 +127,8 @@ export interface StatementPreview {
   /** Lines dated in a locked period: left out, the rest still imports. */
   rejected: StatementLineError[];
   period: StatementPeriodSummary | null;
+  /** Another account that has every line of this file already: it is probably the one the file is of. */
+  alsoIn: { id: string; name: string } | null;
 }
 
 export interface StatementImportResult {
@@ -168,10 +176,11 @@ async function authorize(businessId: unknown, actor: OnboardingActor, dependenci
     headings: dependencies.headings ?? resolveDefaultHeadingRepository(),
     ledger: dependencies.ledger ?? resolveDefaultLedgerStore(),
     bank: dependencies.bank ?? resolveDefaultBankRepository(),
-  } satisfies MovementWriteContext & { bank: BankRepository };
+    profile: dependencies.profile,
+  } satisfies StatementContext;
 }
 
-type StatementContext = MovementWriteContext & { bank: BankRepository };
+type StatementContext = MovementWriteContext & { bank: BankRepository; profile?: ProfileReader };
 
 async function guard<T>(operation: () => Promise<T>): Promise<T> {
   try {
@@ -204,6 +213,12 @@ async function allMovements(context: MovementWriteContext, accountId?: string): 
 
 /** How rules compare a description: trimmed, single spaces, lower case. */
 export const normaliseDescription = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
+/**
+ * The bank line a movement somebody entered already answered: its day and its reference, kept in the movement's own `sourceRef`
+ * after whatever it had. One payment answers one line: next month's equal payment is another.
+ */
+const ANSWERED = /(?:^| )answered:(\d{4}-\d{2}-\d{2}):(\S+)$/;
+const answeredLine = (movement: Movement) => { const found = ANSWERED.exec(movement.sourceRef ?? ""); return found ? { date: found[1], sourceRef: found[2] } : null; };
 const days = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`)) / DAY;
 
 const parse = (input: StatementImportInput) => input?.rows !== undefined ? readRows(input.rows) : parseStatementCsv(input?.csv ?? "", { mapping: input?.mapping, dateFormat: input?.dateFormat });
@@ -251,7 +266,7 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
 
   const existing = await allMovements(context, account.id);
   const imported = new Set(existing.filter((movement) => movement.origin === "statement").map((movement) => movement.sourceRef));
-  const candidates = existing.filter((movement) => movement.origin !== "statement").map((movement, order) => ({ movement, order, pence: parsePounds(movement.amount) }));
+  const candidates = existing.filter((movement) => movement.origin !== "statement").map((movement, order) => ({ movement, order, pence: parsePounds(movement.amount), answered: answeredLine(movement) }));
   const taken = new Set<string>();
   const occurrences = new Map<string, number>();
   // A PDF's lines carry their own prefix, so each format can be matched against the other's (LH-080).
@@ -279,18 +294,23 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
     return left > 0;
   };
   const rows = keyed.map((row) => {
-    if (imported.has(row.sourceRef) || takeSameDay(row)) return { ...row, outcome: "already_imported" as StatementOutcome };
-    // Closest date wins; on a tie, the oldest created movement.
+    if (imported.has(row.sourceRef) || takeSameDay(row)) return { ...row, outcome: "already_imported" as StatementOutcome, answeredBy: null };
+    // The movement that answered this very line before; or, closest date first and then oldest created, one that answered none,
+    // or only the other format's line of this same day.
     let best: (typeof candidates)[number] | null = null;
     for (const candidate of candidates) {
       if (candidate.pence !== row.amountPence || taken.has(candidate.movement.id) || days(candidate.movement.movementDate, row.date) > MATCH_WINDOW_DAYS) continue;
+      if (candidate.answered?.sourceRef === row.sourceRef) { best = candidate; break; }
+      if (candidate.answered && (candidate.answered.sourceRef.startsWith(prefix) || candidate.answered.date !== row.date)) continue;
       const distance = days(candidate.movement.movementDate, row.date);
       const bestDistance = best ? days(best.movement.movementDate, row.date) : Infinity;
       if (!best || distance < bestDistance || (distance === bestDistance && (candidate.movement.createdAt < best.movement.createdAt || (candidate.movement.createdAt === best.movement.createdAt && candidate.order < best.order)))) best = candidate;
     }
     if (best) taken.add(best.movement.id);
-    return { ...row, outcome: (best ? "already_recorded" : "new") as StatementOutcome };
+    return { ...row, outcome: (best ? "already_recorded" : "new") as StatementOutcome, answeredBy: best && !best.answered ? best.movement : null };
   });
+
+  const alsoIn = rows.some((row) => row.outcome === "new") ? await otherAccountWith(context, account.id, prefix, inOpenYear) : null;
 
   const count = (outcome: StatementOutcome) => rows.filter((row) => row.outcome === outcome).length;
   const { zero, notSterling, notCompleted } = parsed.skipped;
@@ -301,7 +321,29 @@ async function analyse(context: StatementContext, input: StatementImportInput, p
     alreadyRecorded: count("already_recorded"),
     skipped: parsed.skipped,
   };
-  return { account, rows, errors, rejected, counts };
+  return { account, rows, errors, rejected, counts, alsoIn };
+}
+
+/** How many lines have to be somewhere else before it says something: word for word, or by day and amount when the other came from the other format. */
+const SAME_FILE_LINES = 2;
+const SAME_DAYS_LINES = 4;
+
+/** The other account whose statements have every one of these lines, or null. */
+async function otherAccountWith(context: StatementContext, accountId: string, prefix: string, rows: ReadonlyArray<{ date: string; amountPence: number; description: string }>): Promise<{ id: string; name: string } | null> {
+  if (rows.length < SAME_FILE_LINES) return null;
+  const lines = (await allMovements(context)).filter((movement) => movement.origin === "statement" && movement.moneyAccountId !== accountId);
+  const hasAll = (kept: Movement[], keyOfMovement: (movement: Movement) => string, keyOfRow: (row: (typeof rows)[number]) => string) => {
+    const left = new Map<string, number>();
+    for (const movement of kept) left.set(keyOfMovement(movement), (left.get(keyOfMovement(movement)) ?? 0) + 1);
+    return rows.every((row) => { const count = left.get(keyOfRow(row)) ?? 0; left.set(keyOfRow(row), count - 1); return count > 0; });
+  };
+  const worded = (date: string, pence: number, text: string) => `${date}|${pence}|${(normaliseDescription(text).slice(0, 200).trim() || normaliseDescription(STATEMENT_DEFAULT_NARRATIVE))}`;
+  for (const account of await context.money.listAccounts(context.businessId)) {
+    const kept = lines.filter((movement) => movement.moneyAccountId === account.id);
+    if (hasAll(kept, (movement) => worded(movement.movementDate, parsePounds(movement.amount), movement.narrative), (row) => worded(row.date, row.amountPence, row.description))
+      || (rows.length >= SAME_DAYS_LINES && hasAll(kept.filter((movement) => !movement.sourceRef?.startsWith(prefix)), (movement) => `${movement.movementDate}|${parsePounds(movement.amount)}`, (row) => `${row.date}|${row.amountPence}`))) return { id: account.id, name: account.name };
+  }
+  return null;
 }
 
 /**
@@ -332,8 +374,19 @@ function statementPeriodOf(input: StatementImportInput, parsed: ParsedStatement)
   return { start, end, openingPence: given?.openingPence ?? null, closingPence: given?.closingPence ?? null };
 }
 
-/** The first active rule (highest priority first) whose conditions the line meets and whose heading can still be used. */
-async function ruleFor(context: StatementContext, rules: CodingRule[], accountId: string, row: { description: string; amountPence: number }): Promise<CodingRule | null> {
+const EVERYDAY: readonly HeadingGroup[] = ["income", "cost_of_sales", "expenses"];
+/** Whether the line says it is the GST the business settles, or a loan coming in. */
+async function saysControl(context: StatementContext, row: { date: string; description: string; amountPence: number }): Promise<boolean> {
+  const says = plainlyControl(row.description, row.amountPence);
+  return says === "loan_in" || (says === "gst" && context.profile !== undefined && await settlesGst(context.profile, context.businessId, row.date));
+}
+
+/**
+ * The first active rule (highest priority first) whose conditions the line meets and whose heading can still be used. None for
+ * a line that says it is GST or a loan when the rule would make it income or a cost: before those had a place of their own,
+ * the nearest category was all there was, and it kept a rule.
+ */
+async function ruleFor(context: StatementContext, rules: CodingRule[], accountId: string, row: { date: string; description: string; amountPence: number }): Promise<CodingRule | null> {
   const text = normaliseDescription(row.description);
   for (const rule of rules) {
     if (!rule.isActive || rule.headingId === null) continue;
@@ -342,7 +395,7 @@ async function ruleFor(context: StatementContext, rules: CodingRule[], accountId
     if (rule.direction === "out" && row.amountPence >= 0) continue;
     if (rule.moneyAccountId !== null && rule.moneyAccountId !== accountId) continue;
     const heading = await context.headings.findById(rule.headingId, context.businessId);
-    if (heading?.isActive && heading.blockedReason === null) return rule;
+    if (heading?.isActive && heading.blockedReason === null) return EVERYDAY.includes(heading.group) && await saysControl(context, row) ? null : rule;
   }
   return null;
 }
@@ -351,7 +404,7 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   return guard(async () => {
     const parsed = parse(input);
-    const { rows, errors, rejected, counts } = await analyse(context, input, parsed);
+    const { rows, errors, rejected, counts, alsoIn } = await analyse(context, input, parsed);
     return {
       headers: parsed.headers,
       mapping: parsed.mapping,
@@ -362,6 +415,7 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
       errors,
       rejected,
       period: statementPeriodOf(input, parsed),
+      alsoIn,
     };
   });
 }
@@ -369,7 +423,8 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
 /**
  * Imports every new line as a statement movement under one statement period.
  * Lines in a locked period are left out and returned as `rejected`; any other bad line stops the import.
- * A saved rule codes the lines it matches and the movement keeps the rule's id.
+ * A saved rule codes the lines it matches and the movement keeps the rule's id. A line that may pay an invoice, or anything
+ * else still open, waits for the person instead: its cost is in the books already, and the rule would add it again.
  */
 export async function importStatement(businessId: BusinessId, input: StatementImportInput, actor: OnboardingActor, dependencies: StatementDependencies = {}, steps: StatementImportSteps = {}): Promise<StatementImportResult> {
   const context = { ...await authorize(businessId, actor, dependencies, "edit_finance"), byReader: steps.byReader === true };
@@ -382,8 +437,9 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
       // statements that overlap, read at the same moment) must see the first one's before it looks for duplicates.
       await context.money.lockYears(context.businessId);
       await steps.before?.();
-      const { account, rows, errors, rejected, counts } = await analyse(context, input, parsed);
+      const { account, rows, errors, rejected, counts, alsoIn } = await analyse(context, input, parsed);
       if (errors.length > 0) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.STATEMENT_HAS_ERRORS, errors);
+      if (alsoIn && input.inBoth !== true) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.IN_ANOTHER_ACCOUNT);
       if (input.wholeOrNothing === true) {
         const known = await inBooksAlready(context, account.id);
         const leftOut: RefusedStatementLine[] = [...rejected, ...rows.flatMap((row): RefusedStatementLine[] =>
@@ -415,9 +471,14 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
 
       const rules = await context.bank.listRules(context.businessId);
       let codedByRules = 0;
+      let open: OpenItem[] | null = null;
+      const openItems = async () => (open ??= await openItemsOf(context.businessId, await (dependencies.sources ? dependencies.sources() : import("../registry").then((module) => module.registry.openItemSources))));
       const inputs = [];
       for (const row of fresh) {
-        const rule = await ruleFor(context, rules, account.id, row);
+        const matching = await ruleFor(context, rules, account.id, row);
+        // Only what this line could pay: money out pays what the business owes, money in what it is owed.
+        const payable = matching ? (await openItems()).filter((item) => Math.sign(item.outstandingPence) === Math.sign(row.amountPence)) : [];
+        const rule = matching && !mayPayOpenItem({ movementDate: row.date, amount: formatPence(row.amountPence), narrative: row.description }, payable) ? matching : null;
         if (rule) codedByRules += 1;
         inputs.push({
           accountId: account.id,
@@ -432,6 +493,10 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
         });
       }
       const created = await createMovementsInTransaction(context, inputs);
+      // Not a change of the movement: its version and its history stay as they were.
+      for (const { answeredBy, date, sourceRef } of rows) {
+        if (answeredBy) await context.money.updateMovement({ ...answeredBy, sourceRef: `${answeredBy.sourceRef ? `${answeredBy.sourceRef} ` : ""}answered:${date}:${sourceRef}` }, context.businessId);
+      }
       const waitingMovementIds = created.filter((movement) => movement.headingId === null).map((movement) => movement.id);
       const { zero, notSterling, notCompleted } = counts.skipped;
       await appendAudit(context, {

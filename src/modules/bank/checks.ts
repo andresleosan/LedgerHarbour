@@ -10,12 +10,18 @@ import { accountCoverage, reconcile, type DateRange } from "./statement-periods"
 type Result = Awaited<ReturnType<CloseCheck["run"]>>;
 type DataSource = () => Promise<BankData> | BankData;
 
-/** Statement lines in the range that still wait for a heading, an invoice or a kind. */
+/** What no invoice has taken yet of a line, in pence above zero: all of it, or the rest when somebody paid too much. */
+export async function leftToPlace(data: BankData, businessId: BusinessId, movement: Movement): Promise<number> {
+  const allocated = await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id));
+  return Math.max(0, Math.abs(penceOf(movement)) - allocated.reduce((total, part) => total + Math.abs(part.amountPence), 0));
+}
+
+/** Statement lines in the range that still wait for a heading, an invoice or a kind, whole or for the rest of them. */
 export async function linesToCode(data: BankData, businessId: BusinessId, range: DateRange): Promise<Movement[]> {
   const waiting = (await movementsInRange(data, businessId, range)).filter((movement) => movement.origin === "statement" && movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary");
   // Asked for together: the menu's number waits for this on every page, and a month can bring hundreds of lines.
-  const settled = await Promise.all(waiting.map(async (movement) => (await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length > 0));
-  return waiting.filter((_, index) => !settled[index]);
+  const left = await Promise.all(waiting.map((movement) => leftToPlace(data, businessId, movement)));
+  return waiting.filter((_, index) => left[index] > 0);
 }
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;

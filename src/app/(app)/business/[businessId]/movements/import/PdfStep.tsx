@@ -152,7 +152,7 @@ export function PdfStep({ api, locale, copy, accounts, chosen, disabled, reviewH
       await onChanged(true);
     } else {
       failWith(result.code);
-      setRefusedAccount(result.code === "ACCOUNT_NUMBER_MISMATCH" || result.code === "ACCOUNT_NOT_BANK");
+      setRefusedAccount(result.code === "IN_ANOTHER_ACCOUNT" || result.code === "ACCOUNT_NUMBER_MISMATCH" || result.code === "ACCOUNT_NOT_BANK");
       await onChanged(false);
       const fresh = await send(`${api}/statement-readings/${view.id}`, { cache: "no-store" });
       if (fresh.ok) setView(fresh.body as StatementReadingView);

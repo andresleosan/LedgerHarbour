@@ -3,7 +3,7 @@ import { z } from "zod";
 
 import { getCurrentIdentity } from "../../../../../modules/auth/session";
 import { createTransfer } from "../../../../../modules/accounting/money-service";
-import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson } from "../../../../../modules/accounting/money-route-support";
+import { identityRequired, invalidMoneyRequest, moneyDependencies, moneyErrorResponse, readJson, repeatableFields } from "../../../../../modules/accounting/money-route-support";
 import type { BusinessId } from "../../../../../modules/tenancy/types";
 import { refuseReadOnlyMember } from "../../../../../modules/permissions/read-only-guard";
 
@@ -16,6 +16,7 @@ const createSchema = z.object({
   amount: z.string(),
   headingId: z.string(),
   narrative: z.string().optional(),
+  ...repeatableFields,
 }).strict();
 
 export async function POST(request: Request, context: RouteContext) {

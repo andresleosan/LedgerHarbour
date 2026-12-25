@@ -40,5 +40,5 @@ export async function readJson(request: Request): Promise<unknown> {
 
 export function payrollDependencies(): PayrollDependencies {
   const persistence = getPersistenceContext();
-  return { tenancyRepository: persistence.tenancyRepository, payroll: persistence.payrollRepository, ledger: persistence.ledgerStore, wages: wagePayments(persistence) };
+  return { tenancyRepository: persistence.tenancyRepository, payroll: persistence.payrollRepository, ledger: persistence.ledgerStore, wages: wagePayments(persistence), allocations: persistence.allocationReader };
 }
