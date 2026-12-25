@@ -22,6 +22,7 @@ import {
   type Invoice,
   type InvoiceDependencies,
   type InvoiceKind,
+  type InvoicePayment,
   type InvoiceTransactionDependencies,
   type PaymentStatus,
 } from "./invoice-service";
@@ -152,6 +153,16 @@ async function sendLinesBack(invoice: Invoice, resolved: InvoiceTransactionDepen
 }
 
 /**
+ * Whether it is the payment the invoice already wrote, saved again: the same account and pounds, on the same day or, once a bank
+ * line answered it, on any. No other line is looked for then: it would be somebody else's.
+ */
+async function isItsOwnPayment(invoice: Invoice, answer: InvoicePayment, money: MoneyRepository): Promise<boolean> {
+  if (answer.status !== "paid" || answer.bankLine !== undefined || invoice.paymentStatus !== "paid" || invoice.paidAccountId !== answer.accountId || invoice.amountDebited !== answer.amountDebited) return false;
+  const written = await money.listInvoiceMovements(invoice.businessId, invoice.id);
+  return written.length > 0 && (invoice.paidOn === answer.paidOn || written.some((movement) => movement.sourceRef !== null));
+}
+
+/**
  * Changes how an approved invoice was paid: its movements are replaced (paid) or removed (not paid,
  * paid privately) atomically, or matched with the payment already in the books. Movements of a closed year are never touched.
  * One that a bank line paid, all or in part, was paid that way: any other payment would count twice. Saying it is not paid
@@ -170,8 +181,9 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
     } else if (await paidByBankLines(current, { money: resolved.money, bank }) > 0) throw new InvoiceError(INVOICE_ERROR_CODES.PAID_BY_BANK_LINE);
     // The owner's own payment is entered on the invoice's date; one from an account, on the day it was paid.
     if (answer.status === "paid_privately") await requireDateOpen(resolved.ledger, current);
+    const payment = await isItsOwnPayment(current, answer, resolved.money) ? { ...answer, bankLine: "none" } : answer;
     // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
-    const written = await payInvoice(resolved, transactionTenancy, actorId, typed ? { ...current, leftLine: typed } : current, answer, { ask: moved.size === 0 || typed !== undefined });
+    const written = await payInvoice(resolved, transactionTenancy, actorId, typed ? { ...current, leftLine: typed } : current, payment, { ask: moved.size === 0 || typed !== undefined });
     if (written.matched) moved.add(written.matched);
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(written.payment), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(written.payment) });

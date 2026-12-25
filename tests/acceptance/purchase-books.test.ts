@@ -155,6 +155,20 @@ describe("a payment said with its invoice, whose bank line came since", () => {
   });
 });
 
+describe("saving again the payment an invoice already has", () => {
+  it("does not take another supplier's equal line for it", async () => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("MINE", "2026-03-20", 10_000), fromBank(l, "2026-03-20", "100.00"), 0);
+    const lines = await statement(l, [{ date: "2026-03-21", narrative: "MINE LTD", amountPence: -10_000 }, { date: "2026-03-23", narrative: "SUPPLIER MINE AND OTHERS", amountPence: -10_000 }]);
+    expect(await waiting(l)).toEqual([lines["SUPPLIER MINE AND OTHERS"]]);
+    for (const paidOn of ["2026-03-20", "2026-03-21"]) {
+      expect((await pay(invoiceId, fromBank(l, paidOn, "100.00"))).status).toBe(200);
+      expect(await books(l)).toEqual({ bank: -20_000, "cos.purchases": 10_000, suspense: 10_000 });
+      expect(await waiting(l)).toEqual([lines["SUPPLIER MINE AND OTHERS"]]);
+    }
+  });
+});
+
 describe("reviewing again a voided invoice that several bank lines paid", () => {
   it("proposes it as not paid: no payment is written beside the bank's own", async () => {
     l = await openLab("S1");
