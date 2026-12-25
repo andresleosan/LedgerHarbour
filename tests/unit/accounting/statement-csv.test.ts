@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { STATEMENT_CSV_ERROR_CODES, STATEMENT_MAX_BYTES, STATEMENT_MAX_LINES, parseStatementCsv } from "../../../src/modules/accounting/statement-csv";
+import { STATEMENT_CSV_ERROR_CODES, STATEMENT_MAX_BYTES, STATEMENT_MAX_LINES, accountNameIn, parseStatementCsv } from "../../../src/modules/accounting/statement-csv";
 
 // Synthetic statements only: invented payees and amounts.
 const csv = (...lines: string[]) => lines.join("\n");
@@ -201,5 +201,24 @@ describe("statement CSV: what the account held", () => {
     expect(parseStatementCsv(csv("Date,Description,Amount", "2026-12-01,Takings,620.00")).balances).toBeNull();
     // The owner pointed the amount at it: it is not a balance then.
     expect(parseStatementCsv(csv("Date,Description,Amount,Balance", "2026-12-01,Takings,620.00,1620.00"), { mapping: { date: 0, description: 1, amount: 3 } }).balances).toBeNull();
+  });
+});
+
+describe("statement CSV: the name of its account", () => {
+  const named = (...values: string[]) => accountNameIn(csv("Date,Description,Amount,Account Name", ...values.map((value) => `2026-12-01,Shop,-1.00,${value}`)));
+
+  it("is what its own column says, the same on every line", () => {
+    expect(named("Harbour Current", "Harbour Current")).toBe("Harbour Current");
+    // The apostrophe that stops a spreadsheet from changing it is not part of the name.
+    expect(named("'HARBOUR BAR")).toBe("HARBOUR BAR");
+  });
+
+  it("is nothing when the lines differ, it is a number or there is no such column", () => {
+    expect(named("One", "Two")).toBe("");
+    expect(named("20-00-00 12345678")).toBe("");
+    expect(named("GB29NWBK60161331926819")).toBe("");
+    expect(accountNameIn(csv("Date,Description,Amount", "2026-12-01,Shop,-1.00"))).toBe("");
+    expect(accountNameIn("Date,Description,Amount,Account Name")).toBe("");
+    expect(() => accountNameIn("\n")).toThrow(expect.objectContaining({ code: STATEMENT_CSV_ERROR_CODES.EMPTY_STATEMENT }));
   });
 });

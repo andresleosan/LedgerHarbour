@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PaperQueue, UPLOADS_AT_ONCE, type Paper } from "@/app/(app)/business/[businessId]/upload/paper-queue";
-import { groupOf } from "@/app/(app)/business/[businessId]/upload/paper-text";
+import { groupOf, stateOf } from "@/app/(app)/business/[businessId]/upload/paper-text";
+import { takeHandedFile } from "@/app/(app)/business/[businessId]/movements/import/handed-file";
 import { fingerprintOf, fitWithin } from "@/app/(app)/business/[businessId]/upload/upload-file";
+import { messages } from "@/i18n/config";
 
 // Invented files. The server is a table of answers: what is checked is what the browser sends, and when.
 const file = (name: string, content = name) => new File([content], name, { type: "application/pdf" });
@@ -63,6 +65,28 @@ const all = (queue: PaperQueue, step: string) => () => steps(queue).every((value
 const twelve = Array.from({ length: 12 }, (_, index) => file(`p${index}.pdf`));
 
 describe("the papers a browser sends", () => {
+  it("keeps a bank CSV for the import and sends the rest", async () => {
+    const queue = new PaperQueue("b1");
+    queue.subscribe(() => undefined);
+    const csv = new File(["Date,Description,Amount\n"], "march.CSV", { type: "application/vnd.ms-excel" });
+    queue.add([csv, file("invoice.pdf")]);
+    await until(() => steps(queue).join() === "statement,reading");
+    expect(sent("/documents").filter(({ body }) => body instanceof FormData)).toHaveLength(1);
+    const [paper] = queue.getState().papers;
+    expect(groupOf(paper)).toBe("help");
+    expect(stateOf(paper, messages.es, "es")).toEqual({ text: "Los CSV del banco entran por «Importar extracto».", tone: "doubt" });
+    // The import page takes it with it, once, and it leaves this list; it is not offered to another business.
+    queue.toImport(paper.key);
+    expect(steps(queue)).toEqual(["reading"]);
+    expect(takeHandedFile("b2")).toBeNull();
+    queue.add([csv]);
+    await until(() => steps(queue).join() === "reading,statement");
+    queue.toImport(queue.getState().papers[1].key);
+    expect(takeHandedFile("b1")).toBe(csv);
+    expect(takeHandedFile("b1")).toBeNull();
+    queue.stop();
+  });
+
   it("sends twelve three at a time and follows them all with one question", async () => {
     const queue = new PaperQueue("b1");
     queue.subscribe(() => undefined);

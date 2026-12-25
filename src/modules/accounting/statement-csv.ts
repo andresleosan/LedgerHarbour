@@ -53,6 +53,7 @@ const DATE_NAMES = ["date", "transaction date", "completed date", "posting date"
 const DESCRIPTION_NAMES = ["description", "transaction description", "narrative", "details", "transaction details", "payee", "name", "memo", "reference"];
 const AMOUNT_NAMES = ["amount", "value", "transaction amount", "amount (gbp)", "amount (£)"];
 const PAIR_NAMES: Array<[string, string]> = [["paid in", "paid out"], ["money in", "money out"], ["credit", "debit"], ["credit amount", "debit amount"], ["in", "out"]];
+const ACCOUNT_NAMES = ["account name", "account"];
 const BALANCE_NAMES = ["balance", "running balance", "account balance", "balance (gbp)", "balance (£)"];
 const CURRENCY_NAMES = ["currency", "ccy"];
 const STATUS_NAMES = ["state", "status"];
@@ -244,14 +245,29 @@ function balancesOf(lines: readonly Balanced[]): ParsedStatement["balances"] {
   return upwards ?? downwards;
 }
 
+/** The file's records, its header first; a file that is empty, too big or badly quoted is refused. */
+function recordsOf(text: string): ReturnType<typeof tokenize> {
+  if (typeof text !== "string") throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.EMPTY_STATEMENT);
+  if (text.length > STATEMENT_MAX_BYTES || utf8Bytes(text) > STATEMENT_MAX_BYTES) throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.TOO_LARGE);
+  const records = tokenize(text.startsWith("\uFEFF") ? text.slice(1) : text);
+  if (records.length === 0) throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.EMPTY_STATEMENT);
+  return records;
+}
+
+/** The name the file gives its account, when every line says the same one; empty otherwise. An account number is not a name. */
+export function accountNameIn(text: string): string {
+  const [header, ...data] = recordsOf(text);
+  const names = header.fields.map(normalise);
+  const column = ACCOUNT_NAMES.map((name) => names.indexOf(name)).find((found) => found !== -1);
+  if (column === undefined) return "";
+  const [said = "", ...others] = new Set(data.map(({ fields }) => (fields[column] ?? "").trim().replace(/^'/, "")));
+  return others.length === 0 && /\p{L}/u.test(said) && said.replace(/\D/g, "").length < 6 ? said.slice(0, 100) : "";
+}
+
 type Candidate = { line: number; date: ReadDate; description: string; amountPence: number; balancePence: number | null };
 
 export function parseStatementCsv(text: string, options: { mapping?: StatementMapping; dateFormat?: DateFormat } = {}): ParsedStatement {
-  if (typeof text !== "string") throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.EMPTY_STATEMENT);
-  if (text.length > STATEMENT_MAX_BYTES || utf8Bytes(text) > STATEMENT_MAX_BYTES) throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.TOO_LARGE);
-  const records = tokenize(text.startsWith("﻿") ? text.slice(1) : text);
-  if (records.length === 0) throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.EMPTY_STATEMENT);
-  const [header, ...data] = records;
+  const [header, ...data] = recordsOf(text);
   if (data.length > STATEMENT_MAX_LINES) throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.TOO_LARGE);
   const headers = header.fields.map((name) => name.trim());
   const mapping = options.mapping ? validateMapping(options.mapping, headers.length) : detectMapping(headers);

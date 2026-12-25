@@ -9,7 +9,7 @@ import local from "./import.module.css";
 import type { Copy } from "./import-shared";
 
 /** Step 1: one place to drop the bank's file, whatever it is; the page tells a PDF from a CSV. */
-export function FileStep({ copy, pdf, disabled, children, onFile }: { copy: Copy; /** Whether PDFs can be read here. */ pdf: boolean; disabled: boolean; children?: ReactNode; onFile: (file: File) => void }) {
+export function FileStep({ copy, pdf, chosen, disabled, children, onFile }: { copy: Copy; /** Whether PDFs can be read here. */ pdf: boolean; /** One is chosen already: what follows it is the next thing to press. */ chosen: boolean; disabled: boolean; children?: ReactNode; onFile: (file: File) => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
   const take = (file: File | undefined) => {
@@ -25,7 +25,7 @@ export function FileStep({ copy, pdf, disabled, children, onFile }: { copy: Copy
           <p className={local.dropTitle}>{copy.dropTitle}</p>
           <p className={styles.muted} id="statement-file-help">{pdf ? copy.fileHelp : copy.fileHelpCsv}</p>
           <input ref={input} hidden id="statement-file" type="file" accept={pdf ? ".pdf,application/pdf,.csv,text/csv" : ".csv,text/csv"} disabled={disabled} onChange={(event) => take(event.target.files?.[0])} />
-          <Button variant="primary" aria-describedby="statement-file-help" disabled={disabled} onClick={() => input.current?.click()}>{copy.chooseFile}</Button>
+          <Button variant={chosen ? "secondary" : "primary"} aria-describedby="statement-file-help" disabled={disabled} onClick={() => input.current?.click()}>{copy.chooseFile}</Button>
         </div>
         {children}
       </div>
