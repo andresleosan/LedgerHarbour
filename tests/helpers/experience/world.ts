@@ -5,6 +5,8 @@ import type { AuthIdentity } from "../../../src/modules/auth/auth-provider";
 import { createFakeEmailSender } from "../../../src/modules/email/sender";
 import { invitationRepositoryFor } from "../../../src/modules/experience/invitation-repository";
 import type { ExperienceDependencies } from "../../../src/modules/experience/runtime";
+import { ledgerDepsFrom } from "../../../src/modules/ledger/ledger-deps";
+import { repairLedger } from "../../../src/modules/ledger/ledger-posting";
 import { profileDependencies } from "../../../src/modules/profile/dependencies";
 import { createPersistenceContext, type PersistenceContext } from "../../../src/modules/persistence/repository-factory";
 import type { CloseCheck, InboxSource, OpenItemSource } from "../../../src/modules/registry/contract";
@@ -45,6 +47,7 @@ export function experienceDependencies(persistence: PersistenceContext, today: s
     inboxSources: async () => parts.inbox ?? [],
     openItemSources: async () => parts.sources ?? [],
     closeChecks: async () => parts.checks ?? [],
+    repairBooks: (businessId) => repairLedger(businessId, ledgerDepsFrom(persistence, () => today)),
     documents: persistence.documentRepository,
     invoices: persistence.invoiceRepository,
     jobs: persistence.jobRepository,

@@ -110,7 +110,7 @@ export async function recordLoanRepayment(businessId: BusinessId, movementId: st
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   let movement: Movement;
   try {
-    movement = await context.money.transaction(() => context.bank.transaction(async () => {
+    movement = await context.money.transaction(() => context.bank.settling(context.businessId, async () => {
       const current = typeof movementId === "string" ? await context.money.findMovement(movementId, context.businessId) : null;
       if (!current || current.deletedAt !== null) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
       if (current.origin !== "statement") throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_STATEMENT);

@@ -9,6 +9,7 @@ import { databaseForOperation, transactionWithDatabase } from "../../db/transact
 import { formatPence, parsePounds } from "../accounting/money";
 import type { AccountKey } from "../ledger/contract";
 import type { GstTreatment } from "../gst/contract";
+import { settlingInDatabase, settlingInMemory, type Settling } from "../shared/settling";
 import type { BusinessId, UserId } from "../tenancy/types";
 
 /** Dates are ISO calendar dates; amounts are integer pence. */
@@ -87,6 +88,8 @@ export interface StoredAllocation {
 
 export interface BankRepository {
   transaction<T>(operation: () => Promise<T>): Promise<T>;
+  /** A transaction in which nobody else settles anything of the business. */
+  settling: Settling;
 
   createStatementPeriod(period: StatementPeriod): Promise<StatementPeriod>;
   updateStatementPeriod(period: StatementPeriod): Promise<StatementPeriod>;
@@ -124,6 +127,8 @@ class MemoryBankRepository implements BankRepository {
   private loanMap = new Map<string, Loan>();
   private tail: Promise<void> = Promise.resolve();
   private depth = 0;
+
+  readonly settling = settlingInMemory((operation) => this.transaction(operation));
 
   async transaction<T>(operation: () => Promise<T>): Promise<T> {
     // Re-entrant: a nested call joins the open one, as the PostgreSQL scope does.
@@ -401,6 +406,7 @@ export function createPostgresBankRepository(database: Database): BankRepository
   const db = () => databaseForOperation(database);
   return {
     transaction: <T>(operation: () => Promise<T>) => transactionWithDatabase(database, operation),
+    settling: settlingInDatabase(database),
 
     async createStatementPeriod(period) {
       return mapPeriod(first(await db().insert(statementPeriods).values({

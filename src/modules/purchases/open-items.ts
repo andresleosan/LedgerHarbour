@@ -1,6 +1,7 @@
 import { formatPence, parsePounds } from "../accounting/money";
 import type { MoneyRepository } from "../accounting/money-repository";
 import type { InvoiceRepository } from "../invoices/invoice-service";
+import { debitedAbroad } from "../invoices/payment-shares";
 import { CONTROL } from "../ledger/standard-chart";
 import type { AllocationReader, CloseCheck, InboxItem, InboxSource, OpenItem, OpenItemSource } from "../registry/contract";
 import type { OnboardingRepository } from "../tenancy/business-service";
@@ -48,10 +49,11 @@ export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpen
         // At a past date an invoice paid since then was still owed on it.
         const owedThen = invoice.paymentStatus === "unpaid" || (asOf !== undefined && invoice.paymentStatus === "paid" && (invoice.paidOn ?? "") > asOf);
         if (!owedThen) continue;
+        // An allocation carries the sign of its bank line, and a payment is money out.
         const allocated = (await allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id))
           .filter((allocation) => asOf === undefined || allocation.date <= asOf)
-          .reduce((sum, allocation) => sum + allocation.amountPence, 0);
-        const outstanding = Math.max(totalPence(invoice.total) - allocated, 0);
+          .reduce((sum, allocation) => sum + Math.abs(allocation.amountPence), 0);
+        const outstanding = Math.max((debitedAbroad(invoice) ?? totalPence(invoice.total)) - allocated, 0);
         if (outstanding === 0) continue;
         items.push({
           source: PURCHASE_SOURCE,
@@ -65,6 +67,10 @@ export function createPurchaseOpenItemSource(resolve: () => Promise<PurchaseOpen
         });
       }
       return items.sort((left, right) => left.date.localeCompare(right.date) || left.id.localeCompare(right.id));
+    },
+
+    listAt(businessId, date) {
+      return this.list(businessId, date);
     },
 
     /**

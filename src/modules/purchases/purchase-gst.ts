@@ -3,10 +3,11 @@ import { splitGst } from "../gst/contract";
 import type { ProfileAt } from "../profile/contract";
 import { penceRuleAt } from "../rules/rules";
 import type { InvoiceCodingLine } from "../invoices/invoice-coding-repository";
+import { shareDebit } from "../invoices/payment-shares";
 import { linesDifferFromTotal } from "./lines";
 import type { PurchaseLine } from "./repository";
 
-export type ReviewReason = "lines_total_mismatch" | "gst_treatment_missing" | "supplier_gst_number_missing";
+export type ReviewReason = "lines_total_mismatch" | "gst_treatment_missing" | "supplier_gst_number_missing" | "gst_not_on_paper";
 
 function penceOf(value: string | null | undefined): number | null {
   if (value === null || value === undefined || value.trim() === "") return null;
@@ -18,15 +19,36 @@ function penceOf(value: string | null | undefined): number | null {
   }
 }
 
+/** Rounding line by line can take the GST printed on a paper this far over the rate on its total. */
+const ROUNDING_PENCE = 10;
+
+/** The figures a paper prints: they say what of it may be claimed. */
+interface PrintedFigures { taxAmount: string | null; subtotal?: string | null }
+
+/**
+ * What the tax printed on a paper is for a business in Jersey: its GST, up to the rate on the whole paper (less when part
+ * of it carries none); "none" to claim, when it is nil or more than that and proven (it adds up to the total, or is the
+ * UK's VAT, a fifth on top): another country's; or "unclear", more than Jersey charges with nothing to prove it.
+ */
+async function printedTax(taxPence: number, paper: PrintedFigures, grossPence: number, profile: ProfileAt, date: string): Promise<"gst" | "none" | "unclear"> {
+  if (taxPence === 0) return "none";
+  if (taxPence < 0) return "unclear";
+  if (taxPence <= (await splitGst({ profile, date, treatment: "standard", grossPence })).gstPence + ROUNDING_PENCE) return "gst";
+  return penceOf(paper.subtotal) === grossPence - taxPence || Math.abs(taxPence - grossPence / 6) <= ROUNDING_PENCE ? "none" : "unclear";
+}
+
+const grossOf = (lines: readonly InvoiceCodingLine[]) => lines.reduce((sum, line) => sum + parsePounds(line.amount), 0);
+
 /**
  * Gives every coding line that has a treatment its GST. A line the owner (or the document) already gave
  * a GST amount keeps it; otherwise the amount comes from `splitGst`, which is nil when the business was
  * not registered on the invoice date (GST-11). When the document states its GST and every standard-rated
- * amount was computed, the document's figure wins: a penny a line or less goes on the largest line.
+ * amount was computed, the document's figure wins: a penny a line or less goes on the largest line, and one that is
+ * smaller (part of the paper carries no GST) is shared out. A document with no GST of Jersey claims none.
  */
 export async function fillCodingGst(
   lines: readonly InvoiceCodingLine[],
-  context: { profile: ProfileAt; date: string | null; taxAmount: string | null },
+  context: PrintedFigures & { profile: ProfileAt; date: string | null },
 ): Promise<InvoiceCodingLine[]> {
   if (context.date === null) return lines.map((line) => ({ ...line }));
   const date = context.date;
@@ -42,13 +64,18 @@ export async function fillCodingGst(
     }
   }
   const documentGst = penceOf(context.taxAmount);
-  const everyStandardComputed = result.every((line, index) => line.gstTreatment !== "standard" || computed.includes(index));
-  if (context.profile.gst.registered && documentGst !== null && computed.length > 0 && everyStandardComputed) {
-    const difference = documentGst - computed.reduce((sum, index) => sum + parsePounds(result[index].gstAmount!), 0);
-    if (difference !== 0 && Math.abs(difference) <= computed.length) {
-      const target = computed.reduce((best, index) => (parsePounds(result[index].amount) > parsePounds(result[best].amount) ? index : best), computed[0]);
-      result[target].gstAmount = formatPence(parsePounds(result[target].gstAmount!) + difference);
-    }
+  const standard = result.flatMap((line, index) => (line.gstTreatment === "standard" ? [index] : []));
+  if (!context.profile.gst.registered || documentGst === null || standard.length === 0) return result;
+  const printed = await printedTax(documentGst, context, grossOf(result), context.profile, date);
+  if (printed === "none") for (const index of standard) result[index].gstAmount = "0.00";
+  if (printed !== "gst" || computed.length < standard.length) return result;
+  const difference = documentGst - computed.reduce((sum, index) => sum + parsePounds(result[index].gstAmount!), 0);
+  if (difference !== 0 && Math.abs(difference) <= computed.length) {
+    const target = computed.reduce((best, index) => (parsePounds(result[index].amount) > parsePounds(result[best].amount) ? index : best), computed[0]);
+    result[target].gstAmount = formatPence(parsePounds(result[target].gstAmount!) + difference);
+  } else if (difference < 0) {
+    const shares = shareDebit(computed.map((index) => parsePounds(result[index].amount)), documentGst);
+    computed.forEach((index, at) => { result[index].gstAmount = formatPence(shares[at]); });
   }
   return result;
 }
@@ -86,7 +113,7 @@ export function codingsFromLines(
  * well a field was read; they depend on the figures and on what the document proves.
  */
 export async function reviewReasons(input: {
-  invoice: { total: string | null; invoiceDate: string | null; supplierGstNumber?: string | null };
+  invoice: PrintedFigures & { total: string | null; invoiceDate: string | null; supplierGstNumber?: string | null };
   lines: readonly PurchaseLine[];
   codings: readonly InvoiceCodingLine[];
   profile: ProfileAt;
@@ -97,12 +124,15 @@ export async function reviewReasons(input: {
   // An unregistered business claims no GST, so there is nothing to prove and no rule to read.
   if (!profile.gst.registered || invoice.invoiceDate === null) return reasons;
   if (codings.some((coding) => coding.gstTreatment === undefined)) reasons.push("gst_treatment_missing");
-  const claimsInputGst = codings.some((coding) => coding.gstTreatment === "standard" && (penceOf(coding.gstAmount) ?? 0) > 0);
-  if (claimsInputGst && !invoice.supplierGstNumber?.trim()) {
+  const claimedPence = codings.reduce((sum, coding) => sum + (coding.gstTreatment === "standard" ? penceOf(coding.gstAmount) ?? 0 : 0), 0);
+  if (claimedPence > 0 && !invoice.supplierGstNumber?.trim()) {
     const totalPence = penceOf(invoice.total);
     const limit = await penceRuleAt("gst.simplified_invoice_limit", invoice.invoiceDate);
     // A simplified retail receipt within the limit needs no supplier GST number.
     if (totalPence === null || totalPence > limit) reasons.push("supplier_gst_number_missing");
   }
+  const documentGst = penceOf(invoice.taxAmount);
+  if (claimedPence > 0 && documentGst !== null
+    && (claimedPence > documentGst + codings.length || (await printedTax(documentGst, invoice, grossOf(codings), profile, invoice.invoiceDate)) !== "gst")) reasons.push("gst_not_on_paper");
   return reasons;
 }

@@ -1,8 +1,9 @@
-import { parsePounds } from "../accounting/money";
+import { formatPence, parsePounds } from "../accounting/money";
 import type { Movement } from "../accounting/money-repository";
 import { splitGst } from "../gst/contract";
 import type { InvoiceCodingLine } from "../invoices/invoice-coding-repository";
 import type { Invoice } from "../invoices/invoice-service";
+import { codingInPounds } from "../invoices/payment-shares";
 import type { ProfileAt } from "../profile/contract";
 import type { Allocation } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
@@ -88,10 +89,12 @@ export async function invoiceEntry(input: {
   const documentTax = invoice.taxAmount === null ? null : parsePounds(invoice.taxAmount);
   const lines: JournalLineInput[] = [];
   let grossPence = 0;
-  for (const part of coding) {
+  // With one category and no GST of its own, the paper's tax is that category's; in another currency it shrinks or grows with it.
+  const onlyTax = coding.length === 1 && documentTax !== null && coding[0].gstAmount === undefined ? formatPence(documentTax) : undefined;
+  for (const part of codingInPounds(invoice, onlyTax === undefined ? coding : [{ ...coding[0], gstAmount: onlyTax }])) {
     const linePence = parsePounds(part.amount);
     grossPence += linePence;
-    const documentGstPence = part.gstAmount !== undefined ? parsePounds(part.gstAmount) : coding.length === 1 && documentTax !== null ? documentTax : undefined;
+    const documentGstPence = part.gstAmount === undefined ? undefined : parsePounds(part.gstAmount);
     // A line the owner marked as an asset is capitalised, whatever heading it was coded to; the year-end register depreciates it.
     const account = part.isAsset ? standardAccount(CONTROL.fixedAssets) ?? null : accountOf(part.headingId);
     lines.push(...(await categoryLines({ profile, date, account, grossPence: linePence, side, treatmentOverride: part.gstTreatment, documentGstPence })));

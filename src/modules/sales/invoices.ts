@@ -150,33 +150,35 @@ export async function issueCreditNote(businessId: BusinessId, invoiceId: string,
     if (repeated) return repeated;
   }
   const date = isoDate(input?.date);
-  const original = typeof invoiceId === "string" ? await deps.sales.findInvoice(businessId, invoiceId) : null;
-  if (!original || original.kind !== "invoice") throw new SalesError("INVOICE_NOT_FOUND");
-  if (original.status !== "issued") throw new SalesError("INVOICE_NOT_ISSUED");
-  if (date < original.issueDate) throw new SalesError("INVALID_SALES_REQUEST", "date");
-  await assertPeriodOpen(deps.ledger, businessId, date);
-  const credited = creditedAgainst(await deps.sales.listInvoices(businessId), original.id);
-  const remaining = original.grossPence - credited;
-  const creditPence = input.creditPence === undefined ? remaining : positivePence(input.creditPence, "creditPence");
-  if (creditPence <= 0 || creditPence > remaining) throw new SalesError("CREDIT_EXCEEDS_INVOICE");
+  const make = () => deps.sales.settling(businessId, async () => {
+    const original = typeof invoiceId === "string" ? await deps.sales.findInvoice(businessId, invoiceId) : null;
+    if (!original || original.kind !== "invoice") throw new SalesError("INVOICE_NOT_FOUND");
+    if (original.status !== "issued") throw new SalesError("INVOICE_NOT_ISSUED");
+    if (date < original.issueDate) throw new SalesError("INVALID_SALES_REQUEST", "date");
+    await assertPeriodOpen(deps.ledger, businessId, date);
+    const credited = creditedAgainst(await deps.sales.listInvoices(businessId), original.id);
+    const remaining = original.grossPence - credited;
+    const creditPence = input.creditPence === undefined ? remaining : positivePence(input.creditPence, "creditPence");
+    if (creditPence <= 0 || creditPence > remaining) throw new SalesError("CREDIT_EXCEEDS_INVOICE");
 
-  // The credit is spread over the invoice's lines in proportion to their gross, then split into net and GST line by line.
-  const shares = distribute(creditPence, original.lines.map((line) => line.netPence + line.gstPence));
-  const lines: SalesInvoiceLine[] = original.lines.map((line, index) => {
-    const gstPence = line.gstPence === 0 ? 0 : roundDiv(shares[index], line.gstPence, line.netPence + line.gstPence);
-    return { ...line, quantity: "1", netPence: shares[index] - gstPence, gstPence };
-  }).filter((line) => line.netPence > 0 || line.gstPence > 0).map((line, index) => ({ ...line, lineNo: index + 1 }));
-  const gstPence = lines.reduce((sum, line) => sum + line.gstPence, 0);
-  const now = new Date().toISOString();
-  const draft: Omit<SalesInvoice, "serialNumber"> = {
-    id: randomUUID(), businessId, clientKey, kind: "credit_note", creditForId: original.id, contactId: original.contactId, customerName: original.customerName, issueDate: date,
-    taxPointDate: null, dueDate: null, reference: null, notes: boundedText(input.reason, "reason", 1000, { optional: true }),
-    netPence: creditPence - gstPence, gstPence, grossPence: creditPence, paidPence: 0, paidOn: null, status: "issued", issuedAt: now, voidedAt: null,
-    writtenOffOn: null, badDebtNetPence: 0, badDebtGstPence: 0, reliefAcceptedOn: null, createdBy: context.actorId, createdAt: now, updatedAt: now, lines,
-  };
-  const make = () => save(deps, draft, async (stored) => {
-    await deps.ledger.post({ businessId, sourceKind: "sales_credit_note", sourceId: stored.id, date, narrative: `${formatSerial(stored)} credit for ${formatSerial(original)}`, lines: creditNoteLines(stored) });
-    await audit(deps, context, { type: "sales_credit_note_issued", entityId: stored.id, metadata: { creditForId: original.id, grossPence: creditPence } });
+    // The credit is spread over the invoice's lines in proportion to their gross, then split into net and GST line by line.
+    const shares = distribute(creditPence, original.lines.map((line) => line.netPence + line.gstPence));
+    const lines: SalesInvoiceLine[] = original.lines.map((line, index) => {
+      const gstPence = line.gstPence === 0 ? 0 : roundDiv(shares[index], line.gstPence, line.netPence + line.gstPence);
+      return { ...line, quantity: "1", netPence: shares[index] - gstPence, gstPence };
+    }).filter((line) => line.netPence > 0 || line.gstPence > 0).map((line, index) => ({ ...line, lineNo: index + 1 }));
+    const gstPence = lines.reduce((sum, line) => sum + line.gstPence, 0);
+    const now = new Date().toISOString();
+    const draft: Omit<SalesInvoice, "serialNumber"> = {
+      id: randomUUID(), businessId, clientKey, kind: "credit_note", creditForId: original.id, contactId: original.contactId, customerName: original.customerName, issueDate: date,
+      taxPointDate: null, dueDate: null, reference: null, notes: boundedText(input.reason, "reason", 1000, { optional: true }),
+      netPence: creditPence - gstPence, gstPence, grossPence: creditPence, paidPence: 0, paidOn: null, status: "issued", issuedAt: now, voidedAt: null,
+      writtenOffOn: null, badDebtNetPence: 0, badDebtGstPence: 0, reliefAcceptedOn: null, createdBy: context.actorId, createdAt: now, updatedAt: now, lines,
+    };
+    return save(deps, draft, async (stored) => {
+      await deps.ledger.post({ businessId, sourceKind: "sales_credit_note", sourceId: stored.id, date, narrative: `${formatSerial(stored)} credit for ${formatSerial(original)}`, lines: creditNoteLines(stored) });
+      await audit(deps, context, { type: "sales_credit_note_issued", entityId: stored.id, metadata: { creditForId: original.id, grossPence: creditPence } });
+    });
   });
   return clientKey ? createOnce(findByKey, make) : make();
 }
@@ -185,15 +187,15 @@ export async function issueCreditNote(businessId: BusinessId, invoiceId: string,
 export async function voidSalesInvoice(businessId: BusinessId, invoiceId: string, input: { date?: string }, actor: OnboardingActor, deps: SalesDependencies): Promise<SalesInvoice> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
   const date = input?.date === undefined ? todayOf(deps) : isoDate(input.date);
-  const invoice = typeof invoiceId === "string" ? await deps.sales.findInvoice(businessId, invoiceId) : null;
-  if (!invoice) throw new SalesError("INVOICE_NOT_FOUND");
-  if (invoice.status === "void") return invoice;
-  if (invoice.status !== "issued") throw new SalesError("INVOICE_NOT_ISSUED");
-  if (invoice.paidPence > 0) throw new SalesError("INVOICE_HAS_RECEIPTS");
-  if (invoice.writtenOffOn !== null) throw new SalesError("ALREADY_DONE", "written off");
-  if (invoice.kind === "invoice" && creditedAgainst(await deps.sales.listInvoices(businessId), invoice.id) > 0) throw new SalesError("INVOICE_HAS_CREDIT_NOTES");
-  const sourceKind = invoice.kind === "invoice" ? "sales_invoice" : "sales_credit_note";
-  return deps.sales.transaction(async () => {
+  return deps.sales.settling(businessId, async () => {
+    const invoice = typeof invoiceId === "string" ? await deps.sales.findInvoice(businessId, invoiceId) : null;
+    if (!invoice) throw new SalesError("INVOICE_NOT_FOUND");
+    if (invoice.status === "void") return invoice;
+    if (invoice.status !== "issued") throw new SalesError("INVOICE_NOT_ISSUED");
+    if (invoice.paidPence > 0) throw new SalesError("INVOICE_HAS_RECEIPTS");
+    if (invoice.writtenOffOn !== null) throw new SalesError("ALREADY_DONE", "written off");
+    if (invoice.kind === "invoice" && creditedAgainst(await deps.sales.listInvoices(businessId), invoice.id) > 0) throw new SalesError("INVOICE_HAS_CREDIT_NOTES");
+    const sourceKind = invoice.kind === "invoice" ? "sales_invoice" : "sales_credit_note";
     const now = new Date().toISOString();
     const saved = await deps.sales.saveInvoice({ ...invoice, status: "void", voidedAt: now, updatedAt: now });
     await deps.ledger.voidSource(businessId, sourceKind, invoice.id, date);

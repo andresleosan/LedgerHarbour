@@ -121,14 +121,14 @@ export async function recordTakings(businessId: BusinessId, input: RecordTakings
 export async function voidTaking(businessId: BusinessId, takingId: string, input: { date?: string }, actor: OnboardingActor, deps: SalesDependencies): Promise<Taking> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
   const date = input?.date === undefined ? todayOf(deps) : isoDate(input.date);
-  const taking = typeof takingId === "string" ? await deps.sales.findTaking(businessId, takingId) : null;
-  if (!taking) throw new SalesError("TAKING_NOT_FOUND");
-  if (taking.voidedAt) return taking;
-  if (taking.movementId) {
-    const movement = await deps.money.findMovement(taking.movementId, businessId);
-    if (movement && movement.deletedAt === null) throw new SalesError("TAKING_HAS_CASH_MOVEMENT");
-  }
-  return deps.sales.transaction(async () => {
+  return deps.sales.settling(businessId, async () => {
+    const taking = typeof takingId === "string" ? await deps.sales.findTaking(businessId, takingId) : null;
+    if (!taking) throw new SalesError("TAKING_NOT_FOUND");
+    if (taking.voidedAt) return taking;
+    if (taking.movementId) {
+      const movement = await deps.money.findMovement(taking.movementId, businessId);
+      if (movement && movement.deletedAt === null) throw new SalesError("TAKING_HAS_CASH_MOVEMENT");
+    }
     const now = new Date().toISOString();
     const saved = await deps.sales.saveTaking({ ...taking, voidedAt: now, updatedAt: now });
     await deps.ledger.voidSource(businessId, "takings", taking.id, date);

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { LedgerError, type AccountKey, type ChartReader, type JournalEntry, type JournalLineInput, type LedgerStore, type PostingInput, type SourceKind } from "./contract";
 import type { BusinessId } from "../tenancy/types";
+import { liveEntries } from "./live-entries";
 
 interface LockRange {
   from: string;
@@ -119,11 +120,16 @@ export function createMemoryLedgerStore(options: MemoryLedgerOptions = {}): Ledg
       return live ? [reversalOf(live, date)] : [];
     },
 
+    async liveSources(businessId) {
+      return new Set(liveEntries(book(businessId).entries).map((entry) => `${entry.sourceKind}:${entry.sourceId}`));
+    },
+
     async listEntries(businessId, filter) {
       return book(businessId).entries
         .filter((entry) => (!filter.from || entry.date >= filter.from) && (!filter.to || entry.date <= filter.to))
         .filter((entry) => !filter.sourceKind || entry.sourceKind === filter.sourceKind)
         .filter((entry) => !filter.sourceId || entry.sourceId === filter.sourceId)
+        .filter((entry) => !filter.documentId || entry.documentId === filter.documentId)
         .filter((entry) => !filter.account || entry.lines.some((line) => line.account === filter.account))
         .map((entry) => ({ ...entry, lines: entry.lines.map((line) => ({ ...line })) }));
     },

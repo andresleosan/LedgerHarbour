@@ -12,6 +12,8 @@ export type ReviewPayload = {
   coding: CodingLine[];
   suggestedHeadingId: string | null;
   kind: Kind;
+  /** `bankLinesPence`: what bank lines matched to it paid; absent from an older server. */
+  payment?: { bankLinesPence?: number };
   document: { originalFileName: string; originalMimeType: string };
   documentDownloadUrl: string;
   /** LH-082: the reader's open warnings, by field (`document`, `lines` or `lines[i].net` are about the whole paper). */
@@ -42,6 +44,7 @@ export function messageForError(code: string | undefined, copy: Copy): string {
   if (code === "INVALID_INVOICE_STATE") return copy.approvedEditError;
   if (code === "INVOICE_INVALID_FOR_APPROVAL") return copy.approvalRequired;
   if (code === "CURRENCY_NOT_CHOSEN") return copy.currencyNotChosen;
+  if (code === "INVOICE_DATE_LOCKED") return copy.invoiceDateLocked;
   if (code === "INVOICE_NOT_FOUND" || code === "DOCUMENT_NOT_FOUND") return copy.notFoundError;
   if (code === "BUSINESS_ACCESS_DENIED" || code === "INSUFFICIENT_CAPABILITY") return copy.accessError;
   if (code === "INVOICE_REPOSITORY_CONFLICT") return copy.conflictError;
@@ -57,6 +60,8 @@ export function paymentMessageFor(code: string | undefined, copy: Copy): string 
   if (code === "MONEY_ACCOUNT_NOT_FOUND") return copy.accountNotFound;
   if (code === "MONEY_ACCOUNT_INACTIVE") return copy.accountInactive;
   if (code === "FINANCIAL_YEAR_CLOSED") return copy.yearClosed;
+  if (code === "PERIOD_LOCKED") return copy.periodLocked;
+  if (code === "PAID_BY_BANK_LINE") return copy.paidByBankLine;
   if (code === "INVOICE_VOIDED") return copy.voidedError;
   if (code === "PAYMENT_LINE_CHOICE") return copy.paymentLineChoice;
   return null;
@@ -77,9 +82,12 @@ export function gstMessageFor(code: string | undefined, gstCopy: GstCopy): strin
   return code !== undefined && code in gstCopy.errors ? gstCopy.errors[code as keyof typeof gstCopy.errors] : null;
 }
 
-/** What a stored coding line carries beyond its category and amount; empty when the owner chose nothing. */
+/**
+ * What a stored coding line carries beyond its category and amount; empty when the owner chose nothing. Its GST amount is
+ * never sent back: the server works it out again from the tax the paper has now.
+ */
 export function gstExtras(line: CodingLine): Partial<CodingLine> {
-  return { ...(line.gstTreatment ? { gstTreatment: line.gstTreatment } : {}), ...(line.gstAmount ? { gstAmount: line.gstAmount } : {}), ...(line.isAsset ? { isAsset: true } : {}) };
+  return { ...(line.gstTreatment ? { gstTreatment: line.gstTreatment } : {}), ...(line.isAsset ? { isAsset: true } : {}) };
 }
 
 export function penceOf(text: string | undefined | null): number | null {

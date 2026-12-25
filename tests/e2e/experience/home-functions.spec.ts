@@ -199,7 +199,6 @@ test.describe("monthly", () => {
     for (let index = 0; index < count; index += 1) {
       const step = open.nth(index);
       const title = (await step.getAttribute("data-step")) ?? "";
-      if (title === "ledger_in_step") continue; // no page runs the books update yet
       await expect(step.getByRole("link"), title).toHaveCount(1);
     }
     await expect(page.locator("#main [role=alert]")).toHaveCount(0);

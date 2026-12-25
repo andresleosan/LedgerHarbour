@@ -64,11 +64,11 @@ export async function recordSettlement(businessId: BusinessId, input: RecordSett
 export async function voidSettlement(businessId: BusinessId, settlementId: string, input: { date?: string }, actor: OnboardingActor, deps: SalesDependencies): Promise<Settlement> {
   const context = await authorize(businessId, actor, deps, "edit_finance");
   const date = input?.date === undefined ? todayOf(deps) : isoDate(input.date);
-  const settlement = typeof settlementId === "string" ? await deps.sales.findSettlement(businessId, settlementId) : null;
-  if (!settlement) throw new SalesError("SETTLEMENT_NOT_FOUND");
-  if (settlement.voidedAt) return settlement;
-  if ((await deps.allocationReader.forItem(businessId, "settlement", settlement.id)).length > 0) throw new SalesError("INVOICE_HAS_RECEIPTS", "payout already matched to a bank line");
-  return deps.sales.transaction(async () => {
+  return deps.sales.settling(businessId, async () => {
+    const settlement = typeof settlementId === "string" ? await deps.sales.findSettlement(businessId, settlementId) : null;
+    if (!settlement) throw new SalesError("SETTLEMENT_NOT_FOUND");
+    if (settlement.voidedAt) return settlement;
+    if ((await deps.allocationReader.forItem(businessId, "settlement", settlement.id)).length > 0) throw new SalesError("INVOICE_HAS_RECEIPTS", "payout already matched to a bank line");
     const saved = await deps.sales.saveSettlement({ ...settlement, voidedAt: new Date().toISOString() });
     await deps.ledger.voidSource(businessId, "settlement", settlement.id, date);
     await audit(deps, context, { type: "settlement_voided", entityId: settlement.id });

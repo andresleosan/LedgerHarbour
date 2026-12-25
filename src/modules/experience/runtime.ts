@@ -14,6 +14,7 @@ import type { EmailSender } from "../email/sender";
 import type { CloseCheck } from "../registry/contract";
 import type { InvitationRepository } from "./invitation-repository";
 import type { OnboardingRepository } from "../tenancy/business-service";
+import type { BusinessId } from "../tenancy/types";
 
 /** Everything the owner's screens read. Each is the runtime one unless a test passes its own. */
 export interface ExperienceDependencies {
@@ -28,6 +29,8 @@ export interface ExperienceDependencies {
   inboxSources(): Promise<readonly InboxSource[]>;
   openItemSources(): Promise<readonly OpenItemSource[]>;
   closeChecks(): Promise<readonly CloseCheck[]>;
+  /** Enters in the books what a cut left out. */
+  repairBooks(businessId: BusinessId): Promise<void>;
   documents: Pick<DocumentRepository, "listByBusinessId">;
   invoices: Pick<InvoiceRepository, "listByDocumentIds">;
   jobs: Pick<JobRepository, "listByDocumentIds">;
@@ -62,6 +65,7 @@ export async function runtimeExperienceDependencies(): Promise<ExperienceDepende
     inboxSources: async () => (await import("../registry")).registry.inboxSources,
     openItemSources: async () => (await import("../registry")).registry.openItemSources,
     closeChecks: async () => (await import("../registry")).registry.closeChecks,
+    repairBooks: async (businessId) => (await import("../ledger/ledger-posting")).repairLedger(businessId),
     documents: persistence.documentRepository,
     invoices: persistence.invoiceRepository,
     jobs: persistence.jobRepository,

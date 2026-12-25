@@ -37,6 +37,7 @@ import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit } from "../registry/contract";
 import { resolveInvoiceCodingRepository, supplierKey, type InvoiceCodingLine, type InvoiceCodingRepository } from "./invoice-coding-repository";
 import { invoiceNarrative, shareDebit } from "./payment-shares";
+import type { BankRepository } from "../bank/repository";
 import type { GstTreatment } from "../gst/contract";
 import { createDefaultProfileReader, type ProfileReader } from "../profile/contract";
 import { isInPounds } from "./reader-paper";
@@ -71,6 +72,8 @@ export const INVOICE_ERROR_CODES = {
   HEADING_NOT_USABLE: "HEADING_NOT_USABLE",
   PAYMENT_REQUIRED: "PAYMENT_REQUIRED",
   INVALID_PAYMENT: "INVALID_PAYMENT",
+  PAID_BY_BANK_LINE: "PAID_BY_BANK_LINE",
+  INVOICE_DATE_LOCKED: "INVOICE_DATE_LOCKED",
   INVOICE_VOIDED: "INVOICE_VOIDED",
   MOVEMENT_OUTSIDE_OPEN_YEAR: "MOVEMENT_OUTSIDE_OPEN_YEAR",
   MONEY_ACCOUNT_NOT_FOUND: "MONEY_ACCOUNT_NOT_FOUND",
@@ -79,6 +82,7 @@ export const INVOICE_ERROR_CODES = {
   LINES_TOTAL_MISMATCH: "LINES_TOTAL_MISMATCH",
   GST_TREATMENT_REQUIRED: "GST_TREATMENT_REQUIRED",
   INPUT_GST_EVIDENCE_MISSING: "INPUT_GST_EVIDENCE_MISSING",
+  GST_NOT_ON_PAPER: "GST_NOT_ON_PAPER",
   INVALID_GST_TREATMENT: "INVALID_GST_TREATMENT",
   PAYMENT_LINE_CHOICE: "PAYMENT_LINE_CHOICE",
 } as const;
@@ -112,6 +116,8 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
   HEADING_NOT_USABLE: "This code is inactive or blocked.",
   PAYMENT_REQUIRED: "Say how the invoice was paid before approving it.",
   INVALID_PAYMENT: "The payment details are not valid.",
+  INVOICE_DATE_LOCKED: "The invoice is dated in a closed period, so it cannot enter the books. Reopen that period first.",
+  PAID_BY_BANK_LINE: "A bank line already paid this invoice, or part of it. Take that payment off first: the line goes back to review.",
   INVOICE_VOIDED: "This invoice was voided and cannot be changed.",
   MOVEMENT_OUTSIDE_OPEN_YEAR: "That date is outside the open financial year.",
   MONEY_ACCOUNT_NOT_FOUND: "That account was not found.",
@@ -120,6 +126,7 @@ const publicMessages: Record<InvoiceErrorCode, string> = {
   LINES_TOTAL_MISMATCH: "The invoice lines do not add up to the invoice total. Correct the lines or the total first.",
   GST_TREATMENT_REQUIRED: "Choose how GST applies to each code before approving the invoice.",
   INPUT_GST_EVIDENCE_MISSING: "To claim the GST, the document needs the supplier's GST number. Add it, or mark the supplier as not registered for GST.",
+  GST_NOT_ON_PAPER: "The tax on the document is not Jersey's GST on its total. Correct the tax, or set it to nil when it is another country's.",
   INVALID_GST_TREATMENT: "The GST treatment or amount is not valid.",
   PAYMENT_LINE_CHOICE: "The bank already has a payment like this one. Say whether it is this invoice's.",
 };
@@ -138,6 +145,8 @@ const conflictCodes = new Set<InvoiceErrorCode>([
   INVOICE_ERROR_CODES.CURRENCY_NOT_CHOSEN,
   INVOICE_ERROR_CODES.CODING_REQUIRED,
   INVOICE_ERROR_CODES.PAYMENT_REQUIRED,
+  INVOICE_ERROR_CODES.PAID_BY_BANK_LINE,
+  INVOICE_ERROR_CODES.INVOICE_DATE_LOCKED,
   INVOICE_ERROR_CODES.INVOICE_VOIDED,
   INVOICE_ERROR_CODES.MOVEMENT_OUTSIDE_OPEN_YEAR,
   INVOICE_ERROR_CODES.MONEY_ACCOUNT_INACTIVE,
@@ -146,6 +155,7 @@ const conflictCodes = new Set<InvoiceErrorCode>([
   INVOICE_ERROR_CODES.GST_TREATMENT_REQUIRED,
   INVOICE_ERROR_CODES.INPUT_GST_EVIDENCE_MISSING,
   INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE,
+  INVOICE_ERROR_CODES.GST_NOT_ON_PAPER,
 ]);
 
 /** HTTP status of an invoice error, shared by the invoice routes. */
@@ -564,7 +574,7 @@ async function codingForSave(current: Invoice, updated: Invoice, coding: Invoice
   if (lines === null || !lines.some((line) => line.gstTreatment !== undefined)) return lines;
   const { profileReader } = await resolvePurchases(input);
   const profile = await profileReader.profileAt(current.businessId, updated.invoiceDate ?? new Date().toISOString().slice(0, 10));
-  return fillCodingGst(lines, { profile, date: updated.invoiceDate, taxAmount: updated.taxAmount });
+  return fillCodingGst(lines, { profile, date: updated.invoiceDate, taxAmount: updated.taxAmount, subtotal: updated.subtotal });
 }
 
 async function codingLinesForSave(current: Invoice, updated: Invoice, coding: InvoiceCodingInput | undefined, resolved: ReturnType<typeof dependencies>): Promise<InvoiceCodingLine[] | null> {
@@ -574,12 +584,14 @@ async function codingLinesForSave(current: Invoice, updated: Invoice, coding: In
     if (updated.total !== null && lines.length > 0 && !codingCoversTotal(lines, updated.total)) throw new InvoiceError(INVOICE_ERROR_CODES.CODING_TOTAL_MISMATCH);
     return lines;
   }
-  if (updated.total === null || updated.total === current.total) return null;
+  const sameGst = updated.taxAmount === current.taxAmount && updated.subtotal === current.subtotal && updated.invoiceDate === current.invoiceDate;
+  if (updated.total === null || (updated.total === current.total && sameGst)) return null;
   const stored = await resolved.codings.list(current.businessId, current.id);
-  if (stored.length === 0 || codingCoversTotal(stored, updated.total)) return null;
+  if (stored.length === 0) return null;
+  // The GST belonged to the old figures of the paper; it is worked out again from the new ones.
+  if (codingCoversTotal(stored, updated.total)) return sameGst ? null : stored.map((line) => ({ ...line, gstAmount: undefined }));
   const totalPence = penceOf(updated.total)!;
   if (stored.length > 1 || !Number.isSafeInteger(totalPence) || totalPence <= 0) throw new InvoiceError(INVOICE_ERROR_CODES.CODING_TOTAL_MISMATCH);
-  // The GST amount belonged to the old total; it is worked out again from the new one.
   return [{ ...stored[0], gstAmount: undefined, amount: formatPence(totalPence) }];
 }
 
@@ -593,6 +605,7 @@ const reasonErrors: Record<ReviewReason, InvoiceErrorCode> = {
   lines_total_mismatch: INVOICE_ERROR_CODES.LINES_TOTAL_MISMATCH,
   gst_treatment_missing: INVOICE_ERROR_CODES.GST_TREATMENT_REQUIRED,
   supplier_gst_number_missing: INVOICE_ERROR_CODES.INPUT_GST_EVIDENCE_MISSING,
+  gst_not_on_paper: INVOICE_ERROR_CODES.GST_NOT_ON_PAPER,
 };
 
 type ApprovalTransaction = (tenancyRepository: OnboardingRepository) => Promise<Invoice>;
@@ -643,19 +656,24 @@ export async function createInvoiceFromOcr(
     const supplierGstNumber = result.supplierGstNumber?.value?.trim() || null;
     const check = settleLines(result.lines ?? [], { gst: draft.taxAmount, total: draft.total, ...(result.sumsProven ? { subtotalProven: draft.subtotal } : {}) });
     const lines: PurchaseLine[] = check.status === "no_lines" ? [] : check.lines;
+    // The tax of the paper: its own figure or, without one, what its lines print.
+    const linesTax = lines.reduce((sum, line) => sum + line.gstPence, 0);
+    const printedTax = draft.taxAmount === null ? linesTax || null : parsePounds(draft.taxAmount);
     let coding: InvoiceCodingLine[] = [];
     const headingUsable = contact?.defaultHeadingId ? await headings.findById(contact.defaultHeadingId, businessId) : null;
     if (contact?.defaultHeadingId && headingUsable?.isActive && headingUsable.blockedReason === null && draft.total !== null && check.status !== "mismatch") {
-      const defaults = { headingId: contact.defaultHeadingId, gstTreatment: contact.defaultGstTreatment ?? undefined };
+      // Nobody is asked here, so with no GST printed none is claimed, as when the owner approves with a tap (automaticTreatment).
+      const learned = contact.defaultGstTreatment ?? undefined;
+      const defaults = { headingId: contact.defaultHeadingId, gstTreatment: learned === "standard" && !((printedTax ?? 0) > 0) ? "unregistered_supplier" as const : learned };
       const coded = lines.length > 0 ? codingsFromLines(lines, defaults) : [{ headingId: defaults.headingId, amount: draft.total, ...(defaults.gstTreatment ? { gstTreatment: defaults.gstTreatment } : {}) }];
       const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
-      coding = await fillCodingGst(coded, { profile, date: draft.invoiceDate, taxAmount: draft.taxAmount });
+      coding = await fillCodingGst(coded, { profile, date: draft.invoiceDate, taxAmount: printedTax === null ? null : formatPence(printedTax), subtotal: draft.subtotal });
       if (!codingCoversTotal(coding, draft.total)) coding = [];
     }
     const profile = await profileReader.profileAt(businessId, draft.invoiceDate ?? now.slice(0, 10));
-    const reasons = await reviewReasons({ invoice: { total: draft.total, invoiceDate: draft.invoiceDate, supplierGstNumber: supplierGstNumber || contact?.gstNumber || null }, lines, codings: coding, profile });
+    const reasons = await reviewReasons({ invoice: { total: draft.total, taxAmount: draft.taxAmount, subtotal: draft.subtotal, invoiceDate: draft.invoiceDate, supplierGstNumber: supplierGstNumber || contact?.gstNumber || null }, lines, codings: coding, profile });
     // Lines that do not add up to the document stop approval; a missing GST number or treatment only when GST is claimed.
-    const stop = check.status === "mismatch" || reasons.includes("supplier_gst_number_missing");
+    const stop = check.status === "mismatch" || reasons.includes("supplier_gst_number_missing") || reasons.includes("gst_not_on_paper");
     const invoice: Invoice = {
       ...base,
       reviewState: stop ? "needs_review" : draft.reviewState,
@@ -958,6 +976,11 @@ function inlineTenancy(tenancy: OnboardingRepository): OnboardingRepository {
   });
 }
 
+/** What enters the books on the invoice's own date is refused while that period is closed: approved then, it would be in no book and nobody told. */
+export async function requireDateOpen(ledger: LedgerStore, invoice: Pick<Invoice, "businessId" | "invoiceDate">): Promise<void> {
+  if (invoice.invoiceDate !== null && await ledger.isLocked(invoice.businessId, invoice.invoiceDate)) throw new InvoiceError(INVOICE_ERROR_CODES.INVOICE_DATE_LOCKED);
+}
+
 export type InvoiceTransactionDependencies = ReturnType<typeof dependencies>;
 
 const signOf = (invoice: Pick<Invoice, "kind">) => (invoice.kind ?? "invoice") === "credit_note" ? 1 : -1;
@@ -1116,6 +1139,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
       if (!latest || latest.reviewState === "approved" || latest.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
       if (currencyNotChosen(latest)) throw new InvoiceError(INVOICE_ERROR_CODES.CURRENCY_NOT_CHOSEN);
       if (!ready(latest) || (auto && !(await auto.stillClear(latest)))) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_FOR_APPROVAL);
+      await requireDateOpen(resolved.ledger, latest);
       const document = await resolved.documentRepository.findById(current.documentId);
       if (!document || document.businessId !== current.businessId) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
       const previousDocumentStatus = await resolved.documentRepository.getStatus(current.documentId);
@@ -1169,7 +1193,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
     approved = await resolved.money.transaction(async () => {
       // The reader files bank lines by itself only when they pay nothing open (bank/open-item-doubt.ts): one at a time (LH-082).
       await resolved.money.lockYears(current.businessId);
-      return bank.transaction(async () => {
+      return bank.settling(current.businessId, async () => {
         if (resolved.transaction) return resolved.transaction(guarded);
         return resolved.invoices.transaction(async () => {
           return resolved.tenancyRepository.transaction((transaction) => guarded(transaction));

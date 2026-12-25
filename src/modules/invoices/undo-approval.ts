@@ -150,7 +150,7 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
         throw closed ? new InvoiceError(INVOICE_ERROR_CODES.UNDO_PERIOD) : error;
       }
     };
-    return bank.transaction(() => {
+    return bank.settling(seen.businessId, () => {
       if (resolved.transaction) return resolved.transaction(told);
       return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(told));
     });

@@ -7,6 +7,7 @@ import { salesInvoiceLines, salesInvoices, settlements, takings } from "../../db
 import { databaseForOperation, transactionWithDatabase } from "../../db/transaction-scope";
 import { formatPence, parsePounds } from "../accounting/money";
 import { belongsToKey } from "../shared/client-key";
+import { settlingInDatabase } from "../shared/settling";
 import type { GstTreatment } from "../gst/contract";
 import type { BusinessId, UserId } from "../tenancy/types";
 import type { NewSalesInvoice, SalesRepository } from "./repository";
@@ -179,6 +180,7 @@ export function createPostgresSalesRepository(database: Database): SalesReposito
 
   return {
     transaction: (operation) => transactionWithDatabase(database, operation),
+    settling: settlingInDatabase(database),
 
     async createInvoice(invoice: NewSalesInvoice) {
       return transactionWithDatabase(database, async () => {

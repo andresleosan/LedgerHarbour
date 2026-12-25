@@ -51,12 +51,14 @@
     "reasons": {
       "lines_total_mismatch": "Los importes de las líneas no suman el total de la factura.",
       "gst_treatment_missing": "Elige un tratamiento de GST para cada línea.",
-      "supplier_gst_number_missing": "Añade el número de GST del proveedor en la página de Proveedores, o elige otro tratamiento de GST."
+      "supplier_gst_number_missing": "Añade el número de GST del proveedor en la página de Proveedores, o elige otro tratamiento de GST.",
+      "gst_not_on_paper": "El impuesto del papel no es el GST de Jersey sobre su total. Corrígelo, o pon 0 si es de otro país."
     },
     "errors": {
       "LINES_TOTAL_MISMATCH": "Los importes de las líneas no suman el total de la factura. Corrígelas e inténtalo de nuevo.",
       "GST_TREATMENT_REQUIRED": "Elige un tratamiento de GST para cada línea antes de aprobar.",
-      "INPUT_GST_EVIDENCE_MISSING": "El GST de una compra solo se puede recuperar si consta el número de GST del proveedor. Añádelo en la página de Proveedores, o elige otro tratamiento de GST."
+      "INPUT_GST_EVIDENCE_MISSING": "El GST de una compra solo se puede recuperar si consta el número de GST del proveedor. Añádelo en la página de Proveedores, o elige otro tratamiento de GST.",
+      "GST_NOT_ON_PAPER": "El impuesto del papel no es el GST de Jersey sobre su total. Corrige el importe, o pon 0 si es de otro país: ese no se recupera."
     }
   },
   "upload": {

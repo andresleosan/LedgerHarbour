@@ -1,5 +1,6 @@
 import type { Database } from "../../db/client";
 import { createPostgresSalesRepository as createPostgres } from "./postgres-repository";
+import type { Settling } from "../shared/settling";
 import type { BusinessId } from "../tenancy/types";
 import type { Settlement, SalesInvoice, Taking } from "./types";
 
@@ -9,6 +10,8 @@ export type NewSalesInvoice = Omit<SalesInvoice, "serialNumber">;
 export interface SalesRepository {
   /** Joins the caller's transaction when one is open; a throw undoes every write made inside. */
   transaction<T>(operation: () => Promise<T>): Promise<T>;
+  /** A transaction in which nobody else settles anything of the business. */
+  settling: Settling;
   /** Stores the invoice with the business's next serial number; the number is only used if the transaction commits. */
   createInvoice(invoice: NewSalesInvoice): Promise<SalesInvoice>;
   findInvoice(businessId: BusinessId, id: string): Promise<SalesInvoice | null>;

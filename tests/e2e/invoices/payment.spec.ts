@@ -183,3 +183,40 @@ test("owner says how each approved invoice was paid and its movement follows eve
   expect(await invoiceMovements(page, businessId, year.id, creditId)).toEqual([expect.objectContaining({ moneyAccountId: bank.id, headingId: premises, amount: "120.00" })]);
   await expectNoHorizontalOverflow(page);
 });
+
+test("a payment a bank line made is taken off the invoice on its own screen, and the line waits again", async ({ page, browserWithDiagnostics: browser }) => {
+  test.setTimeout(upTo(ceiling.s150));
+  const suffix = Date.now().toString();
+  await signIn(page, `bank-payment-${suffix}@example.com`);
+  const businessId = await createApprovedBusiness(browser, page, `Bank Payment Books ${suffix}`);
+  const base = `/api/businesses/${businessId}`;
+  await page.goto(`/business/${businessId}/invoices?locale=en`);
+  const template = await browserApiRequest(page, `${base}/template`, { method: "POST", multipart: { file: { name: "accounts.xlsx", mimeType: XLSX_TYPE, buffer: await buildSyntheticTemplate() } } });
+  expect(template.status, template.body).toBeLessThan(300);
+  const year = await api<{ id: string }>(page, `${base}/financial-years`, "POST", { startDate: "2026-04-06", endDate: "2027-04-05" });
+  const bank = await api<{ id: string }>(page, `${base}/money-accounts`, "POST", { name: "Main bank", kind: "bank", sheetName: SYNTHETIC_SHEETS.main });
+  await uploadInvoice(page, businessId, "bank-payment.pdf");
+  const invoiceId = await reviewAndCode(page, businessId);
+  await api(page, `/api/invoices/${invoiceId}/review`, "PATCH", { action: "approve", payment: { status: "unpaid" } });
+  await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: "Date,Description,Amount\n2026-08-05,PART OF IT,-50.00\n2026-08-06,ALL OF IT,-120.00\n" });
+  const lines = await api<Array<{ id: string; narrative: string }>>(page, `${base}/movements?yearId=${year.id}`);
+  const waiting = async () => (await api<{ lines: Array<{ narrative: string }> }>(page, `${base}/review`)).lines.map((line) => line.narrative).sort();
+
+  for (const [narrative, amountPence, summary] of [["PART OF IT", 5_000, "The bank paid £50.00. The rest is not paid yet."], ["ALL OF IT", 12_000, "Paid from Main bank on 6 Aug 2026: £120.00"]] as const) {
+    await api(page, `${base}/bank/allocations`, "POST", { movementId: lines.find((line) => line.narrative === narrative)!.id, parts: [{ source: "purchase_invoice", itemId: invoiceId, amountPence }] });
+    expect(await waiting()).not.toContain(narrative);
+    await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=en`);
+    await expect(page.getByTestId("payment-summary")).toHaveText(summary, firstCompile);
+    // Any other payment would count twice, so none is offered until this one is off.
+    await expect(page.getByRole("button", { name: /^(Change payment|Mark as paid)$/ })).toHaveCount(0);
+    await expectNoHorizontalOverflow(page);
+    await page.getByRole("button", { name: "Take the bank payment off" }).click();
+    const ask = page.getByRole("dialog");
+    await expect(ask).toContainText("the bank line goes back to “To review”");
+    await ask.getByRole("button", { name: "Take the bank payment off" }).click();
+    await expectToast(page, "Invoice not paid. The bank line is in “To review”.");
+    await expect(page.getByTestId("payment-summary")).toHaveText("Not paid yet");
+    await expect(page.getByRole("button", { name: "Mark as paid" })).toBeVisible();
+    expect(await waiting()).toEqual(["ALL OF IT", "PART OF IT"]);
+  }
+});

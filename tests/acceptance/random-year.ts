@@ -2,6 +2,8 @@
  * A random year from a seed: real operations through the route handlers, with invented data, against a small independent model of what
  * the books must say. After every step the invariants are checked. Nothing here asks the application for an expected value.
  */
+import { ledgerDepsFrom } from "../../src/modules/ledger/ledger-deps";
+import { ledgerGaps } from "../../src/modules/ledger/ledger-posting";
 import { openBooks, type OpenBooks } from "./books";
 import { createWorld, pinDate, type AcceptanceMode, type World } from "./harness";
 import { approvePurchase, csvOf, enterPurchase, issueCredit, issueSale, openItems, reviewPurchase, trialBalance, type OpenItem, type StatementLine } from "./s2-flows";
@@ -54,24 +56,6 @@ interface Moved { id: string; pence: number; from: "bank" | "cash"; live: boolea
 interface Pay { id: string; period: string; net: number; itis: number; contributions: number; state: "draft" | "posted" | "void" }
 interface Line { id: string; narrative: string; pence: number; date: string; account: "bank" | "cash"; state: "waiting" | "category" | "owner" | "allocated" | "deleted" | "loan"; loan?: { id: string; capital: number }; gst: number; items: Array<{ source: string; id: string; pence: number }>; statement: boolean; /** The GST of the category it had when a paper joined it: it goes back to that one. */ filed?: number }
 
-/**
- * Faults known on 24-12-2026 and not fixed yet: while a flag is true the run stays off the road that shows the fault. Whoever
- * fixes one removes its flag here; `RANDOM_YEAR_SHOW=<flag>` turns one off to see it fail.
- */
-export const KNOWN = {
-  /** An invoice approved with a date inside a locked month never reaches the books. */
-  approveInLocked: true,
-  /** A payment dated before its invoice survives in the books when the payment is taken back. */
-  paidBeforeInvoice: true,
-  /** Voiding an invoice that a bank line paid leaves the line attached to nothing. */
-  voidMatched: true,
-  /** Saying again how an invoice was paid when a bank line paid it, or part of it. */
-  repayMatched: true,
-  /** An invoice paid in part shows as owing what was paid on top of its total. */
-  partPayment: true,
-};
-export type Known = typeof KNOWN;
-
 export class Machine {
   readonly log: string[] = [];
   private n = 0;
@@ -89,7 +73,7 @@ export class Machine {
   private month = 1;
   private registered: boolean;
 
-  constructor(private readonly l: Lab, private readonly r: Rng, private readonly known: Known, gst: boolean) { this.registered = gst; }
+  constructor(private readonly l: Lab, private readonly r: Rng, gst: boolean) { this.registered = gst; }
 
   private day(month = this.r.int(1, 12)): string { return `2026-${String(month).padStart(2, "0")}-${String(this.r.int(1, 28)).padStart(2, "0")}`; }
   private isLocked(date: string) { return this.locked.has(date.slice(0, 7)); }
@@ -105,16 +89,16 @@ export class Machine {
   private ops: Array<[number, string, () => Promise<string | null>]> = [
     [10, "purchase", async () => {
       const key = this.id(); const date = this.day(); const gross = this.r.int(100, 24_000);
-      if (this.known.approveInLocked && this.isLocked(date)) return null;
       const gst = this.gstOf(gross, date);
       const credit = this.r.chance(0.15);
       const { invoiceId } = await enterPurchase(this.l.w, this.l.books, { key: `${key}-${Date.now()}`, supplier: this.r.pick(["Pier Supplies", "Quay Foods", "Reef Print"]), invoiceNumber: key, date, codings: [{ heading: this.r.pick(["Stock bought", "Phone", "Premises"]), grossPence: gross, treatment: "standard" }] }, gst);
       if (credit) await this.l.w.ok("PATCH", `/api/invoices/${invoiceId}/review`, { kind: "credit_note" });
       const how = this.r.pick(["unpaid", "unpaid", "paid", "private"] as const);
-      const paidOn = this.r.chance(0.7) || this.known.paidBeforeInvoice ? this.laterThan(date) : this.day();
+      const paidOn = this.r.chance(0.7) ? this.laterThan(date) : this.day();
       const payment = how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (gross / 100).toFixed(2) };
       const answer = how === "unpaid" ? await approvePurchase(this.l.w, invoiceId) : await this.call("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment });
       if (answer.status >= 300) return `refused ${answer.status}`;
+      if (this.isLocked(date)) return "FAIL: approved with a date in a closed month";
       this.purchases.push({ id: invoiceId, kind: credit ? "credit_note" : "invoice", gross, gst, date, state: "approved", approvedAt: String((answer.body as { updatedAt?: string }).updatedAt), payment: how, paidPence: how === "paid" ? gross : 0, paidOn: how === "paid" ? paidOn : null });
       return `${credit ? "credit note" : "invoice"} ${gross} on ${date} ${how}${how === "paid" ? ` on ${paidOn}` : ""}`;
     }],
@@ -132,21 +116,29 @@ export class Machine {
       return `${gross} on ${line.date}, ${was}${filed ? ", said unpaid" : ""}`;
     }],
     [4, "repay", async () => {
-      const live = this.purchases.filter((p) => p.state === "approved" && !(this.known.repayMatched && this.allocatedTo("purchase_invoice", p.id) > 0));
+      const live = this.purchases.filter((p) => p.state === "approved");
       if (live.length === 0) return null;
       const p = this.r.pick(live); const how = this.r.pick(["unpaid", "paid", "private"] as const);
-      if (this.known.approveInLocked && this.isLocked(p.date)) return null;
-      const paidOn = this.known.paidBeforeInvoice ? this.laterThan(p.date) : this.day();
+      const paidOn = this.r.chance(0.7) ? this.laterThan(p.date) : this.day();
       const answer = await this.call("PATCH", `/api/invoices/${p.id}/payment`, how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (p.gross / 100).toFixed(2) });
       if (answer.status >= 300) return `refused ${answer.status}`;
+      // Taken off it, a line waits again, even one that had a category: its cost would count beside the invoice's.
+      if (how === "unpaid") this.setFree(p.id, true);
+      else if (this.allocatedTo("purchase_invoice", p.id) > 0) return "FAIL: paid again what a bank line had paid";
+      const line = how === "paid" ? this.paymentLine(p.kind, p.gross, paidOn) : undefined;
+      if (line) {
+        Object.assign(p, { payment: "unpaid", paidPence: 0, paidOn: null });
+        this.join(line, p.id, p.gross); return `${p.gross} of ${p.date} is its line of ${line.date}`;
+      }
       p.payment = how; p.paidPence = how === "paid" ? p.gross : 0; p.paidOn = how === "paid" ? paidOn : null;
       return `${p.gross} of ${p.date} now ${how}${how === "paid" ? ` on ${paidOn}` : ""}`;
     }],
     [3, "void purchase", async () => {
-      const live = this.purchases.filter((p) => p.state === "approved" && !(this.known.voidMatched && this.allocatedTo("purchase_invoice", p.id) > 0));
+      const live = this.purchases.filter((p) => p.state === "approved");
       if (live.length === 0) return null;
       const p = this.r.pick(live); const answer = await this.call("POST", `/api/invoices/${p.id}/void`, {});
       if (answer.status >= 300) return `refused ${answer.status}`;
+      p.left = this.payingAll(p); this.setFree(p.id);
       p.state = "void"; p.paidPence = 0; p.payment = "unpaid";
       return `${p.gross} of ${p.date}`;
     }],
@@ -166,7 +158,7 @@ export class Machine {
       this.backInReview(p); return `${p.gross} of ${p.date}${matched ? ", its bank line let go" : ""}`;
     }],
     [5, "approved again", async () => {
-      const waiting = this.purchases.filter((p) => p.state === "review" && !(this.known.approveInLocked && this.isLocked(p.date))); if (waiting.length === 0) return null;
+      const waiting = this.purchases.filter((p) => p.state === "review"); if (waiting.length === 0) return null;
       const p = this.r.pick(waiting); const gross = this.r.chance(0.5) ? this.r.int(100, 24_000) : p.gross; const gst = this.gstOf(gross, p.date);
       const reviewed = await reviewPurchase(this.l.w, this.l.books, p.id, { key: p.id, supplier: "Quay Foods", invoiceNumber: this.id(), date: p.date, codings: [{ heading: this.r.pick(["Stock bought", "Phone"]), grossPence: gross, treatment: "standard" }] }, gst);
       if (reviewed.status >= 300) return `FAIL: ${reviewed.status} ${reviewed.text.slice(0, 200)}`;
@@ -175,7 +167,7 @@ export class Machine {
       const approveWith = (extra: object) => this.call("PATCH", `/api/invoices/${p.id}/review`, { action: "approve", payment: { ...payment, ...extra } });
       let answer = await approveWith({});
       // The bank's own line is its payment, on whatever day near it.
-      let line = paid ? this.lines.find((one) => one.account === "bank" && one.pence === (p.kind === "credit_note" ? gross : -gross) && (one.state === "waiting" || one.state === "category") && Math.abs(Date.parse(one.date) - Date.parse(paidOn)) <= 5 * 86_400_000) : undefined;
+      let line = paid ? this.paymentLine(p.kind, gross, paidOn) : undefined;
       // The one that had paid it no longer fits: it is asked about, never left beside a second payment.
       const left = line ? undefined : this.lines.find((one) => one.id === p.left && (one.state === "category" || (paid && one.state === "waiting")));
       const asked = (answer.body as { lines?: Array<{ id: string }> }).lines;
@@ -186,6 +178,7 @@ export class Machine {
         if (same) line = left;
       }
       if (answer.status >= 300) return `refused ${answer.status}`;
+      if (this.isLocked(p.date)) return "FAIL: approved with a date in a closed month";
       if (line) {
         Object.assign(p, { gross, gst, state: "approved", approvedAt: String(answer.body.updatedAt), joined: line.id, payment: "unpaid", paidPence: 0, paidOn: null });
         this.join(line, p.id, gross); return `${gross} of ${p.date}, joined to its line of ${line.date}`;
@@ -253,7 +246,6 @@ export class Machine {
       if (this.r.chance(0.2)) { const other = this.r.pick(items); if (!chosen.includes(other)) chosen.push(other); }
       let left = Math.abs(line.pence); const parts = [];
       for (const item of chosen) { const pence = Math.min(left, Math.abs(item.outstandingPence)); if (pence > 0) parts.push({ source: item.source, itemId: item.id, amountPence: pence }); left -= pence; }
-      if (this.known.partPayment && parts.some((part) => { const p = this.purchases.find((one) => one.id === part.itemId); return p?.kind === "invoice" && part.amountPence !== p.gross; })) return null;
       const answer = await this.call("POST", `${this.base}/bank/allocations`, { movementId: line.id, parts });
       if (answer.status >= 300) return `refused ${answer.status}`;
       line.state = "allocated"; line.items = parts.map((part) => ({ source: part.source, id: part.itemId, pence: part.amountPence }));
@@ -391,12 +383,29 @@ export class Machine {
 
   /** Out of the books, with nothing of the bank on it. */
   private backInReview(p: Purchase): void {
-    const paying = this.lines.filter((line) => line.items.some((item) => item.id === p.id));
-    p.left = p.kind === "invoice" && paying.length === 1 && paying[0].items.length === 1 && paying[0].items[0].pence === p.gross && -paying[0].pence === p.gross ? paying[0].id : undefined;
+    // Voided before, it let go of its line then.
+    if (p.state !== "void") p.left = this.payingAll(p);
     Object.assign(p, { state: "review", joined: undefined, payment: "unpaid", paidPence: 0, paidOn: null });
+    this.setFree(p.id);
+  }
+
+  /** The one line that by itself paid all of it. */
+  private payingAll(p: Purchase): string | undefined {
+    const [line, ...more] = this.lines.filter((one) => one.items.some((item) => item.id === p.id));
+    return p.kind === "invoice" && line && more.length === 0 && line.items.length === 1 && line.items[0].pence === p.gross && -line.pence === p.gross ? line.id : undefined;
+  }
+
+  /** The bank's own line of a payment said from the bank, on whatever day near it. */
+  private paymentLine(kind: Purchase["kind"], gross: number, paidOn: string): Line | undefined {
+    return this.lines.find((one) => one.account === "bank" && one.pence === (kind === "credit_note" ? gross : -gross) && (one.state === "waiting" || one.state === "category") && Math.abs(Date.parse(one.date) - Date.parse(paidOn)) <= 5 * 86_400_000);
+  }
+
+  /** The bank lines that paid it are as they were before, for what they paid of it; `asked`, they all wait for an answer. */
+  private setFree(id: string, asked = false): void {
     for (const line of this.lines) {
-      if (!line.items.some((item) => item.id === p.id)) continue;
-      line.items = line.items.filter((item) => item.id !== p.id);
+      if (!line.items.some((item) => item.id === id)) continue;
+      line.items = line.items.filter((item) => item.id !== id);
+      if (asked) delete line.filed;
       if (line.items.length === 0) this.letGo(line);
     }
   }
@@ -485,6 +494,10 @@ export class Machine {
     for (const entry of entries) standing.set(`${entry.sourceKind} ${entry.sourceId}`, (standing.get(`${entry.sourceKind} ${entry.sourceId}`) ?? 0) + (entry.reversesEntryId ? -1 : 1));
     for (const [source, count] of standing) if (count !== 0 && count !== 1) problems.push(`${source} stands ${count} times in the books`);
     for (const p of this.purchases) same(`entries of the invoice of ${p.date}`, standing.get(`purchase_invoice ${p.id}`) ?? 0, p.state === "approved" ? 1 : 0);
+
+    // Nothing is missing from the books, or Home would enter it.
+    const gaps = await ledgerGaps(ledgerDepsFrom(this.l.w.persistence), this.l.w.businessId);
+    if (gaps.movements.length + gaps.invoices.length > 0) problems.push(`missing from the books: ${JSON.stringify(gaps)}`);
 
     // The money screens say the same as the ledger.
     const summary = await this.l.w.ok<{ byAccount: Array<{ accountId: string; closingPence: number }> }>("GET", `${this.base}/financial-years/${this.l.books.yearId}/summary`);

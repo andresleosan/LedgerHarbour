@@ -1,5 +1,6 @@
 import type { GstTreatment } from "./contract";
 import type { JournalEntry, JournalLineInput } from "../ledger/contract";
+import { liveEntries } from "../ledger/live-entries";
 import { CONTROL, SYSTEM } from "../ledger/standard-chart";
 import type { Allocation } from "../registry/contract";
 import { rateRuleAt, ruleAt } from "../rules/rules";
@@ -150,11 +151,44 @@ function grossOf(entry: JournalEntry): number {
   return Math.abs(sum(control.map((line) => line.debitPence - line.creditPence)));
 }
 
-const amountOf = (allocation: Allocation) => Math.abs(allocation.amountPence);
+type Payment = Pick<Allocation, "amountPence" | "date">;
+const amountOf = (payment: Payment) => Math.abs(payment.amountPence);
+
+/**
+ * The payments said when a purchase was approved, by its document: from an account of the business or from the owner's
+ * pocket. They have entries of their own against the supplier; a bank line matched later is an allocation instead.
+ */
+function paymentsSaid(entries: readonly JournalEntry[]): Map<string, Payment[]> {
+  const said = new Map<string, Payment[]>();
+  for (const entry of liveEntries(entries)) {
+    if (!entry.documentId || !(entry.sourceKind === "movement" || (entry.sourceKind === "purchase_invoice" && entry.sourceId.endsWith(":paid_privately")))) continue;
+    const amountPence = sum(entry.lines.filter((line) => line.account === CONTROL.tradeCreditors).map((line) => line.debitPence - line.creditPence));
+    if (amountPence !== 0) said.set(entry.documentId, [...(said.get(entry.documentId) ?? []), { amountPence, date: entry.date }]);
+  }
+  return said;
+}
 
 /** Cumulative paid up to and including `date`, never above the gross. */
-function paidThrough(allocations: Allocation[], date: string, gross: number): number {
+function paidThrough(allocations: Payment[], date: string, gross: number): number {
   return Math.min(gross, sum(allocations.filter((allocation) => allocation.date <= date).map(amountOf)));
+}
+
+/** What the credit notes of each sale take off its debt, by the sale, and which notes those are. A voided one adds what it took. */
+async function creditsOfSales(businessId: BusinessId, entries: readonly JournalEntry[], overrides: Partial<GstDependencies>): Promise<{ notes: ReadonlySet<string>; bySale: ReadonlyMap<string, Payment[]> }> {
+  const credits = entries.filter((entry) => entry.sourceKind === "sales_credit_note");
+  const bySale = new Map<string, Payment[]>();
+  const notes = new Set<string>();
+  if (credits.length === 0) return { notes, bySale };
+  const { sales } = await resolveGstDependencies(overrides, ["sales"]);
+  const saleOf = new Map((await sales.listInvoices(businessId)).map((invoice) => [invoice.id, invoice.creditForId]));
+  for (const entry of credits) {
+    const sale = saleOf.get(entry.sourceId);
+    if (!sale) continue;
+    const amountPence = sum(entry.lines.filter((line) => line.account === CONTROL.tradeDebtors).map((line) => line.creditPence - line.debitPence));
+    notes.add(entry.sourceId);
+    bySale.set(sale, [...(bySale.get(sale) ?? []), { amountPence, date: entry.date }]);
+  }
+  return { notes, bySale };
 }
 
 export async function scanGst(
@@ -196,21 +230,28 @@ export async function scanGst(
     return allocationCache.get(key)!;
   };
 
+  const said = paymentsSaid(entries);
+  const credits = scheme === "cash" ? await creditsOfSales(businessId, entries, overrides) : null;
+
   for (const entry of entries) {
     if (!(await registeredAt(entry.date))) continue;
     const cashBasis = scheme === "cash" && SETTLED_LATER.has(entry.sourceKind) && grossOf(entry) > 0;
     if (!cashBasis && (entry.date < period.from || entry.date > period.to)) continue;
     const components = componentsOf(entry, context);
     if (components.length === 0) continue;
+    if (credits?.notes.has(entry.sourceId)) continue; // it counts through its sale
     if (!cashBasis) {
       for (const component of components) add(component.box, component.pence, entry.id);
       continue;
     }
-    // Cash accounting: the entry counts in the periods its payments fall in, share by share.
+    // Cash accounting: the entry counts in the periods its payments fall in, share by share, and never for more than its credit
+    // notes leave of it: what is credited before it is collected was never due, and what is credited after goes back that day.
     const gross = grossOf(entry);
-    const paid = await allocationsFor(entry.sourceKind, entry.sourceId);
-    const through = paidThrough(paid, period.to, gross);
-    const before = paidThrough(paid, addDays(period.from, -1), gross);
+    const paid: Payment[] = [...(await allocationsFor(entry.sourceKind, entry.sourceId)), ...(entry.sourceKind === "purchase_invoice" ? said.get(entry.documentId ?? "") ?? [] : [])];
+    const credited = credits?.bySale.get(entry.sourceId) ?? [];
+    const settledBy = (date: string) => Math.min(paidThrough(paid, date, gross), gross - sum(credited.filter((credit) => credit.date <= date).map((credit) => credit.amountPence)));
+    const through = settledBy(period.to);
+    const before = settledBy(addDays(period.from, -1));
     for (const component of components) {
       add(component.box, roundedShare(component.pence, through, gross) - roundedShare(component.pence, before, gross), entry.id);
     }
@@ -219,7 +260,7 @@ export async function scanGst(
   let unpaidReversalPence = 0;
   if (scheme === "invoice" || scheme === "annual") {
     const givenBack = (box: number, pence: number, entryId: string) => { unpaidReversalPence -= pence; add(box, pence, entryId); };
-    await applyInputGstReversals(entries, { businessId, period, add: givenBack, registeredAt, allocationsFor });
+    await applyInputGstReversals(entries, { period, add: givenBack, registeredAt, allocationsFor, said });
   }
 
   boxes[2] = boxes[0] - boxes[1];
@@ -239,24 +280,23 @@ export async function scanGst(
 async function applyInputGstReversals(
   entries: JournalEntry[],
   helpers: {
-    businessId: BusinessId;
     period: { from: string; to: string };
     add: (box: number, pence: number, entryId: string) => void;
     registeredAt: (date: string) => Promise<boolean>;
     allocationsFor: (source: string, itemId: string) => Promise<Allocation[]>;
+    said: ReadonlyMap<string, Payment[]>;
   },
 ): Promise<void> {
-  const { period, add } = helpers;
-  const reversed = new Set(entries.flatMap((entry) => (entry.reversesEntryId ? [entry.reversesEntryId] : [])));
-  for (const entry of entries) {
-    if (entry.sourceKind !== "purchase_invoice" || entry.reversesEntryId !== null || reversed.has(entry.id)) continue;
+  const { period, add, said } = helpers;
+  for (const entry of liveEntries(entries)) {
+    if (entry.sourceKind !== "purchase_invoice") continue;
     if (!(await helpers.registeredAt(entry.date))) continue;
     const gross = sum(entry.lines.filter((line) => line.account === CONTROL.tradeCreditors).map((line) => line.creditPence - line.debitPence));
     const gst = sum(entry.lines.filter((line) => line.account === CONTROL.gst && line.gstTreatment !== "import_goods").map((line) => lineValue(line, "purchase")));
     if (gross <= 0 || gst <= 0) continue;
     const months = Number((await ruleAt("gst.input_reversal_months", entry.date)).value);
     const cutoff = addMonths(entry.date, months);
-    const paid = await helpers.allocationsFor("purchase_invoice", entry.sourceId);
+    const paid: Payment[] = [...(await helpers.allocationsFor("purchase_invoice", entry.sourceId)), ...(said.get(entry.documentId ?? "") ?? [])];
     const unpaidAtCutoff = gross - paidThrough(paid, cutoff, gross);
     if (unpaidAtCutoff <= 0) continue;
     if (cutoff >= period.from && cutoff <= period.to) add(7, -roundedShare(gst, unpaidAtCutoff, gross), entry.id);

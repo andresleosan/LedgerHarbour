@@ -129,18 +129,15 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
       const resolved = resolve({ ...dependencies, bank });
       const sources = await resolved.sources();
       if (!Array.isArray(parts) || parts.length === 0) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
-      const movement = await loadMovement(resolved, businessId, movementId);
-      // The ledger posts a transfer from its two legs alone, so an item paid by one of them would never reach the books.
-      // Removing a part that is already there stays possible.
-      if (movement.transferGroupId !== null && parts.some((part) => part?.amountPence !== 0)) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
-      const pence = parsePounds(movement.amount);
-      const sign = pence < 0 ? -1 : 1;
-      await assertPeriodOpen(resolved.ledger, businessId, movement.movementDate);
-
       const touched = new Map<string, { source: string; itemId: string; account: AccountKey }>();
-      const saved = await resolved.bank.transaction(async () => {
-        // One at a time with the approvals and their undoing: an item that has just stopped being owed is not paid by this line.
-        await resolved.money.lockYears(businessId);
+      const saved = await resolved.bank.settling(businessId, async () => {
+        const movement = await loadMovement(resolved, businessId, movementId);
+        // The ledger posts a transfer from its two legs alone, so an item paid by one of them would never reach the books.
+        // Removing a part that is already there stays possible.
+        if (movement.transferGroupId !== null && parts.some((part) => part?.amountPence !== 0)) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
+        const pence = parsePounds(movement.amount);
+        const sign = pence < 0 ? -1 : 1;
+        await assertPeriodOpen(resolved.ledger, businessId, movement.movementDate);
         const existing = await resolved.bank.listAllocationsForMovement(businessId, movementId);
         const replaced = new Set(parts.map((part) => `${part.source}\u0000${part.itemId}`));
         let committed = existing.filter((row) => !replaced.has(`${row.source}\u0000${row.itemId}`)).reduce((sum, row) => sum + Math.abs(row.amountPence), 0);
@@ -179,10 +176,10 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
           }));
           touched.set(`${part.source}\u0000${part.itemId}`, { source: part.source, itemId: part.itemId, account });
         }
+        for (const { source, itemId, account } of touched.values()) await notifySource(resolved, sources, businessId, source, itemId, account);
         return stored;
       });
 
-      for (const { source, itemId, account } of touched.values()) await notifySource(resolved, sources, businessId, source, itemId, account);
       await emit({ kind: "movement_allocated", businessId, movementId }, actorId, { tenancy: resolved.tenancy });
       return saved.map(toAllocation);
     },
@@ -196,14 +193,30 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
 export async function releaseMovementAllocations(businessId: BusinessId, movementId: string, actorId: UserId, dependencies: AllocationDependencies = {}): Promise<number> {
   const resolved = resolve(dependencies);
   const sources = await resolved.sources();
-  const rows = await resolved.bank.listAllocationsForMovement(businessId, movementId);
-  if (rows.length === 0) return 0;
-  await resolved.bank.transaction(async () => {
+  const released = await resolved.bank.settling(businessId, async () => {
+    const rows = await resolved.bank.listAllocationsForMovement(businessId, movementId);
     for (const row of rows) await resolved.bank.deleteAllocation(businessId, row.id);
+    for (const row of rows) await notifySource(resolved, sources, businessId, row.source, row.itemId, row.account);
+    return rows.length;
   });
-  for (const row of rows) await notifySource(resolved, sources, businessId, row.source, row.itemId, row.account);
+  if (released === 0) return 0;
   await emit({ kind: "movement_allocated", businessId, movementId }, actorId, { tenancy: resolved.tenancy });
-  return rows.length;
+  return released;
+}
+
+/**
+ * Takes an item off every bank line that paid it, inside the caller's transaction, because the item is no more (a voided
+ * invoice). Gives those lines: the caller emits `movement_allocated` for each once it has saved, and what the item took of
+ * them waits to be filed again. A line in a closed period refuses it all, as when its part is taken back by hand.
+ */
+export async function releaseItemAllocations(businessId: BusinessId, source: string, itemId: string, dependencies: AllocationDependencies = {}): Promise<string[]> {
+  const { bank, money, ledger } = resolve(dependencies);
+  return bank.settling(businessId, async () => {
+    const rows = await bank.listAllocationsForItem(businessId, source, itemId);
+    for (const row of await liveAllocations(money, businessId, rows)) await assertPeriodOpen(ledger, businessId, row.date);
+    for (const row of rows) await bank.deleteAllocation(businessId, row.id);
+    return [...new Set(rows.map((row) => row.movementId))];
+  });
 }
 
 /**
@@ -212,22 +225,21 @@ export async function releaseMovementAllocations(businessId: BusinessId, movemen
  */
 export async function syncMovementAllocations(businessId: BusinessId, movementId: string, actorId: UserId, dependencies: AllocationDependencies = {}): Promise<void> {
   const resolved = resolve(dependencies);
-  const rows = await resolved.bank.listAllocationsForMovement(businessId, movementId);
-  if (rows.length === 0) return;
-  const movement = await resolved.money.findMovement(movementId, businessId);
-  const pence = movement && movement.deletedAt === null ? parsePounds(movement.amount) : null;
-  const covered = pence !== null && rows.every((row) => Math.sign(row.amountPence) === Math.sign(pence)) && rows.reduce((sum, row) => sum + Math.abs(row.amountPence), 0) <= Math.abs(pence);
-  if (!movement || !covered) {
-    await releaseMovementAllocations(businessId, movementId, actorId, dependencies);
-    return;
-  }
-  const moved = rows.filter((row) => row.date !== movement.movementDate);
-  if (moved.length === 0) return;
+  // Most lines have no parts: that is asked first, without waiting for a turn.
+  if ((await resolved.bank.listAllocationsForMovement(businessId, movementId)).length === 0) return;
   const sources = await resolved.sources();
-  await resolved.bank.transaction(async () => {
+  const holds = await resolved.bank.settling(businessId, async () => {
+    const rows = await resolved.bank.listAllocationsForMovement(businessId, movementId);
+    const movement = await resolved.money.findMovement(movementId, businessId);
+    const pence = movement && movement.deletedAt === null ? parsePounds(movement.amount) : null;
+    const covered = pence !== null && rows.every((row) => Math.sign(row.amountPence) === Math.sign(pence)) && rows.reduce((sum, row) => sum + Math.abs(row.amountPence), 0) <= Math.abs(pence);
+    if (!movement || !covered) return false;
+    const moved = rows.filter((row) => row.date !== movement.movementDate);
     for (const row of moved) await resolved.bank.saveAllocation({ ...row, date: movement.movementDate });
+    for (const row of moved) await notifySource(resolved, sources, businessId, row.source, row.itemId, row.account);
+    return true;
   });
-  for (const row of moved) await notifySource(resolved, sources, businessId, row.source, row.itemId, row.account);
+  if (!holds) await releaseMovementAllocations(businessId, movementId, actorId, dependencies);
 }
 
 /** The event handlers of this module; `dependencies` is a function so the runtime context is read at event time. */

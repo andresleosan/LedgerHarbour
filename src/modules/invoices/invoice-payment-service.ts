@@ -2,7 +2,8 @@ import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingAct
 import { requireOperationalMembership } from "../tenancy/business-lifecycle-service";
 import { requireCapability } from "../permissions/authorize";
 import type { BusinessId, UserId } from "../tenancy/types";
-import { resolveDefaultMoneyRepository } from "../accounting/money-repository";
+import { parsePounds } from "../accounting/money";
+import { resolveDefaultMoneyRepository, type MoneyRepository } from "../accounting/money-repository";
 import { resolveDefaultHeadingRepository } from "../accounting/heading-service";
 import { bankFor } from "../bank/payment-lines";
 import {
@@ -12,6 +13,7 @@ import {
   normalizePayment,
   paymentAudit,
   paymentFields,
+  requireDateOpen,
   resolveDefaultDocumentRepository,
   resolveDefaultInvoiceRepository,
   payInvoice,
@@ -22,11 +24,13 @@ import {
   type InvoiceTransactionDependencies,
   type PaymentStatus,
 } from "./invoice-service";
+import { createAllocationReader, releaseItemAllocations } from "../bank/allocations";
 import { LedgerError } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { resolveInvoiceCodingRepository } from "./invoice-coding-repository";
 import type { InvoiceId } from "./ocr-provider";
-import { emit } from "../registry/contract";
+import { PURCHASE_SOURCE } from "../purchases/open-items";
+import { emit, type Allocation } from "../registry/contract";
 
 /** One line of the year-end lists of invoices that did not go through a business account. */
 export interface InvoiceCreditorItem {
@@ -55,6 +59,19 @@ export function resolveInvoiceDependencies(input: InvoiceDependencies): InvoiceT
   };
 }
 
+/** What bank lines matched to the invoice paid of it, in pence. */
+export async function paidByBankLines(invoice: Pick<Invoice, "businessId" | "id">, input: InvoiceDependencies): Promise<number> {
+  const rows = await createAllocationReader(await bankFor(input.money, input.bank), input.money ?? resolveDefaultMoneyRepository()).forItem(invoice.businessId, PURCHASE_SOURCE, invoice.id);
+  return rows.reduce((sum, row) => sum + Math.abs(row.amountPence), 0);
+}
+
+/** The bank's line that by itself paid all of it, which its next approval asks about once it is let go (lineBefore in invoice-service.ts). */
+export async function linePayingAll(invoice: Pick<Invoice, "businessId" | "paymentStatus">, parts: ReadonlyArray<Pick<Allocation, "movementId" | "amountPence">>, money: MoneyRepository): Promise<string | undefined> {
+  const [part, ...more] = parts;
+  const line = part && more.length === 0 && invoice.paymentStatus === "paid" ? await money.findMovement(part.movementId, invoice.businessId) : null;
+  return line && parsePounds(line.amount) === part.amountPence ? line.id : undefined;
+}
+
 export async function requireBusinessCapability(tenancy: OnboardingRepository, businessId: BusinessId, actorId: UserId, capability: "read_finance" | "edit_finance"): Promise<void> {
   let membership;
   try {
@@ -76,7 +93,8 @@ async function changeApproved(
   actor: OnboardingActor,
   input: InvoiceDependencies,
   change: (current: Invoice, resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId) => Promise<Invoice>,
-  options: { allowVoided?: boolean; emits?: "invoice_payment_changed" | "invoice_voided"; /** The bank's movement that `change` matched with it. */ matched?: () => string | null } = {},
+  /** `moved`: the bank lines `change` matched with the invoice or took it off, announced after the save. */
+  options: { allowVoided?: boolean; emits?: "invoice_payment_changed" | "invoice_voided"; moved?: ReadonlySet<string> } = {},
 ): Promise<Invoice> {
   const resolved = resolveInvoiceDependencies(input);
   const actorId = await resolveOnboardingActor(resolved.tenancyRepository, actor);
@@ -103,7 +121,7 @@ async function changeApproved(
     saved = await resolved.money.transaction(async () => {
       // One at a time with the approvals: no movement pays two invoices.
       await resolved.money.lockYears(current.businessId);
-      return bank.transaction(() => {
+      return bank.settling(current.businessId, () => {
         if (resolved.transaction) return resolved.transaction(inTransaction);
         return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(inTransaction));
       });
@@ -113,37 +131,52 @@ async function changeApproved(
   }
   // After the save, outside every transaction: handlers may read the repositories again.
   if (options.emits) await emit({ kind: options.emits, businessId: saved.businessId, invoiceId: saved.id }, actorId, { tenancy: resolved.tenancyRepository });
-  const matched = options.matched?.();
-  if (matched) await emit({ kind: "movement_allocated", businessId: saved.businessId, movementId: matched }, actorId, { tenancy: resolved.tenancyRepository });
+  for (const movementId of options.moved ?? []) await emit({ kind: "movement_allocated", businessId: saved.businessId, movementId }, actorId, { tenancy: resolved.tenancyRepository });
   return saved;
 }
 
 /**
  * Changes how an approved invoice was paid: its movements are replaced (paid) or removed (not paid,
  * paid privately) atomically, or matched with the payment already in the books. Movements of a closed year are never touched.
+ * One that a bank line paid, all or in part, was paid that way: any other payment would count twice. Saying it is not paid
+ * takes the line off it, back to review: in the category it may have had, its cost would count beside the invoice's.
  */
 export async function changeInvoicePayment(invoiceId: InvoiceId, actor: OnboardingActor, payment: unknown, input: InvoiceDependencies = {}): Promise<Invoice> {
   const answer = normalizePayment(payment);
-  let matched: string | null = null;
+  const moved = new Set<string>();
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
+    const bank = await bankFor(resolved.money, resolved.bank);
+    if (answer.status === "unpaid") {
+      for (const movementId of await releaseItemAllocations(current.businessId, PURCHASE_SOURCE, current.id, { bank, money: resolved.money, ledger: resolved.ledger })) {
+        moved.add(movementId);
+        const line = await resolved.money.findMovement(movementId, current.businessId);
+        if (line?.headingId) await resolved.money.updateMovement({ ...line, headingId: null, codedByRuleId: null, updatedAt: new Date().toISOString() }, current.businessId);
+      }
+    } else if (await paidByBankLines(current, { money: resolved.money, bank }) > 0) throw new InvoiceError(INVOICE_ERROR_CODES.PAID_BY_BANK_LINE);
+    // The owner's own payment is entered on the invoice's date; one from an account, on the day it was paid.
+    if (answer.status === "paid_privately") await requireDateOpen(resolved.ledger, current);
     // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
-    const written = await payInvoice(resolved, transactionTenancy, actorId, current, answer, { ask: true });
-    matched = written.matched;
+    const written = await payInvoice(resolved, transactionTenancy, actorId, current, answer, { ask: moved.size === 0 });
+    if (written.matched) moved.add(written.matched);
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(written.payment), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(written.payment) });
     return saved;
-  }, { emits: "invoice_payment_changed", matched: () => matched });
+  }, { emits: "invoice_payment_changed", moved });
 }
 
-/** Voids an approved invoice for good and removes its movements. Voiding twice changes nothing. */
+/** Voids an approved invoice for good and removes its movements; a bank line that paid it is as it was before: waiting for review, or in its category. Voiding twice changes nothing. */
 export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<Invoice> {
+  const moved = new Set<string>();
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
+    const bank = await bankFor(resolved.money, resolved.bank);
     const at = new Date().toISOString();
+    const leftLine = await linePayingAll(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
     await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
-    const saved = await resolved.invoices.updateIfUnchanged({ ...current, voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
+    for (const movementId of await releaseItemAllocations(current.businessId, PURCHASE_SOURCE, current.id, { bank, money: resolved.money, ledger: resolved.ledger })) moved.add(movementId);
+    const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...(leftLine ? { leftLine } : {}), voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_voided", entityId: saved.id });
     return saved;
-  }, { allowVoided: true, emits: "invoice_voided" });
+  }, { allowVoided: true, emits: "invoice_voided", moved });
 }
 
 /**
@@ -189,6 +222,11 @@ async function listByPaymentStatus(businessId: BusinessId, status: PaymentStatus
 /** Approved invoices not paid yet: the year-end creditors. */
 export async function listUnpaidInvoices(businessId: BusinessId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<InvoiceCreditorItem[]> {
   return listByPaymentStatus(businessId, "unpaid", actor, input);
+}
+
+/** Approved invoices paid from a business account, by a bank line or when they were approved. */
+export async function listPaidInvoices(businessId: BusinessId, actor: OnboardingActor, input: InvoiceDependencies = {}): Promise<InvoiceCreditorItem[]> {
+  return listByPaymentStatus(businessId, "paid", actor, input);
 }
 
 /** Approved invoices the owner paid with private money or cash outside the app: capital introduced. */

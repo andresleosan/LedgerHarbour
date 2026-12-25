@@ -1,10 +1,9 @@
-import { parsePounds } from "../accounting/money";
 import { bankFor } from "../bank/payment-lines";
 import { PURCHASE_SOURCE } from "../purchases/open-items";
 import { LedgerError } from "../ledger/contract";
 import type { Allocation, AllocationWriter } from "../registry/contract";
 import { resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
-import { requireBusinessCapability, resolveInvoiceDependencies, restoreInvoice } from "./invoice-payment-service";
+import { linePayingAll, requireBusinessCapability, resolveInvoiceDependencies, restoreInvoice } from "./invoice-payment-service";
 import { getInvoice, INVOICE_ERROR_CODES, InvoiceError, resolvePurchases, writeInvoiceMovements, type Invoice } from "./invoice-service";
 import type { InvoiceId } from "./ocr-provider";
 import { leaveJoined, periodDone, tellOutOfBooks, unlearn, type LeftWithIt, type UndoApprovalDependencies } from "./undo-approval";
@@ -43,10 +42,7 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   const bank = await bankFor(resolved.money, resolved.bank);
   const matched = () => input.allocations.forItem(businessId, PURCHASE_SOURCE, invoiceId);
   await refuseIfPeriodDone(seen);
-  // One line, all of it, paid the whole invoice: the next approval asks about it (lineBefore in invoice-service.ts).
-  const [part, ...more] = await matched();
-  const line = part && more.length === 0 && seen.paymentStatus === "paid" ? await resolved.money.findMovement(part.movementId, businessId) : null;
-  const leftLine = line && parsePounds(line.amount) === part.amountPence ? line.id : undefined;
+  const leftLine = await linePayingAll(seen, await matched(), resolved.money);
   // The line goes back to «Por revisar» first, in its own write: if what follows is refused, the invoice is only not paid yet.
   if (request.releaseBank || seen.voidedAt) {
     const parts = (await matched()).filter((part) => seen.voidedAt || part.id !== seen.beforeApproval?.approval?.joined);
@@ -97,7 +93,7 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
         throw closed ? new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_CLOSED) : error;
       }
     };
-    return bank.transaction(() => {
+    return bank.settling(businessId, () => {
       if (resolved.transaction) return resolved.transaction(told);
       return resolved.invoices.transaction(() => resolved.tenancyRepository.transaction(told));
     });
