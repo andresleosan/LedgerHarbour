@@ -76,8 +76,8 @@ test("the keyboard is never left nowhere while papers go up and are approved, an
   await page.keyboard.press("Escape");
   await expect(discard).toBeFocused();
 
-  // The next one comes up by itself: it starts at its title.
-  await page.getByRole("button", { name: "Aprobar", exact: true }).press("Enter");
+  // The next one comes up by itself: it starts at its title. The eight papers say the same, so all but the first are told apart as repeated.
+  await page.getByRole("button", { name: /^(Aprobar|Es otra: aprobar)$/ }).press("Enter");
   await expect(page.getByText("2 de 8")).toBeVisible(firstCompile);
   await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
 });
