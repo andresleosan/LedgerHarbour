@@ -519,7 +519,7 @@
       "yearend_stock_closing": "Closing stock is what you counted on the last day, at what it cost you.",
       "yearend_cost_of_goods_sold": "Cost of goods sold is opening stock plus what you bought, less closing stock.",
       "yearend_asset_book_value": "Book value is the cost less the depreciation taken so far.",
-      "yearend_unpaid_owed": "This adds up the supplier bills that were still unpaid on the last day of the year.",
+      "yearend_unpaid_owed": "This adds up what you still owed on the last day of the year: supplier bills, staff pay with its tax and social security, and loans.",
       "yearend_unpaid_owed_to_you": "This adds up the invoices customers had not paid on the last day of the year.",
       "payroll_gross": "Pay before deductions is the monthly salary, or the hours worked times the hourly rate.",
       "payroll_tax": "Income tax is the pay times the rate on the employee's rate notice, or the standard rate when there is none: {rate}.",

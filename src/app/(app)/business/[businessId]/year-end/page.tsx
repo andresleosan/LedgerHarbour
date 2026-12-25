@@ -26,6 +26,7 @@ import { useUrlLocale } from "@/ui/useUrlLocale";
 import compact from "../calendar/compact.module.css";
 import { Fold, goToSection } from "../calendar/Fold";
 import { FigureLink } from "../gst/FigureLink";
+import { choiceText, paysStaff } from "../movements/review/pending-lines-shared";
 
 import { CHECK_FIX, checkFixLabel, checkName, openSteps, stepTodo } from "./checks";
 import styles from "./year-end.module.css";
@@ -391,6 +392,10 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
     if (result.ok) setReason("");
   };
 
+  /** What a pay run is owed has nobody's name: it is called as in «Por revisar», by its month, which ends its reference. */
+  const payOf = ({ source, id, reference }: YearEndUnpaid["creditors"]["items"][number]): string | null =>
+    paysStaff(source, messages[locale].review) && reference ? choiceText({ kind: "invoice", source, itemId: id }, reference.slice(-7), messages[locale].review, locale) : null;
+
   const unpaidTable = (key: "owed" | "owedToYou", side: YearEndUnpaid["creditors"]) => (
     <div className={compact.stack} key={key}>
       <h3 className={compact.subtitle}>{copy.unpaid[key]}</h3>
@@ -402,8 +407,8 @@ export default function YearEndPage({ params }: { params: Promise<{ businessId: 
         rowKey={(item) => `${item.source}:${item.id}`}
         empty={<p>{copy.unpaid.none}</p>}
         columns={[
-          { key: "who", header: copy.unpaid.who, primary: true, cell: (item) => item.contactName || copy.unpaid.noName },
-          { key: "reference", header: copy.unpaid.reference, hideLabelInCard: true, cell: (item) => item.reference ?? "" },
+          { key: "who", header: copy.unpaid.who, primary: true, cell: (item) => payOf(item) ?? (item.contactName || copy.unpaid.noName) },
+          { key: "reference", header: copy.unpaid.reference, hideLabelInCard: true, cell: (item) => (payOf(item) ? "" : item.reference ?? "") },
           { key: "date", header: copy.unpaid.date, hideLabelInCard: true, cell: (item) => formatDate(item.date, locale) },
           { key: "amount", header: copy.unpaid.amount, align: "end", cell: (item) => formatMoney(item.owedPence) },
         ]}

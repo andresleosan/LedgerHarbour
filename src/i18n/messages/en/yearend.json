@@ -84,7 +84,7 @@
   "unpaid": {
     "title": "Unpaid on the last day of the year",
     "why": "Bills you had not paid and invoices customers had not paid belong to this year, even if the money moves later.",
-    "owed": "Money you owe suppliers",
+    "owed": "Money you owe",
     "owedToYou": "Money customers owe you",
     "none": "Nothing.",
     "total": "Total",

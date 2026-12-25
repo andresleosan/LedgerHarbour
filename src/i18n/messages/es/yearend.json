@@ -84,7 +84,7 @@
   "unpaid": {
     "title": "Pendiente de pago el último día",
     "why": "Las facturas que no habías pagado y las que tus clientes no habían pagado pertenecen a este año, aunque el dinero se mueva después.",
-    "owed": "Dinero que debes a proveedores",
+    "owed": "Dinero que debes",
     "owedToYou": "Dinero que te deben los clientes",
     "none": "Nada.",
     "total": "Total",

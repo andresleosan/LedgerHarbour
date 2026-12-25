@@ -519,7 +519,7 @@
       "yearend_stock_closing": "La existencia final es lo que contaste el último día, a lo que te costó.",
       "yearend_cost_of_goods_sold": "El coste de lo vendido es la existencia inicial más lo comprado, menos la existencia final.",
       "yearend_asset_book_value": "El valor en libros es el coste menos la amortización tomada hasta ahora.",
-      "yearend_unpaid_owed": "Suma las facturas de proveedores que seguían sin pagar el último día del año.",
+      "yearend_unpaid_owed": "Suma lo que seguías debiendo el último día del año: facturas de proveedores, nóminas con su impuesto y su seguridad social, y préstamos.",
       "yearend_unpaid_owed_to_you": "Suma las facturas que los clientes no habían pagado el último día del año.",
       "payroll_gross": "El pago antes de descuentos es el sueldo mensual, o las horas trabajadas por el precio por hora.",
       "payroll_tax": "El impuesto sobre la renta es el pago por el tipo de la notificación del empleado, o por el tipo estándar si no hay: {rate}.",

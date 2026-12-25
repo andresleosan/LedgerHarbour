@@ -33,6 +33,11 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
   const month = { period: `${year}-03`, runDate: `${year}-03-20`, lines: people.map((employeeId) => ({ employeeId })) };
   const run = await api<{ id: string; itisPence: number; primaryPence: number; secondaryPence: number; lines: Array<{ netPence: number }> }>(page, `${base}/payroll/runs`, "POST", month);
   await api(page, `${base}/payroll/runs/${run.id}/post`, "POST", {});
+  // Not paid yet, the year end calls each payment what it is.
+  await page.goto(`/business/${businessId}/year-end?locale=es`);
+  for (const what of ["Pago", "Impuesto", "Seguridad social"]) await expect(page.getByText(`${what} de la nómina de marzo de ${year}`).first()).toBeAttached(firstCompile);
+  await expect(page.getByText(/ITIS \d|Contributions \d|Pay run \d/)).toHaveCount(0);
+  await page.goto(`/business/${businessId}/movements/review?locale=es`);
   const out = (pence: number) => `-${(pence / 100).toFixed(2)}`;
   await api(page, `${base}/statement-imports`, "POST", { accountId: bank.id, csv: ["Date,Description,Amount",
     ...run.lines.map((line, index) => `${year}-03-22,WAGES ${["M EXAMPLE", "J EXAMPLE"][index]},${out(line.netPence)}`),
