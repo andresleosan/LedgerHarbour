@@ -83,8 +83,8 @@ export function createLedgerCloseChecks(resolve: () => Promise<LedgerDeps>): Clo
         const missing = [...gaps.movements, ...gaps.invoices];
         if (missing.length > 0) {
           const closed = (await Promise.all([...new Set(missing.map((gap) => gap.date))].map(async (date) => date !== null && await deps.ledger.isLocked(businessId, date)))).some(Boolean);
-          problems.push(`${gaps.movements.length} payment(s) and ${gaps.invoices.length} invoice(s) are not in the books yet. ${closed ? "Some are dated in a closed period: reopen it in Books and they go in." : "They go in by themselves when you open Home."}`);
-          problemsEs.push(`Hay movimientos (${gaps.movements.length}) y facturas (${gaps.invoices.length}) que aún no están en los libros. ${closed ? "Algunos tienen fecha de un periodo cerrado: reábrelo en Libros y entrarán." : "Entran solos al abrir Inicio."}`);
+          problems.push(`${gaps.movements.length} payment(s) and ${gaps.invoices.length} invoice(s) are not in the books as they are now. ${closed ? "Some are dated in a closed period: reopen it in Books and open Home." : "It is put right by itself when you open Home."}`);
+          problemsEs.push(`Hay movimientos (${gaps.movements.length}) y facturas (${gaps.invoices.length}) que no están en los libros como están ahora. ${closed ? "Algunos tienen fecha de un periodo cerrado: reábrelo en Libros y abre Inicio." : "Se arregla solo al abrir Inicio."}`);
         }
         const expected = await moneyAccountBalances(deps, businessId, range.to);
         const ledger = await deps.ledger.balances(businessId, { to: range.to });

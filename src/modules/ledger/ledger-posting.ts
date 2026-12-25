@@ -274,7 +274,7 @@ export async function backfillLedger(businessId: BusinessId, givenDeps?: LedgerD
   return result;
 }
 
-/** Something saved that has no live entry: the app was cut off, or refused, before its books were written. */
+/** Something saved that has no live entry, or that has one it should no longer have: the app was cut off, or refused, before its books were written. */
 export interface LedgerGap {
   id: string;
   /** The day it would be entered on. */
@@ -282,21 +282,34 @@ export interface LedgerGap {
   savedAt: string;
 }
 
-/** What the ledger is missing: live movements (a transfer counts once), and approved invoices, with the owner's own payment of them. Read only. */
+/**
+ * What the ledger is missing: live movements (a transfer counts once), and approved invoices, with the owner's own payment of them.
+ * And what it still has of them once they are gone: a deleted movement, a voided invoice, an approval undone. Read only.
+ * ponytail: an entry of another amount than its source has now is not found here; `ledger_in_step` names it when the account no longer agrees.
+ */
 export async function ledgerGaps(deps: LedgerDeps, businessId: BusinessId): Promise<{ movements: LedgerGap[]; invoices: LedgerGap[] }> {
   const [live, invoices, years] = await Promise.all([deps.ledger.liveSources(businessId), deps.invoices.listByBusinessId(businessId), deps.money.listYears(businessId)]);
   const movements: LedgerGap[] = [];
   const seenTransfers = new Set<string>();
+  const alone = new Set<string>();
   for (const movement of (await Promise.all(years.map((year) => deps.money.listMovements(businessId, year.id)))).flat()) {
     const transfer = movement.transferGroupId;
+    if (transfer === null) alone.add(movement.id);
     if (live.has(transfer === null ? `movement:${movement.id}` : `transfer:${transfer}`) || (transfer !== null && seenTransfers.has(transfer))) continue;
     if (transfer !== null) seenTransfers.add(transfer);
     movements.push({ id: movement.id, date: movement.movementDate, savedAt: movement.updatedAt });
   }
-  const missing = (id: string) => !live.has(`purchase_invoice:${id}`);
+  for (const key of live) {
+    const id = key.startsWith("movement:") ? key.slice("movement:".length) : null;
+    const gone = id === null || alone.has(id) ? null : await deps.money.findMovement(id, businessId);
+    if (gone) movements.push({ id: gone.id, date: gone.movementDate, savedAt: gone.updatedAt });
+  }
   return {
     movements,
-    invoices: invoices.filter((invoice) => invoice.reviewState === "approved" && !invoice.voidedAt && (missing(invoice.id) || (invoice.paymentStatus === "paid_privately" && missing(`${invoice.id}:paid_privately`))))
+    invoices: invoices.filter((invoice) => {
+      const counts = invoice.reviewState === "approved" && !invoice.voidedAt;
+      return live.has(`purchase_invoice:${invoice.id}`) !== counts || live.has(`purchase_invoice:${invoice.id}${PAID_PRIVATELY}`) !== (counts && invoice.paymentStatus === "paid_privately");
+    })
       .map((invoice) => ({ id: invoice.id, date: invoice.invoiceDate, savedAt: invoice.updatedAt })),
   };
 }

@@ -285,6 +285,23 @@ describe("a save the app was cut off from, before the books", () => {
     expect(await books(l)).toEqual({});
   });
 
+  it.each([["voided", {}], ["put back to unpaid", { trade_creditors: -10_000, "cos.purchases": 10_000 }], ["sent back to review", {}]])("takes out of the books what an invoice %s left in them", async (how, left) => {
+    l = await openLab("S1");
+    const bill = await buy(l, paper("LEFT", "2026-03-20", 10_000), fromBank(l, "2026-03-20", "100.00"), 0);
+    const { updatedAt } = await l.w.ok<{ updatedAt: string }>("GET", `/api/invoices/${bill.invoiceId}`);
+    const cut = vi.spyOn(l.w.persistence.ledgerStore, "voidSource").mockRejectedValueOnce(new Error("connection closed"));
+    if (how === "voided") await l.w.ok("POST", `/api/invoices/${bill.invoiceId}/void`, {});
+    else if (how === "put back to unpaid") await l.w.ok("PATCH", `/api/invoices/${bill.invoiceId}/payment`, { status: "unpaid" });
+    else await l.w.ok("POST", `/api/invoices/${bill.invoiceId}/correct`, { seen: updatedAt });
+    cut.mockRestore();
+    expect(await books(l)).not.toEqual(left);
+    expect(await booksCheck()).toMatchObject({ status: "open" });
+    minutes(2);
+    await home();
+    expect(await books(l)).toEqual(left);
+    expect(await booksCheck()).toMatchObject({ status: "done" });
+  });
+
   it("waits for a closed period to be opened again, and says so", async () => {
     l = await openLab("S1");
     await lost("CLOSED");
