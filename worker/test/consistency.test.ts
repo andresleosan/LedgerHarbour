@@ -8,13 +8,14 @@ import { invoiceReadingSchema, type InvoiceReading } from "../src/contract.ts";
 import { loadPdf } from "../src/documents/pdf.ts";
 import { loadFixtures, type GeneratedCorpus } from "../src/fixtures/generate.ts";
 import { generateHardFixtures } from "../src/fixtures/hard.ts";
+import { variedPapers } from "../src/fixtures/varied.ts";
 import { LABELLED_LINES, LINE_OPTIONS } from "../src/fixtures/lines.ts";
 
 let dir: string;
 let corpus: GeneratedCorpus;
 beforeAll(async () => {
   dir = await mkdtemp(join(tmpdir(), "lh-hard-test-"));
-  corpus = await generateHardFixtures({ outDir: dir });
+  corpus = await generateHardFixtures({ outDir: dir, more: variedPapers() });
 }, 120000);
 afterAll(() => rm(dir, { recursive: true, force: true }));
 const entry = (id: string) => corpus.entries.find((e) => e.id === id)!;

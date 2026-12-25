@@ -290,6 +290,8 @@ function scripted(replies: Reply[], supportsImages = true) {
   const llm: LlmClient = {
     supportsImages,
     async completeJson<T>(r: LlmRequest<T>) {
+      // How many papers a photo shows is a question apart, after its reading.
+      if ("papers" in (r.schema.properties as object)) return r.parse.parse({ papers: 1 });
       calls.push(r as LlmRequest<unknown>);
       const next = replies.shift();
       return r.parse.parse(
@@ -353,9 +355,10 @@ it("asks for amounts as strings only and turns an empty answer into null", async
   reply.fields.total = "100.00";
   delete reply.textLayer;
   const { llm, calls } = scripted([reply]);
+  // Without its tax row: a tax that is printed does not stay empty (see taxPrinted).
   const { output } = (await readDocument(
     "invoice_read",
-    await textPdf([invoicePage]),
+    await textPdf([invoicePage.filter((row) => !row.startsWith("GST"))]),
     llm,
   )) as { output: contract.InvoiceReading };
   expect(output.fields.dueDate).toBeNull();

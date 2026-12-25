@@ -17,8 +17,10 @@ import {
   invoiceSumsChecked,
   invoiceSumWarnings,
   joinInvoice,
+  manyPapers,
   LINE_KIND,
   openPages,
+  sheetsOf,
   transcribe,
   type Block,
   type FieldKey,
@@ -45,7 +47,9 @@ import {
   same,
   settleByDates,
   settleByMajority,
+  settleByPrintedTax,
   settleBySums,
+  settleByRows,
   settleByText,
   settleLinesBySums,
   settleLineTax,
@@ -111,7 +115,6 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
   const { readers, audit, signal } = o;
   const pages = await openPages(file);
   const blocks = invoiceBlocks(pages);
-  const order = readers.order();
   const independent = o.independent ? onceEach(o.independent, audit) : null;
   const reading = { independent, signal, onStep: o.onStep };
 
@@ -119,12 +122,16 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
   const found = new Map<ReaderRole, Map<string, Awaited<ReturnType<FindSensitive>>>>();
   const outside =
     o.outside?.(async (text) =>
-      order.flatMap((role) => {
+      ROLES.flatMap((role) => {
         const items = found.get(role)?.get(text);
         if (!items) throw new LlmError("invalid_answer");
         return items;
       }),
     ) ?? null;
+  // A photo is seen from outside through the text that whoever reads first copies of it. That one is always the main
+  // reader: with the one the card had, the answer changed from one day to the next. It costs no change of model by itself:
+  // the card has the main reader when nothing waits, and in a batch the photos wait for its turn (see batch.ts).
+  const order = outside && blocks.some((block) => block.text === null) ? ROLES : readers.order();
   /** The text of every block, photos copied once by whoever reads first (null when one could not be), and the reading from outside. */
   const leaving: { texts: string[] | null; reading: Promise<InvoiceCopy | null> | null } = { texts: null, reading: null };
 
@@ -199,7 +206,7 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
     { reader: 0, copy: a, eyes: () => ROLES[0] },
     { reader: 1, copy: b, eyes: () => ROLES[1] },
   ];
-  // Of a photo it only saw what the model that read first copied.
+  // Of a photo it only saw what the main reader copied.
   if (outer) voices.push({ reader: 2, copy: outer, eyes: (block) => ((block ? block.text !== null : allText) ? CODEX : order[0]) });
   const mark = detectDecimalMark(
     ...pages.map((page) => page.text),
@@ -209,7 +216,7 @@ async function readBoth(file: JobFile, o: TwiceOptions & { signal: AbortSignal }
   const { merged, loaded } = await compareAndTest({ pages, voices, order, mark, copied, independent }, o);
 
   const papers = (copy: InvoiceCopy): InvoicePaper => joinedPaper([...copy.parts.values()].map((part) => part.paper));
-  const both = { paper: agreedPaper(papers(a), papers(b)), copied };
+  const both = { paper: agreedPaper(papers(a), papers(b)), papers: manyPapers(a) || manyPapers(b), copied };
   const checked = await onCard(loaded, (llm) => checkInvoice(pages, mergedCopy(merged, a), llm, modelSecondReader(llm), reading, both));
   const left = doubts(merged);
   // A paper that is not to pay has no date to pay by (see checkInvoice), nor a doubt about it.
@@ -322,13 +329,19 @@ async function compareAndTest(r: Readings, o: TwiceOptions & { signal: AbortSign
   const { audit, readers, signal } = o;
   const text = pages.every((page) => page.text !== null) ? pages.map((page) => page.text).join("\n") : null;
 
+  const sheets = sheetsOf(pages);
+
   const merged = await pairReadings(r, text, o);
   const blurredPhoto = openCells(merged).length > 0 && (await anyBlurred(pages));
   const names = new Map(cellsOf(merged).map(({ field, cell }) => [cell, field]));
   const waiting = () => openCells(merged).map(({ cell }) => cell);
   /** Tests that need no model, in order of what they prove. */
   const byCode = () => {
-    if (text !== null) settleByText(merged, text);
+    if (text !== null) {
+      settleByText(merged, text);
+      settleByRows(merged, sheets);
+      settleByPrintedTax(merged, sheets, voices[0].copy.blocks);
+    }
     settleBySums(merged);
     settleByDates(merged);
     settleByMajority(merged, blurredPhoto);

@@ -64,7 +64,22 @@ import {
   UNSURE,
 } from "./paper.ts";
 import { invoiceNotFound, lookIndependently, nameInWords, namePrinted, rowsOf, statementNotFound, type IndependentReader } from "./independent.ts";
-import { differentInvoices, discountsPrinted, invoiceNumbersPrinted, placedRows, printedRows, totalsOfSeveral } from "./printed.ts";
+import {
+  datesDenied,
+  differentInvoices,
+  discountsPrinted,
+  gstNumberDenied,
+  invoiceNumbersPrinted,
+  linesDenied,
+  numberDenied,
+  pagesMissing,
+  placedRows,
+  printedRows,
+  supplierIsCustomer,
+  taxPrinted,
+  totalsOfSeveral,
+  type PrintedRow,
+} from "./printed.ts";
 import { readStatementLayout, type StatementLayout } from "./statement-layouts.ts";
 import {
   INVOICE_CHECK_LONG_SIDE,
@@ -200,7 +215,11 @@ const invoiceTranscriptSchema = invoiceReadingSchema
   .extend({
     lines: z.array(invoiceReadingSchema.shape.lines.element).max(100),
   });
-export type InvoiceTranscript = z.infer<typeof invoiceTranscriptSchema> & { paper: InvoicePaper };
+export type InvoiceTranscript = z.infer<typeof invoiceTranscriptSchema> & {
+  paper: InvoicePaper;
+  /** Of a photo: how many papers it shows, when it is more than one. */
+  papers?: number;
+};
 
 /**
  * What the model is asked for: every value a string, an empty string when it
@@ -420,6 +439,7 @@ export const HEADER_FIELDS = [
   "currencyReference",
 ] as const;
 export const TOTAL_FIELDS = ["subtotal", "taxAmount", "total"] as const;
+const ON_EVERY_PAPER = ["supplier", "invoiceNumber", "invoiceDate", "total", "currencyReference"] as const;
 export type FieldKey =
   | (typeof HEADER_FIELDS)[number]
   | (typeof TOTAL_FIELDS)[number]
@@ -520,7 +540,8 @@ export function capInvoiceWarnings(warnings: InvoiceWarning[]) {
 
 /**
  * Exact sums in pence: subtotal + tax = total (subtotal = total when no tax is printed), and lines = subtotal (or
- * total when there is neither subtotal nor tax). With `discounts` (what the paper prints as taken off, without sign)
+ * total when there is neither subtotal nor tax; with a tax but no subtotal, total or total less tax: a till roll prints the
+ * tax its prices already have, and a list that adds up to neither lacks lines). With `discounts` (what the paper prints as taken off, without sign)
  * the lines may also be the subtotal plus one of them, to the penny.
  */
 export function invoiceSumWarnings(
@@ -547,7 +568,10 @@ export function invoiceSumWarnings(
       : tax === null && !fields.taxAmount?.trim() && total !== null
         ? (["total", total] as const)
         : null;
-  const over = target && values.length && values.every((v) => v !== null) ? values.reduce((a, b) => a! + b!, 0n)! - target[1] : 0n;
+  const sum = values.length && values.every((v) => v !== null) ? values.reduce((a, b) => a! + b!, 0n)! : null;
+  if (!target && !fields.subtotal?.trim() && tax !== null && total !== null && sum !== null && ![total, total - tax].some((right) => sum === right || discounts.includes(sum - right)))
+    out.push({ field: "lines", code: "sum_mismatch" }, { field: "total", code: "sum_mismatch" });
+  const over = target && sum !== null ? sum - target[1] : 0n;
   if (target && over !== 0n && !discounts.includes(over))
     out.push(
       { field: "lines", code: "sum_mismatch" },
@@ -573,6 +597,23 @@ export function invoiceSumsChecked(
   const noTax = !fields.taxAmount?.trim();
   if (amount(fields.subtotal) !== null) return noTax || amount(fields.taxAmount) !== null;
   return !fields.subtotal?.trim() && noTax;
+}
+
+/**
+ * Lines with their tax inside, as a till or a small trader prints them: they add up to the total, and the subtotal is the
+ * total less the tax or, on a till's roll, the total again. Nothing is wrong in it, but nothing ties each line's tax: it is
+ * neither doubted nor counted as tied.
+ */
+export function taxInsideLines(
+  fields: Pick<InvoiceReading["fields"], "subtotal" | "taxAmount" | "total">,
+  lines: { net: string | null }[],
+  mark: DecimalMark = ".",
+  discounts: bigint[] = [],
+) {
+  const [subtotal, tax, total] = TOTAL_FIELDS.map((key) => (fields[key]?.trim() ? parseAmount(fields[key], mark) : null));
+  if (total === null || total <= 0n || tax === null || tax <= 0n || tax * 2n >= total) return false;
+  if (subtotal !== total && subtotal !== total - tax) return false;
+  return lines.some(({ net }) => net?.trim()) && !invoiceSumWarnings({ subtotal: null, taxAmount: null, total: fields.total }, lines, mark, discounts).length;
 }
 
 /**
@@ -725,6 +766,7 @@ export async function copyInvoice(
         "off",
         INVOICE_MODEL_SCHEMA,
       )));
+      await askApart(llm, block, parts.at(-1)!, options);
     } catch (error) {
       const two = tooLong(error) && block.text !== null && splits < MAX_SPLITS ? halves(block.text) : null;
       if (!two) throw error;
@@ -734,6 +776,39 @@ export async function copyInvoice(
     }
   }
   return joinInvoice(pages, blocks, parts, transcripts);
+}
+
+const ownModel = z.object({ number: z.string().max(200), date: z.string().max(80), total: z.string().max(80) });
+const OWN_SCHEMA = z.toJSONSchema(ownModel.strict(), { target: "draft-7" });
+const papersModel = z.object({ papers: z.int().min(0).max(20) });
+const PAPERS_SCHEMA = z.toJSONSchema(papersModel.strict(), { target: "draft-7" });
+/**
+ * Two short questions apart from the reading of an invoice. Said in its own instruction, either of them makes the models
+ * read invoices worse: a previous balance as the total, one letter of a supplier (measured). An answer that fails says nothing.
+ */
+async function askApart(llm: LlmClient, block: Block, part: InvoiceTranscript, options: ReadOptions) {
+  const { fields, paper } = part;
+  // Asked for "the invoice number", both models leave out the number, the date and the value of a delivery note.
+  if (paper.kind !== "invoice" && paper.kind !== "unsure" && !fields.invoiceNumber && !fields.invoiceDate) {
+    const own = await secondReading(
+      () => extract(llm, block, ownModel, "This paper is not an invoice. Copy its own number (the one that names this paper, not the customer's account), the date it was issued, and the total amount it states. Use an empty string for what is not printed.", options, "off", OWN_SCHEMA),
+      options.signal,
+    );
+    if (own) Object.assign(fields, { invoiceNumber: blank(own.number), invoiceDate: blank(own.date), total: fields.total ?? blank(own.total) });
+  }
+  // Of two tickets in one photo only one was read, and nothing said so.
+  if (block.image && llm.supportsImages) {
+    const image = await fitImage(await block.image.render(), 1000);
+    const seen = await secondReading(
+      async () =>
+        llm.completeJson({
+          system: READING_SYSTEM + " Say only papers: how many separate papers the picture shows. A paper is a sheet or a ticket of its own, with its own heading and its own total; the parts of one sheet are one paper.",
+          user: "Paper image 1", images: [image], parse: papersModel, schema: PAPERS_SCHEMA, maxTokens: 60, thinking: "off", signal: options.signal,
+        }),
+      options.signal,
+    );
+    if (seen && seen.papers > 1) part.papers = seen.papers;
+  }
 }
 
 /** The blocks of one reading as one invoice. Throws when there is nothing in it. */
@@ -765,6 +840,33 @@ export function joinInvoice(pages: PdfPage[], blocks: Block[], parts: InvoiceTra
   return { fields, supplierGstNumber, source, lines, blocks, parts: new Map(blocks.map((block, b) => [block, parts[b]])), transcripts, mark };
 }
 
+/** Whether a reading of a photo saw more than one paper in it. */
+export const manyPapers = (copy: InvoiceCopy) => [...copy.parts.values()].some(({ papers }) => papers !== undefined);
+/** The rows of every page that has text. */
+export const sheetsOf = (pages: PdfPage[]): PrintedRow[][] =>
+  pages.flatMap((page) => (page.text === null ? [] : [page.rows ? placedRows(page.rows) : printedRows(page.text.split("\n"))]));
+/** Nothing, or nothing to pay: what a reader leaves when it did not see the tax. */
+const noAmount = (value: string | null, mark: DecimalMark) => !value?.trim() || parseAmount(value, mark) === 0n;
+
+/**
+ * The tax the paper prints and nobody read, with the net amount beside it: it goes in the reading when the figures prove
+ * it, and with a warning when they do not.
+ */
+function withPrintedTax(copy: InvoiceCopy, sheets: PrintedRow[][]): { copy: InvoiceCopy; warnings: InvoiceWarning[] } {
+  const { fields, mark } = copy;
+  const found = noAmount(fields.taxAmount, mark) ? taxPrinted(sheets, fields.total, mark) : null;
+  if (!found) return { copy, warnings: [] };
+  const from = (value: string) => copy.blocks.findLast((block) => block.text?.includes(value)) ?? copy.blocks.find((block) => block.text !== null);
+  const source = { ...copy.source, taxAmount: from(found.tax) };
+  // A total copied as the subtotal gives way to the net amount printed with its label.
+  const net = found.net !== null && (noAmount(fields.subtotal, mark) || sameValue("amount", fields.subtotal, fields.total, mark)) ? found.net : null;
+  if (net !== null) source.subtotal = from(net);
+  return {
+    copy: { ...copy, source, fields: { ...fields, taxAmount: found.tax, ...(net === null ? {} : { subtotal: net }) } },
+    warnings: found.proven ? [] : [{ field: "taxAmount", code: "sum_mismatch" }],
+  };
+}
+
 /**
  * Every check of a copy against its pages, and the reading that is delivered. With `both`, the copy joins what two
  * different models read and was compared already: the second look is only asked what the paper shows about its payment,
@@ -773,15 +875,16 @@ export function joinInvoice(pages: PdfPage[], blocks: Block[], parts: InvoiceTra
  */
 export async function checkInvoice(
   pages: PdfPage[],
-  copy: InvoiceCopy,
+  given: InvoiceCopy,
   llm: LlmClient,
   second: SecondReader,
   options: ReadOptions,
-  both?: { paper: InvoicePaper; /** The photos copied to be read outside. */ copied: string[] },
+  both?: { paper: InvoicePaper; /** One of them saw several papers in one photo. */ papers: boolean; /** The photos copied to be read outside. */ copied: string[] },
 ): Promise<InvoiceReading> {
+  const sheets = sheetsOf(pages);
+  const { copy, warnings } = withPrintedTax(given, sheets);
   const { fields, supplierGstNumber, source, lines, blocks, parts, transcripts, mark } = copy;
   const copiedRows = (both?.copied ?? []).flatMap(rowsOf);
-  const warnings: InvoiceWarning[] = [];
   const read = lines.map((l) => l.line);
   /** Whether exact sums tie every line, the subtotal, the tax and the total. */
   const tied = invoiceSumsChecked(fields, read, mark) && !invoiceSumWarnings(fields, read, mark).length;
@@ -877,6 +980,8 @@ export async function checkInvoice(
         if ((FIELD_KIND[key] !== "amount" || !tied) && value?.trim())
           warnings.push({ field: key, code: "readers_disagree" });
       }
+      // What every paper has and nobody made out is not "not printed" here (measured: a blurred "£" that neither saw).
+      for (const key of ON_EVERY_PAPER) if (!fields[key]?.trim()) warnings.push({ field: key, code: "readers_disagree" });
       for (const { line, global } of myLines) {
         for (const key of ["net", "gst"] as const)
           if ((key === "gst" || !tied) && line[key]?.trim()) warnings.push({ field: lineField(global, key), code: "readers_disagree" });
@@ -888,7 +993,11 @@ export async function checkInvoice(
   // With a text layer, its printed labels and the model have to say the same.
   const text = pages.flatMap((p) => (p.text === null ? [] : [p.text])).join("\n");
   const looked = joinedPaper(papers);
-  let paper = text ? agreedPaper(looked, paperInText(text, mark, fields.total)) : looked;
+  const inText = text ? paperInText(text, mark, fields.total) : null;
+  let paper = inText ? agreedPaper(looked, inText) : looked;
+  // A text without a title of its own, or with two, only takes away "invoice", the one that lets a paper in by itself. What
+  // is read as a till receipt, a credit note or a reminder waits all the same, and the person is told what it is.
+  if (inText?.kind === "unsure" && looked.kind !== "invoice") paper = { ...paper, kind: looked.kind };
   // The text layer does not have a drawn PAID stamp. Before saying "unpaid" from
   // text, the first and last text pages are looked at; a look that fails confirms nothing.
   if (text && paper.payment === "unpaid" && llm.supportsImages) {
@@ -940,22 +1049,40 @@ export async function checkInvoice(
   const unnamed = !fields.currencyReference?.trim() && [text, ...copied, ...copiedRows].some(foreignPrinted);
   if (unnamed || fields.currencyReference === "$") warnings.push({ field: "currencyReference", code: "not_in_document" });
   const rows = [...text.split("\n"), ...copied, ...copiedRows];
-  warnings.push(...invoiceSumWarnings(fields, read, mark, discountsPrinted(rows, mark)));
+  const discounts = discountsPrinted(rows, mark);
+  const taxInside = taxInsideLines(fields, read, mark, discounts);
+  if (!taxInside) warnings.push(...invoiceSumWarnings(fields, read, mark, discounts));
   // Two invoices in one file: the reading holds one of them, and the other must not be lost. A credit note or a statement
   // of account names other invoices by right.
   const heads = [...parts.values()].map((part) => part.fields);
-  const sheets = pages.flatMap((page) => (page.text === null ? [] : [page.rows ? placedRows(page.rows) : printedRows(page.text.split("\n"))]));
+  // A paper that gives money back asks for none, whatever its title says.
+  const total = fields.total?.trim() ? parseAmount(fields.total, mark) : null;
+  if (paper.kind === "invoice" && total !== null && total < 0n) paper = { ...paper, kind: "unsure" };
+  // On an account of invoices, an amount taken off is a payment or a credit already made.
+  if (paper.kind === "other" && paper.payment === "unpaid" && read.some(({ net }) => (net?.trim() ? (parseAmount(net, mark) ?? 0n) < 0n : false))) paper = { ...paper, payment: "unsure" };
   const [seen, sent] = [looks, both?.copied ?? []].map((copies) => copies.map((copy) => printedRows(rowsOf(copy))));
   const several =
     invoiceNumbersPrinted([...sheets, ...seen, ...sent]).length > 1 ||
     // Two copies of one photo are not two papers: each set of pages apart.
     [seen, sent].some((copies) => totalsOfSeveral([...sheets, ...copies], mark)) ||
     differentInvoices(heads, mark);
-  if ((paper.kind === "invoice" || paper.kind === "unsure") && several)
+  // Two tickets on a table are two costs, whatever they are.
+  if (((paper.kind === "invoice" || paper.kind === "unsure") && several) || (both ? both.papers : manyPapers(copy)))
     warnings.push({ field: "document", code: "several_invoices" });
-  // More lines than the contract keeps, or a list that stopped at the limit
-  // short of the subtotal: either way the owner must know lines are missing.
-  const cut = read.length > MAX_INVOICE_LINES || linesCutAtLimit(fields, read, mark);
+  // What the paper labels, against two readers that may take the wrong one alike.
+  if (paper.kind === "invoice" || paper.kind === "unsure") {
+    if (numberDenied(sheets, fields.invoiceNumber)) warnings.push({ field: "invoiceNumber", code: "readers_disagree" });
+    if (gstNumberDenied(sheets, supplierGstNumber)) warnings.push({ field: "supplierGstNumber", code: "readers_disagree" });
+    for (const field of [...datesDenied(sheets, fields), ...linesDenied(sheets, lines.slice(0, MAX_INVOICE_LINES).map(({ line }) => line), mark)])
+      warnings.push({ field, code: "readers_disagree" });
+    if (supplierIsCustomer(sheets, fields.supplier)) warnings.push({ field: "supplier", code: "readers_disagree" });
+    // A photo has no text to look for the tax in. Who prints a tax number charges tax, or says it is nothing: with neither
+    // read, the foot of the paper may be out of the picture, and the lines would tie with what is seen.
+    if (paper.kind === "invoice" && supplierGstNumber?.trim() && !fields.taxAmount?.trim() && blocks.some(({ text }) => text === null)) warnings.push({ field: "taxAmount", code: "not_in_document" });
+  }
+  // More lines than the contract keeps, a list that stopped at the limit short of the subtotal, or a file without all the
+  // pages it counts: any way the owner must know lines are missing.
+  const cut = read.length > MAX_INVOICE_LINES || linesCutAtLimit(fields, read, mark) || pagesMissing([...sheets, ...seen, ...sent], pages.length, pages.at(-1)!.text === null ? seen.at(-1) : sheets.at(-1));
   if (cut) warnings.push({ field: "lines", code: "too_many_lines" });
 
   // A quote or a delivery note is not due on any day: "valid until" is not a date to pay by.
@@ -969,16 +1096,20 @@ export async function checkInvoice(
   };
   const dates = { invoiceDate: day("invoiceDate"), dueDate: day("dueDate") };
 
+  // The app keeps the amounts of the lines as plain figures and takes "1,250.00" or "£140.00" for nothing (a line of 0.00).
+  // One in another currency goes as it is printed: its sign is what tells the app.
+  const plain = (value: string | null) => (value?.trim() && !foreignPrinted(value) ? (canonicalAmount(value, mark) ?? value) : value);
+
   return invoiceReadingSchema.parse({
     fields: { ...fields, ...dates },
     supplierGstNumber,
-    lines: lines.slice(0, MAX_INVOICE_LINES).map((l) => l.line),
+    lines: lines.slice(0, MAX_INVOICE_LINES).map(({ line }) => ({ ...line, net: plain(line.net), gst: plain(line.gst) })),
     textLayer: pages.every((p) => p.text !== null),
     warnings: capInvoiceWarnings(dates.dueDate === null ? warnings.filter(({ field, code }) => field !== "dueDate" || (code === "readers_disagree" && paper.kind !== "other")) : warnings),
     checks: {
       evidence: !denied && !supplierDenied && blocks.every((block) => block.text !== null),
       secondReader: blocks.every((block) => block.text === null) && confirmed === blocks.length,
-      sums: !cut && invoiceSumsChecked(fields, read, mark),
+      sums: !cut && !taxInside && invoiceSumsChecked(fields, read, mark),
     },
     paper,
     // Only said when there is another model to say it and an image for it to read.

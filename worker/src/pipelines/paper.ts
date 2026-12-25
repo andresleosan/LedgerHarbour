@@ -77,14 +77,23 @@ export function joinedPaper(parts: InvoicePaper[]): InvoicePaper {
 }
 
 const TITLES: [Exclude<PaperKind, "unsure">, string][] = [
-  ["credit_note", "(?:(?:tax|vat|gst|sales) )?credit (?:note|memo|memorandum)|refund(?: note| receipt)?|nota de (?:cr[eé]dito|abono)|factura rectificativa|abono"],
+  ["credit_note", "(?:(?:tax|vat|gst|sales) )?credit (?:note|memo|memorandum)|refund(?: note| receipt)?|nota de (?:cr[eé]dito|abono)|factura rectificativa|abono|avoir|(?:facture|note) d['’]avoir|note de cr[eé]dit|fatura de cr[eé]dito"],
   [
     "other",
-    "(?:delivery|despatch|dispatch|goods received|collection) (?:note|docket|advice)|packing (?:slip|list|note)|quot(?:e|ation)|estimate|pro[- ]?forma(?: invoice)?|(?:purchase |sales |work )?order(?: confirmation| acknowledgement)?|statement(?: of account)?|account statement|remittance(?: advice)?|albar[aá]n|presupuesto|factura proforma|pedido|extracto de cuenta",
+    "(?:delivery|despatch|dispatch|goods received|collection) (?:note|docket|advice)|packing (?:slip|list|note)|quot(?:e|ation)|estimate|pro[- ]?forma(?: invoice)?|(?:purchase |sales |work )?order(?: confirmation| acknowledgement)?|statement(?: of account)?|account statement|remittance(?: advice)?|customer statement|albar[aá]n|presupuesto|factura proforma|pedido|extracto de cuenta|bon de (?:livraison|commande)|relev[eé](?: de compte)?|devis|guia de (?:remessa|transporte)|or[cç]amento|extrato(?: de conta)?|(?:(?:payment|final|friendly|overdue|first|second|account) )*reminder(?: notice| letter)?|(?:final|overdue|payment) (?:notice|demand)|demand for payment|(?:lettre de )?rappel|recordatorio de pago|aviso de pagamento",
   ],
-  ["receipt", "(?:(?:sales|till|cash|card|payment|official|customer) )?receipt|sales slip|recibo|ticket|factura simplificada"],
-  ["invoice", "(?:(?:tax|vat|gst|sales|commercial|copy) )*invoice(?: \\(?copy\\)?)?|factura"],
+  ["receipt", "(?:(?:sales|till|cash|card|payment|official|customer) )?receipt|sales slip|recibo|ticket(?: de caisse)?|re[cç]u|factura simplificada|fatura simplificada"],
+  ["invoice", "(?:(?:tax|vat|gst|sales|commercial|copy) )*invoice(?: \\(?copy\\)?)?|factura|facture|fatura|(?:your )?(?:(?:electricity|gas|water|energy|fuel|telephone|phone|mobile|broadband|internet|utility) )?bill"],
 ];
+/** Other languages of the island's suppliers for "paid", and never for how or when to pay. */
+const PAID_ABROAD = [
+  // "Facture acquittée", "Réglée le 5/9 par carte", "Payé", "Règlement reçu"; not "doit être réglée", nor the English "payee".
+  String.raw`(?<!être )(?<!\p{L})(?:acquitt[ée]e?|sold[ée]e|payée?)(?!\p{L})|(?<!être )(?<!\p{L})r[ée]gl[ée]e? (?:le|par|en|ce)(?!\p{L})`,
+  String.raw`(?<!\p{L})(?:r[eè]glement|paiement|virement|ch[eè]que) re[cç]us?(?!\p{L})`,
+  // "Pago por transferência em 14/09", "Pagamento recebido", "Pago recibido", "Abonado"; not "Pago por transferencia", which is how to.
+  String.raw`(?<!ser |de )(?<!\p{L})pag[oa] (?:por|com|em|en|el|no dia)(?!\p{L})[^;]{0,40}?\d{1,2}[/.-]\d{1,2}|(?<!\p{L})(?:pagamento|pago|transfer[eê]ncia|transferencia|cobro) (?:recebid|recibid|efetuad|efectuad|realizad)[oa]`,
+  String.raw`(?<!\p{L})(?:pagad|cobrad|abonad|liquidad|quitad)[oa](?!\p{L})`,
+].join("|");
 // A title printed on its own ("CREDIT NOTE") says what the paper is; with a number
 // ("Invoice INV-7") it may only name another paper, so it counts when there is no other.
 const BARE = TITLES.map(([kind, t]) => [kind, new RegExp(`^(?:${t})$`, "i")] as const);
@@ -104,7 +113,8 @@ const PAID_BOILERPLATE =
   /\b(?:until|unless|if|when|once|not|to be|must be|should be|be|is|are|been) (?:fully |not )?paid\b|\bpaid (?:for|within|before|after|late)\b|\bpaid (?:in|out)\b(?! full)/gi;
 /** Any trace of a payment made, or one that will be taken: enough to not say "unpaid", not enough to say "paid". */
 const TRACE =
-  /\b(?:paid|deposit|part payment|payments? (?:received|made|to date|taken)|received with thanks|payment method|ending (?:in )?\d{4}|direct debit|credit note|on account|pagad[oa]|cobrado|domiciliad[oa])\b/i;
+  /\b(?:paid|deposit|part payment|payments? (?:received|made|to date|taken)|received with thanks|payment method|ending (?:in )?\d{4}|direct debit|credit note|on account|domiciliad[oa]|payments?\W{1,3}(?:with )?(?:many )?thank(?:s| you)|pd|in credit)\b/i;
+const TRACE_ABROAD = new RegExp(PAID_ABROAD, "iu");
 const PAID_NOTHING = /^(?:amount |total |less )?(?:paid|payments?|deposit)(?: (?:received|made|paid|to date))?$/i;
 
 /** An amount of nothing. */
@@ -140,10 +150,13 @@ const PAID_WORDS = new RegExp(
     String.raw`\b(?:collected|taken|debited|claimed)\b.{0,40}\bdirect debit\b|\bdirect debit (?:on|will|collection)\b`,
     String.raw`\bpayment method[ :|]*(?:credit |debit )?(?:card|visa|mastercard|maestro|amex|cash|paypal|apple pay|google pay)\b`,
     String.raw`\bending (?:in )?\d{4}\b`,
-    String.raw`\b(?:pagad[oa]|cobrado)\b`,
+    // "Payment - thank you" on an account, "Pd chq 1234" by hand, and a bill whose account has money left.
+    String.raw`\bpayments?\W{1,3}(?:with )?(?:many )?thank(?:s| you)\b|\bpd\b(?!-?\d)|\b(?:account|balance)\b[^;]{0,40}\bin credit\b`,
+    PAID_ABROAD,
   ].join("|"),
+  "u",
 );
-const CREDIT_WORDS = /\bcredit (?:note|memo|memorandum)s?\b|\brefund(?:ed|s)?\b|\bcredited to\b|\bnota de (?:cr[eé]dito|abono)\b|\bfactura rectificativa\b/;
+const CREDIT_WORDS = /\bcredit (?:note|memo|memorandum)s?\b|\brefund(?:ed|s)?\b|\bcredited to\b|\bnota de (?:cr[eé]dito|abono)\b|\bfactura rectificativa\b|\b(?:facture|note) d['’]avoir\b|\bnote de cr[eé]dit\b|(?:^|[;|] ?)avoir(?= *(?:n[°ºo.]|[;|]|$))/;
 
 /**
  * What the words printed on the paper forbid saying, whatever both readings of
@@ -191,7 +204,7 @@ export function paymentCopied(copied: {
   if (copied.amountPaid?.trim() && paid !== 0n) return true;
   if (copied.amountDue?.trim() && (due === null || due !== total)) return true;
   const note = copied.paymentNote ?? "";
-  return SLIP.test(note) || TRACE.test(note.replace(PAID_BOILERPLATE, " "));
+  return SLIP.test(note) || TRACE.test(note.replace(PAID_BOILERPLATE, " ")) || TRACE_ABROAD.test(note);
 }
 
 /** Rows are lines; cells are three spaces apart. */
@@ -239,7 +252,7 @@ export function paperInText(text: string, mark: DecimalMark = ".", total: string
     titles.size !== 1 || (numbered.has("credit_note") && !titles.has("credit_note")) ? "unsure" : [...titles][0];
 
   const { settled, somethingLeft, partDue, nothingPaid } = paymentLabels(rows, mark, total);
-  const partly = partDue || rows.some((r) => !nothingPaid.has(r) && TRACE.test(r.join(" ").replace(PAID_BOILERPLATE, " ")));
+  const partly = partDue || rows.some((r) => !nothingPaid.has(r) && (TRACE.test(r.join(" ").replace(PAID_BOILERPLATE, " ")) || TRACE_ABROAD.test(r.join(" "))));
   const payment: PaperPayment = settled
     ? somethingLeft
       ? "unsure"

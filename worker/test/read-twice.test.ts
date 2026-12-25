@@ -67,18 +67,24 @@ const invoice = (over: Record<string, string> = {}, lines = [LINE]) => ({
   payment: "unsure",
 });
 
-type Kind = "find" | "copy" | "read" | "again" | "payment";
+type Kind = "find" | "copy" | "read" | "again" | "payment" | "own";
 const kindOf = (request: LlmRequest<unknown>): Kind => {
   const properties = (request.schema.properties ?? {}) as Record<string, unknown>;
-  return isFinder(request) ? "find" : "rows" in properties ? "copy" : "v1" in properties ? "again" : "paymentNote" in properties ? "payment" : "read";
+  return isFinder(request) ? "find" : "rows" in properties ? "copy" : "v1" in properties ? "again" : "paymentNote" in properties ? "payment" : "number" in properties ? "own" : "read";
 };
 interface Model {
   reads: unknown;
   finds?: Sensitive[] | Error;
   /** The answer to a narrow question, by what is asked. */
   again?: (question: string) => string;
+  /** The rows it copies of a photo. */
+  copies?: string[];
   /** What it copies about a payment when that is looked for. */
   paymentNote?: string;
+  /** How many papers it sees in a photo. */
+  papers?: number | "nonsense";
+  /** What it copies of a paper that is not an invoice when its number and date are asked for apart. */
+  own?: { number: string; date: string; total: string };
 }
 function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, order = ["first", "second"] as [ReaderRole, ReaderRole], matcher = null as Matcher | null, codex = (text: string): unknown => text && invoice() } = {}) {
   const calls: string[] = [];
@@ -87,13 +93,16 @@ function setup(models: Record<ReaderRole, Model | Error>, { hybrid = false, orde
   const llm = (role: ReaderRole, model: Model): LlmClient => ({
     supportsImages: true,
     completeJson: async (request) => {
+      // Asked after each reading of a photo, and not listed among the calls.
+      if ("papers" in (request.schema.properties as object)) return request.parse.parse({ papers: model.papers ?? 1 });
       const kind = kindOf(request as LlmRequest<unknown>);
       calls.push(role + " " + kind);
+      if (kind === "own") return request.parse.parse(model.own);
       if (kind === "find") {
         if (model.finds instanceof Error) throw model.finds;
         return request.parse.parse({ items: (model.finds ?? []).filter(({ value }) => request.user.includes(value)) });
       }
-      if (kind === "copy") return request.parse.parse({ rows: ROWS });
+      if (kind === "copy") return request.parse.parse({ rows: model.copies ?? ROWS });
       if (kind === "payment") {
         const none = { invoiceDate: "", dueDate: "", subtotal: "", taxAmount: "", total: "", lines: [], amountPaid: "", amountDue: "" };
         return request.parse.parse({ ...none, paymentNote: model.paymentNote ?? "", paperKind: "invoice", payment: "unpaid" });
@@ -210,15 +219,78 @@ it("the result is the same whichever model the card had, also in hybrid mode", a
     first: { reads: invoice({ invoiceNumber: "INV-T-0071", supplier: "Quorrim Care", currencyReference: "$" }), again: (question) => (/invoice number/.test(question) ? "INV-T-0077" : "") },
     second: { reads: invoice({ supplier: "Quorrin Care", currencyReference: "USD", invoiceDate: "13/11/2026" }), again: (question) => (/invoice number/.test(question) ? "INV-T-0071" : "") },
   });
-  // Not said of a photo in hybrid mode: there the answer from outside saw it through whichever model copied its text.
-  for (const [hybrid, file, open] of [[false, photo(), ["supplier", "invoiceNumber", "invoiceDate"]], [false, await pdf(), ["supplier"]], [true, await pdf(), ["supplier"]]] as const) {
+  // Of a photo the answer from outside only sees what one model copied, and each copies it its own way.
+  const copied = models();
+  for (const [role, number] of [["first", "INV-T-0071"], ["second", "INV-T-0077"]] as const) copied[role].copies = ROWS.map((row) => row.replace("INV-T-0077", number));
+  const codex = (text: string) => invoice({ invoiceNumber: /INV-T-\d+/.exec(text)?.[0] ?? "", supplier: "", currencyReference: "GBP" });
+  for (const [hybrid, file, open] of [[false, photo(), ["supplier", "invoiceNumber", "invoiceDate"]], [false, await pdf(), ["supplier"]], [true, await pdf(), ["supplier"]], [true, photo(), []]] as const) {
     const [one, other] = await Promise.all(
-      ([["first", "second"], ["second", "first"]] as [ReaderRole, ReaderRole][]).map((order) => setup(models(), { hybrid, order }).read(file)),
+      ([["first", "second"], ["second", "first"]] as [ReaderRole, ReaderRole][]).map((order) => setup(hybrid && file.mimeType === "image/jpeg" ? copied : models(), { hybrid, order, codex }).read(file)),
     );
     expect(other).toEqual(one);
     expect(one.crossCheck!.readers.slice(0, 2)).toEqual(["Model A", "Model B"]);
     if (!hybrid) expect(one.crossCheck!.choices.map(({ field }) => field)).toEqual(open);
   }
+});
+
+it("a photo of a supplier with a tax number and no tax waits: its foot may be out of the picture", async () => {
+  const cut = (taxAmount: string, supplierGstNumber = "0036611") => ({ reads: { ...invoice({ subtotal: "", taxAmount, total: "100.00" }), supplierGstNumber } });
+  const said = async (model: Model, file = photo()) => (await setup({ first: model, second: model }).read(file)).warnings;
+  expect(await said(cut(""))).toEqual([{ field: "taxAmount", code: "not_in_document" }]);
+  expect(await said(cut("", ""))).toEqual([]);
+  expect(await said(cut("0.00"))).toEqual([]);
+  // The text of a PDF shows whether there is any.
+  expect(await said(cut(""), await pdf([...ROWS.slice(0, 5), "Total   £100.00", "GST No 0036611"]))).toEqual([]);
+});
+
+it("a paper that is not an invoice is asked for its own number and date when they were left out", async () => {
+  const none = { supplier: "Brindlewick Timber", invoiceNumber: "", invoiceDate: "", dueDate: "", subtotal: "", taxAmount: "", total: "", currencyReference: "" };
+  const own = { number: "DN-88120", date: "15/09/2026", total: "100.00" };
+  const note = (over: object = {}, paperKind = "other"): Model => ({ reads: { ...invoice({ ...none, ...over }), paperKind }, own });
+  const slip = await pdf(["DELIVERY NOTE", "Brindlewick Timber", "Delivery no.   DN-88120", "Delivered   15/09/2026", "Oak decking   2   100.00", "Value of goods   100.00"]);
+  const { read, calls } = await setup({ first: note(), second: note() });
+  expect(await read(slip)).toMatchObject({ fields: { invoiceNumber: "DN-88120", invoiceDate: "15/09/2026", total: "100.00" }, warnings: [], paper: { kind: "other" } });
+  expect(calls.slice(0, 4)).toEqual(["first read", "first own", "second read", "second own"]);
+  // What it did read is not asked for, and an invoice never is.
+  for (const model of [note({ invoiceDate: "15/09/2026" }), note({}, "invoice"), note({}, "unsure")]) {
+    const other = await setup({ first: model, second: model });
+    await other.read(slip);
+    expect(other.calls.filter((call) => call.endsWith("own"))).toEqual([]);
+  }
+});
+
+it("two papers in one photo are said, whatever they are and whoever sees them", async () => {
+  const sees = (papers: Model["papers"], paperKind = "receipt") => ({ reads: { ...invoice(), paperKind }, papers });
+  const said = async (first: Model, second: Model, file = photo()) => (await setup({ first, second }).read(file)).warnings;
+  for (const kind of ["receipt", "invoice"]) {
+    expect(await said(sees(1, kind), sees(2, kind))).toEqual([{ field: "document", code: "several_invoices" }]);
+    expect(await said(sees(3, kind), sees(1, kind))).toEqual([{ field: "document", code: "several_invoices" }]);
+  }
+  expect(await said(sees(1), sees("nonsense"))).toEqual([]);
+});
+
+it("the lines reach the app as the plain figures it keeps, and another currency as it is printed", async () => {
+  const net = async (printed: string, currencyReference = "GBP") => {
+    const model = { reads: invoice({ subtotal: "", taxAmount: "", total: printed, currencyReference }, [{ ...LINE, net: printed }]) };
+    return (await setup({ first: model, second: model }).read(photo())).lines[0].net;
+  };
+  expect([await net("1,250.00"), await net("£140.00"), await net("-£1,250.50"), await net("516,00 €", "EUR")]).toEqual(["1250.00", "140.00", "-1250.50", "516,00 €"]);
+});
+
+it("a line of a pdf is settled by its own row: the description copied whole, and the quantity with a cell to itself", async () => {
+  const doc = new PDFDocument({ autoFirstPage: false });
+  const chunks: Buffer[] = [];
+  doc.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const done = new Promise<void>((resolve) => doc.on("end", resolve));
+  doc.addPage().fontSize(9);
+  [...ROWS.slice(0, 4), "Oak decking 145   2   100.00", ...ROWS.slice(5)].forEach((row, i) => row.split("   ").forEach((cell, x) => doc.text(cell, 40 + x * 200, 50 + i * 16, { lineBreak: false })));
+  doc.end();
+  await done;
+  const file: JobFile = { mimeType: "application/pdf", bytes: new Uint8Array(Buffer.concat(chunks)) };
+  const reads = (description: string, quantity: number) => ({ reads: invoice({}, [{ ...LINE, description, quantity }]) });
+  const s = setup({ first: reads("Oak decking", 145), second: reads("Oak decking 145", 2) });
+  expect(await s.read(file)).toMatchObject({ lines: [{ description: "Oak decking 145", quantity: 2 }], warnings: [], crossCheck: { choices: [] } });
+  expect(s.calls.filter((call) => call.endsWith("again"))).toEqual([]);
 });
 
 it("a total copied as the subtotal does not stand against a reader that saw none, whoever repeats it", async () => {
@@ -245,8 +317,16 @@ it("a value one of them read never goes in silence because the other saw none, a
       for (const file of [await pdf(rows(net && "   " + net)), photo()]) {
         const codex = () => reads("", net).reads;
         const out = await setup({ first: reads("100.00", net), second: reads("", net) }, { hybrid, codex }).read(file);
-        expect(out.crossCheck!.choices.map(({ field }) => field)).toContain("subtotal");
+        if (file.mimeType === "image/jpeg") expect(out.crossCheck!.choices.map(({ field }) => field)).toContain("subtotal");
+        else {
+          // The text of the PDF prints both, and they add up: nobody has to be asked. A line with its tax inside is no doubt either, but it does not tie.
+          expect(out).toMatchObject({ fields: { subtotal: "100.00", taxAmount: "£5.00" }, crossCheck: { choices: [] } });
+          expect([out.warnings, out.checks!.sums]).toEqual([[], false]);
+        }
       }
+  // Nobody read either of them: the total ties with the line by itself, and it would have gone in without its tax.
+  const none = await setup({ first: reads("", "105.00"), second: reads("", "105.00") }).read(await pdf(rows("   105.00")));
+  expect(none).toMatchObject({ fields: { subtotal: "£100.00", taxAmount: "£5.00" }, warnings: [], checks: { sums: false } });
   const korun = [...ROWS.slice(0, 5), "Subtotal   CZK 100.00", "GST   CZK 20.00", "Total   CZK 120.00"];
   const says = (currencyReference: string) => ({ reads: invoice({ currencyReference }) });
   const read = async (first: string, second: string, printed: string[]) => {
@@ -337,6 +417,12 @@ it("three read together change the model once and say the same as one alone, als
     expect(s.questions).toHaveLength(hybrid ? 3 : 0);
     for (const { prompt } of s.questions) expect(prompt).not.toMatch(/quorrin|vellacott|osmeric|thripp/i);
   }
+  // The other model on the card: the photos wait for the main one, and the three of them cost one change more, not three.
+  const late = setup(models(), { hybrid: true, order: ["second", "first"] });
+  const batch = createBatch(late.readers);
+  await Promise.all([photo(), await pdf(), photo()].map((file) => ((member) => late.read(file, undefined, member.readers).finally(member.leave))(batch.join())));
+  expect(late.calls[0]).toBe("second find");
+  expect(late.swaps()).toBe(2);
 });
 
 it("hybrid: nothing leaves unless both looked for what is private", async () => {
@@ -397,4 +483,8 @@ it("on a blurred photo a model that changes its answer proves nothing: both valu
   expect(s.calls.filter((call) => call.endsWith("again"))).toEqual([]);
   expect(s.swaps()).toBe(1);
   expect(out.crossCheck!.choices).toEqual([{ field: "invoiceDate", values: [{ value: "13/11/2026", readers: [0] }, { value: "12/11/2026", readers: [1, 2] }] }]);
+  // A currency neither of them made out there is one more doubt, not a paper that prints none.
+  const none = { reads: invoice({ currencyReference: "" }) };
+  const unread = async (photograph: JobFile) => (await setup({ first: none, second: none }).read(photograph)).warnings.some(({ field }) => field === "currencyReference");
+  expect([await unread(file), await unread(photo())]).toEqual([true, false]);
 });
