@@ -756,6 +756,7 @@
       "MONEY_ACCOUNT_INACTIVE": "Esta cuenta está inactiva. Elige otra.",
       "MOVEMENT_NOT_FOUND": "Este movimiento ya no está disponible. Recarga la página.",
       "MOVEMENT_ORIGIN_NOT_EDITABLE": "Este movimiento se gestiona en otro sitio y no se puede cambiar aquí.",
+      "MOVEMENT_PAYS": "Este movimiento ya paga una factura o una nómina, así que su importe no puede cambiar. Suéltalo antes: en la factura, con «Quitar el pago del banco»; en la nómina, cancelándola.",
       "TRANSFER_UNDO_COVERED": "Este traspaso no se puede deshacer: el extracto de la otra cuenta para ese día ya está importado y cuenta como suya la línea que añadió la app.",
       "MONEY_REPOSITORY_CONFLICT": "Esto cambió en otro sitio. Recarga la página e inténtalo de nuevo.",
       "INSUFFICIENT_CAPABILITY": "No tienes permiso para cambiar movimientos.",

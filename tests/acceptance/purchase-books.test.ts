@@ -242,6 +242,17 @@ describe("a payment somebody typed", () => {
     expect(await books(l)).toEqual({ bank: -10_000, "cos.purchases": 10_000 });
   });
 
+  it("keeps its amount while it pays an invoice, and says so; anything else of it can change", async () => {
+    l = await openLab("S1");
+    const { id } = await typed({ narrative: "Quay Repairs" });
+    await buy(l, paper("FIX", "2026-03-20", 10_000, { supplier: "Quay Repairs", heading: "Phone" }), fromBank(l, "2026-03-20", "100.00"), 0);
+    const change = (changes: object) => l.w.call<{ error?: { code?: string } }>("PATCH", `${l.w.base}/movements/${id}`, changes);
+    expect(await change({ amount: "-90.00" })).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_PAYS" } } });
+    expect((await change({ amount: "-100.00", narrative: "Quay Repairs, till", date: "2026-03-21" })).status).toBe(200);
+    expect(await books(l)).toEqual({ bank: -10_000, "expense.office": 10_000 });
+    expect(await owed()).toEqual([]);
+  });
+
   it.each(["bankAccountId", "cashAccountId"] as const)("is asked about when it is taken off its invoice, where it would count again on its own (%s)", async (account) => {
     l = await openLab("S1");
     const accountId = l.books[account];

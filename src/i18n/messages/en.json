@@ -756,6 +756,7 @@
       "MONEY_ACCOUNT_INACTIVE": "This account is inactive. Choose another.",
       "MOVEMENT_NOT_FOUND": "This movement is no longer available. Reload the page.",
       "MOVEMENT_ORIGIN_NOT_EDITABLE": "This movement is managed elsewhere and cannot be changed here.",
+      "MOVEMENT_PAYS": "This movement already pays an invoice or a pay run, so its amount cannot change. Let go of it first: in the invoice, with “Take the bank payment off”; in the pay run, by cancelling it.",
       "TRANSFER_UNDO_COVERED": "This transfer cannot be undone: the other account's statement for that day is already imported and counts the movement the app added as its own line.",
       "MONEY_REPOSITORY_CONFLICT": "This changed elsewhere. Reload the page and try again.",
       "INSUFFICIENT_CAPABILITY": "You do not have permission to change movements.",
