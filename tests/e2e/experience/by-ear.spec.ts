@@ -98,6 +98,8 @@ test("a statement, a sale and the GST period say what changed and keep the keybo
 
   await page.goto(`/business/${businessId}/sales?locale=es`);
   await page.getByLabel("Nombre del cliente").fill("Hotel Inventado", firstCompile);
+  // Registered for GST with no number written down yet: the first step asks for it.
+  await page.getByLabel("Tu número de GST").fill("0001234", firstCompile);
   await page.getByRole("button", { name: "Continuar" }).press("Enter");
   await expect(page.getByLabel("Descripción")).toBeFocused();
   await expect(page.locator("[data-form-steps] [aria-live]")).toHaveText("Paso 2 de 3. ¿Qué estás cobrando?");
