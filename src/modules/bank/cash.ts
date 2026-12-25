@@ -2,6 +2,7 @@ import type { OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
 import { MONEY_ERROR_CODES, MoneyError } from "../accounting/money-repository";
 import { parsePounds } from "../accounting/money";
+import { openingsOf } from "../accounting/openings";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, guarded, isIsoDate, penceOf, type BankData, type BankDependencies } from "./context";
 
 export interface CashCount {
@@ -18,7 +19,7 @@ export interface CashCount {
 export async function accountBalanceAt(data: Pick<BankData, "money">, businessId: BusinessId, accountId: string, date: string): Promise<number | null> {
   const year = (await data.money.listYears(businessId)).find((candidate) => candidate.startDate <= date && date <= candidate.endDate);
   if (!year) return null;
-  const opening = (await data.money.listOpenings(businessId, year.id)).get(accountId);
+  const opening = (await openingsOf(data.money, businessId, year)).get(accountId);
   const movements = (await data.money.listMovements(businessId, year.id, accountId)).filter((movement) => movement.movementDate <= date);
   return (opening === undefined ? 0 : parsePounds(opening)) + movements.reduce((sum, movement) => sum + penceOf(movement), 0);
 }

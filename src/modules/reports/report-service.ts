@@ -137,6 +137,7 @@ export function parseDrill(raw: unknown): Drill {
     to: assertIsoDate(value.to, "to"),
     sign: value.sign,
     side: value.side as Drill["side"],
+    ...(value.opening === true ? { opening: true as const } : {}),
     gstCategory: value.gstCategory as Drill["gstCategory"],
     sourceKinds: value.sourceKinds as Drill["sourceKinds"],
     contactId: value.contactId as Drill["contactId"],

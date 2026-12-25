@@ -1,4 +1,5 @@
 import { formatPence } from "../accounting/money";
+import { openingsOf } from "../accounting/openings";
 import { summarizeYear } from "../accounting/year-summary";
 import type { CloseCheck } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
@@ -15,7 +16,7 @@ export async function moneyAccountBalances(deps: LedgerDeps, businessId: Busines
   const year = [...years].reverse().find((candidate) => candidate.startDate <= date);
   const balances = new Map<string, number>();
   if (!year) return balances;
-  const openings = await deps.money.listOpenings(businessId, year.id);
+  const openings = await openingsOf(deps.money, businessId, year);
   const movements = (await deps.money.listMovements(businessId, year.id)).filter((movement) => movement.movementDate <= date);
   const accounts = await deps.money.listAccounts(businessId);
   const summary = summarizeYear({ accounts: accounts.map((account) => ({ id: account.id, openingBalance: openings.get(account.id) ?? "0.00" })), movements });

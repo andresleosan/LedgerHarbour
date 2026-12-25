@@ -8,7 +8,8 @@ export type GstCategory = "charged" | "reclaimed" | "paid" | "adjusted";
 /**
  * Which ledger lines make up a figure. Opening it lists the entries whose matching lines sum to
  * the figure (REP-6): `sign` turns the debit-positive ledger into the sign the report shows;
- * `side` keeps only debit or only credit lines and then shows them as positive amounts.
+ * `side` keeps only debit or only credit lines and then shows them as positive amounts: what went in or out. An entry and
+ * the one that corrects it on the same day are neither, nor is the balance the account began with on the first day.
  */
 export interface Drill {
   accounts: AccountKey[];
@@ -16,6 +17,8 @@ export interface Drill {
   to: string;
   sign: 1 | -1;
   side?: "debit" | "credit";
+  /** What the account began with: everything before `to`, and the opening balances written on that day. */
+  opening?: true;
   sourceKinds?: SourceKind[];
   gstCategory?: GstCategory;
   /** A contact id, or `null` for lines with no contact; leave out for every contact. */

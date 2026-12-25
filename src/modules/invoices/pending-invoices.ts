@@ -4,6 +4,7 @@ import { can } from "../permissions/authorize";
 import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingActor } from "../tenancy/business-service";
 import { createTenantContext } from "../tenancy/tenant-context";
 import type { BusinessId } from "../tenancy/types";
+import { bankFor } from "../bank/payment-lines";
 import { getInvoiceReview, listInvoices, type InvoiceListItem, type InvoiceReview, type InvoiceReviewDependencies } from "./invoice-review-service";
 import { resolveDefaultDocumentRepository, resolveDefaultInvoiceRepository, resolvePurchases, type InvoiceKind, type InvoiceRepository } from "./invoice-service";
 import type { InvoiceId } from "./ocr-provider";
@@ -81,6 +82,7 @@ async function rememberedDependencies(given: InvoiceReviewDependencies): Promise
     codings: given.codings ?? resolveInvoiceCodingRepository(invoices),
     headings: remembered(given.headings ?? resolveDefaultHeadingRepository()),
     money: remembered(given.money ?? resolveDefaultMoneyRepository()),
+    bank: remembered(await bankFor(given.money, given.bank)),
     ...(purchases ? { purchases: remembered(purchases) } : {}),
     profileReader,
     readerSettings: given.readerSettings ? remembered(given.readerSettings) : given.readerSettings,

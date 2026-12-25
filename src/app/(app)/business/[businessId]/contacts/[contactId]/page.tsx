@@ -9,7 +9,7 @@ import { Badge, ButtonLink, EmptyState, Notice, PageHeader } from "@/ui/primitiv
 
 import styles from "../../_money/money.module.css";
 import rowStyles from "../../invoices/_components/invoice-rows.module.css";
-import { dateText, lacksPayment, totalText } from "../../invoices/_components/invoice-text";
+import { dateText, inYourFavour, lacksPayment, totalText } from "../../invoices/_components/invoice-text";
 import { loadSuppliers } from "../load-suppliers";
 import { supplierLine } from "../supplier-line";
 
@@ -37,6 +37,7 @@ async function drawSupplierPage({ params, searchParams }: { params: Promise<{ bu
   const standing = (invoice: Invoice) => {
     if (invoice.voidedAt) return <span className={rowStyles.meta}>{states.stateVoided}</span>;
     if (invoice.reviewState !== "approved") return <Badge tone="warning">{states.needsReview}</Badge>;
+    if (inYourFavour(invoice)) return <span className={rowStyles.meta}>{states.stateInYourFavour}</span>;
     if (lacksPayment(invoice)) return <span className={rowStyles.meta}>{states.statePaymentMissing}</span>;
     if (invoice.paymentStatus === "unpaid") return <Badge tone="warning">{states.stateUnpaid}</Badge>;
     return <span className={rowStyles.meta}>{invoice.paymentStatus === "paid" ? states.statePaid : invoice.paymentStatus === "paid_privately" ? states.statePaidPrivately : null}</span>;

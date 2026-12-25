@@ -13,7 +13,7 @@ export interface YearEndDeps {
   ledger: LedgerStore;
   chart: ChartReader;
   profile: ProfileReader;
-  money: Pick<MoneyRepository, "findYear" | "listYears">;
+  money: Pick<MoneyRepository, "findYear" | "listYears" | "setOpening">;
   tenancy: OnboardingRepository;
   allocations: AllocationReader;
   openItemSources: () => Promise<OpenItemSource[]> | OpenItemSource[];

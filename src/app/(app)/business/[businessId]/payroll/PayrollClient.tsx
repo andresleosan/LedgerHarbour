@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { messages } from "@/i18n/config";
 import type { PayRun } from "@/modules/payroll/repository";
+import type { WageLine } from "@/modules/payroll/wage-payments";
 import type { EmployeeView } from "@/modules/payroll/service";
 import { ErrorState, LoadingState, Notice, PageHeader } from "@/ui/primitives";
 import { useUrlLocale } from "@/ui/useUrlLocale";
@@ -35,10 +36,10 @@ export function PayrollClient({ businessId, access }: { businessId: string; acce
         body: body === undefined ? undefined : JSON.stringify(body),
       });
       if (response.ok) return { ok: true, status: response.status, json: await response.json().catch(() => null) } satisfies ApiResult;
-      const error = ((await response.json().catch(() => ({}))) as { error?: { code?: string; row?: number; employeeIds?: string[]; saved?: unknown } }).error;
+      const { error, lines } = (await response.json().catch(() => ({}))) as { error?: { code?: string; row?: number; employeeIds?: string[]; saved?: unknown }; lines?: WageLine[] };
       // The role changed while the page was open: the page says so instead of failing one button at a time.
       if (response.status === 403 && !path.endsWith("/identifiers")) setStatus("forbidden");
-      return { ok: false, status: response.status, code: error?.code, row: error?.row, employeeIds: error?.employeeIds, saved: error?.saved } satisfies ApiResult;
+      return { ok: false, status: response.status, code: error?.code, row: error?.row, employeeIds: error?.employeeIds, saved: error?.saved, lines } satisfies ApiResult;
     } catch {
       return { ok: false, status: 0, code: "NETWORK" } satisfies ApiResult;
     }

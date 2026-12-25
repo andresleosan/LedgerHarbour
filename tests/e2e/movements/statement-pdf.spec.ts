@@ -81,6 +81,8 @@ test("LH-080: a statement PDF is read, corrected where it does not add up, and c
   // With no bank account yet, a new one with the statement's bank is offered; confirming imports the three lines.
   await expect(card.getByRole("group", { name: "¿De qué cuenta es?" })).toHaveCount(0);
   await expect(card.getByLabel("Nombre de la cuenta nueva")).toHaveValue("Banco Ejemplo");
+  // Its first statement: the account starts with the balance the bank prints, ticked for the owner to leave or take off.
+  await expect(card.getByRole("checkbox", { name: "Empiezas con £1,250.00 el 1 nov 2026" })).toBeChecked();
   await card.getByRole("button", { name: "Importar 3 movimientos" }).click();
   await expect(card).toContainText("Se importaron 3 movimientos en Banco Ejemplo.", firstCompile);
 

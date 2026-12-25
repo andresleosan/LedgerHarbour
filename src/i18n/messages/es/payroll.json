@@ -134,6 +134,12 @@
       "month": "Escribe el mes como año y mes, por ejemplo 2026-12.",
       "date": "Elige la fecha de pago."
     },
+    "paid": {
+      "title": "¿Es alguno el pago de esta nómina?",
+      "body": "El banco ya pagó sueldos este mes y están en tus libros. Marca los que sean de esta nómina: así no cuentan dos veces.",
+      "none": "Ninguno: son otros sueldos",
+      "choose": "Marca el pago, o «Ninguno»."
+    },
     "confirm": {
       "postTitle": "¿Añadir la nómina de {month} a tus libros?",
       "postBody": "Pago al personal: {amount}. La app anota el pago, el impuesto y la seguridad social. No paga a nadie.",
@@ -163,6 +169,7 @@
     "payDate": "Fecha de pago",
     "csv": "Resumen mensual (CSV)",
     "submit": "Añadir el resumen",
+    "waiting": "El resumen está guardado. Añádelo a tus libros desde la nómina: te preguntará por los sueldos que el banco ya pagó.",
     "done": "El resumen se añadió a tus libros.",
     "validation": {
       "csv": "Pega primero el resumen mensual."

@@ -6,7 +6,7 @@ import {
   approveInvoice,
   getInvoice,
   InvoiceError,
-  invoiceErrorStatus,
+  invoiceErrorBody, invoiceErrorStatus,
   updateInvoice,
 } from "../../../../modules/invoices/invoice-service";
 import type { InvoiceId } from "../../../../modules/invoices/ocr-provider";
@@ -34,7 +34,7 @@ const patchSchema = fieldSchema.extend({ action: z.literal("approve").optional()
 
 function errorResponse(error: unknown): NextResponse {
   if (error instanceof InvoiceError) {
-    return NextResponse.json({ error: { code: error.code, message: error.message } }, { status: invoiceErrorStatus(error.code) });
+    return NextResponse.json(invoiceErrorBody(error), { status: invoiceErrorStatus(error.code) });
   }
   if (error instanceof LedgerError) return NextResponse.json({ error: { code: error.code, message: "That period is locked." } }, { status: 409 });
   return NextResponse.json({ error: { code: "INVOICE_REQUEST_FAILED", message: "The invoice request could not be completed." } }, { status: 500 });
@@ -90,6 +90,7 @@ export async function PATCH(request: Request, context: RouteContext) {
       headings: persistence.headingRepository,
       money: persistence.moneyRepository,
       ledger: persistence.ledgerStore,
+      bank: persistence.bankRepository,
     };
     if (action === "approve") return NextResponse.json(await approveInvoice(invoiceId as InvoiceId, actor, dependencies, payment));
     return NextResponse.json(await updateInvoice(invoiceId as InvoiceId, actor, fields, dependencies));

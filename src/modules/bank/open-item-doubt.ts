@@ -1,8 +1,9 @@
 import { parsePounds } from "../accounting/money";
-import type { MoneyRepository, Movement } from "../accounting/money-repository";
+import type { Movement } from "../accounting/money-repository";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
-import { addDays, daysBetween, isIsoDate, movementsInRange, penceOf } from "./context";
+import { addDays, daysBetween, isIsoDate, penceOf, type BankData } from "./context";
+import { paymentLines } from "./payment-lines";
 
 // LH-082 (AUT-4): the doubt that keeps the reader from counting one cost twice. A bank line filed under a category while the
 // invoice it pays is still open, or an invoice entered as still to pay after its payment was filed, puts the same cost in
@@ -51,10 +52,9 @@ export async function openItemsOf(businessId: BusinessId, sources: readonly Open
 
 /**
  * Whether a movement already filed under a category, by anybody, may be the payment of this invoice: its cost is in the
- * books then, and entering the invoice adds it again. The movements a paid invoice wrote are another invoice's, and a side
- * of a transfer is no cost.
+ * books then, and entering the invoice adds it again. One that already pays something, or a side of a transfer, is no cost.
  */
-export async function paymentAlreadyFiled(businessId: BusinessId, invoice: { date: string | null; total: string | null; kind?: "invoice" | "credit_note" }, money: MoneyRepository): Promise<boolean> {
+export async function paymentAlreadyFiled(businessId: BusinessId, invoice: { date: string | null; total: string | null; kind?: "invoice" | "credit_note" }, data: BankData): Promise<boolean> {
   let total: number;
   try {
     if (!isIsoDate(invoice.date) || !invoice.total) return false;
@@ -62,10 +62,7 @@ export async function paymentAlreadyFiled(businessId: BusinessId, invoice: { dat
   } catch {
     return false;
   }
-  const date = invoice.date;
   const owed = invoice.kind === "credit_note" ? total : -total;
   if (owed === 0) return false;
-  return (await movementsInRange({ money }, businessId, { from: addDays(date, -PAID_EARLY_DAYS), to: addDays(date, PAID_LATE_DAYS) })).some((movement) =>
-    movement.headingId !== null && movement.origin !== "invoice" && movement.transferGroupId === null && (movement.kind ?? "ordinary") === "ordinary"
-    && amountFits(penceOf(movement), movement.movementDate, owed, date));
+  return (await paymentLines(data, businessId, { pence: owed, from: addDays(invoice.date, -PAID_EARLY_DAYS), to: addDays(invoice.date, PAID_LATE_DAYS), filed: true })).length > 0;
 }

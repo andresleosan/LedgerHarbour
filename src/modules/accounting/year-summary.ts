@@ -4,6 +4,7 @@ import { HeadingError, requireHeadingCapability } from "./heading-service";
 import { parsePounds, sumPence } from "./money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository } from "./money-repository";
 import type { MoneyDependencies } from "./money-service";
+import { openingsOf } from "./openings";
 
 // Totals of a financial year in integer pence. The export's read-back recomputes this
 // from the written cells and compares it with the one computed from the stored rows.
@@ -56,7 +57,7 @@ export async function getYearSummary(businessId: BusinessId, yearId: string, act
   }
   const year = typeof yearId === "string" ? await money.findYear(yearId, businessId) : null;
   if (!year) throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_NOT_FOUND);
-  const openings = await money.listOpenings(businessId, year.id);
+  const openings = await openingsOf(money, businessId, year);
   const movements = await money.listMovements(businessId, year.id);
   // The export's rule: an inactive account appears only when it has movements this year.
   const withMovements = new Set(movements.map((m) => m.moneyAccountId));

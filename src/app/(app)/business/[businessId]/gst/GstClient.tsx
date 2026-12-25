@@ -61,6 +61,8 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   const [forbidden, setForbidden] = useState(false);
   const [notFound, setNotFound] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  /** The app has no rates for the dates of the address: nothing to try again, only another period to look at. */
+  const [noRates, setNoRates] = useState(false);
   const [loading, setLoading] = useState(true);
   // A 403 on a write: the person may still read the page, but the writing controls go away.
   const [writeForbidden, setWriteForbidden] = useState(false);
@@ -85,12 +87,14 @@ export default function GstClient({ businessId, access }: { businessId: string; 
     const mine = ++latest.current;
     setLoading(true);
     setLoadError(false);
+    setNoRates(false);
     try {
       const query = period ? `?from=${encodeURIComponent(period.from)}&to=${encodeURIComponent(period.to)}` : "";
       const response = await fetch(`${api}/returns${query}`);
       if (mine !== latest.current) return;
       if (response.status === 403) { setForbidden(true); return; }
       if (response.status === 404) { setNotFound(true); return; }
+      if (response.status === 422) { setNoRates(true); return; }
       if (!response.ok) throw new Error();
       const view = await response.json() as GstReturnView;
       if (mine !== latest.current) return;
@@ -105,11 +109,12 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   useEffect(() => { void load(urlPeriod); }, [businessId, urlPeriod?.from, urlPeriod?.to]);
 
   const date = (iso: string) => formatDate(iso, locale);
-  // The arrows are off while a period loads, which takes the keyboard off them: it goes back to the one that was pressed.
+  // The arrows are off while a period loads, which takes the keyboard off them: it goes back to the one that was pressed, or to the first button there is: a period with no rates has no arrows.
   const arrow = useRef<HTMLElement | null>(null);
+  const page = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (loading || !arrow.current) return;
-    if (document.activeElement === null || document.activeElement === document.body) (arrow.current.matches(":disabled") ? arrow.current.parentElement?.querySelector<HTMLElement>("button:enabled") : arrow.current)?.focus({ preventScroll: true });
+    if (document.activeElement === null || document.activeElement === document.body) (arrow.current.isConnected && !arrow.current.matches(":disabled") ? arrow.current : page.current?.querySelector<HTMLElement>("button:enabled"))?.focus({ preventScroll: true });
     arrow.current = null;
   }, [loading, data]);
   const goTo = (target: Period, pressed: HTMLElement) => {
@@ -223,6 +228,7 @@ export default function GstClient({ businessId, access }: { businessId: string; 
         {annualDates
           ? <p className={compact.muted}>{fill(copy.scheme.returnDue, { date: date(annualDates.returnDue) })} {fill(copy.scheme.interimDue, { date: date(annualDates.interimPaymentDue) })}</p>
           : current.registered ? <p className={compact.muted}>{dueDate === null ? copy.period.noDue : fill(copy.period.due, { date: date(dueDate) })}{dueDate !== null && dueDate < todayIso() ? ` ${copy.period.late}` : ""}</p> : null}
+        {current.return.unpaidReversalPence > 0 ? <p className={compact.muted}>{fill(copy.settlement.unpaidReversal, { amount: formatMoney(current.return.unpaidReversalPence) })}</p> : null}
       </div>
     );
   };
@@ -236,11 +242,12 @@ export default function GstClient({ businessId, access }: { businessId: string; 
       uncoded_lines: { href: pageHref("/movements/review"), label: copy.review.fixTray },
       tray_not_empty: { href: pageHref("/movements/review"), label: copy.review.fixTray },
       bank_not_reconciled: { href: pageHref("/bank"), label: copy.review.fixBank },
+      bank_not_reviewed: { href: pageHref("/bank"), label: copy.review.fixBank },
     };
     return (
       <div className={compact.tight}>
         <p>{pending.length === 0
-          ? <Badge tone="positive">{copy.review.ready}</Badge>
+          ? <Badge tone={checks.empty ? "neutral" : "positive"}>{checks.empty ? copy.review.empty : copy.review.ready}</Badge>
           : <Badge tone="warning">{fill(plural(copy.review.pending, pending.length), { count: pending.length })}</Badge>}</p>
         {pending.length > 0 ? (
           <ul className={compact.rows}>
@@ -261,8 +268,8 @@ export default function GstClient({ businessId, access }: { businessId: string; 
           </ul>
         ) : (
           <div className={compact.row}>
-            <p className={compact.main}>{copy.review.readyHint}</p>
-            <div className={compact.side}><ButtonLink variant="primary" href={pageHref("/filings")}>{copy.review.prepare}</ButtonLink></div>
+            <p className={compact.main}>{checks.empty ? copy.review.emptyHint : copy.review.readyHint}</p>
+            <div className={compact.side}><ButtonLink variant={checks.empty ? "secondary" : "primary"} href={pageHref("/filings")}>{copy.review.prepare}</ButtonLink></div>
           </div>
         )}
         {warnings.length > 0 && (
@@ -450,14 +457,15 @@ export default function GstClient({ businessId, access }: { businessId: string; 
   );
 
   return (
-    <div className={compact.page}>
+    <div className={compact.page} ref={page}>
       <PageHeader title={copy.title} description={copy.description} />
       {!access.canEdit && !forbidden && <Notice tone="info">{copy.readOnly}</Notice>}
       {forbidden && <Notice tone="info">{copy.forbidden}</Notice>}
       {notFound && <Notice tone="info">{copy.notFound}</Notice>}
       {loadError && <ErrorState title={copy.loadError} body={copy.loadErrorBody} retry={{ label: copy.retry, onClick: () => void load(data?.period ?? urlPeriod) }} />}
+      {noRates && urlPeriod && <Notice tone="info" title={formatDateRange(urlPeriod.from, urlPeriod.to, locale)} action={<Button onClick={(event) => goTo(shiftPeriod(urlPeriod, 1), event.currentTarget)}>{copy.period.next}</Button>}>{copy.noRates}</Notice>}
       {loading && !data && !forbidden && !notFound && !loadError && <LoadingState label={copy.loading} />}
-      {!forbidden && !notFound && !loadError && data && renderContent(data)}
+      {!forbidden && !notFound && !loadError && !noRates && data && renderContent(data)}
     </div>
   );
 }

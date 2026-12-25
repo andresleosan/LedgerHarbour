@@ -2,6 +2,9 @@ import type { OnboardingActor } from "../tenancy/business-service";
 import type { BusinessId } from "../tenancy/types";
 import { MONEY_ERROR_CODES, MOVEMENT_KINDS, MoneyError, type Movement, type MovementKind } from "../accounting/money-repository";
 import { assertMovementDateOpen } from "../accounting/money-service";
+import { formatPence } from "../accounting/money";
+import { liveEntries } from "../ledger/live-entries";
+import { PAID_PERSONALLY, PAID_PRIVATELY } from "../ledger/posting-rules";
 import { CONTROL } from "../ledger/standard-chart";
 import type { AccountKey } from "../ledger/contract";
 import { emit } from "../registry/contract";
@@ -43,26 +46,39 @@ export async function setMovementKind(businessId: BusinessId, movementId: string
 }
 
 export interface OwnerMoneyLine {
-  movement: Movement;
+  /** The movement or, for a paper, what the books say of it. */
+  movement: Pick<Movement, "id" | "movementDate" | "narrative" | "amount" | "kind" | "headingId">;
+  /** The paper the owner paid with their own money, which no account of the business saw. */
+  invoiceId?: string;
   /** What the line is to the owner, in the words a screen uses. */
-  label: "owner_put_in" | "owner_took_out";
+  label: "owner_put_in" | "owner_took_out" | "owner_paid_paper";
   /** Always false: these lines are never waiting for a heading. */
   needsHeading: false;
   /** The ledger account the line moves for this legal form: capital or drawings for a sole trader or partner, the director's loan for a company. */
   account: AccountKey;
 }
 
-/** Money the owner put in or took out in a range, with the account each moves for this business's legal form (BNK-4). */
+/** Money the owner put in or took out in a range, papers they paid themselves included, with the account each moves for this business's legal form (BNK-4). */
 export async function listOwnerMoney(businessId: BusinessId, range: { from: string; to: string }, actor: OnboardingActor, dependencies: BankDependencies = {}): Promise<OwnerMoneyLine[]> {
   const context = await authorizeBank(businessId, actor, dependencies, "read_finance");
   return guarded(async () => {
     const { legalForm } = await context.profile.profileAt(context.businessId, range.to);
     const movements = (await movementsInRange(context, context.businessId, range)).filter((movement) => movement.kind === "owner_in" || movement.kind === "owner_out");
-    return movements.map((movement) => ({
+    const papers = liveEntries(await context.ledger.listEntries(context.businessId, { ...range, sourceKind: "purchase_invoice" })).filter((entry) => entry.sourceId.endsWith(PAID_PRIVATELY));
+    const paid = papers.map((entry): OwnerMoneyLine => {
+      const owner = entry.lines.find((line) => line.account !== CONTROL.tradeCreditors)!;
+      const pence = owner.creditPence - owner.debitPence;
+      return {
+        movement: { id: entry.id, movementDate: entry.date, narrative: entry.narrative.replace(PAID_PERSONALLY, ""), amount: formatPence(pence), headingId: null },
+        invoiceId: entry.sourceId.slice(0, -PAID_PRIVATELY.length), label: pence < 0 ? "owner_took_out" : "owner_paid_paper", needsHeading: false, account: owner.account,
+      };
+    });
+    const banked = movements.map((movement): OwnerMoneyLine => ({
       movement,
-      label: movement.kind === "owner_in" ? ("owner_put_in" as const) : ("owner_took_out" as const),
-      needsHeading: false as const,
+      label: movement.kind === "owner_in" ? "owner_put_in" : "owner_took_out",
+      needsHeading: false,
       account: legalForm === "company" ? CONTROL.directorLoan : movement.kind === "owner_in" ? CONTROL.ownerCapital : CONTROL.ownerDrawings,
     }));
+    return [...banked, ...paid].sort((left, right) => left.movement.movementDate.localeCompare(right.movement.movementDate));
   });
 }

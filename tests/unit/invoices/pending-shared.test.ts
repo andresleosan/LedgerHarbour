@@ -34,6 +34,10 @@ describe("what an invoice waiting in a list still asks", () => {
     }
   });
 
+  it("asks how a receipt was paid even when its payment may be in the bank: the answer settles which", () => {
+    expect(of({ isReceipt: true, ...note("paper_payment_filed") })).toEqual({ state: "ask", question: "receipt" });
+  });
+
   it("stops what the server stopped, and any code it was never told about", () => {
     expect(of(note("paper_unusual_total"))).toEqual({ state: "blocked", reason: { kind: "unusual" } });
     expect(of({ currencyReference: null, ...note("paper_other_currency", "currencyReference") })).toEqual({ state: "blocked", reason: { kind: "currency" } });

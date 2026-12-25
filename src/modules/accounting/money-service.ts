@@ -7,6 +7,7 @@ import { LedgerError, assertPeriodOpen, type LedgerStore } from "../ledger/contr
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import { emit, type DomainEvent } from "../registry/contract";
 import { formatPence, parsePounds } from "./money";
+import { openingYearOf, openingsOf } from "./openings";
 import {
   MONEY_ACCOUNT_KINDS,
   MONEY_ERROR_CODES,
@@ -262,8 +263,9 @@ export async function listMoneyAccounts(businessId: BusinessId, options: { yearI
   return read(async () => {
     const accounts = await context.money.listAccounts(context.businessId);
     if (options?.yearId === undefined) return accounts.map((account) => ({ ...account, openingBalance: null }));
-    if (!(await context.money.findYear(id(options.yearId, MONEY_ERROR_CODES.FINANCIAL_YEAR_NOT_FOUND), context.businessId))) throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_NOT_FOUND);
-    const openings = await context.money.listOpenings(context.businessId, options.yearId);
+    const year = await context.money.findYear(id(options.yearId, MONEY_ERROR_CODES.FINANCIAL_YEAR_NOT_FOUND), context.businessId);
+    if (!year) throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_NOT_FOUND);
+    const openings = await openingsOf(context.money, context.businessId, year);
     return accounts.map((account) => ({ ...account, openingBalance: openings.get(account.id) ?? "0.00" }));
   });
 }
@@ -329,15 +331,21 @@ export async function setMoneyAccountSheet(businessId: BusinessId, accountId: st
 export async function setOpeningBalance(businessId: BusinessId, accountId: string, yearId: string, value: string, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<MoneyAccountWithOpening> {
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   const openingBalance = amount(value, true);
-  return write(context, async () => {
+  const saved = await write(context, async () => {
     const account = typeof accountId === "string" ? await context.money.findAccount(accountId, context.businessId) : null;
     if (!account) throw new MoneyError(MONEY_ERROR_CODES.MONEY_ACCOUNT_NOT_FOUND);
     const year = typeof yearId === "string" ? await context.money.findYear(yearId, context.businessId) : null;
     if (!year) throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_NOT_FOUND);
     if (year.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
+    const own = await openingYearOf(context.money, context.businessId, account.id);
+    if (own && own.startDate < year.startDate) throw new MoneyError(MONEY_ERROR_CODES.OPENING_CARRIED);
+    // The books begin with it on the first day of the year.
+    await assertMovementDateOpen(context, year.startDate);
     await context.money.setOpening(context.businessId, account.id, year.id, openingBalance);
     return { result: { ...account, openingBalance }, audit: [{ type: "money_account_opening_balance_set", entityId: account.id, metadata: { financialYearId: year.id } }] };
   });
+  await emit({ kind: "opening_balance_set", businessId: context.businessId, accountId }, context.actorId, { tenancy: context.tenancy });
+  return saved;
 }
 
 // ---------------------------------------------------------------- movements

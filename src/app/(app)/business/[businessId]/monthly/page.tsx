@@ -22,6 +22,7 @@ const STEP_PAGE: Record<string, string> = {
   bank_covered: "/movements/import",
   tray_empty: "/movements/review",
   bank_reconciled: "/bank",
+  mark_reviewed: "/bank",
   loans_split: "/bank",
   payroll_tied: "/payroll",
   suspense_nil: "/movements/review",

@@ -1,14 +1,17 @@
 import { parsePounds } from "../accounting/money";
-import type { Movement } from "../accounting/money-repository";
+import type { FinancialYear, Movement } from "../accounting/money-repository";
+import { openingYearOf } from "../accounting/openings";
 import type { InvoiceCodingLine } from "../invoices/invoice-coding-repository";
 import type { Invoice } from "../invoices/invoice-service";
+import type { ProfileAt } from "../profile/contract";
 import type { Allocation, DomainEvent } from "../registry/contract";
 import { NotBuiltYet } from "../shared/not-built-yet";
 import type { BusinessId } from "../tenancy/types";
 import { LedgerError, type Account, type PostingInput, type SourceKind } from "./contract";
 import { runtimeLedgerDeps, type LedgerDeps } from "./ledger-deps";
 import { liveEntries } from "./live-entries";
-import { contactOf, invoiceEntry, movementEntry, openingEntry, paidPrivatelyEntry, transferEntry, type HeadingResolver } from "./posting-rules";
+import { positionAccounts, positionWith } from "./opening-position-entry";
+import { contactOf, invoiceEntry, movementEntry, openingEntry, openingEquity, PAID_PRIVATELY, paidPrivatelyEntry, transferEntry, type HeadingResolver } from "./posting-rules";
 
 export interface PostCount {
   /** Entries newly written. */
@@ -80,23 +83,45 @@ async function allocationsOf(deps: LedgerDeps, businessId: BusinessId, movementI
   }
 }
 
-/** The balance each money account was opened with, posted once against the first financial year's start. */
+/** The balance an account was opened with, and the year it starts in: the first one, unless the account came later. */
+async function openingOf(deps: LedgerDeps, businessId: BusinessId, first: FinancialYear, accountId: string): Promise<{ date: string; openingPence: number; profile: ProfileAt }> {
+  const year = (await openingYearOf(deps.money, businessId, accountId)) ?? first;
+  return { date: year.startDate, openingPence: parsePounds((await deps.money.listOpenings(businessId, year.id)).get(accountId) ?? "0.00"), profile: await deps.profiles.profileAt(businessId, year.startDate) };
+}
+
+/**
+ * The balance each money account was opened with, posted once against the start of the year it begins in. One that the
+ * year's opening position already carries is in the books with it, and is left there.
+ */
 export async function syncOpenings(deps: LedgerDeps, businessId: BusinessId, onlyAccountId?: string): Promise<PostCount> {
   const [first] = await deps.money.listYears(businessId);
   const result = none();
   if (!first) return result;
-  const openings = await deps.money.listOpenings(businessId, first.id);
-  const profile = await deps.profiles.profileAt(businessId, first.startDate);
   const accounts = (await deps.money.listAccounts(businessId)).filter((account) => onlyAccountId === undefined || account.id === onlyAccountId);
+  const inPosition = await positionAccounts(deps.ledger, businessId, first.startDate);
   for (const account of accounts) {
-    const openingPence = parsePounds(openings.get(account.id) ?? "0.00");
-    if (openingPence === 0) {
+    if (inPosition.has(account.id)) continue;
+    const opening = await openingOf(deps, businessId, first, account.id);
+    if (opening.openingPence === 0) {
       await voidSource(deps, businessId, "opening_position", `bank:${account.id}`);
       continue;
     }
-    plus(result, await countedPost(deps, openingEntry({ businessId, moneyAccountId: account.id, date: first.startDate, openingPence, profile })));
+    plus(result, await countedPost(deps, openingEntry({ businessId, moneyAccountId: account.id, ...opening })));
   }
   return result;
+}
+
+/** An opening balance said again: in the place where the books have it, the year's opening position or its own entry, and only there. */
+async function reconcileOpening(deps: LedgerDeps, businessId: BusinessId, accountId: string): Promise<PostCount> {
+  const [first] = await deps.money.listYears(businessId);
+  if (!first) return none();
+  const { openingPence, profile } = await openingOf(deps, businessId, first, accountId);
+  const position = await positionWith(deps.ledger, businessId, first.startDate, accountId, openingPence, openingEquity(profile));
+  if (!position) return syncOpenings(deps, businessId, accountId);
+  await voidSource(deps, businessId, "opening_position", `bank:${accountId}`);
+  if (position.lines.length > 0) return countedPost(deps, position);
+  await voidSource(deps, businessId, "opening_position", position.sourceId);
+  return none();
 }
 
 /** One entry for a transfer once both legs are live, none (and an existing one reversed) otherwise. */
@@ -162,7 +187,7 @@ export async function reconcileInvoice(deps: LedgerDeps, businessId: BusinessId,
   if (!invoice || invoice.businessId !== businessId) return none();
   const result = none();
   const approved = invoice.reviewState === "approved" && !invoice.voidedAt && invoice.invoiceDate !== null;
-  const privateId = `${invoice.id}:paid_privately`;
+  const privateId = `${invoice.id}${PAID_PRIVATELY}`;
   if (!approved) {
     await voidSource(deps, businessId, "purchase_invoice", invoice.id);
     await voidSource(deps, businessId, "purchase_invoice", privateId);
@@ -213,6 +238,9 @@ export async function handleLedgerEvent(deps: LedgerDeps, event: DomainEvent): P
       return;
     case "statement_imported":
       await reconcileAccount(deps, event.businessId, event.accountId);
+      return;
+    case "opening_balance_set":
+      await reconcileOpening(deps, event.businessId, event.accountId);
       return;
     case "transfer_unlinked":
       await reconcileTransfer(deps, event.businessId, event.transferGroupId, event.financialYearId);

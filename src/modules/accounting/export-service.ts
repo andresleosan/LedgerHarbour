@@ -9,6 +9,7 @@ import type { BusinessId } from "../tenancy/types";
 import { HeadingError, isStandardHeading, requireHeadingCapability, resolveDefaultHeadingRepository } from "./heading-service";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type FinancialYear, type Movement } from "./money-repository";
 import type { MoneyDependencies } from "./money-service";
+import { openingsOf } from "./openings";
 import { getTemplateFile, resolveDefaultTemplateRepository } from "./template-service";
 import { summarizeYear, type YearSummary } from "./year-summary";
 
@@ -145,7 +146,7 @@ async function prepare(businessId: BusinessId, yearId: string, actor: Onboarding
     return result(year);
   }
 
-  const openings = await money.listOpenings(businessId, year.id);
+  const openings = await openingsOf(money, businessId, year);
   const movements = await money.listMovements(businessId, year.id);
   const headings = await headingRepository.listByBusinessId(businessId);
   const withMovements = new Set(movements.map((m) => m.moneyAccountId));

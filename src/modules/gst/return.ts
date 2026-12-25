@@ -42,6 +42,8 @@ interface Component {
   pence: number;
 }
 export interface ScanResult extends GstReturn {
+  /** GST of purchases nobody paid in the rule's months, given back in this period, less what was claimed again as they were paid (GST-9). */
+  unpaidReversalPence: number;
   /** Sales of exempt supplies and of all supplies counted for the simple test (GST-10). */
   exemptSalesPence: number;
   totalSalesPence: number;
@@ -214,8 +216,10 @@ export async function scanGst(
     }
   }
 
+  let unpaidReversalPence = 0;
   if (scheme === "invoice" || scheme === "annual") {
-    await applyInputGstReversals(entries, { businessId, period, add, registeredAt, allocationsFor });
+    const givenBack = (box: number, pence: number, entryId: string) => { unpaidReversalPence -= pence; add(box, pence, entryId); };
+    await applyInputGstReversals(entries, { businessId, period, add: givenBack, registeredAt, allocationsFor });
   }
 
   boxes[2] = boxes[0] - boxes[1];
@@ -225,6 +229,7 @@ export async function scanGst(
     boxes: boxes as GstBoxes,
     lines,
     warnings,
+    unpaidReversalPence,
     exemptSalesPence: context.exemptSalesPence,
     totalSalesPence: context.taxableSalesPence + context.exemptSalesPence,
   };

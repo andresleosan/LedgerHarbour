@@ -70,7 +70,8 @@ export class AccountCatalog {
 
   info(key: AccountKey): AccountInfo {
     const known = this.known.get(key);
-    if (known) return known;
+    // PostgreSQL keeps the bank accounts in the chart as well: the name is the one the owner sees today.
+    if (known) return known.isBank ? { ...known, name: this.bankNames.get(key.slice(BANK_PREFIX.length)) ?? known.name } : known;
     if (key.startsWith(BANK_PREFIX)) return { key, name: this.bankNames.get(key.slice(BANK_PREFIX.length)) ?? key, type: "asset", reportLine: "assets.bank", isBank: true };
     const prefixed = PREFIX_TYPES.find(([prefix]) => key.startsWith(prefix));
     if (prefixed) return { key, name: key, type: prefixed[1], reportLine: prefixed[2], isBank: false };
@@ -83,7 +84,7 @@ export class AccountCatalog {
 }
 
 function fromAccount(account: Account): AccountInfo {
-  return { key: account.key, name: account.name, type: account.type, reportLine: account.reportLine, isBank: false };
+  return { key: account.key, name: account.name, type: account.type, reportLine: account.reportLine, isBank: account.key.startsWith(BANK_PREFIX) };
 }
 
 export const isProfitAndLoss = (type: AccountType) => type === "income" || type === "cost_of_sales" || type === "expense";
@@ -114,9 +115,15 @@ interface LineRef {
 export class LedgerIndex {
   private readonly byAccount = new Map<AccountKey, LineRef[]>();
   readonly entries: JournalEntry[];
+  /** Entries taken back on their own day, and what took them back: together they move no money. */
+  private readonly corrected = new Set<string>();
 
   constructor(entries: JournalEntry[]) {
     this.entries = entries;
+    const dates = new Map(entries.map((entry) => [entry.id, entry.date]));
+    for (const entry of entries) {
+      if (entry.reversesEntryId !== null && dates.get(entry.reversesEntryId) === entry.date) this.corrected.add(entry.id).add(entry.reversesEntryId);
+    }
     for (const entry of entries) {
       const entryContact = entry.lines.find((line) => line.contactId)?.contactId ?? null;
       for (const line of entry.lines) {
@@ -142,6 +149,8 @@ export class LedgerIndex {
       for (const ref of this.linesOf(account)) {
         const { entry } = ref;
         if (entry.date > drill.to || (drill.from && entry.date < drill.from)) continue;
+        if (drill.opening && entry.date === drill.to && entry.sourceKind !== "opening_position") continue;
+        if (drill.side && (this.corrected.has(entry.id) || (entry.sourceKind === "opening_position" && entry.date === drill.from))) continue;
         if (drill.sourceKinds && !drill.sourceKinds.includes(entry.sourceKind)) continue;
         if (drill.contactId !== undefined && ref.contactId !== drill.contactId) continue;
         if (drill.gstCategory && gstCategoryOf(entry, { debitPence: ref.debit }) !== drill.gstCategory) continue;

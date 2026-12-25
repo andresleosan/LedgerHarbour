@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { RuleMissingError } from "../rules";
 import { GST_ERROR_CODES, GstError } from "./gst-service";
 
 export function gstErrorResponse(error: unknown): NextResponse {
@@ -9,6 +10,7 @@ export function gstErrorResponse(error: unknown): NextResponse {
       : error.code === GST_ERROR_CODES.PERIOD_LOCKED ? 409 : 400;
     return NextResponse.json({ error: { code: error.code, message: "The GST request could not be completed." } }, { status });
   }
+  if (error instanceof RuleMissingError) return NextResponse.json({ error: { code: "RULE_MISSING", message: "The rates for those dates are not in the app." } }, { status: 422 });
   return NextResponse.json({ error: { code: "GST_REQUEST_FAILED", message: "The GST request could not be completed." } }, { status: 500 });
 }
 

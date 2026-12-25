@@ -1,3 +1,4 @@
+import { formatPence } from "../accounting/money";
 import type { JournalLineInput } from "../ledger/contract";
 import { bankAccountKey, CONTROL } from "../ledger/standard-chart";
 import type { OpenItem, OpenItemSource } from "../registry/contract";
@@ -90,6 +91,14 @@ export async function postOpeningPosition(deps: YearEndDeps, businessId: Busines
   if (lines.length === 0) throw new YearEndError("INVALID_INPUT", "Enter at least one balance.");
 
   await deps.ledger.post({ businessId, sourceKind: "opening_position", sourceId: "opening", date, narrative: "Opening position", documentId: input.evidenceDocumentId, lines });
+  // One balance for each account, the last one said: Movimientos and Ajustes show this one, and its own entry goes.
+  if ((await deps.money.listYears(businessId))[0]?.id === yearId) {
+    for (const bank of input.bank) {
+      await deps.money.setOpening(businessId, bank.accountId, yearId, formatPence(bank.pence));
+      await deps.tenancy.transaction((tenancy) => tenancy.appendAuditEvent({ businessId, actorId, type: "money_account_opening_balance_set", entityId: bank.accountId, metadata: { financialYearId: yearId } }));
+      await deps.ledger.voidSource(businessId, "opening_position", `bank:${bank.accountId}`, year.startDate);
+    }
+  }
 
   const previous = (await deps.repository.getAnswer(businessId, yearId, ITEMS_KEY))?.answer as { items?: StoredOpeningItem[] } | null | undefined;
   const carried = new Map((previous?.items ?? []).map((item) => [item.id, item.allocatedPence]));

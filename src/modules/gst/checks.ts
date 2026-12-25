@@ -1,22 +1,25 @@
+import { liveEntries } from "../ledger/live-entries";
 import { CONTROL } from "../ledger/standard-chart";
 import type { CloseCheck } from "../registry/contract";
-import { rateRuleAt } from "../rules/rules";
+import { rateRuleAt, RuleMissingError } from "../rules/rules";
 import type { BusinessId } from "../tenancy/types";
 import { resolveGstDependencies, type GstDependencies } from "./deps";
 import { addDays, gstPeriodContaining, previousGstPeriod, type GstPeriod } from "./periods";
 import { scanGst, type GstBoxes, type ScanResult } from "./return";
 
 export interface GstBlocker {
-  key: "uncoded_lines" | "bank_not_reconciled" | "tray_not_empty" | "not_supported";
+  key: "uncoded_lines" | "bank_not_reconciled" | "bank_not_reviewed" | "tray_not_empty" | "not_supported";
   detail: string;
   es: string;
 }
 export interface GstChecks {
   /** Nothing in `blockers` is open: the owner may approve the return. */
   canApprove: boolean;
+  /** Nothing at all is recorded in the period: a return of zeros may be right, or the period may not be in the app. */
+  empty: boolean;
   blockers: GstBlocker[];
   warnings: string[];
-  /** The previous period's boxes, so the screen can set the two side by side (GST-5). */
+  /** The previous period's boxes, so the screen can set the two side by side (GST-5); null when there is nothing to compare with. */
   previousBoxes: GstBoxes | null;
 }
 
@@ -56,7 +59,7 @@ export async function gstChecks(
     const check = closeChecks.find((candidate) => candidate.key === key);
     if (!check) continue;
     const result = await check.run(businessId, period);
-    if (result.status === "open") blockers.push({ key: blocker, detail: result.detail, es: result.es });
+    if (result.status === "open") blockers.push({ key: result.fix === "mark_reviewed" ? "bank_not_reviewed" : blocker, detail: result.detail, es: result.es });
   }
 
   const profile = await profiles.profileAt(businessId, period.to);
@@ -64,9 +67,21 @@ export async function gstChecks(
 
   const previous = previousGstPeriod(period, profile.gst.frequency);
   const previousBoxes = profile.gst.registered && (await profiles.profileAt(businessId, previous.to)).gst.registered
-    ? (await scanGst(businessId, previous, deps)).boxes
+    ? await boxesWithRules(businessId, previous, deps)
     : null;
-  return { canApprove: blockers.length === 0, blockers, warnings: scan.warnings, previousBoxes };
+  const entries = await ledger.listEntries(businessId, period);
+  const empty = scan.boxes.every((pence) => pence === 0) && liveEntries(entries).every((entry) => entry.sourceKind === "opening_position");
+  return { canApprove: blockers.length === 0, empty, blockers, warnings: scan.warnings, previousBoxes };
+}
+
+/** The boxes of a period, or null when the app has no rates for its dates: without them there is nothing to compare with. */
+async function boxesWithRules(businessId: BusinessId, period: GstPeriod, deps: Parameters<typeof scanGst>[2]): Promise<GstBoxes | null> {
+  try {
+    return (await scanGst(businessId, period, deps)).boxes;
+  } catch (error) {
+    if (error instanceof RuleMissingError) return null;
+    throw error;
+  }
 }
 
 /**

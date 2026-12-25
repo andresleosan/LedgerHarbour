@@ -1,5 +1,5 @@
 import type { BusinessId } from "../tenancy/types";
-import { dayBefore, monthWindow, monthsOf } from "./dates";
+import { monthWindow, monthsOf } from "./dates";
 import { AccountCatalog, defaultReportDeps, loadIndex, type ReportDeps } from "./ledger-read";
 import { ReportError, type Figure } from "./types";
 
@@ -29,7 +29,8 @@ export interface CashByMonth {
 /**
  * Money in and out of each bank and cash account, month by month, for one financial year (REP-3).
  * In is what was paid into the account, out is what was paid from it; a move between two of the
- * business's own accounts shows as out of one and into the other.
+ * business's own accounts shows as out of one and into the other. It is what the bank saw: the corrections the app writes
+ * for itself, when a line is filed again, are neither.
  */
 export async function cashByMonth(businessId: BusinessId, yearId: string, deps: ReportDeps = defaultReportDeps()): Promise<CashByMonth> {
   const year = await deps.year(businessId, yearId);
@@ -43,7 +44,7 @@ export async function cashByMonth(businessId: BusinessId, yearId: string, deps: 
   const accounts = keys.map((key): CashAccount => ({
     key,
     name: catalog.info(key).name,
-    opening: index.figure({ accounts: [key], to: dayBefore(range.from), sign: 1 }),
+    opening: index.figure({ accounts: [key], to: range.from, sign: 1, opening: true }),
     months: months.map((month): CashMonth => {
       const window = monthWindow(month, range);
       return {

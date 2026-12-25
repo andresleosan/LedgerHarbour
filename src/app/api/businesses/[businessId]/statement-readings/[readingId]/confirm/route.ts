@@ -13,9 +13,11 @@ import { statementPdfDependencies, statementPdfErrorResponse } from "../../suppo
 type RouteContext = { params: Promise<{ businessId: string; readingId: string }> };
 
 const locale = z.enum(["en", "es"]).optional();
+/** The account begins with what the statement says, when it has nothing said yet. */
+const setOpening = z.boolean().optional();
 const bodySchema = z.union([
-  z.object({ accountId: z.string().min(1).max(200), locale }).strict(),
-  z.object({ newAccountName: z.string().trim().min(1).max(100), locale }).strict(),
+  z.object({ accountId: z.string().min(1).max(200), locale, setOpening }).strict(),
+  z.object({ newAccountName: z.string().trim().min(1).max(100), locale, setOpening }).strict(),
 ]);
 
 /** LH-080: imports a reading that adds up into the chosen account or a new one. */

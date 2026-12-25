@@ -1,0 +1,88 @@
+import { parsePounds } from "../accounting/money";
+import type { Movement } from "../accounting/money-repository";
+import { SYSTEM } from "../ledger/standard-chart";
+import { createPayrollOpenItemSources } from "../payroll/registration";
+import type { PayRun } from "../payroll/repository";
+import type { WagePayments } from "../payroll/wage-payments";
+import type { PersistenceContext } from "../persistence/repository-factory";
+import type { AllocationWriter } from "../registry/contract";
+import type { BusinessId, UserId } from "../tenancy/types";
+import { createAllocationWriter } from "./allocations";
+
+/** The open item of a run's take-home pay (../payroll/registration.ts). */
+const NET_PAY = "net_pay";
+
+interface WageBooks {
+  money: PersistenceContext["moneyRepository"];
+  bank: PersistenceContext["bankRepository"];
+  chart: Pick<PersistenceContext["ledgerRepository"], "listHeadingMap">;
+  ledger: PersistenceContext["ledgerStore"];
+  allocations: AllocationWriter;
+}
+
+/** Wages paid in the first days of the next month are of this one. */
+const PAID_AFTER_DAYS = 7;
+
+function addDays(date: string, days: number): string {
+  const moved = new Date(`${date}T00:00:00Z`);
+  moved.setUTCDate(moved.getUTCDate() + days);
+  return moved.toISOString().slice(0, 10);
+}
+
+/** Money out of the run's month that was filed as wages and pays nothing known: it may be this run's pay. */
+async function filedAsWages(books: WageBooks, businessId: BusinessId, run: Pick<PayRun, "period" | "runDate">): Promise<Movement[]> {
+  const from = `${run.period}-01`;
+  const [year, month] = run.period.split("-").map(Number);
+  const monthEnd = new Date(Date.UTC(year, month, 0)).toISOString().slice(0, 10);
+  const to = addDays(run.runDate > monthEnd ? run.runDate : monthEnd, PAID_AFTER_DAYS);
+  const accounts = await books.chart.listHeadingMap(businessId);
+  const paying = new Set((await books.bank.listAllocations(businessId)).map((allocation) => allocation.movementId));
+  const found: Movement[] = [];
+  for (const financialYear of await books.money.listYears(businessId)) {
+    if (financialYear.status !== "open" || financialYear.endDate < from || financialYear.startDate > to) continue;
+    for (const movement of await books.money.listMovements(businessId, financialYear.id)) {
+      if (movement.movementDate < from || movement.movementDate > to || parsePounds(movement.amount) >= 0) continue;
+      if (movement.headingId === null || accounts.get(movement.headingId) !== SYSTEM.wages) continue;
+      if (movement.origin === "invoice" || movement.transferGroupId !== null || (movement.kind ?? "ordinary") !== "ordinary" || paying.has(movement.id)) continue;
+      if (!(await books.ledger.isLocked(businessId, movement.movementDate))) found.push(movement);
+    }
+  }
+  return found.sort((left, right) => left.movementDate.localeCompare(right.movementDate) || left.narrative.localeCompare(right.narrative));
+}
+
+/** The payments the owner named become the payment of the run, up to its take-home pay; what one has over stays filed as wages. */
+async function join(books: WageBooks, businessId: BusinessId, run: Pick<PayRun, "id" | "netPence">, movementIds: readonly string[], actorId: UserId): Promise<void> {
+  let left = run.netPence - (await books.bank.listAllocationsForItem(businessId, NET_PAY, run.id)).reduce((sum, allocation) => sum + Math.abs(allocation.amountPence), 0);
+  for (const movementId of movementIds) {
+    const movement = await books.money.findMovement(movementId, businessId);
+    if (!movement || movement.deletedAt !== null) continue;
+    const pence = Math.min(left, -parsePounds(movement.amount));
+    if (pence <= 0) continue;
+    await books.allocations.allocate(businessId, movement.id, [{ source: NET_PAY, itemId: run.id, amountPence: -pence }], actorId);
+    left -= pence;
+  }
+}
+
+/** A cancelled run is paid by nothing: each payment goes back to what it was filed as. */
+async function release(books: WageBooks, businessId: BusinessId, payRunId: string, actorId: UserId): Promise<void> {
+  const paidBy = new Set((await books.bank.listAllocationsForItem(businessId, NET_PAY, payRunId)).map((allocation) => allocation.movementId));
+  for (const movementId of paidBy) {
+    const movement = await books.money.findMovement(movementId, businessId);
+    if (movement?.deletedAt === null) await books.allocations.allocate(businessId, movementId, [{ source: NET_PAY, itemId: payRunId, amountPence: 0 }], actorId);
+  }
+}
+
+/** The bank's side of a pay run: it matches payments that are already there, and writes none. */
+export function wagePayments(persistence: PersistenceContext): WagePayments {
+  const { moneyRepository: money, bankRepository: bank, ledgerRepository: chart, ledgerStore: ledger, tenancyRepository: tenancy } = persistence;
+  const sources = createPayrollOpenItemSources({
+    payroll: async () => persistence.payrollRepository, ledger: async () => ledger, allocations: async () => persistence.allocationReader,
+    profiles: async () => persistence.profileReader, today: () => new Date().toISOString().slice(0, 10),
+  });
+  const books: WageBooks = { money, bank, chart, ledger, allocations: createAllocationWriter(bank, { money, ledger, tenancy, sources: () => sources }) };
+  return {
+    filed: async (businessId, run) => (await filedAsWages(books, businessId, run)).map((movement) => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount })),
+    join: (businessId, run, movementIds, actorId) => join(books, businessId, run, movementIds, actorId),
+    release: (businessId, payRunId, actorId) => release(books, businessId, payRunId, actorId),
+  };
+}

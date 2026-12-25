@@ -134,6 +134,12 @@
       "month": "Type the month as year and month, for example 2026-12.",
       "date": "Choose the pay date."
     },
+    "paid": {
+      "title": "Is one of these the payment of this pay run?",
+      "body": "The bank already paid wages this month and they are in your books. Tick the ones for this pay run, so they do not count twice.",
+      "none": "None of them: they are other wages",
+      "choose": "Tick the payment, or “None of them”."
+    },
     "confirm": {
       "postTitle": "Add the {month} pay run to your books?",
       "postBody": "Pay to staff: {amount}. The app records the pay, the tax and the social security. It does not pay anyone.",
@@ -163,6 +169,7 @@
     "payDate": "Pay date",
     "csv": "Monthly summary (CSV)",
     "submit": "Add the summary",
+    "waiting": "The summary is saved. Add it to your books from the pay run: it will ask about the wages the bank already paid.",
     "done": "The summary was added to your books.",
     "validation": {
       "csv": "Paste the monthly summary first."
