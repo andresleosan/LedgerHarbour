@@ -109,7 +109,7 @@ export class Machine {
       const { invoiceId } = await enterPurchase(this.l.w, this.l.books, { key: `${key}-${Date.now()}`, supplier: "Pier Supplies", invoiceNumber: key, date: line.date, codings: [{ heading: this.r.pick(["Stock bought", "Phone"]), grossPence: gross, treatment: "standard" }] }, gst);
       // Said to be paid from the bank, or unpaid and then answered with its line: either way it is that payment and no other.
       const filed = line.state === "category" && this.r.chance(0.5);
-      const answer = await this.call("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment: filed ? { status: "unpaid", bankLine: line.id } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn: line.date, amountDebited: (gross / 100).toFixed(2) } });
+      const answer = await this.sayingIts(line, (extra) => this.call("PATCH", `/api/invoices/${invoiceId}/review`, { action: "approve", payment: filed ? { status: "unpaid", bankLine: line.id } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn: line.date, amountDebited: (gross / 100).toFixed(2), ...extra } }));
       if (answer.status >= 300) return `refused ${answer.status}`;
       this.purchases.push({ id: invoiceId, kind: "invoice", gross, gst, date: line.date, state: "approved", approvedAt: String(answer.body.updatedAt), joined: line.id, payment: "unpaid", paidPence: 0, paidOn: null });
       const was = line.state; this.join(line, invoiceId, gross);
@@ -120,12 +120,13 @@ export class Machine {
       if (live.length === 0) return null;
       const p = this.r.pick(live); const how = this.r.pick(["unpaid", "paid", "private"] as const);
       const paidOn = this.r.chance(0.7) ? this.laterThan(p.date) : this.day();
-      const answer = await this.call("PATCH", `/api/invoices/${p.id}/payment`, how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (p.gross / 100).toFixed(2) });
+      const line = how === "paid" && this.allocatedTo("purchase_invoice", p.id) === 0 ? this.paymentLine(p.kind, p.gross, paidOn) : undefined;
+      const payment = how === "unpaid" ? { status: "unpaid" } : how === "private" ? { status: "paid_privately" } : { status: "paid", accountId: this.l.books.bankAccountId, paidOn, amountDebited: (p.gross / 100).toFixed(2) };
+      const answer = await this.sayingIts(line, (extra) => this.call("PATCH", `/api/invoices/${p.id}/payment`, { ...payment, ...extra }));
       if (answer.status >= 300) return `refused ${answer.status}`;
       // Taken off it, a line waits again, even one that had a category: its cost would count beside the invoice's.
       if (how === "unpaid") this.setFree(p.id, true);
       else if (this.allocatedTo("purchase_invoice", p.id) > 0) return "FAIL: paid again what a bank line had paid";
-      const line = how === "paid" ? this.paymentLine(p.kind, p.gross, paidOn) : undefined;
       if (line) {
         Object.assign(p, { payment: "unpaid", paidPence: 0, paidOn: null });
         this.join(line, p.id, p.gross); return `${p.gross} of ${p.date} is its line of ${line.date}`;
@@ -138,7 +139,7 @@ export class Machine {
       if (live.length === 0) return null;
       const p = this.r.pick(live); const answer = await this.call("POST", `/api/invoices/${p.id}/void`, {});
       if (answer.status >= 300) return `refused ${answer.status}`;
-      p.left = this.payingAll(p); this.setFree(p.id);
+      p.left = this.payingAll(p); this.setFree(p.id, true);
       p.state = "void"; p.paidPence = 0; p.payment = "unpaid";
       return `${p.gross} of ${p.date}`;
     }],
@@ -171,6 +172,12 @@ export class Machine {
       // The one that had paid it no longer fits: it is asked about, never left beside a second payment.
       const left = line ? undefined : this.lines.find((one) => one.id === p.left && (one.state === "category" || (paid && one.state === "waiting")));
       const asked = (answer.body as { lines?: Array<{ id: string }> }).lines;
+      // It names another supplier: it is its payment only when somebody says so.
+      if (line && asked?.some((one) => one.id === line!.id)) {
+        const its = this.r.chance(0.8);
+        answer = await approveWith({ bankLine: its ? line.id : "none" });
+        if (!its) line = undefined;
+      }
       if (left && !this.isLocked(p.date) && !(paid && this.isLocked(paidOn)) && !asked) return `FAIL: ${answer.status}, its line of ${left.date} was not asked about`;
       if (left && asked?.some((one) => one.id === left.id)) {
         const same = -left.pence === gross && this.r.chance(0.7);
@@ -393,6 +400,12 @@ export class Machine {
   private payingAll(p: Purchase): string | undefined {
     const [line, ...more] = this.lines.filter((one) => one.items.some((item) => item.id === p.id));
     return p.kind === "invoice" && line && more.length === 0 && line.items.length === 1 && line.items[0].pence === p.gross && -line.pence === p.gross ? line.id : undefined;
+  }
+
+  /** Asked whether the bank's line is the payment, because it names another supplier, the owner says that it is. */
+  private async sayingIts(line: Line | undefined, send: (extra: object) => ReturnType<Machine["call"]>): ReturnType<Machine["call"]> {
+    const answer = await send({});
+    return line && (answer.body as { lines?: Array<{ id: string }> }).lines?.some((one) => one.id === line.id) ? send({ bankLine: line.id }) : answer;
   }
 
   /** The bank's own line of a payment said from the bank, on whatever day near it. */

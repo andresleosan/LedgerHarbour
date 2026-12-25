@@ -20,7 +20,8 @@ export function useBankLine(locale: SupportedLocale): [ask: AskBankLine, dialog:
   const [line, setLine] = useState("");
   const [error, setError] = useState<string | null>(null);
   const ask = useCallback<AskBankLine>((lines, payment) => new Promise((answer) => {
-    setLine(lines.length === 1 ? lines[0].id : ""); setError(null);
+    // Said to be paid, the only one is asked about because it does not name the supplier: nothing is marked beforehand.
+    setLine(lines.length === 1 && (payment.status !== "paid" || lines[0].paidBefore) ? lines[0].id : ""); setError(null);
     setAsked({ lines, paid: payment.status === "paid", answer });
     setOpen(true);
   }), []);

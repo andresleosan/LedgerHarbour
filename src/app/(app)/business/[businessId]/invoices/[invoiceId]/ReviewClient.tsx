@@ -391,7 +391,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   };
 
   const voidInvoice = async () => {
-    const confirmed = await confirm({ title: copy.voidTitle, body: copy.voidBody, confirmLabel: copy.voidInvoice, cancelLabel: copy.cancel, tone: "danger" });
+    const confirmed = await confirm({ title: copy.voidTitle, body: bankLinesPence > 0 ? copy.voidBodyBank : copy.voidBody, confirmLabel: copy.voidInvoice, cancelLabel: copy.cancel, tone: "danger" });
     if (!confirmed) return;
     setBusy("void"); setError(null); setPaymentError(null);
     try {
@@ -408,7 +408,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const correct = async (releaseBank = false) => {
     if (!payload) return;
     const asset = lines.some((line) => line.isAsset);
-    if (!voided && !releaseBank && !await confirm({ title: copy.correctTitle, body: asset ? `${copy.correctBody} ${copy.correctAsset}` : copy.correctBody, confirmLabel: copy.correct, cancelLabel: copy.cancel, tone: "default" })) return;
+    if (!voided && !releaseBank && !await confirm({ title: copy.correctTitle, body: [bankLinesPence > 0 ? copy.correctBodyBank : copy.correctBody, ...(asset ? [copy.correctAsset] : [])].join(" "), confirmLabel: copy.correct, cancelLabel: copy.cancel, tone: "default" })) return;
     setBusy("correct"); setError(null); setRefusal(null);
     try {
       const response = await fetch(`/api/invoices/${invoiceId}/correct`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ seen: payload.invoice.updatedAt, ...(releaseBank ? { releaseBank: true } : {}) }) });
@@ -540,7 +540,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
               {approved ? (
                 <section className={moneyStyles.stackTight} aria-labelledby="payment-title">
                   <h3 className={moneyStyles.subTitle} id="payment-title" tabIndex={-1}>{copy.paymentTitle}</h3>
-                  <p className={moneyStyles.line} data-testid="payment-summary">{paymentSummary}</p>
+                  {voided ? null : <p className={moneyStyles.line} data-testid="payment-summary">{paymentSummary}</p>}
                   {!voided && !readOnly && paymentStep === null ? (
                     <>
                       <div className="lh-actions">

@@ -29,7 +29,7 @@ import { formatPence, parsePounds, sumPence } from "../accounting/money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type MoneyErrorCode, type MoneyRepository, type Movement } from "../accounting/money-repository";
 import { replaceInvoiceMovements, type MovementWriteContext } from "../accounting/money-service";
 import { addDays } from "../bank/context";
-import { PAID_EARLY_DAYS, PAID_LATE_DAYS } from "../bank/open-item-doubt";
+import { PAID_EARLY_DAYS, PAID_LATE_DAYS, namesContact } from "../bank/open-item-doubt";
 import { PAYMENT_MATCH_DAYS, bankFor, matchInvoicePayment, paymentLines } from "../bank/payment-lines";
 import type { BankRepository } from "../bank/repository";
 import { LedgerError, type LedgerStore } from "../ledger/contract";
@@ -988,8 +988,9 @@ const MAX_LINE_CHOICES = 6;
 
 /**
  * The movement already in the books that is this payment, so that the same money is not written twice; null when there is
- * none. One that fits is it. Between several, or when the owner says that nothing is paid yet and a cost like it is
- * already filed, only they can tell: with `ask`, they are told which ones (PAYMENT_LINE_CHOICE).
+ * none. One that fits and names the supplier, or paid it before it was taken back, is it. Between several, when none names them (another shop may have charged the
+ * same that week), or when the owner says that nothing is paid yet and a cost like it is already filed, only they can tell:
+ * with `ask`, they are told which ones (PAYMENT_LINE_CHOICE).
  */
 async function existingPayment(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: InvoicePayment, ask: boolean): Promise<Movement | null> {
   if (payment.status === "paid_privately" || payment.bankLine === "none") return null;
@@ -1006,8 +1007,9 @@ async function existingPayment(books: { money: MoneyRepository; bank: BankReposi
     if (!chosen) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
     return chosen;
   }
+  const [its, ...others] = paid ? found.filter((movement) => movement.id === invoice.leftLine || namesContact(movement.narrative, invoice.supplier)) : [];
   // Two payments that say the same on the same day are one as good as the other.
-  if (paid && found.length > 0 && found.every((movement) => movement.movementDate === found[0].movementDate && movement.narrative === found[0].narrative && movement.headingId === found[0].headingId)) return found[0];
+  if (its && others.every((movement) => movement.movementDate === its.movementDate && movement.narrative === its.narrative && movement.headingId === its.headingId)) return its;
   if (before.length > 0 && ask) throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, before.map((movement) => ({ ...lineChoice(movement), paidBefore: true })));
   if (found.length === 0 || !ask) return null;
   const away = (movement: Movement) => Math.abs(Date.parse(movement.movementDate) - Date.parse(near));

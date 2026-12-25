@@ -89,7 +89,8 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("a paper after its ban
     const amount = line.amount.replace("-", "");
     const invoice = await paper(w, { supplier: "Taken Back", date: line.movementDate, total: amount, headingId: books.headings["Stock bought"] });
     const payment = how.startsWith("said") ? { status: "unpaid", bankLine: line.id } : paidFrom(books, line.movementDate, amount);
-    const approved = await approve(w, invoice.id, payment);
+    // It does not name the supplier, so it is said once; brought back to review, it is known.
+    const approved = await approve(w, invoice.id, { ...payment, bankLine: line.id });
     expect(approved.body.paymentStatus, approved.text).toBe("paid");
     // The same statement brought in again finds the bank's own line, which stays whatever becomes of the invoice.
     await w.ok("POST", `${w.base}/statement-imports`, { accountId: books.bankAccountId, csv: `Date,Description,Amount\n${line.movementDate},${name},${line.amount}\n` });
@@ -123,7 +124,7 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("a paper after its ban
       expect([asked.status, asked.body.error?.code, asked.body.lines?.map((one) => one.narrative)]).toEqual([409, "PAYMENT_LINE_CHOICE", [name]]);
       expect(await balancesOf(w)).toEqual(before);
     };
-    await takenBack((await approve(w, invoice.id, paidFrom(books, line.movementDate, amount))).body);
+    await takenBack((await approve(w, invoice.id, paidFrom(books, line.movementDate, amount, { bankLine: line.id }))).body);
     await putRight(line.movementDate, "35.00");
     await asksAbout(paidFrom(books, line.movementDate, "35.00"));
     // A line that is a cost already would be counted beside the invoice too; one that waits is still asked about in «Por revisar».
@@ -230,6 +231,28 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("a paper after its ban
     expect((await approve(w, split.id, paidFrom(books, "2026-12-15", "30.30"))).body.paymentStatus).toBe("paid");
     expect((await movementsOf(w, books)).filter((movement) => movement.origin === "invoice")).toEqual([]);
     expect(await balanced()).toMatchObject({ profit: profit + 2100 - 3030 });
+  });
+
+  it("asks before it joins the payment of another shop, and sends the line of a voided invoice back to review", async () => {
+    const beer = (await importLines(w, books, [["2026-12-24", "BEER BARON LTD", "-310.00"]]))["BEER BARON LTD"];
+    await code(beer, "Stock bought");
+    const before = await balancesOf(w);
+    const pay = (extra: object = {}) => paidFrom(books, "2026-12-26", "310.00", extra);
+    const fridge = await paper(w, { supplier: "Fridge Repairs", date: "2026-12-26", total: "310.00", headingId: books.headings.Premises });
+    const asked = await approve(w, fridge.id, pay());
+    expect([asked.status, asked.body.error?.code, asked.body.lines?.map((line) => line.narrative)]).toEqual([409, "PAYMENT_LINE_CHOICE", ["BEER BARON LTD"]]);
+    expect(await balancesOf(w)).toEqual(before);
+    expect((await approve(w, fridge.id, pay({ bankLine: "none" }))).body.paidOn).toBe("2026-12-26");
+    await w.ok("POST", `/api/invoices/${fridge.id}/void`, {});
+    expect(await balancesOf(w)).toEqual(before);
+
+    // The one it names needs no question.
+    const drinks = await paper(w, { supplier: "Beer Baron", date: "2026-12-23", total: "310.00", headingId: books.headings["Stock bought"] });
+    expect((await approve(w, drinks.id, paidFrom(books, "2026-12-23", "310.00"))).body.paidOn).toBe("2026-12-24");
+    await w.ok("POST", `/api/invoices/${drinks.id}/void`, {});
+    expect(await waiting()).toContain("BEER BARON LTD");
+    expect(await w.persistence.moneyRepository.findMovement(beer.id, w.businessId)).toMatchObject({ headingId: null });
+    await w.ok("DELETE", `${w.base}/statement-imports/tray/${beer.id}`);
   });
 
   it("a payment with no line near it is written as before", async () => {
