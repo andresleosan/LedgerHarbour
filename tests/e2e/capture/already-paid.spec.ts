@@ -3,7 +3,7 @@ import { createApprovedBusiness } from "../helpers/business";
 import { signIn } from "../helpers/session";
 import { PHONE, api, expectNoOverflow, expectTargets, firstCompile, receiptPhoto, setUpBooks, shot } from "./capture-helpers";
 
-// Invented names and amounts. The money was in the books before what it paid: the app asks which payment it is and adds none.
+// Invented names and amounts. The money was in the books before what it paid, and no line names the shop: the app asks which payment it is and adds none.
 test("a receipt that the bank already paid asks which payment it is, and adds no other", async ({ page, browserWithDiagnostics: browser, diagnostics }) => {
   test.setTimeout(300_000);
   // The server answers with the payments to choose from.
@@ -13,7 +13,7 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await signIn(page, `already-paid-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Already Paid ${suffix}`);
   const { bankId } = await setUpBooks(page, businessId);
-  await api(page, `/api/businesses/${businessId}/statement-imports`, "POST", { accountId: bankId, csv: "Date,Description,Amount\n2026-08-01,CARD EXAMPLE CAFE,-120.00\n2026-08-03,CARD OTHER SHOP,-120.00\n" });
+  await api(page, `/api/businesses/${businessId}/statement-imports`, "POST", { accountId: bankId, csv: "Date,Description,Amount\n2026-08-01,CARD 4402 HARBOUR,-120.00\n2026-08-03,CARD OTHER SHOP,-120.00\n" });
 
   await page.goto(`/business/${businessId}/upload?locale=es`);
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "supplier-Example_Cafe-paid.jpg", mimeType: "image/jpeg", buffer: await receiptPhoto(page.context().browser()!) }, firstCompile);
@@ -35,7 +35,7 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await dialog.getByRole("button", { name: "Cancelar" }).click();
   await expect(page.getByTestId("capture-done")).toHaveCount(0);
   await approve.click();
-  await dialog.getByRole("radio", { name: /CARD EXAMPLE CAFE/ }).check();
+  await dialog.getByRole("radio", { name: /CARD 4402 HARBOUR/ }).check();
   await dialog.getByRole("button", { name: "Aprobar" }).click();
   await expect(page.getByTestId("capture-done")).toBeVisible();
   // Undone, the payment it was joined to waits again; approved once more, it is that one, and nothing else is written.
@@ -44,10 +44,9 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
   await page.locator(".lh-toast").getByRole("button", { name: "Deshacer" }).click();
   await expect(approve).toBeVisible();
-  await expect.poll(waiting).toEqual(["CARD EXAMPLE CAFE", "CARD OTHER SHOP"]);
+  await expect.poll(waiting).toEqual(["CARD 4402 HARBOUR", "CARD OTHER SHOP"]);
+  // Said once, it is not asked again.
   await approve.click();
-  await dialog.getByRole("radio", { name: /CARD EXAMPLE CAFE/ }).check();
-  await dialog.getByRole("button", { name: "Aprobar" }).click();
   await expect(page.getByTestId("capture-done")).toBeVisible();
   expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
   const movements = async () => (await api<{ amount: string }[]>(page, `/api/businesses/${businessId}/movements?yearId=${year.id}`)).map((movement) => movement.amount);
@@ -64,7 +63,7 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await total.locator("input").fill("114.00");
   await approve.click();
   const same = page.getByRole("dialog", { name: "¿Es este su pago?" });
-  await expect(same.getByRole("radio", { name: /CARD EXAMPLE CAFE/ })).toBeChecked();
+  await expect(same.getByRole("radio", { name: /CARD 4402 HARBOUR/ })).toBeChecked();
   await expect(same).toContainText("Antes de volver a revisión");
   await expectNoOverflow(page, "is it still its payment");
   await shot(page, "32-still-its-payment-390");
