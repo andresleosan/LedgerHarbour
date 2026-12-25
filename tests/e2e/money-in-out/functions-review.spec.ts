@@ -252,7 +252,7 @@ function registerInvoiceReview(viewport: GateViewport) {
       await page.getByRole("button", { name: "Change payment" }).click();
       await page.getByLabel("Not paid yet").check();
       await page.getByRole("button", { name: "Save payment" }).click();
-      await expectToast(page, "Payment saved.");
+      await expectToast(page, "Invoice not paid.");
       await expect(page.getByTestId("payment-summary")).toHaveText("Not paid yet");
       await expect(page.getByRole("button", { name: "Mark as paid" })).toBeFocused();
 
