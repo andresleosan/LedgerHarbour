@@ -174,3 +174,32 @@ describe("statement CSV: amounts", () => {
     expect(pence("-0.00").skipped.zero).toBe(1);
   });
 });
+
+describe("statement CSV: what the account held", () => {
+  const balances = (...lines: string[]) => parseStatementCsv(csv("Date,Description,Amount,Balance", ...lines)).balances;
+  const held = { openingPence: 100000, closingPence: 131000 };
+
+  it("works it out from the balance column, oldest or newest first, with one balance a day or an overdraft", () => {
+    expect(balances("2026-12-01,Takings,620.00,1620.00", "2026-12-04,Beer,-310.00,1310.00")).toEqual(held);
+    expect(balances("2026-12-04,Beer,-310.00,1310.00", "2026-12-01,Takings,620.00,1620.00")).toEqual(held);
+    expect(balances("2026-12-01,Takings,620.00,", "2026-12-01,Beer,-300.00,1320.00", "2026-12-02,Fee,-10.00,1310.00")).toEqual(held);
+    expect(balances("2026-12-01,Beer,-310.00,\"-1,310.00\"")).toEqual({ openingPence: -100000, closingPence: -131000 });
+    // Two lines of one day: the order in which they add up is the one that counts.
+    expect(balances("2026-12-01,Beer,-310.00,1310.00", "2026-12-01,Takings,620.00,1620.00")).toEqual(held);
+    expect(parseStatementCsv(csv("Date,Details,Paid out,Paid in,Balance (£)", "2026-12-01,Takings,,620.00,1620.00", "2026-12-04,Beer,310.00,,1310.00")).balances).toEqual(held);
+  });
+
+  it("says nothing when the column does not follow from the lines, cannot be read or is not there", () => {
+    expect(balances("2026-12-01,Takings,620.00,1620.00", "2026-12-04,Beer,-310.00,1310.01")).toBeNull();
+    expect(balances("2026-12-01,Takings,620.00,1620.00", "2026-12-04,Beer,-310.00,1310.00 OD")).toBeNull();
+    // One balance in a file of several lines has nothing to be checked against.
+    expect(balances("2026-12-01,Takings,620.00,", "2026-12-04,Beer,-310.00,1310.00")).toBeNull();
+    // It could be read either way round, with two answers.
+    expect(balances("2026-12-01,Beer,-10.00,90.00", "2026-12-01,Refund,10.00,100.00")).toBeNull();
+    expect(balances("2026-12-01,Takings,620.00,1620.00", "2026-12-04,Beer,bad,1310.00")).toBeNull();
+    expect(balances()).toBeNull();
+    expect(parseStatementCsv(csv("Date,Description,Amount", "2026-12-01,Takings,620.00")).balances).toBeNull();
+    // The owner pointed the amount at it: it is not a balance then.
+    expect(parseStatementCsv(csv("Date,Description,Amount,Balance", "2026-12-01,Takings,620.00,1620.00"), { mapping: { date: 0, description: 1, amount: 3 } }).balances).toBeNull();
+  });
+});

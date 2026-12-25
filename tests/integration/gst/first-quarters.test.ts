@@ -61,10 +61,13 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("the first quarters of
     expect((await quarter("2026-01-01", "2026-03-31")).body.checks.empty).toBe(false);
   }, 120_000);
 
-  it("says what a bank that adds up still needs, and what one that does not", async () => {
-    const lines = await importLines(w, books, [["2026-11-05", "TAKINGS", "105.00"]], { start: "2026-11-01", end: "2026-11-30", openingPence: 0, closingPence: 10500 });
+  it("says what a bank with no balances needs, one that adds up, and one that does not", async () => {
+    const november = (balances: object) => importLines(w, books, [["2026-11-05", "TAKINGS", "105.00"]], { start: "2026-11-01", end: "2026-11-30", ...balances });
+    const lines = await november({});
     await w.ok("PATCH", `${w.base}/statement-imports/tray/${lines.TAKINGS.id}`, { headingId: books.headings.Sales });
     const blockers = async () => (await quarter("2026-10-01", "2026-12-31")).body.checks.blockers.map((blocker) => blocker.key);
+    expect(await blockers()).toEqual(["bank_balances_missing"]);
+    await november({ openingPence: 0, closingPence: 10500 });
     expect(await blockers()).toEqual(["bank_not_reviewed"]);
     const late = await importLines(w, books, [["2026-12-05", "TAKINGS LATE", "10.00"]], { start: "2026-12-01", end: "2026-12-31", openingPence: 10500, closingPence: 99900 });
     await w.ok("PATCH", `${w.base}/statement-imports/tray/${late["TAKINGS LATE"].id}`, { headingId: books.headings.Sales });

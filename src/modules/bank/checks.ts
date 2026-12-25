@@ -31,7 +31,11 @@ async function reconciledCheck(data: BankData, businessId: BusinessId, range: Da
   if (periods.length === 0) return { status: "not_applicable", detail: "No bank statements in this range.", es: "No hay extractos en estas fechas." };
   const open = periods.filter((period) => period.status !== "reconciled");
   if (open.length === 0) return { status: "done", detail: "Every statement period is reconciled.", es: "Todos los extractos cuadran." };
-  const notTied = (await Promise.all(open.map((period) => reconcile(data, businessId, period)))).filter((result) => !result.ties).length;
+  const results = await Promise.all(open.map((period) => reconcile(data, businessId, period)));
+  // Without its balances nobody knows whether a statement matches: it is not said to be wrong.
+  const unknown = results.filter((result) => result.differencePence === null).length;
+  const notTied = results.filter((result) => !result.ties).length - unknown;
+  if (notTied === 0 && unknown > 0) return { status: "open", fix: "add_balances", count: unknown, detail: `The balances of ${plural(unknown, "statement", "statements")} are missing.`, es: `Faltan los saldos de ${plural(unknown, "extracto", "extractos")}.` };
   // They add up: what is left is a person saying that they looked (markStatementPeriodReconciled).
   if (notTied === 0) return { status: "open", fix: "mark_reviewed", count: open.length, detail: `${plural(open.length, "statement adds", "statements add")} up and still ${open.length === 1 ? "has" : "have"} to be marked as checked.`, es: open.length === 1 ? "1 extracto cuadra y falta marcarlo como revisado." : `${open.length} extractos cuadran y falta marcarlos como revisados.` };
   return { status: "open", detail: `${plural(notTied, "statement period is", "statement periods are")} not reconciled.`, es: notTied === 1 ? "1 extracto sin cuadrar." : `${notTied} extractos sin cuadrar.` };
@@ -90,9 +94,19 @@ export function createBankInboxSource(data: DataSource): InboxSource {
       }
       const periods = (await resolved.bank.listStatementPeriods(businessId)).filter((period) => !period.noActivity && period.status === "open");
       let off = 0;
+      let unknown = 0;
       for (const period of periods) {
-        const { ties } = await reconcile(resolved, businessId, period);
-        if (!ties) off += 1;
+        const { ties, differencePence } = await reconcile(resolved, businessId, period);
+        if (differencePence === null) unknown += 1;
+        else if (!ties) off += 1;
+      }
+      if (unknown > 0) {
+        items.push({
+          id: "bank-balances-missing", kind: "bank_balances_missing", title: `The balances of ${plural(unknown, "statement", "statements")} are missing`,
+          why: "The file did not say what the account held at the start and at the end.", ifSkipped: "We cannot tell whether a line is missing, and the money you already had may not be counted.",
+          es: { title: `Faltan los saldos de ${plural(unknown, "extracto", "extractos")}`, why: "El archivo no decía cuánto había en la cuenta al empezar y al terminar.", ifSkipped: "No podemos saber si falta una línea, y puede que no contemos el dinero que ya tenías." },
+          href: `/business/${businessId}/bank`, urgency: 2, dueDate: null,
+        });
       }
       if (off > 0) {
         items.push({

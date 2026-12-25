@@ -32,28 +32,42 @@ async function openingFor(money: MoneyRepository, businessId: BusinessId, year: 
 }
 
 /**
- * The opening balance a statement gives an account that has none, or null: only the first statement with balances says it,
- * and never over one that somebody put, here or in the year's opening position. Null as the account means one still to make.
+ * The year a statement that begins that day may open for the account, or null: only the first statement with balances of a
+ * bank account in use, and never over an opening that somebody put, here or in the year's opening position.
  */
+async function yearItOpens(books: Pick<OpeningBooks, "money" | "bank" | "ledger">, businessId: BusinessId, accountId: string | null, start: string, ownPeriodId?: string): Promise<FinancialYear | null> {
+  const year = await yearToOpen(books, businessId, accountId);
+  if (!year || start < year.startDate || start > year.endDate) return null;
+  if (accountId === null) return year;
+  const account = await books.money.findAccount(accountId, businessId);
+  if (account?.kind !== "bank" || !account.isActive) return null;
+  if ((await books.money.listOpenings(businessId, year.id)).has(accountId) || (await positionAccounts(books.ledger, businessId, (await books.money.listYears(businessId))[0].startDate)).has(accountId)) return null;
+  return (await books.bank.listStatementPeriods(businessId, accountId)).some((period) => period.id !== ownPeriodId && period.openingPence !== null) ? null : year;
+}
+
+/** Whether the balances of a statement that came without them would say what its account began with. */
+export async function mayOpenAccount(books: Pick<OpeningBooks, "money" | "bank" | "ledger">, businessId: BusinessId, period: { id: string; moneyAccountId: string; periodStart: string }): Promise<boolean> {
+  return await yearItOpens(books, businessId, period.moneyAccountId, period.periodStart, period.id) !== null;
+}
+
+/** The opening balance a statement gives an account that has none, or null. Null as the account means one still to make. */
 export async function openingOffered(books: Pick<OpeningBooks, "money" | "bank" | "ledger">, businessId: BusinessId, accountId: string | null, statement: { start: string | null; openingPence: number | null }, ownPeriodId?: string): Promise<number | null> {
   if (statement.start === null || statement.openingPence === null) return null;
-  const year = await yearToOpen(books, businessId, accountId);
-  if (!year || statement.start < year.startDate || statement.start > year.endDate) return null;
+  const year = await yearItOpens(books, businessId, accountId, statement.start, ownPeriodId);
+  if (!year) return null;
   if (accountId === null) return statement.openingPence === 0 ? null : statement.openingPence;
-  if ((await books.money.listOpenings(businessId, year.id)).has(accountId) || (await positionAccounts(books.ledger, businessId, (await books.money.listYears(businessId))[0].startDate)).has(accountId)) return null;
-  if ((await books.bank.listStatementPeriods(businessId, accountId)).some((period) => period.id !== ownPeriodId && period.openingPence !== null)) return null;
   const pence = await openingFor(books.money, businessId, year, accountId, { date: statement.start, pence: statement.openingPence });
   return pence === 0 ? null : pence;
 }
 
-/** Inside the import: the account begins with what its first statement says. */
+/** Once the balances of a statement are in: the account begins with what its first one says, if the owner agrees. */
 export async function openFromStatement(books: OpeningBooks, businessId: BusinessId, accountId: string, period: { id: string; periodStart: string; openingPence: number | null }): Promise<void> {
   const pence = await openingOffered(books, businessId, accountId, { start: period.periodStart, openingPence: period.openingPence }, period.id);
   if (pence !== null) await save(books, businessId, (await yearToOpen(books, businessId, accountId))!, accountId, pence);
 }
 
 /**
- * Inside every import: an opening that came from a statement follows the earliest one there is, so lines from before it do
+ * Whenever the balances of a statement come in: an opening that came from a statement follows the earliest one there is, so lines from before it do
  * not count twice. One put by hand never moves.
  */
 export async function followEarlierStatement(books: OpeningBooks, businessId: BusinessId, accountId: string): Promise<void> {

@@ -48,6 +48,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const [preview, setPreview] = useState<StatementPreview | null>(null);
   const [columns, setColumns] = useState<Columns>(noColumns);
   const [dateFormat, setDateFormat] = useState<DateFormat | "">("");
+  const [starts, setStarts] = useState(true);
   const [fileError, setFileError] = useState<string | null>(null);
   const [imported, setImported] = useState<ImportNote | null>(null);
   /** Counts what went in on this visit: the lines left to review are read again each time. */
@@ -137,7 +138,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   };
 
   const chooseFile = async (chosen: File) => {
-    setPreview(null); setColumns(noColumns); setDateFormat(""); setImported(null); setFileError(null); setFile(null);
+    setPreview(null); setColumns(noColumns); setDateFormat(""); setStarts(true); setImported(null); setFileError(null); setFile(null);
     if (opensYear && (isPdf(chosen) || isCsv(chosen))) {
       setBusy("year");
       const opened = await openFirstYear(businessId);
@@ -189,7 +190,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
     if (!file || !preview || (blocked && !inBoth) || !year) return;
     const mapping = mappingFrom(columns);
     setBusy("import"); setFileError(null); setImported(null);
-    const result = await send(`${api}/statement-imports?locale=${locale}`, "POST", { accountId, csv: file.text, ...(mapping ? { mapping } : {}), ...(dateFormat ? { dateFormat } : {}), ...(inBoth ? { inBoth } : {}) });
+    const result = await send(`${api}/statement-imports?locale=${locale}`, "POST", { accountId, csv: file.text, ...(mapping ? { mapping } : {}), ...(dateFormat ? { dateFormat } : {}), ...(inBoth ? { inBoth } : {}), ...(preview.opening && starts ? { setOpening: true } : {}) });
     if (result.ok) {
       const done = result.body as StatementImportResult;
       setImported({ count: done.imported, rejected: done.rejected ?? [], fileAlreadyImported: done.fileAlreadyImported === true });
@@ -278,8 +279,8 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
             )}
 
             {!readOnly && preview && file && (
-              <PreviewStep preview={preview} columns={columns} dateFormat={dateFormat} busy={busy !== null} blocked={blocked} locale={locale} copy={copy} movementCopy={movementCopy} bankCopy={bankCopy}
-                onColumns={changeColumns} onDateFormat={changeDateFormat} onImport={() => void runImport()} />
+              <PreviewStep preview={preview} columns={columns} dateFormat={dateFormat} busy={busy !== null} blocked={blocked} starts={starts} locale={locale} copy={copy} movementCopy={movementCopy} bankCopy={bankCopy}
+                onColumns={changeColumns} onDateFormat={changeDateFormat} onStarts={setStarts} onImport={() => void runImport()} />
             )}
 
             {turn > 0 ? (

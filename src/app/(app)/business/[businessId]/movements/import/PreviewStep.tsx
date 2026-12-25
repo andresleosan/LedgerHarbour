@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react";
 
-import type { SupportedLocale, messages } from "@/i18n/config";
+import { messages, type SupportedLocale } from "@/i18n/config";
 import type { DateFormat } from "@/modules/accounting/statement-csv";
 import type { StatementPreview } from "@/modules/accounting/statement-import-service";
-import { formatDate } from "@/ui/format";
+import { formatDate, formatMoney } from "@/ui/format";
 import { Badge, Button, Field, Notice, Select } from "@/ui/primitives";
 
 import styles from "../../_money/money.module.css";
@@ -21,20 +21,25 @@ export interface PreviewStepProps {
   dateFormat: DateFormat | "";
   busy: boolean;
   blocked: string | null;
+  /** Whether the account begins with the balance the statement opens at, when it can (`preview.opening`). */
+  starts: boolean;
   locale: SupportedLocale;
   copy: Copy;
   movementCopy: (typeof messages)["en"]["movements"];
   bankCopy: (typeof messages)["en"]["bank"]["import"];
   onColumns: (patch: Partial<Columns>) => void;
   onDateFormat: (value: DateFormat | "") => void;
+  onStarts: (value: boolean) => void;
   onImport: () => void;
 }
 
 /** Step 2: the columns we found, the first lines as they will be recorded, and the import button. */
-export function PreviewStep({ preview, columns, dateFormat, busy, blocked, locale, copy, movementCopy, bankCopy, onColumns, onDateFormat, onImport }: PreviewStepProps) {
+export function PreviewStep({ preview, columns, dateFormat, busy, blocked, starts, locale, copy, movementCopy, bankCopy, onColumns, onDateFormat, onStarts, onImport }: PreviewStepProps) {
   const headers = preview.headers;
   const skipped = preview.counts.skipped.zero + preview.counts.skipped.notSterling + preview.counts.skipped.notCompleted;
   const rejected = preview.rejected ?? [];
+  const { opening, period } = preview;
+  const balances = messages[locale].bank.statements;
   // The columns are asked about only when they were not found, or something in the file does not fit them.
   const asks = !preview.mapping || preview.needsDateFormat || preview.errors.length > 0;
   const [columnsOpen, setColumnsOpen] = useState(asks);
@@ -109,6 +114,7 @@ export function PreviewStep({ preview, columns, dateFormat, busy, blocked, local
           <h3 className={styles.subTitle}>{copy.summaryTitle}</h3>
           <ul className={local.summary}>
             <li>{fill(copy.summary.new, { count: preview.counts.toImport })}</li>
+            {period && period.openingPence !== null && period.closingPence !== null && <li>{balances.opening} {formatMoney(period.openingPence)} · {balances.closing} {formatMoney(period.closingPence)}</li>}
             {preview.counts.alreadyImported > 0 && <li>{fill(copy.summary.alreadyImported, { count: preview.counts.alreadyImported })}</li>}
             {preview.counts.alreadyRecorded > 0 && <li>{fill(copy.summary.alreadyRecorded, { count: preview.counts.alreadyRecorded })}</li>}
             {skipped > 0 && <li>{fill(copy.summary.skipped, { count: skipped, ...preview.counts.skipped })}</li>}
@@ -131,6 +137,10 @@ export function PreviewStep({ preview, columns, dateFormat, busy, blocked, local
             </ul>
             <p className={styles.line}>{copy.nothingImported}</p>
           </Notice>
+        )}
+
+        {opening && preview.counts.toImport > 0 && (
+          <label className="lh-choice"><input type="checkbox" checked={starts} disabled={busy} onChange={(event) => onStarts(event.target.checked)} /><span>{fill(messages[locale].statementPdf.startsWith, { amount: formatMoney(opening.pence), date: formatDate(opening.date, locale) })}</span></label>
         )}
 
         <div className={styles.stackTight}>

@@ -3,10 +3,11 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
+import { messages } from "@/i18n/config";
 import { formatPence } from "@/modules/accounting/money";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
 import type { Reconciliation } from "@/modules/bank/statement-periods";
-import { formatMoney } from "@/ui/format";
+import { formatDate, formatMoney } from "@/ui/format";
 import { AmountInput, Button, ButtonLink, EmptyState, Field, Notice, useToast } from "@/ui/primitives";
 
 import styles from "../_money/money.module.css";
@@ -23,6 +24,7 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
   const { period, differencePence, ties } = item;
   const [opening, setOpening] = useState(period.openingPence === null ? "" : formatPence(period.openingPence));
   const [closing, setClosing] = useState(period.closingPence === null ? "" : formatPence(period.closingPence));
+  const [starts, setStarts] = useState(true);
   const [adding, setAdding] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -41,6 +43,9 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
     setBusy(false);
   };
 
+  // The first statement of an account that never said what it had says it for the owner, who can leave it out.
+  const startsWith = item.startsAccount ? typedPounds(opening) : null;
+
   const saveBalances = (event: FormEvent) => {
     event.preventDefault();
     const openingPence = typedPounds(opening);
@@ -51,7 +56,7 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
     setFields(next);
     setError("");
     if (openingPence === null || closingPence === null) return;
-    void patch({ action: "balances", openingPence, closingPence }, text.balancesSaved);
+    void patch({ action: "balances", openingPence, closingPence, ...(startsWith && starts ? { setOpening: true } : {}) }, text.balancesSaved);
   };
 
   const words = period.noActivity ? text.notUsed
@@ -95,6 +100,9 @@ function PeriodRow({ ctx, item, onChanged }: { ctx: Ctx; item: Reconciliation; o
               {(control) => <AmountInput {...control} signed signLabels={signLabels} value={closing} onValueChange={setClosing} disabled={busy} />}
             </Field>
           </div>
+          {startsWith ? (
+            <label className="lh-choice"><input type="checkbox" checked={starts} disabled={busy} onChange={(event) => setStarts(event.target.checked)} /><span>{fill(messages[ctx.locale].statementPdf.startsWith, { amount: formatMoney(startsWith), date: formatDate(period.periodStart, ctx.locale) })}</span></label>
+          ) : null}
           <div className="lh-actions">
             <Button type="submit" variant="primary" busy={busy}>{text.saveBalances}{hidden}</Button>
           </div>

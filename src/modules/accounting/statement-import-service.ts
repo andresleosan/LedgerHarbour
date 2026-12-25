@@ -12,7 +12,7 @@ import { emit, type OpenItem, type OpenItemSource } from "../registry/contract";
 import { BankError } from "../bank/context";
 import { plainlyControl, settlesGst } from "../bank/control-lines";
 import { mayPayOpenItem, openItemsOf } from "../bank/open-item-doubt";
-import { followEarlierStatement } from "../bank/opening-from-statement";
+import { followEarlierStatement, openFromStatement, openingOffered } from "../bank/opening-from-statement";
 import { onlyReaderDecided } from "../bank/reader-filed";
 import { AUTO_ACCEPT_AUDIT } from "../worker/auto-accept";
 import { newBankId, resolveDefaultBankRepository, type BankRepository, type CodingRule, type StatementPeriod } from "../bank/repository";
@@ -83,6 +83,8 @@ export interface StatementImportInput {
   wholeOrNothing?: boolean;
   /** The owner has been told that the same lines are in another account, and wants them in this one too. */
   inBoth?: boolean;
+  /** The account begins with the balance this statement opens at, when it is its first one (the preview's `opening`). */
+  setOpening?: boolean;
 }
 
 /** What a caller adds to the import's own transaction; a throw from either undoes the whole import. */
@@ -127,6 +129,8 @@ export interface StatementPreview {
   /** Lines dated in a locked period: left out, the rest still imports. */
   rejected: StatementLineError[];
   period: StatementPeriodSummary | null;
+  /** What the account, which never said what it had, would begin with; null when this statement cannot say it. */
+  opening: { date: string; pence: number } | null;
   /** Another account that has every line of this file already: it is probably the one the file is of. */
   alsoIn: { id: string; name: string } | null;
 }
@@ -227,7 +231,7 @@ const parse = (input: StatementImportInput) => input?.rows !== undefined ? readR
 function readRows(rows: unknown): ParsedStatement {
   if (!Array.isArray(rows)) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.EMPTY_STATEMENT);
   if (rows.length > STATEMENT_MAX_LINES) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.TOO_LARGE);
-  const parsed: ParsedStatement = { headers: [], mapping: null, dateFormat: null, needsDateFormat: false, rows: [], skipped: { zero: 0, notSterling: 0, notCompleted: 0 }, errors: [] };
+  const parsed: ParsedStatement = { headers: [], mapping: null, dateFormat: null, needsDateFormat: false, rows: [], skipped: { zero: 0, notSterling: 0, notCompleted: 0 }, errors: [], balances: null };
   rows.forEach((row, index) => {
     const line = index + 1;
     if (!validDate(row?.date)) parsed.errors.push({ line, reason: "INVALID_DATE" });
@@ -359,7 +363,7 @@ async function inBooksAlready(context: StatementContext, accountId: string): Pro
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 const validDate = (value: unknown): value is string => typeof value === "string" && ISO.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().startsWith(value);
 
-/** The dates and balances the file covers: what the owner stated, else the first and last line. Null for a file with neither. */
+/** The dates and balances the file covers: what the owner stated, else the first and last line and its balance column. Null for a file with no dates. */
 function statementPeriodOf(input: StatementImportInput, parsed: ParsedStatement): StatementPeriodSummary | null {
   const given = input?.period;
   const dates = parsed.rows.map((row) => row.date).sort();
@@ -371,7 +375,7 @@ function statementPeriodOf(input: StatementImportInput, parsed: ParsedStatement)
     if (balance !== undefined && balance !== null && !Number.isSafeInteger(balance)) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.INVALID_PERIOD);
   }
   if (dates.some((date) => date < start || date > end)) throw new StatementImportError(STATEMENT_IMPORT_ERROR_CODES.LINES_OUTSIDE_PERIOD);
-  return { start, end, openingPence: given?.openingPence ?? null, closingPence: given?.closingPence ?? null };
+  return { start, end, openingPence: given?.openingPence ?? parsed.balances?.openingPence ?? null, closingPence: given?.closingPence ?? parsed.balances?.closingPence ?? null };
 }
 
 const EVERYDAY: readonly HeadingGroup[] = ["income", "cost_of_sales", "expenses"];
@@ -404,7 +408,9 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   return guard(async () => {
     const parsed = parse(input);
-    const { rows, errors, rejected, counts, alsoIn } = await analyse(context, input, parsed);
+    const { account, rows, errors, rejected, counts, alsoIn } = await analyse(context, input, parsed);
+    const period = statementPeriodOf(input, parsed);
+    const opens = period !== null && await openingOffered(context, context.businessId, account.id, period) !== null;
     return {
       headers: parsed.headers,
       mapping: parsed.mapping,
@@ -414,7 +420,8 @@ export async function previewStatement(businessId: BusinessId, input: StatementI
       counts,
       errors,
       rejected,
-      period: statementPeriodOf(input, parsed),
+      period,
+      opening: opens ? { date: period.start, pence: period.openingPence! } : null,
       alsoIn,
     };
   });
@@ -450,9 +457,10 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
 
       const range = statementPeriodOf(input, parsed);
       const now = new Date().toISOString();
+      const before = await context.bank.listStatementPeriods(context.businessId, account.id);
       let period: StatementPeriod | null = null;
       if (range) {
-        const stored = (await context.bank.listStatementPeriods(context.businessId, account.id)).find((candidate) => candidate.periodStart === range.start && candidate.periodEnd === range.end);
+        const stored = before.find((candidate) => candidate.periodStart === range.start && candidate.periodEnd === range.end);
         if (stored) {
           // The same range again keeps its period; balances the file now shows fill the gaps, and a reconciled period is left alone.
           const openingPence = stored.openingPence ?? range.openingPence;
@@ -467,6 +475,14 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
             documentId: null, sourceFileName: input.period?.fileName ?? null, createdBy: context.actorId, createdAt: now, updatedAt: now,
           });
         }
+      }
+
+      // A file downloaded before its last day was over has the balance of that moment: the next one, with the rest of the day, has the day's.
+      for (const earlier of range && range.openingPence !== null ? before : []) {
+        const later = fresh.filter((row) => row.date === earlier.periodEnd).reduce((sum, row) => sum + row.amountPence, 0);
+        if (later === 0 || earlier.id === period?.id || earlier.status !== "open" || earlier.documentId !== null || earlier.closingPence === null) continue;
+        const closingPence = range!.openingPence! + rows.filter((row) => row.date <= earlier.periodEnd).reduce((sum, row) => sum + row.amountPence, 0);
+        if (closingPence === earlier.closingPence + later) await context.bank.updateStatementPeriod({ ...earlier, closingPence, updatedAt: now });
       }
 
       const rules = await context.bank.listRules(context.businessId);
@@ -504,7 +520,9 @@ export async function importStatement(businessId: BusinessId, input: StatementIm
         entityId: account.id,
         metadata: { imported: fresh.length, alreadyImported: counts.alreadyImported, alreadyRecorded: counts.alreadyRecorded, skipped: zero + notSterling + notCompleted, rejected: rejected.length, statementPeriodId: period?.id ?? null },
       });
-      await followEarlierStatement({ money: context.money, bank: context.bank, ledger: context.ledger, events: () => context.tenancy.transaction((tenancy) => tenancy.listAuditEvents(context.businessId)), audit: (event) => appendAudit(context, event) }, context.businessId, account.id);
+      const books = { money: context.money, bank: context.bank, ledger: context.ledger, events: () => context.tenancy.transaction((tenancy) => tenancy.listAuditEvents(context.businessId)), audit: (event: AuditEntry) => appendAudit(context, event) };
+      await followEarlierStatement(books, context.businessId, account.id);
+      if (input.setOpening === true && period) await openFromStatement(books, context.businessId, account.id, period);
       await steps.after?.({ imported: fresh.length, rejected, statementPeriodId: period?.id ?? "" });
       return {
         accountId: account.id,
