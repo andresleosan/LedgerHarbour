@@ -23,6 +23,7 @@ export const statementBodySchema = z.object({
   mapping: mappingSchema.optional(),
   dateFormat: z.enum(DATE_FORMATS).optional(),
   inBoth: z.boolean().optional(),
+  setOpening: z.boolean().optional(),
   period: z.object({
     start: z.string().optional(),
     end: z.string().optional(),

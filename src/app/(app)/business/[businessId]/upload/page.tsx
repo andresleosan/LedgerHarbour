@@ -93,7 +93,7 @@ export default function UploadPage({ params }: { params: Promise<{ businessId: s
           </>
         )}
         <input ref={cameraInput} hidden aria-label={copy.cameraLabel} type="file" accept="image/*" capture="environment" onChange={(event) => take(event.currentTarget)} />
-        <input ref={filesInput} hidden aria-label={copy.fileLabel} type="file" multiple accept={ACCEPTED_FILES} onChange={(event) => take(event.currentTarget)} />
+        <input ref={filesInput} hidden aria-label={copy.fileLabel} type="file" multiple accept={`${ACCEPTED_FILES},.csv,text/csv`} onChange={(event) => take(event.currentTarget)} />
         <div className={uploadStyles.dropActions}>
           <Button variant={wide || started ? "secondary" : "primary"} onClick={() => cameraInput.current?.click()}>{copy.cameraAction}</Button>
           <Button variant={wide && !started ? "primary" : "secondary"} onClick={() => filesInput.current?.click()}>{copy.chooseAction}</Button>

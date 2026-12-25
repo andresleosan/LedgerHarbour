@@ -10,6 +10,8 @@ export async function fingerprintOf(file: Blob): Promise<string | null> {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+/** A bank's CSV is no paper: it goes in through the statement import. */
+export const isCsv = (file: { name: string; type: string }) => file.type === "text/csv" || /\.csv$/i.test(file.name);
 export const isPhoto = (file: { name: string; type: string }) => file.type !== "application/pdf" && !/\.pdf$/i.test(file.name);
 const canShrink = (file: File) => /^image\/(?!tiff)/i.test(file.type) || /\.(jpe?g|jfif|png|webp|heic|heif)$/i.test(file.name);
 

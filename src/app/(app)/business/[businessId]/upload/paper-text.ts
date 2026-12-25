@@ -45,6 +45,7 @@ export function stateOf(paper: Paper, texts: Texts, locale: string): { text: str
     case "refused": return { text: errorText(paper.error, paper.file?.size ?? 0, texts.documents, locale), tone: "bad" };
     case "statement": {
       const status = paper.statement?.status;
+      if (paper.csv) return { text: queue.csvFound, tone: "doubt" };
       if (!status) return { text: queue.statementFound, tone: "doubt" };
       if (status === "ready") return { text: queue.statementReady };
       if (status === "confirmed") return { text: queue.statementDone };

@@ -12,7 +12,7 @@ type RouteContext = { params: Promise<{ businessId: string; periodId: string }> 
 
 const bodySchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("reconcile") }).strict(),
-  z.object({ action: z.literal("balances"), openingPence: z.number().int(), closingPence: z.number().int() }).strict(),
+  z.object({ action: z.literal("balances"), openingPence: z.number().int(), closingPence: z.number().int(), setOpening: z.boolean().optional() }).strict(),
   z.object({ action: z.literal("evidence"), documentId: z.string().min(1) }).strict(),
 ]);
 
@@ -39,7 +39,7 @@ export async function PATCH(request: Request, context: RouteContext) {
   try {
     const dependencies = bankDependencies();
     if (body.action === "reconcile") return NextResponse.json(await markStatementPeriodReconciled(businessId, periodId, actor, dependencies));
-    if (body.action === "balances") return NextResponse.json(await setStatementBalances(businessId, periodId, { openingPence: body.openingPence, closingPence: body.closingPence }, actor, dependencies));
+    if (body.action === "balances") return NextResponse.json(await setStatementBalances(businessId, periodId, { openingPence: body.openingPence, closingPence: body.closingPence, setOpening: body.setOpening }, actor, dependencies));
     return NextResponse.json(await attachStatementEvidence(businessId, periodId, body.documentId, actor, dependencies));
   } catch (error) { return bankErrorResponse(error); }
 }

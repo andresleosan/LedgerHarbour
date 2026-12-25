@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import type { OnboardingActor } from "../tenancy/business-service";
+import { emit } from "../registry/contract";
 import type { BusinessId } from "../tenancy/types";
 import {
   BANK_ERROR_CODES, BankError, addDays, appendAudit, authorizeBank, guarded, isIsoDate, movementsInRange, penceOf,
   type BankData, type BankDependencies,
 } from "./context";
+import { followEarlierStatement, mayOpenAccount, openFromStatement } from "./opening-from-statement";
 import type { StatementPeriod } from "./repository";
 
 export interface DateRange {
@@ -22,6 +24,8 @@ export interface Reconciliation {
   /** The statement's closing balance less the expected one; 0 means the period ties. Null when a balance is missing. */
   differencePence: number | null;
   ties: boolean;
+  /** On the list, when the balances are missing: whether the opening one would say what the account, which has none, began with. */
+  startsAccount?: boolean;
 }
 
 /** Opening balance plus movements against the statement's closing balance (BNK-1). Movements count by date, so overlapping statements never count a line twice. */
@@ -73,7 +77,10 @@ export async function listStatementPeriods(businessId: BusinessId, accountId: st
   return guarded(async () => {
     if (accountId !== undefined) await requireAccount(context, context.businessId, accountId);
     const periods = await context.bank.listStatementPeriods(context.businessId, accountId);
-    return Promise.all(periods.map((period) => reconcile(context, context.businessId, period)));
+    return Promise.all(periods.map(async (period) => ({
+      ...await reconcile(context, context.businessId, period),
+      ...(period.openingPence === null && !period.noActivity && await mayOpenAccount(context, context.businessId, period) ? { startsAccount: true } : {}),
+    })));
   });
 }
 
@@ -82,15 +89,28 @@ export async function getReconciliation(businessId: BusinessId, periodId: string
   return guarded(async () => reconcile(context, context.businessId, await requirePeriod(context, context.businessId, periodId)));
 }
 
-/** Fills the balances a statement showed when the file had none. A reconciled period is left alone. */
-export async function setStatementBalances(businessId: BusinessId, periodId: string, balances: { openingPence: number; closingPence: number }, actor: OnboardingActor, dependencies: BankDependencies = {}): Promise<Reconciliation> {
+/**
+ * Fills the balances a statement showed when the file had none. A reconciled period is left alone. With `setOpening`, the
+ * account begins with the opening one if this is its first statement, as it does when the file brings them.
+ */
+export async function setStatementBalances(businessId: BusinessId, periodId: string, balances: { openingPence: number; closingPence: number; setOpening?: boolean }, actor: OnboardingActor, dependencies: BankDependencies = {}): Promise<Reconciliation> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   return guarded(async () => {
     if (!Number.isSafeInteger(balances?.openingPence) || !Number.isSafeInteger(balances?.closingPence)) throw new BankError(BANK_ERROR_CODES.INVALID_BALANCE);
-    const period = await requirePeriod(context, context.businessId, periodId);
-    if (period.status !== "open") throw new BankError(BANK_ERROR_CODES.PERIOD_NOT_OPEN);
-    const saved = await context.bank.updateStatementPeriod({ ...period, openingPence: balances.openingPence, closingPence: balances.closingPence, updatedAt: new Date().toISOString() });
-    await appendAudit(context, { type: "statement_balances_set", entityId: saved.id, metadata: { moneyAccountId: saved.moneyAccountId } });
+    let opened = false;
+    const saved = await context.money.transaction(() => context.bank.transaction(async () => {
+      // As an import does: two statements of the account at once would both be its first.
+      await context.money.lockYears(context.businessId);
+      const period = await requirePeriod(context, context.businessId, periodId);
+      if (period.status !== "open") throw new BankError(BANK_ERROR_CODES.PERIOD_NOT_OPEN);
+      const written = await context.bank.updateStatementPeriod({ ...period, openingPence: balances.openingPence, closingPence: balances.closingPence, updatedAt: new Date().toISOString() });
+      await appendAudit(context, { type: "statement_balances_set", entityId: written.id, metadata: { moneyAccountId: written.moneyAccountId } });
+      const books = { ...context, events: () => context.tenancy.transaction((tenancy) => tenancy.listAuditEvents(context.businessId)), audit: async (event: Parameters<typeof appendAudit>[1]) => { opened = true; await appendAudit(context, event); } };
+      await followEarlierStatement(books, context.businessId, written.moneyAccountId);
+      if (balances.setOpening === true) await openFromStatement(books, context.businessId, written.moneyAccountId, written);
+      return written;
+    }));
+    if (opened) await emit({ kind: "opening_balance_set", businessId: context.businessId, accountId: saved.moneyAccountId }, context.actorId, { tenancy: context.tenancy });
     return reconcile(context, context.businessId, saved);
   });
 }

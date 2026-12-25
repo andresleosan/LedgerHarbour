@@ -19,7 +19,7 @@ import { STATEMENT_TTL_MS, WorkerJobConflictError, type WorkerJob, type WorkerJo
 import type { BusinessId } from "../tenancy/types";
 import type { ProfileRepository } from "../profile/repository";
 import { AUTO_ACCEPT_AUDIT, businessAutoAccepts } from "../worker/auto-accept";
-import { openFromStatement, openingOffered } from "./opening-from-statement";
+import { openingOffered } from "./opening-from-statement";
 import { queueAutoClassification, type AutoClassifyDependencies } from "./auto-classify";
 import { BANK_ERROR_CODES, BankError, appendAudit, authorizeBank, type BankContext, type BankDependencies } from "./context";
 import { createMemoryAccountDetailsRepository, type AccountDetailsRepository } from "./account-details";
@@ -182,7 +182,7 @@ async function openingOf(context: BankContext, result: ReadingResult): Promise<S
   if (statement.start === null || statement.openingPence === null) return null;
   const accountIds: string[] = [];
   for (const account of await context.money.listAccounts(context.businessId)) {
-    if (account.kind === "bank" && account.isActive && await openingOffered(context, context.businessId, account.id, statement) !== null) accountIds.push(account.id);
+    if (await openingOffered(context, context.businessId, account.id, statement) !== null) accountIds.push(account.id);
   }
   const newAccount = await openingOffered(context, context.businessId, null, statement) !== null;
   return newAccount || accountIds.length > 0 ? { date: statement.start, pence: statement.openingPence, newAccount, accountIds } : null;
@@ -448,6 +448,7 @@ async function confirmReading(context: BankContext, dependencies: StatementPdfDe
       period: { start: result.periodStart ?? undefined, end: result.periodEnd ?? undefined, openingPence: result.openingPence, closingPence: result.closingPence, fileName: document?.originalFileName.slice(0, 200) ?? null },
       // The reader's own confirmation never goes in partly: a line in a locked period, or that is or may be in the books already, refuses it all (LH-082).
       ...(auto ? { wholeOrNothing: true } : {}),
+      setOpening,
     }, actor, dependencies, {
       byReader: auto !== null,
       before: async () => {
@@ -457,9 +458,6 @@ async function confirmReading(context: BankContext, dependencies: StatementPdfDe
         const period = await context.bank.findStatementPeriod(context.businessId, written.statementPeriodId);
         if (!period) throw new BankError(BANK_ERROR_CODES.READING_DOES_NOT_TIE);
         if (period.documentId === null) await context.bank.updateStatementPeriod({ ...period, documentId: held.documentId, updatedAt: new Date().toISOString() });
-        if (setOpening) {
-          await openFromStatement({ ...context, events: () => context.tenancy.transaction((tenancy) => tenancy.listAuditEvents(context.businessId)), audit: ({ type, entityId, metadata }) => appendAudit(context, { type, entityId, metadata: { ...metadata, ...(auto ? AUTO_ACCEPT_AUDIT : {}) } }) }, context.businessId, account.id, period);
-        }
         await appendAudit(context, {
           type: "statement_reading_confirmed", entityId: held.id,
           metadata: { imported: written.imported, statementPeriodId: period.id, ...(auto ? { ...AUTO_ACCEPT_AUDIT, rejected: written.rejected.length } : {}) },

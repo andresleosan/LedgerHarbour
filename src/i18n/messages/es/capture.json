@@ -131,6 +131,7 @@
     "statementDone": "Extracto: ya está en tus movimientos",
     "statementFailed": "Extracto: no se pudo leer",
     "statementFound": "Parece un extracto del banco",
+    "csvFound": "Los CSV del banco entran por «Importar extracto».",
     "seeStatement": "Ver el extracto",
     "importStatement": "Importarlo",
     "sending": "Subiendo {i} de {n}. No cierres esta pestaña todavía.",

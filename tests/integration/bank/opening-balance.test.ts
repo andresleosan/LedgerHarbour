@@ -10,7 +10,9 @@ vi.mock("../../../src/modules/persistence/repository-factory", async (original) 
 });
 
 import type { MoneyAccountWithOpening } from "../../../src/modules/accounting/money-service";
+import type { StatementPreview } from "../../../src/modules/accounting/statement-import-service";
 import type { ConfirmedReading, StatementReadingView } from "../../../src/modules/bank/statement-pdf";
+import type { Reconciliation } from "../../../src/modules/bank/statement-periods";
 import { openBooks, type OpenBooks } from "../../acceptance/books";
 import { uploadForm } from "../../acceptance/c1-flows";
 import { createWorld, pinDate, type AcceptanceMode, type World } from "../../acceptance/harness";
@@ -25,6 +27,8 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("the opening balance o
     restoreDate = pinDate("2026-12-31T10:00:00.000Z");
     w = await createWorld(mode, "opening");
     books = await openBooks(w, "S1");
+    // On PostgreSQL the notices only see this world when a bank route loads the registry first (see s2-book.test.ts).
+    await w.ok("GET", `${w.base}/bank/open-items`);
   }, 120_000);
   afterEach(async () => { restoreDate(); await w.close(); });
 
@@ -107,5 +111,76 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("the opening balance o
     await confirm(earlier, { setOpening: true });
     expect(await openingOf()).toBe("50.00");
     await wholeBooks(w, books, 5000 - 10000 - 1000);
+  }, 120_000);
+
+  // ---- The same first statement, brought as a CSV.
+  const csv = (...lines: string[]) => ["Date,Description,Amount,Balance", ...lines].join("\n");
+  const withBalances = (file: string) => ({ accountId: books.bankAccountId, csv: file });
+  const preview = (file: string) => w.ok<StatementPreview>("POST", `${w.base}/statement-imports/preview`, withBalances(file));
+  const importCsv = (file: string, extra: object = {}) => w.ok("POST", `${w.base}/statement-imports`, { ...withBalances(file), ...extra });
+  const periods = () => w.ok<Reconciliation[]>("GET", `${w.base}/bank/periods`);
+  const balances = async (start: string, openingPence: number, closingPence: number, extra: object = {}) =>
+    w.ok<Reconciliation>("PATCH", `${w.base}/bank/periods/${(await periods()).find(({ period }) => period.periodStart === start)!.period.id}`, { action: "balances", openingPence, closingPence, ...extra });
+  const DECEMBER = csv("2026-12-01,TAKINGS,620.00,1620.00", "2026-12-04,BEER BARON,-310.00,1310.00", "2026-12-12,TAKINGS,480.00,1790.00");
+  const NOVEMBER = csv("2026-11-20,CARD FEE,-10.00,890.00", "2026-11-25,TAKINGS,110.00,1000.00");
+
+  it("comes with a CSV that has the balance on every line, as it does with the PDF", async () => {
+    expect(await preview(DECEMBER)).toMatchObject({ period: { openingPence: 100000, closingPence: 179000 }, opening: { date: "2026-12-01", pence: 100000 } });
+    await importCsv(DECEMBER, { setOpening: true });
+    expect(await openingOf()).toBe("1000.00");
+    await wholeBooks(w, books, 179000);
+    expect((await periods()).map((item) => item.ties)).toEqual([true]);
+    // Only the first statement says it; an earlier one moves it to its own day.
+    expect((await preview(NOVEMBER)).opening).toBeNull();
+    await importCsv(NOVEMBER, { setOpening: true });
+    expect(await openingOf()).toBe("900.00");
+    await wholeBooks(w, books, 179000);
+  }, 120_000);
+
+  it("is left alone by a CSV when the owner says no or had put one", async () => {
+    await importCsv(DECEMBER);
+    expect(await openingOf()).toBe("0.00");
+    await wholeBooks(w, books, 79000);
+    await setOpening("50.00");
+    expect((await preview(NOVEMBER)).opening).toBeNull();
+    await importCsv(NOVEMBER, { setOpening: true });
+    expect(await openingOf()).toBe("50.00");
+    await wholeBooks(w, books, 5000 + 79000 + 10000);
+  }, 120_000);
+
+  it("comes with the balances typed later, and until then the notices say that they are missing", async () => {
+    await importLines(w, books, [["2026-12-01", "TAKINGS", "620.00"], ["2026-12-04", "BEER BARON", "-310.00"]]);
+    await wholeBooks(w, books, 31000);
+    const bankNotices = async () => (await w.ok<{ items: Array<{ kind: string; es: { title: string } }> }>("GET", `${w.base}/inbox`)).items.filter((item) => item.kind.startsWith("bank_") && item.kind !== "bank_lines_to_code").map((item) => [item.kind, item.es.title]);
+    expect(await bankNotices()).toEqual([["bank_balances_missing", "Faltan los saldos de 1 extracto"]]);
+
+    expect((await periods()).map((item) => item.startsAccount)).toEqual([true]);
+    expect((await balances("2026-12-01", 100000, 131000, { setOpening: true })).ties).toBe(true);
+    expect(await openingOf()).toBe("1000.00");
+    await wholeBooks(w, books, 131000);
+    expect(await bankNotices()).toEqual([]);
+
+    // The next one only says its own balances, unless it comes from before.
+    await importLines(w, books, [["2026-11-25", "TAKINGS", "110.00"]]);
+    expect((await periods()).map((item) => item.startsAccount ?? false)).toEqual([false, false]);
+    await balances("2026-11-25", 89000, 100000, { setOpening: true });
+    expect(await openingOf()).toBe("890.00");
+    await wholeBooks(w, books, 131000);
+  }, 120_000);
+
+  it("is not written by the balances typed later once the start of the year is filed", async () => {
+    await importLines(w, books, [["2026-12-01", "TAKINGS", "620.00"]]);
+    await w.persistence.ledgerStore.lock(w.businessId, { from: "2026-01-01", to: "2026-03-31", kind: "gst_period", reason: "Q1 filed" }, w.ownerId);
+    expect((await periods()).map((item) => item.startsAccount ?? false)).toEqual([false]);
+    await balances("2026-12-01", 100000, 162000, { setOpening: true });
+    expect(await openingOf()).toBe("0.00");
+    await wholeBooks(w, books, 62000);
+  }, 120_000);
+
+  it("keeps matching a CSV downloaded before its last day was over, once the next one brings the rest of that day", async () => {
+    await importCsv(csv("2026-12-01,TAKINGS,620.00,1620.00", "2026-12-04,BEER BARON,-310.00,1310.00"), { setOpening: true });
+    await importCsv(csv("2026-12-04,BEER BARON,-310.00,1310.00", "2026-12-04,LEMON STALL,-4.50,1305.50", "2026-12-06,TAKINGS,10.00,1315.50"));
+    await wholeBooks(w, books, 131550);
+    expect((await periods()).map((item) => [item.period.periodEnd, item.period.closingPence, item.ties])).toEqual([["2026-12-04", 130550, true], ["2026-12-06", 131550, true]]);
   }, 120_000);
 });

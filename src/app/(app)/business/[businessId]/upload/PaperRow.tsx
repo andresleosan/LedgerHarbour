@@ -83,6 +83,8 @@ export function PaperRow({ businessId, paper, queue, onTakeAnother, onChooseAnot
     actions.push(<Button key="remove" variant="quiet" disabled={!queue} onClick={() => { queue?.remove(paper.key); onGone?.(); }}>{words.remove}{hint}</Button>);
   } else if (paper.step === "duplicate" && comesBack(existing)) {
     actions.push(press(existing!.voided ? words.reviewAgain : words.recover, () => void queue?.asInvoice(paper.key)), <Button key="remove" variant="quiet" disabled={!queue} onClick={() => { queue?.remove(paper.key); onGone?.(); }}>{words.remove}{hint}</Button>);
+  } else if (paper.csv) {
+    actions.push(press(words.importStatement, () => { queue?.toImport(paper.key); router.push(importHref); }));
   } else if (paper.step === "statement" && !paper.statement) {
     actions.push(<ButtonLink key="import" variant="secondary" href={importHref}>{words.importStatement}{hint}</ButtonLink>, press(upload.isInvoice, () => void queue?.asInvoice(paper.key)));
   } else if (paper.step === "statement" && group === "help") {

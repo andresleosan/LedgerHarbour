@@ -5,16 +5,17 @@ import { useEffect, useRef, useState } from "react";
 import { messages } from "@/i18n/config";
 import type { FinancialYear } from "@/modules/accounting/money-repository";
 import type { MoneyAccountWithOpening } from "@/modules/accounting/money-service";
-import { STATEMENT_MAX_BYTES, type DateFormat } from "@/modules/accounting/statement-csv";
+import { accountNameIn, STATEMENT_MAX_BYTES, type DateFormat } from "@/modules/accounting/statement-csv";
 import type { StatementImportResult, StatementLineError, StatementPreview } from "@/modules/accounting/statement-import-service";
-import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select } from "@/ui/primitives";
-import { AddAccountButton, openFirstYear, useFirstYear } from "@/ui/start-books/StartBooks";
+import { Button, ButtonLink, EmptyState, ErrorState, Field, LoadingState, Notice, PageHeader, Select, TextInput } from "@/ui/primitives";
+import { openFirstYear, useFirstYear } from "@/ui/start-books/StartBooks";
 import { formatDateRange } from "@/ui/format";
 import { useUrlLocale } from "@/ui/useUrlLocale";
 
 import styles from "../../_money/money.module.css";
 import { PendingLines } from "../review/PendingLines";
 import { FileStep } from "./FileStep";
+import { takeHandedFile } from "./handed-file";
 import local from "./import.module.css";
 import { columnsFrom, fill, mappingFrom, noColumns, pick, type Columns, type Result } from "./import-shared";
 import { PdfStep } from "./PdfStep";
@@ -45,9 +46,13 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const [accounts, setAccounts] = useState<ListedAccount[]>([]);
   const [accountId, setAccountId] = useState("");
   const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+  /** The name for the first bank account, asked with the file already chosen; null when there is nothing to ask. */
+  const [accountName, setAccountName] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
   const [preview, setPreview] = useState<StatementPreview | null>(null);
   const [columns, setColumns] = useState<Columns>(noColumns);
   const [dateFormat, setDateFormat] = useState<DateFormat | "">("");
+  const [starts, setStarts] = useState(true);
   const [fileError, setFileError] = useState<string | null>(null);
   const [imported, setImported] = useState<ImportNote | null>(null);
   /** Counts what went in on this visit: the lines left to review are read again each time. */
@@ -56,8 +61,9 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   const [pdfActive, setPdfActive] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const readOnly = !canEdit || forbidden;
-  // The reader needs only a year: the first statement opens it, as the first account does.
-  const opensYear = firstYear && readerOn && !readOnly;
+  // A statement needs only a year, and the first one opens it, as the first account does.
+  const opensYear = firstYear && !readOnly;
+  const canStart = !readOnly && (year !== null || opensYear);
   const newYear = useFirstYear(businessId, opensYear);
 
   const send = async (url: string, method: "POST" | "PATCH" | "DELETE", body?: unknown): Promise<Result> => {
@@ -72,8 +78,10 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
     }
   };
 
-  const load = async () => {
+  /** The accounts in use, or null when they could not be read. */
+  const load = async (): Promise<ListedAccount[] | null> => {
     try {
+      let active: ListedAccount[] = [];
       const yearsResponse = await fetch(`${api}/financial-years`);
       if (!yearsResponse.ok) throw new Error();
       const years = await yearsResponse.json() as FinancialYear[];
@@ -82,15 +90,17 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
       if (open) {
         const response = await fetch(`${api}/money-accounts?yearId=${encodeURIComponent(open.id)}`);
         if (!response.ok) throw new Error();
-        const active = (await response.json() as ListedAccount[]).filter((account) => account.isActive);
+        active = (await response.json() as ListedAccount[]).filter((account) => account.isActive);
         setAccounts(active);
         setAccountId((current) => active.some((account) => account.id === current) ? current : (active.find((account) => account.kind === "bank") ?? active[0])?.id ?? "");
       }
       setYear(open);
       setLoadError(false);
       setLoaded(true);
+      return active;
     } catch {
       setLoadError(true);
+      return null;
     }
   };
 
@@ -101,6 +111,12 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   useEffect(() => {
     if (opensYear && pdfActive) void openFirstYear(businessId).then((opened) => { if (opened) void load(); });
   }, [businessId, opensYear, pdfActive]);
+
+  // A CSV taken to «Subir» comes with its owner.
+  useEffect(() => {
+    const handed = loaded ? takeHandedFile(businessId) : null;
+    if (handed && canStart) void chooseFile(handed);
+  }, [businessId, loaded]);
 
   // After the first preview of a file, the keyboard and the screen go to step 2.
   useEffect(() => {
@@ -137,28 +153,53 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
   };
 
   const chooseFile = async (chosen: File) => {
-    setPreview(null); setColumns(noColumns); setDateFormat(""); setImported(null); setFileError(null); setFile(null);
+    setPreview(null); setColumns(noColumns); setDateFormat(""); setStarts(true); setImported(null); setFileError(null); setFile(null); setAccountName(null); setNameError(null);
+    let known: ListedAccount[] | null = accounts;
     if (opensYear && (isPdf(chosen) || isCsv(chosen))) {
       setBusy("year");
       const opened = await openFirstYear(businessId);
       setBusy(null);
       if (!opened) { setFileError(messages[locale].moneySettings.saveError); return; }
-      await load();
+      known = await load();
     }
     if (isPdf(chosen)) {
       if (readerOn) setPdf(chosen); else setFileError(copy.pdfOff);
       return;
     }
     if (!isCsv(chosen)) { setFileError(copy.fileErrors.WRONG_TYPE); return; }
-    if (accounts.length === 0) { setFileError(copy.notReady); return; }
+    if (known === null) return;
     if (chosen.size > STATEMENT_MAX_BYTES) {
       setFileError(copy.fileErrors.TOO_LARGE);
       return;
     }
     const text = await chosen.text();
+    const bank = known.find((account) => account.kind === "bank");
+    if (!bank) {
+      try { setAccountName(accountNameIn(text)); } catch (error) { setFileError(pick(copy.fileErrors, (error as { code?: string }).code, copy.requestError)); return; }
+    }
     setFile({ name: chosen.name, text });
+    if (!bank) return;
     focusPreview.current = true;
-    await runPreview(text, { accountId });
+    await runPreview(text, { accountId: accountId || bank.id });
+  };
+
+  /** The first statement names its account, and goes on with it. */
+  const addAccount = async () => {
+    const name = accountName?.trim();
+    if (!file) return;
+    if (!name) { setNameError(ui.startBooks.needsName); return; }
+    setBusy("account"); setNameError(null);
+    const made = await send(`${api}/money-accounts`, "POST", { name, kind: "bank", locale });
+    if (!made.ok) {
+      setNameError(pick(messages[locale].moneySettings.errors, made.code, messages[locale].moneySettings.saveError));
+      setBusy(null);
+      return;
+    }
+    const { id } = made.body as { id: string };
+    await load();
+    setAccountId(id); setAccountName(null);
+    focusPreview.current = true;
+    await runPreview(file.text, { accountId: id });
   };
 
   const changeColumns = (patch: Partial<Columns>) => {
@@ -189,7 +230,7 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
     if (!file || !preview || (blocked && !inBoth) || !year) return;
     const mapping = mappingFrom(columns);
     setBusy("import"); setFileError(null); setImported(null);
-    const result = await send(`${api}/statement-imports?locale=${locale}`, "POST", { accountId, csv: file.text, ...(mapping ? { mapping } : {}), ...(dateFormat ? { dateFormat } : {}), ...(inBoth ? { inBoth } : {}) });
+    const result = await send(`${api}/statement-imports?locale=${locale}`, "POST", { accountId, csv: file.text, ...(mapping ? { mapping } : {}), ...(dateFormat ? { dateFormat } : {}), ...(inBoth ? { inBoth } : {}), ...(preview.opening && starts ? { setOpening: true } : {}) });
     if (result.ok) {
       const done = result.body as StatementImportResult;
       setImported({ count: done.imported, rejected: done.rejected ?? [], fileAlreadyImported: done.fileAlreadyImported === true });
@@ -225,23 +266,26 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
       {readOnly && <Notice tone="info">{copy.readOnly}</Notice>}
       {loadError ? <ErrorState title={copy.loadErrorTitle} body={copy.loadError} retry={{ label: ui.states.retry, onClick: retry }} />
         : !loaded ? <LoadingState label={ui.states.loadingDefault} />
-        : !ready && !pdfReady ? (
-          <EmptyState title={copy.notReadyTitle} body={readOnly ? copy.notReady : firstYear || year ? ui.startBooks.accountFirst : copy.notReady} action={(
-            <div className="lh-actions">
-              {readOnly ? null
-                : firstYear || year ? <AddAccountButton businessId={businessId} hasYear={year !== null} variant="primary" label={messages[locale].moneySettings.addAccount} onDone={() => void load()} /> : null}
-              <ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>
-            </div>
-          )} />
+        : !ready && !pdfReady && !canStart ? (
+          <EmptyState title={copy.notReadyTitle} body={copy.notReady} action={<ButtonLink variant="secondary" href={hrefFor(`/business/${businessId}/settings/accounts`)}>{copy.notReadyLink}</ButtonLink>} />
         )
         : (
           <>
             {!readOnly && !pdfActive && (
-              <FileStep copy={copy} pdf={pdfReady} disabled={busy !== null || pdf !== null} onFile={(chosen) => void chooseFile(chosen)}>
+              <FileStep copy={copy} pdf={pdfReady} chosen={file !== null} disabled={busy !== null || pdf !== null} onFile={(chosen) => void chooseFile(chosen)}>
                 {opensYear && newYear && <p className={styles.muted}>{fill(ui.startBooks.withYear, { range: formatDateRange(newYear.startDate, newYear.endDate, locale) })}</p>}
                 {fileError && <Notice tone="error">{fileError}</Notice>}
                 {file && <p className={styles.muted}>{fill(copy.fileChosen, { name: file.name })}</p>}
-                {file && accounts.length > 1 && (
+                {file && accountName !== null && (
+                  <form className={styles.rowForm} noValidate onSubmit={(event) => { event.preventDefault(); void addAccount(); }}>
+                    <p className={styles.line}>{copy.nameAccount}</p>
+                    <Field label={messages[locale].statementPdf.newAccountName} hint={ui.startBooks.nameHint} error={nameError}>
+                      {(control) => <TextInput {...control} maxLength={100} autoComplete="off" enterKeyHint="next" autoFocus value={accountName} disabled={busy !== null} onChange={(event) => { setAccountName(event.target.value); setNameError(null); }} />}
+                    </Field>
+                    <div className="lh-actions"><Button type="submit" variant="primary" busy={busy === "account"}>{messages[locale].capture.common.continue}</Button></div>
+                  </form>
+                )}
+                {file && accountName === null && accounts.length > 1 && (
                   <Field label={copy.account}>
                     {(control) => (
                       <Select {...control} value={accountId} disabled={busy !== null} onChange={(event) => changeAccount(event.target.value)}>
@@ -278,8 +322,8 @@ export function ImportClient({ businessId, canEdit, readerOn }: { businessId: st
             )}
 
             {!readOnly && preview && file && (
-              <PreviewStep preview={preview} columns={columns} dateFormat={dateFormat} busy={busy !== null} blocked={blocked} locale={locale} copy={copy} movementCopy={movementCopy} bankCopy={bankCopy}
-                onColumns={changeColumns} onDateFormat={changeDateFormat} onImport={() => void runImport()} />
+              <PreviewStep preview={preview} columns={columns} dateFormat={dateFormat} busy={busy !== null} blocked={blocked} starts={starts} locale={locale} copy={copy} movementCopy={movementCopy} bankCopy={bankCopy}
+                onColumns={changeColumns} onDateFormat={changeDateFormat} onStarts={setStarts} onImport={() => void runImport()} />
             )}
 
             {turn > 0 ? (

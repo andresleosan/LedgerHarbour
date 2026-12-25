@@ -45,12 +45,16 @@ export interface ParsedStatement {
   rows: StatementRow[];
   skipped: { zero: number; notSterling: number; notCompleted: number };
   errors: Array<{ line: number; reason: StatementLineReason }>;
+  /** What the account held before the first line and after the last, when the file's balance column proves it. */
+  balances: { openingPence: number; closingPence: number } | null;
 }
 
 const DATE_NAMES = ["date", "transaction date", "completed date", "posting date", "posted date", "booking date", "value date"];
 const DESCRIPTION_NAMES = ["description", "transaction description", "narrative", "details", "transaction details", "payee", "name", "memo", "reference"];
 const AMOUNT_NAMES = ["amount", "value", "transaction amount", "amount (gbp)", "amount (£)"];
 const PAIR_NAMES: Array<[string, string]> = [["paid in", "paid out"], ["money in", "money out"], ["credit", "debit"], ["credit amount", "debit amount"], ["in", "out"]];
+const ACCOUNT_NAMES = ["account name", "account"];
+const BALANCE_NAMES = ["balance", "running balance", "account balance", "balance (gbp)", "balance (£)"];
 const CURRENCY_NAMES = ["currency", "ccy"];
 const STATUS_NAMES = ["state", "status"];
 const NOT_COMPLETED = /pending|declined|reverted|failed/i;
@@ -214,26 +218,70 @@ function readAmount(text: string): number | null {
   return (before || after) === "-" ? -pence : sign * pence;
 }
 
-type Candidate = { line: number; date: ReadDate; description: string; amountPence: number };
+/** One balance as printed: null for an empty cell, NaN for one that cannot be read. */
+type Balanced = { date: string; amountPence: number; balancePence: number | null };
 
-export function parseStatementCsv(text: string, options: { mapping?: StatementMapping; dateFormat?: DateFormat } = {}): ParsedStatement {
+/** The balances of the lines in this order, oldest first; null unless every balance printed follows from the same opening one. */
+function followed(lines: readonly Balanced[]): ParsedStatement["balances"] {
+  let moved = 0;
+  let opening: number | null = null;
+  for (const { amountPence, balancePence } of lines) {
+    moved += amountPence;
+    if (balancePence === null) continue;
+    if (Number.isNaN(balancePence) || (opening !== null && opening !== balancePence - moved)) return null;
+    opening = balancePence - moved;
+  }
+  return opening === null ? null : { openingPence: opening, closingPence: opening + moved };
+}
+
+/** Banks write the newest line first or last: the dates say which and, within one day, the balances, if only one way adds up. */
+function balancesOf(lines: readonly Balanced[]): ParsedStatement["balances"] {
+  // One balance among several lines has nothing to be checked against.
+  if (lines.length === 0 || lines.filter((line) => line.balancePence !== null).length < Math.min(2, lines.length)) return null;
+  const [first, last] = [lines[0].date, lines[lines.length - 1].date];
+  const upwards = first <= last ? followed(lines) : null;
+  const downwards = first >= last ? followed([...lines].reverse()) : null;
+  if (upwards && downwards && upwards.openingPence !== downwards.openingPence) return null;
+  return upwards ?? downwards;
+}
+
+/** The file's records, its header first; a file that is empty, too big or badly quoted is refused. */
+function recordsOf(text: string): ReturnType<typeof tokenize> {
   if (typeof text !== "string") throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.EMPTY_STATEMENT);
   if (text.length > STATEMENT_MAX_BYTES || utf8Bytes(text) > STATEMENT_MAX_BYTES) throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.TOO_LARGE);
-  const records = tokenize(text.startsWith("﻿") ? text.slice(1) : text);
+  const records = tokenize(text.startsWith("\uFEFF") ? text.slice(1) : text);
   if (records.length === 0) throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.EMPTY_STATEMENT);
-  const [header, ...data] = records;
+  return records;
+}
+
+/** The name the file gives its account, when every line says the same one; empty otherwise. An account number is not a name. */
+export function accountNameIn(text: string): string {
+  const [header, ...data] = recordsOf(text);
+  const names = header.fields.map(normalise);
+  const column = ACCOUNT_NAMES.map((name) => names.indexOf(name)).find((found) => found !== -1);
+  if (column === undefined) return "";
+  const [said = "", ...others] = new Set(data.map(({ fields }) => (fields[column] ?? "").trim().replace(/^'/, "")));
+  return others.length === 0 && /\p{L}/u.test(said) && said.replace(/\D/g, "").length < 6 ? said.slice(0, 100) : "";
+}
+
+type Candidate = { line: number; date: ReadDate; description: string; amountPence: number; balancePence: number | null };
+
+export function parseStatementCsv(text: string, options: { mapping?: StatementMapping; dateFormat?: DateFormat } = {}): ParsedStatement {
+  const [header, ...data] = recordsOf(text);
   if (data.length > STATEMENT_MAX_LINES) throw new StatementCsvError(STATEMENT_CSV_ERROR_CODES.TOO_LARGE);
   const headers = header.fields.map((name) => name.trim());
   const mapping = options.mapping ? validateMapping(options.mapping, headers.length) : detectMapping(headers);
   const skipped = { zero: 0, notSterling: 0, notCompleted: 0 };
   const errors: ParsedStatement["errors"] = [];
-  const result = (rows: StatementRow[], dateFormat: DateFormat | null, needsDateFormat: boolean): ParsedStatement => ({ headers, mapping, dateFormat, needsDateFormat, rows, skipped, errors });
+  const result = (rows: StatementRow[], dateFormat: DateFormat | null, needsDateFormat: boolean, balances: ParsedStatement["balances"] = null): ParsedStatement => ({ headers, mapping, dateFormat, needsDateFormat, rows, skipped, errors, balances });
   if (!mapping) return result([], null, false);
 
   const names = headers.map(normalise);
   const currency = names.findIndex((name) => CURRENCY_NAMES.includes(name));
   const status = names.findIndex((name) => STATUS_NAMES.includes(name));
-  const needed = Math.max(...Object.values(mapping));
+  const mapped: number[] = Object.values(mapping);
+  const balance = names.findIndex((name, column) => BALANCE_NAMES.includes(name) && !mapped.includes(column));
+  const needed = Math.max(...mapped);
   const candidates: Candidate[] = [];
   for (const { line, fields } of data) {
     if (fields.length <= needed) { errors.push({ line, reason: "MISSING_COLUMNS" }); continue; }
@@ -258,7 +306,8 @@ export function parseStatementCsv(text: string, options: { mapping?: StatementMa
     const main = cell(mapping.description);
     const reference = mapping.reference === undefined ? "" : cell(mapping.reference);
     const description = reference && reference.toLowerCase() !== main.toLowerCase() ? [main, reference].filter(Boolean).join(" ") : main;
-    candidates.push({ line, date: readDate(cell(mapping.date)), description, amountPence });
+    const balancePence = balance === -1 || cell(balance) === "" ? null : readAmount(cell(balance)) ?? NaN;
+    candidates.push({ line, date: readDate(cell(mapping.date)), description, amountPence, balancePence });
   }
 
   const numeric = candidates.filter((candidate) => !("iso" in candidate.date));
@@ -266,11 +315,15 @@ export function parseStatementCsv(text: string, options: { mapping?: StatementMa
   if (!options.dateFormat && onlyMonthFirst) return result([], null, true);
   const dateFormat = options.dateFormat ?? (numeric.length > 0 ? "day_first" : null);
   const rows: StatementRow[] = [];
+  const balanced: Balanced[] = [];
   for (const candidate of candidates) {
     const date = "iso" in candidate.date ? candidate.date.iso : dateFormat === "month_first" ? candidate.date.monthFirst : candidate.date.dayFirst;
     if (date === null) errors.push({ line: candidate.line, reason: "INVALID_DATE" });
-    else rows.push({ line: candidate.line, date, description: candidate.description, amountPence: candidate.amountPence });
+    else {
+      rows.push({ line: candidate.line, date, description: candidate.description, amountPence: candidate.amountPence });
+      balanced.push({ date, amountPence: candidate.amountPence, balancePence: candidate.balancePence });
+    }
   }
   errors.sort((left, right) => left.line - right.line);
-  return result(rows, dateFormat, false);
+  return result(rows, dateFormat, false, errors.length > 0 ? null : balancesOf(balanced));
 }

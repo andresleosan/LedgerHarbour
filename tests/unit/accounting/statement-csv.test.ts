@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { STATEMENT_CSV_ERROR_CODES, STATEMENT_MAX_BYTES, STATEMENT_MAX_LINES, parseStatementCsv } from "../../../src/modules/accounting/statement-csv";
+import { STATEMENT_CSV_ERROR_CODES, STATEMENT_MAX_BYTES, STATEMENT_MAX_LINES, accountNameIn, parseStatementCsv } from "../../../src/modules/accounting/statement-csv";
 
 // Synthetic statements only: invented payees and amounts.
 const csv = (...lines: string[]) => lines.join("\n");
@@ -172,5 +172,53 @@ describe("statement CSV: amounts", () => {
   it("skips zero amounts", () => {
     expect(one("0")).toBe("skipped");
     expect(pence("-0.00").skipped.zero).toBe(1);
+  });
+});
+
+describe("statement CSV: what the account held", () => {
+  const balances = (...lines: string[]) => parseStatementCsv(csv("Date,Description,Amount,Balance", ...lines)).balances;
+  const held = { openingPence: 100000, closingPence: 131000 };
+
+  it("works it out from the balance column, oldest or newest first, with one balance a day or an overdraft", () => {
+    expect(balances("2026-12-01,Takings,620.00,1620.00", "2026-12-04,Beer,-310.00,1310.00")).toEqual(held);
+    expect(balances("2026-12-04,Beer,-310.00,1310.00", "2026-12-01,Takings,620.00,1620.00")).toEqual(held);
+    expect(balances("2026-12-01,Takings,620.00,", "2026-12-01,Beer,-300.00,1320.00", "2026-12-02,Fee,-10.00,1310.00")).toEqual(held);
+    expect(balances("2026-12-01,Beer,-310.00,\"-1,310.00\"")).toEqual({ openingPence: -100000, closingPence: -131000 });
+    // Two lines of one day: the order in which they add up is the one that counts.
+    expect(balances("2026-12-01,Beer,-310.00,1310.00", "2026-12-01,Takings,620.00,1620.00")).toEqual(held);
+    expect(parseStatementCsv(csv("Date,Details,Paid out,Paid in,Balance (£)", "2026-12-01,Takings,,620.00,1620.00", "2026-12-04,Beer,310.00,,1310.00")).balances).toEqual(held);
+  });
+
+  it("says nothing when the column does not follow from the lines, cannot be read or is not there", () => {
+    expect(balances("2026-12-01,Takings,620.00,1620.00", "2026-12-04,Beer,-310.00,1310.01")).toBeNull();
+    expect(balances("2026-12-01,Takings,620.00,1620.00", "2026-12-04,Beer,-310.00,1310.00 OD")).toBeNull();
+    // One balance in a file of several lines has nothing to be checked against.
+    expect(balances("2026-12-01,Takings,620.00,", "2026-12-04,Beer,-310.00,1310.00")).toBeNull();
+    // It could be read either way round, with two answers.
+    expect(balances("2026-12-01,Beer,-10.00,90.00", "2026-12-01,Refund,10.00,100.00")).toBeNull();
+    expect(balances("2026-12-01,Takings,620.00,1620.00", "2026-12-04,Beer,bad,1310.00")).toBeNull();
+    expect(balances()).toBeNull();
+    expect(parseStatementCsv(csv("Date,Description,Amount", "2026-12-01,Takings,620.00")).balances).toBeNull();
+    // The owner pointed the amount at it: it is not a balance then.
+    expect(parseStatementCsv(csv("Date,Description,Amount,Balance", "2026-12-01,Takings,620.00,1620.00"), { mapping: { date: 0, description: 1, amount: 3 } }).balances).toBeNull();
+  });
+});
+
+describe("statement CSV: the name of its account", () => {
+  const named = (...values: string[]) => accountNameIn(csv("Date,Description,Amount,Account Name", ...values.map((value) => `2026-12-01,Shop,-1.00,${value}`)));
+
+  it("is what its own column says, the same on every line", () => {
+    expect(named("Harbour Current", "Harbour Current")).toBe("Harbour Current");
+    // The apostrophe that stops a spreadsheet from changing it is not part of the name.
+    expect(named("'HARBOUR BAR")).toBe("HARBOUR BAR");
+  });
+
+  it("is nothing when the lines differ, it is a number or there is no such column", () => {
+    expect(named("One", "Two")).toBe("");
+    expect(named("20-00-00 12345678")).toBe("");
+    expect(named("GB29NWBK60161331926819")).toBe("");
+    expect(accountNameIn(csv("Date,Description,Amount", "2026-12-01,Shop,-1.00"))).toBe("");
+    expect(accountNameIn("Date,Description,Amount,Account Name")).toBe("");
+    expect(() => accountNameIn("\n")).toThrow(expect.objectContaining({ code: STATEMENT_CSV_ERROR_CODES.EMPTY_STATEMENT }));
   });
 });

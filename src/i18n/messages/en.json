@@ -798,6 +798,7 @@
     "stepFile": "Statement file",
     "account": "Which account is it?",
     "chooseAccount": "Choose an account",
+    "nameAccount": "This is your first bank account: give it a name and we carry on.",
     "fileHelp": "PDF (up to 20 pages) or CSV. What you already have is not added twice.",
     "chooseFile": "Choose file",
     "fileChosen": "File: {name}",

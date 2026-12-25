@@ -6,7 +6,8 @@
 import type { InvoiceReadings, InvoiceReadingView } from "@/modules/invoices/invoice-reading";
 import type { PendingInvoice, PendingInvoices } from "@/modules/invoices/pending-invoices";
 
-import { fingerprintOf, MAX_FILE_BYTES, shrinkPhoto } from "./upload-file";
+import { handFile } from "../movements/import/handed-file";
+import { fingerprintOf, isCsv, MAX_FILE_BYTES, shrinkPhoto } from "./upload-file";
 
 export const UPLOADS_AT_ONCE = 3;
 /** Fingerprints asked about together, so the first papers leave before the last ones are looked at. */
@@ -46,6 +47,8 @@ export interface Paper {
   invoice?: PaperInvoice;
   /** null: it looks like a statement and nothing was stored. */
   statement?: PaperStatement | null;
+  /** A bank's CSV: it stays here, unsent, until the owner takes it to the import. */
+  csv?: boolean;
   existing?: ExistingPaper;
   error?: PaperError;
   /** The last thing asked of it could not be done. */
@@ -264,6 +267,13 @@ export class PaperQueue {
     await this.ask([key]);
   }
 
+  /** Leaves this list for the import page, which opens with it. */
+  toImport(key: string): void {
+    const file = this.find(key)?.file;
+    if (file) handFile(this.businessId, file);
+    this.remove(key);
+  }
+
   // ---- Before sending: does it fit, and is it there already?
   private async prepare(): Promise<void> {
     if (this.preparing) return;
@@ -287,6 +297,7 @@ export class PaperQueue {
     const paper = this.find(key);
     if (!paper?.file) return;
     if (paper.file.size === 0) { this.refuse(key, { code: "EMPTY_DOCUMENT" }); return; }
+    if (!paper.other && isCsv(paper.file)) { this.update(key, { step: "statement", statement: null, csv: true }); return; }
     let file = paper.file;
     if (file.size > MAX_FILE_BYTES) {
       const smaller = await shrinkPhoto(file);

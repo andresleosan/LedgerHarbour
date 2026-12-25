@@ -798,6 +798,7 @@
     "stepFile": "Archivo del extracto",
     "account": "¿De qué cuenta es?",
     "chooseAccount": "Elige una cuenta",
+    "nameAccount": "Es tu primera cuenta de banco: ponle un nombre y seguimos.",
     "fileHelp": "PDF (hasta 20 páginas) o CSV. Lo que ya tengas no se añade dos veces.",
     "chooseFile": "Elegir archivo",
     "fileChosen": "Archivo: {name}",

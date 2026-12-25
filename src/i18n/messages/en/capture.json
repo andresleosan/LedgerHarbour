@@ -131,6 +131,7 @@
     "statementDone": "Statement: already in your movements",
     "statementFailed": "Statement: it could not be read",
     "statementFound": "This looks like a bank statement",
+    "csvFound": "CSV files from your bank go in through “Import statement”.",
     "seeStatement": "See the statement",
     "importStatement": "Import it",
     "sending": "Uploading {i} of {n}. Do not close this tab yet.",

@@ -12,6 +12,7 @@ export const CHECK_FIX: Record<string, { href: string; anchor: boolean }> = {
   bank_covered: { href: "/bank", anchor: false },
   bank_reconciled: { href: "/bank", anchor: false },
   mark_reviewed: { href: "/bank", anchor: false },
+  add_balances: { href: "/bank", anchor: false },
   tray_empty: { href: "/movements/review", anchor: false },
   loans_split: { href: "/bank", anchor: false },
   unpaid_suppliers_confirmed: { href: "#unpaid", anchor: true },
