@@ -139,7 +139,8 @@ async function paidAllAlone(resolved: Resolved, source: OpenItemSource | undefin
 /** The history of a line that waits again without the category it had, written with that change. */
 export const categoryTakenOff = (line: Movement) => ({ type: "movement_updated", entityId: line.id, metadata: { financialYearId: line.financialYearId, moneyAccountId: line.moneyAccountId } });
 
-export function createAllocationWriter(bank?: BankRepository, dependencies: Omit<AllocationDependencies, "bank"> = {}): AllocationWriter {
+/** `ofTheWhole` says that a line's category is right for all of it, whatever its items paid: it keeps it when they let it go. */
+export function createAllocationWriter(bank?: BankRepository, dependencies: Omit<AllocationDependencies, "bank"> = {}, ofTheWhole?: (line: Movement) => Promise<boolean>): AllocationWriter {
   return {
     async allocate(businessId, movementId, parts, actorId) {
       const resolved = resolve({ ...dependencies, bank });
@@ -170,7 +171,7 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
           const magnitude = Math.abs(part.amountPence);
           if (magnitude === 0) {
             // Removing a part: the allocation goes and its source is told the smaller total.
-            if (previous.length > 0 && movement.origin === "statement" && movement.headingId !== null) {
+            if (previous.length > 0 && movement.origin === "statement" && movement.headingId !== null && !(await ofTheWhole?.(movement))) {
               waits ||= !(await paidAllAlone(resolved, sources.find((candidate) => candidate.source === part.source), businessId, pence, previous));
             }
             for (const row of previous) {

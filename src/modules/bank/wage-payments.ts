@@ -77,7 +77,7 @@ async function trim(books: WageBooks, businessId: BusinessId, run: Pick<PayRun, 
   }
 }
 
-/** A cancelled run is paid by nothing: each payment goes back to what it was filed as. */
+/** A cancelled run is paid by nothing: each payment filed as wages is wages again, and what had another category for the rest of it waits. */
 async function release(books: WageBooks, businessId: BusinessId, payRunId: string, actorId: UserId): Promise<void> {
   const paidBy = new Set((await books.bank.listAllocationsForItem(businessId, NET_PAY, payRunId)).map((allocation) => allocation.movementId));
   const open = new Set((await books.money.listYears(businessId)).filter((year) => year.status === "open").map((year) => year.id));
@@ -94,7 +94,8 @@ export function wagePayments(persistence: PersistenceContext): WagePayments {
     payroll: async () => persistence.payrollRepository, ledger: async () => ledger, allocations: async () => persistence.allocationReader,
     profiles: async () => persistence.profileReader, today: () => new Date().toISOString().slice(0, 10),
   });
-  const books: WageBooks = { money, bank, chart, ledger, allocations: createAllocationWriter(bank, { money, ledger, tenancy, sources: () => sources }) };
+  const areWages = async (line: Movement) => (await chart.listHeadingMap(line.businessId)).get(line.headingId!) === SYSTEM.wages;
+  const books: WageBooks = { money, bank, chart, ledger, allocations: createAllocationWriter(bank, { money, ledger, tenancy, sources: () => sources }, areWages) };
   return {
     filed: async (businessId, run) => (await filedAsWages(books, businessId, run)).map((movement) => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount })),
     join: (businessId, run, movementIds, actorId) => join(books, businessId, run, movementIds, actorId),

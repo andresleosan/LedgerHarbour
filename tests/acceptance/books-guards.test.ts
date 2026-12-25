@@ -331,6 +331,19 @@ it("takings and payroll tax already matched to the bank are not cancelled under 
   expect((await balances(l)).wages_payable ?? 0).toBe(0);
 });
 
+it("a payment waits whole when its category was only for what a cancelled pay run left of it", async () => {
+  l = await lab("E");
+  await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });
+  const run = await l.w.ok<{ id: string }>("POST", `${l.w.base}/payroll/imports`, { period: "2026-03", runDate: "2026-03-31", csv: "employee,gross,itis,primary,secondary,net\nAlex Invented,1000.00,100.00,50.00,60.00,850.00\n" });
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-31", narrative: "ALEX PAY", amountPence: -90_000 }]);
+  const { id } = await movementCalled(l, "ALEX PAY");
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: id, parts: [{ source: "net_pay", itemId: run.id, amountPence: 85_000 }] });
+  await l.w.ok("POST", `${l.w.base}/review/${id}`, { choice: { kind: "category", headingId: l.books.headings["Phone"] }, keepRule: false });
+  await l.w.ok("POST", `${l.w.base}/payroll/runs/${run.id}/void`, {});
+  expect((await review(l)).lines.map((line) => line.movementId)).toContain(id);
+  expect((await balances(l))["expense.office"] ?? 0).toBe(0);
+});
+
 it("a payroll summary imported again, corrected, takes the place of the first one", async () => {
   l = await lab("E");
   for (const fullName of ["Alex Invented", "Sam Invented"]) await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName, payBasis: "salary", monthlySalary: "1900.00" });

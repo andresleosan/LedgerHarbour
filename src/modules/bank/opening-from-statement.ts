@@ -86,4 +86,3 @@ async function save(books: OpeningBooks, businessId: BusinessId, year: Financial
   await books.money.setOpening(businessId, accountId, year.id, formatPence(pence));
   await books.audit({ type: OPENING_SET, entityId: accountId, metadata: { financialYearId: year.id, from: FROM_STATEMENT } });
 }
-
