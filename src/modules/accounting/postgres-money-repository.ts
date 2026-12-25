@@ -224,8 +224,8 @@ export function createPostgresMoneyRepository(database: Database): MoneyReposito
       .orderBy(...liveOrder)).map(mapMovement);
     }, database),
 
-    listInvoiceMovements: guarded(async (db, businessId: BusinessId, invoiceId: string) => (await db.select().from(movements)
-      .where(and(eq(movements.businessId, businessId), eq(movements.sourceInvoiceId, invoiceId), isNull(movements.deletedAt)))
+    listInvoiceMovements: guarded(async (db, businessId: BusinessId, invoiceId: string, deletedToo?: boolean) => (await db.select().from(movements)
+      .where(and(eq(movements.businessId, businessId), eq(movements.sourceInvoiceId, invoiceId), deletedToo ? undefined : isNull(movements.deletedAt)))
       .orderBy(asc(movements.createdSeq))).map(mapMovement), database),
   };
 }

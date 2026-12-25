@@ -33,11 +33,12 @@ it("a saved rule leaves the payment of a waiting invoice for the person", async 
   expect(next.body).toMatchObject({ imported: 1, codedByRules: 1 });
 });
 
-it("a payment already typed answers one bank line, not the next month's too", async () => {
+it.each([["as it was typed", false], ["put right in between", true]])("a payment already typed answers one bank line, not the next month's too: %s", async (_, changed) => {
   l = await lab("S1");
-  await l.w.ok("POST", `${l.w.base}/movements`, { accountId: l.books.bankAccountId, date: "2026-03-30", narrative: "Rent typed", headingId: l.books.headings["Premises"], amount: "-500.00" });
+  const { id } = await l.w.ok<{ id: string }>("POST", `${l.w.base}/movements`, { accountId: l.books.bankAccountId, date: "2026-03-30", narrative: "Rent typed", headingId: l.books.headings["Premises"], amount: "-500.00" });
   const march = [{ date: "2026-03-31", narrative: "RENT MARCH", amountPence: -50_000 }];
   expect((await statement(l, "2026-03-01", "2026-03-31", march)).body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
+  if (changed) await l.w.ok("PATCH", `${l.w.base}/movements/${id}`, { headingId: l.books.headings["Phone"], date: "2026-03-29" });
   const april = await statement(l, "2026-04-01", "2026-04-30", [{ date: "2026-04-03", narrative: "RENT APRIL", amountPence: -50_000 }], { balances: false });
   expect(april.body).toMatchObject({ imported: 1, counts: { alreadyRecorded: 0 } });
   // March again, in a file that also covers April: nothing goes in twice.

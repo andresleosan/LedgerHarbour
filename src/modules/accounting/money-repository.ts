@@ -155,8 +155,8 @@ export interface MoneyRepository {
   findMovement(id: string, businessId: BusinessId): Promise<Movement | null>;
   /** Live movements by date, then creation order. */
   listMovements(businessId: BusinessId, yearId: string, accountId?: string): Promise<Movement[]>;
-  /** Live movements of one invoice, in creation order. */
-  listInvoiceMovements(businessId: BusinessId, invoiceId: string): Promise<Movement[]>;
+  /** Live movements of one invoice, in creation order; with `deletedToo`, all it ever had. */
+  listInvoiceMovements(businessId: BusinessId, invoiceId: string, deletedToo?: boolean): Promise<Movement[]>;
 }
 
 export interface InMemoryMoneyRepository extends MoneyRepository {
@@ -320,9 +320,9 @@ class MemoryMoneyRepository implements InMemoryMoneyRepository {
     return this.findMovement(id, businessId);
   }
 
-  private live(filter: (movement: Movement) => boolean): Movement[] {
+  private live(filter: (movement: Movement) => boolean, deletedToo = false): Movement[] {
     return [...this.movements.values()]
-      .filter((movement) => movement.deletedAt === null && filter(movement))
+      .filter((movement) => (deletedToo || movement.deletedAt === null) && filter(movement))
       .sort((left, right) => left.movementDate.localeCompare(right.movementDate) || this.sequence.get(left.id)! - this.sequence.get(right.id)!)
       .map((movement) => ({ ...movement }));
   }
@@ -331,8 +331,8 @@ class MemoryMoneyRepository implements InMemoryMoneyRepository {
     return this.live((movement) => movement.businessId === businessId && movement.financialYearId === yearId && (accountId === undefined || movement.moneyAccountId === accountId));
   }
 
-  async listInvoiceMovements(businessId: BusinessId, invoiceId: string): Promise<Movement[]> {
-    return this.live((movement) => movement.businessId === businessId && movement.sourceInvoiceId === invoiceId)
+  async listInvoiceMovements(businessId: BusinessId, invoiceId: string, deletedToo = false): Promise<Movement[]> {
+    return this.live((movement) => movement.businessId === businessId && movement.sourceInvoiceId === invoiceId, deletedToo)
       .sort((left, right) => this.sequence.get(left.id)! - this.sequence.get(right.id)!);
   }
 }

@@ -138,6 +138,23 @@ describe("voiding an invoice a bank line paid", () => {
   });
 });
 
+describe("a payment said with its invoice, whose bank line came since", () => {
+  it.each([["corrected and approved again"], ["its payment saved again on the bank's day"]])("answers that line and not the next month's: %s", async (how) => {
+    l = await openLab("S1");
+    const { invoiceId } = await buy(l, paper("RENT", "2026-03-30", 50_000, { heading: "Premises" }), fromBank(l, "2026-03-30", "500.00"), 0);
+    await statement(l, [{ date: "2026-03-31", narrative: "RENT MARCH", amountPence: -50_000 }]);
+    expect(await books(l)).toEqual({ bank: -50_000, "expense.premises": 50_000 });
+    if (how.startsWith("corrected")) {
+      const { body: { updatedAt } } = await l.w.call<{ updatedAt: string }>("GET", `/api/invoices/${invoiceId}`);
+      await l.w.ok("POST", `/api/invoices/${invoiceId}/correct`, { seen: updatedAt });
+      expect((await approve(l, invoiceId, fromBank(l, "2026-03-30", "500.00"))).status).toBe(200);
+    } else expect((await pay(invoiceId, fromBank(l, "2026-03-31", "500.00"))).status).toBe(200);
+    const lines = await statement(l, [{ date: "2026-04-03", narrative: "RENT APRIL", amountPence: -50_000 }]);
+    expect(await books(l)).toEqual({ bank: -100_000, "expense.premises": 50_000, suspense: 50_000 });
+    expect(await waiting(l)).toEqual([lines["RENT APRIL"]]);
+  });
+});
+
 describe("reviewing again a voided invoice that several bank lines paid", () => {
   it("proposes it as not paid: no payment is written beside the bank's own", async () => {
     l = await openLab("S1");

@@ -458,11 +458,20 @@ export async function removeInvoiceMovements(context: MovementWriteContext, invo
   return current.length;
 }
 
-/** Internal: replaces the invoice's live movements with `rows` (origin forced to invoice). */
-export async function replaceInvoiceMovements(context: MovementWriteContext, invoiceId: string, rows: Omit<InternalMovementInput, "origin" | "sourceInvoiceId">[]): Promise<Movement[]> {
+/**
+ * Internal: replaces the invoice's live movements with `rows` (origin forced to invoice). A bank line that an earlier payment of the
+ * same account and amount answered (`sourceRef`) is answered by the one in its place: the next equal line is another payment.
+ */
+export async function replaceInvoiceMovements(context: MovementWriteContext, invoiceId: string, rows: Omit<InternalMovementInput, "origin" | "sourceInvoiceId" | "sourceRef">[]): Promise<Movement[]> {
   await removeInvoiceMovements(context, invoiceId);
   if (!Array.isArray(rows)) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
-  return createMovementsInTransaction(context, rows.map((row) => ({ ...row, origin: "invoice", sourceInvoiceId: invoiceId })));
+  const answered = rows.length === 0 ? [] : (await context.money.listInvoiceMovements(context.businessId, invoiceId, true)).filter((movement) => movement.sourceRef !== null);
+  const free = new Map(answered.map((movement) => [JSON.stringify([movement.sourceRef, movement.moneyAccountId, movement.amount]), movement]));
+  return createMovementsInTransaction(context, rows.map((row) => {
+    const [key, replaced] = [...free].find(([, movement]) => movement.moneyAccountId === row.accountId && movement.amount === amount(row.amount, false)) ?? [];
+    if (key) free.delete(key);
+    return { ...row, sourceRef: replaced?.sourceRef ?? null, origin: "invoice", sourceInvoiceId: invoiceId };
+  }));
 }
 
 async function findManualMovement(context: MovementWriteContext, movementId: string): Promise<Movement> {
@@ -530,6 +539,8 @@ export async function updateMovement(businessId: BusinessId, movementId: string,
         amount: changes.amount ?? current.amount,
         origin: "manual",
       });
+      // The line of a statement it answered is still answered by it, unless it is moved to another account.
+      if (fields.moneyAccountId === current.moneyAccountId) fields.sourceRef = current.sourceRef;
       const saved = await context.money.updateMovement({ ...current, ...fields, updatedAt: new Date().toISOString() }, context.businessId);
       await appendAudit(context, movementAudit("movement_updated", saved));
       return saved;
