@@ -33,7 +33,7 @@ Todos desde la copia de avance.
 | --- | --- |
 | Instalar, si falta `node_modules` o cambió el lockfile | `corepack pnpm install --frozen-lockfile` |
 | Prueba focal | `corepack pnpm exec vitest run <archivo>` |
-| Verificación de lote | `corepack pnpm lint && corepack pnpm exec tsc --noEmit && corepack pnpm exec vitest run --no-file-parallelism && corepack pnpm build` |
+| Verificación de lote | `corepack pnpm lint && corepack pnpm exec tsc --noEmit && timeout -k 30 5400 corepack pnpm exec vitest run --no-file-parallelism && corepack pnpm build` |
 | Interfaz, a 390 px y 1280 px | `corepack pnpm test:e2e <spec>`; la primera vez, `corepack pnpm exec playwright install chromium` |
 | Dependencia nueva | `corepack pnpm audit --audit-level high` |
 
