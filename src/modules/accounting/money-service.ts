@@ -538,7 +538,7 @@ export async function updateMovement(businessId: BusinessId, movementId: string,
   let updated: Movement;
   try {
     const bank = await bankFor(context.money, dependencies.bank);
-    updated = await context.money.transaction(() => bank.settling(context.businessId, async () => {
+    updated = await context.money.transaction(async () => { await context.money.lockYears(context.businessId); return bank.settling(context.businessId, async () => {
       const current = await findManualMovement(context, movementId);
       // The day's takings would keep their own amount beside it, and the sale would be there twice.
       if (isTakingsCash(current)) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_FROM_TAKINGS);
@@ -552,12 +552,13 @@ export async function updateMovement(businessId: BusinessId, movementId: string,
       });
       // With another amount it would no longer pay what it pays, and would count again in its category beside it.
       if (fields.amount !== current.amount && (await bank.listAllocationsForMovement(context.businessId, current.id)).length > 0) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_PAYS);
-      // The line of a statement it answered is still answered by it, unless it is moved to another account.
-      if (fields.moneyAccountId === current.moneyAccountId) fields.sourceRef = current.sourceRef;
+      // The line of a statement it answered is still answered by it, and is a line of that account.
+      if (fields.moneyAccountId !== current.moneyAccountId && answersBankLine(current)) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ANSWERS_BANK);
+      fields.sourceRef = current.sourceRef;
       const saved = await context.money.updateMovement({ ...current, ...fields, updatedAt: new Date().toISOString() }, context.businessId);
       await appendAudit(context, movementAudit("movement_updated", saved));
       return saved;
-    }));
+    }); });
   } catch (error) {
     throw mapBoundaryError(error);
   }
@@ -570,6 +571,8 @@ export async function deleteMovement(businessId: BusinessId, movementId: string,
   let deleted: Movement;
   try {
     deleted = await context.money.transaction(async () => {
+      // One at a time with a statement coming in, which may be taking this very movement for one of its lines.
+      await context.money.lockYears(context.businessId);
       const movement = await findManualMovement(context, movementId);
       // The import took it for the bank's own line and stored nothing else: without it that money would be nowhere.
       if (answersBankLine(movement) && !isTakingsCash(movement)) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ANSWERS_BANK);
@@ -648,6 +651,7 @@ async function transferWrite(businessId: BusinessId, actor: OnboardingActor, dep
   let outcome: { transfer: Transfer; auditType: string; events?: DomainEvent[] };
   try {
     outcome = await context.money.transaction(async () => {
+      await context.money.lockYears(context.businessId);
       const result = await operation(context);
       await appendAudit(context, transferAudit(result.auditType, result.transfer));
       return result;
@@ -701,6 +705,8 @@ export async function updateTransfer(businessId: BusinessId, transferGroupId: st
     const saved: Movement[] = [];
     for (const [leg, row] of [[current.from, rows[0]], [current.to, rows[1]]] as const) {
       const fields = await resolveRow(context, row);
+      if (fields.moneyAccountId !== leg.moneyAccountId && answersBankLine(leg)) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ANSWERS_BANK);
+      fields.sourceRef = leg.sourceRef;
       const movement = await context.money.updateMovement({ ...leg, ...fields, updatedAt: new Date().toISOString() }, context.businessId);
       await appendAudit(context, movementAudit("movement_updated", movement));
       saved.push(movement);
@@ -712,6 +718,7 @@ export async function updateTransfer(businessId: BusinessId, transferGroupId: st
 export async function deleteTransfer(businessId: BusinessId, transferGroupId: string, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Transfer> {
   return transferWrite(businessId, actor, dependencies, async (context) => {
     const current = await findTransfer(context, transferGroupId);
+    if ([current.from, current.to].some((leg) => leg.origin === "manual" && answersBankLine(leg))) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ANSWERS_BANK);
     // A bank line is never deleted here: undoing the transfer sends it back to «Por revisar» (LH-081).
     const undo = async (leg: Movement) => leg.origin === "statement" ? unlinkStatementLeg(context, leg) : softDelete(context, leg);
     const from = await undo(current.from);

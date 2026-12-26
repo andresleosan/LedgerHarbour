@@ -23,7 +23,10 @@ export interface ConfirmationResult {
 export async function confirmSuggestions(businessId: BusinessId, confirmations: Confirmation[], actor: OnboardingActor, dependencies: BankDependencies = {}): Promise<ConfirmationResult[]> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   if (!Array.isArray(confirmations)) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
-  const writer = createAllocationWriter(context.bank, { money: context.money, ledger: context.ledger, tenancy: context.tenancy, sources: context.sources, stillWaits: dependencies.stillWaits });
+  const writer = (movementId: string) => createAllocationWriter(context.bank, { money: context.money, ledger: context.ledger, tenancy: context.tenancy, sources: context.sources, stillWaits: dependencies.stillWaits ?? (async () => {
+    // A suggestion is for a line with no place yet: one filed meanwhile keeps what it was given.
+    if ((await context.money.findMovement(movementId, context.businessId))?.headingId) throw new BankError(BANK_ERROR_CODES.LINE_NOT_WAITING);
+  }) });
   const results: ConfirmationResult[] = [];
   for (const confirmation of confirmations) {
     try {
@@ -41,7 +44,7 @@ export async function confirmSuggestions(businessId: BusinessId, confirmations: 
         const parts = await context.bank.listAllocationsForMovement(context.businessId, movement.id);
         const paid = (rows: typeof parts) => rows.reduce((total, part) => total + Math.abs(part.amountPence), 0);
         const here = parts.filter((part) => part.source === confirmation.source && part.itemId === confirmation.itemId);
-        await writer.allocate(context.businessId, movement.id, [{ source: confirmation.source, itemId: confirmation.itemId, amountPence: Math.min(Math.abs(penceOf(movement)) - (paid(parts) - paid(here)), Math.abs(item.outstandingPence) + paid(here)) }], context.actorId);
+        await writer(movement.id).allocate(context.businessId, movement.id, [{ source: confirmation.source, itemId: confirmation.itemId, amountPence: Math.min(Math.abs(penceOf(movement)) - (paid(parts) - paid(here)), Math.abs(item.outstandingPence) + paid(here)) }], context.actorId);
       });
       results.push({ movementId: confirmation.movementId, ok: true });
     } catch (error) {

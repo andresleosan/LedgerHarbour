@@ -644,7 +644,8 @@ export async function codeStatementMovement(businessId: BusinessId, movementId: 
       if (!heading) throw new MoneyError(MONEY_ERROR_CODES.HEADING_NOT_FOUND);
       if (!heading.isActive || heading.blockedReason !== null) throw new MoneyError(MONEY_ERROR_CODES.HEADING_NOT_USABLE);
       // What it pays took all of it since the person looked: a category would be a second place for the same money.
-      if (movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary" && (await leftToPlace(context, context.businessId, movement)) === 0) throw new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
+      // Nor for the owner's own money or a loan, which have no category.
+      if ((movement.kind ?? "ordinary") !== "ordinary" || (movement.headingId === null && (await leftToPlace(context, context.businessId, movement)) === 0)) throw new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
     }
     // Coded by hand: whichever rule coded it before no longer stands behind the heading.
     return { movement: { ...movement, headingId, codedByRuleId: null }, auditType: "statement_movement_coded" };

@@ -765,7 +765,7 @@
       "MOVEMENT_NOT_FOUND": "Este movimiento ya no está disponible. Recarga la página.",
       "MOVEMENT_ORIGIN_NOT_EDITABLE": "Este movimiento se gestiona en otro sitio y no se puede cambiar aquí.",
       "MOVEMENT_PAYS": "Este movimiento ya paga una factura o una nómina, así que su importe no puede cambiar. Suéltalo antes: en la factura, con «Quitar el pago del banco»; en la nómina, cancelándola.",
-      "MOVEMENT_ANSWERS_BANK": "Este movimiento no se puede eliminar: el extracto del banco ya lo cuenta como suyo y ese dinero desaparecería. Si algo está mal, corrígelo.",
+      "MOVEMENT_ANSWERS_BANK": "No se puede eliminar ni pasar a otra cuenta: el extracto del banco ya lo cuenta como suyo y ese dinero desaparecería. Si otra cosa está mal, corrígela.",
       "MOVEMENT_FROM_TAKINGS": "Es el efectivo de una caja del día. Para corregirlo, elimínalo aquí, anula esos cobros en Ventas y anótalos otra vez.",
       "TRANSFER_UNDO_COVERED": "Este traspaso no se puede deshacer: el extracto de la otra cuenta para ese día ya está importado y cuenta como suya la línea que añadió la app.",
       "MONEY_REPOSITORY_CONFLICT": "Esto cambió en otro sitio. Recarga la página e inténtalo de nuevo.",

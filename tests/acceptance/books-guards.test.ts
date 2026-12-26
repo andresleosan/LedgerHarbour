@@ -782,9 +782,32 @@ it("a movement that answered a line of the bank cannot be deleted: the line woul
   const { id } = await l.w.ok<{ id: string }>("POST", `${l.w.base}/movements`, { ...typed, date: "2026-03-30", narrative: "Rent typed" });
   expect((await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-31", narrative: "RENT MARCH", amountPence: -50_000 }])).body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
   expect(await l.w.call("DELETE", `${l.w.base}/movements/${id}`)).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_ANSWERS_BANK" } } });
+  expect(await l.w.call("PATCH", `${l.w.base}/movements/${id}`, { accountId: l.books.cashAccountId })).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_ANSWERS_BANK" } } });
   expect((await balances(l))[l.bankKey]).toBe(-50_000);
   // Typed twice by mistake: the one the bank does not know goes as always, though the statement covers its day.
   const twice = await l.w.ok<{ id: string }>("POST", `${l.w.base}/movements`, { ...typed, date: "2026-03-30", narrative: "Rent typed again" });
   expect((await l.w.call("DELETE", `${l.w.base}/movements/${twice.id}`)).status).toBeLessThan(300);
   expect((await balances(l))[l.bankKey]).toBe(-50_000);
+});
+
+it("a transfer typed by hand that answered a line of the bank stays, also after its text is corrected", async () => {
+  l = await lab("S1");
+  const { transferGroupId } = await l.w.ok<{ transferGroupId: string }>("POST", `${l.w.base}/transfers`, { fromAccountId: l.books.bankAccountId, toAccountId: l.books.cashAccountId, date: "2026-03-30", amount: "80.00", headingId: l.books.headings["Premises"], narrative: "To the till" });
+  expect((await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-30", narrative: "CASH OUT", amountPence: -8_000 }])).body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
+  await l.w.ok("PATCH", `${l.w.base}/transfers/${transferGroupId}`, { narrative: "To the till, March" });
+  expect(await l.w.call("DELETE", `${l.w.base}/transfers/${transferGroupId}`)).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_ANSWERS_BANK" } } });
+  expect((await balances(l))[l.bankKey]).toBe(-8_000);
+});
+
+it("a line has one place whichever route files it: the owner's money takes no category, and a filed line no suggestion", async () => {
+  l = await lab("S1");
+  const invoiceId = await purchase(l, bill("DIRECT", "2026-03-20", 10_000));
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-25", narrative: "OWN", amountPence: -3_000 }, { date: "2026-03-26", narrative: "SUPPLIER DIRECT", amountPence: -10_000 }]);
+  const [own, paid] = [await movementCalled(l, "OWN"), await movementCalled(l, "SUPPLIER DIRECT")];
+  const file = (id: string) => l!.w.call("PATCH", `${l!.w.base}/statement-imports/tray/${id}`, { headingId: l!.books.headings["Phone"] });
+  await l.w.ok("PATCH", `${l.w.base}/bank/movements/${own.id}/kind`, { kind: "owner_out" });
+  expect((await file(own.id)).status).toBe(409);
+  expect((await file(paid.id)).status).toBe(200);
+  const answer = await l.w.ok<unknown>("POST", `${l.w.base}/bank/suggestions`, { confirmations: [{ movementId: paid.id, source: "purchase_invoice", itemId: invoiceId }] });
+  expect(JSON.stringify(answer)).toContain("LINE_NOT_WAITING");
 });

@@ -110,7 +110,7 @@ const messages: Record<MoneyErrorCode, string> = {
   MOVEMENT_OUTSIDE_OPEN_YEAR: "The date is outside the open financial year.",
   MOVEMENT_ORIGIN_NOT_EDITABLE: "This movement is managed by its source and cannot be changed here.",
   MOVEMENT_PAYS: "This movement pays something, so its amount cannot change. Take that payment off first.",
-  MOVEMENT_ANSWERS_BANK: "The bank statement counts this movement as its own line, so it cannot be deleted.",
+  MOVEMENT_ANSWERS_BANK: "The bank statement counts this movement as its own line, so it cannot be deleted or moved to another account.",
   MOVEMENT_FROM_TAKINGS: "This is the cash of a day's takings: correct it there.",
   HEADING_NOT_FOUND: "Heading not found.",
   HEADING_NOT_USABLE: "This heading is inactive or blocked.",
