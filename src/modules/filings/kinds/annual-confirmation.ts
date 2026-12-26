@@ -5,7 +5,7 @@ import { ruleAt } from "../../rules";
 import type { BuildContext, PackBuilder } from "../builder";
 import { readFilingInput } from "../inputs";
 import { dateText, filedRecordBlocks, moneyText, officialBlocks } from "../layout";
-import { FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
+import { type PackBlocker, FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
 import { OFFICIAL_URLS } from "./official-urls";
 
 /** The owner input key, stored on the latest financial year that ends before the window opens. */
@@ -45,12 +45,12 @@ export const annualConfirmationBuilder: PackBuilder = {
     // The books the checklist rests on are the latest year that ended before the window opened.
     const years = (await deps.money.listYears(businessId)).filter((year) => year.endDate < confirmation.opens);
     const year = years.length > 0 ? years[years.length - 1] : null;
-    const blockers: string[] = [];
+    const blockers: PackBlocker[] = [];
     const warnings: string[] = [];
-    if (!year) blockers.push(`No financial year ended before ${dateText(confirmation.opens)}, so there is nothing to confirm yet.`);
+    if (!year) blockers.push({ en: `No financial year ended before ${dateText(confirmation.opens)}, so there is nothing to confirm yet.`, es: `Ningún año contable terminó antes del ${confirmation.opens}, así que todavía no hay nada que confirmar.` });
 
     const input = year ? await readFilingInput<AnnualConfirmationInput>(deps, businessId, year.id, ANNUAL_CONFIRMATION_INPUT) : null;
-    if (year && input === null) blockers.push("The details to confirm have not been entered. Enter the registered office, directors, secretary, beneficial owners and members.");
+    if (year && input === null) blockers.push({ en: "The details to confirm have not been entered. Enter the registered office, directors, secretary, beneficial owners and members.", es: "Faltan los datos que se confirman: domicilio social, administradores, secretario, beneficiarios finales y socios." });
     const office = text(input?.registeredOffice);
     const directors = names(input?.directors);
     const secretary = text(input?.secretary);
@@ -58,12 +58,12 @@ export const annualConfirmationBuilder: PackBuilder = {
     const members = names(input?.members);
     const reviewed = text(input?.lastReviewedOn);
     if (input !== null) {
-      if (!office) blockers.push("The registered office is empty.");
-      if (directors.length === 0) blockers.push("No director is listed.");
-      if (!secretary) blockers.push("The secretary is empty.");
-      if (owners.length === 0) blockers.push("No beneficial owner or controller is listed.");
-      if (members.length === 0) blockers.push("No member is listed.");
-      if (!ISO_DATE.test(reviewed)) blockers.push("The date you last reviewed these details is missing.");
+      if (!office) blockers.push({ en: "The registered office is empty.", es: "Falta el domicilio social." });
+      if (directors.length === 0) blockers.push({ en: "No director is listed.", es: "No hay ningún administrador." });
+      if (!secretary) blockers.push({ en: "The secretary is empty.", es: "Falta el secretario." });
+      if (owners.length === 0) blockers.push({ en: "No beneficial owner or controller is listed.", es: "No hay ningún beneficiario final ni persona con control." });
+      if (members.length === 0) blockers.push({ en: "No member is listed.", es: "No hay ningún socio." });
+      if (!ISO_DATE.test(reviewed)) blockers.push({ en: "The date you last reviewed these details is missing.", es: "Falta la fecha en que revisaste estos datos por última vez." });
     }
 
     // Credit balance of the share capital account at the end of that year, as positive pence.

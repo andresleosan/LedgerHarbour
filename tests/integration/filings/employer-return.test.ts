@@ -102,6 +102,7 @@ for (const [name, create] of MODES) {
         const pack = await buildPack(h.businessId, "employer_return", MONTH, h.ownerId, withBuilder(h));
         const blockers = pack.figures.find((figure) => figure.key === "blockers")?.value as string;
         expect(blockers).toContain("1 employee has no Tax Identification Number");
+        expect(pack.figures.find((figure) => figure.key === "blockers_es")?.value).toContain("A un empleado le falta el número fiscal");
         expect(blockers).not.toContain("SSN-0003");
         expect(pack.figures.find((figure) => figure.key === "employees")?.value).toBeNull();
         expect(pack.payPence).toBeNull();

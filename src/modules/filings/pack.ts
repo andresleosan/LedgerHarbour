@@ -23,6 +23,8 @@ const PERIOD_KEY = /^[A-Za-z0-9_-]{1,50}$/;
 export const IDENTIFIERS_FIGURE = "identifiers";
 export const YEAR_BASIS_FIGURE = "year_snapshot";
 export const BLOCKERS_FIGURE = "blockers";
+/** The same, for a screen in Spanish; the sheet itself is in English, as the official forms are. */
+export const BLOCKERS_ES_FIGURE = "blockers_es";
 const NOT_APPROVED = "not approved";
 
 /** The FilingPack of the plan: a stored pack whose `status` already reflects whether its year was reopened. */
@@ -122,12 +124,15 @@ async function framed(deps: FilingDeps, businessId: BusinessId, built: BuiltPack
     figures.push({ key: YEAR_BASIS_FIGURE, label: "Year approval (hash)", kind: "text", value: snapshot?.valid ? snapshot.sha256 : NOT_APPROVED });
   }
   if (built.warnings.length > 0) figures.push({ key: "warnings", label: "Notes", kind: "text", value: built.warnings.join(" ") });
-  if (built.blockers.length > 0) figures.push({ key: BLOCKERS_FIGURE, label: "Not ready", kind: "text", value: built.blockers.join(" ") });
+  if (built.blockers.length > 0) {
+    figures.push({ key: BLOCKERS_FIGURE, label: "Not ready", kind: "text", value: built.blockers.map(({ en }) => en).join(" ") });
+    figures.push({ key: BLOCKERS_ES_FIGURE, label: "Not ready", kind: "text", value: built.blockers.map(({ es }) => es).join(" ") });
+  }
   return figures;
 }
 
 async function render(built: BuiltPack, figures: PackFigure[], version: number): Promise<{ pdf: Uint8Array; csv: string }> {
-  const warnings = [...built.blockers.map((text) => `Not ready: ${text}`), ...built.warnings.map((text) => `Note: ${text}`)].map((text) => ({ type: "paragraph" as const, text }));
+  const warnings = [...built.blockers.map(({ en }) => `Not ready: ${en}`), ...built.warnings.map((text) => `Note: ${text}`)].map((text) => ({ type: "paragraph" as const, text }));
   const pdf = await renderPdf({
     title: built.title,
     blocks: [

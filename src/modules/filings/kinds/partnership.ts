@@ -2,7 +2,7 @@ import { profitAndLoss } from "../../reports";
 import type { BuildContext, PackBuilder } from "../builder";
 import { readFilingInput, yearEndingIn } from "../inputs";
 import { figureBlock, figureRows, moneyText } from "../layout";
-import { FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
+import { type PackBlocker, FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
 import { OFFICIAL_URLS } from "./official-urls";
 
 /** Owner input `partners`: each partner's share in hundredths of a percent (5000 is 50.00%); the shares must add up to 10000. */
@@ -40,10 +40,10 @@ export const partnershipBuilder: PackBuilder = {
     const profit = report.netProfit.current.pence;
     const input = await readFilingInput<PartnersInput>(deps, businessId, year.id, "partners");
     const partners = input?.partners ?? [];
-    const blockers: string[] = [];
+    const blockers: PackBlocker[] = [];
     const sharesTotal = partners.reduce((sum, partner) => sum + (Number.isSafeInteger(partner.shareBasisPoints) ? partner.shareBasisPoints : 0), 0);
-    if (partners.length === 0) blockers.push("Enter the partners and their profit shares.");
-    else if (sharesTotal !== 10_000) blockers.push("The partners' shares must add up to 100%.");
+    if (partners.length === 0) blockers.push({ en: "Enter the partners and their profit shares.", es: "Anota los socios y qué parte del beneficio le toca a cada uno." });
+    else if (sharesTotal !== 10_000) blockers.push({ en: "The partners' shares must add up to 100%.", es: "Las partes de los socios tienen que sumar el 100 %." });
     const amounts = blockers.length === 0 ? splitProfit(profit, partners.map((partner) => partner.shareBasisPoints)) : partners.map(() => null);
     const figures: PackFigure[] = [
       { key: "partnership_profit", label: "Profit of the partnership for the year", kind: "pence", value: profit },

@@ -35,7 +35,7 @@ type ErrorBody = { error?: { code?: string } } | null;
 type PostResult = { ok: true; json: { pack?: { id: string } } | null } | { ok: false; text: string };
 
 const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
-const HIDDEN_FIGURES = new Set(["year_snapshot", "identifiers", "warnings", "blockers"]);
+const HIDDEN_FIGURES = new Set(["year_snapshot", "identifiers", "warnings", "blockers", "blockers_es"]);
 const BUCKETS: Bucket[] = ["inProgress", "overdue", "soon", "later", "done"];
 const OPEN_BUCKETS: Bucket[] = ["inProgress", "overdue", "soon"];
 const CLOSED_BUCKETS: Bucket[] = ["later", "done"];
@@ -631,7 +631,9 @@ export default function FilingsPage({ params }: { params: Promise<{ businessId: 
     const { pack, obligation } = current;
     const record = obligation ? standingRecord(obligation) : null;
     const title = packTitle(pack);
-    const blockers = String(pack.figures.find((figure) => figure.key === "blockers")?.value ?? "");
+    const said = (key: string) => pack.figures.find((figure) => figure.key === key)?.value;
+    // A sheet prepared before December 2026 has them in English only.
+    const blockers = String((ctx.locale === "es" ? said("blockers_es") : null) ?? said("blockers") ?? "");
     const warnings = String(pack.figures.find((figure) => figure.key === "warnings")?.value ?? "");
     const identifiers = pack.figures.find((figure) => figure.key === "identifiers")?.value;
     // The employer's return is read in the owner's language; its files keep the words of the official form.

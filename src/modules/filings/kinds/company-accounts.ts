@@ -11,7 +11,7 @@ import { canonicalJson, yearSnapshot } from "../../yearend/close";
 import type { BuildContext, PackBuilder } from "../builder";
 import { dateText, figureRows, moneyText } from "../layout";
 import { readFilingInput, yearEndingIn } from "../inputs";
-import { FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
+import { type PackBlocker, FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
 
 /** The key under which the owner's inputs for the accounts of a year are stored (`saveFilingInput`). */
 export const COMPANY_ACCOUNTS_INPUT_KEY = "company_accounts";
@@ -95,11 +95,11 @@ export const companyAccountsBuilder: PackBuilder = {
     const approvalDate = isCalendarDate(stored?.approvalDate) ? stored!.approvalDate! : null;
     const principles = cleanText(stored?.accountingPrinciples, MAX_PRINCIPLES);
 
-    const blockers: string[] = [];
-    if (!signingDirector) blockers.push("The signing director is not recorded yet; add the director who signs the accounts.");
-    if (!approvalDate) blockers.push("The date the directors approve the accounts is not recorded yet.");
-    if (!principles) blockers.push("The accounting principles the accounts follow are not recorded yet; the directors state them, the app does not choose them.");
-    if (!sheet.check.balances) blockers.push("The balance sheet does not balance; put the books right before relying on these accounts.");
+    const blockers: PackBlocker[] = [];
+    if (!signingDirector) blockers.push({ en: "The signing director is not recorded yet; add the director who signs the accounts.", es: "Falta el administrador que firma las cuentas." });
+    if (!approvalDate) blockers.push({ en: "The date the directors approve the accounts is not recorded yet.", es: "Falta la fecha en que los administradores aprueban las cuentas." });
+    if (!principles) blockers.push({ en: "The accounting principles the accounts follow are not recorded yet; the directors state them, the app does not choose them.", es: "Faltan los principios contables que siguen las cuentas: los dicen los administradores, la app no los elige." });
+    if (!sheet.check.balances) blockers.push({ en: "The balance sheet does not balance; put the books right before relying on these accounts.", es: "El balance no cuadra: corrige los libros antes de fiarte de estas cuentas." });
     const warnings: string[] = [];
     const snapshot = await yearSnapshot(deps.yearEnd, businessId, year.id);
     if (!snapshot?.valid) warnings.push("The financial year is not approved yet, so the figures can still change.");

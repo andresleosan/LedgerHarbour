@@ -11,7 +11,8 @@ import { taxBridge } from "../../yearend/tax-bridge";
 import type { BuildContext, PackBuilder } from "../builder";
 import { readFilingInput, yearEndingIn } from "../inputs";
 import { dateText, figureBlock, figureRows, filedRecordBlocks, officialBlocks } from "../layout";
-import { FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
+import { QUESTION_ES } from "../questions-es";
+import { type PackBlocker, FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
 import { OFFICIAL_URLS } from "./official-urls";
 
 /** The key under which the owner's inputs for the return of a year are stored (`saveFilingInput`). */
@@ -68,21 +69,21 @@ export const corporateReturnBuilder: PackBuilder = {
     const signedId = await documentOf(stored?.signedAccountsDocumentId);
     const computationId = await documentOf(stored?.computationDocumentId);
 
-    const blockers: string[] = [];
+    const blockers: PackBlocker[] = [];
     const warnings: string[] = [];
-    if (!sicCode) blockers.push("The industry (SIC) code is not recorded yet; add the code the return asks for.");
-    for (const question of bridge.questions) if (!question.answered) blockers.push(`An answer is needed before the taxable profit can be relied on: ${question.label}`);
-    if (stored?.signedAccountsDocumentId && !signedId) blockers.push("The signed accounts document is not among your documents; upload it again.");
+    if (!sicCode) blockers.push({ en: "The industry (SIC) code is not recorded yet; add the code the return asks for.", es: "Falta el código de actividad (SIC) que pide la declaración." });
+    for (const question of bridge.questions) if (!question.answered) blockers.push({ en: `An answer is needed before the taxable profit can be relied on: ${question.label}`, es: QUESTION_ES });
+    if (stored?.signedAccountsDocumentId && !signedId) blockers.push({ en: "The signed accounts document is not among your documents; upload it again.", es: "Las cuentas firmadas no están entre tus documentos: súbelas otra vez." });
     if (!signedId) warnings.push("The signed accounts are still to add: sign the accounts pack, upload the signed copy and record it here.");
 
     // The activity answer decides whether "None of the above" is the one to offer.
     const activity = (COMPANY_ACTIVITIES as readonly string[]).includes(answers.company_activity ?? "") ? answers.company_activity! : null;
     let substance: string | null = null;
     if (activity === "none") substance = NONE_OF_THE_ABOVE;
-    else if (activity === null) blockers.push("The business activity question is not answered yet; the economic substance answer depends on it.");
+    else if (activity === null) blockers.push({ en: "The business activity question is not answered yet; the economic substance answer depends on it.", es: "Falta decir a qué se dedica el negocio: de eso depende la respuesta sobre sustancia económica." });
     else {
       substance = "Not supported";
-      blockers.push(NOT_COVERED);
+      blockers.push({ en: NOT_COVERED, es: "Este negocio no encaja en la respuesta «ninguna de las anteriores»." });
     }
 
     const dueRule = await ruleAt("tax.corporate_return_due", year.endDate);

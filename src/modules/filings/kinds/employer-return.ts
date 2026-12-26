@@ -6,7 +6,7 @@ import { ruleAt } from "../../rules";
 import { maskIdentifier } from "../../security/identifier-crypto";
 import type { BuildContext, PackBuilder } from "../builder";
 import { dateText, filedRecordBlocks, moneyText, officialBlocks } from "../layout";
-import { FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
+import { type PackBlocker, FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
 import { periodRange } from "./common";
 import { OFFICIAL_URLS } from "./official-urls";
 
@@ -35,7 +35,7 @@ export const employerReturnBuilder: PackBuilder = {
 
     const runs = await deps.payroll.listPayRuns(businessId, { period: periodKey, status: "posted" });
     const warnings: string[] = [];
-    const blockers: string[] = [];
+    const blockers: PackBlocker[] = [];
     let rows: Array<Record<string, string>> = [];
     let identifiers: BuiltPack["identifiers"] = "none";
 
@@ -49,7 +49,7 @@ export const employerReturnBuilder: PackBuilder = {
       } catch (error) {
         if (!(error instanceof PayrollError) || error.code !== PAYROLL_ERROR_CODES.IDENTIFIERS_MISSING) throw error;
         const missing = Array.isArray(error.detail?.employeeIds) ? error.detail.employeeIds.length : 0;
-        blockers.push(`${missing} ${missing === 1 ? "employee has" : "employees have"} no Tax Identification Number or Social Security number recorded. Add them in payroll, then build the sheet again.`);
+        blockers.push({ en: `${missing} ${missing === 1 ? "employee has" : "employees have"} no Tax Identification Number or Social Security number recorded. Add them in payroll, then build the sheet again.`, es: `${missing === 1 ? "A un empleado le falta" : `A ${missing} empleados les falta`} el número fiscal (TIN) o el de la seguridad social. Añádelo en Nóminas y prepara la hoja otra vez.` });
       }
     }
 

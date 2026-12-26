@@ -5,7 +5,7 @@ import { computeGstReturn, settlementOf } from "../../gst/return";
 import { ruleAt } from "../../rules";
 import type { BuildContext, PackBuilder } from "../builder";
 import { dateText, figureBlock, figureRows, filedRecordBlocks, moneyText, officialBlocks } from "../layout";
-import { FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
+import { type PackBlocker, FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
 import { periodRange, readIdentifierText } from "./common";
 import { OFFICIAL_URLS } from "./official-urls";
 
@@ -39,9 +39,9 @@ export const gstReturnBuilder: PackBuilder = {
     const dueDate = annual ? (await annualAccountingDates(period)).returnDue : await gstReturnDueDate(period.to);
 
     const ids = await readIdentifierText(context);
-    const blockers = checks.blockers.map((blocker) => blocker.detail);
-    if (ids.missing("gstNumber")) blockers.push("The GST registration number is not recorded yet; add it to your business details.");
-    if (ids.missing("tin")) blockers.push("The Tax Identification Number is not recorded yet; add it to your business details.");
+    const blockers = checks.blockers.map((blocker): PackBlocker => ({ en: blocker.detail, es: blocker.es }));
+    if (ids.missing("gstNumber")) blockers.push({ en: "The GST registration number is not recorded yet; add it to your business details.", es: "Falta el número de registro de GST: añádelo en los datos del negocio." });
+    if (ids.missing("tin")) blockers.push({ en: "The Tax Identification Number is not recorded yet; add it to your business details.", es: "Falta el número de identificación fiscal (TIN): añádelo en los datos del negocio." });
 
     const header: PackFigure[] = [
       { key: "gst_number", label: "GST registration number", kind: "text", value: ids.stored("gstNumber") },

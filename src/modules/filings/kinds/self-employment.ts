@@ -6,7 +6,8 @@ import { taxBridge } from "../../yearend/tax-bridge";
 import type { BuildContext, PackBuilder } from "../builder";
 import { readFilingInput, yearEndingIn } from "../inputs";
 import { figureBlock, figureRows, filedRecordBlocks, moneyText, officialBlocks } from "../layout";
-import { FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
+import { QUESTION_ES } from "../questions-es";
+import { type PackBlocker, FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
 import { readIdentifierText } from "./common";
 import { OFFICIAL_URLS } from "./official-urls";
 
@@ -140,11 +141,11 @@ export const selfEmploymentBuilder: PackBuilder = {
       { key: "workings_bridge_taxable", label: "Workings: taxable profit in the year-end tax bridge", kind: "pence", value: bridge.taxableProfitPence },
     ];
 
-    const blockers: string[] = [];
+    const blockers: PackBlocker[] = [];
     const warnings: string[] = [];
-    if (ids.missing("tin")) blockers.push("The Tax Identification Number is not recorded yet; add it to your business details.");
+    if (ids.missing("tin")) blockers.push({ en: "The Tax Identification Number is not recorded yet; add it to your business details.", es: "Falta el número de identificación fiscal (TIN): añádelo en los datos del negocio." });
     if (!tradingName) warnings.push("No trade name is recorded in your business details.");
-    for (const question of bridge.questions) if (!question.answered) blockers.push(`Year-end question not answered: ${question.label}`);
+    for (const question of bridge.questions) if (!question.answered) blockers.push({ en: `Year-end question not answered: ${question.label}`, es: QUESTION_ES });
     if (!class2Entered) warnings.push("Your Class 2 contributions are not entered, so boxes 20 to 22 are empty. Enter what you paid, from your Class 2 statements, to work out the deductible share.");
     if (adjustments !== 0) warnings.push(`Box 28 includes an adjustment of ${moneyText(adjustments)} to match the year-end tax bridge (items you cannot deduct, accounts with no box, or a balancing charge), so boxes 26 and 27 alone do not add up to it. See "How box 28 was reached".`);
     if (!(await deps.yearEnd.repository.getAnswer(businessId, year.id, "year_snapshot"))) warnings.push("The year has not been approved yet; the figures may still change.");

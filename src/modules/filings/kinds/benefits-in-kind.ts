@@ -6,7 +6,7 @@ import { decryptIdentifier, maskIdentifier } from "../../security/identifier-cry
 import type { BuildContext, PackBuilder } from "../builder";
 import { readFilingInput, yearContaining } from "../inputs";
 import { dateText, moneyText } from "../layout";
-import { FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
+import { type PackBlocker, FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
 import { NOT_RECORDED } from "./common";
 import { OFFICIAL_URLS } from "./official-urls";
 
@@ -61,7 +61,7 @@ export const benefitsInKindBuilder: PackBuilder = {
     const dueRule = await ruleAt("employer.benefits_in_kind_due", yearEnd);
     const dueDate = monthDayIn(Number(periodKey) + 1, dueRule.value);
 
-    const blockers: string[] = [];
+    const blockers: PackBlocker[] = [];
     const warnings: string[] = [];
 
     // Everyone paid in a posted run of the calendar year, then anyone the owner listed a benefit for.
@@ -82,13 +82,13 @@ export const benefitsInKindBuilder: PackBuilder = {
     }
     employees.sort((left, right) => left.fullName.localeCompare(right.fullName) || left.id.localeCompare(right.id));
 
-    if (!year) blockers.push(`No financial year covers 31 December ${periodKey}, so the benefits cannot be recorded yet.`);
-    else if (input === null && employees.length > 0) blockers.push("Benefits in kind have not been entered. Enter them, or confirm that none were provided.");
-    if (!Array.isArray(input) && input !== null) blockers.push("The benefits in kind entered cannot be read. Enter them again.");
+    if (!year) blockers.push({ en: `No financial year covers 31 December ${periodKey}, so the benefits cannot be recorded yet.`, es: `Ningún año contable incluye el 31 de diciembre de ${periodKey}, así que todavía no se pueden anotar los beneficios en especie.` });
+    else if (input === null && employees.length > 0) blockers.push({ en: "Benefits in kind have not been entered. Enter them, or confirm that none were provided.", es: "Faltan los beneficios en especie. Anótalos o confirma que no hubo ninguno." });
+    if (!Array.isArray(input) && input !== null) blockers.push({ en: "The benefits in kind entered cannot be read. Enter them again.", es: "No se pueden leer los beneficios en especie. Anótalos otra vez." });
     const bad = entries.filter((entry) => !validEntry(entry)).length;
-    if (bad > 0) blockers.push(`${bad} ${bad === 1 ? "benefit has" : "benefits have"} a missing employee, an unknown kind or a value that is not a whole number of pence.`);
+    if (bad > 0) blockers.push({ en: `${bad} ${bad === 1 ? "benefit has" : "benefits have"} a missing employee, an unknown kind or a value that is not a whole number of pence.`, es: `${bad === 1 ? "A un beneficio le falta" : `A ${bad} beneficios les falta`} el empleado, el tipo o un importe válido.` });
     const orphaned = entries.filter((entry) => validEntry(entry) && unknown.has(entry.employeeId)).length;
-    if (orphaned > 0) blockers.push(`${orphaned} ${orphaned === 1 ? "benefit refers" : "benefits refer"} to a person who is not an employee in the payroll. Correct or remove ${orphaned === 1 ? "it" : "them"}.`);
+    if (orphaned > 0) blockers.push({ en: `${orphaned} ${orphaned === 1 ? "benefit refers" : "benefits refer"} to a person who is not an employee in the payroll. Correct or remove ${orphaned === 1 ? "it" : "them"}.`, es: `${orphaned === 1 ? "Un beneficio es" : `${orphaned} beneficios son`} de alguien que no está en las nóminas. ${orphaned === 1 ? "Corrígelo o quítalo" : "Corrígelos o quítalos"}.` });
 
     const plain = employees.length > 0 ? (await context.identifiers()).plain : false;
     const identifiers: BuiltPack["identifiers"] = employees.length === 0 ? "none" : plain ? "shown" : "masked";

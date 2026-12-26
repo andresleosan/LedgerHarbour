@@ -4,7 +4,7 @@ import { decryptIdentifier, maskIdentifier } from "../../security/identifier-cry
 import type { BuildContext, PackBuilder } from "../builder";
 import { readFilingInput, yearContaining } from "../inputs";
 import { dateText, filedRecordBlocks } from "../layout";
-import { FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
+import { type PackBlocker, FILING_ERROR_CODES, FilingError, type BuiltPack, type PackFigure } from "../types";
 import { NOT_RECORDED, readIdentifierText } from "./common";
 import { OFFICIAL_URLS } from "./official-urls";
 
@@ -51,20 +51,20 @@ export const manpowerReturnBuilder: PackBuilder = {
     const due = parts(dueDate);
     const position = due.month === 1 ? endOfMonth(due.year - 1, 12) : endOfMonth(due.year, due.month - 1);
 
-    const blockers: string[] = [];
+    const blockers: PackBlocker[] = [];
     const profile = await deps.gst.profiles.profileAt(businessId, position);
-    if (profile.employer) blockers.push("This return is for a business with no employees");
+    if (profile.employer) blockers.push({ en: "This return is for a business with no employees", es: "Esta declaración es para negocios sin empleados." });
 
     const ids = await readIdentifierText(context);
-    if (ids.missing("employerReference")) blockers.push("The business reference is not recorded yet; add it to your business details.");
+    if (ids.missing("employerReference")) blockers.push({ en: "The business reference is not recorded yet; add it to your business details.", es: "Falta la referencia del negocio: añádela en los datos del negocio." });
 
     const year = await yearContaining(deps, businessId, position);
     const input = year ? await readFilingInput<ManpowerOwnersInput>(deps, businessId, year.id, MANPOWER_OWNERS_INPUT) : null;
     const owners = Array.isArray(input) ? input : [];
-    if (!year) blockers.push(`No financial year covers ${position}, so the owners cannot be recorded yet.`);
-    else if (input === null) blockers.push("The owners have not been entered. Enter each owner's details.");
-    else if (!Array.isArray(input)) blockers.push("The owners entered cannot be read. Enter them again.");
-    else if (owners.length === 0) blockers.push("No owner is listed. Enter each owner's details.");
+    if (!year) blockers.push({ en: `No financial year covers ${position}, so the owners cannot be recorded yet.`, es: `Ningún año contable incluye el ${position}, así que todavía no se pueden anotar los dueños.` });
+    else if (input === null) blockers.push({ en: "The owners have not been entered. Enter each owner's details.", es: "Faltan los dueños. Anota los datos de cada uno." });
+    else if (!Array.isArray(input)) blockers.push({ en: "The owners entered cannot be read. Enter them again.", es: "No se pueden leer los dueños. Anótalos otra vez." });
+    else if (owners.length === 0) blockers.push({ en: "No owner is listed. Enter each owner's details.", es: "No hay ningún dueño. Anota los datos de cada uno." });
 
     const figures: PackFigure[] = [
       { key: "position_date", label: "Position at", kind: "text", value: position },
@@ -100,8 +100,8 @@ export const manpowerReturnBuilder: PackBuilder = {
         { type: "keyValues", rows: [["Name", name || "-"], ["Social Security number (SSN)", printedSsn], ["Residential status", status || "-"], ["Works over 25 hours a week", overText]] },
       );
     });
-    if (incomplete > 0) blockers.push(`${incomplete} ${incomplete === 1 ? "owner has" : "owners have"} no name, residential status or answer on the 25 hours.`);
-    if (unreadable > 0) blockers.push(`${unreadable} ${unreadable === 1 ? "owner has" : "owners have"} no readable Social Security number. Enter it again.`);
+    if (incomplete > 0) blockers.push({ en: `${incomplete} ${incomplete === 1 ? "owner has" : "owners have"} no name, residential status or answer on the 25 hours.`, es: `${incomplete === 1 ? "A un dueño le falta" : `A ${incomplete} dueños les falta`} el nombre, la situación de residencia o la respuesta sobre las 25 horas.` });
+    if (unreadable > 0) blockers.push({ en: `${unreadable} ${unreadable === 1 ? "owner has" : "owners have"} no readable Social Security number. Enter it again.`, es: `No se puede leer el número de la seguridad social de ${unreadable === 1 ? "un dueño" : `${unreadable} dueños`}. Anótalo otra vez.` });
 
     return {
       title: `Manpower return, position at ${position}`,

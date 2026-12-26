@@ -26,6 +26,12 @@ export interface PackFigure {
   value: number | string | null;
 }
 
+/** Why a sheet is not ready: in the sheet's own English, and in Spanish for the screen. */
+export interface PackBlocker {
+  en: string;
+  es: string;
+}
+
 /** What a pack kind produces. The framework renders, hashes, versions, stores and approves; a kind only decides content. */
 export interface BuiltPack {
   title: string;
@@ -43,7 +49,7 @@ export interface BuiltPack {
   /** Things the owner should know before relying on the pack. */
   warnings: string[];
   /** Things that stop approval until they are put right (GST-5: an uncoded line, a bank account not reconciled). */
-  blockers: string[];
+  blockers: PackBlocker[];
   /**
    * Whether the sheet prints a TIN, Social Security number or similar: `shown` in full (the pack then needs the identifier
    * capability to download), `masked` when the person who built it may not read them, `none` when it prints none.
