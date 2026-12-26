@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestDatabase } from "../../../src/db/test-database";
 import { FakeStatementAi } from "../../../src/modules/ai/fake-statement-ai";
 import { StatementAiUnavailableError, type LineProposal, type LineProposalRequest } from "../../../src/modules/ai/statement-ai-contract";
-import { updateTransfer } from "../../../src/modules/accounting/money-service";
+import { linkStatementTransfer, updateTransfer } from "../../../src/modules/accounting/money-service";
 import { codeStatementMovement, importStatement } from "../../../src/modules/accounting/statement-import-service";
 import { createLoan } from "../../../src/modules/bank/loans";
 import { setMovementKind } from "../../../src/modules/bank/owner-money";
@@ -303,5 +303,35 @@ describe.each<BankMode>(["memory", "postgres"])("statement review: «Por revisar
     const link = { headingId: w.chargesId, transferGroupId: crypto.randomUUID(), updatedAt: new Date().toISOString() };
     const [first, second] = await Promise.all([w.dependencies.money!.linkWaitingStatementLine(line.id, w.businessId, link), w.dependencies.money!.linkWaitingStatementLine(line.id, w.businessId, { ...link, transferGroupId: crypto.randomUUID() })]);
     expect([first, second].filter((linked) => linked !== null)).toHaveLength(1);
+  });
+
+  // LH-088: two tabs file the same line at the same moment.
+  it.each([["category", "invoice"], ["invoice", "category"], ["invoice", "transfer"], ["transfer", "invoice"], ["category", "transfer"], ["category", "owner_out"], ["owner_out", "invoice"], ["transfer", "owner_out"], ["category", "category"]] as const)("files a line once when %s and %s are chosen together", async (one, two) => {
+    const w = await world();
+    const line = await importLine(w, "2026-04-02", "HARBOUR TIMBER", "-50.00");
+    const source = fakeSource("purchase_invoice", [{ source: "purchase_invoice", id: "a", account: "control:trade_creditors", contactName: "Harbour Timber", date: "2026-04-01", reference: "INV-a", outstandingPence: -5000 }]);
+    const choices = {
+      category: { kind: "category" as const, headingId: w.fuelId },
+      invoice: { kind: "invoice" as const, source: "purchase_invoice", itemId: "a" },
+      transfer: { kind: "transfer" as const, accountId: w.cashId, headingId: w.chargesId },
+      owner_out: { kind: "owner_out" as const },
+    };
+    const own = deps(w, { sources: () => [source] });
+    const results = await Promise.allSettled([one, two].map((kind) => applyReviewChoice(w.businessId, line.id, { choice: choices[kind], keepRule: false }, w.identity, own)));
+    expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(results.find((result) => result.status === "rejected")).toMatchObject({ reason: { code: "LINE_NOT_WAITING" } });
+    const saved = (await w.dependencies.money!.findMovement(line.id, w.businessId))!;
+    const parts = await w.bank.listAllocationsForMovement(w.businessId, line.id);
+    const places = [saved.transferGroupId !== null, saved.transferGroupId === null && saved.headingId !== null, (saved.kind ?? "ordinary") !== "ordinary", parts.length > 0];
+    expect(places.filter(Boolean)).toHaveLength(1);
+  });
+
+  it("does not file under a category a line that an invoice already took whole, from any screen", async () => {
+    const w = await world();
+    const line = await importLine(w, "2026-04-02", "HARBOUR TIMBER", "-50.00");
+    const source = fakeSource("purchase_invoice", [{ source: "purchase_invoice", id: "a", account: "control:trade_creditors", contactName: "Harbour Timber", date: "2026-04-01", reference: "INV-a", outstandingPence: -5000 }]);
+    await applyReviewChoice(w.businessId, line.id, { choice: { kind: "invoice", source: "purchase_invoice", itemId: "a" } }, w.identity, deps(w, { sources: () => [source] }));
+    await expect(codeStatementMovement(w.businessId, line.id, w.fuelId, w.identity, w.dependencies)).rejects.toMatchObject({ code: "MONEY_REPOSITORY_CONFLICT" });
+    await expect(linkStatementTransfer(w.businessId, { movementId: line.id, accountId: w.cashId, headingId: w.chargesId, counterpartId: null }, w.identity, w.dependencies)).rejects.toMatchObject({ code: "MOVEMENT_ORIGIN_NOT_EDITABLE" });
   });
 });

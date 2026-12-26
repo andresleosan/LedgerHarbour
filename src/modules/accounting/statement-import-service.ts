@@ -4,11 +4,12 @@ import { defaultOnboardingRepository, resolveOnboardingActor, type OnboardingAct
 import type { BusinessId } from "../tenancy/types";
 import { HeadingError, requireHeadingCapability, resolveDefaultHeadingRepository, type HeadingGroup } from "./heading-service";
 import { formatPence, parsePounds } from "./money";
-import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type Movement } from "./money-repository";
+import { ANSWERED, MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type Movement } from "./money-repository";
 import { LedgerError, type ChartReader } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
 import type { ProfileReader } from "../profile/contract";
 import { emit, type OpenItem, type OpenItemSource } from "../registry/contract";
+import { leftToPlace } from "../bank/checks";
 import { BankError } from "../bank/context";
 import { plainlyControl, settlesGst } from "../bank/control-lines";
 import { mayPayOpenItem, openItemsOf, payrollOfHeading } from "../bank/open-item-doubt";
@@ -217,11 +218,7 @@ async function allMovements(context: MovementWriteContext, accountId?: string): 
 
 /** How rules compare a description: trimmed, single spaces, lower case. */
 export const normaliseDescription = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
-/**
- * The bank line a movement somebody entered already answered: its day and its reference, kept in the movement's own `sourceRef`
- * after whatever it had. One payment answers one line: next month's equal payment is another.
- */
-const ANSWERED = /(?:^| )answered:(\d{4}-\d{2}-\d{2}):(\S+)$/;
+/** The line of the bank a movement already answered. One payment answers one line: next month's equal payment is another. */
 const answeredLine = (movement: Movement) => { const found = ANSWERED.exec(movement.sourceRef ?? ""); return found ? { date: found[1], sourceRef: found[2] } : null; };
 const days = (left: string, right: string) => Math.abs(Date.parse(`${left}T00:00:00Z`) - Date.parse(`${right}T00:00:00Z`)) / DAY;
 
@@ -603,31 +600,33 @@ export interface WaitingLineCoding {
   audit: (saved: Movement) => { type: string; metadata: Record<string, unknown> };
 }
 
-async function changeStatementMovement(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: StatementDependencies, change: (context: MovementWriteContext, movement: Movement) => Promise<{ movement: Movement; auditType: string }>, waiting?: WaitingLineCoding): Promise<Movement> {
+async function changeStatementMovement(businessId: BusinessId, movementId: string, actor: OnboardingActor, dependencies: StatementDependencies, change: (context: StatementContext, movement: Movement) => Promise<{ movement: Movement; auditType: string }>, waiting?: WaitingLineCoding): Promise<Movement> {
   const context = { ...await authorize(businessId, actor, dependencies, "edit_finance"), byReader: waiting !== undefined };
-  // The bank's transaction too for a waiting line: its allocations are read, and must not change before the write.
-  const transaction = <T>(operation: () => Promise<T>) => context.money.transaction(() => (waiting ? context.bank.transaction(operation) : operation()));
-  return guard(() => transaction(async () => {
+  return guard(() => context.money.transaction(async () => {
     // An invoice approved at this very moment would not see this line filed, nor this line the invoice open: one at a time.
     if (waiting) await context.money.lockYears(context.businessId);
-    const find = waiting ? context.money.lockMovement : context.money.findMovement;
-    const current = typeof movementId === "string" ? await find.call(context.money, movementId, context.businessId) : null;
-    if (!current || current.deletedAt !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND);
-    // A line that is one leg of a transfer (LH-081) changes only by undoing the transfer.
-    if (current.origin !== "statement" || current.transferGroupId !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
-    if ((await context.money.findYear(current.financialYearId, context.businessId))?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
-    await assertMovementDateOpen(context, current.movementDate);
-    if (waiting) {
-      const waits = current.updatedAt === waiting.updatedAt && current.headingId === null && (current.kind ?? "ordinary") === "ordinary"
-        && (await context.bank.listAllocationsForMovement(context.businessId, current.id)).length === 0;
-      if (!waits || !(await waiting.stillAllowed(current))) throw new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
-    }
-    const { movement, auditType } = await change(context, current);
-    const saved = await context.money.updateMovement({ ...movement, updatedAt: versionAfter(current.updatedAt) }, context.businessId);
-    await appendAudit(context,
-      { type: auditType, entityId: saved.id, metadata: { headingId: saved.headingId, financialYearId: saved.financialYearId, moneyAccountId: saved.moneyAccountId } },
-      ...(waiting ? [{ entityId: saved.id, ...waiting.audit(saved) }] : []));
-    return saved;
+    // In the turn of whoever matches lines: what the line pays is read, and must not change before the write.
+    return context.bank.settling(context.businessId, async () => {
+      await dependencies.stillWaits?.();
+      const find = waiting ? context.money.lockMovement : context.money.findMovement;
+      const current = typeof movementId === "string" ? await find.call(context.money, movementId, context.businessId) : null;
+      if (!current || current.deletedAt !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND);
+      // A line that is one leg of a transfer (LH-081) changes only by undoing the transfer.
+      if (current.origin !== "statement" || current.transferGroupId !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
+      if ((await context.money.findYear(current.financialYearId, context.businessId))?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
+      await assertMovementDateOpen(context, current.movementDate);
+      if (waiting) {
+        const waits = current.updatedAt === waiting.updatedAt && current.headingId === null && (current.kind ?? "ordinary") === "ordinary"
+          && (await context.bank.listAllocationsForMovement(context.businessId, current.id)).length === 0;
+        if (!waits || !(await waiting.stillAllowed(current))) throw new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
+      }
+      const { movement, auditType } = await change(context, current);
+      const saved = await context.money.updateMovement({ ...movement, updatedAt: versionAfter(current.updatedAt) }, context.businessId);
+      await appendAudit(context,
+        { type: auditType, entityId: saved.id, metadata: { headingId: saved.headingId, financialYearId: saved.financialYearId, moneyAccountId: saved.moneyAccountId } },
+        ...(waiting ? [{ entityId: saved.id, ...waiting.audit(saved) }] : []));
+      return saved;
+    });
   }).then(async (saved) => {
     await emit({ kind: saved.deletedAt === null ? "movement_saved" : "movement_deleted", businessId: context.businessId, movementId: saved.id }, context.actorId, { tenancy: context.tenancy });
     return saved;
@@ -644,6 +643,8 @@ export async function codeStatementMovement(businessId: BusinessId, movementId: 
       const heading = typeof headingId === "string" && headingId ? await context.headings.findById(headingId, context.businessId) : null;
       if (!heading) throw new MoneyError(MONEY_ERROR_CODES.HEADING_NOT_FOUND);
       if (!heading.isActive || heading.blockedReason !== null) throw new MoneyError(MONEY_ERROR_CODES.HEADING_NOT_USABLE);
+      // What it pays took all of it since the person looked: a category would be a second place for the same money.
+      if (movement.headingId === null && (movement.kind ?? "ordinary") === "ordinary" && (await leftToPlace(context, context.businessId, movement)) === 0) throw new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
     }
     // Coded by hand: whichever rule coded it before no longer stands behind the heading.
     return { movement: { ...movement, headingId, codedByRuleId: null }, auditType: "statement_movement_coded" };

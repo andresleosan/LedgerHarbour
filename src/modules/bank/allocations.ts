@@ -34,6 +34,8 @@ export interface AllocationDependencies {
   tenancy?: OnboardingRepository;
   /** The open item sources; the composed registry when absent (loaded lazily, the registry imports this module). */
   sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[];
+  /** As in BankDependencies: the last look at the line before it is matched. */
+  stillWaits?: () => Promise<void>;
 }
 
 async function defaultSources(): Promise<readonly OpenItemSource[]> {
@@ -148,6 +150,7 @@ export function createAllocationWriter(bank?: BankRepository, dependencies: Omit
       if (!Array.isArray(parts) || parts.length === 0) throw new AllocationError(ALLOCATION_ERROR_CODES.INVALID_ALLOCATION);
       const touched = new Map<string, { source: string; itemId: string; account: AccountKey }>();
       const saved = await resolved.bank.settling(businessId, async () => {
+        await dependencies.stillWaits?.();
         const movement = await loadMovement(resolved, businessId, movementId);
         // The ledger posts a transfer from its two legs alone, so an item paid by one of them would never reach the books.
         // Removing a part that is already there stays possible.

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { Movement } from "../../../src/modules/accounting/money-repository";
 import { liveEntries } from "../../../src/modules/ledger/live-entries";
-import { handleLedgerEvent } from "../../../src/modules/ledger/ledger-posting";
+import { handleLedgerEvent, repairLedger } from "../../../src/modules/ledger/ledger-posting";
 import { bankAccountKey } from "../../../src/modules/ledger/standard-chart";
 import { closeSharedTestDatabase, ledgerHarness, sharedTestDatabase, type LedgerHarness, type LedgerMode } from "../../helpers/synthetic/ledger";
 
@@ -93,6 +93,34 @@ describe.each<LedgerMode>(["memory", "postgres"])("a statement line as one leg o
       expect(await balance(h, bankAccountKey(h.bankAccountId))).toBe(-5000);
       expect(await balance(h, bankAccountKey(h.cashAccountId))).toBe(5000);
       expect(await h.domainEventFailures()).toBe(0);
+    } finally {
+      await h.close();
+    }
+  }, 120_000);
+
+  // LH-090: the event of undoing or linking was lost, so only the books' own check can put them right.
+  it("the check of the books takes back a transfer undone without a word, and the line's own entry once it is linked", async () => {
+    const h = await ledgerHarness(mode);
+    try {
+      const out = await leg(h, h.bankAccountId, "-50.00", "statement", null, null);
+      const into = await leg(h, h.cashAccountId, "50.00", "statement", null, null);
+      await saved(h, out.id);
+      await saved(h, into.id);
+      const group = crypto.randomUUID();
+      const money = h.context.moneyRepository;
+      const linked = [await money.updateMovement({ ...out, headingId: h.headings.fuel.id, transferGroupId: group }, h.businessId), await money.updateMovement({ ...into, headingId: h.headings.fuel.id, transferGroupId: group }, h.businessId)];
+      await repairLedger(h.businessId, h.deps);
+      expect([await live(h, "movement"), await live(h, "transfer")]).toEqual([0, 1]);
+
+      for (const side of linked) await money.updateMovement({ ...side, headingId: null, transferGroupId: null }, h.businessId);
+      await repairLedger(h.businessId, h.deps);
+      expect([await live(h, "movement"), await live(h, "transfer")]).toEqual([2, 0]);
+      expect(await balance(h, bankAccountKey(h.bankAccountId))).toBe(-5000);
+      expect(await balance(h, bankAccountKey(h.cashAccountId))).toBe(5000);
+      expect(await balance(h, "suspense")).toBe(0);
+      const before = (await h.deps.ledger.listEntries(h.businessId, {})).length;
+      await repairLedger(h.businessId, h.deps);
+      expect(await h.deps.ledger.listEntries(h.businessId, {})).toHaveLength(before);
     } finally {
       await h.close();
     }

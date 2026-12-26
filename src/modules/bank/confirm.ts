@@ -23,7 +23,7 @@ export interface ConfirmationResult {
 export async function confirmSuggestions(businessId: BusinessId, confirmations: Confirmation[], actor: OnboardingActor, dependencies: BankDependencies = {}): Promise<ConfirmationResult[]> {
   const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
   if (!Array.isArray(confirmations)) throw new BankError(BANK_ERROR_CODES.MOVEMENT_NOT_FOUND);
-  const writer = createAllocationWriter(context.bank, { money: context.money, ledger: context.ledger, tenancy: context.tenancy, sources: context.sources });
+  const writer = createAllocationWriter(context.bank, { money: context.money, ledger: context.ledger, tenancy: context.tenancy, sources: context.sources, stillWaits: dependencies.stillWaits });
   const results: ConfirmationResult[] = [];
   for (const confirmation of confirmations) {
     try {

@@ -284,17 +284,20 @@ export interface LedgerGap {
 
 /**
  * What the ledger is missing: live movements (a transfer counts once), and approved invoices, with the owner's own payment of them.
- * And what it still has of them once they are gone: a deleted movement, a voided invoice, an approval undone. Read only.
+ * And what it still has of them once they are gone: a deleted movement, a voided invoice, an approval undone, a transfer undone. Read only.
  * ponytail: an entry of another amount than its source has now is not found here; `ledger_in_step` names it when the account no longer agrees.
  */
-export async function ledgerGaps(deps: LedgerDeps, businessId: BusinessId): Promise<{ movements: LedgerGap[]; invoices: LedgerGap[] }> {
+export async function ledgerGaps(deps: LedgerDeps, businessId: BusinessId): Promise<{ movements: LedgerGap[]; invoices: LedgerGap[]; transfers: LedgerGap[] }> {
   const [live, invoices, years] = await Promise.all([deps.ledger.liveSources(businessId), deps.invoices.listByBusinessId(businessId), deps.money.listYears(businessId)]);
   const movements: LedgerGap[] = [];
+  const transfers: LedgerGap[] = [];
   const seenTransfers = new Set<string>();
   const alone = new Set<string>();
+  const legs = new Map<string, number>();
   for (const movement of (await Promise.all(years.map((year) => deps.money.listMovements(businessId, year.id)))).flat()) {
     const transfer = movement.transferGroupId;
     if (transfer === null) alone.add(movement.id);
+    else legs.set(transfer, (legs.get(transfer) ?? 0) + 1);
     if (live.has(transfer === null ? `movement:${movement.id}` : `transfer:${transfer}`) || (transfer !== null && seenTransfers.has(transfer))) continue;
     if (transfer !== null) seenTransfers.add(transfer);
     movements.push({ id: movement.id, date: movement.movementDate, savedAt: movement.updatedAt });
@@ -303,9 +306,15 @@ export async function ledgerGaps(deps: LedgerDeps, businessId: BusinessId): Prom
     const id = key.startsWith("movement:") ? key.slice("movement:".length) : null;
     const gone = id === null || alone.has(id) ? null : await deps.money.findMovement(id, businessId);
     if (gone) movements.push({ id: gone.id, date: gone.movementDate, savedAt: gone.updatedAt });
+    // A transfer undone: no movement remembers it, only its own entry.
+    const undone = key.startsWith("transfer:") ? key.slice("transfer:".length) : null;
+    if (undone === null || legs.get(undone) === 2) continue;
+    const entry = liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "transfer", sourceId: undone }))[0];
+    if (entry) transfers.push({ id: undone, date: entry.date, savedAt: entry.createdAt });
   }
   return {
     movements,
+    transfers,
     invoices: invoices.filter((invoice) => {
       const counts = invoice.reviewState === "approved" && !invoice.voidedAt;
       return live.has(`purchase_invoice:${invoice.id}`) !== counts || live.has(`purchase_invoice:${invoice.id}${PAID_PRIVATELY}`) !== (counts && invoice.paymentStatus === "paid_privately");
@@ -333,6 +342,8 @@ export async function repairLedger(businessId: BusinessId, givenDeps?: LedgerDep
   const work = [
     ...gaps.invoices.filter(settled).map((gap) => ({ gap, enter: () => reconcileInvoice(deps, businessId, gap.id) })),
     ...gaps.movements.filter(settled).map((gap) => ({ gap, enter: () => reconcileMovement(deps, businessId, gap.id) })),
+    // Nothing is on its way here: the entry stands from before it was undone.
+    ...gaps.transfers.map((gap) => ({ gap, enter: async () => { await voidSource(deps, businessId, "transfer", gap.id); return none(); } })),
   ];
   for (const { gap, enter } of work.slice(0, REPAIRS_AT_A_TIME)) {
     try {

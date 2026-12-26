@@ -368,11 +368,16 @@ export interface ReviewApplication {
 }
 
 /** Applies what the owner tapped, through the same paths as the rest of the app. A category also keeps a rule (AUT-3). */
-export async function applyReviewChoice(businessId: BusinessId, movementId: string, application: ReviewApplication, actor: OnboardingActor, dependencies: ReviewDependencies = {}): Promise<{ movementId: string; rule: KeptRule | null; transferGroupId: string | null }> {
-  const context = await authorizeBank(businessId, actor, dependencies, "edit_finance");
+export async function applyReviewChoice(businessId: BusinessId, movementId: string, application: ReviewApplication, actor: OnboardingActor, given: ReviewDependencies = {}): Promise<{ movementId: string; rule: KeptRule | null; transferGroupId: string | null }> {
+  const context = await authorizeBank(businessId, actor, given, "edit_finance");
   const line = await guarded(() => waitingLine(context, movementId));
   const choice = application?.choice;
-  const part = await partlyPlaced(context, line);
+  const left = await leftToPlace(context, context.businessId, line);
+  const part = left < Math.abs(penceOf(line));
+  // Asked again where it is written, once whoever was filing the same line has finished: one of the two gets it.
+  const dependencies: ReviewDependencies = { ...given, stillWaits: async () => {
+    if ((await leftToPlace(context, context.businessId, await waitingLine(context, line.id))) !== left) throw new BankError(BANK_ERROR_CODES.LINE_NOT_WAITING);
+  } };
   if (part && choice && !TAKES_THE_REST.includes(choice.kind)) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
   let rule: KeptRule | null = null;
   let transferGroupId: string | null = null;
@@ -393,7 +398,7 @@ export async function applyReviewChoice(businessId: BusinessId, movementId: stri
       const suggested = isInvoice(choice.source) || isPayroll(choice.source) || (await suggestForMovement(context.businessId, line.id, dependencies)).some((suggestion) => suggestion.type === "match" && suggestion.source === choice.source && suggestion.itemId === choice.itemId);
       if (!suggested) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
       const [result] = await confirmSuggestions(context.businessId, [{ movementId: line.id, source: choice.source, itemId: choice.itemId }], actor, dependencies);
-      if (!result?.ok) throw new BankError(BANK_ERROR_CODES.INVALID_CHOICE);
+      if (!result?.ok) throw new BankError(result?.code === BANK_ERROR_CODES.LINE_NOT_WAITING ? BANK_ERROR_CODES.LINE_NOT_WAITING : BANK_ERROR_CODES.INVALID_CHOICE);
       break;
     }
     case "owner_in":

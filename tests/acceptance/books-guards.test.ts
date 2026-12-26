@@ -775,3 +775,16 @@ it("another purchase from a supplier with an unpaid invoice is still filed as on
   expect((await l.w.call("POST", `${l.w.base}/review/${await id("CARD 8841")}`, { choice: { kind: "invoice", source: "purchase_invoice", itemId: invoiceId } })).status).toBe(200);
   expect(await balances(l)).toEqual({ "cos.purchases": 30_450, trade_creditors: -25_000, [l.bankKey]: -5_450 });
 });
+
+it("a movement that answered a line of the bank cannot be deleted: the line would be nowhere", async () => {
+  l = await lab("S1");
+  const typed = { accountId: l.books.bankAccountId, headingId: l.books.headings["Premises"], amount: "-500.00" };
+  const { id } = await l.w.ok<{ id: string }>("POST", `${l.w.base}/movements`, { ...typed, date: "2026-03-30", narrative: "Rent typed" });
+  expect((await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-31", narrative: "RENT MARCH", amountPence: -50_000 }])).body).toMatchObject({ imported: 0, counts: { alreadyRecorded: 1 } });
+  expect(await l.w.call("DELETE", `${l.w.base}/movements/${id}`)).toMatchObject({ status: 409, body: { error: { code: "MOVEMENT_ANSWERS_BANK" } } });
+  expect((await balances(l))[l.bankKey]).toBe(-50_000);
+  // Typed twice by mistake: the one the bank does not know goes as always, though the statement covers its day.
+  const twice = await l.w.ok<{ id: string }>("POST", `${l.w.base}/movements`, { ...typed, date: "2026-03-30", narrative: "Rent typed again" });
+  expect((await l.w.call("DELETE", `${l.w.base}/movements/${twice.id}`)).status).toBeLessThan(300);
+  expect((await balances(l))[l.bankKey]).toBe(-50_000);
+});

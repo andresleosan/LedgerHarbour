@@ -88,6 +88,8 @@ export interface BankDependencies {
   /** The account behind each category; without it nothing tells which ones are wages. */
   chart?: Pick<ChartReader, "listAccounts" | "accountForHeading">;
   sources?: () => Promise<readonly OpenItemSource[]> | readonly OpenItemSource[];
+  /** Asked once nobody else can place the line, just before it is written: throws when it is no longer as the person saw it. */
+  stillWaits?: () => Promise<void>;
 }
 
 export interface BankContext {

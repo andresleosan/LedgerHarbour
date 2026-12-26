@@ -78,6 +78,7 @@ export const MONEY_ERROR_CODES = {
   MOVEMENT_OUTSIDE_OPEN_YEAR: "MOVEMENT_OUTSIDE_OPEN_YEAR",
   MOVEMENT_ORIGIN_NOT_EDITABLE: "MOVEMENT_ORIGIN_NOT_EDITABLE",
   MOVEMENT_PAYS: "MOVEMENT_PAYS",
+  MOVEMENT_ANSWERS_BANK: "MOVEMENT_ANSWERS_BANK",
   MOVEMENT_FROM_TAKINGS: "MOVEMENT_FROM_TAKINGS",
   HEADING_NOT_FOUND: "HEADING_NOT_FOUND",
   HEADING_NOT_USABLE: "HEADING_NOT_USABLE",
@@ -109,6 +110,7 @@ const messages: Record<MoneyErrorCode, string> = {
   MOVEMENT_OUTSIDE_OPEN_YEAR: "The date is outside the open financial year.",
   MOVEMENT_ORIGIN_NOT_EDITABLE: "This movement is managed by its source and cannot be changed here.",
   MOVEMENT_PAYS: "This movement pays something, so its amount cannot change. Take that payment off first.",
+  MOVEMENT_ANSWERS_BANK: "The bank statement counts this movement as its own line, so it cannot be deleted.",
   MOVEMENT_FROM_TAKINGS: "This is the cash of a day's takings: correct it there.",
   HEADING_NOT_FOUND: "Heading not found.",
   HEADING_NOT_USABLE: "This heading is inactive or blocked.",
@@ -162,6 +164,10 @@ export interface MoneyRepository {
   /** Live movements of one invoice, in creation order; with `deletedToo`, all it ever had. */
   listInvoiceMovements(businessId: BusinessId, invoiceId: string, deletedToo?: boolean): Promise<Movement[]>;
 }
+
+/** The bank line a movement somebody entered already answered, kept at the end of its `sourceRef` by the statement import: its day and its reference. */
+export const ANSWERED = /(?:^| )answered:(\d{4}-\d{2}-\d{2}):(\S+)$/;
+export const answersBankLine = (movement: Pick<Movement, "sourceRef">) => ANSWERED.test(movement.sourceRef ?? "");
 
 /** Whether it is the cash of a day's takings, written with them (../sales/takings.ts). */
 export const isTakingsCash = (movement: Pick<Movement, "sourceRef">): boolean => movement.sourceRef?.startsWith("takings:") ?? false;

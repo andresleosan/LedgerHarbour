@@ -17,6 +17,7 @@ import {
   MOVEMENT_KINDS,
   MOVEMENT_ORIGINS,
   MoneyError,
+  answersBankLine,
   isTakingsCash,
   resolveDefaultMoneyRepository,
   type FinancialYear,
@@ -39,6 +40,8 @@ export interface MoneyDependencies {
   ledger?: LedgerStore;
   /** What each movement pays; the rows that go with `money` when absent (bankFor in ../bank/payment-lines.ts). */
   bank?: BankRepository;
+  /** Asked once nobody else can place the line, just before it is written: throws when it is no longer as the person saw it. */
+  stillWaits?: () => Promise<void>;
 }
 
 export interface MoneyAccountWithOpening extends MoneyAccount {
@@ -108,8 +111,8 @@ async function announce(context: { tenancy: OnboardingRepository; actorId: UserI
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-function mapBoundaryError(error: unknown): MoneyError | LedgerError {
-  if (error instanceof MoneyError || error instanceof LedgerError) return error;
+function mapBoundaryError(error: unknown): Error {
+  if (error instanceof MoneyError || error instanceof LedgerError || (error instanceof Error && error.name === "BankError")) return error;
   if ((error instanceof HeadingError || error instanceof TemplateError) && error.code in MONEY_ERROR_CODES) return new MoneyError(error.code as MoneyError["code"]);
   return new MoneyError(MONEY_ERROR_CODES.MONEY_REPOSITORY_CONFLICT);
 }
@@ -566,7 +569,12 @@ export async function deleteMovement(businessId: BusinessId, movementId: string,
   const context = await authorize(businessId, actor, dependencies, "edit_finance");
   let deleted: Movement;
   try {
-    deleted = await context.money.transaction(async () => softDelete(context, await findManualMovement(context, movementId)));
+    deleted = await context.money.transaction(async () => {
+      const movement = await findManualMovement(context, movementId);
+      // The import took it for the bank's own line and stored nothing else: without it that money would be nowhere.
+      if (answersBankLine(movement) && !isTakingsCash(movement)) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ANSWERS_BANK);
+      return softDelete(context, movement);
+    });
   } catch (error) {
     throw mapBoundaryError(error);
   }
@@ -738,14 +746,15 @@ export interface StatementTransferInput {
  * chose; the ledger posts the pair as one transfer and drops the line's entry against suspense.
  */
 export async function linkStatementTransfer(businessId: BusinessId, input: StatementTransferInput, actor: OnboardingActor, dependencies: MoneyDependencies = {}): Promise<Transfer> {
-  return transferWrite(businessId, actor, dependencies, async (context) => {
-    const line = await waitingStatementLine(context, input?.movementId);
+  return transferWrite(businessId, actor, dependencies, async (context) => (await bankFor(context.money, dependencies.bank)).settling(context.businessId, async () => {
+    await dependencies.stillWaits?.();
+    const line = await waitingStatementLine(context, input?.movementId, dependencies);
     if (typeof input.accountId !== "string" || input.accountId === line.moneyAccountId) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
     const pence = parsePounds(line.amount);
     const transferGroupId = randomUUID();
     let other: Movement;
     if (input.counterpartId !== null) {
-      const counterpart = await waitingStatementLine(context, input.counterpartId);
+      const counterpart = await waitingStatementLine(context, input.counterpartId, dependencies);
       // Same day only: the ledger posts a transfer as one entry on one date.
       if (counterpart.moneyAccountId !== input.accountId || parsePounds(counterpart.amount) !== -pence || counterpart.movementDate !== line.movementDate || counterpart.financialYearId !== line.financialYearId) throw new MoneyError(MONEY_ERROR_CODES.INVALID_MOVEMENT);
       other = await linkStatementLeg(context, counterpart, input.headingId, transferGroupId);
@@ -755,13 +764,15 @@ export async function linkStatementTransfer(businessId: BusinessId, input: State
     const linked = await linkStatementLeg(context, line, input.headingId, transferGroupId);
     const [from, to] = pence < 0 ? [linked, other] : [other, linked];
     return { transfer: { transferGroupId, from, to }, auditType: "transfer_created" };
-  });
+  }));
 }
 
-async function waitingStatementLine(context: MovementWriteContext, movementId: unknown): Promise<Movement> {
+async function waitingStatementLine(context: MovementWriteContext, movementId: unknown, dependencies: MoneyDependencies): Promise<Movement> {
   const movement = typeof movementId === "string" && movementId ? await context.money.findMovement(movementId, context.businessId) : null;
   if (!movement || movement.deletedAt !== null) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_NOT_FOUND);
   if (movement.origin !== "statement" || movement.headingId !== null || movement.transferGroupId !== null || (movement.kind ?? "ordinary") !== "ordinary") throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
+  // The books post a transfer from its two legs alone: what one of them paid would never reach them.
+  if ((await (await bankFor(context.money, dependencies.bank)).listAllocationsForMovement(context.businessId, movement.id)).length > 0) throw new MoneyError(MONEY_ERROR_CODES.MOVEMENT_ORIGIN_NOT_EDITABLE);
   await assertYearOpen(context, movement);
   return movement;
 }
