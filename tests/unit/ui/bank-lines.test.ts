@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import { linesToCheck, problemTone, rootProblems, shortNumber, statementDates } from "@/app/(app)/business/[businessId]/movements/import/import-shared";
-import { matchingHeadings, sureTogether, withFiled, type FiledGroup, type LineGroup } from "@/app/(app)/business/[businessId]/movements/review/pending-lines-shared";
+import { matchingHeadings, payAtRisk, sureTogether, withFiled, type FiledGroup, type LineGroup } from "@/app/(app)/business/[businessId]/movements/review/pending-lines-shared";
+import { messages } from "@/i18n/config";
 import type { AccountHeading, HeadingGroup } from "@/modules/accounting/heading-service";
 
 const group = (id: string, proposal: { sure: boolean; together: boolean } | null) => ({ id, lines: [], proposal }) as unknown as LineGroup;
@@ -41,6 +42,16 @@ describe("the bank lines' screens", () => {
     expect(problemTone(problems)).toBe("balances");
     expect(problemTone([{ kind: "outside_period", page: 1, line: 1 }])).toBe("dates");
     expect(problemTone([{ kind: "not_pence", page: 1 }, { kind: "bad_date", page: 1, line: 1 }])).toBe("unread");
+  });
+
+  it("a category for exactly what a pay run is owed is asked about first, whichever run and line it is", () => {
+    const line = (amountPence: number, date = "2026-04-10", direction: "in" | "out" = "out") => ({ amountPence, date, direction });
+    const tax = { source: "itis_payment", itemId: "2026-03", label: "2026-03", date: "2026-03-20", leftPence: -34_500 };
+    const owed = [{ ...tax, source: "purchase_invoice", itemId: "i1", label: "Café Ejemplo", leftPence: -5_000 }, tax];
+    expect(payAtRisk(owed, [line(100), line(34_500)], messages.es.review)).toBe(tax);
+    expect(payAtRisk(owed, [line(34_500, "2026-03-02")], messages.es.review)).toBe(tax);
+    // Another amount, money in, an invoice, or a payment from before the month began.
+    for (const other of [line(34_499), line(34_500, "2026-04-10", "in"), line(5_000), line(34_500, "2026-02-27")]) expect(payAtRisk(owed, [other], messages.es.review)).toBeUndefined();
   });
 
   it("keeps a filed line at the place it had, also when the one after it is filed next", () => {
