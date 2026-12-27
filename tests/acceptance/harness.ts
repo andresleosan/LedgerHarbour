@@ -2,15 +2,8 @@
  * The acceptance harness (Task 12). It drives the REAL route handlers of `src/app/api` against either persistence mode:
  * the in-memory context or a PostgreSQL context on PGlite. It does not swap the ledger, the registry or the close checks.
  *
- * Each test file installs two mocks at its top (they must be literal in the file, vitest hoists them):
- *
- *   vi.mock("../../src/modules/auth/session", async (original) => ({ ...(await original<object>()), getCurrentIdentity: async () => acceptanceState().identity }));
- *   vi.mock("../../src/modules/persistence/repository-factory", async (original) => {
- *     const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
- *     return { ...actual, getPersistenceContext: () => acceptanceState().persistence ?? actual.getPersistenceContext() };
- *   });
- *
- * where `acceptanceState()` is `(globalThis as { __acceptance?: AcceptanceState }).__acceptance ?? {}`; this file sets it.
+ * `vitest.config.ts` makes the real `getCurrentIdentity` and `getPersistenceContext` look first at `acceptanceState()`, which
+ * this file sets, so a test file mocks neither.
  */
 import { randomUUID } from "node:crypto";
 

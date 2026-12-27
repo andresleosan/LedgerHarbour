@@ -3,11 +3,6 @@
  * `PURCHASE_BOOKS_MODE=postgres` runs the file on PGlite.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-vi.mock("../../src/modules/auth/session", async (original) => ({ ...(await original<object>()), getCurrentIdentity: async () => ((globalThis as { __acceptance?: { identity?: unknown } }).__acceptance?.identity ?? null) }));
-vi.mock("../../src/modules/persistence/repository-factory", async (original) => {
-  const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
-  return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
-});
 import { createLedgerCloseChecks } from "../../src/modules/ledger/close-checks";
 import { ledgerDepsFrom } from "../../src/modules/ledger/ledger-deps";
 import { approve, books, buy, claimed, closeLab, fromBank, match, openLab, paper, readerDelivers, statement, waiting, type Lab } from "./purchase-flows";
