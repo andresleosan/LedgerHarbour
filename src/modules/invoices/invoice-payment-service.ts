@@ -214,7 +214,7 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
     const payment = own ? { ...answer, bankLine: "none" } : answer;
     // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
     const written = await payInvoice(resolved, transactionTenancy, actorId, typed ? { ...current, leftLine: typed } : current, payment, { ask: moved.size === 0 || typed !== undefined });
-    for (const movementId of [...written.restored, ...(written.matched ? [written.matched] : [])]) moved.add(movementId);
+    for (const movementId of [...written.restored, ...written.matched]) moved.add(movementId);
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(written.payment), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(written.payment) });
     return saved;

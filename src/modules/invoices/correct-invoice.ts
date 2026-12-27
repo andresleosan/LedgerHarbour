@@ -45,7 +45,7 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   const leftLine = await linePayingAll(seen, await matched(), resolved.money);
   // The line goes back to «Por revisar» first, in its own write: if what follows is refused, the invoice is only not paid yet.
   if (request.releaseBank || seen.voidedAt) {
-    const parts = (await matched()).filter((part) => seen.voidedAt || part.id !== seen.beforeApproval?.approval?.joined);
+    const parts = (await matched()).filter((part) => seen.voidedAt || !seen.beforeApproval?.approval?.joined?.includes(part.id));
     const closed = (await resolved.money.listYears(businessId)).filter((year) => year.status === "closed");
     for (const { date } of parts) if (closed.some((year) => year.startDate <= date && date <= year.endDate) || await resolved.ledger.isLocked(businessId, date)) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_CLOSED);
     for (const movementId of new Set(parts.map((part) => part.movementId))) {
@@ -60,7 +60,7 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
     if (Boolean(latest.voidedAt) !== Boolean(seen.voidedAt)) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
     const approval = latest.beforeApproval?.approval;
     const parts = await matched();
-    if (parts.some((part) => part.id !== approval?.joined)) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_BANK);
+    if (parts.some((part) => !approval?.joined?.includes(part.id))) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_BANK);
     await refuseIfPeriodDone(latest, parts);
 
     const payments = (await resolved.money.listInvoiceMovements(businessId, latest.id)).map((movement) => movement.id);

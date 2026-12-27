@@ -26,16 +26,28 @@ export interface PaymentLineQuery {
   accountId?: string;
   /** Only the ones already filed under a category, whose cost is in the books. */
   filed?: boolean;
+  /** Also the ones of less, going the same way: each may be a part of it. */
+  parts?: boolean;
 }
 
 /** The movements that may be that payment and pay nothing else yet, by date. One an invoice wrote, a side of a transfer, the owner's own money, a loan or a day's takings are none; one that already answered its line of a statement still is. */
 export async function paymentLines(data: BankData, businessId: BusinessId, query: PaymentLineQuery): Promise<Movement[]> {
   const fits = (await movementsInRange(data, businessId, query, query.accountId)).filter((movement) =>
     movement.origin !== "invoice" && !isTakingsCash(movement) && movement.transferGroupId === null && (movement.kind ?? "ordinary") === "ordinary"
-    && penceOf(movement) === query.pence && (!query.filed || movement.headingId !== null));
+    && (penceOf(movement) === query.pence || (query.parts === true && Math.sign(penceOf(movement)) === Math.sign(query.pence) && Math.abs(penceOf(movement)) < Math.abs(query.pence))) && (!query.filed || movement.headingId !== null));
   const free: Movement[] = [];
   for (const movement of fits) if ((await liveAllocations(data.money, businessId, await data.bank.listAllocationsForMovement(businessId, movement.id))).length === 0) free.push(movement);
   return free.sort((left, right) => left.movementDate.localeCompare(right.movementDate) || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
+}
+
+/** The fewest of these movements that add up to `pence`, the first ones before the others; null when none do. */
+export function addingUpTo(movements: readonly Movement[], pence: number): Movement[] | null {
+  const sums = new Map<number, Movement[]>([[0, []]]);
+  for (const movement of movements) for (const [sum, parts] of [...sums]) {
+    const next = sum + penceOf(movement);
+    if (Math.abs(next) <= Math.abs(pence) && parts.length + 1 < (sums.get(next)?.length ?? Infinity)) sums.set(next, [...parts, movement]);
+  }
+  return sums.get(pence) ?? null;
 }
 
 /**

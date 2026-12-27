@@ -50,7 +50,7 @@ export async function periodDone(invoice: Invoice, resolved: InvoiceTransactionD
  * entries are posted again once all is saved.
  */
 export async function leaveJoined(businessId: Invoice["businessId"], approval: BeforeApproval["approval"], parts: readonly Allocation[], bank: BankRepository): Promise<string[]> {
-  const own = parts.filter((part) => part.id === approval?.joined);
+  const own = parts.filter((part) => approval?.joined?.includes(part.id));
   for (const part of own) await bank.deleteAllocation(businessId, part.id);
   return own.map((part) => part.movementId);
 }
@@ -61,7 +61,7 @@ async function refuseIfBuiltUpon(invoice: Invoice, approval: NonNullable<BeforeA
   const refuse = (code: "UNDO_BANK" | "UNDO_PERIOD" | "UNDO_ASSET") => { throw new InvoiceError(INVOICE_ERROR_CODES[code]); };
   if (approval.asset) refuse("UNDO_ASSET");
 
-  if ((await input.allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id)).some((part) => part.id !== approval.joined)) refuse("UNDO_BANK");
+  if ((await input.allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id)).some((part) => !approval.joined?.includes(part.id))) refuse("UNDO_BANK");
   for (const movement of await resolved.money.listInvoiceMovements(businessId, invoice.id)) {
     if (movement.transferGroupId !== null || (await input.allocations.forMovement(businessId, movement.id)).length > 0) refuse("UNDO_BANK");
   }
@@ -133,7 +133,7 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
     const at = new Date(Math.max(Date.now(), Date.parse(approval.at) + 1)).toISOString();
     const saved = await resolved.invoices.updateIfUnchanged({
       ...latest, beforeApproval: undefined, approvedBy: undefined, ...(before.noCurrency ? { currencyReference: null } : {}), reviewState: before.reviewState, confidenceData: before.confidenceData,
-      supplierGstNumber: approval.supplierGstNumber, paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(released.length > 0 ? { leftLine: released[0] } : {}), updatedAt: at,
+      supplierGstNumber: approval.supplierGstNumber, paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(released.length === 1 ? { leftLine: released[0] } : {}), updatedAt: at,
     }, "approved", latest.updatedAt);
     await resolved.codings.replace(saved.businessId, saved.id, before.coding, at);
     if (purchases && before.lines) await purchases.replaceInvoiceLines(saved.businessId, saved.id, before.lines, at);

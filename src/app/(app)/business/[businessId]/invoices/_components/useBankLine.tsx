@@ -28,11 +28,11 @@ export function useBankLine(locale: SupportedLocale): [ask: AskBankLine, dialog:
   }), []);
   const settle = (answer: string | null) => { asked?.answer(answer); setOpen(false); };
   const dialog = asked ? (
-    <ConfirmDialog open={open} tone="default" title={asked.lines.length === 1 ? text.titleOne : text.title} body={asked.lines[0].paidBefore ? text.bodyBefore : text.body} confirmLabel={asked.saving ? text.save : text.confirm} cancelLabel={text.cancel}
+    <ConfirmDialog open={open} tone="default" title={asked.lines[0].parts ? text.titleParts : asked.lines.length === 1 ? text.titleOne : text.title} body={asked.lines[0].parts ? text.bodyParts : asked.lines[0].paidBefore ? text.bodyBefore : text.body} confirmLabel={asked.saving ? text.save : text.confirm} cancelLabel={text.cancel}
       onConfirm={() => { if (line) settle(line); else setError(text.choose); }} onCancel={() => settle(null)}>
       <ChoiceCards name="bank-line" legend={text.title} legendHidden value={line} error={error} onChange={(value) => { setLine(value); setError(null); }}
         options={[
-          ...asked.lines.map((one) => ({ value: one.id, label: one.narrative, description: `${formatDate(one.date, locale)} · ${formatMoney(Math.abs(penceOf(one.amount.replace("-", "")) ?? 0))}` })),
+          ...asked.lines.map((one) => ({ value: one.id, label: one.narrative, description: (one.parts ?? [one]).map((part) => `${formatDate(part.date, locale)} · ${formatMoney(Math.abs(penceOf(part.amount.replace("-", "")) ?? 0))}`).join(", ") })),
           { value: "none", label: asked.paid ? text.noneOther : text.noneUnpaid },
         ]} />
     </ConfirmDialog>
