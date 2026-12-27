@@ -100,9 +100,12 @@ export function owedOptions(owed: readonly OwedItem[], line: Pick<StatementQuest
   return (text.trim() ? found : found.slice(0, OWED_SHOWN)).map(({ option }) => option);
 }
 
-/** What a pay run is owed that one of the lines is, to the penny: filed under a category its cost would be in the books twice. Nobody pays it before its month begins. */
-export const payAtRisk = (owed: readonly OwedItem[], lines: readonly Pick<StatementQuestion, "direction" | "amountPence" | "date">[], copy: Pick<ReviewCopy, "payroll">): OwedItem | undefined =>
-  owed.find((item) => paysStaff(item.source, copy) && lines.some((line) => signedPence(line) === item.leftPence && line.date >= `${item.label}-01`));
+/** What a pay run is owed that one of the lines is, to the penny, or its month's tax and contributions together: filed under a category its cost would be in the books twice. Nobody pays it before its month begins. */
+export function payAtRisk(owed: readonly OwedItem[], lines: readonly Pick<StatementQuestion, "direction" | "amountPence" | "date">[], copy: Pick<ReviewCopy, "payroll">): OwedItem[] {
+  const pay = owed.filter((item) => paysStaff(item.source, copy));
+  const both = pay.filter((item) => item.source === "itis_payment").flatMap((tax) => pay.filter((item) => item.source === "contributions_payment" && item.label === tax.label).map((item) => [tax, item]));
+  return [...pay.map((item) => [item]), ...both].find((items) => lines.some((line) => signedPence(line) === items.reduce((sum, item) => sum + item.leftPence, 0) && line.date >= `${items[0].label}-01`)) ?? [];
+}
 
 /** Whether something that is not a category has what was typed, or belongs in the whole list. */
 export const matchesText = (label: string, text: string): boolean => foldText(label).includes(foldText(text.trim()));

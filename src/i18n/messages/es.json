@@ -1351,6 +1351,7 @@
     "delete": "Eliminar la línea",
     "twiceTitle": "Puede contar dos veces",
     "twiceBody": "Es justo lo que debes de «{what}», que ya está en tus libros. En una categoría contaría otra vez y seguirías debiéndolo.",
+    "twiceAnd": "» y «",
     "twiceGoOn": "Guardarlo así",
     "twiceBack": "Volver",
     "deleteTitle": "¿Eliminar esta línea del extracto?",

@@ -211,9 +211,9 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
   const apply = async (group: LineGroup, choice: ReviewChoice, options: { ruleText?: string | null; proposal?: "accepted" | "changed" | null }) => {
     const { id } = group;
     const at = groups.indexOf(group);
-    const pay = choice.kind === "category" ? payAtRisk(queue?.owed ?? [], group.lines, copy) : undefined;
-    if (pay && !await confirm({
-      title: copy.twiceTitle, body: fill(copy.twiceBody, { what: choiceText({ kind: "invoice", source: pay.source, itemId: pay.itemId }, pay.label, copy, locale) }),
+    const pay = choice.kind === "category" ? payAtRisk(queue?.owed ?? [], group.lines, copy) : [];
+    if (pay.length > 0 && !await confirm({
+      title: copy.twiceTitle, body: fill(copy.twiceBody, { what: pay.map(({ source, itemId, label }) => choiceText({ kind: "invoice", source, itemId }, label, copy, locale)).join(copy.twiceAnd) }),
       confirmLabel: copy.twiceGoOn, cancelLabel: copy.twiceBack, tone: "danger",
     })) return;
     setBusy(id);
