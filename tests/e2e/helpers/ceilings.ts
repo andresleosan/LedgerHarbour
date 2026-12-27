@@ -23,8 +23,9 @@ export const ceiling = {
 
 /**
  * The ceiling for this run: `here` on this machine, `inCi` in CI. `inCi` is the largest step no more than twice the
- * slowest CI time of the test or hook; where twice that time is under the 90 s default, it is the default.
+ * slowest CI time of the test or hook; where twice that time is under the default in CI, it is the default:
+ * 180 s since 2026-12-27, when a runner half as fast as usual took a test that passed the day before over 90 s three times.
  */
-export function upTo(here: number, inCi = 90_000): number {
-  return process.env.CI ? inCi : here;
+export function upTo(here: number, inCi = 180_000): number {
+  return process.env.CI ? Math.max(inCi, 180_000) : here;
 }
