@@ -65,6 +65,10 @@ describe("counting the pages of a statement pdf", () => {
     const flate = (dictionary: string) => countPdfPages(withObjectStream(deflateSync(pageObjects), dictionary));
     // Its type is not needed to find it.
     expect(flate(`${plain.replace("/Type /ObjStm ", "")} /Filter /FlateDecode`)).toBe(2);
+    // Without its type and with those numbers in other objects; an entry of the table of contents is another thing.
+    const untyped = (keys: string) => flate(`${keys} /Filter /FlateDecode`);
+    for (const keys of ["/N 3 /First 8 0 R", "/First 8 0 R /N 3", "/N 8 0 R /First /X", "/First%\n 18 /N 3"]) expect(untyped(keys), keys).toBeNull();
+    expect(countPdfPages(written({ 3: "<< /Type /Page >>", 4: "<< /Title (A) /First 5 0 R /Last 5 0 R >>", 5: "<< /N 3 >>\nstream\nx\nendstream" }))).toBe(1);
     for (const decoy of ["% stream\n", "% >> stream\n", "/X (>> stream\n) ", "/Filter /LZWDecode ", "/X 1 "]) expect(flate(`${plain} ${decoy}/Filter /FlateDecode`), decoy).toBeNull();
     expect(flate(`${plain} /Filter /Fl#61teDecode`)).toBeNull();
     expect(flate(`${plain.replace("/ObjStm", "/Obj#53tm")} /Filter /FlateDecode`)).toBeNull();
@@ -83,6 +87,10 @@ describe("counting the pages of a statement pdf", () => {
     const tree = (kids: string, more: Record<number, string> = {}) => countPdfPages(written({ 1: "<< /Type /Catalog /Pages 2 0 R >>", 2: `<< /Type /Pages /Kids ${kids} >>`, 3: "<< /Type /Page /Kids [] >>", ...more }));
     expect(tree("[3 0 R]")).toBe(1);
     expect(tree("[4 0 R]", { 4: "<< /Type /Pages /Kids [3 0 R] >>" })).toBe(1);
+    // Two pages that do not say so and have nothing on them, next to one that does.
+    expect(tree("[3 0 R 4 0 R 5 0 R]", { 4: "<< /MediaBox [0 0 9 9] >>", 5: "<< >>" })).toBe(3);
+    // The lists of a form and of a name tree hold no pages.
+    expect(tree("[3 0 R]", { 4: "<< /FT /Btn /Kids [5 0 R 6 0 R] >>", 5: "<< /Subtype /Widget >>", 6: "<< /Subtype/Widget >>", 7: "<< /Kids [8 0 R] >>", 8: "<< /Limits [(a) (b)] /Names [] >>" })).toBe(1);
     for (const kids of ["[3 0 R 3 0 R]", "[3 0 R 03 0 R]", "9 0 R", "[3 0 R % 4 0 R\n]", "% x\n[3 0 R]", "[<< /Type /Page >>]", "[3 0 R"]) expect(tree(kids), kids).toBeNull();
     expect(tree("[4 0 R 5 0 R]", { 4: "<< /Kids [3 0 R] >>", 5: "<< /Kids [3 0 R] >>" })).toBeNull();
     // Wherever the second list is, and however its object is numbered.
@@ -96,6 +104,18 @@ describe("counting the pages of a statement pdf", () => {
     expect(performance.now() - started).toBeLessThan(5_000);
     expect(pages === null || pages < 1 || pages > 20).toBe(true);
   }, 20_000);
+
+  it("reads ten megabytes of one number once, in the file and inside an object stream", () => {
+    const [long, blank] = ["1".repeat(10_000_000), " ".repeat(10_000_000)];
+    const texts = ["/Kids[", "/Kids[1 ", "/First ", "/Type ", "/#", "/Contents "].flatMap((start) => [`${start}${long}`, `${start}${long}]`, `${start}${blank}]`]);
+    for (const text of texts) {
+      for (const file of [new TextEncoder().encode(text), withObjectStream(deflateSync(Buffer.from(text, "latin1")))]) {
+        const started = performance.now();
+        countPdfPages(file);
+        expect(performance.now() - started, text.slice(0, 20)).toBeLessThan(5_000);
+      }
+    }
+  }, 120_000);
 
   it("refuses more object streams than any statement has", () => {
     const one = Buffer.from(withObjectStream(deflateSync(Buffer.from("4 0 null", "latin1")), "/Type /ObjStm /N 1 /First 4 /Filter /FlateDecode")).toString("latin1");
