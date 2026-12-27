@@ -181,9 +181,21 @@ export function createPostgresLedgerStore(database: Database): LedgerStore {
     },
 
     async liveSources(businessId) {
-      const rows = await databaseForOperation(database).select({ kind: journalEntries.sourceKind, id: journalEntries.sourceId }).from(journalEntries)
-        .where(and(eq(journalEntries.businessId, businessId), isNull(journalEntries.reversesEntryId), NOT_REVERSED));
-      return new Set(rows.map((row) => `${row.kind}:${row.id}`));
+      const rows = await databaseForOperation(database).select({
+        kind: journalEntries.sourceKind, id: journalEntries.sourceId, date: journalEntries.entryDate, createdAt: journalEntries.createdAt,
+        lines: sql<string>`string_agg(${journalLines.accountKey} || '=' || (${journalLines.debit} - ${journalLines.credit})::text, chr(10))`,
+      }).from(journalEntries)
+        .innerJoin(journalLines, and(eq(journalLines.businessId, journalEntries.businessId), eq(journalLines.entryId, journalEntries.id)))
+        .where(and(eq(journalEntries.businessId, businessId), isNull(journalEntries.reversesEntryId), NOT_REVERSED))
+        .groupBy(journalEntries.id);
+      return new Map(rows.map((row) => {
+        const accounts = new Map<AccountKey, number>();
+        for (const line of row.lines.split("\n")) {
+          const at = line.lastIndexOf("=");
+          accounts.set(line.slice(0, at), (accounts.get(line.slice(0, at)) ?? 0) + parsePounds(line.slice(at + 1)));
+        }
+        return [`${row.kind}:${row.id}`, { date: row.date, createdAt: row.createdAt.toISOString(), accounts }];
+      }));
     },
 
     async balances(businessId, range) {

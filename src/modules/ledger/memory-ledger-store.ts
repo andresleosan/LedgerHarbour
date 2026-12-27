@@ -121,7 +121,11 @@ export function createMemoryLedgerStore(options: MemoryLedgerOptions = {}): Ledg
     },
 
     async liveSources(businessId) {
-      return new Set(liveEntries(book(businessId).entries).map((entry) => `${entry.sourceKind}:${entry.sourceId}`));
+      return new Map(liveEntries(book(businessId).entries).map((entry) => {
+        const accounts = new Map<AccountKey, number>();
+        for (const line of entry.lines) accounts.set(line.account, (accounts.get(line.account) ?? 0) + line.debitPence - line.creditPence);
+        return [`${entry.sourceKind}:${entry.sourceId}`, { date: entry.date, createdAt: entry.createdAt, accounts }];
+      }));
     },
 
     async listEntries(businessId, filter) {

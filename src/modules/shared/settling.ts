@@ -9,8 +9,8 @@ import { sharedMemory } from "./shared-memory";
 
 /**
  * What a business settles (matching bank lines to what is owed, crediting, voiding, writing off) goes one at a time: each looks at
- * what is still owed only once the one before has saved, so two people cannot take the same pounds twice. Inside, whoever
- * asks again goes straight on. Always taken in this order: money's transaction and its years, this turn, then the invoices' and
+ * what is still owed only once the one before has saved, so two people cannot take the same pounds twice. So does what the books
+ * enter of it afterwards (../ledger/ledger-posting.ts). Inside, whoever asks again goes straight on. Always taken in this order: money's transaction and its years, this turn, then the invoices' and
  * tenancy's transactions.
  */
 export type Settling = <T>(businessId: BusinessId, operation: () => Promise<T>) => Promise<T>;

@@ -463,6 +463,71 @@ describe("a save the app was cut off from, before the books", () => {
     expect(await booksCheck()).toMatchObject({ status: "done" });
   });
 
+  /** Saved, with the books cut off before they heard of it. */
+  const unheard = async (save: () => Promise<{ status: number }>) => {
+    const cut = ["post", "voidSource"].map((method) => vi.spyOn(l.w.persistence.ledgerStore, method as "post").mockRejectedValue(new Error("connection closed")));
+    expect((await save()).status).toBeLessThan(300);
+    for (const one of cut) one.mockRestore();
+  };
+  const change = (id: string, changes: object) => () => l.w.call("PATCH", `${l.w.base}/movements/${id}`, changes);
+  const file = (id: string, heading: string | null) => l.w.call("PATCH", `${l.w.base}/statement-imports/tray/${id}`, { headingId: heading && l.books.headings[heading] });
+  const unpaidBill = () => buy(l, paper("STALE", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+  const payingLine = async () => (await statement(l, [{ date: "2026-03-25", narrative: "PAYS", amountPence: -10_000 }])).PAYS;
+
+  it.each<[string, () => Promise<() => Promise<{ status: number }>>, Record<string, number>]>([
+    ["a line matched with its invoice", async () => { const [bill, line] = [await unpaidBill(), await payingLine()]; return () => match(l, line, bill.invoiceId, 10_000); }, { bank: -10_000, "cos.purchases": 10_000 }],
+    ["part of a filed line matched with it", async () => { const [bill, line] = [await unpaidBill(), await payingLine()]; await file(line, "Phone"); return () => match(l, line, bill.invoiceId, 6_000); }, { bank: -10_000, "cos.purchases": 10_000, "expense.office": 4_000, trade_creditors: -4_000 }],
+    ["a line let go by its invoice", async () => { const [bill, line] = [await unpaidBill(), await payingLine()]; await match(l, line, bill.invoiceId, 10_000); return () => match(l, line, bill.invoiceId, 0); }, { bank: -10_000, "cos.purchases": 10_000, suspense: 10_000, trade_creditors: -10_000 }],
+    ["a line given a category", async () => { const line = await payingLine(); return () => file(line, "Phone"); }, { bank: -10_000, "expense.office": 10_000 }],
+    ["a line given another category", async () => { const line = await payingLine(); await file(line, "Stock bought"); return () => file(line, "Phone"); }, { bank: -10_000, "expense.office": 10_000 }],
+    ["a line said to be the owner's", async () => { const line = await payingLine(); return () => l.w.call("POST", `${l.w.base}/review/${line}`, { choice: { kind: "owner_out" } }); }, { bank: -10_000, owner_drawings: 10_000 }],
+    ["a payment of another amount", async () => change((await typed()).id, { amount: "-10.00" }), { bank: -1_000, "expense.office": 1_000 }],
+    ["a payment on another day", async () => change((await typed()).id, { date: "2026-03-21" }), { bank: -10_000, "expense.office": 10_000 }],
+    ["a payment from another account", async () => change((await typed()).id, { accountId: l.books.cashAccountId }), { cash: -10_000, "expense.office": 10_000 }],
+    ["a transfer of another amount", async () => {
+      const made = await l.w.ok<{ transferGroupId: string }>("POST", `${l.w.base}/transfers`, { fromAccountId: l.books.bankAccountId, toAccountId: l.books.cashAccountId, date: "2026-03-20", amount: "100.00", headingId: l.books.headings["Phone"] });
+      return () => l.w.call("PATCH", `${l.w.base}/transfers/${made.transferGroupId}`, { amount: "10.00" });
+    }, { bank: -1_000, cash: 1_000 }],
+  ])("puts right what the books still say of %s", async (_, prepare, right) => {
+    l = await openLab("S1");
+    const save = await prepare();
+    const before = await entries();
+    await unheard(save);
+    expect(await entries()).toBe(before);
+    expect(await booksCheck()).toMatchObject({ status: "open" });
+    minutes(2);
+    await home();
+    const cash = `bank:${l.books.cashAccountId}`;
+    expect(Object.fromEntries(Object.entries(await books(l)).map(([key, pence]) => [key === cash ? "cash" : key, pence]))).toEqual(right);
+    expect(await booksCheck()).toMatchObject({ status: "done" });
+    const written = await entries();
+    await home();
+    expect(await entries()).toBe(written);
+  });
+
+  it("leaves a stale entry of a closed period, and what was filed before its line of the workbook was linked", async () => {
+    l = await openLab("S1");
+    const { id } = await typed();
+    await unheard(change(id, { amount: "-10.00" }));
+    await l.w.ok("POST", `${l.w.base}/ledger/locks`, { from: "2026-03-01", to: "2026-03-31", kind: "month", reason: "closed" });
+    minutes(2);
+    const stale = await entries();
+    await home();
+    expect(await entries()).toBe(stale);
+    await l.w.ok("POST", `${l.w.base}/ledger/locks/unlock`, { from: "2026-03-01", to: "2026-03-31", reason: "opened" });
+    await home();
+    expect(await books(l)).toEqual({ bank: -1_000, "expense.office": 1_000 });
+
+    // Linking a category elsewhere does not rewrite the books, not even of a line changed before that.
+    await change(id, { narrative: "Renamed" })();
+    minutes(1);
+    await l.w.ok("PUT", `${l.w.base}/ledger/headings/${l.books.headings["Phone"]}`, { accountKey: "expense.other" });
+    minutes(2);
+    const written = await entries();
+    await home();
+    expect(await entries()).toBe(written);
+  });
+
   it("waits for a closed period to be opened again, and says so", async () => {
     l = await openLab("S1");
     await lost("CLOSED");
@@ -494,6 +559,30 @@ describe("two people at the same moment", () => {
     // What is left without a place is the second payment out and the second one in.
     expect(await books(l)).toEqual({ bank: 10_000, "cos.purchases": 10_000, "income.sales": -20_000 });
     expect(await waiting(l)).toHaveLength(2);
+  });
+
+  it("leave the books as the invoice was left, when both say how it was paid", async () => {
+    l = await openLab("S1");
+    const bill = await buy(l, paper("BOTH", "2026-03-20", 10_000), { status: "unpaid" }, 0);
+    const store = l.w.persistence.ledgerStore;
+    const post = store.post.bind(store);
+    let entering!: () => void;
+    let second: Promise<unknown> = Promise.resolve();
+    const first = new Promise<void>((resolve) => { entering = resolve; });
+    // The first one has read how it was paid and is about to enter it, when the second one says otherwise.
+    vi.spyOn(store, "post").mockImplementation(async (input) => {
+      if (input.sourceId.endsWith(":paid_privately")) {
+        entering();
+        await new Promise((resolve) => { setImmediate(resolve); });
+        await Promise.race([second, new Promise((resolve) => { setTimeout(resolve, 1_000); })]);
+      }
+      return post(input);
+    });
+    const privately = pay(bill.invoiceId, { status: "paid_privately" });
+    await first;
+    second = pay(bill.invoiceId, { status: "unpaid" });
+    expect(statuses([await privately, await second as { status: number }])).toEqual([200, 200]);
+    expect(await books(l)).toEqual({ "cos.purchases": 10_000, trade_creditors: -10_000 });
   });
 
   it("cannot credit one invoice twice over", async () => {
