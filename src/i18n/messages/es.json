@@ -267,6 +267,7 @@
     "voidedError": "Esta factura se anuló y no se puede cambiar.",
     "paymentTitle": "Pago",
     "paymentPaidSummary": "Pagada desde {account} el {date}: {amount}",
+    "paymentPaidParts": "Pagada en {count} pagos, el último el {date}: {amount} en total",
     "paymentUnpaidSummary": "Aún no está pagada",
     "paymentPrivateSummary": "Pagada con tu propio dinero o con efectivo que no está en la app",
     "paymentNoneSummary": "No hay pago registrado",

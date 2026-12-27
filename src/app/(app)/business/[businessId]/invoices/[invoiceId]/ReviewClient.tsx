@@ -414,7 +414,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
       if (!response.ok) { showFailure(result.error?.code); return; }
       setPayload((previous) => previous && { ...previous, invoice: result });
       toast.show({ message: copy.voided });
-      focusAfterRender.current = "heading";
+      focusAfterRender.current = "title";
     } catch { setError(messageForError("NETWORK_ERROR", copy)); } finally { setBusy(null); }
   };
 
@@ -459,9 +459,11 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
   const paidAccount = accounts.find((account) => account.id === invoice?.paidAccountId);
   const paidPence = penceOf(invoice?.amountDebited);
   const bankLinesPence = payload?.payment?.bankLinesPence ?? 0;
+  /** In how many payments. */
+  const bankLines = (payload?.payment as { bankLines?: number } | undefined)?.bankLines ?? 0;
   const paymentMissing = invoice ? lacksPayment(invoice as unknown as Parameters<typeof lacksPayment>[0]) : false;
   const paymentSummary = paymentStatus === "paid"
-    ? fill(copy.paymentPaidSummary, { account: paidAccount?.name ?? "-", date: invoice?.paidOn ? formatDate(invoice.paidOn, locale) : "-", amount: paidPence === null ? "-" : formatMoney(paidPence) })
+    ? fill(bankLines > 1 ? copy.paymentPaidParts : copy.paymentPaidSummary, { count: bankLines, account: paidAccount?.name ?? "-", date: invoice?.paidOn ? formatDate(invoice.paidOn, locale) : "-", amount: paidPence === null ? "-" : formatMoney(paidPence) })
     : bankLinesPence > 0 ? fill(copy.paymentPartSummary, { paid: formatMoney(bankLinesPence) })
     : invoice && inYourFavour(invoice) ? copy.stateInYourFavour : paymentMissing ? copy.statePaymentMissing : paymentStatus === "unpaid" ? copy.paymentUnpaidSummary : paymentStatus === "paid_privately" ? copy.paymentPrivateSummary : copy.paymentNoneSummary;
   const notInPounds = (values.currencyReference ?? "").trim().toUpperCase() !== "GBP";
@@ -551,11 +553,11 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                 </>
               ) : null}
               {voided && !readOnly ? <div><Button variant="primary" busy={busy === "correct"} disabled={anyBusy} onClick={() => void correct()}>{copy.reviewAgain}</Button></div> : null}
-              {approved ? (
+              {approved && !voided ? (
                 <section className={moneyStyles.stackTight} aria-labelledby="payment-title">
                   <h3 className={moneyStyles.subTitle} id="payment-title" tabIndex={-1}>{copy.paymentTitle}</h3>
-                  {voided ? null : <p className={moneyStyles.line} data-testid="payment-summary">{paymentSummary}</p>}
-                  {!voided && !readOnly && paymentStep === null ? (
+                  <p className={moneyStyles.line} data-testid="payment-summary">{paymentSummary}</p>
+                  {!readOnly && paymentStep === null ? (
                     <>
                       <div className="lh-actions">
                         {bankLinesPence > 0 ? (
@@ -571,7 +573,7 @@ export function ReviewClient({ businessId, invoiceId, canEdit }: { businessId: s
                       </div>
                     </>
                   ) : null}
-                  {!voided && paymentStep === "change" ? paymentStepView : null}
+                  {paymentStep === "change" ? paymentStepView : null}
                 </section>
               ) : paymentStep === "approve" ? paymentStepView : null}
               {!settled && reasons.length > 0 ? (
