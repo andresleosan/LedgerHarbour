@@ -3,15 +3,17 @@ import type { FinancialYear, Movement } from "../accounting/money-repository";
 import { openingYearOf } from "../accounting/openings";
 import type { InvoiceCodingLine } from "../invoices/invoice-coding-repository";
 import type { Invoice } from "../invoices/invoice-service";
+import { codingInPounds, debitedAbroad } from "../invoices/payment-shares";
 import type { ProfileAt } from "../profile/contract";
 import type { Allocation, DomainEvent } from "../registry/contract";
 import { NotBuiltYet } from "../shared/not-built-yet";
 import type { BusinessId } from "../tenancy/types";
-import { LedgerError, type Account, type PostingInput, type SourceKind } from "./contract";
+import { LedgerError, type Account, type AccountKey, type LiveSource, type PostingInput, type SourceKind } from "./contract";
 import { runtimeLedgerDeps, type LedgerDeps } from "./ledger-deps";
 import { liveEntries } from "./live-entries";
 import { positionAccounts, positionWith } from "./opening-position-entry";
 import { contactOf, invoiceEntry, movementEntry, openingEntry, openingEquity, PAID_PRIVATELY, paidPrivatelyEntry, transferEntry, type HeadingResolver } from "./posting-rules";
+import { CONTROL, bankAccountKey } from "./standard-chart";
 
 export interface PostCount {
   /** Entries newly written. */
@@ -25,6 +27,25 @@ function plus(total: PostCount, more: PostCount): PostCount {
   total.posted += more.posted;
   total.skipped += more.skipped;
   return total;
+}
+
+/**
+ * What is saved is read and entered in the business's turn (../shared/settling.ts): of two people who change the same thing, the
+ * last to enter it has read it as both left it. What was entered before a refusal stays, as each entry is right by itself.
+ */
+async function inTurn(deps: LedgerDeps, businessId: BusinessId, enter: () => Promise<PostCount>): Promise<PostCount> {
+  let refusal: LedgerError | undefined;
+  const count = await deps.bank.settling(businessId, async () => {
+    try {
+      return await enter();
+    } catch (error) {
+      if (!(error instanceof LedgerError)) throw error;
+      refusal = error;
+      return none();
+    }
+  });
+  if (refusal) throw refusal;
+  return count;
 }
 
 /** Posts and tells whether anything new was written: the same event twice writes nothing the second time. */
@@ -213,13 +234,14 @@ export async function reconcileInvoice(deps: LedgerDeps, businessId: BusinessId,
 
 /** Every live movement of a money account, posted if it is not in the ledger yet. Statement imports end here. */
 export async function reconcileAccount(deps: LedgerDeps, businessId: BusinessId, accountId: string): Promise<PostCount> {
-  const result = plus(none(), await syncOpenings(deps, businessId, accountId));
+  const result = plus(none(), await inTurn(deps, businessId, () => syncOpenings(deps, businessId, accountId)));
   const posted = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "movement" })).map((entry) => entry.sourceId));
   const transfers = new Set(liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "transfer" })).map((entry) => entry.sourceId));
   for (const year of await deps.money.listYears(businessId)) {
     for (const movement of await deps.money.listMovements(businessId, year.id, accountId)) {
       const known = movement.transferGroupId === null ? posted.has(movement.id) : transfers.has(movement.transferGroupId);
-      if (!known) plus(result, await reconcileMovement(deps, businessId, movement.id));
+      // A turn each: a long statement does not keep everybody else waiting.
+      if (!known) plus(result, await inTurn(deps, businessId, () => reconcileMovement(deps, businessId, movement.id)));
     }
   }
   return result;
@@ -232,21 +254,21 @@ export async function handleLedgerEvent(deps: LedgerDeps, event: DomainEvent): P
     case "invoice_payment_changed":
     case "invoice_voided":
     case "invoice_approval_undone":
-      await reconcileInvoice(deps, event.businessId, event.invoiceId);
+      await inTurn(deps, event.businessId, () => reconcileInvoice(deps, event.businessId, event.invoiceId));
       return;
     case "movement_saved":
     case "movement_deleted":
     case "movement_allocated":
-      await reconcileMovement(deps, event.businessId, event.movementId);
+      await inTurn(deps, event.businessId, () => reconcileMovement(deps, event.businessId, event.movementId));
       return;
     case "statement_imported":
       await reconcileAccount(deps, event.businessId, event.accountId);
       return;
     case "opening_balance_set":
-      await reconcileOpening(deps, event.businessId, event.accountId);
+      await inTurn(deps, event.businessId, () => reconcileOpening(deps, event.businessId, event.accountId));
       return;
     case "transfer_unlinked":
-      await reconcileTransfer(deps, event.businessId, event.transferGroupId, event.financialYearId);
+      await inTurn(deps, event.businessId, () => reconcileTransfer(deps, event.businessId, event.transferGroupId, event.financialYearId));
       return;
   }
 }
@@ -274,7 +296,7 @@ export async function backfillLedger(businessId: BusinessId, givenDeps?: LedgerD
   return result;
 }
 
-/** Something saved that has no live entry, or that has one it should no longer have: the app was cut off, or refused, before its books were written. */
+/** Something saved that has no live entry, or that has one it should no longer have or that says something else: the app was cut off, or refused, before its books were written. */
 export interface LedgerGap {
   id: string;
   /** The day it would be entered on. */
@@ -282,27 +304,83 @@ export interface LedgerGap {
   savedAt: string;
 }
 
+/** What an allocation pays; no category is linked to these. */
+const DEBTS: readonly AccountKey[] = [CONTROL.tradeCreditors, CONTROL.tradeDebtors, CONTROL.wagesPayable, CONTROL.itisPayable, CONTROL.socialSecurityPayable];
+const OWNERS: readonly AccountKey[] = [CONTROL.ownerCapital, CONTROL.ownerDrawings, CONTROL.directorLoan];
+
+/**
+ * Whether the entry of a movement says another day, amount or account than the movement does now, as `movementEntry` would write it.
+ * GST is not looked at: a rate or a registration changed since does not rewrite the books. Nor does a category linked to another
+ * account since, which is told apart by when it was linked: `category` is only that the line was changed after its entry.
+ */
+function movementStale(entry: LiveSource, movement: Movement, parts: ReadonlyArray<Pick<Allocation, "account" | "amountPence">>, headingMap: ReadonlyMap<string, AccountKey>): boolean | "category" {
+  const pence = parsePounds(movement.amount);
+  if (entry.date !== movement.movementDate || entry.accounts.get(bankAccountKey(movement.moneyAccountId)) !== pence) return true;
+  if (movement.origin === "invoice") return false;
+  const against = (account: AccountKey) => -(entry.accounts.get(account) ?? 0) * Math.sign(pence);
+  if (movement.kind === "owner_in" || movement.kind === "owner_out") return !OWNERS.some((account) => against(account) === Math.abs(pence));
+  const paid = new Map<AccountKey, number>();
+  for (const part of parts) paid.set(part.account, (paid.get(part.account) ?? 0) + Math.abs(part.amountPence));
+  const rest = [...paid.values()].reduce((left, share) => left - share, Math.abs(pence));
+  const category = movement.headingId === null ? CONTROL.suspense : headingMap.get(movement.headingId);
+  for (const [account, share] of paid) if (rest > 0 && account === category ? against(account) < share : against(account) !== share) return true;
+  if (rest <= 0) return false;
+  if (DEBTS.some((account) => !paid.has(account) && account !== category && against(account) > 0)) return true;
+  if (movement.headingId === null) return against(CONTROL.suspense) !== rest;
+  return category !== undefined && movement.updatedAt > entry.createdAt && against(category) <= 0 ? "category" : false;
+}
+
+/** The same for an approved invoice, by its day and its total. One of a closed period stays as it was entered (reconcileInvoice). */
+async function invoiceStale(deps: LedgerDeps, invoice: Invoice, entry: LiveSource, privately: LiveSource | undefined): Promise<boolean> {
+  const owed = (from: LiveSource) => Math.abs(from.accounts.get(CONTROL.tradeCreditors) ?? 0);
+  const says = (pence: number) => [entry, ...(privately ? [privately] : [])].every((one) => one.date === invoice.invoiceDate && owed(one) === pence);
+  if (says(debitedAbroad(invoice) ?? Math.round(Number(invoice.total) * 100))) return false;
+  const coding = codingInPounds(invoice, await deps.codings.list(invoice.businessId, invoice.id));
+  if (coding.length === 0 || says(coding.reduce((sum, part) => sum + parsePounds(part.amount), 0))) return false;
+  return !(await deps.ledger.isLocked(invoice.businessId, invoice.invoiceDate!));
+}
+
 /**
  * What the ledger is missing: live movements (a transfer counts once), and approved invoices, with the owner's own payment of them.
- * And what it still has of them once they are gone: a deleted movement, a voided invoice, an approval undone, a transfer undone. Read only.
- * ponytail: an entry of another amount than its source has now is not found here; `ledger_in_step` names it when the account no longer agrees.
+ * And what it still has of them once they are gone: a deleted movement, a voided invoice, an approval undone, a transfer undone.
+ * And what it says of them that is no longer so: another amount, day or account, or what a line pays. Read only, with a few
+ * questions whatever the size of the business.
+ * ponytail: an invoice corrected to other categories of the same total, with both saves cut off, is not found here.
  */
 export async function ledgerGaps(deps: LedgerDeps, businessId: BusinessId): Promise<{ movements: LedgerGap[]; invoices: LedgerGap[]; transfers: LedgerGap[] }> {
-  const [live, invoices, years] = await Promise.all([deps.ledger.liveSources(businessId), deps.invoices.listByBusinessId(businessId), deps.money.listYears(businessId)]);
+  const [live, invoices, years, allocations, headingMap] = await Promise.all([
+    deps.ledger.liveSources(businessId), deps.invoices.listByBusinessId(businessId), deps.money.listYears(businessId), deps.bank.listAllocations(businessId), deps.repository.listHeadingMap(businessId),
+  ]);
+  const partsOf = new Map<string, typeof allocations>();
+  for (const part of allocations) partsOf.set(part.movementId, [...(partsOf.get(part.movementId) ?? []), part]);
+  let linked: Map<string, string> | null = null;
+  const linkedAfter = async (movement: Movement) => {
+    linked ??= new Map((await deps.tenancy.listAuditEvents(businessId)).filter((event) => event.type === "ledger_heading_mapped").sort((left, right) => left.createdAt.localeCompare(right.createdAt)).map((event) => [event.entityId, event.createdAt]));
+    return (linked.get(movement.headingId!) ?? "") >= movement.updatedAt;
+  };
   const movements: LedgerGap[] = [];
   const transfers: LedgerGap[] = [];
   const seenTransfers = new Set<string>();
   const alone = new Set<string>();
   const legs = new Map<string, number>();
+  /** An entry of a transfer is of two movements, and each has to agree with it. */
+  const stale = async (movement: Movement): Promise<boolean> => {
+    const { transferGroupId: transfer } = movement;
+    const entry = live.get(transfer === null ? `movement:${movement.id}` : `transfer:${transfer}`)!;
+    if (transfer !== null) return entry.date !== movement.movementDate || entry.accounts.get(bankAccountKey(movement.moneyAccountId)) !== parsePounds(movement.amount);
+    const found = movementStale(entry, movement, partsOf.get(movement.id) ?? [], headingMap);
+    return found === "category" ? !(await linkedAfter(movement)) : found;
+  };
   for (const movement of (await Promise.all(years.map((year) => deps.money.listMovements(businessId, year.id)))).flat()) {
     const transfer = movement.transferGroupId;
     if (transfer === null) alone.add(movement.id);
     else legs.set(transfer, (legs.get(transfer) ?? 0) + 1);
-    if (live.has(transfer === null ? `movement:${movement.id}` : `transfer:${transfer}`) || (transfer !== null && seenTransfers.has(transfer))) continue;
+    if (transfer !== null && seenTransfers.has(transfer)) continue;
+    if (live.has(transfer === null ? `movement:${movement.id}` : `transfer:${transfer}`) && !(await stale(movement))) continue;
     if (transfer !== null) seenTransfers.add(transfer);
     movements.push({ id: movement.id, date: movement.movementDate, savedAt: movement.updatedAt });
   }
-  for (const key of live) {
+  for (const key of live.keys()) {
     const id = key.startsWith("movement:") ? key.slice("movement:".length) : null;
     const gone = id === null || alone.has(id) ? null : await deps.money.findMovement(id, businessId);
     if (gone) movements.push({ id: gone.id, date: gone.movementDate, savedAt: gone.updatedAt });
@@ -312,15 +390,15 @@ export async function ledgerGaps(deps: LedgerDeps, businessId: BusinessId): Prom
     const entry = liveEntries(await deps.ledger.listEntries(businessId, { sourceKind: "transfer", sourceId: undone }))[0];
     if (entry) transfers.push({ id: undone, date: entry.date, savedAt: entry.createdAt });
   }
-  return {
-    movements,
-    transfers,
-    invoices: invoices.filter((invoice) => {
-      const counts = invoice.reviewState === "approved" && !invoice.voidedAt;
-      return live.has(`purchase_invoice:${invoice.id}`) !== counts || live.has(`purchase_invoice:${invoice.id}${PAID_PRIVATELY}`) !== (counts && invoice.paymentStatus === "paid_privately");
-    })
-      .map((invoice) => ({ id: invoice.id, date: invoice.invoiceDate, savedAt: invoice.updatedAt })),
-  };
+  const behind: LedgerGap[] = [];
+  for (const invoice of invoices) {
+    const counts = invoice.reviewState === "approved" && !invoice.voidedAt;
+    const [entry, privately] = [live.get(`purchase_invoice:${invoice.id}`), live.get(`purchase_invoice:${invoice.id}${PAID_PRIVATELY}`)];
+    if ((entry !== undefined) !== counts || (privately !== undefined) !== (counts && invoice.paymentStatus === "paid_privately") || (entry && await invoiceStale(deps, invoice, entry, privately))) {
+      behind.push({ id: invoice.id, date: invoice.invoiceDate, savedAt: invoice.updatedAt });
+    }
+  }
+  return { movements, transfers, invoices: behind };
 }
 
 /** What was saved this recently may still be on its way to the books, by the hand of whoever saved it. */
@@ -340,10 +418,10 @@ export async function repairLedger(businessId: BusinessId, givenDeps?: LedgerDep
   const settled = ({ date, savedAt }: LedgerGap) => date !== null && Date.now() - Date.parse(savedAt) >= ON_ITS_WAY_MS;
   // An invoice brings its payments with it, so it goes first.
   const work = [
-    ...gaps.invoices.filter(settled).map((gap) => ({ gap, enter: () => reconcileInvoice(deps, businessId, gap.id) })),
-    ...gaps.movements.filter(settled).map((gap) => ({ gap, enter: () => reconcileMovement(deps, businessId, gap.id) })),
+    ...gaps.invoices.filter(settled).map((gap) => ({ gap, enter: () => inTurn(deps, businessId, () => reconcileInvoice(deps, businessId, gap.id)) })),
+    ...gaps.movements.filter(settled).map((gap) => ({ gap, enter: () => inTurn(deps, businessId, () => reconcileMovement(deps, businessId, gap.id)) })),
     // Nothing is on its way here: the entry stands from before it was undone.
-    ...gaps.transfers.map((gap) => ({ gap, enter: async () => { await voidSource(deps, businessId, "transfer", gap.id); return none(); } })),
+    ...gaps.transfers.map((gap) => ({ gap, enter: () => inTurn(deps, businessId, async () => { await voidSource(deps, businessId, "transfer", gap.id); return none(); }) })),
   ];
   for (const { gap, enter } of work.slice(0, REPAIRS_AT_A_TIME)) {
     try {

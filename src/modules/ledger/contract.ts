@@ -54,6 +54,13 @@ export interface JournalEntry extends PostingInput {
   createdAt: string;
 }
 
+/** What stands in the books of one source: its live entry without its texts, each account's debits less its credits. */
+export interface LiveSource {
+  date: string;
+  createdAt: string;
+  accounts: Map<AccountKey, number>;
+}
+
 export interface LedgerStore {
   /**
    * Returns the entries this call wrote or found, oldest first. A first post, or a retry
@@ -66,8 +73,8 @@ export interface LedgerStore {
     businessId: BusinessId,
     filter: { from?: string; to?: string; account?: AccountKey; sourceKind?: SourceKind; sourceId?: string; documentId?: string },
   ): Promise<JournalEntry[]>;
-  /** The sources that have a live entry, as `kind:sourceId`: a cheap question, with no lines. */
-  liveSources(businessId: BusinessId): Promise<Set<string>>;
+  /** The sources that have a live entry, by `kind:sourceId`: a cheap question, one row each. */
+  liveSources(businessId: BusinessId): Promise<Map<string, LiveSource>>;
   /** Debit positive. */
   balances(businessId: BusinessId, range: { from?: string; to: string }): Promise<Map<AccountKey, number>>;
   lock(

@@ -1,3 +1,4 @@
+import { ANSWERED } from "../accounting/money-repository";
 import { bankFor } from "../bank/payment-lines";
 import type { BankRepository } from "../bank/repository";
 import { PURCHASE_SOURCE } from "../purchases/open-items";
@@ -29,10 +30,11 @@ export type UndoApprovalDependencies = InvoiceDependencies & {
 /** The returns and accounts made from the books. */
 const MADE_FROM_BOOKS: ReadonlySet<string> = new Set(["gst_return", "personal_return", "corporate_return", "accounts_approval"]);
 
-/** The period of an approved invoice, or of its payment, or of the `parts` of bank lines on it: closed or locked, already filed, or null when it is still open. */
+/** The period of an approved invoice, or of its payment, or of the `parts` of bank lines on it, or of the line of the bank its payment answered: closed or locked, already filed, or null when it is still open. */
 export async function periodDone(invoice: Invoice, resolved: InvoiceTransactionDependencies, obligations: UndoApprovalDependencies["obligations"], parts: readonly Allocation[] = []): Promise<"closed" | "filed" | null> {
   const { businessId } = invoice;
-  const dates = [invoice.invoiceDate, invoice.paidOn, ...parts.map((part) => part.date)].filter((date): date is string => typeof date === "string");
+  const answered = (await resolved.money.listInvoiceMovements(businessId, invoice.id)).map((movement) => ANSWERED.exec(movement.sourceRef ?? "")?.[1]);
+  const dates = [invoice.invoiceDate, invoice.paidOn, ...answered, ...parts.map((part) => part.date)].filter((date): date is string => typeof date === "string");
   const covers = (from: string, to: string) => dates.some((date) => from <= date && date <= to);
   if ((await resolved.money.listYears(businessId)).some((year) => year.status === "closed" && covers(year.startDate, year.endDate))) return "closed";
   const filed = (await obligations.listPeriods(businessId, { from: "0001-01-01", to: "9999-12-31" }))
@@ -48,7 +50,7 @@ export async function periodDone(invoice: Invoice, resolved: InvoiceTransactionD
  * entries are posted again once all is saved.
  */
 export async function leaveJoined(businessId: Invoice["businessId"], approval: BeforeApproval["approval"], parts: readonly Allocation[], bank: BankRepository): Promise<string[]> {
-  const own = parts.filter((part) => part.id === approval?.joined);
+  const own = parts.filter((part) => approval?.joined?.includes(part.id));
   for (const part of own) await bank.deleteAllocation(businessId, part.id);
   return own.map((part) => part.movementId);
 }
@@ -59,7 +61,7 @@ async function refuseIfBuiltUpon(invoice: Invoice, approval: NonNullable<BeforeA
   const refuse = (code: "UNDO_BANK" | "UNDO_PERIOD" | "UNDO_ASSET") => { throw new InvoiceError(INVOICE_ERROR_CODES[code]); };
   if (approval.asset) refuse("UNDO_ASSET");
 
-  if ((await input.allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id)).some((part) => part.id !== approval.joined)) refuse("UNDO_BANK");
+  if ((await input.allocations.forItem(businessId, PURCHASE_SOURCE, invoice.id)).some((part) => !approval.joined?.includes(part.id))) refuse("UNDO_BANK");
   for (const movement of await resolved.money.listInvoiceMovements(businessId, invoice.id)) {
     if (movement.transferGroupId !== null || (await input.allocations.forMovement(businessId, movement.id)).length > 0) refuse("UNDO_BANK");
   }
@@ -123,14 +125,15 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
     await refuseIfBuiltUpon(latest, approval, resolved, tenancy, input);
 
     const payments = (await resolved.money.listInvoiceMovements(latest.businessId, latest.id)).map((movement) => movement.id);
-    await writeInvoiceMovements(resolved, tenancy, actorId as UserId, latest, { status: "unpaid" });
+    const restored = await writeInvoiceMovements(resolved, tenancy, actorId as UserId, latest, { status: "unpaid" });
     const released = await leaveJoined(latest.businessId, approval, await input.allocations.forItem(latest.businessId, PURCHASE_SOURCE, latest.id), bank);
+    released.push(...restored);
     if (purchases) await unlearn(latest, approval, resolved, purchases);
     // Never the same instant as the approval: that instant is what names it.
     const at = new Date(Math.max(Date.now(), Date.parse(approval.at) + 1)).toISOString();
     const saved = await resolved.invoices.updateIfUnchanged({
       ...latest, beforeApproval: undefined, approvedBy: undefined, ...(before.noCurrency ? { currencyReference: null } : {}), reviewState: before.reviewState, confidenceData: before.confidenceData,
-      supplierGstNumber: approval.supplierGstNumber, paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(released.length > 0 ? { leftLine: released[0] } : {}), updatedAt: at,
+      supplierGstNumber: approval.supplierGstNumber, paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(released.length === 1 ? { leftLine: released[0] } : {}), updatedAt: at,
     }, "approved", latest.updatedAt);
     await resolved.codings.replace(saved.businessId, saved.id, before.coding, at);
     if (purchases && before.lines) await purchases.replaceInvoiceLines(saved.businessId, saved.id, before.lines, at);

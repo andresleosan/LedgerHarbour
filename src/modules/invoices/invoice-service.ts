@@ -27,10 +27,10 @@ import { createStorageAdapter } from "../documents/storage-factory";
 import { resolveDefaultHeadingRepository, type HeadingRepository } from "../accounting/heading-service";
 import { formatPence, parsePounds, sumPence } from "../accounting/money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type MoneyErrorCode, type MoneyRepository, type Movement } from "../accounting/money-repository";
-import { replaceInvoiceMovements, type MovementWriteContext } from "../accounting/money-service";
+import { replaceInvoiceMovements, restoreAnsweredLines, type MovementWriteContext } from "../accounting/money-service";
 import { addDays } from "../bank/context";
 import { PAID_EARLY_DAYS, PAID_LATE_DAYS, namesContact } from "../bank/open-item-doubt";
-import { PAYMENT_MATCH_DAYS, bankFor, matchInvoicePayment, paymentLines } from "../bank/payment-lines";
+import { PAYMENT_MATCH_DAYS, addingUpTo, bankFor, matchInvoicePayment, paymentLines } from "../bank/payment-lines";
 import type { BankRepository } from "../bank/repository";
 import { LedgerError, type LedgerStore } from "../ledger/contract";
 import { resolveDefaultLedgerStore } from "../ledger/memory-ledger-store";
@@ -173,7 +173,7 @@ export class InvoiceError extends Error {
 }
 
 /** A movement already in the books that may be the payment of the invoice. */
-export interface PaymentLineChoice { id: string; date: string; narrative: string; amount: string; accountId: string; /** It paid the invoice until it was taken back to review; it may say another amount. */ paidBefore?: true }
+export interface PaymentLineChoice { id: string; date: string; narrative: string; amount: string; accountId: string; /** Several that together are the payment, by date: `amount` is what they add up to. */ parts?: { date: string; amount: string }[]; /** It paid the invoice until it was taken back to review; it may say another amount. */ paidBefore?: true }
 
 /** The body of an invoice error, shared by the invoice routes. */
 export const invoiceErrorBody = (error: InvoiceError) => ({ error: { code: error.code, message: error.message }, ...(error.lines ? { lines: error.lines } : {}) });
@@ -219,7 +219,7 @@ export interface BeforeApproval {
     taught: SupplierDefault[];
     /** The approval put an asset in the register. */
     asset?: true;
-    /** The allocation with which the approval joined it to a movement already in the books; one made later has another id. */
+    /** The allocation with which the approval joined it to a movement already in the books, or several with a space between; one made later has another id. */
     joined?: string;
   };
 }
@@ -985,14 +985,16 @@ export type InvoiceTransactionDependencies = ReturnType<typeof dependencies>;
 const signOf = (invoice: Pick<Invoice, "kind">) => (invoice.kind ?? "invoice") === "credit_note" ? 1 : -1;
 /** At most this many are put to the owner, the nearest in time. */
 const MAX_LINE_CHOICES = 6;
+/** Of a supplier's payments, the nearest in time that are added up to see whether they are this one. */
+const MAX_PARTS = 16;
 
 /**
  * The movement already in the books that is this payment, so that the same money is not written twice; null when there is
  * none. One that fits and names the supplier, or paid it before it was taken back, is it. Between several, when none names them (another shop may have charged the
  * same that week), or when the owner says that nothing is paid yet and a cost like it is already filed, only they can tell:
- * with `ask`, they are told which ones (PAYMENT_LINE_CHOICE).
+ * with `ask`, they are told which ones (PAYMENT_LINE_CHOICE). So can they when none fits but others of the supplier's add up to it.
  */
-async function existingPayment(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: InvoicePayment, ask: boolean): Promise<Movement | null> {
+async function existingPayment(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: InvoicePayment, ask: boolean): Promise<Movement[] | null> {
   if (payment.status === "paid_privately" || payment.bankLine === "none") return null;
   const paid = payment.status === "paid";
   const near = paid ? payment.paidOn : invoice.invoiceDate;
@@ -1002,14 +1004,17 @@ async function existingPayment(books: { money: MoneyRepository; bank: BankReposi
     from: addDays(near, -(paid ? PAYMENT_MATCH_DAYS : PAID_EARLY_DAYS)), to: addDays(near, paid ? PAYMENT_MATCH_DAYS : PAID_LATE_DAYS),
   });
   const before = found.some((movement) => movement.id === invoice.leftLine) ? [] : await lineBefore(books, invoice, payment);
+  const together = paid && found.length + before.length === 0 ? await paymentInParts(books, invoice, payment) : null;
   if (payment.bankLine !== undefined) {
     const chosen = [...found, ...before].find((movement) => movement.id === payment.bankLine);
-    if (!chosen) throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
-    return chosen;
+    if (chosen) return [chosen];
+    if (together && idsOf(together) === payment.bankLine) return together;
+    throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
   }
   const [its, ...others] = paid ? found.filter((movement) => movement.id === invoice.leftLine || namesContact(movement.narrative, invoice.supplier)) : [];
   // Two payments that say the same on the same day are one as good as the other.
-  if (its && others.every((movement) => movement.movementDate === its.movementDate && movement.narrative === its.narrative && movement.headingId === its.headingId)) return its;
+  if (its && others.every((movement) => movement.movementDate === its.movementDate && movement.narrative === its.narrative && movement.headingId === its.headingId)) return [its];
+  if (together && ask) throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, [partsChoice(together)]);
   if (found.length + before.length === 0 || !ask) return null;
   const away = (movement: Movement) => Math.abs(Date.parse(movement.movementDate) - Date.parse(near));
   const nearest = [...found].sort((left, right) => away(left) - away(right)).slice(0, MAX_LINE_CHOICES);
@@ -1017,6 +1022,25 @@ async function existingPayment(books: { money: MoneyRepository; bank: BankReposi
 }
 
 const lineChoice = (movement: Movement): PaymentLineChoice => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount, accountId: movement.moneyAccountId });
+
+const idsOf = (movements: readonly { id: string }[]) => movements.map((movement) => movement.id).join(" ");
+const sumOf = (movements: readonly Movement[]) => movements.reduce((sum, movement) => sum + parsePounds(movement.amount), 0);
+const partsChoice = (parts: Movement[]): PaymentLineChoice => parts.length === 1 ? lineChoice(parts[0]) : {
+  ...lineChoice(parts[0]), id: idsOf(parts), amount: formatPence(sumOf(parts)), parts: parts.map((part) => ({ date: part.movementDate, amount: part.amount })),
+};
+
+/**
+ * The movements of the same supplier that by themselves or together are exactly this payment, whatever their days: an invoice paid
+ * bit by bit, each filed as a cost as it came. Only exact, so that whoever buys there every week is not asked each time.
+ */
+async function paymentInParts(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: Extract<InvoicePayment, { status: "paid" }>): Promise<Movement[] | null> {
+  const [first, last] = [invoice.invoiceDate ?? payment.paidOn, payment.paidOn].sort();
+  const pence = signOf(invoice) * parsePounds(payment.amountDebited);
+  const away = (movement: Movement) => Math.abs(Date.parse(movement.movementDate) - Date.parse(payment.paidOn));
+  const theirs = (await paymentLines(books, invoice.businessId, { pence, parts: true, accountId: payment.accountId, from: addDays(first, -PAID_EARLY_DAYS), to: addDays(last, PAID_LATE_DAYS) }))
+    .filter((movement) => namesContact(movement.narrative, invoice.supplier)).sort((left, right) => away(left) - away(right)).slice(0, MAX_PARTS);
+  return addingUpTo(theirs, pence)?.sort((left, right) => left.movementDate.localeCompare(right.movementDate)) ?? null;
+}
 
 /**
  * The bank's line that paid it before it was taken back, when it pays nothing else since. Put right, the paper may say another
@@ -1031,7 +1055,8 @@ async function lineBefore(books: { money: MoneyRepository; bank: BankRepository 
 
 /**
  * Writes the invoice's movements for a payment inside the caller's transaction: one per coding line
- * when paid (negative for an invoice, positive for a credit note), none otherwise.
+ * when paid (negative for an invoice, positive for a credit note), none otherwise. Returns the bank's lines that the ones
+ * taken out had answered, back in «Por revisar»: their entries are posted once this is saved.
  */
 export async function writeInvoiceMovements(
   resolved: InvoiceTransactionDependencies,
@@ -1039,11 +1064,14 @@ export async function writeInvoiceMovements(
   actorId: UserId,
   invoice: Invoice,
   payment: InvoicePayment,
-): Promise<void> {
+): Promise<string[]> {
   const context: MovementWriteContext = { businessId: invoice.businessId, actorId, tenancy: inlineTenancy(transactionTenancy), money: resolved.money, headings: resolved.headings, ledger: resolved.ledger };
   if (payment.status !== "paid") {
-    await asInvoiceError(() => replaceInvoiceMovements(context, invoice.id, []));
-    return;
+    return asInvoiceError(async () => {
+      const gone = await resolved.money.listInvoiceMovements(invoice.businessId, invoice.id);
+      await replaceInvoiceMovements(context, invoice.id, []);
+      return restoreAnsweredLines(context, invoice.id, gone);
+    });
   }
   const lines = await resolved.codings.list(invoice.businessId, invoice.id);
   const sign = signOf(invoice);
@@ -1057,21 +1085,24 @@ export async function writeInvoiceMovements(
     amount: formatPence(sign * shares[index]),
   }]);
   await asInvoiceError(() => replaceInvoiceMovements(context, invoice.id, rows));
+  return [];
 }
 
 /**
- * Records how an invoice was paid inside the caller's transaction: with the movement already in the books when that is the
+ * Records how an invoice was paid inside the caller's transaction: with the movement already in the books (or several) when that is the
  * payment, matched with it as from «Por revisar», else with movements of its own. The line keeps its category, which only
  * counts again if it is ever let go. Returns the payment as it stands, on the day the bank took it, and that movement:
- * its entry has to be posted again once this is saved. `joined` is the allocation between them.
+ * its entry has to be posted again once this is saved. `joined` is the allocation between them. `restored`: as writeInvoiceMovements.
  */
-export async function payInvoice(resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId, invoice: Invoice, payment: InvoicePayment, options: { ask: boolean }): Promise<{ payment: InvoicePayment; matched: string | null; joined?: string }> {
+export async function payInvoice(resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId, invoice: Invoice, payment: InvoicePayment, options: { ask: boolean }): Promise<{ payment: InvoicePayment; matched: string[]; joined?: string; restored: string[] }> {
   const books = { money: resolved.money, ledger: resolved.ledger, bank: await bankFor(resolved.money, resolved.bank) };
   const existing = await existingPayment(books, invoice, payment, options.ask);
-  await writeInvoiceMovements(resolved, transactionTenancy, actorId, invoice, existing ? { status: "unpaid" } : payment);
-  if (!existing) return { payment, matched: null };
-  const joined = await asInvoiceError(() => matchInvoicePayment(books, invoice.businessId, invoice, existing));
-  return { payment: { status: "paid", accountId: existing.moneyAccountId, paidOn: existing.movementDate, amountDebited: formatPence(Math.abs(parsePounds(existing.amount))), bankLine: existing.id }, matched: existing.id, joined };
+  const restored = await writeInvoiceMovements(resolved, transactionTenancy, actorId, invoice, existing ? { status: "unpaid" } : payment);
+  if (!existing) return { payment, matched: [], restored };
+  const joined: string[] = [];
+  for (const movement of existing) joined.push(await asInvoiceError(() => matchInvoicePayment(books, invoice.businessId, invoice, movement)));
+  const last = existing.at(-1)!;
+  return { payment: { status: "paid", accountId: last.moneyAccountId, paidOn: last.movementDate, amountDebited: formatPence(Math.abs(sumOf(existing))), bankLine: idsOf(existing) }, matched: existing.map((movement) => movement.id), joined: joined.join(" "), restored };
 }
 
 /** Payment audit metadata: ids only, never amounts or names. */
@@ -1133,7 +1164,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
   const lesson = supplierLesson(current, approvedCoding, answer);
   const taught = supplier ? SUPPLIER_DEFAULTS.filter((key) => supplier[key] === null && lesson[key] !== null) : [];
 
-  let matched: string | null = null;
+  let matched: string[] = [];
   const approveInTransaction: ApprovalTransaction = async (transactionTenancy) => {
       const latest = await resolved.invoices.findById(invoiceId);
       if (!latest || latest.reviewState === "approved" || latest.voidedAt) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
@@ -1207,7 +1238,7 @@ async function approve(invoiceId: InvoiceId, actorId: UserId, input: InvoiceDepe
   // Only a printed number teaches the supplier: the one written at approval may be the supplier's own, and the owner may have cleared it since.
   if (purchases) await learnSupplier(purchases, { ...approved, supplierGstNumber: current.supplierGstNumber ?? null }, approvedCoding, answer).catch(() => undefined);
   await emit({ kind: "invoice_approved", businessId: approved.businessId, invoiceId: approved.id }, actorId, { tenancy: resolved.tenancyRepository });
-  if (matched) await emit({ kind: "movement_allocated", businessId: approved.businessId, movementId: matched }, actorId, { tenancy: resolved.tenancyRepository });
+  for (const movementId of matched) await emit({ kind: "movement_allocated", businessId: approved.businessId, movementId }, actorId, { tenancy: resolved.tenancyRepository });
   return approved;
 }
 

@@ -75,6 +75,24 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await expect(page.getByTestId("capture-done")).toBeVisible(firstCompile);
   expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
   expect(await movements()).toEqual(["-120.00", "-120.00"]);
+
+  // Not paid after all: two payments to that shop, filed as they came, add up to it, so marking it as paid asks about both at once.
+  await api(page, `/api/invoices/${invoiceId}/payment`, "PATCH", { status: "unpaid" });
+  await api(page, `/api/businesses/${businessId}/statement-imports`, "POST", { accountId: bankId, csv: "Date,Description,Amount\n2026-07-10,EXAMPLE CAFE,-50.00\n2026-07-24,EXAMPLE CAFE,-64.00\n" });
+  await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=es`);
+  await page.getByRole("button", { name: "Marcar como pagada" }).click(firstCompile);
+  await page.locator("#payment-step select").selectOption(bankId);
+  await page.getByRole("button", { name: "Guardar pago" }).click();
+  const both = page.getByRole("dialog", { name: "¿La pagaste con estos pagos?" });
+  await expect(both.getByRole("radio")).toHaveCount(2, firstCompile);
+  await expect(both).toContainText("£50.00");
+  await expect(both).toContainText("£64.00");
+  await expectNoOverflow(page, "paid in parts");
+  await shot(page, "33-paid-in-parts-390");
+  await both.getByRole("radio", { name: /EXAMPLE CAFE/ }).check();
+  await both.getByRole("button", { name: "Guardar" }).click();
+  await expect(page.getByTestId("payment-summary")).toContainText("£114.00");
+  expect((await movements()).sort()).toEqual(["-120.00", "-120.00", "-50.00", "-64.00"]);
 });
 
 test("a pay run asks whether the wages the bank already paid are its payment", async ({ page, browserWithDiagnostics: browser, diagnostics }) => {

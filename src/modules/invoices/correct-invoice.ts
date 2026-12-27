@@ -45,7 +45,7 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   const leftLine = await linePayingAll(seen, await matched(), resolved.money);
   // The line goes back to «Por revisar» first, in its own write: if what follows is refused, the invoice is only not paid yet.
   if (request.releaseBank || seen.voidedAt) {
-    const parts = (await matched()).filter((part) => seen.voidedAt || part.id !== seen.beforeApproval?.approval?.joined);
+    const parts = (await matched()).filter((part) => seen.voidedAt || !seen.beforeApproval?.approval?.joined?.includes(part.id));
     const closed = (await resolved.money.listYears(businessId)).filter((year) => year.status === "closed");
     for (const { date } of parts) if (closed.some((year) => year.startDate <= date && date <= year.endDate) || await resolved.ledger.isLocked(businessId, date)) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_CLOSED);
     for (const movementId of new Set(parts.map((part) => part.movementId))) {
@@ -60,13 +60,16 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
     if (Boolean(latest.voidedAt) !== Boolean(seen.voidedAt)) throw new InvoiceError(INVOICE_ERROR_CODES.REPOSITORY_CONFLICT);
     const approval = latest.beforeApproval?.approval;
     const parts = await matched();
-    if (parts.some((part) => part.id !== approval?.joined)) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_BANK);
+    if (parts.some((part) => !approval?.joined?.includes(part.id))) throw new InvoiceError(INVOICE_ERROR_CODES.CORRECTION_BANK);
     await refuseIfPeriodDone(latest, parts);
 
     const payments = (await resolved.money.listInvoiceMovements(businessId, latest.id)).map((movement) => movement.id);
     const released = await leaveJoined(businessId, approval, parts, bank);
+    let paidIt = leftLine;
     if (!latest.voidedAt) {
-      await writeInvoiceMovements(resolved, tenancy, actorId, latest, { status: "unpaid" });
+      const restored = await writeInvoiceMovements(resolved, tenancy, actorId, latest, { status: "unpaid" });
+      released.push(...restored);
+      paidIt ??= restored[0];
       if (purchases && approval) await unlearn(latest, approval, resolved, purchases);
     }
     const { paymentStatus, paidAccountId, paidOn, amountDebited } = latest;
@@ -76,7 +79,7 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
       // The number its approval took from the supplier is looked up again: the supplier may be what is wrong.
       ...(approval ? { supplierGstNumber: approval.supplierGstNumber } : {}),
       ...(paymentStatus ? { correctedFrom: { paymentStatus, paidAccountId: paidAccountId ?? null, paidOn: paidOn ?? null, amountDebited: amountDebited ?? null } } : {}),
-      paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(leftLine ? { leftLine } : {}), updatedAt: at,
+      paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(paidIt ? { leftLine: paidIt } : {}), updatedAt: at,
     }, "approved", latest.updatedAt);
     if (!await resolved.documentRepository.setStatusIf(saved.documentId, "approved", "needs_review")) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
     await tenancy.appendAuditEvent({ businessId, actorId, type: "invoice_reopened", entityId: saved.id });

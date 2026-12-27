@@ -1,5 +1,6 @@
 import type { HeadingRepository } from "../accounting/heading-service";
 import type { MoneyRepository } from "../accounting/money-repository";
+import type { BankRepository } from "../bank/repository";
 import type { InvoiceCodingRepository } from "../invoices/invoice-coding-repository";
 import type { InvoiceRepository } from "../invoices/invoice-service";
 import type { PersistenceContext } from "../persistence/repository-factory";
@@ -19,6 +20,8 @@ export interface LedgerDeps {
   headings: HeadingRepository;
   profiles: ProfileReader;
   allocations: AllocationReader;
+  /** The turn in which the books are written, and every allocation at once. */
+  bank: Pick<BankRepository, "settling" | "listAllocations">;
   tenancy: OnboardingRepository;
   /** Today's date, ISO. Injected so tests do not depend on the clock. */
   today: () => string;
@@ -34,6 +37,7 @@ export function ledgerDepsFrom(context: PersistenceContext, today: () => string 
     headings: context.headingRepository,
     profiles: context.profileReader,
     allocations: context.allocationReader,
+    bank: context.bankRepository,
     tenancy: context.tenancyRepository,
     today,
   };

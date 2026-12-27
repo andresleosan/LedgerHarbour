@@ -3,7 +3,7 @@ import { requireOperationalMembership } from "../tenancy/business-lifecycle-serv
 import { requireCapability } from "../permissions/authorize";
 import type { BusinessId, UserId } from "../tenancy/types";
 import { parsePounds } from "../accounting/money";
-import { resolveDefaultMoneyRepository, type MoneyRepository } from "../accounting/money-repository";
+import { answersBankLine, resolveDefaultMoneyRepository, type MoneyRepository } from "../accounting/money-repository";
 import { resolveDefaultHeadingRepository } from "../accounting/heading-service";
 import { bankFor } from "../bank/payment-lines";
 import type { BankRepository } from "../bank/repository";
@@ -66,6 +66,12 @@ const partsOf = async (invoice: Pick<Invoice, "businessId" | "id">, input: Invoi
   createAllocationReader(await bankFor(input.money, input.bank), input.money ?? resolveDefaultMoneyRepository()).forItem(invoice.businessId, PURCHASE_SOURCE, invoice.id);
 const penceIn = (parts: readonly Allocation[]): number => parts.reduce((sum, part) => sum + Math.abs(part.amountPence), 0);
 
+/** What the invoice's own payment took of a line of the bank that it answered, in pence: it is that line, whoever wrote it down first. */
+async function answeredPence(invoice: Pick<Invoice, "businessId" | "id">, money: MoneyRepository): Promise<number> {
+  const answered = (await money.listInvoiceMovements(invoice.businessId, invoice.id)).filter(answersBankLine);
+  return Math.abs(answered.reduce((sum, movement) => sum + parsePounds(movement.amount), 0));
+}
+
 /** What bank lines matched to the invoice paid of it, in pence. */
 export async function paidByBankLines(invoice: Pick<Invoice, "businessId" | "id">, input: InvoiceDependencies): Promise<number> {
   return penceIn(await partsOf(invoice, input));
@@ -77,7 +83,8 @@ export async function bankPaymentsOf(invoice: Pick<Invoice, "businessId" | "id">
   const parts = await partsOf(invoice, input);
   const typed: Allocation[] = [];
   for (const part of parts) if ((await money.findMovement(part.movementId, invoice.businessId))?.origin === "manual") typed.push(part);
-  return { bankLinesPence: penceIn(parts), typedPence: penceIn(typed), bankLines: parts.length };
+  const answeredHere = await answeredPence(invoice, money);
+  return { bankLinesPence: penceIn(parts) + answeredHere, typedPence: penceIn(typed), bankLines: parts.length + (answeredHere > 0 ? 1 : 0) };
 }
 
 /** The bank's line that by itself paid all of it, which its next approval asks about once it is let go (lineBefore in invoice-service.ts). */
@@ -187,7 +194,7 @@ async function isItsOwnPayment(invoice: Invoice, answer: InvoicePayment, money: 
 /**
  * Changes how an approved invoice was paid: its movements are replaced (paid) or removed (not paid,
  * paid privately) atomically, or matched with the payment already in the books. Movements of a closed year are never touched.
- * One that a bank line paid, all or in part, was paid that way: any other payment would count twice. Saying it is not paid
+ * One that a bank line paid, all or in part, or whose payment answered one, was paid that way: any other payment would count twice. Saying it is not paid
  * takes the line off it, back to review; a payment somebody typed would count beside the invoice, so it is asked about first.
  */
 export async function changeInvoicePayment(invoiceId: InvoiceId, actor: OnboardingActor, payment: unknown, input: InvoiceDependencies = {}): Promise<Invoice> {
@@ -195,19 +202,20 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
   const moved = new Set<string>();
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
     const bank = await bankFor(resolved.money, resolved.bank);
+    const own = await isItsOwnPayment(current, answer, resolved.money);
     let typed: string | undefined;
     if (answer.status === "paid_privately" || current.paymentStatus === "paid_privately") await requireInvoiceYearOpen(resolved, current);
     if (answer.status === "unpaid") {
       const back = await sendLinesBack(current, resolved, bank, transactionTenancy, actorId);
       for (const movementId of back.lines) moved.add(movementId);
       typed = back.typed;
-    } else if (await paidByBankLines(current, { money: resolved.money, bank }) > 0) throw new InvoiceError(INVOICE_ERROR_CODES.PAID_BY_BANK_LINE);
+    } else if (await paidByBankLines(current, { money: resolved.money, bank }) > 0 || (!own && await answeredPence(current, resolved.money) > 0)) throw new InvoiceError(INVOICE_ERROR_CODES.PAID_BY_BANK_LINE);
     // The owner's own payment is entered on the invoice's date; one from an account, on the day it was paid.
     if (answer.status === "paid_privately") await requireDateOpen(resolved.ledger, current);
-    const payment = await isItsOwnPayment(current, answer, resolved.money) ? { ...answer, bankLine: "none" } : answer;
+    const payment = own ? { ...answer, bankLine: "none" } : answer;
     // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
     const written = await payInvoice(resolved, transactionTenancy, actorId, typed ? { ...current, leftLine: typed } : current, payment, { ask: moved.size === 0 || typed !== undefined });
-    if (written.matched) moved.add(written.matched);
+    for (const movementId of [...written.restored, ...written.matched]) moved.add(movementId);
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(written.payment), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(written.payment) });
     return saved;
@@ -221,8 +229,10 @@ export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, 
     const bank = await bankFor(resolved.money, resolved.bank);
     const at = new Date().toISOString();
     await requireInvoiceYearOpen(resolved, current);
-    const leftLine = await linePayingAll(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
-    await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
+    const paidIt = await linePayingAll(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
+    const restored = await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
+    const leftLine = paidIt ?? restored[0];
+    for (const movementId of restored) moved.add(movementId);
     for (const movementId of (await sendLinesBack(current, resolved, bank, transactionTenancy, actorId)).lines) moved.add(movementId);
     // Reviewed again, it is proposed as it was paid. With no single line to ask about, that would be a payment beside the bank's own: it is not paid.
     const how = leftLine ? { leftLine } : moved.size > 0 ? paymentFields({ status: "unpaid" }) : {};
