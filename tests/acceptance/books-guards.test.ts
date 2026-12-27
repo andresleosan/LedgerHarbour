@@ -1,10 +1,5 @@
 /** What used to leave a wrong, lost or double entry in the books without a word, one test each (critique of 24-12-2026). */
 import { afterEach, expect, it, vi } from "vitest";
-vi.mock("../../src/modules/auth/session", async (original) => ({ ...(await original<object>()), getCurrentIdentity: async () => ((globalThis as { __acceptance?: { identity?: unknown } }).__acceptance?.identity ?? null) }));
-vi.mock("../../src/modules/persistence/repository-factory", async (original) => {
-  const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
-  return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
-});
 import { buildSyntheticTemplate, SYNTHETIC_HEADINGS } from "../fixtures/workbook/synthetic-template";
 import { XLSX } from "./books";
 import { pinDate } from "./harness";

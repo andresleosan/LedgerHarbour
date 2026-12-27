@@ -6,11 +6,6 @@
  *   RANDOM_YEAR_MODE=postgres RANDOM_YEAR_SEEDS=1-6 RANDOM_YEAR_STEPS=60 corepack pnpm test:fast tests/acceptance/random-year.test.ts
  */
 import { afterEach, expect, it, vi } from "vitest";
-vi.mock("../../src/modules/auth/session", async (original) => ({ ...(await original<object>()), getCurrentIdentity: async () => ((globalThis as { __acceptance?: { identity?: unknown } }).__acceptance?.identity ?? null) }));
-vi.mock("../../src/modules/persistence/repository-factory", async (original) => {
-  const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
-  return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
-});
 import type { AcceptanceMode } from "./harness";
 import { Machine, lab, rng } from "./random-year";
 

@@ -3,13 +3,7 @@
  * through the real route handlers, in both persistence modes. The tests run in order and share one world per mode: the first
  * one builds the year, the others read it or replay actions against it.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
-vi.mock("../../src/modules/auth/session", async (original) => ({ ...(await original<object>()), getCurrentIdentity: async () => ((globalThis as { __acceptance?: { identity?: unknown } }).__acceptance?.identity ?? null) }));
-vi.mock("../../src/modules/persistence/repository-factory", async (original) => {
-  const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
-  return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
-});
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import type { PayRun } from "../../src/modules/payroll/repository";
 import { expectRulesSourced } from "./books";

@@ -28,3 +28,5 @@ overrides:
   'cross-spawn@>=7 <8': 7.1.2
   'websocket-driver@>=0 <1': 0.8.3
   'unzipper@>=0 <1': 0.12.5
+  'minimatch@>=11 <12': 11.0.12
+  'semver@>=7 <8': 7.8.6

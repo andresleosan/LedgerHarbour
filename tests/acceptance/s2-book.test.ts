@@ -5,13 +5,7 @@
  * The GST figures the packs must show are worked out below, in this file, from the table of invoices with plain arithmetic at the
  * stated rate (5%); no application function computes an expected value.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-
-vi.mock("../../src/modules/auth/session", async (original) => ({ ...(await original<object>()), getCurrentIdentity: async () => ((globalThis as { __acceptance?: { identity?: unknown } }).__acceptance?.identity ?? null) }));
-vi.mock("../../src/modules/persistence/repository-factory", async (original) => {
-  const actual = await original<typeof import("../../src/modules/persistence/repository-factory")>();
-  return { ...actual, getPersistenceContext: () => (globalThis as { __acceptance?: { persistence?: ReturnType<typeof actual.getPersistenceContext> } }).__acceptance?.persistence ?? actual.getPersistenceContext() };
-});
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { createWorld, pinDate, type World } from "./harness";
 import { expectRulesSourced, openBooks, type OpenBooks } from "./books";
