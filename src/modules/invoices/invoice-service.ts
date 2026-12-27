@@ -1113,8 +1113,9 @@ export async function payInvoice(resolved: InvoiceTransactionDependencies, trans
   const joined: string[] = [];
   for (const movement of existing) joined.push(await asInvoiceError(() => matchInvoicePayment(books, invoice.businessId, invoice, movement)));
   const last = existing.at(-1)!;
-  // Said not to be paid, what paid a part of it leaves the rest owed.
-  if (payment.status === "unpaid" && isInPounds(invoice.currencyReference) && Math.abs(sumOf(existing)) < parsePounds(invoice.total!)) return { payment, matched: existing.map((movement) => movement.id), joined: joined.join(" "), restored };
+  // What paid a part of it leaves the rest owed, also when it was said to be paid: with less only if that is what was said.
+  const owed = isInPounds(invoice.currencyReference) ? Math.min(parsePounds(invoice.total!), payment.status === "paid" ? parsePounds(payment.amountDebited) : Infinity) : 0;
+  if (Math.abs(sumOf(existing)) < owed) return { payment: { status: "unpaid" }, matched: existing.map((movement) => movement.id), joined: joined.join(" "), restored };
   return { payment: { status: "paid", accountId: last.moneyAccountId, paidOn: last.movementDate, amountDebited: formatPence(Math.abs(sumOf(existing))), bankLine: idsOf(existing) }, matched: existing.map((movement) => movement.id), joined: joined.join(" "), restored };
 }
 

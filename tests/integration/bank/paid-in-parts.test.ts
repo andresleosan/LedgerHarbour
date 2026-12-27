@@ -88,6 +88,55 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("an invoice whose paym
     expect((await approve(w, invoice.id, paidFrom(books, "2026-06-30", pounds))).body.lines?.[0]).toMatchObject({ paidBefore: true, amount: "-100.00" });
   });
 
+  const putRight = async (change: { total?: string; invoiceNumber?: string }, pounds: string) => {
+    await w.ok("POST", `/api/invoices/${invoice.id}/correct`, { seen: (await now()).updatedAt });
+    await w.ok("PATCH", `/api/invoices/${invoice.id}/review`, { ...change, coding: [{ headingId: books.headings["Stock bought"], amount: pounds, gstTreatment: "exempt" }] });
+  };
+
+  it("corrected twice, still asks about what paid a part of it", async () => {
+    const asked = await approve(w, invoice.id, total());
+    expect((await approve(w, invoice.id, total({ bankLine: asked.body.lines![0].id }))).status).toBe(200);
+    await putRight({ total: "120.00" }, "120.00");
+    const again = await approve(w, invoice.id, { status: "unpaid" });
+    expect((await approve(w, invoice.id, { status: "unpaid", bankLine: again.body.lines![0].id })).body.paymentStatus).toBe("unpaid");
+    const owed = await balancesOf(w);
+    expect(owed.trade_creditors).toBe(-2_000);
+    await putRight({ invoiceNumber: "PUT-RIGHT-2" }, "120.00");
+    const third = await approve(w, invoice.id, { status: "unpaid" });
+    expect([third.body.error?.code, third.body.lines?.[0]]).toEqual(["PAYMENT_LINE_CHOICE", expect.objectContaining({ paidBefore: true, amount: "-100.00" })]);
+    expect((await approve(w, invoice.id, { status: "unpaid", bankLine: third.body.lines![0].id })).status).toBe(200);
+    expect(await balancesOf(w)).toEqual(owed);
+    // Voided from there, they wait in review: only a payment would be written beside them.
+    await w.ok("POST", `/api/invoices/${invoice.id}/void`, {});
+    await putRight({}, "120.00");
+    expect((await approve(w, invoice.id, paidFrom(books, "2026-06-30", "120.00"))).body.lines?.[0]).toMatchObject({ paidBefore: true, amount: "-100.00" });
+  });
+
+  it("said to be paid with less than it costs, leaves the rest owed", async () => {
+    const asked = await approve(w, invoice.id, total());
+    expect((await approve(w, invoice.id, total({ bankLine: asked.body.lines![0].id }))).status).toBe(200);
+    await putRight({}, "100.00");
+    // One of the two turns out to pay another invoice.
+    const other = await paper(w, { supplier: "Old Mill", date: "2026-05-01", total: "60.00", headingId: books.headings["Stock bought"] });
+    expect((await approve(w, other.id, paidFrom(books, "2026-05-02", "60.00"))).status).toBe(200);
+    const again = await approve(w, invoice.id, total());
+    const left = again.body.lines!.find((line) => line.id === lines["OLD MILL 1"].id)!;
+    expect((await approve(w, invoice.id, total({ bankLine: left.id }))).body).toMatchObject({ paymentStatus: "unpaid", amountDebited: null });
+    expect((await balancesOf(w)).trade_creditors).toBe(-6_000);
+    await wholeBooks(w, books, BANK);
+  });
+
+  it("corrected to more than what paid it, leaves the difference owed", async () => {
+    const asked = await approve(w, invoice.id, total());
+    expect((await approve(w, invoice.id, total({ bankLine: asked.body.lines![0].id }))).status).toBe(200);
+    await putRight({ total: "120.00" }, "120.00");
+    const more = paidFrom(books, "2026-06-30", "120.00");
+    const again = await approve(w, invoice.id, more);
+    expect((await approve(w, invoice.id, { ...more, bankLine: again.body.lines![0].id })).body.paymentStatus).toBe("unpaid");
+    expect((await balancesOf(w)).trade_creditors).toBe(-2_000);
+    await wholeBooks(w, books, BANK);
+  });
+
   it("offers them beside somebody else's payment of the same amount near the day", async () => {
     const asked = await approve(w, invoice.id, paidFrom(books, "2026-05-02", "100.00"));
     expect(asked.body.lines?.map((one) => (one as { parts?: unknown[] }).parts?.length ?? one.narrative)).toEqual([2, "SOMEBODY ELSE"]);
@@ -97,7 +146,7 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("an invoice whose paym
 
   it("taken off, asks about all the payments somebody typed, and part of it leaves the rest owed", async () => {
     const typed: Movement[] = [];
-    for (const amount of ["-30.00", "-70.00"]) typed.push(await w.ok("POST", `${w.base}/movements`, { accountId: books.cashAccountId, date: "2026-04-10", narrative: "By hand", headingId: books.headings.Phone, amount }));
+    for (const [date, amount] of [["2026-04-10", "-30.00"], ["2026-04-11", "-70.00"]]) typed.push(await w.ok("POST", `${w.base}/movements`, { accountId: books.cashAccountId, date, narrative: "By hand", headingId: books.headings.Phone, amount }));
     expect((await approve(w, invoice.id, { status: "unpaid", bankLine: "none" })).status).toBe(200);
     const before = await balancesOf(w);
     const join = (movementId: string, amountPence: number) => w.ok("POST", `${w.base}/bank/allocations`, { movementId, parts: [{ source: "purchase_invoice", itemId: invoice.id, amountPence }] });
@@ -105,7 +154,7 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("an invoice whose paym
     await join(typed[1].id, -7_000);
     const paid = await balancesOf(w);
     const asked = await pay({ status: "unpaid" });
-    expect(asked.body.lines).toEqual([expect.objectContaining({ paidBefore: true, amount: "-100.00", parts: [{ date: "2026-04-10", amount: "-30.00" }, { date: "2026-04-10", amount: "-70.00" }] }), expect.objectContaining({ narrative: "SOMEBODY ELSE" })]);
+    expect(asked.body.lines).toEqual([expect.objectContaining({ paidBefore: true, amount: "-100.00", parts: [{ date: "2026-04-10", amount: "-30.00" }, { date: "2026-04-11", amount: "-70.00" }] }), expect.objectContaining({ narrative: "SOMEBODY ELSE" })]);
     expect((await pay({ status: "unpaid", bankLine: asked.body.lines![0].id })).body).toMatchObject({ paymentStatus: "paid", amountDebited: "100.00" });
     expect(await balancesOf(w)).toEqual(paid);
     expect((await pay({ status: "unpaid", bankLine: "none" })).body.paymentStatus).toBe("unpaid");

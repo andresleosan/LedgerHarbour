@@ -87,9 +87,8 @@ export async function bankPaymentsOf(invoice: Pick<Invoice, "businessId" | "id">
   return { bankLinesPence: penceIn(parts) + answeredHere, typedPence: penceIn(typed), bankLines: parts.length + (answeredHere > 0 ? 1 : 0) };
 }
 
-/** The bank's line that paid all of it, or the several that did, as `leftLine` keeps them: its next approval asks about them once they are let go (linesBefore in invoice-service.ts). */
-export async function linesPayingAll(invoice: Pick<Invoice, "businessId" | "paymentStatus">, parts: ReadonlyArray<Pick<Allocation, "movementId" | "amountPence">>, money: MoneyRepository): Promise<string | undefined> {
-  if (invoice.paymentStatus !== "paid") return undefined;
+/** The bank's line that paid it, or the several that did, all or the part that is not owed, as `leftLine` keeps them: its next approval asks about them once they are let go (linesBefore in invoice-service.ts). */
+export async function linesPayingIt(invoice: Pick<Invoice, "businessId">, parts: ReadonlyArray<Pick<Allocation, "movementId" | "amountPence">>, money: MoneyRepository): Promise<string | undefined> {
   for (const part of parts) {
     const line = await money.findMovement(part.movementId, invoice.businessId);
     if (!line || parsePounds(line.amount) !== part.amountPence) return undefined;
@@ -232,7 +231,7 @@ export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, 
     const bank = await bankFor(resolved.money, resolved.bank);
     const at = new Date().toISOString();
     await requireInvoiceYearOpen(resolved, current);
-    const paidIt = await linesPayingAll(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
+    const paidIt = await linesPayingIt(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
     const restored = await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
     const leftLine = paidIt ?? restored[0];
     for (const movementId of restored) moved.add(movementId);
