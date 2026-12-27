@@ -214,7 +214,7 @@ export function PendingLines({ businessId, locale, limit, onChanged, ahead }: Pe
     const pay = choice.kind === "category" ? payAtRisk(queue?.owed ?? [], group.lines, copy) : undefined;
     if (pay && !await confirm({
       title: copy.twiceTitle, body: fill(copy.twiceBody, { what: choiceText({ kind: "invoice", source: pay.source, itemId: pay.itemId }, pay.label, copy, locale) }),
-      confirmLabel: copy.twiceGoOn, cancelLabel: copy.twiceBack, tone: "default",
+      confirmLabel: copy.twiceGoOn, cancelLabel: copy.twiceBack, tone: "danger",
     })) return;
     setBusy(id);
     setResult(null);
