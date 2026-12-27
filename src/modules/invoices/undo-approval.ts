@@ -133,7 +133,7 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
     const at = new Date(Math.max(Date.now(), Date.parse(approval.at) + 1)).toISOString();
     const saved = await resolved.invoices.updateIfUnchanged({
       ...latest, beforeApproval: undefined, approvedBy: undefined, ...(before.noCurrency ? { currencyReference: null } : {}), reviewState: before.reviewState, confidenceData: before.confidenceData,
-      supplierGstNumber: approval.supplierGstNumber, paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(released.length === 1 ? { leftLine: released[0] } : {}), updatedAt: at,
+      supplierGstNumber: approval.supplierGstNumber, paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(released.length > 0 ? { leftLine: released.join(" ") } : {}), updatedAt: at,
     }, "approved", latest.updatedAt);
     await resolved.codings.replace(saved.businessId, saved.id, before.coding, at);
     if (purchases && before.lines) await purchases.replaceInvoiceLines(saved.businessId, saved.id, before.lines, at);

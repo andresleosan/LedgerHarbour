@@ -3,7 +3,7 @@ import { PURCHASE_SOURCE } from "../purchases/open-items";
 import { LedgerError } from "../ledger/contract";
 import type { Allocation, AllocationWriter } from "../registry/contract";
 import { resolveOnboardingActor, type OnboardingActor, type OnboardingRepository } from "../tenancy/business-service";
-import { linePayingAll, requireBusinessCapability, resolveInvoiceDependencies, restoreInvoice } from "./invoice-payment-service";
+import { linesPayingAll, requireBusinessCapability, resolveInvoiceDependencies, restoreInvoice } from "./invoice-payment-service";
 import { getInvoice, INVOICE_ERROR_CODES, InvoiceError, resolvePurchases, writeInvoiceMovements, type Invoice } from "./invoice-service";
 import type { InvoiceId } from "./ocr-provider";
 import { leaveJoined, periodDone, tellOutOfBooks, unlearn, type LeftWithIt, type UndoApprovalDependencies } from "./undo-approval";
@@ -42,7 +42,7 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
   const bank = await bankFor(resolved.money, resolved.bank);
   const matched = () => input.allocations.forItem(businessId, PURCHASE_SOURCE, invoiceId);
   await refuseIfPeriodDone(seen);
-  const leftLine = await linePayingAll(seen, await matched(), resolved.money);
+  const leftLine = await linesPayingAll(seen, await matched(), resolved.money);
   // The line goes back to «Por revisar» first, in its own write: if what follows is refused, the invoice is only not paid yet.
   if (request.releaseBank || seen.voidedAt) {
     const parts = (await matched()).filter((part) => seen.voidedAt || !seen.beforeApproval?.approval?.joined?.includes(part.id));

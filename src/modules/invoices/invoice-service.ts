@@ -258,7 +258,7 @@ export interface Invoice extends InvoiceDraft {
   beforeApproval?: BeforeApproval;
   /** How it had been paid when the owner took it back to correct it: proposed again, never applied by itself. */
   correctedFrom?: CorrectedPayment;
-  /** The bank's movement that paid it until it was taken back to review: the next approval asks about it before writing another payment. */
+  /** The bank's movement that paid it until it was taken back to review, or several with a space between: the next approval asks about them before writing another payment. */
   leftLine?: string;
 }
 
@@ -992,33 +992,40 @@ const MAX_PARTS = 16;
  * The movement already in the books that is this payment, so that the same money is not written twice; null when there is
  * none. One that fits and names the supplier, or paid it before it was taken back, is it. Between several, when none names them (another shop may have charged the
  * same that week), or when the owner says that nothing is paid yet and a cost like it is already filed, only they can tell:
- * with `ask`, they are told which ones (PAYMENT_LINE_CHOICE). So can they when none fits but others of the supplier's add up to it.
+ * with `ask`, they are told which ones (PAYMENT_LINE_CHOICE), and which others of the supplier's add up to it.
  */
 async function existingPayment(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: InvoicePayment, ask: boolean): Promise<Movement[] | null> {
   if (payment.status === "paid_privately" || payment.bankLine === "none") return null;
   const paid = payment.status === "paid";
   const near = paid ? payment.paidOn : invoice.invoiceDate;
   if (!near) return null;
-  const found = !paid && (invoice.total === null || !isInPounds(invoice.currencyReference)) ? [] : await paymentLines(books, invoice.businessId, {
+  const before = await linesBefore(books, invoice, payment);
+  const pence = signOf(invoice) * (paid ? parsePounds(payment.amountDebited) : 0);
+  // Several that paid it are one payment, the same that is said now when it is as much, near the day.
+  if (paid && payment.bankLine === undefined && before.length > 1 && sumOf(before) === pence && before.every((movement) => movement.moneyAccountId === payment.accountId)
+    && before.some((movement) => addDays(near, -PAYMENT_MATCH_DAYS) <= movement.movementDate && movement.movementDate <= addDays(near, PAYMENT_MATCH_DAYS))) return before;
+  const fitting = !paid && (invoice.total === null || !isInPounds(invoice.currencyReference)) ? [] : await paymentLines(books, invoice.businessId, {
     pence: signOf(invoice) * parsePounds(paid ? payment.amountDebited : invoice.total!), ...(paid ? { accountId: payment.accountId } : { filed: true }),
     from: addDays(near, -(paid ? PAYMENT_MATCH_DAYS : PAID_EARLY_DAYS)), to: addDays(near, paid ? PAYMENT_MATCH_DAYS : PAID_LATE_DAYS),
   });
-  const before = found.some((movement) => movement.id === invoice.leftLine) ? [] : await lineBefore(books, invoice, payment);
-  const together = paid && found.length + before.length === 0 ? await paymentInParts(books, invoice, payment) : null;
+  // The one that paid it and still fits is told by that; of several, none is offered alone.
+  const fitsStill = before.length === 1 && fitting.some((movement) => movement.id === before[0].id);
+  const left = fitsStill ? [] : before;
+  const found = fitting.filter((movement) => !left.some((one) => one.id === movement.id));
+  const known = new Set([...fitting, ...before].map((movement) => movement.id));
+  const together = paid ? await paymentInParts(books, invoice, payment, known) : null;
   if (payment.bankLine !== undefined) {
-    const chosen = [...found, ...before].find((movement) => movement.id === payment.bankLine);
-    if (chosen) return [chosen];
-    if (together && idsOf(together) === payment.bankLine) return together;
+    const chosen = [left, together ?? [], ...found.map((movement) => [movement])].find((movements) => movements.length > 0 && idsOf(movements) === payment.bankLine);
+    if (chosen) return chosen;
     throw new InvoiceError(INVOICE_ERROR_CODES.INVALID_PAYMENT);
   }
-  const [its, ...others] = paid ? found.filter((movement) => movement.id === invoice.leftLine || namesContact(movement.narrative, invoice.supplier)) : [];
+  const [its, ...others] = paid && left.length < 2 ? found.filter((movement) => movement.id === invoice.leftLine || namesContact(movement.narrative, invoice.supplier)) : [];
   // Two payments that say the same on the same day are one as good as the other.
   if (its && others.every((movement) => movement.movementDate === its.movementDate && movement.narrative === its.narrative && movement.headingId === its.headingId)) return [its];
-  if (together && ask) throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, [partsChoice(together)]);
-  if (found.length + before.length === 0 || !ask) return null;
+  if ((found.length + left.length === 0 && !together) || !ask) return null;
   const away = (movement: Movement) => Math.abs(Date.parse(movement.movementDate) - Date.parse(near));
   const nearest = [...found].sort((left, right) => away(left) - away(right)).slice(0, MAX_LINE_CHOICES);
-  throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, [...before.map((movement) => ({ ...lineChoice(movement), paidBefore: true as const })), ...found.filter((movement) => nearest.includes(movement)).map(lineChoice)]);
+  throw new InvoiceError(INVOICE_ERROR_CODES.PAYMENT_LINE_CHOICE, [...(left.length > 0 ? [{ ...partsChoice(left), paidBefore: true as const }] : []), ...(together ? [partsChoice(together)] : []), ...found.filter((movement) => nearest.includes(movement)).map(lineChoice)]);
 }
 
 const lineChoice = (movement: Movement): PaymentLineChoice => ({ id: movement.id, date: movement.movementDate, narrative: movement.narrative, amount: movement.amount, accountId: movement.moneyAccountId });
@@ -1031,26 +1038,30 @@ const partsChoice = (parts: Movement[]): PaymentLineChoice => parts.length === 1
 
 /**
  * The movements of the same supplier that by themselves or together are exactly this payment, whatever their days: an invoice paid
- * bit by bit, each filed as a cost as it came. Only exact, so that whoever buys there every week is not asked each time.
+ * bit by bit, each filed as a cost as it came. `known` are offered already. Only exact, so that whoever buys there every week is not asked each time.
  */
-async function paymentInParts(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: Extract<InvoicePayment, { status: "paid" }>): Promise<Movement[] | null> {
+async function paymentInParts(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: Extract<InvoicePayment, { status: "paid" }>, known: ReadonlySet<string>): Promise<Movement[] | null> {
   const [first, last] = [invoice.invoiceDate ?? payment.paidOn, payment.paidOn].sort();
   const pence = signOf(invoice) * parsePounds(payment.amountDebited);
   const away = (movement: Movement) => Math.abs(Date.parse(movement.movementDate) - Date.parse(payment.paidOn));
   const theirs = (await paymentLines(books, invoice.businessId, { pence, parts: true, accountId: payment.accountId, from: addDays(first, -PAID_EARLY_DAYS), to: addDays(last, PAID_LATE_DAYS) }))
-    .filter((movement) => namesContact(movement.narrative, invoice.supplier)).sort((left, right) => away(left) - away(right)).slice(0, MAX_PARTS);
+    .filter((movement) => !known.has(movement.id) && namesContact(movement.narrative, invoice.supplier)).sort((left, right) => away(left) - away(right)).slice(0, MAX_PARTS);
   return addingUpTo(theirs, pence)?.sort((left, right) => left.movementDate.localeCompare(right.movementDate)) ?? null;
 }
 
 /**
- * The bank's line that paid it before it was taken back, when it pays nothing else since. Put right, the paper may say another
+ * The bank's line that paid it before it was taken back, or all that did, when they pay nothing else since. Put right, the paper may say another
  * total or day than the bank, so it no longer fits by itself: without asking, a second payment would be written beside the line. Not paid, only a line that is a cost already counts twice.
  */
-async function lineBefore(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: InvoicePayment): Promise<Movement[]> {
-  const line = invoice.leftLine ? await books.money.findMovement(invoice.leftLine, invoice.businessId) : null;
-  if (!line || line.deletedAt !== null || Math.sign(parsePounds(line.amount)) !== signOf(invoice)) return [];
-  const free = await paymentLines(books, invoice.businessId, { pence: parsePounds(line.amount), from: line.movementDate, to: line.movementDate, ...(payment.status === "paid" ? {} : { filed: true }) });
-  return free.filter((movement) => movement.id === line.id);
+async function linesBefore(books: { money: MoneyRepository; bank: BankRepository }, invoice: Invoice, payment: InvoicePayment): Promise<Movement[]> {
+  const lines: Movement[] = [];
+  for (const id of invoice.leftLine?.split(" ") ?? []) {
+    const line = await books.money.findMovement(id, invoice.businessId);
+    if (!line || line.deletedAt !== null || Math.sign(parsePounds(line.amount)) !== signOf(invoice)) continue;
+    const free = await paymentLines(books, invoice.businessId, { pence: parsePounds(line.amount), from: line.movementDate, to: line.movementDate, ...(payment.status === "paid" ? {} : { filed: true }) });
+    lines.push(...free.filter((movement) => movement.id === line.id));
+  }
+  return lines.sort((left, right) => left.movementDate.localeCompare(right.movementDate));
 }
 
 /**
@@ -1102,6 +1113,8 @@ export async function payInvoice(resolved: InvoiceTransactionDependencies, trans
   const joined: string[] = [];
   for (const movement of existing) joined.push(await asInvoiceError(() => matchInvoicePayment(books, invoice.businessId, invoice, movement)));
   const last = existing.at(-1)!;
+  // Said not to be paid, what paid a part of it leaves the rest owed.
+  if (payment.status === "unpaid" && isInPounds(invoice.currencyReference) && Math.abs(sumOf(existing)) < parsePounds(invoice.total!)) return { payment, matched: existing.map((movement) => movement.id), joined: joined.join(" "), restored };
   return { payment: { status: "paid", accountId: last.moneyAccountId, paidOn: last.movementDate, amountDebited: formatPence(Math.abs(sumOf(existing))), bankLine: idsOf(existing) }, matched: existing.map((movement) => movement.id), joined: joined.join(" "), restored };
 }
 

@@ -497,6 +497,8 @@
     "bodyBefore": "Antes de volver a revisión, esta factura estaba pagada con este movimiento del banco. Si sigue siendo su pago, el gasto cuenta una sola vez.",
     "titleParts": "¿La pagaste con estos pagos?",
     "bodyParts": "Ya hay varios pagos a este proveedor que juntos suman este importe. Si son los de esta factura, el gasto cuenta una sola vez.",
+    "bodyBeforeParts": "Antes de volver a revisión, esta factura estaba pagada con estos pagos. Si siguen siendo los suyos, el gasto cuenta una sola vez.",
+    "bodyEither": "Ya hay un pago de este importe, y otros a este proveedor que juntos lo suman. Si alguno es el de esta factura, el gasto cuenta una sola vez.",
     "noneOther": "Ninguno: es otro pago",
     "noneUnpaid": "No, aún está por pagar",
     "confirm": "Aprobar",

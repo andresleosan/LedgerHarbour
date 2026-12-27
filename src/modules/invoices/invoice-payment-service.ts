@@ -66,10 +66,10 @@ const partsOf = async (invoice: Pick<Invoice, "businessId" | "id">, input: Invoi
   createAllocationReader(await bankFor(input.money, input.bank), input.money ?? resolveDefaultMoneyRepository()).forItem(invoice.businessId, PURCHASE_SOURCE, invoice.id);
 const penceIn = (parts: readonly Allocation[]): number => parts.reduce((sum, part) => sum + Math.abs(part.amountPence), 0);
 
-/** What the invoice's own payment took of a line of the bank that it answered, in pence: it is that line, whoever wrote it down first. */
+/** What the invoice's own payment took of a line of the bank that it answered, in pence: it is that line, whoever wrote it down first, and all of it. */
 async function answeredPence(invoice: Pick<Invoice, "businessId" | "id">, money: MoneyRepository): Promise<number> {
-  const answered = (await money.listInvoiceMovements(invoice.businessId, invoice.id)).filter(answersBankLine);
-  return Math.abs(answered.reduce((sum, movement) => sum + parsePounds(movement.amount), 0));
+  const written = await money.listInvoiceMovements(invoice.businessId, invoice.id);
+  return !written.some(answersBankLine) ? 0 : Math.abs(written.reduce((sum, movement) => sum + parsePounds(movement.amount), 0));
 }
 
 /** What bank lines matched to the invoice paid of it, in pence. */
@@ -87,11 +87,14 @@ export async function bankPaymentsOf(invoice: Pick<Invoice, "businessId" | "id">
   return { bankLinesPence: penceIn(parts) + answeredHere, typedPence: penceIn(typed), bankLines: parts.length + (answeredHere > 0 ? 1 : 0) };
 }
 
-/** The bank's line that by itself paid all of it, which its next approval asks about once it is let go (lineBefore in invoice-service.ts). */
-export async function linePayingAll(invoice: Pick<Invoice, "businessId" | "paymentStatus">, parts: ReadonlyArray<Pick<Allocation, "movementId" | "amountPence">>, money: MoneyRepository): Promise<string | undefined> {
-  const [part, ...more] = parts;
-  const line = part && more.length === 0 && invoice.paymentStatus === "paid" ? await money.findMovement(part.movementId, invoice.businessId) : null;
-  return line && parsePounds(line.amount) === part.amountPence ? line.id : undefined;
+/** The bank's line that paid all of it, or the several that did, as `leftLine` keeps them: its next approval asks about them once they are let go (linesBefore in invoice-service.ts). */
+export async function linesPayingAll(invoice: Pick<Invoice, "businessId" | "paymentStatus">, parts: ReadonlyArray<Pick<Allocation, "movementId" | "amountPence">>, money: MoneyRepository): Promise<string | undefined> {
+  if (invoice.paymentStatus !== "paid") return undefined;
+  for (const part of parts) {
+    const line = await money.findMovement(part.movementId, invoice.businessId);
+    if (!line || parsePounds(line.amount) !== part.amountPence) return undefined;
+  }
+  return parts.map((part) => part.movementId).join(" ") || undefined;
 }
 
 export async function requireBusinessCapability(tenancy: OnboardingRepository, businessId: BusinessId, actorId: UserId, capability: "read_finance" | "edit_finance"): Promise<void> {
@@ -167,12 +170,12 @@ async function requireInvoiceYearOpen(resolved: InvoiceTransactionDependencies, 
  * Takes the bank lines off the invoice, all of them back to review: in the category one may have had, nobody would look at it again.
  * A payment somebody `typed` cannot wait there: it keeps its category, where it counts again.
  */
-async function sendLinesBack(invoice: Invoice, resolved: InvoiceTransactionDependencies, bank: BankRepository, transactionTenancy: OnboardingRepository, actorId: UserId): Promise<{ lines: string[]; typed?: string }> {
+async function sendLinesBack(invoice: Invoice, resolved: InvoiceTransactionDependencies, bank: BankRepository, transactionTenancy: OnboardingRepository, actorId: UserId): Promise<{ lines: string[]; typed: string[] }> {
   const lines = await asInvoiceError(() => releaseItemAllocations(invoice.businessId, PURCHASE_SOURCE, invoice.id, { bank, money: resolved.money, ledger: resolved.ledger }));
-  let typed: string | undefined;
+  const typed: string[] = [];
   for (const movementId of lines) {
     const line = await resolved.money.findMovement(movementId, invoice.businessId);
-    if (line?.origin === "manual") typed ??= line.id;
+    if (line?.origin === "manual") typed.push(line.id);
     else if (line?.headingId) {
       await resolved.money.updateMovement({ ...line, headingId: null, codedByRuleId: null, updatedAt: new Date().toISOString() }, invoice.businessId);
       await transactionTenancy.appendAuditEvent({ businessId: invoice.businessId, actorId, ...categoryTakenOff(line) });
@@ -203,7 +206,7 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
   return changeApproved(invoiceId, actor, input, async (current, resolved, transactionTenancy, actorId) => {
     const bank = await bankFor(resolved.money, resolved.bank);
     const own = await isItsOwnPayment(current, answer, resolved.money);
-    let typed: string | undefined;
+    let typed: string[] = [];
     if (answer.status === "paid_privately" || current.paymentStatus === "paid_privately") await requireInvoiceYearOpen(resolved, current);
     if (answer.status === "unpaid") {
       const back = await sendLinesBack(current, resolved, bank, transactionTenancy, actorId);
@@ -214,7 +217,7 @@ export async function changeInvoicePayment(invoiceId: InvoiceId, actor: Onboardi
     if (answer.status === "paid_privately") await requireDateOpen(resolved.ledger, current);
     const payment = own ? { ...answer, bankLine: "none" } : answer;
     // Movements first: their typed refusal (wrong account, closed year…) wins over the invoice's own keys.
-    const written = await payInvoice(resolved, transactionTenancy, actorId, typed ? { ...current, leftLine: typed } : current, payment, { ask: moved.size === 0 || typed !== undefined });
+    const written = await payInvoice(resolved, transactionTenancy, actorId, typed.length > 0 ? { ...current, leftLine: typed.join(" ") } : current, payment, { ask: moved.size === 0 || typed.length > 0 });
     for (const movementId of [...written.restored, ...written.matched]) moved.add(movementId);
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...paymentFields(written.payment), updatedAt: new Date().toISOString() }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_payment_changed", entityId: saved.id, metadata: paymentAudit(written.payment) });
@@ -229,13 +232,13 @@ export async function voidInvoice(invoiceId: InvoiceId, actor: OnboardingActor, 
     const bank = await bankFor(resolved.money, resolved.bank);
     const at = new Date().toISOString();
     await requireInvoiceYearOpen(resolved, current);
-    const paidIt = await linePayingAll(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
+    const paidIt = await linesPayingAll(current, await createAllocationReader(bank, resolved.money).forItem(current.businessId, PURCHASE_SOURCE, current.id), resolved.money);
     const restored = await writeInvoiceMovements(resolved, transactionTenancy, actorId, current, { status: "unpaid" });
     const leftLine = paidIt ?? restored[0];
     for (const movementId of restored) moved.add(movementId);
     for (const movementId of (await sendLinesBack(current, resolved, bank, transactionTenancy, actorId)).lines) moved.add(movementId);
-    // Reviewed again, it is proposed as it was paid. With no single line to ask about, that would be a payment beside the bank's own: it is not paid.
-    const how = leftLine ? { leftLine } : moved.size > 0 ? paymentFields({ status: "unpaid" }) : {};
+    // Reviewed again, it is proposed as it was paid. With no single line to go by, that would be a payment beside the bank's own: it is not paid.
+    const how = { ...(leftLine ? { leftLine } : {}), ...(moved.size > (leftLine ? 1 : 0) ? paymentFields({ status: "unpaid" }) : {}) };
     const saved = await resolved.invoices.updateIfUnchanged({ ...current, ...how, voidedAt: at, updatedAt: at }, "approved", current.updatedAt);
     await transactionTenancy.appendAuditEvent({ businessId: saved.businessId, actorId, type: "invoice_voided", entityId: saved.id });
     return saved;
