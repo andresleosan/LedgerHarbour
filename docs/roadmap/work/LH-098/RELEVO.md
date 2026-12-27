@@ -1,21 +1,13 @@
 # LH-098 · Segunda ronda: relevo
 
-**25-12-2026: todo construido, unido, revisado y probado en `mejora-ronda-b`. Falta el «sí» del dueño para publicar.** El resumen está en `informes/union.md`.
+**27-12-2026: publicada (`47c86a2c`) con el sí del dueño y comprobada en producción.** Ramas temporales y copias de trabajo borradas.
 
-## Cómo está todo
+## Qué queda
 
-- **Publicado:** `main` = producción = `fe93624`. El lector del PC del dueño es el de ese commit y está en pausa: la puso el dueño y no se quita sin que lo pida.
-- **`urgente-cuentas`** (`84f561c1`, local en la VPS): los seis arreglos urgentes solos, encima de `main`. Verde, sin migraciones.
-- **`mejora-ronda-b`** (local en la VPS): la ronda entera, con los urgentes dentro. Verde, sin migraciones ni configuración nueva. El lector que hay instalado sigue valiendo: lo que se envían no cambia.
+1. **Con otro sí del dueño:** medir el lector nuevo con los modelos reales (`cola2.sh`, 4-5 h de tarjeta gráfica, solo en su PC) e instalarlo. El instalado sigue valiendo y está en pausa: la puso él.
+2. Las decisiones de abajo.
 
-## Siguiente paso, en este orden
-
-1. **Con el sí del dueño a los urgentes:** `git push origin urgente-cuentas:main`, esperar CI y publicador, comprobar producción.
-2. **Con el sí del dueño a la ronda:** unir `origin/main` en `mejora-ronda-b` (ya lleva los urgentes), `git push origin mejora-ronda-b:main`, esperar CI y publicador, comprobar producción y la redirección de idioma (`informes/b-pantallas.md`, «Qué comprobar tras publicar»).
-3. **Con otro sí:** medir el lector nuevo con los modelos reales (`cola2.sh`, 4-5 h de tarjeta gráfica, solo en el PC del dueño) e instalarlo.
-4. Cerrar la ficha, borrar las ramas temporales de GitHub y las copias de trabajo de la VPS (`/root/LedgerHarbour-ronda-b/`).
-
-**No, hasta que diga que sí:** subir nada a `main`, publicar, instalar otro lector, quitar la pausa del suyo, migraciones reales, tocar datos de producción.
+**No, hasta que diga que sí:** instalar otro lector, quitar la pausa del suyo, migraciones reales, tocar datos de producción.
 
 ## Reglas fijas
 
