@@ -39,8 +39,8 @@
 .lh-input::placeholder { color: var(--lh-ink-muted); opacity: 1; }
 .lh-input:disabled { border-color: var(--lh-border); background-color: var(--lh-surface-sunken); color: var(--lh-ink-muted); cursor: not-allowed; }
 .lh-input[aria-invalid="true"] { padding: 9px 11px; border-width: 2px; border-color: var(--lh-danger); }
-/* With big text a month is wider than a phone: it takes the width there is. */
-.lh-input[type="month"] { min-width: 0; }
+/* With big text a date or a month is wider than a phone: it takes the width there is. */
+.lh-input:is([type="date"], [type="month"]) { min-width: 0; }
 /* The iPhone draws an empty date as a low box with nothing in it, centres a full one and lets it grow past its column. */
 @supports (-webkit-touch-callout: none) {
   .lh-input:is([type="date"], [type="month"]) { min-width: 0; height: var(--lh-target); -webkit-appearance: none; appearance: none; }

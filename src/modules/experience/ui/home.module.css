@@ -41,7 +41,7 @@ a.gapRow:hover { border-color: var(--lh-brand); }
 .dateRow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--lh-space-4); padding: var(--lh-space-3) 0; border-top: 1px solid var(--lh-border); }
 .dateRow > :first-child { flex: 1 1 9rem; min-width: 0; }
 .when { flex: none; color: var(--lh-ink-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.amountRow { display: flex; align-items: baseline; justify-content: space-between; gap: var(--lh-space-3); padding: var(--lh-space-2) 0; border-top: 1px solid var(--lh-border); }
+.amountRow { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--lh-space-3); padding: var(--lh-space-2) 0; border-top: 1px solid var(--lh-border); }
 .amountRow:first-child { border-top: 0; }
 .amount { font-variant-numeric: tabular-nums; font-weight: 600; }
 .smallTitle { margin: 0; font-size: var(--lh-text-sm); font-weight: 700; }

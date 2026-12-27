@@ -88,6 +88,8 @@
 .shell-more .shell-group-title { margin-top: var(--lh-space-1); }
 .shell-more-grid, .shell-more .shell-account .shell-nav-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 
+/* A long word in a wide font is broken before it pushes the page sideways. */
+@media (max-width: 18em) { .shell-content { overflow-wrap: anywhere; } }
 @media (max-width: 18em) { .shell-more-grid, .shell-more .shell-account .shell-nav-list { grid-template-columns: minmax(0, 1fr); } }
 /* The keyboard is open, or the text is huge: what is left of the screen is for the page. */
 @media (max-height: 30rem) and (orientation: portrait) { .shell-tabbar { position: static; } }
