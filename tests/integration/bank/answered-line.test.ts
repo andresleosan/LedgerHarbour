@@ -106,6 +106,23 @@ describe.each(["memory", "postgres"] as AcceptanceMode[])("the line of the bank 
     expect(await live()).toHaveLength(2);
   });
 
+  it.each([["when it was saved again", false], ["when what was kept has lost one of its marks", true]])("comes back whole, two of its categories being of the same amount: %s", async (_, lost) => {
+    const twin = await paper(w, { supplier: "Twin Halves", date: "2026-04-20", total: "100.00", headingId: "", split: [{ headingId: books.headings["Stock bought"], amount: "50.00" }, { headingId: books.headings.Phone, amount: "50.00" }] });
+    await approve(w, twin.id, paidFrom(books, "2026-04-20", "100.00"));
+    const csv = "Date,Description,Amount\n2026-04-22,TWIN HALVES,-100.00\n";
+    await w.ok("POST", `${w.base}/statement-imports`, { accountId: books.bankAccountId, csv });
+    await w.ok("PATCH", `/api/invoices/${twin.id}/payment`, paidFrom(books, "2026-04-21", "100.00"));
+    const money = w.persistence.moneyRepository;
+    const halves = async () => money.listInvoiceMovements(w.businessId, twin.id);
+    if (lost) await money.updateMovement({ ...(await halves())[1], sourceRef: null }, w.businessId);
+    else expect((await halves()).map((movement) => movement.sourceRef)).toEqual([expect.stringMatching(/^answered:2026-04-22:/), expect.stringMatching(/^answered:2026-04-22:/)]);
+    expect((await w.ok<{ payment: object }>("GET", `/api/invoices/${twin.id}/review`)).payment).toMatchObject({ bankLinesPence: 10_000 });
+    await w.ok("POST", `/api/invoices/${twin.id}/void`, {});
+    expect(await waiting()).toEqual([["2026-04-22", "-100.00"]]);
+    expect(await w.ok("POST", `${w.base}/statement-imports`, { accountId: books.bankAccountId, csv })).toMatchObject({ imported: 0 });
+    await wholeBooks(w, books, -20_000);
+  });
+
   it("refuses it all when the bank's day is in a closed month", async () => {
     await w.ok("POST", `${w.base}/ledger/locks`, { from: "2026-03-22", to: "2026-03-31", kind: "month", reason: "closed" });
     const before = await balancesOf(w);
