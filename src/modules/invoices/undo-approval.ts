@@ -123,8 +123,9 @@ export async function undoInvoiceApproval(invoiceId: InvoiceId, approvedAt: stri
     await refuseIfBuiltUpon(latest, approval, resolved, tenancy, input);
 
     const payments = (await resolved.money.listInvoiceMovements(latest.businessId, latest.id)).map((movement) => movement.id);
-    await writeInvoiceMovements(resolved, tenancy, actorId as UserId, latest, { status: "unpaid" });
+    const restored = await writeInvoiceMovements(resolved, tenancy, actorId as UserId, latest, { status: "unpaid" });
     const released = await leaveJoined(latest.businessId, approval, await input.allocations.forItem(latest.businessId, PURCHASE_SOURCE, latest.id), bank);
+    released.push(...restored);
     if (purchases) await unlearn(latest, approval, resolved, purchases);
     // Never the same instant as the approval: that instant is what names it.
     const at = new Date(Math.max(Date.now(), Date.parse(approval.at) + 1)).toISOString();

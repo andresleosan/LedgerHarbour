@@ -27,7 +27,7 @@ import { createStorageAdapter } from "../documents/storage-factory";
 import { resolveDefaultHeadingRepository, type HeadingRepository } from "../accounting/heading-service";
 import { formatPence, parsePounds, sumPence } from "../accounting/money";
 import { MONEY_ERROR_CODES, MoneyError, resolveDefaultMoneyRepository, type MoneyErrorCode, type MoneyRepository, type Movement } from "../accounting/money-repository";
-import { replaceInvoiceMovements, type MovementWriteContext } from "../accounting/money-service";
+import { replaceInvoiceMovements, restoreAnsweredLines, type MovementWriteContext } from "../accounting/money-service";
 import { addDays } from "../bank/context";
 import { PAID_EARLY_DAYS, PAID_LATE_DAYS, namesContact } from "../bank/open-item-doubt";
 import { PAYMENT_MATCH_DAYS, bankFor, matchInvoicePayment, paymentLines } from "../bank/payment-lines";
@@ -1031,7 +1031,8 @@ async function lineBefore(books: { money: MoneyRepository; bank: BankRepository 
 
 /**
  * Writes the invoice's movements for a payment inside the caller's transaction: one per coding line
- * when paid (negative for an invoice, positive for a credit note), none otherwise.
+ * when paid (negative for an invoice, positive for a credit note), none otherwise. Returns the bank's lines that the ones
+ * taken out had answered, back in «Por revisar»: their entries are posted once this is saved.
  */
 export async function writeInvoiceMovements(
   resolved: InvoiceTransactionDependencies,
@@ -1039,11 +1040,14 @@ export async function writeInvoiceMovements(
   actorId: UserId,
   invoice: Invoice,
   payment: InvoicePayment,
-): Promise<void> {
+): Promise<string[]> {
   const context: MovementWriteContext = { businessId: invoice.businessId, actorId, tenancy: inlineTenancy(transactionTenancy), money: resolved.money, headings: resolved.headings, ledger: resolved.ledger };
   if (payment.status !== "paid") {
-    await asInvoiceError(() => replaceInvoiceMovements(context, invoice.id, []));
-    return;
+    return asInvoiceError(async () => {
+      const gone = await resolved.money.listInvoiceMovements(invoice.businessId, invoice.id);
+      await replaceInvoiceMovements(context, invoice.id, []);
+      return restoreAnsweredLines(context, gone);
+    });
   }
   const lines = await resolved.codings.list(invoice.businessId, invoice.id);
   const sign = signOf(invoice);
@@ -1057,21 +1061,22 @@ export async function writeInvoiceMovements(
     amount: formatPence(sign * shares[index]),
   }]);
   await asInvoiceError(() => replaceInvoiceMovements(context, invoice.id, rows));
+  return [];
 }
 
 /**
  * Records how an invoice was paid inside the caller's transaction: with the movement already in the books when that is the
  * payment, matched with it as from «Por revisar», else with movements of its own. The line keeps its category, which only
  * counts again if it is ever let go. Returns the payment as it stands, on the day the bank took it, and that movement:
- * its entry has to be posted again once this is saved. `joined` is the allocation between them.
+ * its entry has to be posted again once this is saved. `joined` is the allocation between them. `restored`: as writeInvoiceMovements.
  */
-export async function payInvoice(resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId, invoice: Invoice, payment: InvoicePayment, options: { ask: boolean }): Promise<{ payment: InvoicePayment; matched: string | null; joined?: string }> {
+export async function payInvoice(resolved: InvoiceTransactionDependencies, transactionTenancy: OnboardingRepository, actorId: UserId, invoice: Invoice, payment: InvoicePayment, options: { ask: boolean }): Promise<{ payment: InvoicePayment; matched: string | null; joined?: string; restored: string[] }> {
   const books = { money: resolved.money, ledger: resolved.ledger, bank: await bankFor(resolved.money, resolved.bank) };
   const existing = await existingPayment(books, invoice, payment, options.ask);
-  await writeInvoiceMovements(resolved, transactionTenancy, actorId, invoice, existing ? { status: "unpaid" } : payment);
-  if (!existing) return { payment, matched: null };
+  const restored = await writeInvoiceMovements(resolved, transactionTenancy, actorId, invoice, existing ? { status: "unpaid" } : payment);
+  if (!existing) return { payment, matched: null, restored };
   const joined = await asInvoiceError(() => matchInvoicePayment(books, invoice.businessId, invoice, existing));
-  return { payment: { status: "paid", accountId: existing.moneyAccountId, paidOn: existing.movementDate, amountDebited: formatPence(Math.abs(parsePounds(existing.amount))), bankLine: existing.id }, matched: existing.id, joined };
+  return { payment: { status: "paid", accountId: existing.moneyAccountId, paidOn: existing.movementDate, amountDebited: formatPence(Math.abs(parsePounds(existing.amount))), bankLine: existing.id }, matched: existing.id, joined, restored };
 }
 
 /** Payment audit metadata: ids only, never amounts or names. */

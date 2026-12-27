@@ -17,6 +17,7 @@ import {
   MOVEMENT_KINDS,
   MOVEMENT_ORIGINS,
   MoneyError,
+  ANSWERED,
   answersBankLine,
   isTakingsCash,
   resolveDefaultMoneyRepository,
@@ -480,6 +481,37 @@ export async function replaceInvoiceMovements(context: MovementWriteContext, inv
     if (key) free.delete(key);
     return { ...row, sourceRef: replaced?.sourceRef ?? null, origin: "invoice", sourceInvoiceId: invoiceId };
   }));
+}
+
+/**
+ * Internal: the bank's own lines that these movements, just taken off their invoice, had answered. The import kept nothing else of
+ * them, so each comes back whole to «Por revisar», on the bank's day and with its reference: the same statement again finds it there.
+ */
+export async function restoreAnsweredLines(context: MovementWriteContext, gone: readonly Movement[]): Promise<string[]> {
+  const parts = new Map<string, Movement[]>();
+  for (const movement of gone) if (answersBankLine(movement)) parts.set(movement.sourceRef!, [...(parts.get(movement.sourceRef!) ?? []), movement]);
+  const restored: string[] = [];
+  for (const [answer, answeredBy] of parts) {
+    const [mark, date, sourceRef] = ANSWERED.exec(answer)!;
+    await assertMovementDateOpen(context, date);
+    const year = (await context.money.listYears(context.businessId)).find((stored) => stored.startDate <= date && date <= stored.endDate);
+    if (year?.status !== "open") throw new MoneyError(MONEY_ERROR_CODES.FINANCIAL_YEAR_CLOSED);
+    const now = new Date().toISOString();
+    const { businessId, moneyAccountId, narrative } = answeredBy[0];
+    const line = await context.money.createMovement({
+      id: randomUUID(), businessId, financialYearId: year.id, moneyAccountId, movementDate: date, narrative, headingId: null,
+      amount: formatPence(answeredBy.reduce((sum, movement) => sum + parsePounds(movement.amount), 0)), origin: "statement",
+      sourceInvoiceId: null, sourceRef, transferGroupId: null, deletedAt: null, createdBy: context.actorId, createdAt: now, updatedAt: now,
+    });
+    await appendAudit(context, movementAudit("movement_created", line));
+    // They answer it no more: a later payment of the invoice would take the mark from them (replaceInvoiceMovements).
+    for (const { id: goneId } of answeredBy) {
+      const stored = await context.money.findMovement(goneId, businessId);
+      if (stored) await context.money.updateMovement({ ...stored, sourceRef: answer.slice(0, -mark.length) || null }, businessId);
+    }
+    restored.push(line.id);
+  }
+  return restored;
 }
 
 async function findManualMovement(context: MovementWriteContext, movementId: string): Promise<Movement> {

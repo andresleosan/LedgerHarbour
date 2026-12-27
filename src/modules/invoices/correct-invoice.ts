@@ -65,8 +65,11 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
 
     const payments = (await resolved.money.listInvoiceMovements(businessId, latest.id)).map((movement) => movement.id);
     const released = await leaveJoined(businessId, approval, parts, bank);
+    let paidIt = leftLine;
     if (!latest.voidedAt) {
-      await writeInvoiceMovements(resolved, tenancy, actorId, latest, { status: "unpaid" });
+      const restored = await writeInvoiceMovements(resolved, tenancy, actorId, latest, { status: "unpaid" });
+      released.push(...restored);
+      paidIt ??= restored[0];
       if (purchases && approval) await unlearn(latest, approval, resolved, purchases);
     }
     const { paymentStatus, paidAccountId, paidOn, amountDebited } = latest;
@@ -76,7 +79,7 @@ export async function correctInvoice(invoiceId: InvoiceId, actor: OnboardingActo
       // The number its approval took from the supplier is looked up again: the supplier may be what is wrong.
       ...(approval ? { supplierGstNumber: approval.supplierGstNumber } : {}),
       ...(paymentStatus ? { correctedFrom: { paymentStatus, paidAccountId: paidAccountId ?? null, paidOn: paidOn ?? null, amountDebited: amountDebited ?? null } } : {}),
-      paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(leftLine ? { leftLine } : {}), updatedAt: at,
+      paymentStatus: null, paidAccountId: null, paidOn: null, amountDebited: null, ...(paidIt ? { leftLine: paidIt } : {}), updatedAt: at,
     }, "approved", latest.updatedAt);
     if (!await resolved.documentRepository.setStatusIf(saved.documentId, "approved", "needs_review")) throw new InvoiceError(INVOICE_ERROR_CODES.DOCUMENT_NOT_FOUND);
     await tenancy.appendAuditEvent({ businessId, actorId, type: "invoice_reopened", entityId: saved.id });
