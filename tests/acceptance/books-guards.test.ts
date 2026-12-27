@@ -368,6 +368,24 @@ it("a payroll summary imported again, corrected, takes the place of the first on
   expect(await wages()).toBe(160_000);
 });
 
+it("a payroll summary of a month whose pay was worked out in the app is asked about, and takes its place or is another pay", async () => {
+  l = await lab("E");
+  const run = await postedRun(l, ["500.00"]);
+  const send = (over: { replaces?: string | null } = {}) => l!.w.ok<{ id?: string; status?: string; source?: string; already?: object }>("POST", `${l!.w.base}/payroll/imports`, { period: "2026-03", runDate: "2026-03-31", csv: `employee,gross,itis,primary,secondary,net\n${run.lines[0].employeeId},600.00,100.00,50.00,60.00,450.00\n`, ...over });
+  await statement(l, "2026-03-01", "2026-03-31", [{ date: "2026-03-20", narrative: "WAGES P ONE", amountPence: -run.netPence }]);
+  await l.w.ok("POST", `${l.w.base}/bank/allocations`, { movementId: (await movementCalled(l, "WAGES P ONE")).id, parts: [{ source: "net_pay", itemId: run.id, amountPence: run.netPence }] });
+  const before = await balances(l);
+  expect(await send()).toEqual({ already: { id: run.id, runDate: "2026-03-20", netPence: run.netPence } });
+  expect(await balances(l)).toEqual(before);
+  expect(await send({ replaces: run.id })).toMatchObject({ id: run.id, status: "posted", source: "imported" });
+  expect((await balances(l))["expense.wages"]).toBe(60_000);
+  // A run only worked out, not in the books, is not counted twice: nothing to ask.
+  await l.w.ok("POST", `${l.w.base}/payroll/runs`, { period: "2026-04", runDate: "2026-04-20", lines: [{ employeeId: run.lines[0].employeeId }] });
+  const april = { period: "2026-04", runDate: "2026-04-30", csv: `employee,gross,itis,primary,secondary,net\n${run.lines[0].employeeId},700.00,100.00,50.00,60.00,550.00\n` };
+  expect(await l.w.ok("POST", `${l.w.base}/payroll/imports`, april)).toMatchObject({ status: "posted" });
+  expect((await balances(l))["expense.wages"]).toBe(130_000);
+});
+
 it("a payroll summary corrected is put right in the books at once, with wages of the month already in the bank", async () => {
   l = await lab("E");
   await l.w.ok("POST", `${l.w.base}/payroll/employees`, { fullName: "Alex Invented", payBasis: "salary", monthlySalary: "1900.00" });

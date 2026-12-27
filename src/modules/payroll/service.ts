@@ -558,8 +558,8 @@ const summaryInputSchema = z.object({ period: z.string().regex(/^\d{4}-(0[1-9]|1
 
 /**
  * Posts the monthly summary of a payroll run elsewhere. Nothing is calculated: the figures are the file's.
- * The same file for the same month is the same run. Another file that pays someone an imported run of the month paid already may
- * be that one corrected or a second pay: without `replaces` it is asked (`SUMMARY_EXISTS`). A run's id corrects that run, which
+ * The same file for the same month is the same run. Another file that pays someone a run of the month pays already, imported or
+ * in the books, may be that one corrected or a second pay: without `replaces` it is asked (`SUMMARY_EXISTS`). A run's id corrects that run, which
  * keeps the payments matched to it; `null` adds another. With wages of that month already paid by the bank a new run stays a
  * draft, for the owner to say which are its payment when they add it (postPayRun); one corrected was asked about before.
  */
@@ -599,7 +599,7 @@ async function importInTurn(context: Context, data: z.infer<typeof summaryInputS
     };
   });
   if (new Set(lines.map((line) => line.employeeId)).size !== lines.length) throw new PayrollError(PAYROLL_ERROR_CODES.IMPORT_INVALID);
-  const live = (await context.payroll.listPayRuns(context.businessId, { period: data.period })).filter((run) => run.source === "imported" && run.status !== "void");
+  const live = (await context.payroll.listPayRuns(context.businessId, { period: data.period })).filter((run) => run.status === "posted" || (run.source === "imported" && run.status === "draft"));
   const corrected = live.find((run) => run.id === runId) ?? null;
   if (data.replaces && !corrected) throw new PayrollError(PAYROLL_ERROR_CODES.PAY_RUN_NOT_FOUND);
   const paid = new Set(lines.map((line) => line.employeeId));
