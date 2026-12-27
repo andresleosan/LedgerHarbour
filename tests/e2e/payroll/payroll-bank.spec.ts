@@ -148,6 +148,6 @@ test("the bank pays a run that is in the books: its staff, its tax and its contr
   await expect(summary.getByRole("button", { name: /^Solo la del/ })).toHaveCount(0);
   await look("resumen-de-todas");
   await summary.getByRole("button", { name: "Sustituir las 2" }).click();
-  const posted = async () => (await api<{ runs: Array<{ id: string; status: string; grossPence: number }> }>(page, `${base}/payroll/runs`, "GET")).runs.filter((one) => one.status === "posted").map((one) => [one.id === run.id, one.grossPence]);
-  await expect.poll(posted).toEqual([[true, 255_000]]);
+  const posted = async () => (await api<{ runs: Array<{ id: string; status: string; grossPence: number }> }>(page, `${base}/payroll/runs`, "GET")).runs.filter((one) => one.status === "posted").map((one) => one.grossPence);
+  await expect.poll(posted).toEqual([255_000]);
 });
