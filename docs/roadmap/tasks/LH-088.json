@@ -1,7 +1,7 @@
 {
   "id": "LH-088",
   "titulo": "Colocar a la vez la misma línea del extracto desde dos sitios no la deja con dos destinos",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "Si dos peticiones colocan a la vez la misma línea (categoría, factura, traspaso o dinero del dueño), una gana y la otra recibe que la línea ya no espera; la línea nunca queda con dos destinos.",
@@ -14,12 +14,15 @@
     "src/modules/bank/",
     "src/modules/accounting/money-service.ts"
   ],
-  "hecho": "",
+  "hecho": "Una línea del extracto se coloca una sola vez: categoría, factura, traspaso y dinero del dueño pasan por el mismo turno y vuelven a mirar la línea dentro de la transacción que escribe. La segunda petición recibe que la línea ya no espera.",
   "falta": "",
   "bloqueo": "",
-  "siguiente": "Plan de una página antes de construir: dónde vive hoy cada comprobación (las asignaciones en el módulo del banco, el enlace en el de dinero) y cómo llevarla dentro de la transacción que escribe. Ojo: la transacción del repositorio en memoria no es reentrante. Es concurrencia sobre dinero: pide claude-fable-5-2.",
+  "siguiente": "",
   "evidencia": [
-    "2026-12-19 · De MEJORAS (LH-081), dos carreras de la misma forma: «Por revisar» comprueba que la línea espera y después escribe por los caminos de siempre, cada uno en su propia transacción, así que dos pestañas que colocan la misma línea a la vez (categoría y factura) podrían dejarla con las dos cosas; y el traspaso sobre una línea importada no vuelve a mirar las asignaciones dentro de su transacción, así que con una factura asignada a la vez la línea quedaría como traspaso con la factura pagada fuera del libro mayor. La bandeja y las sugerencias de hoy tienen la misma forma."
+    "2026-12-19 · De MEJORAS (LH-081), dos carreras de la misma forma: «Por revisar» comprueba que la línea espera y después escribe por los caminos de siempre, cada uno en su propia transacción, así que dos pestañas que colocan la misma línea a la vez (categoría y factura) podrían dejarla con las dos cosas; y el traspaso sobre una línea importada no vuelve a mirar las asignaciones dentro de su transacción, así que con una factura asignada a la vez la línea quedaría como traspaso con la factura pagada fuera del libro mayor. La bandeja y las sugerencias de hoy tienen la misma forma.",
+    "2026-12-27 · Decisión: turno `bank.settling` y una última mirada (`stillWaits`) en cada camino. Casar a propósito una factura con una línea ya clasificada (bank/allocations) sigue permitido, porque aprobar una factura conserva esa categoría.",
+    "2026-12-27 · tests/unit/bank/review.test.ts: nueve parejas a la vez, en memoria y en PGlite, vistas fallar antes. PGlite atiende de una en una: una carrera con dos conexiones reales no se ha ejercitado.",
+    "2026-12-27 · Revisión independiente: tres huecos en rutas directas, cerrados con prueba en tests/acceptance/books-guards.test.ts."
   ],
-  "actualizado": "2026-12-19"
+  "actualizado": "2026-12-27"
 }

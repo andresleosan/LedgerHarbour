@@ -1,7 +1,7 @@
 {
   "id": "LH-090",
   "titulo": "El repaso del libro mayor anula los asientos de traspaso que se quedaron sin lados",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "Si el manejador del libro mayor falla al deshacer un traspaso (evento transfer_unlinked), el repaso (backfillLedger o reconcileAccount) anula el asiento de traspaso que ya no tiene lados vivos.",
@@ -13,12 +13,14 @@
   "recursos": [
     "src/modules/ledger/"
   ],
-  "hecho": "",
+  "hecho": "Al abrir Inicio, el repaso de los libros anula el asiento de un traspaso deshecho y el asiento propio de una línea ya enlazada, aunque su aviso se perdiera.",
   "falta": "",
   "bloqueo": "",
-  "siguiente": "Prueba primero: simular el fallo del manejador al deshacer un traspaso y comprobar que el repaso deja el libro mayor como si no hubiera fallado.",
+  "siguiente": "",
   "evidencia": [
-    "2026-12-19 · De MEJORAS (LH-081): si el manejador del libro mayor falla al deshacer un traspaso de dos líneas del extracto, ningún movimiento conserva el grupo y ni backfillLedger ni reconcileAccount anulan ese asiento; tras enlazar, reconcileAccount tampoco limpia un asiento propio que haya quedado en una línea cuyo traspaso ya está asentado. Solo pasa si falla un manejador (queda domain_event_failed en la auditoría)."
+    "2026-12-19 · De MEJORAS (LH-081): si el manejador del libro mayor falla al deshacer un traspaso de dos líneas del extracto, ningún movimiento conserva el grupo y ni backfillLedger ni reconcileAccount anulan ese asiento; tras enlazar, reconcileAccount tampoco limpia un asiento propio que haya quedado en una línea cuyo traspaso ya está asentado. Solo pasa si falla un manejador (queda domain_event_failed en la auditoría).",
+    "2026-12-27 · El repaso es `repairLedger`, que ya hacía ese trabajo desde LH-098, en vez de `backfillLedger` o `reconcileAccount`. Una fecha de periodo cerrado no se toca: el cierre la nombra.",
+    "2026-12-27 · tests/integration/ledger/statement-transfer.test.ts, en memoria y en PGlite, vista fallar antes."
   ],
-  "actualizado": "2026-12-19"
+  "actualizado": "2026-12-27"
 }

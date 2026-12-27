@@ -30,7 +30,12 @@ const errorFor = (code: string | undefined, copy: Copy) => code && code in copy.
 const isoDay = (date: Date) => date.toISOString().slice(0, 10);
 const calendarYear = (): Dates => ({ startDate: `${new Date().getFullYear()}-01-01`, endDate: `${new Date().getFullYear()}-12-31` });
 const focusInvalid = (formId: string) => requestAnimationFrame(() => { const form = document.getElementById(formId); if (form) focusFirstInvalid(form as HTMLFormElement); });
-const focusLater = (id: string) => requestAnimationFrame(() => document.getElementById(id)?.focus());
+/** The control may be drawn, or stop being busy, a few frames after it is asked for. */
+const focusLater = (id: string, frames = 30): number => requestAnimationFrame(() => {
+  const control = document.getElementById(id);
+  control?.focus();
+  if (frames > 0 && (!control || document.activeElement !== control)) focusLater(id, frames - 1);
+});
 
 // The day after the last year ends, one year long.
 function nextYearDates(previous: FinancialYear): Dates {

@@ -1,7 +1,7 @@
 {
   "id": "LH-092",
   "titulo": "Borrar un movimiento que cubre una línea del extracto no deja esa línea fuera de los libros",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "Al borrar un movimiento manual de una cuenta cuyo extracto ya cubre ese día, la app lo impide o avisa antes de que la línea del banco que lo cubría quede fuera de los libros.",
@@ -14,12 +14,14 @@
     "src/app/(app)/business/[businessId]/movements/MovementsClient.tsx",
     "src/app/api/businesses/[businessId]/movements/"
   ],
-  "hecho": "",
+  "hecho": "Un movimiento o traspaso escrito a mano que ya respondió a una línea del extracto no se puede eliminar ni pasar a otra cuenta; sí corregir. La app dice por qué.",
   "falta": "",
   "bloqueo": "",
-  "siguiente": "Decidir con el criterio de LH-081 para deshacer un traspaso (se bloquea cuando el extracto de la otra cuenta cubre el día) si aquí se bloquea o se avisa; la opción más simple y reversible.",
+  "siguiente": "",
   "evidencia": [
-    "2026-12-19 · De MEJORAS (LH-081): si la importación de un extracto toma un movimiento manual por la línea del banco («ya anotado») y después el dueño lo borra, esa línea del banco no queda en ninguna parte hasta que se reimporta el extracto. Ya pasaba antes de LH-081; para los traspasos con un lado del extracto se bloquea el deshacer."
+    "2026-12-19 · De MEJORAS (LH-081): si la importación de un extracto toma un movimiento manual por la línea del banco («ya anotado») y después el dueño lo borra, esa línea del banco no queda en ninguna parte hasta que se reimporta el extracto. Ya pasaba antes de LH-081; para los traspasos con un lado del extracto se bloquea el deshacer.",
+    "2026-12-27 · Decisión: bloquear, como al deshacer un traspaso (LH-081). Uno repetido que el banco no conoce se elimina como siempre.",
+    "2026-12-27 · Borrar, cambiar e importar van de uno en uno (`lockYears`). Pruebas en tests/acceptance/books-guards.test.ts. Los movimientos que respondieron a un extracto antes de LH-098 no llevan la marca y no quedan protegidos."
   ],
-  "actualizado": "2026-12-19"
+  "actualizado": "2026-12-27"
 }

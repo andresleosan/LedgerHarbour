@@ -1,7 +1,7 @@
 {
   "id": "LH-089",
   "titulo": "La verificación de lote falla en vez de quedarse colgada",
-  "estado": "pendiente",
+  "estado": "hecho",
   "responsable": "desarrollo",
   "criterio": [
     "El vitest de la verificación de lote del perfil lleva un tope de tiempo y, si lo alcanza, termina con error.",
@@ -12,12 +12,13 @@
   "recursos": [
     "docs/roadmap/AVANZAR.md"
   ],
-  "hecho": "",
+  "hecho": "La verificación de lote corta vitest a los 90 minutos y termina con error.",
   "falta": "",
   "bloqueo": "",
-  "siguiente": "Poner `timeout -k 30 5400` delante del vitest de la verificación de lote en AVANZAR.md, como el batch.sh con el que ya se verifica, y anotarlo.",
+  "siguiente": "",
   "evidencia": [
-    "2026-12-19 · De MEJORAS (LH-081): con la VPS cargada, una ejecución de la prueba de compras (PGlite) siguió 11 horas al 92 % de CPU hasta pararla; sola y sin carga pasa en 35 s. Causa probable, sin comprobar: una consulta de PGlite que sigue tras agotar sus 5 s y bloquea el cierre. Las verificaciones de LH-080 del 19-dic corrieron con ese tope (5.400 s) y vitest terminó en 19-24 min."
+    "2026-12-19 · De MEJORAS (LH-081): con la VPS cargada, una ejecución de la prueba de compras (PGlite) siguió 11 horas al 92 % de CPU hasta pararla; sola y sin carga pasa en 35 s. Causa probable, sin comprobar: una consulta de PGlite que sigue tras agotar sus 5 s y bloquea el cierre. Las verificaciones de LH-080 del 19-dic corrieron con ese tope (5.400 s) y vitest terminó en 19-24 min.",
+    "2026-12-27 · `timeout -k 30 5400` en docs/roadmap/AVANZAR.md; una ejecución normal tarda 19-24 minutos con la VPS cargada."
   ],
-  "actualizado": "2026-12-19"
+  "actualizado": "2026-12-27"
 }
