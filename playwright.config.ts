@@ -16,7 +16,8 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   // The list reporter puts every test and its duration in the CI log, so ceilings can be checked against real times.
-  reporter: process.env.CI ? [["list"], ["html"]] : "html",
+  // The github one writes each failure on the run's own page, where it is read without opening the log.
+  reporter: process.env.CI ? [["list"], ["html"], ["github"]] : "html",
   use: {
     baseURL: "http://127.0.0.1:3100",
     trace: "on-first-retry",

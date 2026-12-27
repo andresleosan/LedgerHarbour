@@ -113,28 +113,31 @@ test("a statement, a sale and the GST period say what changed and keep the keybo
   await expect(page.getByRole("button", { name: "Periodo anterior" })).toBeFocused();
 });
 
-test("with the browser's text at twice its size nothing leaves the phone's screen", async ({ page, browserWithDiagnostics: browser, baseURL, browserName }) => {
-  test.skip(browserName !== "chromium", "The size of the browser's own text can only be set in Chromium.");
-  test.setTimeout(upTo(ceiling.s360, ceiling.s300));
-  const suffix = Date.now().toString();
-  await signIn(page, `big-text-${suffix}@example.com`);
-  const businessId = await createApprovedBusiness(browser, page, `Letra grande ${suffix}`);
-  await openBooks(page, businessId);
-  const storageState = await page.context().storageState();
-  // The setting of the browser, not a style: the page's own rules for big text answer to it.
-  const large = await chromium.launch({ args: ["--blink-settings=defaultFontSize=32"] });
-  try {
-    const context = await large.newContext({ baseURL, storageState, viewport: PHONE });
-    const big = await context.newPage();
-    const wide: string[] = [];
-    for (const path of ["", "/upload", "/movements", "/gst", "/filings", "/reports", "/year-end", "/ledger", "/payroll", "/members"]) {
-      await big.goto(`/business/${businessId}${path}?locale=es`);
-      await expect(big.locator("#main h1")).toBeAttached(firstCompile);
-      await expect(big.locator("#main .lh-loading")).toHaveCount(0, firstCompile);
-      await big.evaluate(() => document.querySelectorAll<HTMLDetailsElement>("#main details").forEach((fold) => { fold.open = true; }));
-      const extra = await big.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-      if (extra > 0) wide.push(`${path || "home"} +${extra} px`);
-    }
-    expect(wide).toEqual([]);
-  } finally { await large.close(); }
-});
+// In two halves: a cold server takes its time with each page.
+for (const paths of [["", "/upload", "/movements", "/gst", "/filings"], ["/reports", "/year-end", "/ledger", "/payroll", "/members"]]) {
+  test(`with the browser's text at twice its size nothing leaves the phone's screen: ${paths.map((path) => path || "home").join(" ")}`, async ({ page, browserWithDiagnostics: browser, baseURL, browserName }) => {
+    test.skip(browserName !== "chromium", "The size of the browser's own text can only be set in Chromium.");
+    test.setTimeout(upTo(ceiling.s300, ceiling.s240));
+    const suffix = Date.now().toString();
+    await signIn(page, `big-text-${suffix}@example.com`);
+    const businessId = await createApprovedBusiness(browser, page, `Letra grande ${suffix}`);
+    await openBooks(page, businessId);
+    const storageState = await page.context().storageState();
+    // The setting of the browser, not a style: the page's own rules for big text answer to it.
+    const large = await chromium.launch({ args: ["--blink-settings=defaultFontSize=32"] });
+    try {
+      const context = await large.newContext({ baseURL, storageState, viewport: PHONE });
+      const big = await context.newPage();
+      const wide: string[] = [];
+      for (const path of paths) {
+        await big.goto(`/business/${businessId}${path}?locale=es`);
+        await expect(big.locator("#main h1")).toBeAttached(firstCompile);
+        await expect(big.locator("#main .lh-loading")).toHaveCount(0, firstCompile);
+        await big.evaluate(() => document.querySelectorAll<HTMLDetailsElement>("#main details").forEach((fold) => { fold.open = true; }));
+        const extra = await big.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+        if (extra > 0) wide.push(`${path || "home"} +${extra} px`);
+      }
+      expect(wide).toEqual([]);
+    } finally { await large.close(); }
+  });
+}
