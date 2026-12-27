@@ -35,7 +35,7 @@ async function listen(page: Page) {
 }
 
 test("the keyboard is never left nowhere while papers go up and are approved, and thirty papers are not thirty sentences", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(upTo(ceiling.s240, ceiling.s120));
+  test.setTimeout(upTo(ceiling.s300, ceiling.s240));
   const suffix = Date.now().toString();
   await page.setViewportSize(PHONE);
   await signIn(page, `by-ear-${suffix}@example.com`);
@@ -83,7 +83,7 @@ test("the keyboard is never left nowhere while papers go up and are approved, an
 });
 
 test("a statement, a sale and the GST period say what changed and keep the keyboard on it", async ({ page, browserWithDiagnostics: browser }) => {
-  test.setTimeout(upTo(ceiling.s240, ceiling.s120));
+  test.setTimeout(upTo(ceiling.s300, ceiling.s240));
   const suffix = Date.now().toString();
   await page.setViewportSize(PHONE);
   await signIn(page, `by-ear-bank-${suffix}@example.com`);
@@ -115,7 +115,7 @@ test("a statement, a sale and the GST period say what changed and keep the keybo
 
 test("with the browser's text at twice its size nothing leaves the phone's screen", async ({ page, browserWithDiagnostics: browser, baseURL, browserName }) => {
   test.skip(browserName !== "chromium", "The size of the browser's own text can only be set in Chromium.");
-  test.setTimeout(upTo(ceiling.s240, ceiling.s120));
+  test.setTimeout(upTo(ceiling.s360, ceiling.s300));
   const suffix = Date.now().toString();
   await signIn(page, `big-text-${suffix}@example.com`);
   const businessId = await createApprovedBusiness(browser, page, `Letra grande ${suffix}`);

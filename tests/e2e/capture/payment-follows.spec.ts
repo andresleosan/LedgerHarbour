@@ -63,4 +63,14 @@ test("a payment proposed from the paper follows the corrected total and date, an
   await expect(page.getByTestId("chosen-category")).toBeVisible(firstCompile);
   await expect(review.locator('[data-block="payment"]')).toBeVisible();
   await expect(review.locator('[data-block="payment"] input[type="radio"]:checked')).toHaveCount(0);
+
+  // On a slow connection, approving waits for what is still being saved instead of taking it for a change made elsewhere.
+  await page.route((url) => url.pathname.endsWith(`/invoices/${unsure.id}/review`), async (route) => {
+    const body = route.request().method() === "PATCH" ? route.request().postDataJSON() as { coding?: unknown; approving?: boolean } : {};
+    if (body.coding && !body.approving) await new Promise((resolve) => setTimeout(resolve, 3_000));
+    await route.fallback();
+  });
+  await correct("total", "130.00");
+  await page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect.poll(async () => (await api<{ invoice: Record<string, unknown> }>(page, `/api/invoices/${unsure.id}/review`)).invoice.reviewState).toBe("approved");
 });

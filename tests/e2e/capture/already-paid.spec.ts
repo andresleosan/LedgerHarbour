@@ -15,17 +15,23 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   const { bankId } = await setUpBooks(page, businessId);
   await api(page, `/api/businesses/${businessId}/statement-imports`, "POST", { accountId: bankId, csv: "Date,Description,Amount\n2026-08-01,CARD 4402 HARBOUR,-120.00\n2026-08-03,CARD OTHER SHOP,-120.00\n" });
 
+  const [year] = await api<Array<{ id: string }>>(page, `/api/businesses/${businessId}/financial-years`);
+  const waiting = async () => (await api<{ narrative: string }[]>(page, `/api/businesses/${businessId}/statement-imports/tray?yearId=${year.id}`)).map((line) => line.narrative).sort();
+  expect(await waiting()).toEqual(["CARD 4402 HARBOUR", "CARD OTHER SHOP"]);
+
   await page.goto(`/business/${businessId}/upload?locale=es`);
   await page.locator('input[type="file"][multiple]').setInputFiles({ name: "supplier-Example_Cafe-paid.jpg", mimeType: "image/jpeg", buffer: await receiptPhoto(page.context().browser()!) }, firstCompile);
   const row = page.getByRole("listitem").filter({ hasText: "supplier-Example_Cafe-paid.jpg" });
   await expect(row).toHaveAttribute("data-group", "review", firstCompile);
   const invoiceId = (await row.getByRole("link").first().getAttribute("href"))!.match(/invoices\/([^?]+)\?/)![1];
   await page.goto(`/business/${businessId}/invoices/${invoiceId}?locale=es&paper=receipt`);
+  // Approving before the reader has chosen the category would ask for it instead.
+  await expect(page.getByTestId("chosen-category")).toHaveText("Stock bought", firstCompile);
   await page.getByRole("radio", { name: "Con la tarjeta del negocio" }).check(firstCompile);
   const approve = page.getByRole("button", { name: "Aprobar", exact: true }).first();
   await approve.click();
   const dialog = page.getByRole("dialog", { name: "¿Qué pago del banco es?" });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible(firstCompile);
   await expect(dialog.getByRole("radio")).toHaveCount(3);
   await expectNoOverflow(page, "which payment");
   await shot(page, "30-which-payment-390");
@@ -37,17 +43,15 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await approve.click();
   await dialog.getByRole("radio", { name: /CARD 4402 HARBOUR/ }).check();
   await dialog.getByRole("button", { name: "Aprobar" }).click();
-  await expect(page.getByTestId("capture-done")).toBeVisible();
+  await expect(page.getByTestId("capture-done")).toBeVisible(firstCompile);
   // Undone, the payment it was joined to waits again; approved once more, it is that one, and nothing else is written.
-  const waiting = async () => (await api<{ narrative: string }[]>(page, `/api/businesses/${businessId}/statement-imports/tray?yearId=${year.id}`)).map((line) => line.narrative).sort();
-  const [year] = await api<Array<{ id: string }>>(page, `/api/businesses/${businessId}/financial-years`);
   expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
   await page.locator(".lh-toast").getByRole("button", { name: "Deshacer" }).click();
-  await expect(approve).toBeVisible();
+  await expect(approve).toBeVisible(firstCompile);
   await expect.poll(waiting).toEqual(["CARD 4402 HARBOUR", "CARD OTHER SHOP"]);
   // Said once, it is not asked again.
   await approve.click();
-  await expect(page.getByTestId("capture-done")).toBeVisible();
+  await expect(page.getByTestId("capture-done")).toBeVisible(firstCompile);
   expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
   const movements = async () => (await api<{ amount: string }[]>(page, `/api/businesses/${businessId}/movements?yearId=${year.id}`)).map((movement) => movement.amount);
   expect(await movements()).toEqual(["-120.00", "-120.00"]);
@@ -63,12 +67,12 @@ test("a receipt that the bank already paid asks which payment it is, and adds no
   await total.locator("input").fill("114.00");
   await approve.click();
   const same = page.getByRole("dialog", { name: "¿Es este su pago?" });
-  await expect(same.getByRole("radio", { name: /CARD 4402 HARBOUR/ })).toBeChecked();
+  await expect(same.getByRole("radio", { name: /CARD 4402 HARBOUR/ })).toBeChecked(firstCompile);
   await expect(same).toContainText("Antes de volver a revisión");
   await expectNoOverflow(page, "is it still its payment");
   await shot(page, "32-still-its-payment-390");
   await same.getByRole("button", { name: "Aprobar" }).click();
-  await expect(page.getByTestId("capture-done")).toBeVisible();
+  await expect(page.getByTestId("capture-done")).toBeVisible(firstCompile);
   expect(await waiting()).toEqual(["CARD OTHER SHOP"]);
   expect(await movements()).toEqual(["-120.00", "-120.00"]);
 });
@@ -95,7 +99,7 @@ test("a pay run asks whether the wages the bank already paid are its payment", a
   await page.getByRole("button", { name: "Añadir a mis libros" }).first().click(firstCompile);
   await page.getByRole("dialog").getByRole("button", { name: "Añadir a mis libros" }).click();
   const dialog = page.getByRole("dialog", { name: "¿Es alguno el pago de esta nómina?" });
-  await expect(dialog).toBeVisible();
+  await expect(dialog).toBeVisible(firstCompile);
   await expect(dialog.getByRole("checkbox")).toHaveCount(3);
   await expectNoOverflow(page, "which wages");
   await expectTargets(page, "which wages");

@@ -314,7 +314,14 @@ export function CaptureFlow(props: CaptureFlowProps) {
   });
 
   // ---- Sending. A lost connection keeps the answer on this phone and sends it when the phone is back online.
-  const send = (body: Record<string, unknown>) => sendReview(invoiceId, body);
+  // What is saved while the owner goes on is saved in the order they did it, and approving waits for it: a category still on
+  // its way would reach the invoice between its last save and its approval, as a change made elsewhere.
+  const writes = useRef<Promise<unknown>>(Promise.resolve());
+  const send = (body: Record<string, unknown>) => {
+    const sent = writes.current.then(() => sendReview(invoiceId, body));
+    writes.current = sent;
+    return sent;
+  };
 
   const keepOffline = (fields: Partial<Record<FieldKey, string>>) => {
     const stored = storage.get("session", draftKey);
@@ -599,6 +606,7 @@ export function CaptureFlow(props: CaptureFlowProps) {
     // On the way to the next one the buttons stay busy: this paper takes no second answer.
     let left = false;
     try {
+      await writes.current;
       const result = await approvePaper(
         { invoiceId, fields, currencyChosen: foreignTotal !== null || Boolean(drafts.currencyReference?.trim()), taxAmount: current("taxAmount"), kind, headingId: split ? null : headingId, storedLine: payload.coding[0], payment, askBankLine },
         (saved) => applySaved(saved, Object.keys(fields) as FieldKey[]),
