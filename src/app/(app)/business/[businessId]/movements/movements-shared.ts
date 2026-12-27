@@ -28,6 +28,8 @@ export const emptyForm: Form = { kind: "", accountId: "", toAccountId: "", date:
 
 export const fill = (text: string, values: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (match, key: string) => key in values ? String(values[key]) : match);
 export const errorFor = (code: string | undefined, copy: Copy) => code && code in copy.errors ? copy.errors[code as keyof Copy["errors"]] : copy.saveError;
+/** What a sale is paid by, taken off its bank line in Movements: no page of the sale does it. */
+export const collectsSale = (source: string) => source === "sales_invoice" || source === "takings" || source === "settlement";
 export const usable = (heading: AccountHeading) => heading.isActive && heading.blockedReason === null;
 
 export function defaultDate(year: FinancialYear): string {

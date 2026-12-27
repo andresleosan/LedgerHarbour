@@ -782,6 +782,13 @@
     "emptyFilteredBody": "Elige otra cuenta o muéstralas todas.",
     "showAllAccounts": "Ver todas las cuentas",
     "openTakings": "Ir a Cobros en caja",
+    "takingsLeft": "Efectivo eliminado. Ahora anula sus cobros en Ventas: mientras sigan ahí, esa venta cuenta sin su dinero.",
+    "cashTakings": {
+      "Cash takings": "Cobros en efectivo",
+      "Cash service charge": "Cargo por servicio en efectivo",
+      "Cash tip": "Propinas en efectivo",
+      "Cash deposit": "Depósitos en efectivo"
+    },
     "openInvoice": "Abrir factura",
     "giveCategory": "Ponle una categoría",
     "changeCategory": "Cambiar categoría",

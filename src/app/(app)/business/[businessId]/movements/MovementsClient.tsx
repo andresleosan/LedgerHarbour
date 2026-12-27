@@ -19,7 +19,7 @@ import styles from "../_money/money.module.css";
 import { MovementForm } from "./MovementForm";
 import local from "./movements.module.css";
 import { SignedAmount, signedText } from "./SignedAmount";
-import { FIELD_FOR, PAGE, emptyForm, errorFor, fill, typedPence, usable, defaultDate, type Edit, type Errors, type Form } from "./movements-shared";
+import { FIELD_FOR, PAGE, collectsSale, emptyForm, errorFor, fill, typedPence, usable, defaultDate, type Edit, type Errors, type Form } from "./movements-shared";
 import { paysStaff } from "./review/pending-lines-shared";
 
 /** A line of the list; `settles` is what one with no category pays: an invoice, the GST, a loan received. */
@@ -54,6 +54,8 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const [adding, setAdding] = useState(false);
   /** The one row that is open. */
   const [open, setOpen] = useState<string | null>(null);
+  /** The cash of some takings was deleted: they are still to be cancelled. */
+  const [takingsLeft, setTakingsLeft] = useState(false);
   const [filter, setFilter] = useState("");
   const [visible, setVisible] = useState(PAGE);
   const [query, setQuery] = useAddressSearch();
@@ -140,6 +142,9 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const usableHeadings = headings.filter(usable);
   const accountName = (id: string) => accounts.find((account) => account.id === id)?.name ?? "";
   const headingName = (id: string | null) => headings.find((heading) => heading.id === id)?.displayName ?? "";
+  const isTakings = (movement: Movement) => movement.sourceRef?.startsWith("takings:") ?? false;
+  /** The cash of some takings was called by the app, in English: it is said in the owner's language. */
+  const nameOf = (movement: Movement) => (isTakings(movement) ? copy.cashTakings[movement.narrative as keyof typeof copy.cashTakings] : undefined) ?? movement.narrative;
   const signed = (amount: string) => signedText(parsePounds(amount), copy);
 
   const validate = (target: Form): Errors => {
@@ -216,12 +221,15 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     setEdit(null); setOpen(null); setErrors(null);
   };
 
+  /** Whether what a line pays is let go from its row; an invoice's is let go in the invoice. */
+  const letGoHere = (source: string) => paysStaff(source, messages[locale].review) || collectsSale(source);
+
   // A statement line already sorted goes back to «Por revisar», where it gets its new category.
   const recode = async (movement: Movement) => {
     setBusy(movement.id); setRowErrors({});
-    // What it paid of a pay run is owed again. Wages filed as a cost before they paid one wait too: that cost would count beside the run's.
-    const staff = movement.settles?.items.filter(({ source }) => paysStaff(source, messages[locale].review)) ?? [];
-    const off = staff.length > 0 ? await send(`${api}/bank/allocations`, "POST", { movementId: movement.id, parts: staff.map((item) => ({ ...item, amountPence: 0 })) }) : null;
+    // What it paid of a pay run, or of a sale, is owed again. Wages filed as a cost before they paid one wait too: that cost would count beside the run's.
+    const paid = movement.settles?.items.filter(({ source }) => letGoHere(source)) ?? [];
+    const off = paid.length > 0 ? await send(`${api}/bank/allocations`, "POST", { movementId: movement.id, parts: paid.map((item) => ({ ...item, amountPence: 0 })) }) : null;
     const result = off && (!off.ok || movement.headingId === null) ? off : movement.settles && !off ? await send(`${api}/bank/movements/${movement.id}/kind`, "PATCH", { kind: "ordinary" }) : await send(`${api}/statement-imports/tray/${movement.id}`, "PATCH", { headingId: null });
     if (result.ok) { router.push(hrefFor(`/business/${businessId}/movements/review`)); return; }
     setRowErrors({ [movement.id]: errorFor(result.code, copy) });
@@ -236,7 +244,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
     const undoing = fromStatement(movement);
     const confirmed = await confirm({
       title: undoing ? copy.undoTransferTitle : transfer ? copy.deleteTransferTitle : copy.deleteTitle,
-      body: fill(undoing ? copy.undoTransferBody : transfer ? copy.deleteBodyTransfer : copy.deleteBody, { description: movement.narrative, amount: signed(movement.amount) }),
+      body: fill(undoing ? copy.undoTransferBody : transfer ? copy.deleteBodyTransfer : copy.deleteBody, { description: nameOf(movement), amount: signed(movement.amount) }),
       confirmLabel: undoing ? copy.undoTransfer : copy.delete, cancelLabel: copy.cancel, tone: undoing ? "default" : "danger",
     });
     if (!confirmed) return;
@@ -247,7 +255,8 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
       setOpen(null);
       await load();
       pendingFocus.current = { to: "heading" };
-      toast.show({ message: undoing ? copy.transferUndone : transfer ? copy.transferDeleted : copy.deleted });
+      if (isTakings(movement)) setTakingsLeft(true);
+      else toast.show({ message: undoing ? copy.transferUndone : transfer ? copy.transferDeleted : copy.deleted });
     } else {
       setRowErrors({ [movement.id]: errorFor(result.code, copy) });
     }
@@ -287,7 +296,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
 
   const searching = query.trim() !== "";
   // What each line can be found by, written once and not again at every letter.
-  const texts = useMemo(() => (searching ? new Map(movements.map((movement) => [movement.id, [movement.narrative, placeOf(movement), formatMoney(parsePounds(movement.amount)), formatDate(movement.movementDate, locale)].join(" ")])) : null), [searching, movements, headings, locale]);
+  const texts = useMemo(() => (searching ? new Map(movements.map((movement) => [movement.id, [nameOf(movement), placeOf(movement), formatMoney(parsePounds(movement.amount)), formatDate(movement.movementDate, locale)].join(" ")])) : null), [searching, movements, headings, locale]);
   const newestFirst = [...movements].reverse().filter((movement) => (!filter || movement.moneyAccountId === filter) && (!texts || matchesSearch(texts.get(movement.id)!, query)));
   const shown = newestFirst.slice(0, visible);
 
@@ -302,13 +311,13 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
   const renderMovement = (movement: Movement) => {
     const error = rowErrors[movement.id];
     const amount = signed(movement.amount);
-    const context = <span className="sr-only"> {movement.narrative}, {amount}</span>;
+    const context = <span className="sr-only"> {nameOf(movement)}, {amount}</span>;
     const waiting = isWaiting(movement);
     const undoable = fromStatement(movement) && !readOnly;
     // The cash of a day's takings is put right with them: here it can only be deleted, which cancelling them asks for.
-    const fromTakings = movement.sourceRef?.startsWith("takings:") ?? false;
+    const fromTakings = isTakings(movement);
     const editable = movement.origin === "manual" && !undoable && !readOnly && !fromTakings;
-    const recodable = movement.origin === "statement" && movement.transferGroupId === null && (movement.headingId !== null || movement.settles?.source === "gst" || movement.settles?.source === "loan_received" || (movement.settles !== undefined && paysStaff(movement.settles.source, messages[locale].review))) && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
+    const recodable = movement.origin === "statement" && movement.transferGroupId === null && (movement.headingId !== null || movement.settles?.source === "gst" || movement.settles?.source === "loan_received" || (movement.settles !== undefined && letGoHere(movement.settles.source))) && (movement.kind ?? "ordinary") === "ordinary" && !readOnly;
     const isOpen = open === movement.id;
     const source = movement.origin === "manual" ? null : copy.origins[movement.origin];
     const deleteButton: ReactNode = <Button variant="danger" disabled={busy !== null} onClick={() => void remove(movement)}>{copy.delete}{context}</Button>;
@@ -316,7 +325,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
       <li className={local.item} key={movement.id} data-open={isOpen || undefined}>
         <button type="button" className={local.rowButton} data-row-for={movement.id} aria-expanded={isOpen} disabled={busy !== null} onClick={() => toggle(movement, editable)}>
           <span className={local.date}>{formatDate(movement.movementDate, locale)}</span>
-          <span className={local.what}>{movement.narrative}</span>
+          <span className={local.what}>{nameOf(movement)}</span>
           <span className={waiting ? `${local.place} ${local.missing}` : local.place}>{placeOf(movement)}</span>
           <span className={local.from}>{manyAccounts && !filter ? <span className={local.accountName}>{accountName(movement.moneyAccountId)}</span> : null}{source ? <span>{manyAccounts && !filter ? "\u00a0· " : ""}{source}</span> : null}</span>
           <span className={local.amount}><SignedAmount pence={parsePounds(movement.amount)} copy={copy} /></span>
@@ -442,6 +451,7 @@ export function MovementsClient({ businessId, canEdit }: { businessId: string; c
                 {movements.length >= SEARCH_FROM ? <SearchBox label={copy.search} value={query} onChange={(next) => { setQuery(next); setVisible(PAGE); setOpen(null); setEdit(null); }} /> : null}
                 <p className="sr-only" role="status">{searching ? fill(newestFirst.length === 1 ? ui.search.foundOne : ui.search.found, { n: newestFirst.length }) : ""}</p>
                 <h2 className={`sr-only ${local.focusTarget}`} id="list-title" tabIndex={-1} ref={listHeading}>{copy.listTitle}</h2>
+                {takingsLeft ? <Notice tone="warning" action={<ButtonLink href={withLocale(`/business/${businessId}/sales`, "tab=takings", locale)}>{copy.openTakings}</ButtonLink>}>{copy.takingsLeft}</Notice> : null}
                 {months.length > 0 ? months.map(({ month, items }) => (
                   <div className={styles.stackTight} key={month}>
                     <h3 className={local.month}>{formatMonth(month, locale)}</h3>

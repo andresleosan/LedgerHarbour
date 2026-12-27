@@ -782,6 +782,13 @@
     "emptyFilteredBody": "Choose another account, or show all of them.",
     "showAllAccounts": "Show all accounts",
     "openTakings": "Go to Takings",
+    "takingsLeft": "Cash deleted. Now cancel its takings in Sales: while they are there, that sale counts without its money.",
+    "cashTakings": {
+      "Cash takings": "Cash takings",
+      "Cash service charge": "Cash service charge",
+      "Cash tip": "Cash tips",
+      "Cash deposit": "Cash deposits"
+    },
     "openInvoice": "Open invoice",
     "giveCategory": "Give it a category",
     "changeCategory": "Change category",

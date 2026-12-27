@@ -64,8 +64,15 @@
   .from { grid-area: from; justify-content: flex-end; justify-self: end; max-width: 8rem; }
   .amount { grid-area: amount; }
 }
-/* One of the two has a hint: their boxes stay level. */
-.pair { align-items: end; }
+/* One of the two has a hint, or an error: their boxes stay level. */
+@media (min-width: 640px) {
+  .pair { grid-template-rows: repeat(4, auto); row-gap: 0; }
+  .pair > * { grid-row: span 4; grid-template-rows: subgrid; row-gap: var(--lh-space-2); }
+  .pair > * > :global(.lh-field-label) { grid-row: 1; }
+  .pair > * > :global(.lh-field-label:not(:has(+ .lh-field-hint))) { grid-row: 1 / span 2; align-self: end; }
+  .pair > * > :global(.lh-field-hint) { grid-row: 2; }
+  .pair > * > :global(.lh-field-error) { grid-row: 4; }
+}
 /* Text made bigger in the browser (150 % and up on a phone): one thing under another. */
 @media (max-width: 18em) {
   .rowButton { grid-template-areas: "what" "amount" "date" "place" "from"; grid-template-columns: minmax(0, 1fr); }
