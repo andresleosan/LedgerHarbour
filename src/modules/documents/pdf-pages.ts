@@ -14,7 +14,7 @@ const MAX_DEPTH = 64;
 /** A file whose pages cannot be counted for certain. */
 class Uncountable extends Error {}
 
-/** A name keeps its slash (/Page); a string or a keyword that does not matter here is null. */
+/** A name keeps its slash (/Page); a string, true, false and null are null: none of them matters here. */
 type Value = string | number | null | Reference | Value[] | Dictionary;
 type Dictionary = Map<string, Value>;
 class Reference { constructor(readonly id: number) {} }
@@ -24,6 +24,11 @@ const codes = (chars: string) => Uint8Array.from({ length: 256 }, (_, code) => N
 const SPACE = codes("\0\t\n\f\r ");
 const DELIMITER = codes("\0\t\n\f\r ()<>[]{}/%");
 const [PERCENT, NEWLINE, RETURN, BACKSLASH, OPEN, CLOSE] = Buffer.from("%\n\r\\()", "latin1");
+/** One version of an object, as far as a page tree goes. Null is anything that is no part of one, but may be the version that counts. */
+type Version = Value[] | { kids?: Value; count?: Value } | null;
+
+/** The largest object number: past it, some readers start again from zero. */
+const MAX_OBJECT_NUMBER = 2 ** 31 - 1;
 /** The keys the count rests on: said twice in one dictionary, one reader takes the first and another the last. */
 const DECIDING_KEYS = new Set(["/Type", "/Kids", "/Pages", "/Root", "/Filter", "/DecodeParms", "/N", "/First"]);
 
@@ -77,31 +82,37 @@ class Reader {
       if (char === "/") value = word.replace(/#([0-9a-f]{2})/gi, (_, code: string) => String.fromCharCode(parseInt(code, 16)));
       else if (/^[+-]?[\d.]+$/.test(word)) value = Number(word);
       else if (word === "R") value = "R";
+      else if (!["true", "false", "null"].includes(word)) throw new Uncountable();
+    } else {
+      throw new Uncountable();
     }
     this.spend(TOKEN_COST);
     return value;
   }
 
-  /** What stands up to the closing mark, or up to the end of a file that never closes it. */
+  /** What stands up to the closing mark. */
   private items(close: string, depth: number): Value[] {
     const items: Value[] = [];
     for (this.skip(); this.at < this.text.length; this.skip()) {
-      if (this.text.startsWith(close, this.at)) { this.at += close.length; break; }
+      if (this.text.startsWith(close, this.at)) { this.at += close.length; return items; }
       const item = this.value(depth + 1);
-      if (item !== "R") items.push(item);
-      else items.push(new Reference(Number(items.splice(-2)[0])));
+      if (item !== "R") { items.push(item); continue; }
+      const [id, generation] = items.splice(-2);
+      if (!isCount(id) || !isCount(generation)) throw new Uncountable();
+      items.push(new Reference(id));
     }
-    return items;
+    throw new Uncountable();
   }
 }
 
 function dictionaryOf(items: Value[]): Dictionary {
   const dictionary: Dictionary = new Map();
-  for (let index = 0; index < items.length; index += 1) {
+  // A key that is not a name, or has no value: each reader mends that in its own way.
+  if (items.length % 2) throw new Uncountable();
+  for (let index = 0; index < items.length; index += 2) {
     const key = items[index];
-    if (typeof key !== "string") continue; // as readers do with a key that is not a name
-    if (dictionary.has(key) && DECIDING_KEYS.has(key)) throw new Uncountable();
-    dictionary.set(key, items[index += 1] ?? null);
+    if (typeof key !== "string" || (dictionary.has(key) && DECIDING_KEYS.has(key))) throw new Uncountable();
+    dictionary.set(key, items[index + 1]);
   }
   return dictionary;
 }
@@ -130,16 +141,15 @@ function pagesOf(bytes: Uint8Array): number {
   let streams = 0;
   let typed = 0;
   const roots = new Set<number>();
-  /** Every version of each object that can be part of a page tree. */
-  const objects = new Map<number, Array<{ kids?: Value; count?: Value }>>();
+  const objects = new Map<number, Version[]>();
   const spend = (cost: number) => { if ((readBudget -= cost) < 0) throw new Uncountable(); };
 
   const note = (id: number, value: Value) => {
+    if (id > MAX_OBJECT_NUMBER) throw new Uncountable();
     const versions = objects.get(id) ?? [];
     objects.set(id, versions);
-    if (Array.isArray(value)) versions.push({ kids: value });
+    versions.push(Array.isArray(value) ? value : value instanceof Map ? { kids: value.get("/Kids"), count: value.get("/Count") } : null);
     if (!(value instanceof Map)) return;
-    versions.push({ kids: value.get("/Kids"), count: value.get("/Count") });
     if (value.get("/Type") === "/Page") typed += 1;
     const pages = value.get("/Pages");
     if (pages instanceof Reference) roots.add(pages.id);
@@ -183,14 +193,19 @@ function pagesOf(bytes: Uint8Array): number {
     if (text.startsWith("end", mark.index - 3)) continue;
     const reader = new Reader(text, mark.index + mark[0].length, spend);
     reader.skip();
-    if (text[reader.at] !== "<" && text[reader.at] !== "[") continue;
+    const before = text.slice(Math.max(0, mark.index - 32), mark.index);
+    const id = /[^\d.+\-eE](\d+)[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]*$/.exec(before)?.[1];
+    if (!text.startsWith("<<", reader.at) && text[reader.at] !== "[") {
+      // Its number cannot be read, but it looks like one: it could be the version of any object.
+      if (mark[0] === "obj" && id === undefined && /\d[\0\t\n\f\r ]*$/.test(before)) throw new Uncountable();
+      if (id !== undefined) note(Number(id), null);
+      continue;
+    }
     const value = reader.value();
-    if (!(value instanceof Map) && !Array.isArray(value)) continue;
     if (mark[0] === "trailer") {
       if (value instanceof Map && value.get("/Root") instanceof Map) throw new Uncountable();
       continue;
     }
-    const id = /[^\d.+\-eE](\d+)[\0\t\n\f\r ]+\d+[\0\t\n\f\r ]*$/.exec(text.slice(Math.max(0, mark.index - 32), mark.index))?.[1];
     if (id === undefined) throw new Uncountable();
     note(Number(id), value);
     if (!(value instanceof Map) || !(value.get("/Type") === "/ObjStm" || (value.has("/N") && value.has("/First")))) continue;
@@ -205,23 +220,26 @@ function pagesOf(bytes: Uint8Array): number {
     const known = under.get(id);
     if (known !== undefined) return known;
     const versions = objects.get(id);
-    if (!versions?.length || depth > MAX_DEPTH) throw new Uncountable();
+    if (!versions || depth > MAX_DEPTH) throw new Uncountable();
     under.set(id, Infinity); // a tree that comes back to itself has no end
     let most = 0;
-    for (const { kids, count } of versions) {
-      let pages = kids === undefined ? 1 : 0;
-      for (const list of kids instanceof Reference ? objects.get(kids.id)?.map((version) => version.kids) ?? [null] : kids === undefined ? [] : [kids]) {
+    for (const version of versions) {
+      spend(TOKEN_COST);
+      if (!version || Array.isArray(version)) throw new Uncountable();
+      const { kids, count } = version;
+      // Some readers go by what the tree says it holds.
+      most = Math.max(most, kids === undefined ? 1 : 0, isCount(count) ? count : 0);
+      const lists = kids === undefined ? [] : kids instanceof Reference ? objects.get(kids.id) ?? [null] : [kids];
+      for (const list of lists) {
         if (!Array.isArray(list)) throw new Uncountable();
-        spend(list.length * TOKEN_COST);
+        spend((list.length + 1) * TOKEN_COST);
         let sum = 0;
         for (const kid of list) {
           if (!(kid instanceof Reference)) throw new Uncountable();
           sum += pagesUnder(kid.id, depth + 1);
         }
-        pages = Math.max(pages, sum);
+        most = Math.max(most, sum);
       }
-      // Some readers go by what the tree says it holds.
-      most = Math.max(most, pages, isCount(count) ? count : 0);
     }
     under.set(id, most);
     return most;

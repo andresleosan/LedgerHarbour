@@ -102,6 +102,39 @@ describe("counting the pages of a statement pdf", () => {
     expect(countPdfPages(tree("<< /Kids [3 0 R] >>\nendobj\n2 %\n0 obj << /Kids [3 0 R 3 0 R] >>"))).toBeNull();
   });
 
+  const tree = (kids: string, more = "") => new TextEncoder().encode(`%PDF-1.5\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages ${kids} >>\nendobj\n3 0 obj\n<< /Type /Page >>\nendobj\n${more}%%EOF\n`);
+
+  it("refuses a dictionary that readers would mend each in their own way", () => {
+    expect(countPdfPages(tree("/Kids [3 0 R]"))).toBe(1);
+    for (const kids of ["/Kids [3 0 R 3 0 R] R", "/Kids R", "/Kids [3 0 R R]", "/Kids [3 -1 R]", "/Kids [(3) 0 R]", "/Kids [3 0 R] 5 /Count 1", "/Kids [3 0 R", "/Kids [3 0 R] stray /Count 1", "/Kids [3 0 R] /Count"]) expect(countPdfPages(tree(kids)), kids).toBeNull();
+    for (const page of ["<< /Type /Page R >>", "<< /Type /Page R /X 1 >>", "<< 5 /Type /Page >>", "<< (x) /Type /Page >>"]) expect(countPdfPages(written({ 9: page })), page).toBeNull();
+  });
+
+  it("refuses a page tree that reaches an object with a version of another kind", () => {
+    const opaque = (id: number, body: string) => `${id} 0 obj\n${body}\nendobj\n`;
+    const inStream = (id: number, body: string) => { const { content, dictionary } = packed({ [id]: body }); return `20 0 obj\n<< ${dictionary} >>\nstream\n${content.toString("latin1")}\nendstream\nendobj\n`; };
+    for (const body of ["7 0 R", "(text)", "12", "null", "/Name", "[3 0 R]"]) {
+      for (const id of [2, 3]) expect(countPdfPages(tree("/Kids [3 0 R]", opaque(id, body))), `${id} ${body}`).toBeNull();
+      // An object stream holds no references of its own: that one is refused wherever it is.
+      expect(countPdfPages(tree("/Kids [3 0 R]", inStream(3, body))), `in a stream ${body}`).toBeNull();
+    }
+    expect(countPdfPages(tree("/Kids 9 0 R", opaque(9, "[3 0 R]")))).toBe(1);
+    for (const body of ["12", "<< /Kids [3 0 R] >>"]) expect(countPdfPages(tree("/Kids 9 0 R", opaque(9, "[3 0 R]") + opaque(9, body))), body).toBeNull();
+    // Where the tree does not go, a number is just a number.
+    expect(countPdfPages(tree("/Kids [3 0 R]", opaque(9, "1234") + inStream(8, "1234")))).toBe(1);
+    expect(countPdfPages(tree("/Kids [3 0 R]", "3 %\n0 obj 7 0 R endobj\n"))).toBeNull();
+    expect(countPdfPages(tree("/Kids [3 0 R]", "4294967299 0 obj << /Kids [3 0 R 3 0 R] >> endobj\n"))).toBeNull();
+  });
+
+  it("pays for every version and list it goes through", () => {
+    // Each of many nodes asks for the same list, which has many empty versions: every pair was free.
+    const nodes = Array.from({ length: 40_000 }, (_, index) => index + 10);
+    const crafted = tree(`/Kids [${nodes.map((id) => `${id} 0 R`).join(" ")}]`, nodes.map((id) => `${id} 0 obj<</Kids 9 0 R>>\n`).join("") + "9 0 obj[]\n".repeat(40_000));
+    const started = performance.now();
+    expect(countPdfPages(crafted)).toBeNull();
+    expect(performance.now() - started).toBeLessThan(5_000);
+  }, 60_000);
+
   it("finds the pages behind a stream with no end of its own", () => {
     // A reader goes by /Length and finds the second object stream; a scan that jumped to the next endstream would skip it.
     const hidden = deflateSync(pageObjects);
