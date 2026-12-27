@@ -73,7 +73,7 @@ describe("the papers a browser sends", () => {
     await until(() => steps(queue).join() === "statement,reading");
     expect(sent("/documents").filter(({ body }) => body instanceof FormData)).toHaveLength(1);
     const [paper] = queue.getState().papers;
-    expect(groupOf(paper)).toBe("help");
+    expect(groupOf(paper)).toBe("review");
     expect(stateOf(paper, messages.es, "es")).toEqual({ text: "Los CSV del banco entran por «Importar extracto».", tone: "doubt" });
     // The import page takes it with it, once, and it leaves this list; it is not offered to another business.
     queue.toImport(paper.key);
